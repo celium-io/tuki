@@ -56,6 +56,9 @@ export type SpeechAction =
   | { type: "language"; language: string }
   | { type: "cancel" }
   | { type: "unload" };
+/** The socket closed after sending a request but before its reply arrived. */
+export class ReplyLost extends Error {}
+
 // UI availability only. The host independently authorizes every command.
 export const workspaceCapabilities = {
   chooseNextModel: true,
@@ -97,12 +100,6 @@ export interface DesktopUpdate {
 }
 export type UpdateAction =
   "check" | "download" | "dismiss" | "notes" | "restart" | "enable" | "disable";
-export class UnconfirmedHomeDraft extends Error {
-  constructor() {
-    super("Tuki couldn’t confirm whether the thread opened.");
-  }
-}
-
 export interface Platform {
   panelStorage?: "session" | "local";
   updates?: {

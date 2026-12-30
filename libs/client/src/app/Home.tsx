@@ -13,7 +13,7 @@ import { flushSync } from "react-dom";
 import { createStore } from "zustand";
 import { ArrowDown, ArrowUp, Eye, EyeOff, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { HomePlacement, HomeSection } from "@tuki/protocol";
-import { UnconfirmedHomeDraft } from "../platform/platform";
+import { ReplyLost } from "../platform/platform";
 import { primaryRoot } from "../model/projects";
 import { homeSections, homeThreads, moveSection } from "../model/home";
 import { useChats, useChatActions } from "../chat/store";
@@ -77,15 +77,11 @@ function NewPrompt() {
       await openHomeDraft(chosen || null, text, attempt.requestId);
       draft.setState({ text: "", root: undefined, pending: false, submission: undefined });
     } catch (reason) {
+      const lost = reason instanceof ReplyLost;
       draft.setState({
         pending: false,
-        error: message(reason),
-        submission:
-          reason instanceof UnconfirmedHomeDraft
-            ? attempt
-            : retry
-              ? { ...attempt, refused: true }
-              : undefined,
+        error: lost ? "Tuki couldn’t confirm whether the thread opened." : message(reason),
+        submission: lost ? attempt : retry ? { ...attempt, refused: true } : undefined,
       });
     }
   }

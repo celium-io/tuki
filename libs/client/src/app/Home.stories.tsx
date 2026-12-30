@@ -2,7 +2,7 @@ import { expect, fn, waitFor, within } from "storybook/test";
 import type { HomePlacement } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { chat, request, root, setupWorkspace, thread } from "../../.storybook/workspace";
-import { UnconfirmedHomeDraft } from "../platform/platform";
+import { ReplyLost } from "../platform/platform";
 import { useChats } from "../chat/store";
 import { createHost, HostContext } from "../host/host";
 import { arrangeHome } from "../model/home";
@@ -253,7 +253,7 @@ export const ReopenedPrompt = meta.story({
 export const PromptRejected = meta.story({
   play: async ({ canvas, userEvent }) => {
     request
-      .mockRejectedValueOnce(new UnconfirmedHomeDraft())
+      .mockRejectedValueOnce(new ReplyLost())
       .mockRejectedValueOnce(new Error("The original thread was deleted."))
       .mockRejectedValueOnce(new Error("This project is closed."));
     const prompt = canvas.getByRole("textbox", { name: "New prompt" });

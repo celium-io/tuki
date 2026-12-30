@@ -1,12 +1,7 @@
 import type { HostTarget, ViewerHandshake, WorkspaceCommand } from "@tuki/protocol";
 import { PHONE_PROTOCOL_VERSION } from "@tuki/protocol/constants";
 import type { Endpoint, View } from "../platform/view";
-import {
-  UnconfirmedHomeDraft,
-  workspaceCapabilities,
-  type Platform,
-  type Reply,
-} from "../platform/platform";
+import { ReplyLost, workspaceCapabilities, type Platform, type Reply } from "../platform/platform";
 import type { TerminalEvent } from "../platform/workspace";
 import { reportTo, type Host } from "../host/host";
 import { bindSketchPairing } from "../whiteboard/sketches";
@@ -358,9 +353,10 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
           ready = false;
           edits.savedRevisions.clear();
           markDisconnected(host);
+          const lost = new ReplyLost(err.message);
           for (const job of pending.values()) {
             clearTimeout(job.deadline);
-            job.reject(job.deadline !== undefined ? new UnconfirmedHomeDraft() : err);
+            job.reject(lost);
           }
           pending.clear();
           const ended = code === 4401 || (limited && code === 4406);

@@ -437,7 +437,8 @@ pub(super) async fn session(
                     _ => {}
                 }
                 let editing_draft = matches!(command, Ok(Cmd::Thread {
-                    action: tuki_protocol::ThreadAction::SetDraft { .. }, ..
+                    action: tuki_protocol::ThreadAction::SetDraft { .. }
+                        | tuki_protocol::ThreadAction::ReturnToParent { .. }, ..
                 }));
                 let publish_first = editing_draft || matches!(command, Ok(Cmd::OpenHomeDraft { .. } | Cmd::DraftTask { .. } | Cmd::Thread {
                     action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
@@ -448,7 +449,6 @@ pub(super) async fn session(
                         | tuki_protocol::ThreadAction::UseSuggestion { .. }
                         | tuki_protocol::ThreadAction::StashPrompt { .. }
                         | tuki_protocol::ThreadAction::RestoreStashedPrompt { .. }
-                        | tuki_protocol::ThreadAction::ReturnToParent { .. }
                         | tuki_protocol::ThreadAction::AppendDiffComments { .. }, ..
                 }));
                 let result = match command {

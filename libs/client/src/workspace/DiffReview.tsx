@@ -8,14 +8,19 @@ import {
   changedLines,
   patchRows,
   diffFeedback,
+  diffBudget,
+  diffSizeError,
+  validateDiffComment,
   lineLabel,
   sameChange,
   type ChangedLine,
+  type DiffLine,
   type DiffComment,
 } from "./diffComments";
 import { useHost } from "../host/host";
 import { editSource, useDiffDraft } from "../host/UnsavedEdits";
-import { CommentForm, useCommentForm } from "../chat/CommentForm";
+import { CommentForm, focusScrollableQuote, useCommentForm } from "../chat/CommentForm";
+import { useChats } from "../chat/state";
 
 type Comments = { open: (line: ChangedLine) => void; notes: Map<string, DiffComment[]> };
 const address = (line: ChangedLine) => line.text[0]! + line.number;
@@ -79,7 +84,7 @@ export function useDiffReview(
   const key = JSON.stringify([threadId, root, repository?.id]);
   const [draft, write, current] = useDiffDraft(key);
   const notes = draft?.notes ?? empty;
-  const [open, setOpen] = useState<ChangedLine | DiffComment | "review">();
+  const [open, setOpen] = useState<DiffLine | DiffComment | "review">();
   const editing = open && open !== "review" && "comment" in open ? open : undefined;
   const discard = useCommentForm();
   const comment = useMemo(() => {
@@ -92,11 +97,17 @@ export function useDiffReview(
       if (group) group.push(note);
       else byLine.set(key, [note]);
     }
-    return { open: setOpen, notes: byLine };
+    return { open: (line: ChangedLine) => setOpen({ ...line, path, revision }), notes: byLine };
   }, [notes, path, revision, draft?.saving]);
   const [stale, setStale] = useState<Set<DiffComment>>(new Set());
   const [error, setError] = useState("");
   const checking = draft?.saving;
+  const message = useChats((s) => (open ? s.threads[threadId]?.draft : undefined)) ?? "";
+  const folder = repository ? root.split(/[/\\]/).at(-1) : undefined;
+  const sizeError =
+    open === "review" && !checking
+      ? diffSizeError(diffBudget(message, diffFeedback(notes, folder)))
+      : undefined;
   const mounted = useRef(false);
   const origin = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -120,6 +131,8 @@ export function useDiffReview(
   async function append() {
     const original = host.chats.getState().threads[threadId];
     if (!original || !draft || draft.saving || current() !== draft) return;
+    const feedback = diffFeedback(notes, folder);
+    if (diffBudget(original.draft, feedback) < 0) return;
     const pending = { ...draft, saving: true };
     write(pending, draft);
     setError("");
@@ -170,20 +183,12 @@ export function useDiffReview(
         setError("Reopen Changes in this thread and try again.");
         return;
       }
-      const feedback = diffFeedback(notes, repository ? root.split(/[/\\]/).at(-1) : undefined);
-      const message = original.draft;
-      if (
-        new TextEncoder().encode(message ? message + "\n\n" + feedback : feedback).length > 32000
-      ) {
-        setError("Shorten the draft or remove a comment to fit the message.");
-        return;
-      }
       saving = true;
       await host.platform.remote.request({
         type: "thread",
         threadId,
         handoffPosition: original.handoffPosition,
-        action: { type: "appendDiffComments", draft: message, feedback },
+        action: { type: "appendDiffComments", draft: original.draft, feedback },
       });
       write(undefined, pending);
       if (mounted.current) {
@@ -227,7 +232,7 @@ export function useDiffReview(
             <Dialog.Portal>
               <Dialog.Overlay className="shade" />
               <Dialog.Content
-                className="dialog ws-confirm ws-review"
+                className="dialog ws-confirm ws-review ws-diff-review"
                 onOpenAutoFocus={() => {
                   origin.current =
                     document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -245,7 +250,7 @@ export function useDiffReview(
                 <Dialog.Description>
                   {review
                     ? "Check the latest diff and append these comments to your message. You decide when to send it."
-                    : `${editing?.path ?? path} · ${editing?.revision ?? revision} · ${lineLabel(open)}`}
+                    : `${open.path} · ${open.revision} · ${lineLabel(open)}`}
                 </Dialog.Description>
                 {review ? (
                   <>
@@ -270,7 +275,7 @@ export function useDiffReview(
                         <small>
                           {note.path} · {note.revision} · {lineLabel(note)}
                         </small>
-                        <code>{note.text}</code>
+                        <code ref={focusScrollableQuote}>{note.text}</code>
                         <div dir="auto">{note.comment}</div>
                         {stale.has(note) && (
                           <p role="alert">
@@ -281,13 +286,14 @@ export function useDiffReview(
                       </div>
                     ))}
                     {error && <p role="alert">{error}</p>}
+                    {sizeError && <p role="alert">{sizeError}</p>}
                     <div className="row">
                       <Dialog.Close className="soft-btn" disabled={checking}>
                         Back
                       </Dialog.Close>
                       <button
                         className="primary-btn"
-                        disabled={checking}
+                        disabled={checking || !!sizeError}
                         onClick={() => void append()}
                       >
                         {checking ? "Checking…" : "Add to draft"}
@@ -298,9 +304,10 @@ export function useDiffReview(
                   <CommentForm
                     form={discard.form}
                     threadId={threadId}
-                    detail={root + " · " + (editing?.path ?? path) + " · " + lineLabel(open)}
+                    detail={root + " · " + open.path + " · " + lineLabel(open)}
                     initial={editing?.comment}
                     quote={open.text}
+                    validate={validateDiffComment(message, notes, open, folder)}
                     save={(comment) => {
                       if (editing) {
                         const next = { ...editing, comment };
@@ -310,8 +317,7 @@ export function useDiffReview(
                         setOpen("review");
                         return;
                       }
-                      if (!revision) return false;
-                      update([...notes, { ...open, path, revision, comment }]);
+                      update([...notes, { ...open, comment }]);
                       setOpen(undefined);
                     }}
                   />
