@@ -33,6 +33,8 @@ Reconnecting preserves a host. Pairing again needs a fresh host and connection b
 
 Use `host.report` in UI callbacks. A rejected side chat used to overwrite the signed-in host's error. Give each host a separate request spy in the [thread details story](../../../libs/client/src/app/SidePanel.stories.tsx) and verify the recipient and both errors. Scope whole saved records by host too. Disabling the profiler once erased other hosts' timelines during cleanup. Clear saved panel tabs on fresh pairing because restoring a side chat also subscribes to it.
 
+An idle picker once showed models cached by an earlier story in the same window. Reset the session cache before each [agent failure story](../../../libs/client/src/chat/AgentFailure.stories.tsx). Compare the picker in both full Storybook runs because parallel windows can run the stories in different orders.
+
 Storybook configures agents on the local host only. A second host with no configured agents lost the Agent row, and clicking New side chat moved focus in the empty details screenshot. Configure the story host with `setInstalled`, assert the displayed agent and return to the details tab before comparing the original screenshot.
 
 Reserve direct connection status updates for the transport lifecycle. A pending terminal write used the same path and replaced the reconnect warning. Reject it alongside a thread action in the two-host test and check that neither action replays. Keep the side chat request and both error assertions in the [thread details story](../../../libs/client/src/app/SidePanel.stories.tsx) and check their values in [Electron](../../../apps/desktop/tests/story-states.ts). An unchanged screenshot cannot detect a command sent to the wrong host.

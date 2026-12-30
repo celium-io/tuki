@@ -20,7 +20,11 @@ import { useChats } from "./store";
 
 const meta = preview.meta({
   title: "Workspace/Agent failures",
-  beforeEach: setupWorkspace,
+  beforeEach() {
+    // Another story in the same window can leave a model list in the idle picker.
+    sessionStorage.clear();
+    return setupWorkspace();
+  },
   decorators: [workspaceFrame],
 });
 
@@ -90,11 +94,7 @@ export const SignedInWithQueue = meta.story({
 });
 
 export const OutdatedAgent = meta.story({
-  beforeEach() {
-    // An earlier session can leave its model list behind.
-    sessionStorage.clear();
-    show({ agentFailure: outdated });
-  },
+  beforeEach: () => show({ agentFailure: outdated }),
   render: () => <CurrentConversation />,
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByRole("alert")).toHaveTextContent("Update the agent");
@@ -122,6 +122,7 @@ export const FirstMessagePaused = meta.story({
     const picker = await within(document.body).findByRole("dialog");
     await expect(picker).toHaveTextContent("Queued messages stay paused");
     await expect(picker).not.toHaveTextContent(/history/);
+    await expect(within(picker).getAllByRole("option")).toHaveLength(2);
   },
 });
 
