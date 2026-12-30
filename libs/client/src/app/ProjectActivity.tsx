@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   CircleCheck,
@@ -127,13 +127,26 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const [more, setMore] = useState(false);
   const [mode, setMode] = useState<"rename" | "delete" | "links">();
   const [revision, setRevision] = useState("");
-  const origin = useRef<{ button: HTMLButtonElement; id: string } | null>(null);
+  const origin = useRef<HTMLButtonElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const view = useRef<HTMLButtonElement>(null);
   const detail = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const focusBoard = useCallback(() => {
+    (add.current?.disabled ? view.current : add.current)?.focus();
+  }, []);
+  // A later graph refresh can remove the button after the dialog has returned focus.
+  const trackButton = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      return () => {
+        if (document.activeElement === button) focusBoard();
+      };
+    },
+    [focusBoard],
+  );
   function select(id: string, button?: HTMLButtonElement) {
-    if (button) origin.current = { button, id };
+    if (button) origin.current = button;
     setSelected(id);
     setMode(undefined);
     state.setError("");
@@ -332,7 +345,11 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
         <div className="pa-impact">
           <GitFork aria-hidden="true" />
           <div>
-            <button key={impact[0]} onClick={(event) => select(impact[0], event.currentTarget)}>
+            <button
+              key={impact[0]}
+              ref={trackButton}
+              onClick={(event) => select(impact[0], event.currentTarget)}
+            >
               <strong>
                 {name(byId.get(impact[0])!.parentId)} · {byId.get(impact[0])!.title}
               </strong>
@@ -421,6 +438,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                   return (
                     <button
                       key={t.taskId}
+                      ref={trackButton}
                       data-run={t.taskId}
                       data-status={t.stage ?? t.status}
                       data-impact={impact?.[0] === t.taskId}
@@ -524,9 +542,10 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
               preserveNewFocus(event);
               if (event.defaultPrevented) return;
               event.preventDefault();
-              const button = origin.current?.button;
-              const fallback = add.current?.disabled ? view.current : add.current;
-              (button?.isConnected && !button.disabled ? button : fallback)?.focus();
+              const button = origin.current;
+              origin.current = null;
+              if (button?.isConnected && !button.disabled) button.focus();
+              else focusBoard();
             }}
           >
             <div className="row">
@@ -659,11 +678,8 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                                 : { action: "rename", taskId: task.taskId, title },
                             )
                           ) {
-                            if (mode === "delete") {
-                              // The deleted card can still be mounted until the next graph arrives.
-                              if (origin.current?.id === selected) origin.current = null;
-                              select("");
-                            } else setMode(undefined);
+                            if (mode === "delete") select("");
+                            else setMode(undefined);
                           }
                         }}
                       >

@@ -9,7 +9,7 @@ Start with the nearest existing control and its [Storybook story](../../../DEVEL
 
 ## Dialog focus
 
-Project activity opens one dialog from several buttons. Without a registered trigger, closing it left focus on the document and Tab restarted at the app header. Keep the original button through linked tasks and use a board fallback if it disappears. In the [task journey](../../../e2e/conversations/delegated-tasks.spec.ts), check the next Tab stop, remote deletion, controls replaced during edits and focus in the destination thread.
+Project activity opens one dialog from several buttons. Without a registered trigger, closing it left focus on the document and Tab restarted at the app header. Keep the original button through linked tasks and use a board fallback if it disappears. A refresh can remove a focused button or add a picker after the user has moved on. In the [task journeys](../../../e2e/conversations/delegated-tasks.spec.ts), check the next Tab stop, both kinds of refresh and focus in the destination thread.
 
 Automatic focus on a dialog button once opened a tooltip that consumed Escape. In [agent sessions](../../../apps/desktop/tests/agents/sessions.spec.ts), wait past the hint delay before pressing Escape. Reopen and Tab to the next button. That deliberate hint should dismiss first.
 
