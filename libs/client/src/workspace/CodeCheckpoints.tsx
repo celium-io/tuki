@@ -119,6 +119,7 @@ export function CodeCheckpoints({
               <strong>
                 <bdi>{selected.path}</bdi>
               </strong>
+              {selected.lineEndings && <p>{selected.lineEndings}</p>}
               {selected.patch !== undefined ? (
                 <PatchExcerpt text={selected.patch} label="Restore preview" />
               ) : (
