@@ -440,7 +440,7 @@ pub(super) async fn session(
                     action: tuki_protocol::ThreadAction::SetDraft { .. }
                         | tuki_protocol::ThreadAction::ReturnToParent { .. }, ..
                 }));
-                let publish_first = editing_draft || matches!(command, Ok(Cmd::OpenHomeDraft { .. } | Cmd::DraftTask { .. } | Cmd::Thread {
+                let publish_first = editing_draft || matches!(command, Ok(Cmd::OpenHomeDraft { .. } | Cmd::ThreadImpact { .. } | Cmd::DraftTask { .. } | Cmd::Thread {
                     action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
                         | tuki_protocol::ThreadAction::AppendPlanComments { .. }
                         | tuki_protocol::ThreadAction::InsertDraftText { .. }

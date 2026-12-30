@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 // Largest millisecond timestamp that a JavaScript Date can display.
 pub(in crate::runtime) const MAX_WAKE_TIME: u64 = 8_640_000_000_000_000;
 
+#[derive(Clone, Copy)]
 pub(in crate::runtime) enum Change {
     Archive(bool),
     Delete,
@@ -360,7 +361,7 @@ impl Data {
         Ok(())
     }
 
-    fn family(&self, id: &str, change: &Change, local: bool) -> Result<HashSet<String>> {
+    pub(super) fn family(&self, id: &str, change: &Change, local: bool) -> Result<HashSet<String>> {
         let jobs = self.jobs.thread_ids();
         let mut ids = HashSet::from([id.to_owned()]);
         if let Change::Archive(archived) = change {
@@ -382,7 +383,11 @@ impl Data {
             }
             ids.insert(side.id());
         }
-        if !ids.is_disjoint(&jobs) {
+        Ok(ids)
+    }
+
+    fn require_idle(&self, ids: &HashSet<String>) -> Result<()> {
+        if !ids.is_disjoint(&self.jobs.thread_ids()) {
             return Err(
                 "Finish or cancel queued and running jobs before archiving or deleting.".into(),
             );
@@ -392,7 +397,7 @@ impl Data {
                 "Stop this turn and any running side chats or background work before archiving or deleting.".into(),
             );
         }
-        Ok(ids)
+        Ok(())
     }
 
     pub(in crate::runtime) fn needs_replacement(&self, id: &str, change: &Change) -> bool {
@@ -415,6 +420,7 @@ impl Data {
         id: &str,
         change: Change,
         scratch: Option<tuki_protocol::ProjectFolder>,
+        boards: crate::storage::BoardVersions,
     ) -> Result<()> {
         let t = self.thread(id)?;
         if let Change::Archive(archived) = change
@@ -425,6 +431,13 @@ impl Data {
         let workspace = t.meta.workspace.clone();
         let parent = t.meta.fields["parentId"].as_str().map(str::to_owned);
         let ids = self.family(id, &change, viewer.is_none())?;
+        self.require_idle(&ids)?;
+        if viewer.is_some()
+            && !matches!(change, Change::Archive(false))
+            && (ids.len() != boards.len() || !ids.iter().all(|key| boards.contains_key(key)))
+        {
+            return Err("This thread changed. Close and review it again.".into());
+        }
         if matches!(change, Change::Delete) {
             let impact = self.thread_impact(id)?;
             if impact.remote_tasks > 0 {
@@ -454,6 +467,7 @@ impl Data {
                 store
                     .run(ArchiveThreads {
                         ids: ids.iter().cloned().collect(),
+                        boards,
                         owner: id.to_owned(),
                         archived,
                         replacement,
@@ -463,6 +477,7 @@ impl Data {
                     let t = self.thread(key)?;
                     t.disconnect();
                     t.meta.fields["archived"] = json!(archived);
+                    t.archive_revision = uuid();
                     if archived && key != id && t.meta.fields["sideChat"] != true {
                         t.meta.fields["archivedWith"] = t.meta.fields["parentId"].clone();
                     } else if let Some(fields) = t.meta.fields.as_object_mut() {
@@ -478,6 +493,7 @@ impl Data {
                 store
                     .run(Remove {
                         ids: ids.iter().cloned().collect(),
+                        boards,
                         parent: parent.clone(),
                         replacement,
                     })
@@ -636,7 +652,14 @@ async fn archive_and_restore_reject_a_side_chat_in_another_project() -> Result<(
         }
         let before = store.run(Threads).await?;
         let result = data
-            .change_history(&store, None, "parent", Change::Archive(!archived), None)
+            .change_history(
+                &store,
+                None,
+                "parent",
+                Change::Archive(!archived),
+                None,
+                Default::default(),
+            )
             .await;
         assert_eq!(
             result.unwrap_err().to_string(),

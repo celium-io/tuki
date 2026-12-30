@@ -379,9 +379,13 @@ export const chatActions = perHost((host: Host) => {
     return selectThread(threadId, showMatch);
   }
 
-  const setArchived = (id: string | Thread, archived: boolean, onError = reportAction) =>
-    requestAction(id, { type: "setArchived", archived }).catch(onError);
-  const deleteThread = (id: Thread) => action(id, { type: "deleteThread" });
+  const restoreThread = (id: string | Thread, onError = reportAction) =>
+    requestAction(id, { type: "setArchived", archived: false }).catch(onError);
+  const removeThread = (thread: Thread, archive: boolean, review: string) =>
+    requestAction(
+      thread,
+      archive ? { type: "setArchived", archived: true, review } : { type: "deleteThread", review },
+    );
   function returnToParent(parent: Thread, child: Thread, mentionAt?: number) {
     if (!child.answerRevision || parent.draftRevision === undefined) {
       report(new Error("Refresh the conversation before adding the answer."));
@@ -658,8 +662,8 @@ export const chatActions = perHost((host: Host) => {
     selectThread,
     selectMessage,
     dismissError: () => reportTo(host),
-    setArchived,
-    deleteThread,
+    restoreThread,
+    removeThread,
     returnToParent,
     messageLinks,
     submit,

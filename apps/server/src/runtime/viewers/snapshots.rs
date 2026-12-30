@@ -74,7 +74,8 @@ struct SummaryRevision {
     background: bool,
     transient: bool,
     no_history: bool,
-    attachments: Option<u64>,
+    attachments: bool,
+    outbox_revision: u64,
     plan: u32,
     diff: u32,
     share: u32,
@@ -420,7 +421,8 @@ impl Hub {
                     && thread.outbox.stash.is_empty()
                     && thread.outbox.pending.is_none()
                     && !meta.fields["pendingSession"].is_object(),
-                attachments: (!thread.outbox.images.is_empty()).then_some(thread.outbox_revision),
+                attachments: !thread.outbox.images.is_empty(),
+                outbox_revision: thread.outbox_revision,
                 plan: thread.outbox.plan_revision,
                 diff: thread.outbox.diff_revision,
                 share: thread.outbox.last_share.as_ref().map_or(0, |s| s.revision),
@@ -528,7 +530,10 @@ impl Hub {
             if revision.no_history {
                 summary["noHistory"] = json!(true);
             }
-            if revision.attachments.is_some() {
+            if (!phone || workspace) && revision.outbox_revision != 0 {
+                summary["outboxRevision"] = json!(revision.outbox_revision);
+            }
+            if revision.attachments {
                 summary["hasAttachments"] = json!(true);
                 if !phone || workspace {
                     summary["draftAttachmentIds"] = thread

@@ -41,6 +41,18 @@ export interface ScriptedWorkspace {
   close(): Promise<void>;
 }
 
+export async function deleteReviewedThread(desktop: Page, id: string) {
+  await desktop.evaluate(async (threadId) => {
+    const { review } = await window.tuki.remote.request({ type: "threadImpact", threadId });
+    if (!review) throw new Error("Missing deletion review");
+    await window.tuki.remote.request({
+      type: "thread",
+      threadId,
+      action: { type: "deleteThread", review },
+    });
+  }, id);
+}
+
 // The desktop can be ready while its browser host is still reconnecting.
 export async function openBrowserViewer(web: Page, data: string) {
   const server = JSON.parse(await readFile(join(data, "running.json"), "utf8"));
