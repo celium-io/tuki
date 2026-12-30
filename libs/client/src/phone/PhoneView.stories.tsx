@@ -543,13 +543,16 @@ export const OrganizedThreads = meta.story({
   },
 });
 
+const checkout = "D:/trees/forecast";
 export const ThreadList = meta.story({
   render: () => <Phone origin={origin} forget={forget} />,
   beforeEach() {
     useChats.setState(({ threads }) => ({
-      projects: [thread.workspace, atlas],
+      projects: [thread.workspace, atlas, checkout],
+      automatedWorktrees: [checkout],
       projectFolders: [
         { id: "atlas", root: atlas, name: "Field guide", kind: "external", primary: true },
+        { id: "atlas", root: checkout, name: "Field guide", kind: "worktree", primary: false },
       ],
       threads: {
         ...threads,
@@ -636,6 +639,10 @@ export const ThreadList = meta.story({
     await userEvent.clear(search);
     await expect(request).not.toHaveBeenCalled();
     const project = rows.getByRole("combobox", { name: "New thread in project" });
+    const automated = rows.getByRole("option", { name: "Field guide / forecast" });
+    await expect(automated).toHaveValue(checkout);
+    useChats.setState({ automatedWorktrees: [] });
+    await waitFor(() => expect(automated).not.toBeInTheDocument());
     await expect(rows.getByRole("option", { name: "Field guide" })).toHaveValue(atlas);
     request.mockRejectedValueOnce(new Error("The project could not be opened."));
     await userEvent.selectOptions(project, atlas);
