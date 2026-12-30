@@ -229,6 +229,7 @@ test("reply review keeps stale prompts keyboard accessible and retries on a phon
     "click",
     "toHaveValue",
     "toBeDisabled",
+    "toHaveTextContent",
     "toBeEnabled",
     "toHaveTextContent",
     "toBeDisabled",
@@ -978,7 +979,7 @@ test("empty threads check the branch above the composer's left edge and centered
 
 test("the destination heading cannot replace checking cancellation and the new thread request", () => {
   const id = "workspace-client--project-choice";
-  const cancel = ["click", "toBeNull", "keyboard", "toHaveFocus", "toBeNull"];
+  const cancel = ["click", "toHaveLength", "toBeNull", "keyboard", "toHaveFocus", "toBeNull"];
   const current = ["keyboard", "toBeChecked", "click", "toHaveBeenCalled"];
   const choose = ["click", "click", "toHaveBeenCalledExactlyOnceWith", "toBeEnabled"];
   const calls = [...cancel, ...current, ...choose];
