@@ -594,6 +594,29 @@ export const ManualTaskRecovery = meta.story({
     const detail = within(
       await within(document.body).findByRole("dialog", { name: "Review orchard map" }),
     );
+    const screen = within(document.body);
+    await userEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    const input = screen.getByLabelText("Task title");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Check irrigation");
+    const graph = await window.tuki.remote.request({
+      type: "taskGraph",
+      threadId: thread.id,
+      root: thread.workspace,
+    });
+    graph.tasks.find((t) => t.taskId === "manual:1")!.title = "Inspect orchard map";
+    mocked(window.tuki.remote.request).mockResolvedValueOnce({ ...graph, revision: "changed" });
+    useChats.setState({ taskGraphRevision: "changed" });
+    await expect(await screen.findByRole("dialog", { name: "Inspect orchard map" })).toBeVisible();
+    await expect(screen.getByLabelText("Task title")).toHaveValue("Check irrigation");
+    await expect(screen.getByRole("button", { name: "Save title" })).toBeDisabled();
+    await expect(screen.getByRole("button", { name: "Keep my title" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Keep my title" }));
+    await expect(screen.getByRole("button", { name: "Save title" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Discard edit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+    useChats.setState({ taskGraphRevision: "restored" });
+    await expect(await screen.findByRole("dialog", { name: "Review orchard map" })).toBeVisible();
     await userEvent.click(detail.getByRole("button", { name: "Create draft" }));
     await expect(await detail.findByRole("alert")).toHaveTextContent("Tasks changed.");
     const previous = useChats.getState().threads;
