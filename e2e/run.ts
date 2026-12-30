@@ -16,6 +16,7 @@ export function playwrightRuns(args: string[], cpus: number, ci: boolean) {
     "session-options",
     "delegated-tasks",
     "managed-jobs",
+    "quote-selection",
     "phone-reliability",
     "workflow-editor",
   ].join("|")})\.spec\.ts`;

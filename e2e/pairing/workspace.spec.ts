@@ -73,10 +73,38 @@ test("a paired workspace edits and stages a project file, reconnects and loses a
     const preview = page.getByLabel("File contents", { exact: true });
     await expect(preview).toContainText("Old map");
     await expect(button(page, "Edit file")).toHaveCount(0);
+    const reason = page.getByText("Read only · Mixed line endings");
+    await expect(reason).toBeInViewport();
+    await writeFile(map, "Old map\rLegend\r");
+    await button(page, "Refresh").click();
+    await expect(page.getByText("Read only · Bare CR line endings")).toBeInViewport();
+    await expect(reason).toHaveCount(0);
+    await expect(button(page, "Edit file")).toHaveCount(0);
+    expect(await readFile(map, "utf8")).toBe("Old map\rLegend\r");
     await writeFile(map, "New map\nLegend\n");
     await button(page, "Refresh").click();
     await expect(preview).toContainText("New map");
+    await expect(page.getByText(/Read only ·/)).toHaveCount(0);
     await expect(button(page, "Edit file")).toBeEnabled();
+    await button(page, "Edit file").click();
+    const editor = page.getByLabel("Edit file contents");
+    await editor.press("End");
+    await page.keyboard.type(" draft");
+    await writeFile(map, "Other map\r\nLegend\n");
+    await button(page, "Save changes").click();
+    await button(page, "Reload latest").click();
+    await button(page, "Discard changes").click();
+    await expect(page.getByRole("dialog").getByRole("alert")).toHaveText(
+      "Read only · Mixed line endings",
+    );
+    await expect(editor).toContainText("New map draft");
+    await expect(button(page, "Save changes")).toBeDisabled();
+    expect(await readFile(map, "utf8")).toBe("Other map\r\nLegend\n");
+    await writeFile(map, "New map\nLegend\n");
+    await button(page, "Reload latest").click();
+    await button(page, "Discard changes").click();
+    await expect(editor).not.toContainText("draft");
+    await button(page, "Cancel").click();
     await button(page, "Browse files").click();
     await button(page, "route.md").click();
     const edit = async (target: Page, text: string) => {
@@ -440,9 +468,46 @@ test("workspace terminal requires an explicit grant and disconnecting removes th
     await button(page, "Disconnect this device").click();
     await button(page, "Cancel").click();
     await expect(button(page, "Terminal")).toBeVisible();
+    const held = Promise.withResolvers<void>();
+    const retry = Promise.withResolvers<void>();
+    let requests = 0;
+    await page.route("**/pair", async (route) => {
+      if (++requests === 1) {
+        await held.promise;
+        return route.abort();
+      }
+      await retry.promise;
+      return route.continue();
+    });
     await button(page, "Disconnect this device").click();
-    await button(page, "Disconnect").click();
+    await button(page, "Disconnect").press("Enter");
+    await expect(button(page, "Disconnecting…")).toBeDisabled();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("status")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Control+b");
+    await expect(dialog.getByRole("status")).toBeFocused();
+    await expect(page.locator(".workspace-host")).toBeVisible();
+    await page.setViewportSize({ width: 620, height: 800 });
+    await expect(page.locator(".desk")).toHaveAttribute("data-compact", "true");
+    await expect(button(page, "Disconnecting…")).toBeDisabled();
+    await page.setViewportSize({ width: 740, height: 280 });
+    await expect(page.locator(".desk")).toHaveAttribute("data-compact", "false");
+    held.resolve();
+    await expect(dialog.getByRole("alert")).toContainText("Check Phone access");
+    await expect(dialog.getByRole("alert")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(button(page, "Cancel")).toBeFocused();
+    await expect(button(page, "Try again")).toBeInViewport({ ratio: 1 });
+    await expect(button(page, "Cancel")).toBeInViewport({ ratio: 1 });
+    expect(requests).toBe(1);
+    await button(page, "Try again").press("Enter");
+    await expect(dialog.getByRole("status")).toBeFocused();
+    await page.keyboard.press("Control+b");
+    await expect(page.locator(".workspace-host")).toBeVisible();
+    retry.resolve();
     await expect(page.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+    expect(requests).toBe(2);
     expect(
       await desktop.evaluate(
         async () => (await window.tuki.managePhones!({ action: "list" })).devices,

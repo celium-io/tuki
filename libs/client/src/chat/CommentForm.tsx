@@ -1,7 +1,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useFormDiscard } from "../host/editorDrafts";
-import { useUnfinishedComment } from "../host/UnsavedEdits";
+import { useHost } from "../host/host";
+import { editSource, useUnfinishedComment } from "../host/UnsavedEdits";
 
 export function useCommentForm() {
   const guard = useFormDiscard();
@@ -20,29 +21,43 @@ export function useCommentForm() {
 export function CommentForm({
   form: { pending, ...form },
   threadId,
-  title,
+  detail,
   quote,
   initial,
+  validate,
   save,
 }: {
   form: ReturnType<typeof useCommentForm>["form"];
   threadId: string;
-  title: string;
+  detail?: string;
   quote: string;
   initial?: string;
+  validate?: (comment: string) => string | undefined;
   save: (comment: string) => void | false;
 }) {
+  const errorId = useId();
+  const [text, setText] = useState(initial ?? "");
+  const error = validate?.(text.trim());
   // An expired link can remove the form without asking the reviewer to close it.
-  const [identity] = useState(() => ({ key: threadId + ":" + crypto.randomUUID(), title }));
+  const host = useHost();
+  const [identity] = useState(() => ({
+    key: crypto.randomUUID(),
+    threadId,
+    detail,
+    title: host.chats.getState().threads[threadId]?.title,
+  }));
   const [, recover] = useUnfinishedComment(identity.key);
   useLayoutEffect(
     () => () => {
       if (pending.current) {
-        recover({ title: identity.title, text: pending.current });
+        recover({
+          source: editSource(host, identity.threadId, identity.detail, identity.title),
+          text: pending.current,
+        });
         pending.current = undefined;
       }
     },
-    [identity, pending, recover],
+    [host, identity, pending, recover],
   );
   return (
     <form
@@ -50,7 +65,7 @@ export function CommentForm({
       onSubmit={(event) => {
         event.preventDefault();
         const comment = new FormData(event.currentTarget).get("comment")?.toString().trim();
-        if (comment && save(comment) !== false) pending.current = undefined;
+        if (comment && !validate?.(comment) && save(comment) !== false) pending.current = undefined;
       }}
     >
       <code dir="auto">{quote}</code>
@@ -69,22 +84,31 @@ export function CommentForm({
           }
         }}
         aria-label="Comment"
+        autoFocus={initial !== undefined && !!validate}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
         placeholder="What should change?"
         onChange={(event) => {
           const { value } = event.target;
+          if (validate) setText(value);
           pending.current = value !== initial && value.trim() ? value : undefined;
           event.target.setCustomValidity(value.trim() ? "" : "Enter a comment.");
         }}
         required
-        maxLength={32000}
+        maxLength={validate ? undefined : 32000}
         dir="auto"
         rows={3}
       />
+      {error && (
+        <p id={errorId} role="alert">
+          {error}
+        </p>
+      )}
       <div className="row">
         <Dialog.Close type="button" className="soft-btn">
           Cancel
         </Dialog.Close>
-        <button className="primary-btn" type="submit">
+        <button className="primary-btn" type="submit" disabled={!!error}>
           {initial === undefined ? "Add comment" : "Save comment"}
         </button>
       </div>

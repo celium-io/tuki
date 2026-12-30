@@ -30,6 +30,7 @@ const confirmations = new Map([
 ]);
 
 const phoneControls = new Set([
+  "workspace-client--review-queue",
   "workspace-files-and-changes--html-link",
   "chat-reply-suggestions--retry",
   "chat-plan-review--add-comment",
@@ -843,7 +844,9 @@ export async function checkStoryResult(page: Page, id: string) {
       await expect(page.getByRole("textbox", { name: /Unfinished comment/ })).toHaveValue(
         "Check the report",
       );
-      return expect(button("Discard local copy")).toBeInViewport({ ratio: 1 });
+      return expect(
+        button("Discard local copy · Unsaved edits · Unfinished comment · Plan step 2"),
+      ).toBeInViewport({ ratio: 1 });
     case "chat-plan-review--changed-plan":
       await expect(page.getByRole("checkbox")).not.toBeChecked();
       return expect(button("Add to draft")).toBeDisabled();
@@ -888,6 +891,11 @@ export async function checkStoryResult(page: Page, id: string) {
     }
     case "workspace-client--narrow-tools":
       return expect(page.getByRole("menuitem", { name: /Files/ })).toBeVisible();
+    case "workspace-client--review-queue":
+      return expect(page.getByRole("listitem")).toHaveText([
+        "South.txt · text/plain · 2 bytes",
+        "Pasted image · image/png · 3 bytes",
+      ]);
     case "workspace-client--long-queue":
       return expect(button("Show all 4 queued messages")).toHaveAttribute("aria-expanded", "false");
     case "preferences-settings--search-settings":
@@ -917,7 +925,7 @@ export async function checkStoryResult(page: Page, id: string) {
       await expect(button("Browser")).toHaveCount(0);
       return expect(button("Stage src/test.ts")).toBeEnabled();
     case "workspace-client--disconnect-workspace-failed":
-      return expect(alert).toContainText("Revoke this device on the host.");
+      return expect(alert).toContainText("Check Phone access on your computer.");
     case "workspace-files-and-changes--discard-review":
       return expect(button("Discard changes")).toBeEnabled();
     case "workspace-files-and-changes--create-file":
@@ -1063,9 +1071,10 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(button("Disconnect")).toBeEnabled();
     case "workspace-phone--disconnect-pending":
       await expect(button("Cancel")).toBeDisabled();
-      return expect(button("Disconnect")).toBeDisabled();
+      return expect(button("Disconnecting…")).toBeDisabled();
     case "workspace-phone--disconnect-failed":
-      return expect(alert).toContainText("Unable to remove this device");
+      await expect(alert).toContainText("Check Phone access on your computer.");
+      return expect(button("Try again")).toBeEnabled();
     case "workspace-phone--disconnected":
     case "workspace-phone--disconnect-retry":
       return expect(button("Pair device")).toBeDisabled();
