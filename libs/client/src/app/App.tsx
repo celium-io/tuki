@@ -1124,6 +1124,7 @@ function ConnectedWorkspace({
           key={thread.workspace}
           workspace={thread.workspace}
           action={palette}
+          sideLabel={panel.labelFor}
           sideChats={palette === "attach" && !attachTo ? panel.saved : []}
           referenceChat={(childId) => {
             setPalette(undefined);

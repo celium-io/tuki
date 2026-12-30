@@ -8,6 +8,10 @@ import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 const longCommand = "echo " + "sample ".repeat(112) + "; end-marker";
+const sideTrace = process.env.TUKI_TEST_SIDE_TRACE;
+function traceSide(event: object) {
+  if (sideTrace) appendFileSync(sideTrace, JSON.stringify({ peer: process.pid, ...event }) + "\n");
+}
 let sessionId = "test-session";
 let saved: { sessionId: string; title: string; archived: boolean } | undefined = {
   sessionId: "external",
@@ -255,6 +259,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       .filter((b) => b.type === "text")
       .map((b) => b.text)
       .join("\n");
+    traceSide({ text });
     if (process.env.TUKI_TEST_WAKE_CHECKPOINT && text.startsWith("Tuki delegation ")) {
       const messageId = "wake-" + id;
       update({ sessionUpdate: "user_message_chunk", messageId, content: { type: "text", text } });
@@ -821,6 +826,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       update({ sessionUpdate: "subagent_update", sessionId: "child", title: "Reviewer" });
       say("Session " + sessionId);
     } else if (
+      (sideTrace && text.endsWith("approval")) ||
       text === "approval" ||
       text === "long approval" ||
       text === "hold checklist" ||
@@ -1046,6 +1052,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(pending, { stopReason: "end_turn" });
   }
   if (id === "ask" && result?.outcome?.outcome === "selected") {
+    traceSide({ decision: result.outcome.optionId });
     say("Permission: " + result.outcome.optionId);
     reply(pending, { stopReason: "end_turn" });
   }

@@ -1,3 +1,4 @@
+import { sideChatLabels } from "../model/chatLabels";
 import { RelativeTime } from "../app/RelativeTime";
 import { memo } from "react";
 import { useStore } from "zustand";
@@ -24,16 +25,18 @@ function projectGroups(host: LinkedHost, search: string) {
   for (const project of host.projects)
     if (project.primary && project.id)
       groups.set(project.id, { title: project.title || project.name, rows: [] });
+  const labels = sideChatLabels(host.threads);
   const query = search.trim().toLowerCase();
   for (const [id, thread] of host.threads) {
+    const title = labels.get(id) ?? thread.title;
     const key = folders.get(thread.workspace) ?? thread.workspace;
     const group = groups.get(key) ?? { title: key ? thread.workspace : "No Project", rows: [] };
     if (
       query &&
-      ![host.name, group.title, thread.title].some((text) => text.toLowerCase().includes(query))
+      ![host.name, group.title, title].some((text) => text.toLowerCase().includes(query))
     )
       continue;
-    group.rows.push([id, thread]);
+    group.rows.push([id, title === thread.title ? thread : { ...thread, title }]);
     groups.set(key, group);
   }
   return Array.from(groups).filter(([, group]) => !query || group.rows.length);
