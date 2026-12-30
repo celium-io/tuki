@@ -342,6 +342,12 @@ const required = new Map<string, string[]>([
   [
     "workspace-client--application",
     [
+      "toHaveValue",
+      "toHaveBeenCalled",
+      "toHaveBeenCalled",
+      "toHaveBeenCalled",
+      "toBeEnabled",
+      "toBeDisabled",
       "toHaveTextContent",
       "toBeEmptyDOMElement",
       "toHaveBeenCalled",
