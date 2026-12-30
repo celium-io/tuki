@@ -6,12 +6,8 @@ import { linkedHosts, openLinkedHost } from "@tuki/testing/linked-hosts";
 import { peer } from "@tuki/testing/paths";
 import { freePort } from "@tuki/testing/phone-host";
 import { button, openPhone, openPairingHost } from "../fixtures/phone-browser.ts";
-import {
-  deleteReviewedThread,
-  openBrowserViewer,
-  test,
-  type ScriptedWorkspace,
-} from "../fixtures/scripted-workspace.ts";
+import { deleteReviewedThread } from "../fixtures/desktop.ts";
+import { openBrowserViewer, test, type ScriptedWorkspace } from "../fixtures/scripted-workspace.ts";
 
 test.use({ ignoreHTTPSErrors: true, trace: "off" });
 

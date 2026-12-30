@@ -589,11 +589,12 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     });
   assert.deepEqual(change("e2e/playwright.config.ts"), shell);
   assert.deepEqual(change("e2e/run.ts"), shell);
-  // The boundary tests import the runner, so its types reach the root program.
-  assert.match(
-    selection("e2e/run.ts").groups.find(({ name }) => name === "verify-static")!.targets,
-    /e2e:typecheck.*root:typecheck/,
-  );
+  // Boundary tests and documentation captures import these files into the root program.
+  for (const file of ["run", "fixtures/scripted-workspace", "fixtures/phone-browser"])
+    assert.match(
+      selection("e2e/" + file + ".ts").groups.find(({ name }) => name === "verify-static")!.targets,
+      /e2e:typecheck.*root:typecheck/,
+    );
   const guidance = { ...docs, sites: [], coverage: "server" };
   const tooling = { ...guidance, groups: ["verify-static"] };
   const skill = ".agents/skills/tuki-client/SKILL.md";
@@ -738,7 +739,7 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   assert.deepEqual(change("DEVELOPMENT.md"), { ...docs, sites: [] });
   assert.deepEqual(change("README.md", "e2e/conversations/references.spec.ts"), browser);
   assert.deepEqual(change("libs/client/src/chat/Message.tsx"), ui);
-  for (const name of ["attention", "automationHistory", "home"])
+  for (const name of ["attention", "automationHistory", "chatLabels", "home"])
     assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
       ...ui,
       mutations: ["whiteboard"],

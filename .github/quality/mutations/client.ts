@@ -113,6 +113,7 @@ const sketchImports = [
   "src/model/activity.ts",
   "src/model/attention.ts",
   "src/model/automationHistory.ts",
+  "src/model/chatLabels.ts",
   "src/model/home.ts",
   "src/model/model.ts",
   "src/platform/preferences.ts",

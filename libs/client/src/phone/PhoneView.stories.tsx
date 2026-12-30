@@ -329,7 +329,19 @@ export const Reconnecting = meta.story({
     }));
     useChats.setState({ chats: { maps: { ...chat, entries } } });
     await canvas.findByText("Trail 299");
-    canvasElement.querySelector(".transcript-scroll")!.scrollTo(0, 0);
+    const scroll = canvasElement.querySelector(".transcript-scroll")!;
+    const bottom = () => scroll.scrollHeight - scroll.clientHeight;
+    // The last row mounts before the virtualizer finishes following the append.
+    // Wait for two frames at the same end before scrolling away from it.
+    await waitFor(async () => {
+      const end = bottom();
+      for (let frame = 0; frame < 2; frame++) {
+        await new Promise(requestAnimationFrame);
+        if (end <= 0 || bottom() !== end || Math.abs(scroll.scrollTop - end) > 1)
+          throw new Error("Waiting for the transcript to settle at the latest message");
+      }
+    });
+    scroll.scrollTo(0, 0);
     await canvas.findByText("Trail 0");
     flushSync(() => useChats.setState({ disconnected: true }));
     useChats.setState({

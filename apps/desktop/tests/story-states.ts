@@ -175,6 +175,7 @@ const required = new Set([
   "workspace-client--manual-task-recovery",
   "workspace-client--missing-coding-scores",
   "workspace-client--narrow-account-header",
+  "workspace-client--narrow-activity",
   "workspace-client--narrow-tools",
   "workspace-client--paired-workspace",
   "workspace-client--pending-session-setup",
@@ -267,6 +268,7 @@ const required = new Set([
   "workspace-pinned-phrases--add-to-draft",
   "workspace-pinned-phrases--save-failed",
   "workspace-pinned-phrases--send",
+  "workspace-pinned-phrases--side-chat-command",
   "workspace-project-actions--allow-unattended-runs",
   "workspace-project-actions--broken-configuration",
   "workspace-project-actions--broken-setup-hook",
@@ -795,7 +797,12 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-client--manual-task-recovery":
       await expect(button("Create draft")).toHaveCount(0);
       await expect(alert).toHaveCount(0);
-      return expect(button("Continue")).toBeEnabled();
+      await expect(button("Continue")).toBeEnabled();
+      return expect(button("Close task")).toBeFocused();
+    case "workspace-client--narrow-activity":
+      await expect(alert).toContainText("Tasks changed.");
+      await expect(button("Create task")).toBeEnabled();
+      return expect(button("Close task")).toBeFocused();
     case "workspace-client--project-activity-board":
       await expect(page.getByRole("button", { name: "Trace impact" })).toBeVisible();
       return expect(
@@ -992,6 +999,9 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-files-and-changes--stale-file":
       await expect(alert).toContainText("File changed.");
       return expect(page.getByLabel("Edit file contents")).toContainText("Updated");
+    case "workspace-pinned-phrases--side-chat-command":
+      await expect(page.getByText(/Remove \/side to send here/)).toBeVisible();
+      return expect(button("Send message")).toBeDisabled();
     case "workspace-pinned-phrases--send":
       return expect(button("What have we done so far?")).toBeEnabled();
     case "workspace-pinned-phrases--add-to-draft":

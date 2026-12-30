@@ -25,7 +25,9 @@ test("the same side chat code identifies each approval and each answer", async (
   const inbox = (page: Page) => page.getByRole("region", { name: "Needs attention" });
   const parent = "Revise the garden twice";
   try {
-    await desktop.setViewportSize({ width: 1440, height: 920 });
+    // The Windows caption buttons follow the native window, even in a wider emulated viewport.
+    const win = await workspace.application.browserWindow(desktop);
+    await win.evaluate((window) => window.setContentSize(1024, 720));
     await button(desktop, "Settings").click();
     const projects = desktop.getByRole("region", { name: "Projects" });
     await projects.getByRole("textbox", { name: "Display name" }).fill("Atlas");
@@ -53,6 +55,7 @@ test("the same side chat code identifies each approval and each answer", async (
 
     for (const label of labels)
       await expect(phone.getByRole("button", { name: label })).toBeVisible();
+    await button(desktop, "Close panel").click();
     for (const page of [desktop, web, phone]) {
       await button(page, "Inbox 2").click();
       await expect(inbox(page).getByRole("button")).toHaveCount(2);
@@ -63,6 +66,11 @@ test("the same side chat code identifies each approval and each answer", async (
         await expect(row).toContainText("Atlas");
       }
     }
+    const pending = "Needs attention " + labels[1]!;
+    await button(desktop, "Side chats").click();
+    await desktop.getByRole("menuitem", { name: pending, exact: true }).click();
+    const selected = desktop.getByRole("tab", { selected: true, name: pending, exact: true });
+    await expect(selected).toBeInViewport();
     await inbox(web).getByRole("button", { name: labels[0]! }).click();
     await expect(web.locator(".crumb strong")).toHaveText(labels[0]!);
     await expect(button(web, "Allow once")).toBeVisible();
@@ -89,7 +97,8 @@ test("the same side chat code identifies each approval and each answer", async (
     await expect(phone.locator(".message.agent")).toContainText("Permission: deny");
     await expect(inbox(web).getByRole("button")).toHaveCount(1);
     await expect(inbox(web).getByRole("button", { name: labels[1]! })).toBeVisible();
-    await desktop.getByRole("tab", { name: labels[1]! }).click();
+    await expect(selected).toBeInViewport();
+    await selected.click();
     await button(desktop, "Allow once").click();
     await expect(desktop.locator(".side-view .message.agent")).toContainText("Permission: once");
     await button(phone, "Threads").tap();

@@ -1583,14 +1583,17 @@ test("remote execution protects an empty parent from viewer and agent provider c
   const impact = () => observer.request({ type: "threadImpact", threadId: parent });
   const board = await observer.request({ type: "taskGraph", threadId: parent, root: desk });
   assert.deepEqual(board.tasks, []);
-  assert.deepEqual(await impact(), {
+  const { review, ...summary } = await impact();
+  assert.ok(review);
+  assert.deepEqual(summary, {
     tasks: 0,
     unfinished: 0,
     remoteTasks: 1,
     subthreads: 0,
     checkout: null,
   });
-  await assert.rejects(p.act({ type: "deleteThread" }), /remote work/i);
+  const remove = () => p.act({ type: "deleteThread", review });
+  await assert.rejects(remove(), /remote work/i);
   const before = observer.views.length;
   await source.manage({ action: "unlink", id: link.id, revision: link.revision });
   await t.waitFor(
@@ -1598,6 +1601,7 @@ test("remote execution protects an empty parent from viewer and agent provider c
     wait,
   );
   assert.equal((await impact()).remoteTasks, 0);
+  await assert.rejects(remove(), /review/i);
   assert.equal((await configure()).provider, "codex");
   await t.waitFor(
     () => assert.ok(observer.views.some((v) => v.threads?.[parent]?.provider === "codex")),
