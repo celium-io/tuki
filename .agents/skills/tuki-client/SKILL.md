@@ -7,7 +7,7 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
-**Add to chat** once copied an unseen answer into a replacement draft. Bind every return action to the rendered child answer and parent draft. Remove a mention only with the successful append. In the [side answer journey](../../../e2e/conversations/side-answers.spec.ts), delay incoming frames while another viewer changes either value. Verify the draft on all three viewers and after reload.
+**Add to chat** once copied an unseen answer into a replacement draft. Bind every return action to the rendered child answer and parent draft. Remove a mention only with the successful append. In the [side answer journey](../../../e2e/conversations/side-answers.spec.ts), delay incoming frames while another viewer changes either value. Verify the draft on all three viewers and after reload. Compact layouts hide the main pane, so check the warning in the visible side chat and retry without reloading. Only the original warning should clear.
 
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
 

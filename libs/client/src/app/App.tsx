@@ -216,6 +216,13 @@ function ConnectedWorkspace({
     if (!side && wasDetails.current) sidebarButton.current?.focus();
     wasDetails.current = side === "details" || side === "timeline";
   }, [side]);
+  const sideError = useChats(
+    (s) =>
+      compact &&
+      s.errorSource?.type === "answer" &&
+      s.errorSource.parentId === selected &&
+      s.errorSource.childId === side,
+  );
   const sideThread = watching ? panel.threads[watching] : undefined;
   const sideChat = useChats((s) => (watching ? s.chats[watching] : undefined));
   const [attachTo, setAttachTo] = useState<string>();
@@ -802,7 +809,7 @@ function ConnectedWorkspace({
                   {side ? <PanelRightClose /> : <PanelRightOpen />}
                 </button>
               </header>
-              {errorStrip}
+              {!sideError && errorStrip}
               {manageHost && <BrowserStartup />}
               {manageHost && chat?.agentMessageRequest && (
                 <AgentMessageApproval
@@ -852,6 +859,7 @@ function ConnectedWorkspace({
             <Panel id="tools" minSize="310px" defaultSize="42%">
               <div className="side-view" onFocusCapture={markSide} onPointerDownCapture={markSide}>
                 <PanelTabs panel={panel} />
+                {sideError && errorStrip}
                 {side === "details" ? (
                   <ThreadDetails key={selected} panel={panel} />
                 ) : side === "timeline" ? (

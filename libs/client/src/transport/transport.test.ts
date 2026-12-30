@@ -2768,6 +2768,40 @@ async function openHost(remote: Platform["remote"], title: string, pairing?: str
   return ws;
 }
 
+test("an answer retry dismisses only its own previous warning", async () => {
+  const host = createHost("garden", () => api);
+  const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);
+  setWindow({ tuki: api });
+  const ws = await openHost(api.remote, "Garden");
+  const parent = { ...host.chats.getState().threads.id!, draftRevision: 1 };
+  function copy(id = "side") {
+    const done = chatActions(host).returnToParent(parent, {
+      ...parent,
+      id,
+      answerRevision: "lake",
+    });
+    const ticket = ws.last.id;
+    return async (error?: string) => {
+      ws.receive({ id: ticket, error, value: null });
+      await done;
+    };
+  }
+  await copy()("Changed");
+  await copy("other")();
+  assert.equal(host.chats.getState().error, "Error: Changed");
+  const retry = copy();
+  await copy()("Changed");
+  await retry();
+  assert.equal(host.chats.getState().error, "Error: Changed");
+  await copy()();
+  assert.equal(host.chats.getState().error, undefined);
+  await copy()("Changed");
+  const pending = copy();
+  host.report("Cannot save draft");
+  await pending();
+  assert.equal(host.chats.getState().error, "Cannot save draft");
+});
+
 test("a folder retry cannot dismiss newer errors, even an identical failure", async () => {
   const host = createHost("garden", () => api);
   const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);

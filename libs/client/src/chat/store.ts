@@ -94,14 +94,15 @@ export const chatActions = perHost((host: Host) => {
   }
   // The web dialog owns its validation errors. A native picker reports to this host.
   async function chooseProject(choose: () => Promise<string | undefined>) {
-    const previous = host.chats.getState().folderError;
+    const previous = host.chats.getState().errorSource;
     try {
       const root = await choose();
       if (!root) return;
       await addProject(root);
-      if (previous && host.chats.getState().folderError === previous) reportTo(host);
+      if (previous?.type === "folder" && host.chats.getState().errorSource === previous)
+        reportTo(host);
     } catch (error) {
-      report(error, Symbol("open project"));
+      report(error, { type: "folder" });
     }
   }
   function requestAction(target: string | Thread, action: ThreadAction) {
@@ -122,12 +123,7 @@ export const chatActions = perHost((host: Host) => {
     report(error);
   }
   function action(target: string | Thread, command: ThreadAction) {
-    if (
-      command.type === "forkThread" ||
-      command.type === "returnToParent" ||
-      command.type === "importSession"
-    )
-      navigating();
+    if (command.type === "forkThread" || command.type === "importSession") navigating();
     return requestAction(target, command).catch(reportAction);
   }
   // Pending reads follow edits in this viewer only. A replacement by another
@@ -322,7 +318,9 @@ export const chatActions = perHost((host: Host) => {
       report(new Error("Refresh the conversation before adding the answer."));
       return;
     }
-    return action(parent, {
+    navigating();
+    const previous = host.chats.getState().errorSource;
+    return requestAction(parent, {
       type: "returnToParent",
       childId: child.id,
       answerRevision: child.answerRevision,
@@ -334,7 +332,18 @@ export const chatActions = perHost((host: Host) => {
         provider: parent.provider,
       },
       mentionAt,
-    });
+    }).then(
+      () => {
+        if (
+          previous?.type === "answer" &&
+          previous.parentId === parent.id &&
+          previous.childId === child.id &&
+          host.chats.getState().errorSource === previous
+        )
+          reportTo(host);
+      },
+      (error) => report(error, { type: "answer", parentId: parent.id, childId: child.id }),
+    );
   }
   function messageLinks(id: string, text: string, offsets: number[] = []) {
     const thread = host.chats.getState().threads[id];

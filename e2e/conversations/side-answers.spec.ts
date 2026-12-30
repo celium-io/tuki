@@ -1,10 +1,41 @@
 import { expect, type Page } from "@playwright/test";
+import { peer } from "@tuki/testing/paths";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const side = (page: Page) => page.locator(".side-view");
 const last = (page: Page) => side(page).locator(".message.agent").last();
+
+test("the file picker returns a finished answer only and removes the trailing mention", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  await message(page).fill("/side Route options");
+  await message(page).press("Enter");
+  const add = button(page, "Add to chat");
+  await expect(add).toBeEnabled();
+  const input = page.getByRole("textbox", { name: "Side message" });
+  await input.fill("Plan A via Lake");
+  await input.press("Enter");
+  await expect(last(page)).toContainText("Received: Plan A via Lake");
+  await expect(add).toBeEnabled();
+  await message(page).fill("Notes @");
+  await message(page).press("Escape");
+  await page.locator(".center").getByRole("button", { name: "Attach", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Reference a project file" }).click();
+  await page.getByRole("option", { name: "Route options" }).click();
+  const expected = "Notes \n\nFrom Route options\nReceived: Plan A via Lake";
+  await expect(message(desktop)).toHaveValue(expected);
+  await input.fill("approval");
+  await input.press("Enter");
+  await expect(button(page, "Allow once")).toBeVisible();
+  await expect(add).toBeDisabled();
+  await expect(message(page)).toHaveValue(expected);
+  await button(page, "Allow once").click();
+  await expect(add).toBeEnabled();
+});
 
 test("returning a side answer requires the displayed answer and parent draft", async ({
   workspace,
@@ -84,11 +115,17 @@ test("returning a side answer requires the displayed answer and parent draft", a
         conflict === "answer" ? "Plan A via Lake" : "Plan B via Summit",
       );
       await expect(message(web)).toHaveValue(draft);
+      if (conflict === "draft") await web.setViewportSize({ width: 390, height: 780 });
       const before = replies;
       await control.click();
       await expect.poll(() => replies).toBe(before + 1);
       paused = false;
       for (const deliver of held.splice(0)) deliver();
+      if (conflict === "draft") {
+        await expect(side(web).getByRole("alert")).toContainText("Review the main draft");
+        await expect(side(web).getByRole("alert")).toBeVisible();
+        await web.setViewportSize({ width: 1440, height: 900 });
+      }
       await shared(expected);
       await expect(
         web.getByText(
@@ -128,8 +165,11 @@ test("returning a side answer requires the displayed answer and parent draft", a
     await expect(web.getByText(/Review the main draft and try again/)).toBeVisible();
     await expect(web.locator(".center .message.agent").last()).toContainText("Plan C via Forest");
     await expect(message(desktop)).toHaveValue("Fresh notes");
-    await web.getByRole("button", { name: /Open parent thread,/ }).click();
-    await shared("Fresh notes");
+    await button(web, "Thread menu").click();
+    await copy.click();
+    await shared("Fresh notes\n\nFrom Route options\nReceived: Plan C via Forest");
+    await expect(web.getByText(/Review the main draft and try again/)).toBeHidden();
+    await expect(web.locator(".center .message.user")).toHaveCount(1);
   } finally {
     await phone.close();
     await close();

@@ -99,7 +99,7 @@ export interface State {
   chats: Record<string, Conversation>;
   selected: string;
   error?: string;
-  folderError?: symbol;
+  errorSource?: { type: "folder" } | { type: "answer"; parentId: string; childId: string };
 }
 
 export const isCodex = (t: Thread) => localAgent(t.provider) === "codex";
