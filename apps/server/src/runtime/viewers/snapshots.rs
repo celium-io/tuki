@@ -588,6 +588,11 @@ impl Hub {
         d.predictions.viewing(&v.connection, open.clone());
         for id in &open {
             if let Some(t) = d.threads.get_mut(id) {
+                // Once another viewer receives the composer it can keep private
+                // work offline. Unwatching or disconnecting cannot undo that.
+                if t.unused_side_chat_owner.as_ptr() != Arc::as_ptr(&v.connection) {
+                    t.unused_side_chat_owner = std::sync::Weak::new();
+                }
                 t.reset_idle_timer();
             }
             self.predict(&mut d, id);

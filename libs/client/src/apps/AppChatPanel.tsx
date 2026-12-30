@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, SlidersHorizontal, X } from "lucide-react";
 import type {
   AppChatAction,
+  AppSummary,
   AppExchange,
   AppPolicy,
   AppReviewChange,
@@ -15,6 +16,7 @@ import { formatAmount } from "./values";
 
 export type Picked = AppRowKey & { label: string; view: string; published: number };
 type Props = {
+  openLatest?: (app: AppSummary) => void;
   app: string;
   published: number;
   views: AppView[];
@@ -179,6 +181,7 @@ function Change({ change, views }: { change: AppReviewChange; views: AppView[] }
 }
 
 export function AppChatPanel({
+  openLatest,
   app,
   published,
   views,
@@ -202,11 +205,14 @@ export function AppChatPanel({
   const target = { app, published, view };
   const stale = picked.some((item) => item.published !== published);
 
-  const { data, notice } = usePage({
-    type: "chat",
-    target,
-    action: { type: "read", before: pages.at(-1) ?? null },
-  });
+  const { data, notice } = usePage(
+    {
+      type: "chat",
+      target,
+      action: { type: "read", before: pages.at(-1) ?? null },
+    },
+    openLatest,
+  );
   const pending = data?.pending;
   const last = data?.history.at(-1)?.id;
   const latest = pages.length === 0;

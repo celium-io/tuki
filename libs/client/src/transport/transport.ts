@@ -222,7 +222,7 @@ export function platform(
         "addRoot",
         "removeProject",
         "newSideChat",
-        "closeSideChat",
+        "discardUnusedSideChat",
         "createWorktree",
         "runRemote",
         "openWorktree",
