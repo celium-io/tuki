@@ -36,6 +36,8 @@ use crate::agent::submission::{Delivery, Pending, Receipt, Submission};
 use submission::Input;
 mod startup;
 mod task;
+#[cfg(test)]
+pub(super) use task::RECEIPT_ROWS;
 mod work;
 pub(super) use task::State as TaskState;
 mod edits;
@@ -46,7 +48,44 @@ const REOPEN_FOLDERS: &str =
     "Reopen the folders in Session setup or remove them before connecting.";
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(transparent)]
 pub(super) struct ThreadMetadata {
+    #[serde(skip, default = "next_revision")]
+    revision: u64,
+    data: Metadata,
+}
+
+impl ThreadMetadata {
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
+    }
+}
+
+// A saved copy can be restored or edited independently. Give every mutable
+// borrow a distinct revision, including edits to flattened provider fields.
+fn next_revision() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+impl std::ops::Deref for ThreadMetadata {
+    type Target = Metadata;
+
+    fn deref(&self) -> &Metadata {
+        &self.data
+    }
+}
+
+impl std::ops::DerefMut for ThreadMetadata {
+    fn deref_mut(&mut self) -> &mut Metadata {
+        self.revision = next_revision();
+        &mut self.data
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Metadata {
     pub id: String,
     pub workspace: String,
     pub provider: String,
@@ -297,7 +336,9 @@ pub(super) struct Thread {
     pub outbox: Outbox,
     pub outbox_revision: u64,
     saved_outbox: Option<u64>,
+    pub instance: u64,
     pub transcript_revision: u64,
+    pub changed_from: usize,
     dirty: Vec<usize>,
     replay: Vec<Value>,
     replay_size: usize,
@@ -388,7 +429,9 @@ impl Thread {
             outbox,
             outbox_revision: 0,
             saved_outbox: None,
+            instance: next_revision(),
             transcript_revision: 0,
+            changed_from: 0,
             live: None,
             project_instructions: None,
             generation: 0,
@@ -701,7 +744,8 @@ impl Thread {
             child_masks: Default::default(),
             task: None,
             fields: e,
-            revision: 0,
+            // Recovery can replace a loaded prompt before the next ordinary save.
+            revision: self.transcript_revision,
         }
     }
     pub fn add(&mut self, e: Value) {
@@ -935,9 +979,16 @@ impl Thread {
         self.notice("Tuki could not save this turn and stopped the agent. Keep Tuki open, check disk space and folder permissions, then edit the draft to save again. Check what ran before retrying.");
         self.publish_dirty_entries();
     }
+    // Deletion can shift surviving rows before the next ordinary save.
+    fn rows_removed(&mut self) {
+        self.transcript_revision += 1;
+        self.changed_from = 0;
+    }
+
     fn publish_dirty_entries(&mut self) {
-        if !self.dirty.is_empty() {
+        if let Some(&first) = self.dirty.iter().min() {
             self.transcript_revision += 1;
+            self.changed_from = first;
         }
         for &i in &self.dirty {
             if let Some(e) = self.entries.get_mut(i) {

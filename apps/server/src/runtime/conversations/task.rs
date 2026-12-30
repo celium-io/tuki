@@ -192,6 +192,7 @@ impl Thread {
         self.task_revision = Some(uuid());
         if let (Some(parent), Some(mut link)) = (parent, link) {
             parent.transcript_revision += 1;
+            parent.changed_from = parent.entries.len();
             link.revision = parent.transcript_revision;
             parent.entries.push(link);
         }
@@ -378,12 +379,15 @@ impl Thread {
     pub(in crate::runtime) fn interrupted_task(
         &self,
     ) -> Option<(&str, &str, &str, Option<&Contract>)> {
-        let (index, run) = self
-            .entries
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(i, e)| Some((i, e.task.as_ref()?)))?;
+        // Only reopening a saved task can produce State::Interrupted.
+        if !self.has_receipts {
+            return None;
+        }
+        let (index, run) = self.entries.iter().enumerate().rev().find_map(|(i, e)| {
+            #[cfg(test)]
+            RECEIPT_ROWS.set(RECEIPT_ROWS.get() + 1);
+            Some((i, e.task.as_ref()?))
+        })?;
         let State::Interrupted(saved) = &run.state else {
             return None;
         };
@@ -540,3 +544,6 @@ impl Thread {
         Ok(response)
     }
 }
+
+#[cfg(test)]
+thread_local!(pub(in crate::runtime) static RECEIPT_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });

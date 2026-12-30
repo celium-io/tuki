@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { createInterface } from "node:readline";
-import { serverBinary, serverTests } from "@tuki/testing/paths";
+import { peersDir, promptPeer, serverBinary } from "@tuki/testing/paths";
 import { serverEnvironment } from "@tuki/testing/server-environment";
 
 type Socket = EventTarget & Pick<WebSocket, "send">;
@@ -39,7 +39,11 @@ export async function sendCommand(client: Socket, id: number, command: Workspace
   for await (const [event] of messages) {
     const reply = JSON.parse(event.data);
     if (reply.id !== id) continue;
-    if (typeof reply.error === "string") throw new Error(reply.error);
+    if (typeof reply.error === "string") {
+      const error = new Error(reply.error);
+      if (typeof reply.code === "string") Object.assign(error, { code: reply.code });
+      throw error;
+    }
     return reply.value as unknown;
   }
   throw new Error("Socket closed before the workspace command reply");
@@ -71,14 +75,10 @@ export async function start(
     await stop();
     server = spawn(
       serverBinary,
-      ["--exit-on-stdin-eof", "--", process.execPath, join(serverTests, adapter), log],
+      ["--exit-on-stdin-eof", "--", process.execPath, join(peersDir, adapter), log],
       {
         env: serverEnvironment({
-          TUKI_CODEX_COMMAND: JSON.stringify([
-            process.execPath,
-            join(serverTests, "prompt.ts"),
-            log + ".codex",
-          ]),
+          TUKI_CODEX_COMMAND: JSON.stringify([process.execPath, promptPeer, log + ".codex"]),
           TUKI_WORKSPACE: workspace ?? profile.path,
           TUKI_DATA_DIR: profile.path,
           TUKI_TOKEN: token,

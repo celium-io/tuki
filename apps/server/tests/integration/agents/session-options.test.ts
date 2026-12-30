@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
-import { serverTests } from "@tuki/testing/paths";
+import { peersDir } from "@tuki/testing/paths";
 import {
   useServer,
   setupTarget,
@@ -187,7 +187,7 @@ for (const version of ["v1", "v2"]) {
       agent: {
         name: "Example",
         version: "1",
-        command: [process.execPath, join(serverTests, "session-options.ts"), version + "-catalog"],
+        command: [process.execPath, join(peersDir, "session-options.ts"), version + "-catalog"],
       },
     });
     assert.ok(agent?.revision);

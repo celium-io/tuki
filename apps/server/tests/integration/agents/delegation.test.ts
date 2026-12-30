@@ -5,7 +5,7 @@ import { mkdtempDisposableSync, readFileSync, unlinkSync, writeFileSync } from "
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { serverTests } from "@tuki/testing/paths";
+import { peersDir } from "@tuki/testing/paths";
 import assert from "node:assert/strict";
 import {
   useServer,
@@ -875,7 +875,7 @@ for (const version of ["v1", "v2"]) {
             version: "1",
             command: [
               process.execPath,
-              join(serverTests, "session-options.ts"),
+              join(peersDir, "session-options.ts"),
               version + "-" + scenario,
             ],
             env: {},
@@ -1746,7 +1746,7 @@ test("a v2 parent losing its automatic prompt acknowledgement grants no retry au
       name: "Lost receipt",
       enabled: true,
       version: "1",
-      command: [process.execPath, join(serverTests, "capabilities.ts"), "--workspace", "v2"],
+      command: [process.execPath, join(peersDir, "capabilities.ts"), "--workspace", "v2"],
       env: { TUKI_TEST_WAKE_LOG: log },
     },
   });

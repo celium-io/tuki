@@ -1,0 +1,191 @@
+import { patchHosts } from "../model/linkedHosts";
+import { moveFile } from "../chat/promptText";
+import type { Native, View } from "../platform/view";
+import { patchChat } from "../model/snapshots";
+import { setInstalled } from "../agents/agents";
+import type { Host } from "../host/host";
+import { legacyPreferences, schema as preferencesSchema } from "../platform/preferences";
+import { projectLabels } from "../model/projects";
+import { notifyThread, notifyWorkflows } from "./notifications";
+import { deleteSketch, sweepSketches } from "../whiteboard/sketches";
+import type { pendingDrafts } from "./drafts";
+import { savedSelection } from "./selection";
+
+const hiddenDraft = "Reopen the removed project before closing this window to save your draft.";
+
+export function reconcileViews(
+  host: Host,
+  edits: ReturnType<typeof pendingDrafts>,
+  {
+    native,
+    phone,
+    limited,
+    canNotify,
+  }: {
+    native?: Native;
+    phone: boolean;
+    limited: boolean;
+    canNotify: () => boolean;
+  },
+) {
+  const { drafts, recover, recovered, remove, setDraft, flush } = edits;
+  const label = (path: string) =>
+    projectLabels(
+      host.chats.getState().projectFolders,
+      host.preferences.getState().projectTitles,
+      "name",
+    )(path);
+  let runningWork: boolean | undefined;
+  return function apply(view: View, initial: boolean) {
+    const notify = !initial && !limited && canNotify();
+    const { selected, projects, preferences, agents, threads } = view;
+    if (preferences) {
+      // A phone can update before its host. Only older hosts allow a custom "tuki".
+      const schema =
+        limited && preferences.customThemes?.tuki ? legacyPreferences : preferencesSchema;
+      host.preferences.setState(schema.parse(preferences));
+    }
+    if (initial) setInstalled(host, agents ?? [], view.builtinProviders ?? null);
+    else if (agents) setInstalled(host, agents);
+    if (initial || view.modelPreviews) host.modelPreviews.setState({ data: view.modelPreviews });
+    const state = host.chats.getState();
+    const changes: Partial<typeof state> = { selected };
+    if (view.hosts || initial)
+      changes.hosts = view.hosts
+        ? patchHosts(!initial ? state.hosts : undefined, view.hosts)
+        : undefined;
+    if (initial) {
+      changes.disconnected = false;
+      changes.supportsVisibility = view.supportsVisibility === true;
+    }
+    let hidden = !initial ? state.hiddenThreadIds : undefined;
+    if (view.hiddenThreadIds) hidden = new Set(view.hiddenThreadIds);
+    if (initial || view.hiddenThreadIds) changes.hiddenThreadIds = hidden;
+    let unsaved: string | undefined;
+    if (view.hiddenThreadIds && drafts.size && view.hiddenThreadIds.some((id) => drafts.has(id)))
+      unsaved = hiddenDraft;
+    if (threads) {
+      // Leaving an unsaved composer discards it. Text typed before the next
+      // composer opened belongs there, never in an existing conversation.
+      const typed = drafts.get(state.selected)?.draft;
+      const opened = threads[selected];
+      const closed = !initial ? threads[state.selected] === null : !threads[state.selected];
+      if (
+        typed &&
+        (!initial || !phone) &&
+        closed &&
+        !hidden?.has(state.selected) &&
+        opened?.transient &&
+        !opened.draft
+      ) {
+        remove(state.selected);
+        setDraft(selected, typed, undefined, opened);
+      }
+      const drop = (id: string) => {
+        edits.savedRevisions.delete(id);
+        if (phone || native) return recover(id);
+        if (drafts.get(id)?.draft.trim())
+          unsaved = "The thread closed before your text was saved. Type it again.";
+        remove(id);
+      };
+      const next = !initial ? { ...state.threads } : {};
+      for (const [id, thread] of Object.entries(threads)) {
+        if (!thread) {
+          delete next[id];
+          if (hidden?.has(id)) continue;
+          drop(id);
+          deleteSketch(host, id);
+          continue;
+        }
+        if (notify) notifyThread(native?.notifications, state.threads[id], thread, selected, label);
+        edits.reconcile(id, thread);
+        const pending = drafts.get(id);
+        if (pending) {
+          // Keep the local edit but reconcile files added or removed by another viewer.
+          pending.draftFiles = thread.draftFiles?.map(
+            (file) =>
+              pending.draftFiles?.find((edit) => edit.id === file.id) ?? {
+                id: file.id,
+                at: moveFile(thread.draft, pending.draft, file.at),
+              },
+          );
+          next[id] = { ...thread, draft: pending.draft, draftFiles: pending.draftFiles };
+        } else next[id] = thread;
+      }
+      if (initial) {
+        for (const id of drafts.keys()) if (!next[id] && !hidden?.has(id)) drop(id);
+        sweepSketches(host, (id) => !!next[id] || !!hidden?.has(id));
+      }
+      changes.threads = next;
+      if (recovered().length) changes.recoveredDrafts = recovered();
+    }
+    if (initial || view.jobs) changes.jobs = view.jobs ?? [];
+    if (initial || view.appsRevision) changes.appsRevision = view.appsRevision;
+    if (initial || view.resourceRevision) changes.resourceRevision = view.resourceRevision;
+    if (initial || view.taskGraphRevision !== undefined)
+      changes.taskGraphRevision = view.taskGraphRevision;
+    if (initial || view.automatedWorktrees) changes.automatedWorktrees = view.automatedWorktrees;
+    if (initial || view.managedProjects !== undefined)
+      changes.managedProjects = view.managedProjects;
+    if (initial || view.unavailableFolders)
+      changes.unavailableFolders = new Set(view.unavailableFolders);
+    if (view.projectFolders) {
+      changes.projectFolders = view.projectFolders;
+      // Project pickers may offer additional working folders, never unrelated scratch chats.
+      changes.projects = view.projectFolders
+        .filter((folder) => folder.id !== null)
+        .map((folder) => folder.root);
+    } else if (projects && (initial || !state.projectFolders)) {
+      changes.projects = projects;
+      changes.projectFolders = undefined;
+    }
+    if (notify && view.workflows)
+      notifyWorkflows(native?.notifications, state.workflows, view.workflows, label);
+    if (view.workflows || initial) changes.workflows = view.workflows ?? [];
+    if (view.schedules || initial) changes.schedules = view.schedules ?? [];
+    if (view.pendingBoards || initial) changes.pendingBoards = view.pendingBoards ?? [];
+    const error = view.error ?? unsaved;
+    if (initial || error || (view.hiddenThreadIds && state.error === hiddenDraft)) {
+      changes.error = error;
+      changes.folderError = undefined;
+    }
+    const chats: typeof state.chats = {};
+    for (const part of [view, view.side]) {
+      if (!part) continue;
+      const previous = !initial ? state.chats[part.selected] : undefined;
+      const chat = patchChat(previous, part);
+      if (chat) {
+        // A pending edit also overrides the old draft's origin on reconnect.
+        chats[part.selected] =
+          chat.suggestedDraftId && drafts.has(part.selected)
+            ? { ...chat, suggestedDraftId: undefined }
+            : chat;
+      }
+    }
+    changes.chats = chats;
+    host.chats.setState(changes);
+    if (
+      native?.runningWork &&
+      !limited &&
+      (initial || changes.threads || changes.workflows || changes.jobs)
+    ) {
+      const current = host.chats.getState();
+      const running =
+        !!current.jobs?.length ||
+        Object.values(current.threads).some((t) => t.busy || t.backgroundWork) ||
+        current.workflows.some((w) => w.runs[0]?.status === "running");
+      if (runningWork !== running) native.runningWork(running);
+      runningWork = running;
+    }
+    if (!initial && view.hiddenThreadIds && drafts.size) flush();
+    if (selected) {
+      const changed = initial || selected !== state.selected;
+      if (changed) savedSelection(host, "sessionStorage", selected);
+      // Only the current session can reclaim a blank composer. Remember it
+      // across desktop launches once the server has saved its first edit.
+      const thread = (changes.threads ?? state.threads)[selected];
+      if (native && !thread?.transient && (changed || state.threads[selected]?.transient))
+        savedSelection(host, "localStorage", selected);
+    }
+  };
+}
