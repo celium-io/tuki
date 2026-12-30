@@ -103,21 +103,7 @@ export async function openPhone(workspace: Pick<ScriptedWorkspace, "open">, phon
         return { width, height };
       }),
     ).toEqual({ width: 208, height: 208 });
-    // Don't put even a short-lived fixture link on the OS clipboard.
-    const copied = await desktop.evaluateHandle(() => {
-      const link = { url: "" };
-      Object.defineProperty(navigator, "clipboard", {
-        value: {
-          writeText: async (value: string) => {
-            link.url = value;
-          },
-        },
-      });
-      return link;
-    });
-    await button(desktop, "Copy private link").click();
-    const { url } = await copied.jsonValue();
-    await copied.dispose();
+    const url = await copyPairingLink(desktop);
     await phone.goto(url);
     await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
     await expect(phone).toHaveURL(origin + "/");
@@ -129,4 +115,24 @@ export async function openPhone(workspace: Pick<ScriptedWorkspace, "open">, phon
     await close();
     throw e;
   }
+}
+
+export async function copyPairingLink(desktop: Page) {
+  // Don't put even a short-lived fixture link on the OS clipboard.
+  const copied = await desktop.evaluateHandle(() => {
+    const link = { url: "" };
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (value: string) => {
+          link.url = value;
+        },
+      },
+    });
+    return link;
+  });
+  await button(desktop, "Copy private link").click();
+  const { url } = await copied.jsonValue();
+  await copied.dispose();
+  return url;
 }
