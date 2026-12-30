@@ -9,7 +9,7 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 Use **Search settings** in the sidebar, or at the top on narrow screens. Choose a result to jump to it. On narrow screens, choose **All settings** to return to the list. A settings link in chat opens the page without changing anything.
 
-<GuideShot src="/images/settings-search.png" width={1920} height={878} alt="The selected search result highlights Chat font size under General." />
+<GuideShot src="/images/settings-search.png" width={1920} height={1082} alt="The selected search result highlights Chat font size under General." />
 
 ## Get notified about other threads
 
@@ -23,15 +23,15 @@ Keep Tuki open to get alerts. Set them separately on desktop and in each browser
 
 Under **General → Links → Open web links in**, choose **Sidebar browser** or **External browser**. Desktop and web share this setting. Right-click a link to choose once.
 
-## Choose a default provider
+## Choose a default model
 
-Under **Providers & accounts**, choose a **Default provider** for new threads. **Ctrl+N** uses that agent. If it has [several accounts](/agents/models#use-more-than-one-account), pick one of those too.
+Open **Threads** and choose a **Default model**. Each choice includes the agent and, if you have [several accounts](/agents/models#use-more-than-one-account), the account. **Agent default** lets the agent choose. If an agent only lists models during a session, connect it first.
 
-Open **Project settings** from a project’s menu to override the default for that project. Linked folders and worktrees follow it unless you give them their own. Choose **Inherit** to clear an override.
+Leave **Apply to** on **All projects** for the server default, including **No Project**. Select a project or folder to override the model there. Linked folders and worktrees inherit their project's choice until you set their own. Choose **Inherit** to clear an override.
 
-If the default is unavailable, Tuki uses the agent from the folder’s most recently updated thread, or the first enabled agent. Existing conversations keep theirs.
+Existing threads keep their model. If the selected agent is disabled, Tuki tries the folder's most recent available agent, then the first enabled agent. If the agent is available but can't confirm a model, choose another before sending.
 
-<GuideShot src="/images/settings.png" width={1528} height={764} alt="The project selector and default provider in Settings" />
+<GuideShot src="/images/settings.png" width={1920} height={1082} alt="Threads settings with Mini selected for the Atlas project" />
 
 ## Change a project’s display name and icon
 
@@ -55,7 +55,7 @@ If a saved theme has too little contrast, Tuki opens with its built-in colors an
 
 ## Resume interrupted threads
 
-Under **Chat & dictation → Threads**, turn off **Automatically resume interrupted threads** to [resume each turn yourself](/guides/threads#resume-interrupted-work). This applies to every project on the server.
+Under **Threads**, turn off **Automatically resume interrupted threads** to [resume each turn yourself](/guides/threads#resume-interrupted-work). This applies to every project on the server.
 
 ## Try experimental features in Lab
 
@@ -83,7 +83,7 @@ Under **Context sharing**, choose **Review contexts** to [share selected skills,
 
 ## Agent access and speech
 
-Under **Permissions**, check [workspace tools and browser control](/agents/permissions#allow-workspace-tools) for this session or change the defaults for new threads.
+Under **Permissions**, check [workspace tools and browser control](/agents/permissions#allow-workspace-tools) for this session. Set defaults for new threads under **Threads**.
 
 Under **Chat & dictation**, turn **Dictation on this device** off to hide the microphone. In the Windows desktop app, you can also [choose a recognizer](/guides/dictation#choose-how-it-listens) and [add your own words](/guides/dictation#teach-it-your-words).
 
@@ -101,6 +101,6 @@ Finish or cancel active workflows, then choose **Backups & reset → Restore def
 - **It sets [Agent messages](/agents/permissions#control-agent-messages) to On request, even if you had chosen Off**
 - It turns automatic recovery of interrupted threads back on
 - It turns off all Lab features and pauses scheduled tasks and workflow triggers
-- It clears project provider overrides and your Home arrangement
+- It clears project model overrides and your Home arrangement
 
 You keep your conversations, phone pairings, project names and icons, custom themes, pinned phrases and Context Unifier choices.

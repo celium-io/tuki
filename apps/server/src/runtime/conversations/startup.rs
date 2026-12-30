@@ -45,6 +45,13 @@ impl Thread {
             && !self.chat.paused
     }
 
+    pub(super) fn initial_model(&self) -> Option<String> {
+        if self.live.is_some() || !self.fresh_agent() || !self.meta.fields["setup"].is_null() {
+            return None;
+        }
+        self.meta.fields["initialModel"].as_str().map(str::to_owned)
+    }
+
     pub(in crate::runtime) fn prepare_new(&mut self, hub: &Arc<Hub>) -> Result<()> {
         if matches!(
             tuki_protocol::agent_of(&self.meta.provider),

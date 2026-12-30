@@ -578,9 +578,10 @@ const fixtures: Record<string, Fixture> = {
   },
   settings: {
     story: "preferences-settings--project-override",
-    crop: "[aria-label=Projects].prefs-section",
-    width: 770,
-    margin: 20,
+    crop: ".settings-header, .settings-shell nav, .settings-detail",
+    width: 960,
+    height: 580,
+    margin: 0,
   },
   "phone-access": {
     story: "preferences-phones--revoke-confirmation",

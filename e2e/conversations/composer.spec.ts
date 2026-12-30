@@ -116,7 +116,7 @@ test("settings search and recent commands are local to each viewer", async ({
       ["suggestions", "Suggest next prompt"],
       ["font size", "Chat font size"],
       ["Needs attention", "Notifications"],
-      ["Apply to", "Default provider · Project"],
+      ["Apply to", "Default model"],
       ["browser control", "Browser control · New threads"],
       ["sign in", "Your agents"],
     ] as const) {

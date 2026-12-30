@@ -472,7 +472,8 @@ const { scratch, selected } = await launch(async (_app, page) => {
   await answer(page);
   // Keep both new threads on the local peer, including during agent preparation.
   await page.keyboard.press("Control+Comma");
-  const provider = page.getByRole("combobox", { name: /^Default provider/ });
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
+  const provider = page.getByRole("combobox", { name: /^Default model/ });
   await provider.selectOption("registry-" + name);
   await expect(provider).toHaveValue("registry-" + name);
   await page.keyboard.press("Escape");

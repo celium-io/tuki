@@ -36,7 +36,9 @@ test("registry agent works across defaults, skills, subthreads, reconnect and di
   await expect(page.getByRole("region", { name: "Demo ACP", exact: true })).toBeVisible();
   await button("Projects").click();
   await expect(page.locator("#display-project")).toHaveAttribute("title", workspace);
-  await page.locator("#default-provider").selectOption("registry-demo");
+  await button("Threads").click();
+  await page.locator("#model-scope").selectOption(workspace);
+  await page.locator("#default-model").selectOption("registry-demo");
   await page.keyboard.press("Escape");
   await button("New thread in workspace").click();
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Demo ACP/);

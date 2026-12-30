@@ -69,7 +69,8 @@
 }
 .prefs nav button {
   width: 100%;
-  min-height: 30px;
+  min-height: 36px;
+  gap: 10px;
   text-align: left;
 }
 
@@ -170,10 +171,8 @@
   overflow-wrap: anywhere;
   margin-top: 12px;
 }
-.access-scopes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 16px;
+.prefs-section + .access-scopes {
+  margin-top: 18px;
 }
 .access-scopes .prefs-section {
   margin: 0;
@@ -314,6 +313,9 @@
   border: 1px solid var(--line);
   border-radius: var(--control-radius);
   font-size: 13px;
+}
+.prefs [data-setting="model"] select {
+  width: 260px;
 }
 .prefs select {
   max-width: min(45%, 320px);
@@ -528,7 +530,7 @@
   background: var(--bg);
 }
 .settings-group {
-  margin: 16px 8px 4px;
+  margin: 20px 8px 6px;
   color: var(--muted);
   font-weight: 600;
   font-size: 11px;

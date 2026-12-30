@@ -273,7 +273,7 @@ pub async fn endpoint(
                         ""
                     };
                     result["instructions"] = json!(format!(
-                        "{tasks}When directing users to a Tuki setting, link the page in Markdown, e.g. [Providers & accounts](#settings/providers). Pages under #settings/ are general, chat (includes dictation), projects, providers, permissions, sharing (contexts), devices, backups, updates and lab."
+                        "{tasks}When directing users to a Tuki setting, link the page in Markdown, e.g. [Providers & accounts](#settings/providers). Pages under #settings/ are general, threads (default model, new thread permissions and resume), chat (includes dictation), projects, providers, permissions, sharing (contexts), devices, backups, updates and lab."
                     ));
                 }
             }

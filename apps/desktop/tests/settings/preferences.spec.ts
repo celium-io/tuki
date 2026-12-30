@@ -2,10 +2,12 @@ import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect, type Page } from "@playwright/test";
 
 test("settings persist and project defaults apply to new threads", async ({
-  desktop: { page, workspace, button, prompt },
+  desktop: { page, workspace, button, prompt, send },
 }) => {
+  await send("Original model");
+  await expect(page.getByText("Received: Original model")).toBeVisible();
   await page.keyboard.press("Control+Comma");
-  await page.getByRole("button", { name: "Chat & dictation", exact: true }).click();
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
   const recovery = page.getByRole("checkbox", { name: /Automatically resume interrupted threads/ });
   await expect(recovery).toBeChecked();
   await recovery.click();
@@ -20,8 +22,13 @@ test("settings persist and project defaults apply to new threads", async ({
     .click();
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   await expect(page.locator("#display-project")).toHaveAttribute("title", workspace);
-  await page.locator("#default-provider").selectOption("codex");
-  await expect(page.locator("#default-provider")).toHaveValue("codex");
+  await button("Threads").click();
+  const model = JSON.stringify(["claude", "other"]);
+  await page.locator("#default-model").selectOption(model);
+  await expect(page.locator("#default-model")).toHaveValue(model);
+  await page.locator("#model-scope").selectOption(workspace);
+  await page.locator("#default-model").selectOption("codex");
+  await expect(page.locator("#default-model")).toHaveValue("codex");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Claude Code/);
@@ -29,15 +36,20 @@ test("settings persist and project defaults apply to new threads", async ({
   await prompt().press("Enter");
   await expect(prompt()).toHaveValue("New line\n");
   await button("New thread in workspace").click();
-  await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex/);
+  await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex, Demo/);
+  await page.keyboard.press("Control+n");
+  await expect(button(/^Select model,/)).toHaveAccessibleName(/Claude Code, Other/);
   await page.keyboard.press("Control+Comma");
-  await page.getByRole("button", { name: "Chat & dictation", exact: true }).click();
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
   await expect(recovery).not.toBeChecked();
   await page.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await button("Restore defaults").click();
   await button("Reset settings").click();
-  await page.getByRole("button", { name: "Chat & dictation", exact: true }).click();
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
   await expect(recovery).toBeChecked();
+  await expect(page.locator("#default-model")).toHaveValue("claude");
+  await page.locator("#model-scope").selectOption(workspace);
+  await expect(page.locator("#default-model")).toHaveValue("");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "tuki");
 });
 

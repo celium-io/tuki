@@ -23,7 +23,7 @@ test("project menu opens the requested project and settings follow the available
   await shell.evaluate((el) => (el.style.width = "355px"));
   await expect(page.getByRole("navigation", { name: "Preferences" })).toBeHidden();
   await page.getByRole("button", { name: "All settings" }).click();
-  await page.getByRole("button", { name: "Permissions", exact: true }).click();
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
   await expect(page.getByLabel("Browser control for new threads")).toBeVisible();
   expect(await shell.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await shell.evaluate((el) => (el.style.width = ""));

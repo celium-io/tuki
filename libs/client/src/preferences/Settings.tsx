@@ -3,7 +3,8 @@ import { alertKey, alertMode, previewKey, previewMode } from "../transport/notif
 import { useState, useEffect } from "react";
 import { usePreferences } from "./store";
 import { ProjectSettings } from "./ProjectSettings";
-import { DefaultProvider } from "./DefaultProvider";
+import { DefaultModel } from "./DefaultModel";
+import { NewThreadAccess } from "./AgentAccess";
 import type { SettingsPage } from "./settingsPages";
 import { useChats } from "../chat/state";
 import { keyLabel } from "../platform/keys";
@@ -245,10 +246,18 @@ export function Settings({
               <SuggestionSettings />
             </div>
           </section>
+          <div data-setting="dictation">
+            <DictationSettings />
+          </div>
+        </>
+      );
+    case "threads":
+      return (
+        <>
+          <DefaultModel />
+          <NewThreadAccess />
           <section className="prefs-section" data-setting="threads">
-            <h2>
-              Threads <small>This server</small>
-            </h2>
+            <h2>Recovery</h2>
             <div className="prefs-field">
               <label htmlFor="auto-resume">
                 Automatically resume interrupted threads
@@ -264,15 +273,12 @@ export function Settings({
               />
             </div>
           </section>
-          <div data-setting="dictation">
-            <DictationSettings />
-          </div>
         </>
       );
     case "projects":
       return <ProjectSettings initialProject={project} />;
     case "providers":
-      return <DefaultProvider />;
+      return null;
     case "sharing":
       return <ContextUnifier />;
     case "devices":
@@ -350,7 +356,7 @@ export function Settings({
               {confirm ? (
                 <>
                   <span>
-                    Reset shared settings and project provider overrides? This turns off all Lab
+                    Reset shared settings and project model overrides? This turns off all Lab
                     features, restores the original Home layout, pauses scheduled tasks and workflow
                     triggers, and turns on browser control and workspace tools for new threads.
                   </span>

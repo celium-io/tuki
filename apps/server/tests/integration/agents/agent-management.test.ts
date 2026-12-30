@@ -214,6 +214,57 @@ test("two viewers cannot remove or replace a newer installation and web cannot m
   assert.equal(existsSync(current), false);
 });
 
+test("a cold agent confirms the saved model before the first prompt", async (t) => {
+  const { root } = await request({ type: "projects" });
+  const [agent] = await request(registration());
+  assert.ok(agent?.revision);
+  await assert.rejects(request({ type: "preferences", changes: { defaultModel: "other" } }));
+  await assert.rejects(request({ type: "setProjectProvider", root, provider: id, model: " " }));
+  await request({
+    type: "preferences",
+    changes: { provider: id, defaultModel: "other" },
+  });
+  const viewer = await connect();
+  await viewer.request({
+    type: "newThread",
+    root,
+    provider: null,
+    draft: "First",
+    parentId: null,
+  });
+  await t.waitFor(() => assert.notEqual(viewer.views.at(-1)!.selected, viewer.views[0].selected));
+  const threadId = viewer.views.at(-1)!.selected;
+  const { act } = thread(viewer, threadId);
+  await request({ type: "preferences", changes: { provider: "claude" } });
+  assert.equal((await connect()).views[0].preferences.defaultModel, undefined);
+  const before = viewer.views.length;
+  await act({ type: "submit", text: "show checkout and model" });
+  await t.waitFor(
+    () => {
+      const entries = viewer.views.slice(before).flatMap((v) => v.entries?.changed ?? []);
+      assert.ok(
+        entries.some(([, e]) => e.type === "agent" && e.text === JSON.stringify([root, "other"])),
+      );
+      assert.equal(latestChat(viewer, threadId)?.status, "ready");
+    },
+    { timeout: 15000 },
+  );
+  await act({ type: "disconnect" });
+
+  await request({ type: "setProjectProvider", root, provider: id, model: "unavailable" });
+  await viewer.request({ type: "newThread", root, provider: null, draft: "", parentId: null });
+  await t.waitFor(() => assert.notEqual(viewer.views.at(-1)!.selected, threadId));
+  const second = viewer.views.at(-1)!.selected;
+  const { act: retry } = thread(viewer, second);
+  const start = viewer.views.length;
+  await retry({ type: "submit", text: "Do not send on another model" });
+  await t.waitFor(() => assert.equal(latestChat(viewer, second)?.paused, true), { timeout: 15000 });
+  const entries = viewer.views.slice(start).flatMap((v) => v.entries?.changed ?? []);
+  assert.ok(!entries.some(([, e]) => e.type === "user" || e.type === "agent"));
+  await retry({ type: "disconnect" });
+  await request(remove(agent.revision));
+});
+
 test("live sessions and schedules block removal, disconnected history survives and defaults reset", async (t) => {
   const { root } = await request({ type: "projects" });
   const [agent] = await request(registration());

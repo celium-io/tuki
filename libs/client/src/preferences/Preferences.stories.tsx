@@ -7,6 +7,7 @@ import { Settings } from "./Settings";
 import { ProjectSettings } from "./ProjectSettings";
 import { Backups } from "./Backups";
 import { usePreferences } from "./store";
+import { useModelPreviews } from "../chat/modelPreviews";
 import { useChats } from "../chat/state";
 import { setInstalled, useAgents } from "../agents/agents";
 import { alertKey, previewKey } from "../transport/notifications";
@@ -39,7 +40,11 @@ const meta = preview.meta({
   decorators: [
     function Device(Story, context) {
       useAppearance();
-      if (context.id === "preferences-settings--search-settings") return <Story />;
+      if (
+        context.id === "preferences-settings--search-settings" ||
+        context.id === "preferences-settings--project-override"
+      )
+        return <Story />;
       return (
         <div className="prefs" style={{ display: "block", height: "100vh", overflow: "auto" }}>
           <div className="prefs-body">
@@ -508,7 +513,7 @@ export const SavedPalette = meta.story({
   },
 });
 export const UnavailableDefault = meta.story({
-  args: { page: "providers" },
+  args: { page: "threads" },
   beforeEach() {
     const agents = useAgents.getState();
     setInstalled(localHost, [], ["codex"]);
@@ -516,41 +521,90 @@ export const UnavailableDefault = meta.story({
     return () => useAgents.setState(agents, true);
   },
   play: async ({ canvas, userEvent }) => {
-    const control = canvas.getByLabelText(/Default provider/);
-    await expect(control).toHaveDisplayValue("Claude Code (unavailable)");
-    await expect(canvas.getByRole("option", { name: "Claude Code (unavailable)" })).toBeDisabled();
+    const control = canvas.getByLabelText(/Default model/);
+    await expect(control).toHaveDisplayValue("Claude Code · Agent default (unavailable)");
+    await expect(
+      canvas.getByRole("option", { name: "Claude Code · Agent default (unavailable)" }),
+    ).toBeDisabled();
     await userEvent.selectOptions(control, "codex");
     await expect(usePreferences.getState().provider).toBe("codex");
-    await expect(control).toHaveDisplayValue("Codex");
+    await expect(control).toHaveDisplayValue("Codex · Agent default");
     await expect(canvas.queryByRole("option", { name: /unavailable/ })).toBeNull();
   },
 });
 
 export const ProjectOverride = meta.story({
-  beforeEach: projectDisplay("new"),
-  args: { page: "projects" },
+  beforeEach() {
+    const restore = projectDisplay("new")();
+    const previews = useModelPreviews.getState();
+    useModelPreviews.setState({
+      data: {
+        workspace: atlas,
+        providers: {
+          codex: {
+            revision: null,
+            options: [
+              {
+                id: "model",
+                name: "Model",
+                boolean: false,
+                value: "standard",
+                choices: [
+                  { id: "standard", name: "Standard" },
+                  { id: "mini", name: "Mini" },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    });
+    return () => {
+      useModelPreviews.setState(previews, true);
+      restore();
+    };
+  },
+  render: function Threads() {
+    const [page, setPage] = useState<Page>("threads");
+    return <PreferencesPage page={page} onPage={setPage} onClose={() => {}} />;
+  },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.selectOptions(canvas.getByLabelText("Project", { exact: true }), "maps");
-    await userEvent.selectOptions(canvas.getByLabelText(/Default provider/), "codex");
+    await expect(canvas.getByLabelText("Workspace tools for new threads")).toBeChecked();
+    await userEvent.click(canvas.getByLabelText("Browser control for new threads"));
+    await expect(window.tuki.remote.request).toHaveBeenCalledWith({
+      type: "preferences",
+      changes: { defaultBrowserAccess: false },
+    });
+    await userEvent.selectOptions(canvas.getByLabelText("Apply to"), atlas);
+    const model = canvas.getByLabelText("Default model");
+    await userEvent.selectOptions(model, "Mini · Codex");
     await expect(window.tuki.remote.request).toHaveBeenCalledWith({
       type: "setProjectProvider",
       root: atlas,
       provider: "codex",
+      model: "mini",
     });
-    usePreferences.setState({ overrides: { [atlas]: "codex" } });
-    await waitFor(() => expect(canvas.getByLabelText(/Default provider/)).toHaveValue("codex"));
+    usePreferences.setState({
+      overrides: { [atlas]: "codex" },
+      modelOverrides: { [atlas]: "mini" },
+    });
+    await waitFor(() => expect(model).toHaveDisplayValue("Mini · Codex"));
+    await userEvent.selectOptions(canvas.getByLabelText("Apply to"), "D:/projects/atlas-notes");
+    await expect(model).toHaveDisplayValue("Inherit Mini · Codex");
+    await userEvent.selectOptions(canvas.getByLabelText("Apply to"), atlas);
+    await userEvent.tab();
   },
 });
 
 export const NoAgents = meta.story({
-  args: { page: "providers" },
+  args: { page: "threads" },
   beforeEach() {
     const previous = useAgents.getState();
     setInstalled(localHost, [], []);
     return () => useAgents.setState(previous, true);
   },
   play: async ({ canvas }) => {
-    const provider = canvas.getByLabelText(/Default provider/);
+    const provider = canvas.getByLabelText(/Default model/);
     await expect(provider).toBeDisabled();
     await expect(provider).toHaveDisplayValue("No agents enabled");
     provider.scrollIntoView({ block: "center" });
@@ -590,7 +644,7 @@ export const ResetConfirmation = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Restore defaults" }));
     await expect(
-      canvas.getByText(/Reset shared settings and project provider overrides/),
+      canvas.getByText(/Reset shared settings and project model overrides/),
     ).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Cancel" })).toBeEnabled();
     const reset = canvas.getByRole("button", { name: "Reset settings" });

@@ -46,7 +46,7 @@ test("settings links open only the requested page and keep the chat draft", asyn
   await seed(page, workspace.dir, [
     {
       type: "agent",
-      text: "[Manage providers](#settings/providers) or Settings → Agent access. [Invalid](#settings/reset?confirm=1) and `Settings > Lab`.",
+      text: "[Manage providers](#settings/providers) or Settings → Agent access. [Change default model](#settings/threads). [Invalid](#settings/reset?confirm=1) and `Settings > Lab`.",
     },
     { type: "notice", text: "Enable this agent in Settings > Agent Providers first." },
   ]);
@@ -56,6 +56,7 @@ test("settings links open only the requested page and keep the chat draft", asyn
   await expect(page.getByRole("link", { name: /Lab/ })).toHaveCount(0);
   for (const [name, heading] of [
     ["Manage providers", "Providers & accounts"],
+    ["Change default model", "Threads"],
     ["Settings → Agent access", "Permissions"],
     ["Providers & accounts", "Providers & accounts"],
   ] as const) {

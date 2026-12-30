@@ -1,5 +1,6 @@
 export const settingsPages = {
   general: "General",
+  threads: "Threads",
   chat: "Chat & dictation",
   projects: "Projects",
   providers: "Providers & accounts",
@@ -25,8 +26,9 @@ for (const [id, title] of Object.entries(settingsPages)) {
 }
 const aliases: Partial<Record<SettingsPage, string[]>> = {
   general: ["appearance", "notifications", "links"],
-  chat: ["chat", "composer", "dictation", "threads"],
-  providers: ["agent providers", "providers", "new threads"],
+  chat: ["chat", "composer", "dictation"],
+  providers: ["agent providers", "providers"],
+  threads: ["new threads", "default model", "default provider"],
   permissions: ["agent access"],
   devices: ["linked hosts", "phone access", "devices"],
   backups: ["backup and restore", "backups", "backup"],

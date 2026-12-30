@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   SlidersHorizontal,
   MessagesSquare,
+  MessageSquareText,
   Folder,
   ShieldCheck,
   Library,
@@ -86,13 +87,14 @@ function UsageHistory({ onClose, onChat }: Pick<Props, "onClose" | "onChat">) {
 }
 
 const groups = [
-  ["Preferences", ["general", "chat", "projects"]],
+  ["Preferences", ["general", "threads", "chat", "projects"]],
   ["Agents", ["providers", "permissions", "sharing"]],
   ["System", ["devices", "backups", "updates", "lab"]],
 ] as const;
 const icons = {
   general: SlidersHorizontal,
-  chat: MessagesSquare,
+  threads: MessagesSquare,
+  chat: MessageSquareText,
   projects: Folder,
   providers: AgentIcon,
   permissions: ShieldCheck,
@@ -197,7 +199,7 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
       terms: "composer suggestions model tab",
     },
     {
-      page: "chat",
+      page: "threads",
       label: "Resume interrupted threads",
       target: "threads",
       terms: "automatically restart",
@@ -215,16 +217,11 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
       terms: "display rename reopen removed projects",
     },
     {
-      page: "projects",
-      label: "Default provider · Project",
-      target: "provider",
-      terms: "apply to override inherit new threads folder worktree agent",
-    },
-    {
-      page: "providers",
-      label: "Default provider · Server",
-      target: "provider",
-      terms: "new threads agent",
+      page: "threads",
+      label: "Default model",
+      target: "model",
+      terms:
+        "apply to override inherit project new threads folder worktree agent account provider server",
     },
     {
       page: "providers",
@@ -254,7 +251,7 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
           ]
         : []),
       {
-        page: "permissions" as const,
+        page: "threads" as const,
         label: label + " · New threads",
         target: id + "-default",
         terms: "agent access default",

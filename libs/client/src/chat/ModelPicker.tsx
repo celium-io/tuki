@@ -159,7 +159,10 @@ export function modelSummary(chat: Conversation, thread: Thread) {
   const effort = effortOption(chat.options);
   const mode = chat.options.find((o) => o.id === "mode");
   const next = chat.nextModel;
-  const selectedId = next?.model ?? model?.value;
+  const selectedId =
+    next?.model ??
+    model?.value ??
+    (!thread.sessionId && chat.status === "idle" ? (thread.initialModel ?? undefined) : undefined);
   const last =
     chat.status === "idle" && thread.sessionId && typeof thread.lastModel === "string"
       ? displayName({ id: thread.lastModel, name: thread.lastModel })

@@ -15,6 +15,8 @@ Check the [Providers & accounts story](../../../libs/client/src/preferences/Acco
 
 Keep thread creation in the workspace and project removal in the project menu. Settings once duplicated both, including a second **New thread** action in signed-out menus. Check the [account actions](../../../libs/client/src/preferences/AgentManagement.stories.tsx), [account-specific command](../../../e2e/agents/accounts.spec.ts) and [project menu](../../../e2e/settings/project-display.spec.ts) when changing these paths.
 
+Keep new thread defaults in **Threads** and live access in **Permissions**. A provider alone cannot select the model for a new conversation. Check both a [prepared draft](../../../apps/desktop/tests/settings/preferences.spec.ts) and the [first prompt to a cold agent](../../../apps/server/tests/integration/agents/agent-management.test.ts). The [project override story](../../../libs/client/src/preferences/Preferences.stories.tsx) checks that linked folders inherit the model and account together.
+
 ## Dialog focus
 
 Opening a review once focused the first trash button, so a second Enter erased a private comment. Focus the heading when the first control deletes work. In [plan comments](../../../e2e/conversations/plan-comments.spec.ts), repeat Enter, distinguish two notes on one step by name and description, then check focus after cancellation and removal. On a phone, Back should dismiss only the confirmation.

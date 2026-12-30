@@ -26,11 +26,11 @@ test("settings links only navigate to named pages", () => {
 
 test("saved replies can contain several previous menu names", () => {
   const message =
-    "Settings -> Providers, Settings > Agent Providers and Settings → Agent access. Settings > Unknown";
+    "Settings -> Providers, Settings > Agent Providers and Settings → Agent access. Settings > Unknown. Settings → New threads. Settings → Default model";
   const paths = [...settingsPaths(message)];
   assert.deepEqual(
     paths.map((path) => path.page),
-    ["providers", "providers", "permissions"],
+    ["providers", "providers", "permissions", "threads", "threads"],
   );
   for (const path of paths)
     assert.equal(message.slice(path.index, path.index + path.text.length), path.text);

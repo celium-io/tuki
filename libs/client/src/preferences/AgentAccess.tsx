@@ -80,8 +80,7 @@ export function IdleAgents() {
 
 export function AgentAccess() {
   const { setBrowserAccess, setWorkspaceTools } = useChatActions();
-  const { agentMessages, defaultBrowserAccess, defaultWorkspaceTools, labScheduledTasks, update } =
-    usePreferences();
+  const { agentMessages, labScheduledTasks, update } = usePreferences();
   const thread = useChats((s) => s.threads[s.selected]);
   const chat = useChats((s) => s.chats[s.selected]);
   const grant = chat?.workspaceTools ?? chat?.pendingWorkspaceTools;
@@ -131,32 +130,6 @@ export function AgentAccess() {
             </small>
           </section>
         )}
-        <section className="prefs-section">
-          <h2>
-            New threads <small>Server defaults</small>
-          </h2>
-          <p>Handoffs, delegated tasks and automated runs start with both permissions off.</p>
-          <div className="access-choices">
-            <label data-setting="browser-default">
-              <input
-                type="checkbox"
-                aria-label="Browser control for new threads"
-                checked={defaultBrowserAccess}
-                onChange={(e) => update({ defaultBrowserAccess: e.target.checked })}
-              />{" "}
-              Browser control
-            </label>
-            <label data-setting="tools-default">
-              <input
-                type="checkbox"
-                aria-label="Workspace tools for new threads"
-                checked={defaultWorkspaceTools}
-                onChange={(e) => update({ defaultWorkspaceTools: e.target.checked })}
-              />{" "}
-              Workspace tools
-            </label>
-          </div>
-        </section>
       </div>
       <section className="prefs-section">
         <h2>What agents can do</h2>
@@ -199,5 +172,40 @@ export function AgentAccess() {
         </div>
       </div>
     </section>
+  );
+}
+
+export function NewThreadAccess() {
+  const { defaultBrowserAccess, defaultWorkspaceTools, update } = usePreferences();
+  return (
+    <div className="access-scopes">
+      {" "}
+      <section className="prefs-section">
+        <h2>
+          Permissions for new threads <small>All projects</small>
+        </h2>
+        <p>Handoffs, delegated tasks and automated runs start with both permissions off.</p>
+        <div className="access-choices">
+          <label data-setting="browser-default">
+            <input
+              type="checkbox"
+              aria-label="Browser control for new threads"
+              checked={defaultBrowserAccess}
+              onChange={(e) => update({ defaultBrowserAccess: e.target.checked })}
+            />{" "}
+            Browser control
+          </label>
+          <label data-setting="tools-default">
+            <input
+              type="checkbox"
+              aria-label="Workspace tools for new threads"
+              checked={defaultWorkspaceTools}
+              onChange={(e) => update({ defaultWorkspaceTools: e.target.checked })}
+            />{" "}
+            Workspace tools
+          </label>
+        </div>
+      </section>
+    </div>
   );
 }

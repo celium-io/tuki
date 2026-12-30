@@ -37,6 +37,14 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   expect(backBox!.height).toBeGreaterThanOrEqual(44);
   expect(backBox!.x + backBox!.width).toBeLessThanOrEqual(searchBox!.x);
   expect(searchBox!.x + searchBox!.width).toBeLessThanOrEqual(320);
+  const threads = web.getByRole("button", { name: "Threads", exact: true });
+  expect((await threads.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await threads.tap();
+  await expect(web.getByLabel("Default model")).toBeVisible();
+  expect(
+    await web.locator(".settings-shell main").evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  await web.getByRole("button", { name: "All settings" }).tap();
   await web.getByRole("button", { name: "Lab", exact: true }).click();
   const lab = web.getByRole("region", { name: "Lab" });
   const expectLabOff = async () => {

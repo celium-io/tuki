@@ -512,12 +512,12 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await web.getByRole("button", { name: "Backups & reset", exact: true }).click();
     await expect(web.getByText(/Open Settings in the Tuki desktop app/)).toBeVisible();
     await expect(web.getByRole("button", { name: "Export backup" })).toHaveCount(0);
-    await web.getByRole("button", { name: "Chat & dictation", exact: true }).click();
+    await web.getByRole("button", { name: "Threads", exact: true }).click();
     const recovery = web.locator("#auto-resume");
     await expect(recovery).toBeChecked();
     await recovery.click();
     await desktop.keyboard.press("Control+Comma");
-    await desktop.getByRole("button", { name: "Chat & dictation", exact: true }).click();
+    await desktop.getByRole("button", { name: "Threads", exact: true }).click();
     await expect(desktop.locator("#auto-resume")).not.toBeChecked();
     await desktop.locator("#auto-resume").click();
     await expect(recovery).toBeChecked();
@@ -613,8 +613,13 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     ).toBeVisible();
     for (const viewer of [desktop, web]) {
       await viewer.keyboard.press("Control+Comma");
-      await viewer.getByRole("button", { name: "Permissions" }).click();
-      for (const scope of ["This session", "New threads"]) {
+      for (const scope of ["New threads", "This session"]) {
+        await viewer
+          .getByRole("button", {
+            name: scope === "New threads" ? "Threads" : "Permissions",
+            exact: true,
+          })
+          .click();
         const group = viewer
           .locator(".prefs-section")
           .filter({ has: viewer.getByRole("heading", { name: scope }) })
@@ -639,10 +644,13 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await expect(localTools).not.toBeChecked();
     await tools.click();
     await expect(localTools).toBeChecked();
+    for (const viewer of [desktop, web])
+      await viewer.getByRole("button", { name: "Threads", exact: true }).click();
     const defaults = web.getByLabel("Workspace tools for new threads");
     await expect(defaults).toBeChecked();
     await defaults.click();
     await expect(desktop.getByLabel("Workspace tools for new threads")).not.toBeChecked();
+    await desktop.getByRole("button", { name: "Permissions", exact: true }).click();
     await expect(localTools).toBeChecked();
     await desktop.keyboard.press("Escape");
     await web.keyboard.press("Escape");
@@ -714,6 +722,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await fresh.keyboard.press("Control+Comma");
     await fresh.getByRole("button", { name: "Permissions" }).click();
     await expect(fresh.getByLabel("Workspace tools for this session")).toBeDisabled();
+    await fresh.getByRole("button", { name: "Threads", exact: true }).click();
     await expect(fresh.getByLabel("Workspace tools for new threads")).not.toBeChecked();
     await fresh.keyboard.press("Escape");
     await expect(fresh.getByText("Permission: once")).toHaveCount(1);

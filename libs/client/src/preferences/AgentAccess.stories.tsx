@@ -60,15 +60,9 @@ export const WorkspaceTools = meta.story({
       await expect(
         canvas.getByRole("checkbox", { name: name + " for this session" }),
       ).toBeVisible();
-      await expect(canvas.getByRole("checkbox", { name: name + " for new threads" })).toBeVisible();
+      await expect(canvas.queryByLabelText(name + " for new threads")).toBeNull();
     }
     await expect(canvas.getByLabelText("Workspace tools for this session")).toBeDisabled();
-    await expect(canvas.getByLabelText("Workspace tools for new threads")).toBeChecked();
-    await userEvent.click(canvas.getByLabelText("Browser control for new threads"));
-    await expect(request).toHaveBeenCalledWith({
-      type: "preferences",
-      changes: { defaultBrowserAccess: false },
-    });
     await userEvent.click(canvas.getByLabelText("Browser control for this session"));
     await expect(request).toHaveBeenCalledWith(
       threadCommand({ type: "setBrowserAccess", enabled: true }),
@@ -221,7 +215,7 @@ export const ArchivedAccess = meta.story({
       await expect(session).toBeDisabled();
       await userEvent.click(session);
       await expect(session).not.toBeChecked();
-      await expect(canvas.getByLabelText(name + " for new threads")).toBeEnabled();
+      await expect(canvas.queryByLabelText(name + " for new threads")).toBeNull();
     }
     await expect(request).not.toHaveBeenCalled();
   },
