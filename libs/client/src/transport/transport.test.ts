@@ -2,7 +2,7 @@ import { test, type TestContext } from "node:test";
 import type { WorkspaceCommand, ThreadAction, ProjectActionCommand } from "@tuki/protocol";
 import type { Conversation } from "../model/state.ts";
 import type { Native } from "../platform/view.ts";
-import type { Platform } from "../platform/platform.ts";
+import { ReplyLost, type Platform } from "../platform/platform.ts";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { setImmediate as tick } from "node:timers/promises";
@@ -1851,10 +1851,10 @@ test("workflow commands, queue actions, stash changes and shared attachments nev
     remote.request({ type: "setWorkflowEnabled", target, enabled: true }),
   );
   socket.close();
-  await Promise.all(responses.map((result) => assert.rejects(result, /Disconnected/)));
+  await Promise.all(responses.map((result) => assert.rejects(result, ReplyLost)));
   await assert.rejects(
     send({ type: "moveQueued", order: ["item"], id: "item", beforeId: null }),
-    /Disconnected/,
+    (error: Error) => !(error instanceof ReplyLost) && /Disconnected/.test(error.message),
   );
   t.mock.timers.tick(500);
   await tick();
