@@ -5,6 +5,7 @@ import type { ConfigChoice, SuggestionLaunch } from "@tuki/protocol";
 import { useAgents } from "../agents/agents";
 import { useDiscard } from "../host/editorDrafts";
 import { entryAt } from "../model/transcript";
+import { useProjectChoices } from "../preferences/store";
 import { useHost } from "../host/host";
 import type { Entry, Thread } from "./history";
 import { previewFor, useModelPreviews } from "./modelPreviews";
@@ -46,8 +47,11 @@ export function ReplySuggestions({
   close: () => void;
 }) {
   const host = useHost();
+  const roots = new Set(useProjectChoices());
   const projects =
-    useChats((s) => s.projectFolders)?.filter((p) => p.id && p.kind !== "scratch") ?? [];
+    useChats((s) => s.projectFolders)?.filter(
+      (p) => p.id && p.kind !== "scratch" && roots.has(p.root),
+    ) ?? [];
   const agents = useAgents((s) => s.all).filter((a) => a.enabled && !a.account?.unavailable);
   const previews = useModelPreviews((s) => s.data);
   const { entry } = list;

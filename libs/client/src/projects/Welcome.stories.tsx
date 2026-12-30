@@ -198,14 +198,20 @@ const trailsFolder = {
   primary: true,
   kind: "external",
 } as const;
+const unused = {
+  ...trailsFolder,
+  root: "D:/trees/old-route",
+  primary: false,
+  kind: "worktree",
+} as const;
 const projectMenu = { name: "New thread in project" };
 
 export const ProjectChoice = meta.story({
   beforeEach() {
     const other = { ...trailsFolder, id: "park", root: "D:/park/trails" };
     useChats.setState({
-      projects: [other.root, root],
-      projectFolders: [scratchFolder, other, trailsFolder],
+      projects: [other.root, root, unused.root],
+      projectFolders: [scratchFolder, other, trailsFolder, unused],
       threads: { demo: { ...thread, workspace: scratchFolder.root, transient: true } },
       chats: { demo: { ...chat, entries: [] } },
     });
@@ -220,6 +226,7 @@ export const ProjectChoice = meta.story({
     await expect(canvas.getByText("Trails · park")).toBeVisible();
     await expect(canvas.getByText("Trails · projects")).toBeVisible();
     await expect(within(menu).getByText("D:/park/trails")).toBeVisible();
+    await expect(within(menu).getAllByRole("menuitemradio")).toHaveLength(3);
     await expect(within(menu).queryByText(projectMenu.name)).toBeNull();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
@@ -303,8 +310,8 @@ export const PhoneProjectMenu = meta.story({
       name: longProjectName,
     };
     useChats.setState({
-      projects: [root, other.root],
-      projectFolders: [trailsFolder, other],
+      projects: [root, other.root, unused.root],
+      projectFolders: [trailsFolder, other, unused],
       threads: { demo: { ...thread, draft: "Check the trail map" } },
       chats: { demo: { ...chat, entries: [] } },
     });
@@ -318,6 +325,7 @@ export const PhoneProjectMenu = meta.story({
     await expect(within(menu).getByRole("menuitemradio", { name: "Trails" })).toBeChecked();
     await expect(within(menu).getByRole("menuitemradio", { name: longProjectName })).toBeVisible();
     await expect(within(menu).getByText("🚀")).toBeVisible();
+    await expect(within(menu).getAllByRole("menuitemradio")).toHaveLength(3);
     await expect(menu.scrollWidth).toBeLessThanOrEqual(menu.clientWidth);
     await expect(menu.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
     await expect(menu.getBoundingClientRect().right).toBeLessThanOrEqual(innerWidth);
