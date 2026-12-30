@@ -277,6 +277,11 @@
   max-height: 42vh;
   font: 12px/1.6 var(--mono);
 }
+.ws-checkpoint-version pre {
+  margin: 4px 0 12px;
+  max-height: 22vh;
+  font-variant-ligatures: none;
+}
 .ws-checkpoint {
   display: flex;
   justify-content: space-between;
