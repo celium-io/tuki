@@ -354,7 +354,7 @@ tasks:
     options:
       shell: false
   test-quality:
-    command: "node --test .github/quality/check.test.ts .github/quality/clean.test.ts .github/quality/mutation-target.test.ts .github/quality/plan.test.ts .github/quality/signoff.test.ts .github/quality/title.test.ts .github/quality/site-performance.test.ts .github/quality/nightly.test.ts .github/quality/licenses.test.ts .github/quality/boundaries.test.ts"
+    command: "node --test .github/quality/check.test.ts .github/quality/clean.test.ts .github/quality/mutation-target.test.ts .github/quality/plan.test.ts .github/quality/signoff.test.ts .github/quality/title.test.ts .github/quality/site-performance.test.ts .github/quality/site-preview.test.ts .github/quality/nightly.test.ts .github/quality/licenses.test.ts .github/quality/boundaries.test.ts"
     toolchains: ["system"]
     inputs:
       - "@group(quality-inputs)"
@@ -448,7 +448,7 @@ tasks:
       - "e2e:run"
   format-fix:
     extends: format
-    command: prettier --write --print-width 100 ".github/quality/**/*.ts" .agents/skills/tuki-docs/scripts/*.ts
+    command: prettier --write --print-width 100 ".github/quality/**/*.ts" .agents/skills/tuki-docs/scripts/*.ts "apps/{docs,website}/tests/**/*.ts"
     options:
       mergeArgs: replace
       cache: false
@@ -456,11 +456,12 @@ tasks:
   format:
     options:
       cache: true
-    command: prettier --check --print-width 100 ".github/quality/**/*.ts" .agents/skills/tuki-docs/scripts/*.ts
+    command: prettier --check --print-width 100 ".github/quality/**/*.ts" .agents/skills/tuki-docs/scripts/*.ts "apps/{docs,website}/tests/**/*.ts"
     toolchains: [node]
     inputs:
       - ".github/quality/**/*.ts"
       - ".agents/skills/tuki-docs/scripts/*.ts"
+      - "apps/{docs,website}/tests/**/*.ts"
       - "tsconfig.tools.json"
       - "/package.json"
       - "/pnpm-workspace.yaml"
@@ -469,11 +470,12 @@ tasks:
   lint:
     options:
       cache: true
-    command: oxlint --deny-warnings .github/quality .agents/skills/tuki-docs/scripts
+    command: oxlint --deny-warnings .github/quality .agents/skills/tuki-docs/scripts apps/docs/tests apps/website/tests
     toolchains: [node]
     inputs:
       - ".github/quality/**/*.ts"
       - ".agents/skills/tuki-docs/scripts/*.ts"
+      - "apps/{docs,website}/tests/**/*.ts"
       - "tsconfig.tools.json"
       - "/package.json"
       - "/pnpm-workspace.yaml"
@@ -487,12 +489,15 @@ tasks:
     inputs:
       - ".github/quality/**/*.ts"
       - ".agents/skills/tuki-docs/scripts/*.ts"
+      - "apps/{docs,website}/tests/**/*.ts"
       - "tsconfig.tools.json"
       - "/package.json"
       - "/pnpm-workspace.yaml"
       - "/pnpm-lock.yaml"
       - "/.gitignore"
       - "/tsconfig.base.json"
+      - "/apps/docs/package.json"
+      - "/apps/website/package.json"
       - "/apps/docs/moved.ts"
       - "/apps/docs/sidebar.ts"
       - "e2e/fixtures/scripted-workspace.ts"

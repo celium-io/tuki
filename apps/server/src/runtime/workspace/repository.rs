@@ -106,12 +106,6 @@ async fn check_branch(root: &Path, name: &str) -> Result<()> {
 
 pub(super) mod conflicts;
 mod history;
-pub(in crate::runtime) async fn merging(root: &Path) -> Result<bool> {
-    let dir = git(root, &["rev-parse", "--absolute-git-dir"]).await?;
-    Ok(Path::new(dir.trim_end_matches(['\r', '\n']))
-        .join("MERGE_HEAD")
-        .try_exists()?)
-}
 async fn inspect(hub: &Hub, root: &Path) -> Result<RepositoryInfo> {
     let (prefix, status, refs, names) = tokio::try_join!(
         git(root, &["rev-parse", "--show-prefix"]),

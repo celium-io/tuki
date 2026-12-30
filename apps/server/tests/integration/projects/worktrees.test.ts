@@ -166,6 +166,61 @@ test("checkout removal explains the live blocker before any removal request", as
   assert.equal(readFileSync(join(path, "note.txt"), "utf8"), "Keep this note");
 });
 
+for (const risk of ["assume-unchanged", "skip-worktree", "merge", "cherry-pick"]) {
+  test(`checkout removal refuses a clean status during ${risk}`, async (t) => {
+    const { root, git } = repository(t);
+    const source = await open(root);
+    const viewer = await connect(source.threadId);
+    const list = () => viewer.request({ type: "worktrees", ...source });
+    const branch = "feature/protected";
+    const base = baseFor(await list());
+    const id = await request({ type: "createWorktree", ...source, branch, base, mode: "child" });
+    const row = async () => checkoutFor(await list(), branch);
+    const { path } = await row();
+    const tracked = join(path, "tracked");
+    const local = (...args: string[]) => git("-C", path, ...args);
+    const operation = risk === "merge" || risk === "cherry-pick";
+    if (operation) {
+      writeFileSync(join(root, "tracked"), "theirs");
+      git("commit", "-qam", "Incoming change");
+      writeFileSync(tracked, "ours");
+      local("commit", "-qam", "Local change");
+    }
+    await act(id, { type: "deleteThread" });
+    const target = await row();
+    assert.ok(!target.removalBlocker);
+    if (operation) {
+      assert.throws(() => local(risk, "main"));
+      local("checkout", "--ours", "--", "tracked");
+      local("add", "tracked");
+    } else {
+      local("update-index", "--" + risk, "tracked");
+      writeFileSync(tracked, "hidden edit");
+    }
+    assert.equal(local("status", "--porcelain"), "");
+    const marker = risk === "merge" ? "MERGE_HEAD" : "CHERRY_PICK_HEAD";
+    const reason = operation ? /Git operation/i : /index flags/i;
+    const preview = await row();
+    const remove = { type: "removeWorktree", ...source, target } satisfies WorkspaceCommand;
+    await assert.rejects(viewer.request(remove), reason, "Recheck before removing the checkout");
+    assert.match(preview.removalBlocker ?? "", reason, "Explain the blocker before confirmation");
+    assert.equal(readFileSync(tracked, "utf8"), operation ? "ours" : "hidden edit");
+    assert.equal((await row()).managed, true);
+    assert.equal(local("rev-parse", "HEAD"), target.head);
+    if (operation) {
+      assert.equal(local("rev-parse", marker), git("rev-parse", "main"));
+      local(risk, "--abort");
+    } else {
+      local("update-index", "--no-" + risk, "tracked");
+      local("restore", "tracked");
+    }
+    assert.ok(!(await row()).removalBlocker);
+    await viewer.request(remove);
+    assert.ok(!existsSync(path));
+    assert.equal(git("rev-parse", branch), target.head);
+  });
+}
+
 test("a checkout used at startup explains why removal must wait for restart", async (t) => {
   const { root } = repository(t);
   const source = await open(root);
@@ -235,6 +290,12 @@ test("settling checks the actual checkout and refuses stale or missing reviews",
   assert.equal(pending.needsReview, true);
   await assert.rejects(settle(synced.revision), /review/i);
   git("-C", path, "merge", "--abort");
+  assert.throws(() => git("-C", path, "cherry-pick", "main"));
+  assert.equal(git("-C", path, "rev-parse", "CHERRY_PICK_HEAD"), git("rev-parse", "main"));
+  assert.equal(git("-C", path, "status", "--porcelain"), "");
+  assert.equal((await inspect()).repositories[0]?.dirty, true);
+  await assert.rejects(settle(synced.revision), /review/i);
+  git("-C", path, "cherry-pick", "--abort");
   git("update-ref", "-d", "refs/remotes/origin/main");
   assert.match((await inspect()).unavailable ?? "", /remote base/);
   git("remote", "rename", "origin", "upstream");
@@ -285,8 +346,22 @@ test("settling checks the actual checkout and refuses stale or missing reviews",
   assert.equal(savedThread((await connect()).views[0], source.threadId).organization, undefined);
 });
 
+test("settling a subfolder checks for hidden edits across the checkout", async (t) => {
+  const { root, git } = repository(t);
+  const nested = join(root, "nested");
+  mkdirSync(nested);
+  const { threadId } = await open(nested);
+  const inspect = async () =>
+    (await request({ type: "threadImpact", threadId, settle: true })).settlement;
+  assert.equal((await inspect())?.repositories[0]?.dirty, false);
+  git("update-index", "--assume-unchanged", "tracked");
+  writeFileSync(join(root, "tracked"), "hidden outside the project");
+  assert.equal(git("-C", nested, "status", "--porcelain"), "");
+  assert.equal((await inspect())?.repositories[0]?.dirty, null);
+});
+
 test("deleting a worktree thread reports local changes and keeps the checkout", async (t) => {
-  const { root } = repository(t);
+  const { root, git } = repository(t);
   const source = await open(root);
   const viewer = await connect(source.threadId, true);
   const base = baseFor(await viewer.request({ type: "worktrees", ...source }));
@@ -300,6 +375,9 @@ test("deleting a worktree thread reports local changes and keeps the checkout", 
   const path = savedThread((await connect(id)).views[0], id).workspace;
   const inspect = () => viewer.request({ type: "threadImpact", threadId: id });
   assert.equal((await inspect()).checkout?.dirty, false);
+  git("-C", path, "update-index", "--assume-unchanged", "tracked");
+  assert.equal((await inspect()).checkout?.dirty, null);
+  git("-C", path, "update-index", "--no-assume-unchanged", "tracked");
   writeFileSync(join(path, "draft.md"), "Preserve this draft");
   assert.equal((await inspect()).checkout?.dirty, true);
   await act(id, { type: "deleteThread" });
