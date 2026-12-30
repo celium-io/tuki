@@ -162,7 +162,7 @@ const BUTTONS = ["left", "middle", "right"] as const;
 function StreamPage({
   locked,
   desktopUrl,
-  desktopLoading,
+  loading,
   id,
   zoom,
   phone,
@@ -170,7 +170,7 @@ function StreamPage({
 }: {
   locked: boolean;
   desktopUrl?: string;
-  desktopLoading: boolean;
+  loading: boolean;
   zoom: number;
   id: string;
   phone: boolean;
@@ -180,9 +180,14 @@ function StreamPage({
   const viewport = useRef({ width: 0, height: 0 });
   const [waiting, setWaiting] = useState(true);
 
-  // The server interrupts a resize while Electron waits for a response.
-  // Measure again at commit, even if an image keeps the page loading,
-  // and on load completion for same-address reloads.
+  // A newly mounted stream can miss its first resize while a popup is pending.
+  // Later headless navigations keep their size. Resizing on every load start
+  // can block the viewer behind a site that hasn't answered yet.
+  const [initialLoad, setInitialLoad] = useState(loading);
+  if (initialLoad && !loading) setInitialLoad(false);
+  const resizeOnLoad = desktopUrl === undefined ? initialLoad : loading;
+
+  // Electron can also defer a resize until a different address commits.
   useLayoutEffect(() => {
     const element = canvas.current!;
     if (locked) return;
@@ -229,7 +234,7 @@ function StreamPage({
       window.clearTimeout(refresh);
       observer.disconnect();
     };
-  }, [id, phone, onError, locked, zoom, desktopUrl, desktopLoading]);
+  }, [id, phone, onError, locked, zoom, desktopUrl, resizeOnLoad]);
 
   // Restarting a watch requests a first frame under the screenshot lock.
   // A width change only needs the viewport command above.
@@ -1413,7 +1418,7 @@ export function BrowserPanel({
             phone={phone && !locked}
             locked={locked}
             desktopUrl={state.host === "desktop" ? tab!.url : undefined}
-            desktopLoading={state.host === "desktop" && tab!.loading}
+            loading={tab!.loading}
             zoom={zoom}
             onError={report}
           />

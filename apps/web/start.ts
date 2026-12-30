@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { LaunchEvent } from "@tuki/protocol";
@@ -51,7 +50,13 @@ try {
   const event: LaunchEvent = JSON.parse(first.value);
   if (event.event !== "standalone") throw new Error("Unexpected launch event.");
   const { profile, port, attached } = event;
-  host = await serve(profile, join(import.meta.dirname, "dist"), port);
+  host = await serve(
+    profile,
+    join(import.meta.dirname, "dist"),
+    port,
+    false,
+    attached ? undefined : child.pid,
+  );
   if (stopped) await host.close?.();
   else {
     console.log(
@@ -62,17 +67,8 @@ try {
     );
     if (attached && host.close) {
       // A separately started API keeps its lifetime. Stop serving after it leaves.
-      monitor = setInterval(async () => {
-        const state = await readFile(join(profile, "running.json"), "utf8")
-          .then(JSON.parse)
-          .catch(() => null);
-        if (state?.port !== port || state.clientToken !== host?.clientToken) return stop();
-        try {
-          process.kill(state.pid, 0);
-        } catch {
-          await stop();
-        }
-      }, 1000);
+      const { checkOwner } = host;
+      monitor = setInterval(() => void checkOwner().catch(stop), 1000);
     } else {
       const code = await closed;
       if (code !== 0 && !stopped) process.exitCode = 1;

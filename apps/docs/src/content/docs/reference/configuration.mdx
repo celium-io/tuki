@@ -89,6 +89,12 @@ If the download fails, check your connection and open the tab again. To skip the
 
 On a streamed page, pick an option, date or color and choose **Apply**. For downloads and file uploads, choose **Open in external browser** and repeat the step there. Tabs close when the server stops. A server can hold 24.
 
+## Delegated task limits
+
+When an agent [drafts or starts a task](/agents/delegation), the title can have up to 120 characters and the request up to 32,000. A model ID, when allowed, can have up to 128. Each field needs more than whitespace.
+
+Tuki counts Unicode code points, including leading and trailing spaces. It removes those spaces when saving a draft. The result returned to the parent has a separate limit of 32,000 UTF-8 bytes. Open the child thread to read a longer reply.
+
 ## Automatic computer choice
 
 **Run on → Automatic** picks a computer for a [remote thread](/guides/computers#start-a-remote-thread). Tuki considers every connected control link, including computers you hid, whose checkout has the same `origin` address in the same format. The checkout has to be open at its root.

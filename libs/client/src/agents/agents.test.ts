@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { InstalledAgent } from "../platform/session.ts";
 import {
+  availableUpdate,
   missingAgents,
   agentGroups,
   providerColor,
@@ -120,4 +121,25 @@ test("saved work names every agent that is turned off or gone, once", () => {
   assert.equal(missingAgents([personal.id], all), "");
   assert.equal(missingAgents(["codex", personal.id, "codex"], all), off.name);
   assert.equal(missingAgents(["codex", "registry-gone"], all), off.name + " and gone");
+});
+
+test("registry updates follow SemVer precedence and offer changed nonstandard labels for review", () => {
+  function update(from: string, version: string) {
+    const release = {
+      id: "example",
+      name: "Example",
+      version,
+      description: "",
+      source: "example@" + version,
+      kind: "npm",
+    };
+    return availableUpdate({ ...other, version: from }, [release])?.version;
+  }
+  assert.equal(update("1.0.0", "1.0.0-rc.1"), undefined);
+  assert.equal(update("1.0.0-rc.1", "1.0.0"), "1.0.0");
+  assert.equal(update("1.0.0-rc.2", "1.0.0-rc.10"), "1.0.0-rc.10");
+  assert.equal(update("1.0.0+1", "1.0.0+2"), undefined);
+  assert.equal(update("1.10.0", "1.9.0"), undefined);
+  assert.equal(update("nightly", "nightly"), undefined);
+  assert.equal(update("preview", "nightly"), "nightly");
 });

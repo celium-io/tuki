@@ -53,6 +53,8 @@ Read the reason under the checkout path, fix it and choose **Refresh worktrees**
 - **Another thread has it in [Session setup](/agents/sessions).** Remove the folder there and save.
 - **Tuki started in this folder.** Restart Tuki somewhere else.
 - **A file is in use.** Close the program using it.
+- **A Git operation is still in progress.** Run `git status` in the checkout and finish the operation. Resolving the last conflict can leave a merge waiting for a commit.
+- **Index flags may hide edits.** Run `git ls-files -v` from the checkout root. Check files marked with a lowercase letter or `S` and save any edits before clearing the flags.
 - **Git couldn't check all files.** Run `git status` in that checkout and resolve any warnings. On Windows, you may need to shorten a nested folder name. Tuki keeps the checkout until Git can check it.
 - **It contains submodules.** Git can refuse even when the checkout is clean. Inspect them first.
 

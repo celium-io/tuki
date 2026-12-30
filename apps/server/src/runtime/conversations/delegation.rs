@@ -147,18 +147,19 @@ impl From<&str> for Task {
     }
 }
 
-pub(in crate::runtime) fn validate_task(
-    title: &str,
-    message: &str,
-    model: Option<&str>,
-) -> Result<()> {
-    if model.is_some_and(|id| id.trim().is_empty() || id.chars().count() > 128) {
-        return Err("Choose a model ID of 1 to 128 characters.".into());
+pub(crate) const MAX_TITLE_CHARS: usize = 120;
+pub(crate) const MAX_TASK_CHARS: usize = 32_000;
+pub(crate) const MAX_MODEL_CHARS: usize = 128;
+
+pub(in crate::runtime) fn valid_message(message: &str) -> bool {
+    !message.trim().is_empty() && message.chars().count() <= MAX_TASK_CHARS
+}
+
+pub(crate) fn validate_task(title: &str, message: &str, model: Option<&str>) -> Result<()> {
+    if model.is_some_and(|id| id.trim().is_empty() || id.chars().count() > MAX_MODEL_CHARS) {
+        return Err(format!("Choose a model ID of 1 to {MAX_MODEL_CHARS} characters.").into());
     }
-    if title.trim().is_empty()
-        || title.chars().count() > 120
-        || message.trim().is_empty()
-        || message.chars().count() > 32_000
+    if title.trim().is_empty() || title.chars().count() > MAX_TITLE_CHARS || !valid_message(message)
     {
         return Err("Supply a nonempty title and task within the delegation limits.".into());
     }
@@ -795,7 +796,7 @@ impl Hub {
             .thread(child)?
             .interrupted_task()
             .ok_or("This task can no longer be continued.")?;
-        if id != task_id || message.trim().is_empty() || message.chars().count() > 32_000 {
+        if id != task_id || !valid_message(&message) {
             return Err("Review the interrupted task and enter a continuation.".into());
         }
         let owner = owner.to_owned();

@@ -10,6 +10,8 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { serverBinary as binary, startWeb } from "@tuki/testing/paths";
 import { serverEnvironment } from "@tuki/testing/server-environment";
+import { checkWebHost } from "@tuki/testing/web-host";
+import { discoverWebHost } from "../host.ts";
 
 test("a missing executable fails promptly without a private link", () => {
   const result = spawnSync(process.execPath, [startWeb], {
@@ -215,6 +217,18 @@ test("standalone web owns one profile and only attaches to its live host", async
     assert.equal(second.status, 0);
     assert.ok(second.stdout.trim().endsWith(link) && !second.stdout.includes(token));
     assert.ok((await readFile(file, "utf8")) === descriptor);
+    const address = join(root, "web.json");
+    await checkWebHost(
+      address,
+      async () => !!(await discoverWebHost(address, JSON.parse(descriptor))),
+    );
+    const saved = await readFile(address, "utf8");
+    await writeFile(address, JSON.stringify({ ...browser, launcherPid: process.pid }));
+    const refused = attach();
+    assert.equal(refused.status, 1);
+    assert.ok(!refused.stdout, "unexpected private link");
+    await writeFile(address, saved);
+    assert.equal(attach().status, 0);
     await writeFile(file, JSON.stringify({ pid, port, token }));
     const incompatible = attach();
     assert.equal(incompatible.status, 1);
