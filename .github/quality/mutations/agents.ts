@@ -5,6 +5,7 @@ const agentToolsRustTest = "apps/server/src/" + shared.tools;
 
 export const agentTools: MutationSuite = {
   name: "agent-tools",
+  dependencies: ["apps/server/src/runtime/conversations/new_thread.rs"],
   rust: [
     {
       spec: agentToolsRustTest,

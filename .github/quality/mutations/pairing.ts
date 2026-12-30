@@ -247,5 +247,8 @@ export const home: MutationSuite = {
       messages: ["A repeated section must be refused"],
     },
   ],
-  dependencies: ["libs/testing/phone-host.ts"],
+  dependencies: [
+    "libs/testing/phone-host.ts",
+    "apps/server/src/runtime/conversations/new_thread.rs",
+  ],
 };

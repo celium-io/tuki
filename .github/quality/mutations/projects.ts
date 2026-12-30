@@ -4,7 +4,10 @@ const projectsClientTest = "apps/server/tests/integration/projects/projects.test
 
 export const projects: MutationSuite = {
   name: "projects",
-  dependencies: ["libs/testing/peers/own-suggestions.ts"],
+  dependencies: [
+    "libs/testing/peers/own-suggestions.ts",
+    "apps/server/src/runtime/conversations/new_thread.rs",
+  ],
   client: [
     {
       spec: projectsClientTest,

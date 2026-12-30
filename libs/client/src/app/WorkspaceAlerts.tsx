@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useChats, useChatActions } from "../chat/store";
 import { useHost } from "../host/host";
+import { ViewerEdits } from "../host/HostSwitcher";
 import { ExpiryWarning } from "../phone/Expiry";
 import { AgentChanges } from "./AgentChanges";
 import { IconButton } from "./IconButton";
@@ -17,6 +18,9 @@ export function WorkspaceAccess({ children }: { children: ReactNode }) {
         Copy any unsent text below, then open a fresh link from the computer running Tuki. Changes
         in this tab can no longer be saved.
       </p>
+      <div className="shortcuts">
+        <ViewerEdits />
+      </div>
       {drafts.map((t) => (
         <label key={t.id}>
           {t.title}

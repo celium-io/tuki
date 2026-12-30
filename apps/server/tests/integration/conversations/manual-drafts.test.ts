@@ -56,14 +56,35 @@ test("two viewers and a retry after restart keep one manual draft, including cle
   await assert.rejects(primary.request(stale), /changed/);
   await edit({ action: "create", title });
   const neighbor = (await graph()).tasks.find((x) => x.taskId !== taskId)!;
-  await primary.request({
+  const link = {
     type: "setTaskBlocker",
     ...scope,
     taskId,
     blockerId: neighbor.taskId,
     blocked: true,
     revision: (await graph()).revision,
-  });
+  } as const;
+  const other = await connect(threadId, true);
+  await other.request(link);
+  const updated = await graph();
+  const rename = {
+    type: "editWork",
+    ...scope,
+    ownerId,
+    revision: link.revision,
+    edit: { action: "rename", taskId, title: "Outdated map" },
+  } as const;
+  await assert.rejects(primary.request(rename), /Tasks changed/);
+  await assert.rejects(primary.request({ ...link, blocked: false }), /Tasks changed/);
+  await assert.rejects(
+    primary.requestRaw({
+      ...rename,
+      revision: updated.revision,
+      edit: { ...rename.edit, title: 0 },
+    }),
+    /Invalid workspace command/,
+  );
+  assert.deepEqual(await other.request({ type: "taskGraph", ...scope }), updated);
   const command = await draft();
   await assert.rejects(primary.request({ ...command, ownerId: threadId }), /manual task/);
   await assert.rejects(primary.request({ ...command, threadId: ownerId }), /changed/);
@@ -78,7 +99,6 @@ test("two viewers and a retry after restart keep one manual draft, including cle
     draft: title,
     parentId: ownerId,
   });
-  const other = await connect(threadId, true);
   const linked = async () =>
     Object.values((await connect(threadId)).views[0].threads).filter(
       (t) => t.manualTaskId === taskId,
