@@ -361,7 +361,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     const prompt = params.prompt[0]?.text;
     if (
       feature === "plans" &&
-      ["Plan review", "Finish step", "Reorder plan", "Replace plan"].includes(prompt)
+      ["Plan review", "Large plan", "Finish step", "Reorder plan", "Replace plan"].includes(prompt)
     ) {
       const entries = [
         {
@@ -369,7 +369,12 @@ for await (const line of createInterface({ input: process.stdin })) {
           status: prompt === "Plan review" ? "pending" : "completed",
           priority: "high",
         },
-        { content: "Update map", status: "pending", priority: "medium" },
+        {
+          content:
+            prompt === "Large plan" ? "West station. ".repeat(2400) + "Final stop." : "Update map",
+          status: "pending",
+          priority: "medium",
+        },
         { content: "Test routes", status: "pending", priority: "high" },
       ];
       if (prompt === "Reorder plan") entries.push(entries.splice(1, 1)[0]!);
