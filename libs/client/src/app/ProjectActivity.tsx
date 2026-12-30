@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   CircleCheck,
@@ -27,6 +27,16 @@ import { ManagedJobs } from "../projects/ManagedJobs";
 import "./project-activity.css";
 
 type Scope = { threadId: string; root: string };
+
+function taskTitleError(title: string) {
+  // Match Rust's str::trim and chars().count() without changing the editable text.
+  const trimmed = title.match(/\P{White_Space}(?:.*\P{White_Space})?/su)?.[0] ?? "";
+  if (!trimmed) return "Enter a task title.";
+  if (/\p{Cc}/u.test(trimmed)) return "Remove control characters from the title.";
+  const over = [...trimmed].length - 160;
+  return over > 0 ? `${over} character${over === 1 ? "" : "s"} over the 160-character limit.` : "";
+}
+
 const duration = (ms: number) =>
   ms < 60000
     ? Math.floor(ms / 1000) + "s"
@@ -137,6 +147,28 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const [selected, setSelected] = useState("");
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
+  const titleHint = useId();
+  const titleError = taskTitleError(title);
+  const titleField = (
+    <div>
+      <label>
+        Task title
+        <input
+          autoFocus={mode === "rename"}
+          placeholder="Up to 160 characters"
+          required
+          disabled={saving}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          aria-invalid={!!title && !!titleError}
+          aria-describedby={titleHint}
+        />
+      </label>
+      <div id={titleHint} role="status">
+        {title && titleError}
+      </div>
+    </div>
+  );
   const [now, setNow] = useState(Date.now);
   const samples = useReadings(threadId, root, !!offline || !!threads[threadId]?.archived);
   useEffect(() => {
@@ -217,6 +249,8 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const start = items.reduce((a, t) => (t.time ? Math.min(a, t.time) : a), now);
   const end = items.reduce((a, t) => Math.max(a, t.time + (elapsed(t, now) ?? 0)), start + 1000);
   const disabled = !graph || offline || saving;
+  const canCreate = !!owner && !disabled && !titleError;
+  const canSave = !disabled && !stale && (mode !== "rename" || !titleError);
   const name = (id: string) => threads[id]?.title || "Untitled thread";
   async function restore(id: string, taskButton?: HTMLButtonElement) {
     state.setSaving(true);
@@ -506,7 +540,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!owner || disabled || !title.trim()) return;
+                  if (!canCreate) return;
                   if (
                     await edit(
                       owner.id,
@@ -527,17 +561,8 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                   Thread
                   <ThreadDestination label="Thread" destination={destination} disabled={saving} />
                 </label>
-                <label>
-                  Task title
-                  <input
-                    maxLength={160}
-                    required
-                    disabled={saving}
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                  />
-                </label>
-                <button className="primary-btn" disabled={disabled || !title.trim() || !owner}>
+                {titleField}
+                <button className="primary-btn" disabled={!canCreate}>
                   Create task
                 </button>
               </form>
@@ -610,7 +635,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       <form
                         onSubmit={async (e) => {
                           e.preventDefault();
-                          if (disabled || stale) return;
+                          if (!canSave) return;
                           if (
                             await edit(
                               task.childId,
@@ -625,17 +650,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                         }}
                       >
                         {mode === "rename" ? (
-                          <label>
-                            Task title
-                            <input
-                              autoFocus
-                              required
-                              maxLength={160}
-                              disabled={saving}
-                              value={title}
-                              onChange={(e) => setTitle(e.target.value)}
-                            />
-                          </label>
+                          titleField
                         ) : (
                           <p>Delete this task? Its thread will stay.</p>
                         )}
@@ -646,10 +661,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                           <button type="button" disabled={saving} onClick={() => select(selected)}>
                             Cancel
                           </button>
-                          <button
-                            className="primary-btn"
-                            disabled={disabled || stale || (mode === "rename" && !title.trim())}
-                          >
+                          <button className="primary-btn" disabled={!canSave}>
                             {mode === "delete" ? "Delete task" : "Save title"}
                           </button>
                         </div>

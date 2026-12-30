@@ -168,6 +168,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Browser controls and feedback
 
+- Native `maxLength` cut off task titles before validation and counted supplementary characters twice. In the [task journey](../../../e2e/conversations/delegated-tasks.spec.ts), insert text through the keyboard, check both editors against the server’s character limit and compare the corrected unsent draft on another viewer. Exercise paste and correction in the [activity story](../../../libs/client/src/app/DelegatedTasks.stories.tsx).
+
 - In [launch tests](../../../apps/server/src/browser/chromium.rs), distinguish early browser exit from timeout. Inject private loader text and show only known libraries and install steps. Check download status only on cold install.
 - In the [comparison journey](../../../e2e/browser/comparison.spec.ts), wait for canvas pixels to match the restored viewport before navigating. The button updates before the frame.
 - Render the review dialog directly in [Screenshot Attached](../../../libs/client/src/browser/BrowserPanel.stories.tsx). Check rejection, retry, note and image. Cancel from Phone Comparison. Run both the inventory and [built stories](../../../DEVELOPMENT.md#storybook).
