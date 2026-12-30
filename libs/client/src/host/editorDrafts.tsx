@@ -80,9 +80,10 @@ export function editorDrafts<T>() {
     }
     return [saved, write, () => store.getState().get(key), moveTo] as const;
   }
-  function useAll() {
+  function useAll(enabled = true) {
     const host = useHost();
-    const drafts = useStore(storeFor(host));
+    const drafts = useStore(storeFor(host), (all) => (enabled ? all : undefined));
+    if (!drafts) return [];
     return Array.from(drafts, ([key, value]) => ({
       key,
       value,

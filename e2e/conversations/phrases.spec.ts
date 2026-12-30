@@ -112,6 +112,130 @@ test("pinned phrases send, queue and join a draft from the keyboard in Electron 
   await expect(phrase(desktop, sentence)).toBeVisible();
 });
 
+const manager = (page: Page) => page.getByRole("dialog", { name: "Pinned phrases" });
+const shortcut = (page: Page) => manager(page).getByLabel("Shortcut");
+const editor = (page: Page) => manager(page).getByRole("textbox", { name: "Phrase" });
+
+async function seed(page: Page, slots: number[]) {
+  await enable(page);
+  await page.evaluate(async (slots) => {
+    for (const slot of slots)
+      await window.tuki.remote.request({
+        type: "pinPhrase",
+        content: { text: "Step " + slot, slot, icon: "star", color: "default" },
+      });
+  }, slots);
+}
+
+test("a claimed shortcut requires an explicit choice even with one free key", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  await seed(web, [1, 2, 3, 4, 5, 6, 8]);
+  await button(desktop, "Manage pinned phrases").click();
+  await button(desktop, "New phrase").click();
+  await editor(desktop).fill("Shared race 7");
+  await shortcut(desktop).selectOption("7");
+  await button(desktop, "Icon: Message square").click();
+  await desktop.getByRole("gridcell", { name: "Rocket", exact: true }).click();
+  await pin(web, "Other user 7", "star", "7");
+  const select = shortcut(desktop);
+  const save = button(desktop, "Pin phrase");
+  await expect(select).toHaveAccessibleDescription(/Choose another shortcut/);
+  await expect(select).toHaveValue("7");
+  await expect(select).toHaveAttribute("aria-invalid", "true");
+  await expect(select.locator("option:checked")).toBeDisabled();
+  await expect(save).toBeDisabled();
+
+  await desktop
+    .getByRole("button", { name: /^New thread in (?!No Project)/ })
+    .first()
+    .click();
+  await expect(manager(desktop)).toHaveCount(0);
+  await manage(desktop).click();
+  await expect(select).toHaveValue("7");
+  await expect(select).toHaveAccessibleDescription(/Choose another shortcut/);
+  await expect(save).toBeDisabled();
+
+  await pin(web, "Last slot", "star", "9");
+  await expect(select).toHaveAccessibleDescription(/All nine shortcuts/);
+  await expect(save).toBeDisabled();
+  await button(web, "Manage pinned phrases").click();
+  await button(web, "Delete Last slot").click();
+  await button(web, "Delete").click();
+  await expect(button(web, "Edit Last slot")).toHaveCount(0);
+  await button(web, "Close pinned phrases").click();
+  await expect(select).toHaveAccessibleDescription(/Choose another shortcut/);
+  await expect(save).toBeDisabled();
+  await select.press("ArrowDown");
+  await expect(select).toHaveValue("9");
+  await expect(select).not.toHaveAttribute("aria-invalid", "true");
+  await expect(editor(desktop)).toHaveValue("Shared race 7");
+  await expect(button(desktop, "Icon: Rocket")).toBeVisible();
+  await save.click();
+  await expect(button(desktop, "New phrase")).toBeVisible();
+  await desktop.keyboard.press("Escape");
+
+  await web.reload();
+  await expect(phrase(web, "Pinned phrase 7, Other user 7")).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Alt+7",
+  );
+  await expect(phrase(web, "Pinned phrase 8, Step 8")).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Alt+8",
+  );
+  await expect(phrase(web, "Shared race 7")).toHaveAttribute("aria-keyshortcuts", "Alt+9");
+  await expect(phrase(web, "Shared race 7").locator("svg")).toHaveClass(/lucide-rocket/);
+  await startAgent(desktop);
+  await message(desktop).press("Alt+9");
+  await expect(web.locator(".message.user .bubble")).toHaveText(["Shared race 7"]);
+  await expect(web.getByText("Received: Shared race 7", { exact: true })).toBeVisible();
+});
+
+test("the original shortcut can become free again without replacing a stale edit", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  await seed(desktop, [2]);
+  await web.setViewportSize({ width: 320, height: 740 });
+  await button(web, "Manage pinned phrases").click();
+  await button(web, "Edit Step 2").click();
+  await expect(editor(web)).toHaveValue("Step 2");
+  await editor(web).fill("Keep my edit");
+  await shortcut(web).selectOption("4");
+  await pin(desktop, "Taken", "star", "4");
+  await expect(shortcut(web)).toHaveAccessibleDescription(/Choose another shortcut/);
+  await expect(shortcut(web)).toHaveValue("4");
+  await expect(button(web, "Save phrase")).toBeDisabled();
+  await expect(button(web, "Save phrase")).toBeInViewport();
+
+  await button(desktop, "Manage pinned phrases").click();
+  await button(desktop, "Edit Taken").click();
+  await shortcut(desktop).selectOption("3");
+  await button(desktop, "Save phrase").click();
+  await expect(shortcut(web)).toHaveValue("4");
+  await expect(button(web, "Save phrase")).toBeEnabled();
+  await button(desktop, "Edit Step 2").click();
+  await editor(desktop).fill("Newer edit");
+  await button(desktop, "Save phrase").click();
+  await expect(button(desktop, "Edit Newer edit")).toBeVisible();
+  await button(web, "Save phrase").click();
+  await expect(manager(web).getByRole("alert")).toContainText("This phrase changed");
+  await expect(editor(web)).toHaveValue("Keep my edit");
+  await desktop.keyboard.press("Escape");
+  await expect(phrase(desktop, "Pinned phrase 2, Newer edit")).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Alt+2",
+  );
+  await expect(phrase(desktop, "Pinned phrase 3, Taken")).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Alt+3",
+  );
+});
+
 async function enableOff(page: Page) {
   await page.keyboard.press("Control+Comma");
   await page.getByRole("switch", { name: "Pinned phrases" }).click();
@@ -119,17 +243,16 @@ async function enableOff(page: Page) {
   await page.keyboard.press("Escape");
 }
 
-const editor = (page: Page) => page.getByRole("textbox", { name: "Phrase", exact: true });
-const manager = (page: Page) => button(page, "Manage pinned phrases");
+const manage = (page: Page) => button(page, "Manage pinned phrases");
 const unsaved = (page: Page) => button(page, "Unsaved edits");
 
 test("a rejected save of unchanged fields leaves no local edits", async ({ page, workspace }) => {
   const desktop = await workspace.open(peer);
   await enable(desktop);
   await pin(desktop, "One", "star", "1");
-  await manager(page).click();
+  await manage(page).click();
   await button(page, "Edit One").click();
-  await manager(desktop).click();
+  await manage(desktop).click();
   await button(desktop, "Edit One").click();
   await editor(desktop).fill("Replacement");
   await button(desktop, "Save phrase").click();
@@ -151,7 +274,7 @@ for (const viewer of ["web", "desktop"]) {
     await enable(other);
     await pin(other, "One", "star", "1");
     await pin(other, "Neighbor", "history", "3");
-    await manager(page).click();
+    await manage(page).click();
     await button(page, "Edit One").click();
     const text = "Review the garden plan";
     await editor(page).fill(text);
@@ -174,7 +297,7 @@ for (const viewer of ["web", "desktop"]) {
     await expect(unsaved(page)).toBeVisible();
     await expect(message(page)).toHaveValue("");
     await expect(sent(page, "One")).toHaveCount(0);
-    await manager(other).click();
+    await manage(other).click();
     if (viewer === "web") {
       await button(other, "Edit One").click();
       await editor(other).fill("Replacement");
@@ -186,7 +309,7 @@ for (const viewer of ["web", "desktop"]) {
       await expect(button(other, "Edit One")).toHaveCount(0);
     }
     await other.keyboard.press("Escape");
-    await manager(page).click();
+    await manage(page).click();
     await expect(editor(page)).toHaveValue(text);
     await expect(page.getByLabel("Shortcut")).toHaveValue("4");
     await button(page, "Save phrase").click();
@@ -221,13 +344,13 @@ for (const viewer of ["web", "desktop"]) {
       web.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
     await enable(other);
     await pin(other, "One", "star", "1");
-    await manager(page).click();
+    await manage(page).click();
     const creating = viewer === "web";
     await button(page, creating ? "New phrase" : "Edit One").click();
     const text = "Review the garden plan";
     await editor(page).fill(text);
     await enableOff(other);
-    await expect(manager(page)).toHaveCount(0);
+    await expect(manage(page)).toHaveCount(0);
     await expect(editor(page)).toHaveCount(0);
     await expect(unsaved(other)).toHaveCount(0);
     expect(await canUnload()).toBe(page !== web);
@@ -245,7 +368,7 @@ for (const viewer of ["web", "desktop"]) {
     await enable(other);
     await expect(phrase(other, "One")).toBeVisible();
     await expect(phrase(other, text)).toHaveCount(0);
-    await manager(page).click();
+    await manage(page).click();
     await expect(editor(page)).toHaveValue(text);
     await editor(page).fill(creating ? "" : "One");
     await expect(editor(page)).toBeVisible();

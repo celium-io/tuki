@@ -1,6 +1,6 @@
 import { usePhraseDraft } from "../host/UnsavedEdits";
 import { useDiscard } from "../host/editorDrafts";
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import type { PhraseContent, PinnedPhrase, WorkspaceCommand } from "@tuki/protocol";
@@ -51,6 +51,14 @@ function PhraseForm({
   // Keep errors for unchanged fields local so Cancel can still close immediately.
   const [attempt, setAttempt] = useState<{ saving?: boolean; error?: string }>({});
   const { saving = false, error } = saved ?? attempt;
+  const shortcutHint = useId();
+  const taken = !free.includes(content.slot);
+  // A live shortcut conflict supersedes a failed save, even if the key becomes free.
+  useEffect(() => {
+    if (!taken || !error) return;
+    if (saved) write({ ...saved, error: undefined }, saved);
+    else setAttempt({});
+  }, [taken, error, saved, write]);
   function change(edit: Partial<PhraseContent>) {
     const next = { ...content, ...edit };
     const dirty = JSON.stringify(initial) !== JSON.stringify(next);
@@ -59,7 +67,7 @@ function PhraseForm({
     write(dirty ? { phrase, initial, content: next } : undefined);
   }
   async function save() {
-    if (saving) return;
+    if (saving || taken) return;
     const pending = saved && { phrase, initial, content, saving: true };
     if (pending) write(pending);
     else setAttempt({ saving: true });
@@ -114,8 +122,17 @@ function PhraseForm({
           Shortcut
           <select
             value={content.slot}
-            onChange={(event) => change({ slot: Number(event.target.value) })}
+            aria-invalid={taken || undefined}
+            aria-describedby={taken ? shortcutHint : undefined}
+            onChange={(event) => {
+              change({ slot: Number(event.target.value) });
+            }}
           >
+            {taken && (
+              <option value={content.slot} disabled>
+                {keyLabel("Alt+" + content.slot)} (in use)
+              </option>
+            )}
             {free.map((slot) => (
               <option key={slot} value={slot}>
                 {keyLabel("Alt+" + slot)}
@@ -124,9 +141,17 @@ function PhraseForm({
           </select>
         </label>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {taken ? (
+        <p id={shortcutHint} role="alert">
+          {free.length
+            ? "Choose another shortcut or wait for this one to become free."
+            : "All nine shortcuts are in use. Keep this form open until one is free."}
+        </p>
+      ) : (
+        error && <p role="alert">{error}</p>
+      )}
       <div className="row">
-        <button className="primary-btn" disabled={saving || !content.text.trim()}>
+        <button className="primary-btn" disabled={saving || taken || !content.text.trim()}>
           {phrase ? "Save phrase" : "Pin phrase"}
         </button>
         <button type="button" className="text-action" onClick={() => confirm(onDone)}>
@@ -159,8 +184,7 @@ function PhraseManager({
   const [error, setError] = useState("");
   const current = editing === "new" ? undefined : editing;
   const free = slots.filter(
-    (slot) =>
-      slot === current?.content.slot || !phrases.some((phrase) => phrase.content.slot === slot),
+    (slot) => !phrases.some((phrase) => phrase.id !== current?.id && phrase.content.slot === slot),
   );
   async function unpin({ id, revision }: PinnedPhrase) {
     setBusy(true);

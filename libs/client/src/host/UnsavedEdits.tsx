@@ -48,6 +48,14 @@ export const usePhraseDraft = editorDrafts<{
   saving?: boolean;
   error?: string;
 }>();
+export type QueueEdit = LocalEdit & {
+  id: string;
+  revision?: string;
+  text: string;
+  fileOffsets?: number[];
+  saving?: boolean;
+};
+export const useQueueEdit = editorDrafts<QueueEdit>();
 
 // A direction override in a name must not reorder the copy number or offline warning.
 function displayLabel(value: string) {
@@ -127,6 +135,7 @@ function Edits({ label }: { label: string }) {
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
   const phrases = usePhraseDraft.useAll();
+  const queued = useQueueEdit.useAll();
   const edits = [
     ...phrases.map(({ key, value, discard }) => ({
       key: "phrase" + key,
@@ -134,6 +143,13 @@ function Edits({ label }: { label: string }) {
       // Pinned phrases belong to the host and can be resumed in any thread.
       source: undefined,
       text: value.content.text,
+      discard: value.saving ? undefined : discard,
+    })),
+    ...queued.map(({ key, value, discard }) => ({
+      key: "queue" + key,
+      label: "Queued message",
+      source: value.source,
+      text: value.text,
       discard: value.saving ? undefined : discard,
     })),
     ...unfinished.map(({ key, value, discard }) => ({
@@ -189,6 +205,7 @@ export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
     usePhraseDraft.useCount() +
+    useQueueEdit.useCount() +
     useUnfinishedComment.useCount();
   if (!count) return null;
   return (
