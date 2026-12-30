@@ -105,6 +105,8 @@ An agent once changed a shared shortcut and created recurring work without a vis
 
 ## Protect unfinished edits
 
+A stale Rename dialog once overwrote a newer title. Pass the reviewed thread to the command and compare its title in Rust before contacting the agent. In the [rename journey](../../../e2e/conversations/rename.spec.ts), deliver and delay title changes, keep the attempted text, then check the exact agent requests after cancellation and a reviewed retry. The [thread action tests](../../../apps/server/tests/integration/conversations/thread-actions.test.ts) check both matching threads after restart.
+
 **Add to chat** once copied an unseen answer into a replacement draft. Bind every return action to the rendered child answer and parent draft. Remove a mention only with the successful append. In the [side answer journey](../../../e2e/conversations/side-answers.spec.ts), delay incoming frames while another viewer changes either value. Verify the draft on all three viewers and after reload. Compact layouts hide the main pane, so check the warning in the visible side chat and retry without reloading. Only the original warning should clear.
 
 My apps once listed only saved names, hiding local designs and making duplicate names indistinguishable. Keep the published app, saved draft and viewer-only builder work separate. In the [Apps journey](../../../e2e/conversations/apps.spec.ts), return to the same library page, resume by app ID alongside template setup, check the unsent follow-up after saving and open same-name drafts by keyboard. Check the other viewer sees only saved work and the [catalog reply](../../../apps/server/tests/integration/workspace/apps.test.ts) contains no records.
