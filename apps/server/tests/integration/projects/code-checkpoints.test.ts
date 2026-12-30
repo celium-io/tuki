@@ -65,6 +65,7 @@ test("a checkpoint restores only the selected tracked edit once, with a matching
         const permission = requiredChat(primary, id).permissions[0];
         assert.ok(permission && "title" in permission);
         assert.equal(permission.title, "Replace project file");
+        assert.match(permission.detail, /^Replace routes\.txt\nLine endings · CRLF → LF\n/);
       },
       { timeout: 15000 },
     );
@@ -94,6 +95,7 @@ test("a checkpoint restores only the selected tracked edit once, with a matching
   const preview = command({ type: "preview", id: checkpoint });
   const result = await viewer.request(preview);
   assert.deepEqual([result.current, result.restored], [edited, original]);
+  assert.equal(result.lineEndings, "Line endings · LF → CRLF");
   assert.ok(result.preview);
   const restore = command({
     type: "restore",

@@ -30,6 +30,8 @@ export interface InstallProgress {
   percent?: number;
 }
 
+export type MarkdownSave = "saved" | "canceled" | "failed";
+
 export interface Native {
   runningWork?(running: boolean): void;
   updates?: import("./platform").Platform["updates"];
@@ -40,7 +42,7 @@ export interface Native {
   endpoint(): Promise<Endpoint>;
   openExternal(url: string): Promise<void>;
   chooseFolder(): Promise<string | undefined>;
-  exportThread(content: string): Promise<void>;
+  exportThread(content: string): Promise<MarkdownSave>;
   saveAttachment?: import("./platform").Platform["saveAttachment"];
   visual(html: string): Promise<string>;
   releaseVisual(url: string): Promise<void>;
