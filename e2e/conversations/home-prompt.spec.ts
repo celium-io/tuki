@@ -106,7 +106,11 @@ test("a hidden or disabled Home leaves a private copy until confirmed discard", 
   await edits(page).click();
   const copy = page.getByRole("textbox", { name: "Home prompt · No Project" });
   await expect(copy).toHaveValue(text);
-  await button(page, "Discard local copy").click();
+  const discard = button(page, "Discard local copy · Unsaved edits · Home prompt · No Project");
+  await discard.click();
+  await expect(page.getByRole("dialog", { name: "Discard changes?" })).toContainText(
+    "Unsaved edits · Home prompt · No Project",
+  );
   await button(page, "Keep editing").click();
   await expect(copy).toHaveValue(text);
   expect(await canLeave(page)).toBe(false);
@@ -120,7 +124,7 @@ test("a hidden or disabled Home leaves a private copy until confirmed discard", 
   await expect(prompt(page)).toHaveValue(text);
   await expect(project(page)).toHaveValue("");
   await edits(page).click();
-  await button(page, "Discard local copy").click();
+  await discard.click();
   await button(page, "Discard changes").click();
   await expect(edits(page)).toHaveCount(0);
   expect(await canLeave(page)).toBe(true);
@@ -153,10 +157,14 @@ test("a pending or rejected open keeps the Home copy", async ({ workspace, page 
   await expect(
     page.getByRole("textbox", { name: "Home prompt · " + basename(workspace.dir) }),
   ).toHaveValue(text);
-  await expect(button(page, "Discard local copy")).toBeDisabled();
+  const discard = button(
+    page,
+    "Discard local copy · Unsaved edits · Home prompt · " + basename(workspace.dir),
+  );
+  await expect(discard).toBeDisabled();
   expect(await canLeave(page)).toBe(false);
   fail();
-  await expect(button(page, "Discard local copy")).toBeEnabled();
+  await expect(discard).toBeEnabled();
   await button(page, "Close").click();
   await button(page, "Home").click();
   await expect(page.getByRole("alert")).toHaveText("Project closed.");

@@ -227,7 +227,11 @@ export const RecoverPrompt = meta.story({
     await expect(dialog.getByRole("textbox", { name: "Home prompt · trails" })).toHaveValue(
       "Check tides\nand wind",
     );
-    await expect(dialog.getByRole("button", { name: "Discard local copy" })).toBeEnabled();
+    await expect(
+      dialog.getByRole("button", {
+        name: "Discard local copy · Unsaved edits · Home prompt · trails",
+      }),
+    ).toBeEnabled();
   },
 });
 
