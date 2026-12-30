@@ -338,6 +338,34 @@ export const KeepPrivateCopy = meta.story({
     const { userEvent } = context;
     answer({ revision: "two", drawing: "two", elements: sketch("Harbor map").elements });
     await userEvent.click(board.getByRole("button", { name: "Save changes" }));
+    const copy = await board.findByRole("button", { name: "Copy my changes" });
+    let deny!: () => void;
+    const pending = new Promise<void>((_, reject) => {
+      deny = () => reject(new Error("Access denied"));
+    });
+    const write = spyOn(navigator.clipboard, "writeText")
+      .mockReturnValueOnce(pending)
+      .mockResolvedValue(undefined);
+    try {
+      await userEvent.click(copy);
+      await expect(copy).toHaveAccessibleName("Copying…");
+      deny();
+      const warning = await board.findByText(/Could not copy your changes/);
+      await expect(warning).toHaveTextContent(
+        "Choose Copy my changes to retry or Keep in private sketch",
+      );
+      await expect(copy).toHaveAccessibleName("Copy my changes");
+      await userEvent.click(copy);
+      await waitFor(() => expect(copy).toHaveAccessibleName("Copied"));
+      await expect(warning).not.toBeInTheDocument();
+      await checked(expect(write).toHaveBeenCalledTimes(2), {
+        attempts: write.mock.calls.map(([text]) => JSON.parse(text).elements.length),
+        feedback: copy.textContent,
+        warning: warning.isConnected,
+      });
+    } finally {
+      write.mockRestore();
+    }
     await userEvent.click(await board.findByRole("button", { name: "Keep in private sketch" }));
     await expect(await board.findByText("Private on this device.")).toBeVisible();
     // Eight private shapes stay in place, with the shared copy beside them.

@@ -78,7 +78,7 @@ const signInFolder =
 const accountFile = signInFolder && join(signInFolder, "sign-in.json");
 let pending, cwd, terminalId, instructions, stopGate;
 let currentModel = "demo";
-let modelTrace: string | undefined;
+let modelTrace = process.env.TUKI_TEST_MODEL_TRACE;
 let credentialCommand;
 let interruptedTab: string | undefined;
 const visual = `<!doctype html><body style="background:#091021;color:white;font:17px system-ui;padding:32px">
@@ -180,7 +180,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(id, {
       sessions: saved ? [{ ...saved, cwd: params.cwd }] : [],
     });
-  if (method === "session/set_title") reply(id, {});
+  if (method === "session/set_title") reply(id, { title: params.title.trim() });
   if (method === "session/set_config_option" && params.configId === "model") {
     const gate = join(cwd, ".hold-rejected-model");
     if (existsSync(gate)) {

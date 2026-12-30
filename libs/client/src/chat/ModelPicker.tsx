@@ -1,7 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Command, defaultFilter } from "cmdk";
 import { ArrowDownWideNarrow, Check, ChevronDown, Search, TriangleAlert } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { ConfigChoice, ConfigOption } from "@tuki/protocol";
 import type { InstalledAgent } from "../platform/session";
 import { preparing } from "../model/state";
@@ -317,7 +317,10 @@ export function ModelPicker({
   const table = useCodingScores((state) => state.scores);
   const filtered = providers.some((a) => a.id === filter) ? filter : undefined;
   const awaitingSettings = changing && !model;
-  const queued = chat.status === "idle" && chat.queue.length > 0;
+  const noteId = useId();
+  const paused = chat.paused && chat.queue.length > 0;
+  const showNote =
+    (history || paused) && canSwitch && providers.some((a) => a.enabled && a.id !== provider);
   const { rows, connections } = pickerChoices(
     host,
     open ? providers.filter((agent) => !filtered || agent.id === filtered) : [],
@@ -325,7 +328,7 @@ export function ModelPicker({
     project,
     provider,
     awaitingSettings ? "starting" : chat.status,
-    !!thread.sessionId || !!thread.pendingSession || queued,
+    !!thread.sessionId || !!thread.pendingSession || chat.queue.length > 0,
     dates,
     selectedId,
     model,
@@ -457,6 +460,7 @@ export function ModelPicker({
           sideOffset={8}
           collisionPadding={10}
           aria-label="Select model"
+          aria-describedby={showNote ? noteId : undefined}
           onOpenAutoFocus={(event) => {
             if (!input.current) return;
             event.preventDefault();
@@ -568,7 +572,7 @@ export function ModelPicker({
                         const { agent, choice, name, detail, selected, recommended } = row;
                         const active = provider === agent.id;
                         const handoff = !active && history;
-                        const hint = detail ?? (handoff && canSwitch ? agent.name : null);
+                        const hint = detail ?? (!active && showNote ? agent.name : null);
                         const id = JSON.stringify([agent.id, choice.id]);
                         return (
                           <Command.Item
@@ -727,15 +731,13 @@ export function ModelPicker({
                   Similar models are estimates. Models on one account may share a limit.
                 </small>
               )}
-              {queued && (
-                <small className="handoff-note">
-                  Queued messages stay paused. Resume the queue to send them to the agent you
-                  choose.
-                </small>
-              )}
-              {history && canSwitch && providers.some((a) => a.enabled && a.id !== provider) && (
-                <small className="handoff-note">
-                  Switching providers resets access and shares history on your next message.
+              {showNote && (
+                <small id={noteId} className="handoff-note">
+                  {paused
+                    ? history
+                      ? "Switching providers resets access. Queued messages stay paused. Resuming sends them and conversation history to the provider you choose."
+                      : "Queued messages stay paused. Resuming sends them to the provider you choose."
+                    : "Switching providers resets access and shares history on your next message."}
                 </small>
               )}
               {chat.status === "ready" && (mode || other.length > 0) && (

@@ -51,7 +51,7 @@ import { usePreloadModels } from "../chat/modelPreviews";
 import { useAgents } from "../agents/agents";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { preview } from "../chat/MessageActions";
-import { basename, threadMarkdown } from "../chat/history";
+import { basename } from "../chat/history";
 import { primaryRoot, useFolder } from "../chat/state";
 import { FolderDialog } from "../projects/FolderDialog";
 import { ProjectDialog } from "../projects/ProjectDialog";
@@ -286,6 +286,13 @@ function ConnectedWorkspace({
     showChat();
   }
   const sidebarLabel = side ? "Close thread sidebar" : "Open thread sidebar";
+  const sideError = useChats(
+    (s) =>
+      compact &&
+      s.errorSource?.type === "answer" &&
+      s.errorSource.parentId === selected &&
+      s.errorSource.childId === side,
+  );
   const sideThread = watching ? panel.threads[watching] : undefined;
   const sideChat = useChats((s) => (watching ? s.chats[watching] : undefined));
   const [attachTo, setAttachTo] = useState<string>();
@@ -562,10 +569,7 @@ function ConnectedWorkspace({
   function exportChat() {
     if (thread)
       withHistory(thread.id, (history) => {
-        void saveMarkdown(
-          thread.id,
-          threadMarkdown(thread, history.entries, host.agents.getState().all),
-        );
+        void saveMarkdown(thread, history.entries);
       });
   }
   const providerEnabled = agents.some((a) => a.id === thread.provider);
@@ -746,8 +750,8 @@ function ConnectedWorkspace({
                       <ThreadStarts thread={thread} onStart={startFromMenu} />
                       {parent && (
                         <Menu.Item
-                          disabled={busy(chat) || !chat.entries.some((e) => e.type === "agent")}
-                          onSelect={() => void returnToParent(parent.id, thread.id)}
+                          disabled={busy(chat) || !thread.answerRevision}
+                          onSelect={() => void returnToParent(parent, thread)}
                         >
                           <GitFork />
                           Copy last answer to parent draft
@@ -873,7 +877,7 @@ function ConnectedWorkspace({
                   {side ? <PanelRightClose /> : <PanelRightOpen />}
                 </button>
               </header>
-              {errorStrip}
+              {!sideError && errorStrip}
               {exportError && (
                 <div className="error-strip" role="alert">
                   Couldn’t save the Markdown file. Choose a folder you can write to and try again.
@@ -933,6 +937,7 @@ function ConnectedWorkspace({
             <Panel id="tools" minSize="310px" defaultSize="42%">
               <div className="side-view" onFocusCapture={markSide} onPointerDownCapture={markSide}>
                 <PanelTabs panel={panel} />
+                {sideError && errorStrip}
                 {side === "details" ? (
                   <ThreadDetails key={selected} panel={panel} />
                 ) : side === "timeline" ? (
@@ -999,7 +1004,7 @@ function ConnectedWorkspace({
                   />
                 ) : sideThread && sideChat ? (
                   <>
-                    <SideChatActions thread={sideThread} selected={selected} />
+                    <SideChatActions thread={sideThread} parent={thread} />
                     <Chat
                       visible={!page}
                       key={side}
@@ -1126,11 +1131,10 @@ function ConnectedWorkspace({
           action={palette}
           sideLabel={panel.labelFor}
           sideChats={palette === "attach" && !attachTo ? panel.saved : []}
-          referenceChat={(childId) => {
+          referenceChat={(child) => {
             setPalette(undefined);
-            const draft = thread.draft.replace(/(^|\s)@$/, "$1");
-            if (draft !== thread.draft) setDraft(selected, draft);
-            void returnToParent(selected, childId);
+            const at = /(^|\s)@$/.test(thread.draft) ? thread.draft.length - 1 : undefined;
+            void returnToParent(thread, child, at);
             focusPrompt();
           }}
           close={() => {

@@ -10,6 +10,7 @@ import {
   connect,
   latestChat,
   profileDir,
+  restartAfter,
   thread,
   type RpcClient,
   type Snapshot,
@@ -394,6 +395,61 @@ test("renaming one of two matching destinations invalidates reviewed files and t
   );
 });
 
+test("a file share revision commits once across two viewers, later edits and restart", async (t) => {
+  const from = await conversation(t, "Source");
+  const to = await conversation(t);
+  await from.act({ type: "attachImages", images: [image] });
+  const source = (await snapshot(from.threadId)).outbox;
+  const other = thread(await connect(from.threadId), from.threadId);
+  t.after(() => other.client.close());
+  const copy = {
+    type: "sendAttachments" as const,
+    targetId: to.threadId,
+    targetProvider: "claude",
+    attachmentIds: [source.images[0]!.id],
+    text: null,
+    share: { id: crypto.randomUUID(), revision: 1 },
+  };
+  await assert.rejects(
+    from.act({ ...copy, share: { id: "bad", revision: 1 } }),
+    /Check the destination/,
+  );
+  await assert.rejects(
+    from.act({ ...copy, share: { ...copy.share, revision: 2 } }),
+    /Check the destination/,
+  );
+  const results = await Promise.allSettled([from.act(copy), other.act(copy)]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  const saved = await snapshot(to.threadId);
+  assert.deepEqual(saved.threads[to.threadId]?.lastShare, copy.share);
+  assert.equal(saved.outbox.images.length, 1);
+  await to.act({ type: "removeImage", id: saved.outbox.images[0]!.id });
+  await to.act({ type: "submit", text: "approval" });
+  await t.waitFor(() => assert.ok(latestChat(to.client, to.threadId)?.permissions.length));
+  await to.act({ type: "submit", text: "Keep this neighbor" });
+  const send = { ...copy, text: "Check once", share: { id: crypto.randomUUID(), revision: 2 } };
+  await from.act(send);
+  await assert.rejects(other.act(send), /Check the destination/);
+  await to.act({ type: "setDraft", draft: "Later edit" });
+  const queued = await snapshot(to.threadId);
+  assert.deepEqual(
+    queued.outbox.queue.map((q) => q.text),
+    ["Keep this neighbor", "Check once"],
+  );
+  assert.deepEqual(queued.threads[to.threadId]?.lastShare, send.share);
+  await restartAfter(0);
+  const reopened = thread(await connect(from.threadId), from.threadId);
+  t.after(() => reopened.client.close());
+  for (const action of [copy, send, { ...send, text: "Different note" }])
+    await assert.rejects(reopened.act(action), /Check the destination/);
+  const after = await snapshot(to.threadId);
+  assert.deepEqual(after.outbox.queue, queued.outbox.queue);
+  assert.deepEqual(after.outbox.images, []);
+  assert.deepEqual(after.threads[to.threadId]?.lastShare, send.share);
+  assert.equal(after.threads[to.threadId]?.draft, "Later edit");
+  assert.deepEqual((await snapshot(from.threadId)).outbox, source);
+});
+
 test("a rejected attachment write cannot append a queued send or change a draft", async (t) => {
   const from = await conversation(t, "source");
   const to = await conversation(t);
@@ -404,6 +460,7 @@ test("a rejected attachment write cannot append a queued send or change a draft"
     targetId: to.threadId,
     targetProvider: "claude",
     attachmentIds: [source.images[0]!.id],
+    share: { id: crypto.randomUUID(), revision: 1 },
   };
   await to.act({ type: "submit", text: "approval" });
   await t.waitFor(() => assert.ok(latestChat(to.client, to.threadId)?.permissions.length));
@@ -458,6 +515,7 @@ test("a rejected attachment write cannot append a queued send or change a draft"
     "A refused queued send must leave the draft generation available for retry",
   );
   assert.deepEqual(after.threads[to.threadId]?.draftFiles, draftFiles);
+  assert.equal(after.threads[to.threadId]?.lastShare, null);
   assert.deepEqual(after.outbox, before.outbox);
   assert.deepEqual((await snapshot(from.threadId)).outbox, source);
   assert.equal(after.threads[to.threadId]?.draft, "destination");
