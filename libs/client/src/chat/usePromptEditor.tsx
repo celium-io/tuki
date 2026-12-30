@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { spacedText, write } from "./insertText";
 import { useHost } from "../host/host";
 import { dictationReviews, sameDraft, type Words } from "./dictationReview";
@@ -26,7 +26,7 @@ function highlight(text: string) {
   return parts;
 }
 
-export function useEditStart(inputId?: string) {
+export function useEditStart(inputId?: string, inputKey = 0) {
   const replacing = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     if (!inputId) return;
@@ -38,7 +38,7 @@ export function useEditStart(inputId?: string) {
     }
     input.addEventListener("beforeinput", capture);
     return () => input.removeEventListener("beforeinput", capture);
-  }, [inputId]);
+  }, [inputId, inputKey]);
   return replacing;
 }
 
@@ -49,8 +49,10 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
   const editor = useMemo(() => promptText(draft, draftFiles, images), [draft, draftFiles, images]);
   const mirror = useRef<HTMLDivElement>(null);
   const caret = useRef<{ id: string; draft: string; at: number; before?: string } | null>(null);
-  const previous = useRef(editor);
-  const replacing = useEditStart(inputId);
+  const previous = useRef({ id, value: editor.value });
+  const edited = useRef(false);
+  const [history, setHistory] = useState({ key: 0, focused: false });
+  const replacing = useEditStart(inputId, history.key);
   const applying = useRef(false);
   const pending = useRef<
     | {
@@ -164,7 +166,6 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
     const input = document.getElementById(inputId) as HTMLTextAreaElement | null;
     const saved = caret.current;
     const changed = previous.current.value !== editor.value;
-    previous.current = editor;
     if (!input) return;
     const speech = pending.current;
     const replacement = reviewed.current;
@@ -201,12 +202,19 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
         replacing.current = undefined;
       }
     }
-    // Updating defaultValue after each keystroke splits native undo groups.
-    // Only write back a remote draft or a corrected attachment projection.
-    if (input.value !== editor.value) {
+    // Chromium can replay an IME replacement even after assigning .value.
+    // Retire the edited textarea, but keep it for typing and local echoes.
+    if (previous.current.id !== id || input.value !== editor.value) {
       layouts.current.clear();
+      replacing.current = undefined;
+      if (edited.current) {
+        edited.current = false;
+        setHistory({ key: history.key + 1, focused: input === document.activeElement });
+        return;
+      }
       input.value = editor.value;
     }
+    previous.current = { id, value: editor.value };
     if (changed && input === document.activeElement && saved?.id === id && saved.draft === draft) {
       const pos =
         editor.labels.find((l) => l.id === saved.before)?.start ?? editor.displayed(saved.at);
@@ -214,7 +222,7 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
         input.setSelectionRange(pos, pos);
     }
     if (mirror.current) mirror.current.scrollTop = input.scrollTop;
-  }, [draft, editor, id, inputId]);
+  }, [draft, editor, id, inputId, history.key]);
 
   // Browsers focus an existing draft at its start. Continue it instead.
   useLayoutEffect(() => {
@@ -235,6 +243,8 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
   }, [id, inputId]);
 
   function change(input: HTMLTextAreaElement, inputType: string) {
+    edited.current = true;
+    if (applying.current) return;
     const selectionStart = replacing.current;
     const layout =
       replacingPrompt.current || inputType === "historyUndo" || inputType === "historyRedo"
@@ -333,7 +343,7 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
   }, [editor, id, inputId, draft]);
   return {
     addSpeech,
-    applying,
+    history,
     projection: editor,
     expectReplacement,
     replace,
