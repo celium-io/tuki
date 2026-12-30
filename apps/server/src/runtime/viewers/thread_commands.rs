@@ -491,7 +491,17 @@ impl Hub {
             }
             SetSetup { setup, .. } => return t.set_setup(store, Some(setup)).await,
             ClearSetup { .. } => return t.set_setup(store, None).await,
-            RenameThread { title } => t.rename(title)?,
+            RenameThread {
+                expected_title,
+                new_title,
+            } => {
+                if t.meta.fields["title"] != expected_title {
+                    return Err(
+                        "The thread title changed. Review the new title before saving.".into(),
+                    );
+                }
+                t.rename(new_title)?;
+            }
             ChangeProvider { provider } => return t.change_provider(self, provider).await,
             Connect => t.connect(self)?,
             Disconnect => t.disconnect_idle()?,

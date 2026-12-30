@@ -1013,11 +1013,15 @@ test("control stays on the selected host and never exceeds the viewer grant", as
       /unavailable/,
     );
   }
-  const rename = { type: "renameThread", title: "Field notes" } as const;
+  const rename = {
+    type: "renameThread",
+    expectedTitle: desk.views[0].threads[selected]!.title,
+    newTitle: "Field notes",
+  } as const;
   await assert.rejects(thread(mobile, selected).act(rename), /unavailable/);
   await thread(desk, selected).act(rename);
   await t.waitFor(
-    () => assert.ok(mobile.views.some((v) => v.threads?.[selected]?.title === rename.title)),
+    () => assert.ok(mobile.views.some((v) => v.threads?.[selected]?.title === rename.newTitle)),
     wait,
   );
   const closed = once(socket, "close", { signal: AbortSignal.timeout(5000) });
