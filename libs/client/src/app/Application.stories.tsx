@@ -86,7 +86,7 @@ export const Application = meta.story({
     await expect(settings.queryByRole("button", { name: "Unsaved edits" })).toBeNull();
     await userEvent.click(await settings.findByRole("button", { name: "Restart to update" }));
     await expect(settings.getByRole("alert")).toHaveTextContent(
-      "Save or discard your edits before restarting. For review comments and commit messages",
+      "Save or discard your edits before restarting. For task titles, review comments and commit messages",
     );
     await expect(updateRun).not.toHaveBeenCalledWith("restart", "0.1.0-nightly.20261002.2");
     await userEvent.clear(name);

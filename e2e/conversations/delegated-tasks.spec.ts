@@ -676,6 +676,16 @@ test("manual task titles stay local across dismissal and blocker navigation", as
   workspace,
   page,
 }) => {
+  const held = Promise.withResolvers<() => void>();
+  await page.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { command, id } = JSON.parse(String(message));
+      if (command?.type === "editWork" && command.edit.action === "rename")
+        held.resolve(() => socket.send(JSON.stringify({ id, error: "Rename refused." })));
+      else server.send(message);
+    });
+  });
   const desktop = await workspace.open(peer);
   const other = taskBoard(desktop);
   const input = page.getByRole("textbox", { name: "Message", exact: true });
@@ -695,12 +705,14 @@ test("manual task titles stay local across dismissal and blocker navigation", as
   await button("Task").click();
   await expect(title).toHaveValue("  New bed  ");
   await expect(button("Create task")).toBeDisabled();
-  await button("Discard edit").click();
+  await button("Close task").click();
+  await button("Unsaved edits").click();
+  await button("Discard local copy").click();
   await button("Keep editing").click();
-  await expect(title).toHaveValue("  New bed  ");
-  await button("Discard edit").click();
+  await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue("  New bed  ");
+  await button("Discard local copy").click();
   await button("Discard changes").click();
-  await expect(title).toHaveCount(0);
+  await expect(button("Unsaved edits")).toHaveCount(0);
   expect(await canLeave()).toBe(true);
   await card("Water garden").click();
   await rename("  Water roses  ");
@@ -713,7 +725,12 @@ test("manual task titles stay local across dismissal and blocker navigation", as
   await expect(button("Depends on Connect hose")).toBeVisible();
   await expect(button("Save title")).toBeEnabled();
   await expect(title).toHaveValue("  Water roses  ");
+  await button("Save title").click();
+  const reject = await held.promise;
   await button("Depends on Connect hose").click();
+  reject();
+  await expect(button("Rename")).toBeEnabled();
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
   await button("Rename").click();
   await expect(title).toHaveValue("Connect hose");
   await page.getByRole("button", { name: /Prerequisite for .*Water garden/ }).click();

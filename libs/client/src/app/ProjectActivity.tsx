@@ -232,21 +232,6 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
       ? revision !== graph?.revision
       : mode === "rename" && draft && draft.title !== task?.title;
   const invalidRename = mode === "rename" && (!draft || !title.trim());
-  const discard = draft && (
-    <button
-      type="button"
-      disabled={saving}
-      onClick={() =>
-        guard.confirm(() => {
-          writeDraft(undefined, draft);
-          setCreating(false);
-          select(selected);
-        })
-      }
-    >
-      Discard edit
-    </button>
-  );
   const start = items.reduce((a, t) => (t.time ? Math.min(a, t.time) : a), now);
   const end = items.reduce((a, t) => Math.max(a, t.time + (elapsed(t, now) ?? 0)), start + 1000);
   const disabled = !graph || offline || saving;
@@ -546,9 +531,12 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       owner.id,
                       { action: "create", title },
                       {
-                        title: owner.title,
-                        provider: owner.provider,
-                        handoffPosition: owner.handoffPosition,
+                        form: e.currentTarget,
+                        expectedOwner: {
+                          title: owner.title,
+                          provider: owner.provider,
+                          handoffPosition: owner.handoffPosition,
+                        },
                       },
                     )
                   ) {
@@ -571,12 +559,9 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                     onChange={(e) => setTitle(e.target.value)}
                   />
                 </label>
-                <div className="pa-controls">
-                  {discard}
-                  <button className="primary-btn" disabled={disabled || !title.trim() || !owner}>
-                    Create task
-                  </button>
-                </div>
+                <button className="primary-btn" disabled={disabled || !title.trim() || !owner}>
+                  Create task
+                </button>
               </form>
             ) : (
               task && (
@@ -656,6 +641,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                               mode === "delete"
                                 ? { action: "delete", taskId: task.taskId }
                                 : { action: "rename", taskId: task.taskId, title },
+                              { form },
                             )
                           ) {
                             if (mode === "rename") writeDraft(undefined, draft);
@@ -698,17 +684,21 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                           <p role="alert">Tasks changed. Cancel and review the latest task.</p>
                         )}
                         <div className="pa-controls">
-                          {mode === "rename" && draft ? (
-                            discard
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={saving}
-                              onClick={() => select(selected)}
-                            >
-                              Cancel
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() =>
+                              guard.confirm(
+                                () => {
+                                  if (mode === "rename") writeDraft(undefined, draft);
+                                  select(selected);
+                                },
+                                mode === "rename" && !!draft,
+                              )
+                            }
+                          >
+                            {mode === "rename" && draft ? "Discard edit" : "Cancel"}
+                          </button>
                           <button
                             className="primary-btn"
                             disabled={disabled || stale || invalidRename}
