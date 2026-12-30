@@ -61,7 +61,14 @@ export function usePhoneBack(browser: boolean, depth: number) {
         sync();
         return;
       }
+      const top = layers().at(-1);
       window.dispatchEvent(new Event("tuki-back", { cancelable: true }));
+      // A refused close leaves the same board mounted, so the observer never
+      // restores its history entry. The next Back would leave the document.
+      if (top?.classList.contains("whiteboard"))
+        requestAnimationFrame(() => {
+          if (top.isConnected) sync();
+        });
     }
     window.addEventListener("tuki-back", back);
     const observer = new MutationObserver((records) => {

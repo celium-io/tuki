@@ -111,8 +111,7 @@ test("another window's newer sketch survives until someone chooses", () => {
   mine.flush();
   assert.deepEqual(saved("map"), ["theirs"], "an older window must not replace a newer sketch");
   assert.deepEqual(problems, ["changed"]);
-  // Closing without a choice keeps the other version.
-  mine.flush();
+  assert.equal(mine.flush(), "changed");
   assert.deepEqual(saved("map"), ["theirs"]);
 
   mine.reload();
@@ -127,6 +126,56 @@ test("another window's newer sketch survives until someone chooses", () => {
   assert.deepEqual(saved("map"), ["theirs", "mine"]);
   theirs.keep();
   assert.deepEqual(saved("map"), ["again"]);
+});
+
+test("a failed copy never schedules a rollback over the private sketch", () => {
+  put("map", 1);
+  const sketch = openSketch(here, "map", () => {});
+  full = true;
+  assert.equal(sketch.saveCopy(shapes("copy")), false);
+  assert.deepEqual(sketch.elements, shapes("map"));
+  full = false;
+  put("map", 2);
+  assert.equal(sketch.saveCopy(shapes("copy")), false);
+  assert.equal(sketch.flush(), undefined);
+  assert.equal(sketch.reload(), true);
+  assert.equal(sketch.saveCopy(shapes("map", "copy")), true);
+  assert.deepEqual(saved("map"), ["map", "copy"]);
+});
+
+test("discard cancels the pending save and the final flush", () => {
+  put("map", 1);
+  const sketch = openSketch(here, "map", () => {});
+  sketch.change(shapes("new"));
+  full = true;
+  assert.equal(sketch.flush(), "failed");
+  sketch.change(shapes("newer"));
+  sketch.discard();
+  full = false;
+  mock.timers.tick(300);
+  sketch.flush();
+  assert.deepEqual(saved("map"), ["map"]);
+});
+
+test("a blocked read cannot replace local edits or accept a different version", () => {
+  const problems: (Problem | undefined)[] = [];
+  const sketch = openSketch(here, "map", (problem) => problems.push(problem));
+  sketch.change(shapes("mine"));
+  put("map", 1);
+  assert.equal(sketch.flush(), "changed");
+  Object.assign(globalThis, { localStorage: undefined });
+  try {
+    assert.equal(sketch.reload(), false);
+    assert.deepEqual(sketch.elements, shapes("mine"));
+    sketch.keep();
+    assert.equal(problems.at(-1), "failed");
+  } finally {
+    Object.assign(globalThis, { localStorage: storage });
+  }
+  assert.equal(sketch.flush(), "changed");
+  assert.deepEqual(saved("map"), ["map"]);
+  sketch.keep();
+  assert.deepEqual(saved("map"), ["mine"]);
 });
 
 test("a full store reports the unsaved edit and the next save recovers", () => {

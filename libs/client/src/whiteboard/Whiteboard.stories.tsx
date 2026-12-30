@@ -856,6 +856,10 @@ export const CloseWithoutRoom = meta.story({
       board.getByRole("button", { name: "Close" }).click();
       await expect(await board.findByRole("alert")).toHaveTextContent("not saved");
       await userEvent.click(board.getByRole("button", { name: "Close" }));
+      await userEvent.click(board.getByRole("button", { name: "Keep editing" }));
+      await expect(board.getByRole("alert")).toHaveTextContent("not saved");
+      await userEvent.click(board.getByRole("button", { name: "Close" }));
+      await userEvent.click(board.getByRole("button", { name: "Discard private edits and close" }));
       await waitFor(() => expect(page().queryByRole("dialog")).toBeNull());
     } finally {
       blocked.mockRestore();
