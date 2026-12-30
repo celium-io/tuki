@@ -283,6 +283,8 @@ test("app chat separates a shared proposal from each window's next selection", a
     await button(p, "Send app message").click();
   };
   const proposal = page.locator(".apps-proposal");
+  const north = await pick(page, "North").getAttribute("title");
+  expect(north).toBeTruthy();
   await pick(page, "North").click();
   await button(page, "App chat").click();
   await page.getByRole("button", { name: /Agent permissions/ }).click();
@@ -291,19 +293,21 @@ test("app chat separates a shared proposal from each window's next selection", a
   await expect(button(page, "Agent permissions, Ask First")).toBeVisible();
   await ask(page, "Review");
   await expect(button(page, "Approve changes")).toBeVisible();
+  await desktop.locator(".personal-apps").evaluate((el) => {
+    el.style.maxWidth = "570px";
+  });
   await button(desktop, "App chat").click();
   await expect(button(desktop, "Decline")).toBeVisible();
-  const north = await pick(page, "North").getAttribute("title");
-  const south = await pick(desktop, "South").getAttribute("title");
-  expect(north).toBeTruthy();
-  expect(south).toBeTruthy();
-  expect(north).not.toEqual(south);
+  await expect(button(desktop, "Add record")).toBeHidden();
   const review = desktop.locator(".apps-proposal");
   await expect(review).toContainText("Changes limited to 1 selected record");
   await expect(review).toContainText("Trail mug · Store North · USD 12.00");
   await expect(review.locator("article small[title]")).toHaveAttribute("title", north!);
   await expect(desktop.locator(".apps-chat-form")).toContainText(/Next message.*Whole app/);
   await button(desktop, "Close app chat").click();
+  const south = await pick(desktop, "South").getAttribute("title");
+  expect(south).toBeTruthy();
+  expect(north).not.toEqual(south);
   await pick(desktop, "South").click();
   await button(desktop, "App chat").click();
   await expect(review).toContainText("Store North");
