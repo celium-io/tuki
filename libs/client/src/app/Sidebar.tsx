@@ -9,6 +9,7 @@ import { AttentionList, openWorkflowApproval, useInbox } from "./AttentionList";
 import { menuKeys } from "../platform/keys";
 import { ShortcutLabel } from "../ShortcutLabel";
 import { threadUpdated } from "../model/model";
+import { sidebarThreads } from "./sidebarThreads";
 import { useStore } from "zustand";
 import { dictationReviews } from "../chat/dictationReview";
 import { useAgents, useProviderName } from "../agents/agents";
@@ -67,7 +68,7 @@ import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
 type WaitingWorkflow = ReturnType<typeof waitingWorkflows>[number];
 
 interface SidebarProps {
-  folds?: [string[], (next: string[]) => void];
+  folds?: readonly [string[], (next: string[]) => void];
   view?: WorkspaceView;
   onActivity?: (id: string) => void;
   onChat?: () => void;
@@ -82,7 +83,7 @@ interface SidebarProps {
 }
 
 const ThreadItem = memo(function ThreadItem({
-  thread: t,
+  thread,
   unavailable,
   label,
   depth,
@@ -103,6 +104,7 @@ const ThreadItem = memo(function ThreadItem({
   const host = useHost();
   const { selectThread, subthread } = useChatActions();
   const [menu, setMenu] = useState(false);
+  const t = useChats((s) => (menu ? (s.threads[thread.id] ?? thread) : thread));
   const focus = useMenuFocus();
   const providerName = useProviderName();
   const active = useChats((s) => s.selected === t.id);
@@ -557,7 +559,7 @@ export const Sidebar = memo(function Sidebar({
   const features = useEnabledFeatures();
   const projectLabel = useProjectLabel("distinct");
   const icons = usePreferences((s) => s.projectIcons);
-  const threads = useChats((s) => s.threads);
+  const threads = useChats(useMemo(sidebarThreads, []));
   const folders = useChats((s) => s.projectFolders);
   const unavailable = useChats((s) => s.unavailableFolders);
   const workflows = useChats((s) => s.workflows);
