@@ -57,7 +57,7 @@ For a phone browser, start web first or run `moon run web:build` before `moon ru
 
 Choose **Settings → Phone access → Pair a phone** on desktop and scan the code. Closing the desktop window keeps a desktop-owned phone host in the tray when available. Choose **Quit** to stop it. To stop a server started by `web:start` or `server:start`, press **Ctrl+C** in its terminal.
 
-Install the web app from your phone browser or [build the native apps](apps/mobile/README.md) locally with `moon run mobile:android` or `moon run mobile:ios`. These tasks produce matching Android phone and Wear OS debug APKs or an iOS Simulator app with the watchOS app and widgets. Follow the [paired watch checks](apps/mobile/README.md#check-a-paired-watch) on each platform. Native notifications require a separately configured [notification relay](apps/server/notifications/README.md) and provider credentials.
+Install the web app from your phone browser or [build the native apps](apps/mobile/README.md) locally with `moon run mobile:android` or `moon run mobile:ios`. These tasks produce matching Android phone and Wear OS debug APKs or an iOS Simulator app with the watchOS app and widgets. Follow the [paired watch checks](apps/mobile/README.md#check-a-paired-watch) on each platform. Native notifications require a separately configured [notification relay](apps/push-relay/README.md) and provider credentials.
 
 ### Run a headless host
 
@@ -65,7 +65,7 @@ With the isolated paths above, run `moon run cli:start`. Use the `tuki` binary i
 
 ## Architecture and storage
 
-Each app and library has its own README with its commands, layout and pitfalls: [CLI](apps/cli/README.md), [server](apps/server/README.md), [protocol](libs/protocol/README.md), [client](libs/client/README.md), [packaging](libs/packaging/README.md), [web](apps/web/README.md), [mobile](apps/mobile/README.md), [desktop](apps/desktop/README.md), [docs](apps/docs/README.md) and [website](apps/website/README.md). The [Tuki README skill](.agents/skills/tuki-readme/SKILL.md) describes how to write and maintain them.
+Each app and library has its own README with its commands, layout and pitfalls: [CLI](apps/cli/README.md), [server](apps/server/README.md), [protocol](libs/protocol/README.md), [client](libs/client/README.md), [packaging](libs/packaging/README.md), [web](apps/web/README.md), [mobile](apps/mobile/README.md), [push relay](apps/push-relay/README.md), [desktop](apps/desktop/README.md), [docs](apps/docs/README.md) and [website](apps/website/README.md). The [Tuki README skill](.agents/skills/tuki-readme/SKILL.md) describes how to write and maintain them.
 
 - `apps/server` accepts authenticated viewers on `/client` and keeps the ACP session running when a viewer reloads or disconnects. Reconnecting retrieves the latest state, including outstanding approvals. Restarting the server stops live processes. Tuki restores saved history and pauses pending messages for review.
 - `apps/web` serves the browser app and forwards only the routes its clients need. It remembers the preferred local port in `web.port` so browser storage survives a restart. If that port is busy, `web.json` reports the temporary listener. A prompt link needs the current browser origin.
@@ -261,12 +261,12 @@ Run the matching command from the repository root to reproduce a failure. `moon 
 | `moon run root:verify-backend --force` | Rust formatting, lint, protocol bindings, server and protocol tests, direct Chromium test |
 | `moon run root:verify-frontend --force` | Client builds and Storybook tests, plus static checks for clients, Playwright, reusable test helpers, packaging, integration and repository tools |
 | `moon run root:verify-integration --force` | Package tests, server, web and mobile integration, server and client builds, and Playwright tests in Electron and the browser |
-| `moon run root:typecheck testing:typecheck e2e:typecheck server:typecheck` | Integration and Playwright tests, CI and docs tools, server helpers, scripted peers and notification relay |
+| `moon run root:typecheck testing:typecheck e2e:typecheck server:typecheck push-relay:typecheck` | Integration and Playwright tests, CI and docs tools, server helpers, scripted peers and notification relay |
 | `moon run docs:validate --force` | Documentation validation, links, anchors and snippets |
 | `moon run root:test-repository --force` | [Repository checks](.github/quality/repository) for guidance, documentation, Moon, workflows and coverage, plus privacy, provider terms and coverage reports |
 | `moon run root:test-quality --force` | Application boundaries, planner, sign-off, titles, nightly, license policy and site budget tests |
 | `moon run root:licenses-rust --force` | Rust dependency licenses and sources, using [`deny.toml`](deny.toml) |
-| `moon run root:licenses-js --force` | Licenses of installed production JavaScript packages, using [the allowlist](.github/quality/licenses.ts) |
+| `moon run root:licenses-js --force` | Licenses of installed production JavaScript packages and every dependency in the [push relay lockfile](apps/push-relay/package-lock.json), using [the allowlist](.github/quality/licenses.ts) |
 
 CI selects `moon run root:coverage-server --force` and `moon run desktop:coverage-ui --force` independently. The `coverage` gate requires each selected job to pass and checks its downloaded reports. Missing reports fail the gate. Run `moon run root:coverage --force` locally to produce and check both scopes.
 

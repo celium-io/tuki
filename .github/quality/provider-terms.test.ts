@@ -11,7 +11,7 @@ const product = [
   "apps/desktop/src",
   "apps/web",
   "apps/mobile",
-  "apps/server/notifications",
+  "apps/push-relay",
   "libs/client/src",
   "libs/protocol/src",
 ];

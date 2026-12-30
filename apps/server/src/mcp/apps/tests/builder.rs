@@ -3,7 +3,7 @@ use std::time::Instant;
 
 async fn read(store: &Store, id: &str) -> Value {
     store
-        .run(Operation::ReadApp { id: id.into() })
+        .app_json(AppOperation::ReadApp { id: id.into() })
         .await
         .unwrap()
 }
@@ -21,7 +21,7 @@ pub(super) async fn scripted(state: &AppState, id: &str, path: &std::path::Path)
         std::fs::write(path, scenario).unwrap();
         ask(state, "claude", role, "Build a reading list".into())
     };
-    let list = || store.run(Operation::Apps { after: None });
+    let list = || store.app_json(AppOperation::Apps { after: None });
     let before = list().await.unwrap();
     assert!(build("build-cancel", Role::NewApp).await.is_err());
     assert_eq!(list().await.unwrap(), before);
@@ -37,7 +37,7 @@ pub(super) async fn scripted(state: &AppState, id: &str, path: &std::path::Path)
     assert_eq!(app["published"], Value::Null);
     assert_eq!(
         store
-            .run(Operation::AppSettings { app: new.into() })
+            .app_json(AppOperation::AppSettings { app: new.into() })
             .await
             .unwrap()["policy"]["mode"],
         "readOnly"
@@ -69,7 +69,7 @@ pub(super) async fn scripted(state: &AppState, id: &str, path: &std::path::Path)
     assert_eq!(changed["published"], 1);
     assert_eq!(
         store
-            .run(Operation::DraftHistory { id: id.into() })
+            .app_json(AppOperation::DraftHistory { id: id.into() })
             .await
             .unwrap()
             .as_array()
@@ -125,7 +125,7 @@ async fn consequential_changes_hold_the_draft_and_its_history() {
     );
     assert_eq!(
         store
-            .run(Operation::DraftHistory { id: id.clone() })
+            .app_json(AppOperation::DraftHistory { id: id.clone() })
             .await
             .unwrap(),
         json!([])
@@ -237,7 +237,7 @@ async fn an_additive_draft_leaves_publication_and_records_under_owner_control() 
     let restored = read(&store, &id).await;
     assert_eq!(restored["current"]["views"][2], definition["views"][2]);
     let rows = store
-        .run(Operation::Records {
+        .app_json(AppOperation::Records {
             app: id,
             published: 3,
             view: "photos".into(),

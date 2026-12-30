@@ -164,6 +164,7 @@ impl Hub {
             return Err(error);
         }
         parent.transcript_revision += 1;
+        parent.changed_from = index;
         row.revision = parent.transcript_revision;
         if let Some(tree) = checkout {
             d.managed_worktrees.insert(tree.path.clone());

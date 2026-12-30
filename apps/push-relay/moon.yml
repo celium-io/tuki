@@ -1,0 +1,44 @@
+$schema: "https://moonrepo.dev/schemas/project.json"
+
+language: typescript
+layer: application
+stack: backend
+
+taskOptions:
+  cache: false
+
+tasks:
+  start:
+    command: node relay.ts
+    preset: server
+    inputs: ["relay.ts", "package.json", "package-lock.json"]
+  test:
+    command: node --test relay.test.ts
+    inputs: ["relay.ts", "relay.test.ts", "package.json"]
+  test-deployment:
+    command: node --test tests/deployment.test.ts
+    inputs: ["relay.ts", "package.json", "package-lock.json", "tests/deployment.test.ts"]
+  typecheck:
+    command: pnpm --dir ../.. exec tsc --noEmit --project apps/push-relay
+    inputs: &checks
+      - "*.ts"
+      - "tests/*.ts"
+      - "package.json"
+      - "tsconfig.json"
+      - "/tsconfig.base.json"
+      - "/package.json"
+      - "/pnpm-lock.yaml"
+      - "/pnpm-workspace.yaml"
+      - "/.gitignore"
+  lint:
+    command: pnpm --dir ../.. exec oxlint --deny-warnings apps/push-relay
+    inputs: *checks
+  format:
+    command: pnpm --dir ../.. exec prettier --check --print-width 100 apps/push-relay/*.ts apps/push-relay/tests/*.ts
+    inputs: *checks
+  format-fix:
+    extends: format
+    command: pnpm --dir ../.. exec prettier --write --print-width 100 apps/push-relay/*.ts apps/push-relay/tests/*.ts
+    options:
+      mergeArgs: replace
+      runInCI: false

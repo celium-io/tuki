@@ -20,6 +20,9 @@ pub enum RepositoryAction {
     Clone {
         url: String,
         folder: String,
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job: Option<String>,
     },
     Update {
         snapshot: String,
@@ -57,6 +60,9 @@ pub enum GitOperation {
     },
     Fetch {
         remote: String,
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job: Option<String>,
     },
     Push {
         remote: String,
@@ -66,6 +72,9 @@ pub enum GitOperation {
     },
     Pull {
         remote: String,
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job: Option<String>,
     },
     CreateBranch {
         name: String,

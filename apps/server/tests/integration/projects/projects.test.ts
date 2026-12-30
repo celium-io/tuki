@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { test, type TestContext } from "node:test";
-import { serverTests } from "@tuki/testing/paths";
+import { peersDir } from "@tuki/testing/paths";
 import {
   useServer,
   type Snapshot,
@@ -344,7 +344,7 @@ test("project removal waits for background work after the foreground reply", asy
       name: "Claude example",
       version: "1",
       enabled: true,
-      command: [process.execPath, join(serverTests, "own-suggestions.ts"), log],
+      command: [process.execPath, join(peersDir, "own-suggestions.ts"), log],
     },
   });
   const { id } = await createThread(t, { type: "addRoot", root: dir.path, provider });
