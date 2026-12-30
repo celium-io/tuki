@@ -37,6 +37,7 @@ import { preparing } from "../model/state";
 import { useViewerPreferences } from "../preferences/store";
 import { type Thread, type UserPrompt, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
+import { RecoveredDrafts } from "../host/UnsavedEdits";
 import { PromptQueue, ShareAttachments, shareKey, shareTargets } from "./PromptQueue";
 import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
 import { Question } from "./Question";
@@ -53,6 +54,8 @@ import { pastedPromptHash, promptPrefix } from "./promptLink";
 import { useHost } from "../host/host";
 import { Whiteboard } from "../whiteboard/Whiteboard";
 import { hasSketch } from "../whiteboard/sketches";
+
+const sideCommand = /^\/(?:side|btw)(?:\s+|$)/;
 
 function WhiteboardItem({ id, open }: { id: string; open: () => void }) {
   const host = useHost();
@@ -575,13 +578,14 @@ export function Composer({
     window.addEventListener("hashchange", reviewLink);
     return () => window.removeEventListener("hashchange", reviewLink);
   }, [id, secondary]);
-  const commands = onSideChat
-    ? [
-        ...chat.commands.filter((c) => !["/side", "/btw"].includes(commandText(c.name))),
-        { name: "side", description: "Ask in a side chat", hint: "" },
-        { name: "btw", description: "Ask in a side chat", hint: "" },
-      ]
-    : chat.commands;
+  const commands = chat.commands.filter(
+    (c) => thread.sideChat || !sideCommand.test(commandText(c.name)),
+  );
+  if (onSideChat)
+    commands.push(
+      { name: "side", description: "Ask in a side chat", hint: "" },
+      { name: "btw", description: "Ask in a side chat", hint: "" },
+    );
   const suggestions = usePromptSuggestions(thread, commands, inputId, !!onSideChat, editor);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -596,7 +600,6 @@ export function Composer({
   const ticket = chat.uncertainPrompt;
   const agents = useAgents((state) => state.all);
   const hasProvider = agents.some((agent) => agent.enabled && agent.id === thread.provider);
-  const recovered = useChats((s) => s.recoveredDrafts);
   const offline = useChats((s) => s.disconnected);
   const [choice, setChoice] = useState<{
     thread: string;
@@ -666,7 +669,17 @@ export function Composer({
     !thread.worktreeProposal &&
     !reading.length &&
     !recovery.length;
-  const canSend = ready && hasDraft;
+  // A shared main draft keeps its destination even in a viewer without side chats.
+  const side = !thread.sideChat && !chat.suggestedDraftId && sideCommand.exec(draft.trim());
+  const sideBlocked = side && !onSideChat;
+  const sendStatus = !sideBlocked
+    ? status
+    : secondary
+      ? "Open this thread in the main view to start a side chat."
+      : images.length
+        ? "Open a side chat on your computer and attach the files there."
+        : "Start a side chat on your computer. Remove " + side[0].trim() + " to send here.";
+  const canSend = ready && hasDraft && !sideBlocked;
   const queueing = !!chat.applyingModel || (working && !preparing(chat)) || chat.paused || !!ticket;
   const canSuggest = ready && !draft && !images.length && !queueing && !chat.queue.length;
   const [dismissed, setDismissed] = useState<string>();
@@ -698,8 +711,6 @@ export function Composer({
     setBlocked(undefined);
     setSending(true);
     suggestions.dismiss();
-    const side =
-      !chat.suggestedDraftId && onSideChat && /^\/(?:side|btw)(?:\s+|$)/.exec(draft.trim());
     const sendingPrompt =
       side && onSideChat
         ? onSideChat(draft.trim().slice(side[0].length), draft)
@@ -717,7 +728,7 @@ export function Composer({
   }
   function phraseAction(text: string) {
     // Never replace work in progress. A side chat command also needs a draft to review.
-    if (!ready || hasDraft || /^\/(?:side|btw)(?:\s|$)/.test(text)) return "Insert";
+    if (!ready || hasDraft || sideCommand.test(text.trimStart())) return "Insert";
     return queueing ? "Queue" : "Send";
   }
   function sendPhrase(text: string) {
@@ -828,20 +839,7 @@ export function Composer({
             )}
           </div>
         )}
-        {!secondary &&
-          recovered?.map((text, index) => (
-            <details className="queued" key={index}>
-              <summary>Unsynced text from a changed conversation</summary>
-              <p>Check the conversation before copying this text. It may already have been sent.</p>
-              <pre dir="auto">{text}</pre>
-              <button
-                className="soft-btn"
-                onClick={() => host.platform.remote.dismissRecovered?.(text)}
-              >
-                Discard local copy
-              </button>
-            </details>
-          ))}
+        {!secondary && <RecoveredDrafts />}
         <PromptQueue key={id} id={id} chat={chat} />
         {speech && (
           <div className="queued speech-review">
@@ -1153,9 +1151,9 @@ export function Composer({
               {configureAgents ? modelError : "Choose a model on your computer before sending."}
             </div>
           )}
-          {!pickerVisibility[0] && !modelError && status && (
+          {!pickerVisibility[0] && !modelError && sendStatus && (
             <div role="status" className="model-notice">
-              {status}
+              {sendStatus}
             </div>
           )}
           <div className="compose-tools row">

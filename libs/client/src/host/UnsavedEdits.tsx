@@ -2,11 +2,52 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { NotebookPen } from "lucide-react";
 import { planFeedback, type PlanComment } from "../chat/planComments";
 import { useChats } from "../chat/state";
-import type { State } from "../model/state";
+import type { RecoveredDraft, State } from "../model/state";
 import { useProjectLabel } from "../preferences/store";
 import { diffFeedback, type DiffComment } from "../workspace/diffComments";
 import { editorDrafts, useDiscard } from "./editorDrafts";
 import { perHost, useHost, type Host } from "./host";
+
+function LocalCopy({ copy, position }: { copy: RecoveredDraft; position: string }) {
+  const host = useHost();
+  const currentTitle = (s: State) =>
+    !s.disconnected && copy.threadId ? s.threads[copy.threadId]?.title : undefined;
+  const source = useChats(currentTitle);
+  const current = useChats((s) => s.selected === copy.threadId);
+  const title = source === undefined ? "Source unavailable" : displayLabel(source) || "New thread";
+  const label = "Unsynced text" + position;
+  return (
+    <details className="queued">
+      <summary>
+        {label} · <bdi>{title}</bdi>
+      </summary>
+      <p>
+        {source !== undefined && !current && "This copy is from another conversation. "}
+        Check the conversation before copying this text. It may already have been sent.
+      </p>
+      <pre dir="auto">{copy.text}</pre>
+      <DiscardCopy
+        key={JSON.stringify([source, position])}
+        target={label + " · " + title}
+        discard={() => {
+          if (currentTitle(host.chats.getState()) === source)
+            host.platform.remote.dismissRecovered?.(copy.id);
+        }}
+      />
+    </details>
+  );
+}
+
+export function RecoveredDrafts() {
+  const copies = useChats((s) => s.recoveredDrafts);
+  return copies?.map((copy, index) => (
+    <LocalCopy
+      key={copy.id}
+      copy={copy}
+      position={copies.length > 1 ? " " + (index + 1) + " of " + copies.length : ""}
+    />
+  ));
+}
 
 // Number each local copy once. Removing a neighbour must not renumber the remaining copies.
 const copies = perHost(() => ({ next: 1 }));
@@ -128,6 +169,7 @@ function DiscardCopy({ target, discard }: { target: string; discard?: () => void
   return (
     <div className="row">
       <button
+        type="button"
         className="soft-btn"
         aria-label={"Discard local copy · " + target}
         disabled={!discard}
