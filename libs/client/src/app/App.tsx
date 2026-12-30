@@ -179,6 +179,7 @@ function DisconnectWorkspace({
           </Dialog.Description>
           {(disconnect.pending || disconnect.error) && (
             <p
+              key={disconnect.pending ? "pending" : "failed"}
               role={disconnect.pending ? "status" : "alert"}
               tabIndex={disconnect.pending ? 0 : -1}
               ref={focusDisconnectStatus}

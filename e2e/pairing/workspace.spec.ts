@@ -441,12 +441,14 @@ test("workspace terminal requires an explicit grant and disconnecting removes th
     await button(page, "Cancel").click();
     await expect(button(page, "Terminal")).toBeVisible();
     const held = Promise.withResolvers<void>();
+    const retry = Promise.withResolvers<void>();
     let requests = 0;
     await page.route("**/pair", async (route) => {
       if (++requests === 1) {
         await held.promise;
         return route.abort();
       }
+      await retry.promise;
       return route.continue();
     });
     await button(page, "Disconnect this device").click();
@@ -471,7 +473,11 @@ test("workspace terminal requires an explicit grant and disconnecting removes th
     await expect(button(page, "Try again")).toBeInViewport({ ratio: 1 });
     await expect(button(page, "Cancel")).toBeInViewport({ ratio: 1 });
     expect(requests).toBe(1);
-    await button(page, "Try again").click();
+    await button(page, "Try again").press("Enter");
+    await expect(dialog.getByRole("status")).toBeFocused();
+    await page.keyboard.press("Control+b");
+    await expect(page.locator(".workspace-host")).toBeVisible();
+    retry.resolve();
     await expect(page.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
     expect(requests).toBe(2);
     expect(
