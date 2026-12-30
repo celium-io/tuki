@@ -17,15 +17,15 @@ Your marks stay on this device. To see the full patch, choose **Show Git headers
 
 ## Comment on changed lines
 
-1. Choose the speech bubble beside an added or removed line. Type your feedback and choose **Add comment** or press **Ctrl+Enter** (**Cmd+Enter** on Mac). A filled bubble marks the line.
-2. Open **Review comments**. Use the pencil to edit a comment or the bin to remove it. If you press **Escape** while typing, choose **Keep editing** to keep your changes.
-3. Choose **Add to draft**. Check the message and send it to the agent.
+1. Choose the bubble beside an added or removed line. Type your feedback and choose **Add comment** or press **Ctrl+Enter** (**Cmd+Enter** on Mac). A filled bubble marks the line.
+2. In **Review comments**, use the pencil to edit or the bin to remove. After **Escape**, choose **Keep editing** to resume.
+3. Choose **Add to draft**, check the message and send.
 
 <GuideShot src="/images/diff-comment.png" width={860} height={490} alt="A filled bubble marks the added line with feedback. Review comments shows one note." />
 
-If the connection drops, check your draft and choose **Add to draft** again in the same window. Tuki skips comments it already saved and keeps edits from other devices.
+After reconnecting, retry **Add to draft** in this window. Tuki skips saved comments and preserves newer edits.
 
-**Add comments to the draft before reloading.** If a line changed, remove the comment, refresh and comment again. If the thread or commit box disappears, [recover your edits](/guides/plans#recover-unsaved-edits) in this window.
+Choose **Add to draft** before reloading. If a line changed, remove the comment, refresh and comment again. If the thread or commit box disappears, [recover your edits](/guides/plans#recover-unsaved-edits).
 
 ## Discard a working change
 
@@ -36,6 +36,8 @@ Choose the undo arrow beside a file under **Changes** or **Untracked**, check th
 A tracked file goes back to its staged version, or to the last commit if nothing is staged. The version you discarded goes to Trash or the Recycle Bin. For an untracked file, that's the only copy. Recover it under a different name to keep both versions.
 
 ## Restore one agent edit
+
+If added and removed lines look identical, check the approval or restore preview for **Line endings only**. **CRLF → LF** means each line break loses its carriage return.
 
 To undo a single agent edit, open the thread that made it, select its folder in **Changes** and choose **Code checkpoints** (the history icon). **Preview** shows what will change, and **Restore file** replaces only that file.
 
