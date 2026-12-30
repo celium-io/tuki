@@ -65,3 +65,37 @@ export function blockerChoices(tasks: ProjectTask[], task: ProjectTask) {
       !excluded.has(t.taskId) && t.status !== "unavailable" && !task.blockers.includes(t.taskId),
   );
 }
+
+// Graph order follows start time. Use the task part of the ID even for links
+// whose targets are archived or unavailable.
+export function taskNames(graph?: TaskGraph | null) {
+  const titles = new Map(graph?.tasks.map((task) => [task.taskId, task.title]));
+  for (const task of graph?.tasks ?? []) {
+    for (const id of task.blockers) {
+      if (!titles.has(id))
+        titles.set(id, graph?.archivedBlockers?.[id]?.title ?? "Unavailable task");
+    }
+  }
+  const key = (title: string) => title.trim().replace(/\s+/g, " ").normalize();
+  const counts = new Map<string, number>();
+  const short = (id: string) => id.slice(id.lastIndexOf(":") + 1).slice(0, 8);
+  const seen = new Set<string>();
+  const collisions = new Set<string>();
+  for (const [id, title] of titles) {
+    const name = key(title);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    const prefix = short(id);
+    if (seen.has(prefix)) collisions.add(prefix);
+    seen.add(prefix);
+  }
+  function reference(id: string) {
+    const prefix = short(id);
+    return "#" + (collisions.has(prefix) ? id : prefix);
+  }
+  const duplicate = (id: string) => counts.get(key(titles.get(id)!))! > 1;
+  function label(id: string) {
+    const title = titles.get(id)!;
+    return duplicate(id) ? title + " · " + reference(id) : title;
+  }
+  return { reference, label, duplicate };
+}

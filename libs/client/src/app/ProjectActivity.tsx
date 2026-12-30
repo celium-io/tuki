@@ -161,8 +161,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
     () => projectTasks(graph?.tasks ?? [], trace),
     [graph, trace],
   );
-  const blockerTitle = (id: string) =>
-    byId.get(id)?.title ?? graph?.archivedBlockers?.[id]?.title ?? "Unavailable task";
+  const { label: taskLabel } = state.names;
   const runs = new Map<string, number>();
   for (const item of tasks) {
     if (item.parentId !== item.childId) runs.set(item.childId, (runs.get(item.childId) ?? 0) + 1);
@@ -306,7 +305,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           <div>
             <button onClick={() => select(impact[0])}>
               <strong>
-                {name(byId.get(impact[0])!.parentId)} · {byId.get(impact[0])!.title}
+                {name(byId.get(impact[0])!.parentId)} · {taskLabel(impact[0])}
               </strong>
             </button>
             <small>
@@ -389,7 +388,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       : blocked || t.status === "waiting"
                         ? PauseCircle
                         : CircleDashed;
-                  const links = t.blockers.map(blockerTitle).join(", ");
+                  const links = t.blockers.map(taskLabel).join(", ");
                   return (
                     <button
                       key={t.taskId}
@@ -404,7 +403,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       }
                     >
                       <strong dir="auto">
-                        {t.title}
+                        {taskLabel(t.taskId)}
                         {t.childId !== t.parentId &&
                           (runs.get(t.childId) ?? 0) > 1 &&
                           " · " + new Date(t.time).toLocaleString()}
@@ -439,7 +438,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                 childrenByTask={list.flatMap((t) => {
                   const reading = readings?.[t.childId];
                   return reading && !groups.has(t.childId) && live(t)
-                    ? [{ id: t.taskId, title: t.title, reading }]
+                    ? [{ id: t.taskId, title: taskLabel(t.taskId), reading }]
                     : [];
                 })}
               />
@@ -490,7 +489,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           <Dialog.Overlay className="shade" />
           <Dialog.Content className="dialog pa-detail" onKeyDown={(e) => e.stopPropagation()}>
             <div className="row">
-              <Dialog.Title>{creating ? "Add task" : task?.title}</Dialog.Title>
+              <Dialog.Title>{creating ? "Add task" : task && taskLabel(task.taskId)}</Dialog.Title>
               <span className="spacer" />
               <Dialog.Close disabled={saving} className="icon" aria-label="Close task">
                 <X />
@@ -701,14 +700,14 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                     ))}
                   {task.blockers.map((b) => (
                     <button key={b} disabled={!byId.has(b)} onClick={() => select(b)}>
-                      Depends on {blockerTitle(b)}
+                      Depends on {taskLabel(b)}
                     </button>
                   ))}
                   {tasks
                     .filter((t) => t.blockers.includes(task.taskId))
                     .map((t) => (
                       <button key={t.taskId} onClick={() => select(t.taskId)}>
-                        Prerequisite for {name(t.parentId)} · {t.title}
+                        Prerequisite for {name(t.parentId)} · {taskLabel(t.taskId)}
                       </button>
                     ))}
                   {!archived &&
