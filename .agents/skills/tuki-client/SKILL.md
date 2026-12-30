@@ -19,6 +19,8 @@ A delayed viewer once sent a draft to a different model. Submit the model ID fro
 
 The Tab hint once covered the end of a suggested prompt. In the [paired phone journey](../../../e2e/pairing/phone.spec.ts), check the text and tap target at 320, 390 and 430 CSS pixels. Verify that tapping inserts a shared draft without sending.
 
+Two saved prompts once looked identical on touch because only a hover title exposed their endings. In the [Stash journey](../../../e2e/conversations/stash.spec.ts), check the full text by touch and keyboard without editing the draft. Insert a new row from another viewer during deletion and verify the reviewed prompt disappears and its neighbor survives reopening.
+
 A direct model change once left a rejection above every thread. Use the selected conversation’s pending state, keep the draft and allow queued changes to run separately. Check [a held selection](../../../e2e/conversations/session-options.spec.ts) and [a late rejection](../../../libs/client/src/transport/transport.test.ts) after switching threads.
 
 **Send copy** once bypassed a rejected model change because only the destination composer checked the rejection. Guard both sends when they enter the queue. In [the two-viewer test](../../../apps/server/tests/integration/agents/session-options.test.ts), try sending during selection and after rejection, then verify the draft copy and count prompts at the adapter.
