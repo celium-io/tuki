@@ -18,7 +18,7 @@ import {
   type DiffComment,
 } from "./diffComments";
 import { useHost } from "../host/host";
-import { gitEditTitle, useDiffDraft } from "../host/UnsavedEdits";
+import { editSource, useDiffDraft } from "../host/UnsavedEdits";
 import { CommentForm, focusScrollableQuote, useCommentForm } from "../chat/CommentForm";
 import { useChats } from "../chat/state";
 
@@ -118,8 +118,12 @@ export function useDiffReview(
   }, []);
 
   function update(next: DiffComment[]) {
-    const title = gitEditTitle(host, threadId, root);
-    write(next.length ? { notes: next, title } : undefined, draft);
+    write(
+      next.length
+        ? { notes: next, source: draft?.source ?? editSource(host, threadId, root) }
+        : undefined,
+      draft,
+    );
     setError("");
     if (!next.length) setOpen(undefined);
   }
@@ -300,13 +304,7 @@ export function useDiffReview(
                   <CommentForm
                     form={discard.form}
                     threadId={threadId}
-                    title={
-                      gitEditTitle(host, threadId, root) +
-                      " · " +
-                      open.path +
-                      " · " +
-                      lineLabel(open)
-                    }
+                    detail={root + " · " + open.path + " · " + lineLabel(open)}
                     initial={editing?.comment}
                     quote={open.text}
                     validate={validateDiffComment(message, notes, open, folder)}

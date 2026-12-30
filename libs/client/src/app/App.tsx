@@ -28,6 +28,7 @@ import {
   Plus,
   Search,
   Settings2,
+  X,
 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { disconnectWarning, useDisconnect } from "../phone/useDisconnect";
@@ -218,6 +219,7 @@ function ConnectedWorkspace({
   const {
     addProject,
     chooseProject,
+    dismissExportError,
     attachImages,
     continueThread,
     disconnect,
@@ -228,6 +230,7 @@ function ConnectedWorkspace({
     returnToParent,
     selectMessage,
     selectThread,
+    saveMarkdown,
     setDraft,
     stop,
     subthread,
@@ -235,6 +238,7 @@ function ConnectedWorkspace({
   } = useChatActions();
   const { manageHost, terminal: canOpenTerminal } = host.platform.capabilities;
   const selected = useChats((s) => s.selected);
+  const exportError = useChats((s) => s.exportErrors?.has(selected));
   const disconnected = useChats((s) => s.disconnected);
   const thread = useChats((s) => s.threads[selected]);
   const chat = useChats((s) => s.chats[selected]);
@@ -558,9 +562,10 @@ function ConnectedWorkspace({
   function exportChat() {
     if (thread)
       withHistory(thread.id, (history) => {
-        void host.platform
-          .exportThread(threadMarkdown(thread, history.entries, host.agents.getState().all))
-          .catch(host.report);
+        void saveMarkdown(
+          thread.id,
+          threadMarkdown(thread, history.entries, host.agents.getState().all),
+        );
       });
   }
   const providerEnabled = agents.some((a) => a.id === thread.provider);
@@ -869,6 +874,16 @@ function ConnectedWorkspace({
                 </button>
               </header>
               {errorStrip}
+              {exportError && (
+                <div className="error-strip" role="alert">
+                  Couldn’t save the Markdown file. Choose a folder you can write to and try again.
+                  <IconButton
+                    title="Dismiss export warning"
+                    icon={X}
+                    run={() => dismissExportError(selected)}
+                  />
+                </div>
+              )}
               {manageHost && <BrowserStartup />}
               {manageHost && chat?.agentMessageRequest && (
                 <AgentMessageApproval
