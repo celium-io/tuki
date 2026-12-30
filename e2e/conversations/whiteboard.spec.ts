@@ -642,7 +642,9 @@ test("closing a blank side tab keeps its private sketch through reload", async (
   await button(web, "Side chats").click();
   await web.getByRole("menuitem", { name: "New side chat" }).click();
   await expect(attach).toBeVisible();
-  await button(web, "Close Side chat tab").click();
+  const neighbor = await web.getByRole("tab", { name: /Side chat$/, selected: true }).innerText();
+  expect(neighbor).toMatch(/^#[0-9a-f-]+ Side chat$/);
+  await button(web, "Close " + neighbor + " tab").click();
   await input(web).fill("Keep the map");
   await expect(input(desktop)).toHaveValue("Keep the map");
   await web.reload();

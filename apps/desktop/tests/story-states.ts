@@ -30,6 +30,7 @@ const confirmations = new Map([
 ]);
 
 const phoneControls = new Set([
+  "workspace-client--review-queue",
   "workspace-files-and-changes--html-link",
   "chat-reply-suggestions--retry",
   "chat-plan-review--add-comment",
@@ -843,7 +844,9 @@ export async function checkStoryResult(page: Page, id: string) {
       await expect(page.getByRole("textbox", { name: /Unfinished comment/ })).toHaveValue(
         "Check the report",
       );
-      return expect(button("Discard local copy")).toBeInViewport({ ratio: 1 });
+      return expect(
+        button("Discard local copy · Unsaved edits · Unfinished comment · Plan step 2"),
+      ).toBeInViewport({ ratio: 1 });
     case "chat-plan-review--changed-plan":
       await expect(page.getByRole("checkbox")).not.toBeChecked();
       return expect(button("Add to draft")).toBeDisabled();
@@ -888,6 +891,11 @@ export async function checkStoryResult(page: Page, id: string) {
     }
     case "workspace-client--narrow-tools":
       return expect(page.getByRole("menuitem", { name: /Files/ })).toBeVisible();
+    case "workspace-client--review-queue":
+      return expect(page.getByRole("listitem")).toHaveText([
+        "South.txt · text/plain · 2 bytes",
+        "Pasted image · image/png · 3 bytes",
+      ]);
     case "workspace-client--long-queue":
       return expect(button("Show all 4 queued messages")).toHaveAttribute("aria-expanded", "false");
     case "preferences-settings--search-settings":
