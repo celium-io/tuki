@@ -557,7 +557,11 @@ test("an offline host keeps its own review comments available for recovery", asy
     await button(desktop, "Unsaved edits · studio").click();
     const recovered = desktop.getByRole("dialog").getByRole("textbox");
     await expect(recovered).toHaveValue(/Review in studio/);
-    await button(desktop, "Discard local copy").click();
+    await desktop
+      .getByRole("button", {
+        name: /Discard local copy.*studio.*Plan comments.*source unavailable/,
+      })
+      .click();
     await button(desktop, "Discard changes").click();
     await expect(button(desktop, "Unsaved edits · studio")).toHaveCount(0);
     await button(desktop, "Unsaved edits").click();

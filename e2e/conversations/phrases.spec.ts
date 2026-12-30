@@ -221,8 +221,13 @@ for (const viewer of ["web", "desktop"]) {
     expect(await canUnload()).toBe(page !== web);
     await unsaved(page).click();
     const copy = page.getByRole("dialog", { name: "Unsaved edits" });
+    const name = creating ? "New pinned phrase" : "Edit pinned phrase";
+    await expect(copy.getByRole("textbox")).toHaveAccessibleName(name);
     await expect(copy.getByRole("textbox")).toHaveValue(text);
-    await copy.getByRole("button", { name: "Discard local copy" }).click();
+    await button(page, "Discard local copy · Unsaved edits · " + name).click();
+    await expect(page.getByRole("dialog", { name: "Discard changes?" })).toContainText(
+      "Unsaved edits · " + name,
+    );
     await button(page, "Keep editing").click();
     await copy.getByRole("button", { name: "Close", exact: true }).click();
     await enable(other);
@@ -247,12 +252,20 @@ for (const viewer of ["web", "desktop"]) {
   });
 }
 
-test("a new phrase can be discarded from the sidebar after switching threads", async ({
+test("discarding a new phrase after switching threads keeps the original plan comment", async ({
   page,
   workspace,
 }) => {
-  const desktop = await workspace.open(peer);
+  const desktop = await workspace.open("session-options.ts", {
+    TUKI_TEST_PREVIEW: "v2-picker-plans",
+  });
   await enable(desktop);
+  await message(page).fill("Plan review");
+  await button(page, "Send message").click();
+  await button(page, "Comment on step 2").click();
+  await page.getByRole("dialog").getByLabel("Comment", { exact: true }).fill("Check the trail");
+  await button(page, "Add comment").click();
+  await expect(button(page, "Review comments (1)")).toBeVisible();
   await button(page, "Pin a phrase").click();
   await editor(page).fill("Check the trail");
   await page
@@ -261,12 +274,29 @@ test("a new phrase can be discarded from the sidebar after switching threads", a
     .click();
   await expect(editor(page)).toHaveCount(0);
   await unsaved(page).click();
-  await button(page, "Discard local copy").click();
+  const copies = page.getByRole("dialog", { name: "Unsaved edits" });
+  await expect(copies.getByRole("textbox")).toHaveCount(2);
+  await expect(
+    copies.getByRole("textbox", { name: "Plan comments · Plan review · Copy 1" }),
+  ).toHaveValue("Plan step 2\n> Update map\nCheck the trail");
+  await expect(copies.getByRole("textbox", { name: "New pinned phrase", exact: true })).toHaveValue(
+    "Check the trail",
+  );
+  await button(page, "Discard local copy · Unsaved edits · New pinned phrase").click();
   await button(page, "Discard changes").click();
-  await expect(unsaved(page)).toHaveCount(0);
+  await expect(copies.getByRole("textbox")).toHaveAccessibleName("Plan comments · Plan review");
+  await expect(copies.getByRole("textbox")).toHaveValue(
+    "Plan step 2\n> Update map\nCheck the trail",
+  );
+  await button(page, "Close").click();
   await button(page, "Pin a phrase").click();
   await expect(editor(page)).toHaveValue("");
   await expect(button(desktop, "Pin a phrase")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await unsaved(page).click();
+  await button(page, "Discard local copy · Unsaved edits · Plan comments · Plan review").click();
+  await button(page, "Discard changes").click();
+  await expect(unsaved(page)).toHaveCount(0);
 });
 
 test("a long list scrolls beside the message box and the icon picker recovers offline", async ({

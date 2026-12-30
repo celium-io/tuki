@@ -150,15 +150,18 @@ function CodeView({
 }
 
 // CodeMirror uses one separator. Keep mixed or bare CR endings read-only.
-function lineSeparator(text: string) {
-  if (!text.includes("\r")) return "\n";
-  return /\r(?!\n)|(?<!\r)\n/.test(text) ? undefined : "\r\n";
+function fileFormat(text: string) {
+  if (!text.includes("\r")) return { separator: "\n" };
+  if (/\r(?!\n)/.test(text)) return { reason: "Bare CR line endings" };
+  if (/(?<!\r)\n/.test(text)) return { reason: "Mixed line endings" };
+  return { separator: "\r\n" };
 }
 
 function EditDocument({
   root,
   path,
   text: latest,
+  separator: latestSeparator,
   reread,
   saved,
   warning,
@@ -166,16 +169,17 @@ function EditDocument({
   root: string;
   path: string;
   text: string;
+  separator?: string;
   reread: () => Promise<string>;
   saved: () => void;
   warning?: string;
 }) {
   const host = useHost();
   const editor = useRef<EditorView>(null);
-  const [base, setBase] = useState<string>();
+  const [base, setBase] = useState<{ text: string; separator: string }>();
   const open = base !== undefined;
-  const text = base ?? latest;
-  const stale = open && (base !== latest || !!warning);
+  const text = base?.text ?? latest;
+  const stale = open && (text !== latest || !!warning);
   const [dirty, setDirty] = useState(false);
   const guard = useDiscard(open && dirty);
   const [saving, setSaving] = useState(false);
@@ -189,7 +193,7 @@ function EditDocument({
   const [reloadId, setReloadId] = useState(0);
   const [reloading, setReloading] = useState(false);
   const busy = saving || reloading;
-  const separator = useMemo(() => lineSeparator(text), [text]);
+  const separator = base?.separator ?? latestSeparator;
   if (!separator || (!open && warning)) return null;
   async function copy() {
     const doc = editor.current?.state.doc;
@@ -207,12 +211,13 @@ function EditDocument({
     setError("");
     try {
       const current = await reread();
-      if (!lineSeparator(current)) throw new Error("This file now has unsupported line endings.");
+      const format = fileFormat(current);
+      if (!format.separator) throw new Error("Read only · " + format.reason);
       setDirty(false);
       setCompare(false);
       setCopyStatus("");
       setReloadId((id) => id + 1);
-      setBase(current);
+      setBase({ text: current, separator: format.separator });
     } catch (reason) {
       setError(errorText(reason));
     } finally {
@@ -258,7 +263,7 @@ function EditDocument({
           setError("");
           setCopyStatus("");
           setCompare(false);
-          setBase(latest);
+          setBase({ text: latest, separator });
         } else
           guard.confirm(() => {
             setDirty(false);
@@ -380,6 +385,12 @@ export function useDocument(
   } = workspace;
   const host = useHost();
   const { editDocument, previewHtml, browseProject } = host.platform.capabilities;
+  const fileText =
+    editDocument && tab === "files" && page?.type === "document" ? page.text : undefined;
+  const format = useMemo(
+    () => (fileText === undefined ? undefined : fileFormat(fileText)),
+    [fileText],
+  );
   const { setDraft } = useChatActions();
   const threadId = useChats((s) => s.selected);
   const editor = useRef<EditorView>(null);
@@ -454,6 +465,7 @@ export function useDocument(
     <>
       {editDocument && tab === "files" && page?.type === "document" && (
         <EditDocument
+          separator={format?.separator}
           warning={page.warning || error}
           root={root}
           path={page.path}
@@ -581,15 +593,22 @@ export function useDocument(
           <p className="ws-message">No differences left in this file.</p>
         )
       ) : (
-        <CodeView
-          text={showHeaders ? page.text : (folded ?? page.text)}
-          filename={path}
-          root={tab === "files" ? root : undefined}
-          patch={!!patch}
-          comment={comment}
-          editor={editor}
-          line={line}
-        />
+        <>
+          {format?.reason && !page.warning && (
+            <p role="status" className="ws-message">
+              Read only · {format.reason}
+            </p>
+          )}
+          <CodeView
+            text={showHeaders ? page.text : (folded ?? page.text)}
+            filename={path}
+            root={tab === "files" ? root : undefined}
+            patch={!!patch}
+            comment={comment}
+            editor={editor}
+            line={line}
+          />
+        </>
       )
     ) : null;
   return { preview, tools, view };
