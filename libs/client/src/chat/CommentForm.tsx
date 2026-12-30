@@ -4,6 +4,17 @@ import { useFormDiscard } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 import { editSource, useUnfinishedComment } from "../host/UnsavedEdits";
 
+// A wrapped quote can become scrollable when the dialog narrows. Keep short
+// quotes out of the tab order and leave initial focus on the editor.
+export function focusScrollableQuote(quote: HTMLElement | null) {
+  if (!quote) return;
+  const observer = new ResizeObserver(() => {
+    quote.tabIndex = quote.scrollHeight > quote.clientHeight ? 0 : -1;
+  });
+  observer.observe(quote);
+  return () => observer.disconnect();
+}
+
 export function useCommentForm() {
   const guard = useFormDiscard();
   const pending = useRef<string | undefined>(undefined);
@@ -68,7 +79,9 @@ export function CommentForm({
         if (comment && !validate?.(comment) && save(comment) !== false) pending.current = undefined;
       }}
     >
-      <code dir="auto">{quote}</code>
+      <code dir="auto" ref={focusScrollableQuote}>
+        {quote}
+      </code>
       <textarea
         name="comment"
         defaultValue={initial}
@@ -95,7 +108,6 @@ export function CommentForm({
           event.target.setCustomValidity(value.trim() ? "" : "Enter a comment.");
         }}
         required
-        maxLength={validate ? undefined : 32000}
         dir="auto"
         rows={3}
       />

@@ -41,6 +41,7 @@ import { RecoveredDrafts } from "../host/UnsavedEdits";
 import { PromptQueue, ShareAttachments, shareTargets } from "./PromptQueue";
 import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
 import { Question } from "./Question";
+import { questionDrafts } from "./questionDrafts";
 import { Approval } from "./Approval";
 import { AgentAccount } from "./AgentAccount";
 import { AgentFailure } from "./AgentFailure";
@@ -673,6 +674,7 @@ export function Composer({
   }
   const moreSuggestions = (chat.suggestions?.length ?? 0) > 1;
   const request = chat.permissions[0];
+  const question = request?.type === "question" ? questionDrafts(host).get(id) : undefined;
   const [sending, setSending] = useState(false);
   const [blocked, setBlocked] = useState<string>();
   function send() {
@@ -701,9 +703,13 @@ export function Composer({
       setSending(false);
     });
   }
-  function sendPhrase(text: string) {
+  function phraseAction(text: string) {
     // Never replace work in progress. A side chat command also needs a draft to review.
-    if (!ready || draft.trim() || images.length || /^\/(?:side|btw)(?:\s|$)/.test(text)) {
+    if (!ready || hasDraft || /^\/(?:side|btw)(?:\s|$)/.test(text)) return "Insert";
+    return queueing ? "Queue" : "Send";
+  }
+  function sendPhrase(text: string) {
+    if (phraseAction(text) === "Insert") {
       insertText(inputId, text);
       return;
     }
@@ -755,7 +761,12 @@ export function Composer({
         )}
         {account && <AgentAccount thread={thread} close={() => setAccount(false)} />}
         {request?.type === "question" && (
-          <Question key={request.requestId} request={request} id={id} />
+          <Question
+            key={question?.key ?? request.requestId}
+            request={request}
+            id={id}
+            draft={question}
+          />
         )}
         {request?.type === "permission" && (
           <Approval
@@ -851,7 +862,12 @@ export function Composer({
           </div>
         )}
         {suggestions.popup}
-        <PinnedPhrases key={"phrases-" + id} draft={draft} onUse={sendPhrase} />
+        <PinnedPhrases
+          key={"phrases-" + id}
+          draft={draft}
+          action={phraseAction}
+          onUse={sendPhrase}
+        />
       </div>
       <div className="composer-frame">
         {welcome && <PromptGrass id={id} />}

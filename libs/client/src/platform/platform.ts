@@ -56,6 +56,9 @@ export type SpeechAction =
   | { type: "language"; language: string }
   | { type: "cancel" }
   | { type: "unload" };
+/** The socket closed after sending a request but before its reply arrived. */
+export class ReplyLost extends Error {}
+
 // UI availability only. The host independently authorizes every command.
 export const workspaceCapabilities = {
   chooseNextModel: true,

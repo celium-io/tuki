@@ -283,6 +283,17 @@ const Transcript = memo(function Transcript({
     if (sent) setHighlight(undefined);
     follow();
   }, [follow, sent]);
+  const size = list.getTotalSize();
+  useLayoutEffect(() => {
+    // Measuring shorter rows can clamp the end. An append can hide that
+    // intermediate size from both ResizeObserver and the next scroll event.
+    if (!visible || !pinned.current || searching || highlight) return;
+    const height = list.scrollRect?.height;
+    if (!height || size - height >= lastTop.current) return;
+    const el = scroll.current!;
+    if (el.clientHeight && el.scrollHeight - el.clientHeight - el.scrollTop <= 1)
+      lastTop.current = el.scrollTop;
+  }, [size, list, visible, searching, highlight]);
   useLayoutEffect(() => {
     // The keyboard, composer or an approval can resize the viewport in the
     // same frame as new output. Keep following only an already-pinned reader.
@@ -386,7 +397,7 @@ const Transcript = memo(function Transcript({
           lastTop.current = el.scrollTop;
         }}
       >
-        <div className="transcript" style={{ height: list.getTotalSize() }}>
+        <div className="transcript" style={{ height: size }}>
           {list.getVirtualItems().map(({ index: row, key, start }) => {
             const index = indices?.[row] ?? row;
             const entry = entries[index];
@@ -483,7 +494,7 @@ const Transcript = memo(function Transcript({
 });
 
 function ProjectChoices({ projects }: { projects: string[] }) {
-  const label = useProjectLabel();
+  const label = useProjectLabel(useHost().platform.phone ? "compact" : "name");
   const icon = useProjectIcon();
   const choices = [
     { root: "", name: "No Project" },
@@ -515,7 +526,7 @@ function ProjectHeading({
   const offline = useChats((s) => s.disconnected);
   const reading = useReadingAttachments(thread.id);
   const scratch = useFolder(thread.workspace)?.kind === "scratch";
-  const projectLabel = useProjectLabel();
+  const projectLabel = useProjectLabel(useHost().platform.phone ? "compact" : "name");
   const label = scratch ? "What’s on your mind?" : projectLabel(thread.workspace);
   const current = scratch ? "" : thread.workspace;
   if (

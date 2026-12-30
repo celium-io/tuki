@@ -428,6 +428,7 @@ fn arranges_home(changes: &PreferencePatch) -> bool {
         changes,
         PreferencePatch {
             home_layout: Some(_),
+            expected_home_layout: Some(_),
             lab_home: None,
             lab_workflows: None,
             lab_scheduled_tasks: None,
@@ -540,6 +541,7 @@ pub(in crate::runtime) fn filter_chat(chat: &mut Value, workspace: bool) {
                 | "applyingModel"
                 | "commands"
                 | "paused"
+                | "resumeHistoryRecipient"
                 | "preparing"
                 | "importing"
                 | "startingAt"

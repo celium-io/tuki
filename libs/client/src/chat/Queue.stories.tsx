@@ -1,7 +1,8 @@
 import { expect } from "storybook/test";
+import { createHost, HostContext } from "../host/host";
 import preview from "../../.storybook/preview";
 import { Composer } from "./Composer";
-import { PromptQueue } from "./PromptQueue";
+import { PromptQueue, ResumeQueueButton } from "./PromptQueue";
 import { useChats } from "./store";
 import {
   setupWorkspace,
@@ -216,20 +217,58 @@ export const PausedQueue = meta.story({
     await expect(request).toHaveBeenCalledExactlyOnceWith(threadCommand({ type: "resumeQueue" }));
   },
 });
+export const PhoneHandoffResume = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    useChats.setState({
+      threads: { demo: { ...thread, handoffPosition: 3 } },
+      chats: { demo: { ...chat, paused: true, queue: [queued] } },
+    });
+  },
+  render: () => <ResumeQueueButton threadId={thread.id} onClick={noop} />,
+  play: async ({ canvas }) => {
+    const resume = canvas.getByRole("button", { name: "Resume queue" });
+    await expect(resume).not.toHaveAccessibleDescription();
+    useChats.setState({
+      chats: {
+        demo: { ...chat, paused: true, queue: [queued], resumeHistoryRecipient: "Codex · Work" },
+      },
+    });
+    const notice = "Resuming sends queued messages and conversation history to Codex · Work.";
+    await expect(await canvas.findByText(notice)).toBeVisible();
+    await expect(resume).toHaveAccessibleDescription(notice);
+  },
+});
 export const StaleQueueEdit = meta.story({
   beforeEach: pausedQueue,
-  render: () => <CurrentConversation />,
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas, userEvent, mount }) => {
+    const other = createHost("studio", () => window.tuki);
+    other.chats.setState(useChats.getState());
+    await mount(<CurrentConversation />);
     await userEvent.click(canvas.getByLabelText("Edit queued prompt"));
     const input = canvas.getByLabelText("Queued message");
     await userEvent.type(input, " today");
+    await mount(
+      <HostContext value={other}>
+        <CurrentConversation />
+      </HostContext>,
+    );
+    await userEvent.click(await canvas.findByLabelText("Edit queued prompt"));
+    const second = canvas.getByLabelText("Queued message");
+    await expect(second).toHaveValue(queued.text);
+    await userEvent.type(second, " somewhere else");
+    other.lifetime.abort();
+    await expect(await canvas.findByLabelText("Edit queued prompt")).toBeEnabled();
     const changed = { ...queued, text: "Review the map", revision: "replacement" };
     useChats.setState({ chats: { demo: { ...chat, paused: true, queue: [changed] } } });
+    await mount(<CurrentConversation />);
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
       "Copy your edit before closing.",
     );
     await expect(canvas.getByText(changed.text)).toBeVisible();
-    await expect(input).toHaveValue("Check the trail today");
+    const restored = canvas.getByLabelText("Queued message");
+    await expect(restored).toHaveValue("Check the trail today");
+    await expect(restored).toHaveFocus();
     await expect(canvas.getByText("Save edit")).toBeDisabled();
     await expect(canvas.getByText("Cancel edit")).toBeEnabled();
     await expect(canvas.getByText("Resume queue")).toBeDisabled();

@@ -185,6 +185,21 @@ export function platform(
     )
       markSubmitted(command.threadId, command.action.draftGeneration);
     // A command that consumes the displayed text cannot overtake a coalesced edit.
+    if (
+      command.type === "thread" &&
+      command.action.type === "returnToParent" &&
+      drafts.has(command.threadId)
+    ) {
+      const { action } = command;
+      const id = command.threadId;
+      return syncDraft(id).then(() => {
+        // Only our acknowledged save may advance the reviewed revision.
+        const draftRevision = savedRevisions.get(id);
+        if (draftRevision === undefined || drafts.has(id))
+          throw new Error("Check your draft and try again.");
+        return send({ ...command, action: { ...action, draftRevision } });
+      });
+    }
     const dependency =
       command.type === "newSideChat" && command.command != null
         ? command.parentId

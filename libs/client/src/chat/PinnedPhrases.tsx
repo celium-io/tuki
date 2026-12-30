@@ -1,5 +1,5 @@
 import { useDiscard } from "../host/editorDrafts";
-import { useState } from "react";
+import { useId, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import type { PhraseContent, PinnedPhrase, WorkspaceCommand } from "@tuki/protocol";
@@ -8,6 +8,7 @@ import { IconPicker } from "../iconPicker/IconPicker";
 import { usePreferences } from "../preferences/store";
 import { ariaKeys, keyLabel } from "../platform/keys";
 import { ShortcutLabel } from "../ShortcutLabel";
+import { phraseShortcut } from "./phraseKeys";
 import "./pinned-phrases.css";
 import { useHost } from "../host/host";
 
@@ -45,12 +46,17 @@ function PhraseForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [initial] = useState(content);
+  const shortcutHint = useId();
+  const taken = !free.includes(content.slot);
+  // The live conflict replaces a failed save, even after the shortcut becomes free.
+  if (taken && error) setError("");
   function change(edit: Partial<PhraseContent>) {
     const next = { ...content, ...edit };
     setContent(next);
     onDirty(JSON.stringify(initial) !== JSON.stringify(next));
   }
   async function save() {
+    if (taken) return;
     setSaving(true);
     setError("");
     const next = { ...content, text: content.text.trim() };
@@ -102,8 +108,18 @@ function PhraseForm({
           Shortcut
           <select
             value={content.slot}
-            onChange={(event) => change({ slot: Number(event.target.value) })}
+            aria-invalid={taken || undefined}
+            aria-describedby={taken ? shortcutHint : undefined}
+            onChange={(event) => {
+              setError("");
+              change({ slot: Number(event.target.value) });
+            }}
           >
+            {taken && (
+              <option value={content.slot} disabled>
+                {keyLabel("Alt+" + content.slot)} (in use)
+              </option>
+            )}
             {free.map((slot) => (
               <option key={slot} value={slot}>
                 {keyLabel("Alt+" + slot)}
@@ -112,9 +128,17 @@ function PhraseForm({
           </select>
         </label>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {taken ? (
+        <p id={shortcutHint} role="alert">
+          {free.length
+            ? "Choose another shortcut or wait for this one to become free."
+            : "All nine shortcuts are in use. Keep this form open until one is free."}
+        </p>
+      ) : (
+        error && <p role="alert">{error}</p>
+      )}
       <div className="row">
-        <button className="primary-btn" disabled={saving || !content.text.trim()}>
+        <button className="primary-btn" disabled={saving || taken || !content.text.trim()}>
           {phrase ? "Save phrase" : "Pin phrase"}
         </button>
         <button type="button" className="text-action" onClick={() => confirm(onDone)}>
@@ -145,8 +169,7 @@ function PhraseManager({
   const [error, setError] = useState("");
   const current = editing === "new" ? undefined : editing;
   const free = slots.filter(
-    (slot) =>
-      slot === current?.content.slot || !phrases.some((phrase) => phrase.content.slot === slot),
+    (slot) => !phrases.some((phrase) => phrase.id !== current?.id && phrase.content.slot === slot),
   );
   async function unpin({ id, revision }: PinnedPhrase) {
     setBusy(true);
@@ -234,7 +257,15 @@ function PhraseManager({
   );
 }
 
-export function PinnedPhrases({ draft, onUse }: { draft: string; onUse: (text: string) => void }) {
+export function PinnedPhrases({
+  draft,
+  action,
+  onUse,
+}: {
+  draft: string;
+  action: (text: string) => "Insert" | "Queue" | "Send";
+  onUse: (text: string) => void;
+}) {
   const host = useHost();
   const [open, setOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -247,24 +278,62 @@ export function PinnedPhrases({ draft, onUse }: { draft: string; onUse: (text: s
     <div className="pinned-phrases" role="group" aria-label="Pinned phrases">
       {!!phrases.length && (
         <div className="phrase-list">
-          {phrases.map(({ id, content }) => (
-            <button
-              key={id}
-              type="button"
-              data-phrase={content.slot}
-              aria-label={title(content)}
-              // The phone view has no shortcuts.
-              data-tooltip={
-                title(content) + (browseProject ? " (" + keyLabel("Alt+" + content.slot) + ")" : "")
-              }
-              aria-keyshortcuts={browseProject && ariaKeys("Alt+" + content.slot)}
-              // Keep the caret in the message. Enter must not send the phrase again.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onUse(content.text)}
-            >
-              <AppIcon name={content.icon} color={content.color} />
-            </button>
-          ))}
+          {phrases.map(({ id, revision, content }) => {
+            const { text, slot, icon, color } = content;
+            const label = "Pinned phrase " + slot;
+            const duplicate = phrases.some(
+              (other) => other.id !== id && other.content.icon === icon,
+            );
+            const verb = action(text);
+            const apply = () => onUse(text);
+            // A new revision or a change from Insert to Send needs a fresh review.
+            return (
+              <Popover.Root key={id + ":" + revision + ":" + verb}>
+                <Popover.Trigger
+                  ref={(button) => phraseShortcut(button, apply)}
+                  data-phrase={slot}
+                  aria-label={duplicate ? label + ", " + text : text}
+                  aria-description={"Review pinned phrase " + slot}
+                  data-tooltip={
+                    (duplicate ? label + " · " : "") +
+                    title(content) +
+                    (browseProject ? " (" + keyLabel("Alt+" + slot) + ")" : "")
+                  }
+                  aria-keyshortcuts={browseProject && ariaKeys("Alt+" + slot)}
+                  onMouseDown={(event) => event.preventDefault()}
+                >
+                  <AppIcon name={icon} color={color} />
+                  {duplicate && <span aria-hidden>{slot}</span>}
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content
+                    className="popup phrase-review"
+                    aria-label={label}
+                    side="top"
+                    align="start"
+                    sideOffset={8}
+                    collisionPadding={10}
+                    onCloseAutoFocus={(event) => {
+                      // Insertion already returned focus to the draft at the new caret.
+                      if (document.activeElement instanceof HTMLTextAreaElement)
+                        event.preventDefault();
+                    }}
+                  >
+                    <strong>{label}</strong>
+                    <p dir="auto" tabIndex={0}>
+                      {text}
+                    </p>
+                    <footer>
+                      <Popover.Close className="soft-btn">Cancel</Popover.Close>
+                      <Popover.Close className="primary-btn" onClick={apply}>
+                        {verb} phrase
+                      </Popover.Close>
+                    </footer>
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+            );
+          })}
         </div>
       )}
       {editPhrases && (

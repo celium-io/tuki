@@ -81,6 +81,14 @@ export const useDiffDraft = editorDrafts<
 >();
 export const useCommitDraft = editorDrafts<LocalEdit & { message: string }>();
 export const useUnfinishedComment = editorDrafts<LocalEdit & { text: string }>();
+export type QueueEdit = LocalEdit & {
+  id: string;
+  revision?: string;
+  text: string;
+  fileOffsets?: number[];
+  saving?: boolean;
+};
+export const useQueueEdit = editorDrafts<QueueEdit>();
 
 // A direction override in a name must not reorder the copy number or offline warning.
 function displayLabel(value: string) {
@@ -159,7 +167,15 @@ function Edits({ label }: { label: string }) {
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
+  const queued = useQueueEdit.useAll();
   const edits = [
+    ...queued.map(({ key, value, discard }) => ({
+      key: "queue" + key,
+      label: "Queued message",
+      source: value.source,
+      text: value.text,
+      discard: value.saving ? undefined : discard,
+    })),
     ...unfinished.map(({ key, value, discard }) => ({
       key: "unfinished" + key,
       label: "Unfinished comment",
@@ -212,6 +228,7 @@ export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
+    useQueueEdit.useCount() +
     useUnfinishedComment.useCount();
   if (!count) return null;
   return (

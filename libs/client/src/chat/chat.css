@@ -2172,6 +2172,31 @@ small + .model-score,
 .expanded-review .row button {
   min-height: 44px;
 }
+.expanded-review .question-choice input {
+  width: auto;
+  padding: 0;
+}
+.expanded-review .question input,
+.expanded-review .question select {
+  min-width: 0;
+}
+.expanded-review .question .row {
+  margin-top: 4px;
+}
+@media (max-height: 480px) and (min-width: 480px) {
+  .expanded-review > .question:has(> small:only-of-type):not(:has(> [role="alert"])) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .expanded-review .question > .request-body {
+    grid-column: 1 / -1;
+  }
+  .expanded-review .question > small[role="status"] {
+    align-self: center;
+    border: 0;
+  }
+}
 @media (max-height: 480px), (max-width: 600px) {
   .dialog.expanded-review {
     width: 100vw;

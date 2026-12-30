@@ -712,17 +712,17 @@ export function PanelTabs({ panel }: { panel: Panel }) {
   );
 }
 
-export function SideChatActions({ thread, selected }: { thread: Thread; selected: string }) {
+export function SideChatActions({ thread, parent }: { thread: Thread; parent: Thread }) {
   const { returnToParent, selectThread } = useChatActions();
   const chat = useChats((s) => s.chats[thread.id]);
   return (
     <div className="side-actions row">
-      {thread.parentId === selected && (
+      {thread.parentId === parent.id && (
         <button
           className="text-action"
           title="Append the last answer to the main draft"
-          disabled={!chat || busy(chat) || !chat.entries.some((e) => e.type === "agent")}
-          onClick={() => void returnToParent(selected, thread.id)}
+          disabled={!chat || busy(chat) || !thread.answerRevision}
+          onClick={() => void returnToParent(parent, thread)}
         >
           <CornerUpLeft />
           Add to chat
