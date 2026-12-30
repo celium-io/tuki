@@ -2768,6 +2768,43 @@ async function openHost(remote: Platform["remote"], title: string, pairing?: str
   return ws;
 }
 
+test("a Markdown retry clears only the failure it started with", async () => {
+  const host = createHost("garden", () => api);
+  const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);
+  const { saveMarkdown } = chatActions(host);
+  const failure = (thread: string) => host.chats.getState().exportErrors?.get(thread);
+  host.report("Project unavailable");
+  api.exportThread = async () => {
+    throw new Error("Internal file error");
+  };
+  await saveMarkdown("one", "Orchard");
+  await saveMarkdown("two", "Garden");
+  const first = failure("one");
+  const other = failure("two");
+  assert.ok(first && other);
+  let finish!: (result: "saved") => void;
+  api.exportThread = () => new Promise<"saved">((resolve) => (finish = resolve));
+  const retry = saveMarkdown("one", "Orchard");
+  api.exportThread = async () => "failed";
+  await saveMarkdown("one", "Orchard");
+  const newer = failure("one");
+  assert.ok(newer && newer !== first);
+  finish("saved");
+  await retry;
+  assert.equal(failure("one"), newer);
+  api.exportThread = async () => "canceled";
+  await saveMarkdown("one", "Orchard");
+  assert.equal(failure("one"), newer);
+  api.exportThread = async () => {};
+  await saveMarkdown("one", "Orchard");
+  assert.equal(failure("one"), newer);
+  api.exportThread = async () => "saved";
+  await saveMarkdown("one", "Orchard");
+  assert.equal(failure("one"), undefined);
+  assert.equal(failure("two"), other);
+  assert.equal(host.chats.getState().error, "Project unavailable");
+});
+
 test("a folder retry cannot dismiss newer errors, even an identical failure", async () => {
   const host = createHost("garden", () => api);
   const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);

@@ -7,6 +7,8 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+A failed Markdown save exposed a local path and left a warning after a successful retry. Keep file errors inside the desktop process. In the [export journey](../../../e2e/conversations/export.spec.ts), cancel and fail a retry, then compare the saved bytes with the web download. Only a completed write may clear the matching warning. Check [overlapping retries](../../../libs/client/src/transport/transport.test.ts) too.
+
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
 
 A delayed viewer once sent a draft to a different model. Submit the model ID from the rendered conversation and verify it in Rust. Hold the viewer’s updates through **Done** and **Enter**, then change the model from a second viewer. In [session options](../../../e2e/conversations/session-options.spec.ts), check the draft and count prompts at the adapter before and after an explicit retry. Keep queued changes independent.
