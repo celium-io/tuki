@@ -1,7 +1,7 @@
 //! Review exactly the family that organization would move. Never fetch or update a ref.
 use crate::runtime::{
     Data, Duration, Hub, Result, github, tracked,
-    workspace::{git, merging, tracked_index},
+    workspace::{checkout_changes, checkout_root, git},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
@@ -283,22 +283,14 @@ impl Review {
         )
         .await?;
         self.digest.update(status.as_bytes());
-        // Choosing our version for every conflict can leave a clean diff before commit.
-        let pending = merging(path).await?;
-        self.digest.update([pending as u8]);
-        let dirty = pending
-            || status
-                .split('\0')
-                .any(|line| !line.is_empty() && !line.starts_with("# "));
-        if dirty {
-            row.dirty = Some(true);
-        } else if let Some((_, files)) = tracked_index(path).await
-            && files
-                .split_terminator('\0')
-                .all(|entry| entry.starts_with("H "))
-        {
-            row.dirty = Some(false);
-        }
+        let changed = status
+            .split('\0')
+            .any(|line| !line.is_empty() && !line.starts_with("# "));
+        let changes = checkout_changes(&checkout_root(path).await?, changed)
+            .await
+            .ok();
+        self.digest.update(serde_json::to_vec(&changes)?);
+        row.dirty = changes.map(|state| state.dirty());
         let branch = status
             .split('\0')
             .find_map(|line| line.strip_prefix("# branch.head "))

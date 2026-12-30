@@ -2,6 +2,35 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkStoryOutcome, checkStoryAssertions, checkPhoneLayout } from "./story-states.ts";
 
+test("a delayed GitHub comment cannot replace a newer draft or target another pull request", () => {
+  const id = "workspace-github--live-checks";
+  const target = { type: "github", threadId: "thread", repo: "example/project" };
+  const comment = { type: "comment", id: "12", body: "First" };
+  const outcome = {
+    lines: [{ ...target, action: { type: "reviewLines", id: "12", head: "c".repeat(40) } }],
+    staleDiff: false,
+    reviewDraft: "Keep this",
+    replyDraft: "Check this branch",
+    reviewType: "comment",
+    write: [{ ...target, action: { type: "write", change: comment } }],
+    newer: "Second",
+    read: [{ ...target, action: { type: "read", kind: "pull", id: "12" } }],
+    staleError: false,
+    accepted: "GitHub accepted the action.",
+  };
+  checkStoryOutcome(id, outcome);
+  for (const change of [
+    { write: [{ ...target, action: { type: "write", change: { ...comment, id: "13" } } }] },
+    { reviewType: "APPROVE" },
+    { replyDraft: undefined },
+    { newer: "" },
+    { staleDiff: true },
+    { staleError: true },
+  ]) {
+    assert.throws(() => checkStoryOutcome(id, { ...outcome, ...change }), /Keep reviews/);
+  }
+});
+
 test("typing during output leaves neighbors alone and invalidates stale archive review", () => {
   const id = "workspace-client--application";
   const outcome = {

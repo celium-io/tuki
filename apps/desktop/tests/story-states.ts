@@ -375,6 +375,31 @@ function onlyCommand(calls: unknown) {
 // Check transient results and submitted arguments independently of the final screenshot.
 export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
   switch (id) {
+    case "workspace-github--live-checks": {
+      const target = { type: "github", threadId: "thread", repo: "example/project" };
+      assert.deepEqual(
+        result,
+        {
+          lines: [{ ...target, action: { type: "reviewLines", id: "12", head: "c".repeat(40) } }],
+          staleDiff: false,
+          reviewDraft: "Keep this",
+          replyDraft: "Check this branch",
+          reviewType: "comment",
+          write: [
+            {
+              ...target,
+              action: { type: "write", change: { type: "comment", id: "12", body: "First" } },
+            },
+          ],
+          newer: "Second",
+          read: [{ ...target, action: { type: "read", kind: "pull", id: "12" } }],
+          staleError: false,
+          accepted: "GitHub accepted the action.",
+        },
+        "Keep reviews and late responses on the intended pull request",
+      );
+      break;
+    }
     case "workspace-client--application":
       assert.deepEqual(
         result,
