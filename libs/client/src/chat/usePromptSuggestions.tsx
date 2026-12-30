@@ -9,7 +9,7 @@ import { usePathSearch } from "../workspace/usePathSearch";
 import { useHost, type Host } from "../host/host";
 
 type Paths = Extract<WorkspacePage, { type: "paths" }>;
-type Match = { label: string; detail: string; value: string; child?: string; thread?: boolean };
+type Match = { label: string; detail: string; value: string; child?: Thread; thread?: boolean };
 type Pulls = {
   id: string;
   workspace: string;
@@ -202,10 +202,10 @@ export function usePromptSuggestions(
         t.sideChat &&
         !t.archived &&
         !t.busy &&
-        t.hasAnswer &&
+        t.answerRevision &&
         t.title.toLowerCase().includes(needle)
       )
-        matches.push({ label: t.title, detail: "Append last answer", value: "", child: t.id });
+        matches.push({ label: t.title, detail: "Append last answer", value: "", child: t });
     }
     for (const t of Object.values(threads ?? {})) {
       if (
@@ -330,9 +330,13 @@ export function usePromptSuggestions(
     const text = item.value && !/^\s/.test(after) ? item.value + " " : item.value;
     const next = editor.value.slice(0, start) + text + after + editor.value.slice(boundary);
     if (!input || input.value !== editor.value) return dismiss();
+    if (item.child) {
+      dismiss();
+      void returnToParent(thread, item.child, editor.plain(start));
+      return;
+    }
     complete(input, start, boundary - after.length, text);
     dismiss();
-    if (item.child) void returnToParent(id, item.child);
     const position = start + text.length + Number(!!item.value && /^\s/.test(after));
     requestAnimationFrame(() => {
       if (input?.isConnected && input.value === next) input.setSelectionRange(position, position);
@@ -451,7 +455,7 @@ export function usePromptSuggestions(
                 role="option"
                 tabIndex={-1}
                 aria-selected={i === active}
-                key={item.child ?? item.value}
+                key={item.child?.id ?? item.value}
                 id={listId + "-" + i}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => void insert(item)}

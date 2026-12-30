@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { Page } from "@playwright/test";
 
 const confirmations = new Map([
+  ["chat-plan-review--remove-comment", "Remove comment"],
   ["workspace-client--dismiss-resource", "Dismiss"],
   ["workspace-client--disconnect-workspace", "Disconnect"],
   ["workspace-client--full-access-confirmation", "Allow full access"],
@@ -35,6 +36,7 @@ const phoneControls = new Set([
   "chat-reply-suggestions--retry",
   "chat-plan-review--add-comment",
   "chat-plan-review--recover-comment",
+  "chat-plan-review--remove-comment",
   "chat-plan-review--changed-plan",
   "workspace-client--edit-approval",
   "workspace-client--incomplete-approval",
