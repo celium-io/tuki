@@ -220,6 +220,16 @@ export const Edit = meta.story({
     await expect(list.getByRole("option", { name: shortcut })).toHaveValue("1");
     await expect(list.queryByRole("option", { name: /^(Alt\+|⌥)2$/ })).toBeNull();
     await expect(list.getByLabelText("Shortcut").querySelector('option[value="2"]')).toBeNull();
+    // A different phrase can take the original number while this editor stays open.
+    usePreferences.setState({
+      pinnedPhrases: [{ ...phrase(1, { text: "Replacement" }), id: "replacement" }],
+    });
+    await expect(await list.findByRole("alert")).toHaveTextContent("Choose another shortcut");
+    await expect(list.getByRole("button", { name: "Save phrase" })).toBeDisabled();
+    list.getByLabelText<HTMLSelectElement>("Shortcut").form!.requestSubmit();
+    await expect(request).not.toHaveBeenCalled();
+    usePreferences.setState({ pinnedPhrases: phrases });
+    await expect(await list.findByRole("option", { name: shortcut })).toBeEnabled();
     const icon = list.getByRole("button", { name: "Icon: Rotate ccw clock" });
     await pickIcon(icon, "Star", "Orange");
     await expect(icon).toHaveAccessibleName("Icon: Star");
