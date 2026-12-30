@@ -465,7 +465,22 @@ export const LinkedComputers = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
     const original = useChats.getState().threads;
+    const hosts = useChats.getState().hosts!;
+    const studio = hosts.linked.get("studio")!;
+    const projects = [
+      ...studio.projects,
+      { id: "west", root: "D:/west/trails", primary: true, name: "Trails" },
+    ];
+    const linked = new Map(hosts.linked).set("studio", { ...studio, projects });
+    useChats.setState({ hosts: { ...hosts, linked } });
+    const rows = within(await canvas.findByRole("region", { name: "Studio · View only" }));
+    await expect(await rows.findByText("Trails · projects")).toBeVisible();
+    await expect(rows.getByText("Trails · west")).toBeVisible();
+    await expect(
+      within(canvas.getByRole("region", { name: "Cabin · View only" })).getByText("Trails"),
+    ).toBeVisible();
     useChats.setState({
+      hosts,
       threads: {
         maps: { ...thread, waiting: true },
         ridge: { ...thread, id: "ridge", title: "Ridge notes", waiting: true },
@@ -639,8 +654,30 @@ export const ThreadList = meta.story({
     await userEvent.clear(search);
     await expect(request).not.toHaveBeenCalled();
     const project = rows.getByRole("combobox", { name: "New thread in project" });
+    const folders = useChats.getState().projectFolders;
+    const other = {
+      id: "other",
+      root: "D:/west/atlas",
+      name: "Field guide",
+      primary: true,
+      kind: "external" as const,
+    };
+    useChats.setState({ projectFolders: [...folders!, other] });
+    await expect(await rows.findByRole("option", { name: "projects · Field guide" })).toHaveValue(
+      atlas,
+    );
+    await expect(
+      rows.getByRole("button", { name: /Review landmarks.*projects · Field guide/ }),
+    ).toBeVisible();
+    const titles = usePreferences.getState().projectTitles;
+    usePreferences.setState({ projectTitles: { ...titles, [other.root]: "Garden" } });
+    await waitFor(() =>
+      expect(rows.getByRole("option", { name: "Field guide" })).toHaveValue(atlas),
+    );
+    useChats.setState({ projectFolders: folders });
+    usePreferences.setState({ projectTitles: titles });
     const automated = rows.getByRole<HTMLOptionElement>("option", {
-      name: "Field guide / forecast",
+      name: "forecast · Field guide",
     });
     await checked(expect(automated).toHaveValue(checkout), { automated: automated.value });
     useChats.setState({ automatedWorktrees: [] });

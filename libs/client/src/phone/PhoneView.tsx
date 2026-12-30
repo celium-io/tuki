@@ -384,7 +384,7 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
   const error = useChats((s) => s.error);
   const disconnected = useChats((s) => s.disconnected);
   const folder = projectFolders?.find((f) => f.root === thread?.workspace);
-  const label = useProjectLabel();
+  const label = useProjectLabel("compact");
   const icon = useProjectIcon();
   const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
   useEffect(() => {
@@ -585,7 +585,7 @@ const ThreadList = memo(function ThreadList({
   const requests = useInbox(threads);
   const [search, setSearch] = useState("");
   const [inbox, setInbox] = useState(false);
-  const label = useProjectLabel();
+  const label = useProjectLabel("compact");
   const icon = useProjectIcon();
   const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
   const waiting = requests.items;

@@ -9,6 +9,7 @@ import { useChats, useChatActions } from "../chat/store";
 import { useSwitcher } from "../host/HostSwitcher";
 import { inboxItems, isWaiting, type InboxItem, type WorkflowGate } from "../model/attention";
 import { hasDraft, threadUpdated, type Thread } from "../model/model";
+import { projectLabels } from "../model/projects";
 import { useProjectLabel } from "../preferences/store";
 import "./attention-list.css";
 import { type Host, useHost } from "../host/host";
@@ -49,6 +50,19 @@ export function useInbox(
 function ComputerRequest({ item }: { item: Extract<InboxItem, { computer: string }> }) {
   const switcher = useSwitcher();
   const { computer, control, name, id, title, sideChat } = item;
+  const host = useHost();
+  const home = switcher?.home ?? host;
+  const phone = host.platform.phone;
+  const folders = useStore(home.chats, (s) =>
+    phone ? (computer ? s.hosts?.linked.get(computer)?.projects : s.projectFolders) : undefined,
+  );
+  const titles = useStore(home.preferences, (s) =>
+    phone && !computer ? s.projectTitles : undefined,
+  );
+  const project = useMemo(
+    () => folders && projectLabels(folders, titles ?? {}, "compact"),
+    [folders, titles],
+  );
   const readOnly = !!computer && !control;
   const body = (
     <>
@@ -64,6 +78,12 @@ function ComputerRequest({ item }: { item: Extract<InboxItem, { computer: string
         <small>
           {readOnly && "View only · "}
           <bdi>{name}</bdi>
+          {project && (
+            <>
+              {" "}
+              · <bdi>{project(item.workspace)}</bdi>
+            </>
+          )}
           {sideChat && " · Side chat"}
         </small>
       </span>
@@ -88,7 +108,7 @@ function ComputerRequest({ item }: { item: Extract<InboxItem, { computer: string
   );
 }
 
-/** Project labels belong to the current host. Other hosts supply their own names. */
+/** Use each computer’s own folders and display names, even for matching paths. */
 export function ThreadList({
   label,
   empty,
