@@ -5,7 +5,7 @@ import { Chat } from "../app/WorkArea";
 import { BrowserPanel } from "../browser/BrowserPanel";
 import { Composer } from "./Composer";
 import { Message, ToolCall } from "./Message";
-import { threadMarkdown } from "./history";
+import { threadMarkdown } from "./threadMarkdown";
 import { Approval } from "./Approval";
 import { Question } from "./Question";
 import { useChats } from "./store";

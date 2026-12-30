@@ -139,7 +139,7 @@ impl Thread {
         }))
     }
 
-    pub(super) fn pending_handoff(&self) -> bool {
+    pub(in crate::runtime) fn pending_handoff(&self) -> bool {
         self.handoff_position().is_some() && self.history_position().is_none()
     }
 
