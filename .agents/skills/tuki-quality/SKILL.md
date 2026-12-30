@@ -68,24 +68,24 @@ Never lower a threshold, skip a selected check, loosen an assertion, add an excl
 
 ## 4. Add a mutation case
 
-Add a case for a critical write, permission, ordering or privacy rule. Pick the helper in [`run-mutations.ts`](../../../.github/quality/run-mutations.ts) that matches where the assertion lives.
+Add a case for a critical write, permission, ordering or privacy rule. The [runner](../../../.github/quality/run-mutations.ts) and [planner](../../../.github/quality/mutations.ts) share the [feature definitions](../../../.github/quality/mutations). Choose the case type by where the assertion lives.
 
-| Helper | Mutates | Runs |
+| Cases | Mutates | Runs |
 | --- | --- | --- |
-| `exerciseNodeMutation` | A TypeScript module | One named Node test in a disposable copy |
-| `exercise` (Rust block) | Server source | One exact Rust test. Use the default `websocket` target or pass `["--lib"]` for event ordering that a scripted peer cannot control. Pair the latter with a real caller test. |
-| `exerciseClientMutation` | Server source | One Node integration suite against a rebuilt server |
+| `node` | A TypeScript module | One named Node test in a disposable copy |
+| `rust` | Server source | One exact Rust test. The runner selects the `websocket` or library target from `spec`. Pair a library test with a real caller test. |
+| `client` | Server source | A Node integration test against a rebuilt server |
 
 Follow the [mutation build and lock rules](../../../DEVELOPMENT.md#mutation-builds). Keep one writer per target and source copy. Copy the pristine server before editing. Only its baseline can overlap compilation. Await both before running the mutant and await Cargo before unlocking on failure. Test ordering and failures with [mutation-target.test.ts](../../../.github/quality/mutation-target.test.ts). Compare suite and detection counts including duplicates independent of worker order.
 
 Run `moon run root:test-mutation-cache --force` with a conflicting Cargo build directory. Require locked paths, incremental cleanup and rejection of linked directories. Keep `CARGO_INCREMENTAL=1` scoped to the mutation step. Benchmark both settings with warm dependencies and fresh source copies.
 
-Node loads the entire file before filtering names. Keep independent tests beside their modules. When a copied module gains a runtime dependency, follow transitive imports and update the copy list, planner and Moon inputs. Check a real diff in the [planner tests](../../../.github/quality/plan.test.ts) and run the affected suite, for example `moon run root:mutations --force -- whiteboard`. Verify baseline and detection.
+Node loads the entire file before filtering names. Keep independent tests beside their modules. Follow transitive imports. List copied files in `imports` and other inputs in the suite’s `dependencies`. The watch tests loaded shared models through package links, so a copy worked while a model edit skipped the suite. Check affected and unrelated Git diffs in the [planner tests](../../../.github/quality/plan.test.ts). Keep the feature files in `mutationTool` so editing a case selects every mutation shard without triggering unrelated jobs.
 
 1. Choose a `from` pattern that matches exactly once and removes the operation while keeping the syntax valid. The mutant must compile. Match whole identifiers in regular expressions. The send check for `generation` once matched the end of `draft_generation` in the dictation check too. Keep the word boundary and run `moon run root:mutations --force -- queue` to prove the stale send still fails.
-2. Give the assertion a unique message and pass it as `message`, `messages` or the `failure` argument, so only the intended assertion counts. A timeout, compile error or unrelated failure is not a kill.
-   For Rust `exercise` cases, use `assert_eq!` with the expected value and that message. A delegated permission test once panicked at `expect_err` when the guard was removed. The runner requires the equality diagnostic too. Compare the optional error directly so an unexpected success reaches the assertion.
-3. Register the suite. When splitting a suite across files, keep the same suite name, select every file and shared helper in the planner, and set the mutation’s `spec` to the exact file containing the test. Node counts a nonmatching file as a passing subtest. Compare the full list of names and run every mutation in that suite. Map each protected source and test to it in the `inputs` map of [`mutations.ts`](../../../.github/quality/mutations.ts). Add a new suite to the shard that finishes first in recent hosted runs, since the slowest one holds up every PR, and a Node integration suite to `integrationSuites`. Add the files to the `mutations` task inputs in the [root `moon.yml`](../../../moon.yml).
+2. Give the assertion a unique `message` or list of `messages`. A log once made an unrelated failure count. Counting every TAP error also rejected a valid `assert.doesNotReject` failure because Node printed its cause under `actual`. The [runner controls](../../../.github/quality/clean.test.ts) check the primary diagnostic, misleading output, survivors and timeouts.
+   For `rust` cases, use `assert_eq!` with the expected value and that message. A delegated permission test once panicked at `expect_err` when the guard was removed. The runner requires the equality diagnostic too. Compare the optional error directly so an unexpected success reaches the assertion.
+3. Specify the source and exact test file in `file` and `spec`. Node can count a nonmatching file as a passing subtest. Keep the suite name when splitting files. Compare test names and run all its cases. Use `shared` in [mutation-case.ts](../../../.github/quality/mutation-case.ts) for server modules that must select every Rust suite. Register a new suite in one shard, using recent hosted times to choose the lightest. The [inventory tests](../../../.github/quality/mutation-target.test.ts) check that each input exists and the [Moon task](../../../moon.yml) covers it independently.
 4. Prove it. Run `moon run root:mutations --force -- <suite>`. Expect a baseline line, then `Detected omitted operation in <file>` or `Detected missing <label>`. Then revert the fix in a scratch copy and confirm the test fails with your message.
 5. Run `moon run root:test-quality root:typecheck --force`. Node strips types and can miss a wrong `spec` type. Keep case details in the executable test. Update the [gate description](../../../DEVELOPMENT.md#coverage-and-regression-checks) only if the pass criteria change.
 
