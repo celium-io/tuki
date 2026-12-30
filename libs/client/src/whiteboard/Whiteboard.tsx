@@ -90,10 +90,11 @@ export function Whiteboard({
   useUnsavedWarning(!!problem);
   const [sketch] = useState(() => openSketch(host, thread.id, setProblem));
   const [editor, setEditor] = useState<typeof import("./Editor")>();
-  const [failure, setFailure] = useState<
-    "open" | "draw" | "full" | "upload" | "copy" | "keep" | Refusal
-  >();
-  const [copied, setCopied] = useState(false);
+  const [failure, setFailure] = useState<"open" | "draw" | "full" | "upload" | "keep" | Refusal>();
+  const [copy, setCopy] = useState<{
+    drawing: string | undefined;
+    status: "pending" | "copied" | "failed";
+  }>();
   const [attaching, setAttaching] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [localEmpty, setEmpty] = useState(!sketch.elements.length);
@@ -164,15 +165,23 @@ export function Whiteboard({
     setEmpty(!sketch.elements.length);
     setVersion((previous) => previous + 1);
   }
-  function copyChanges() {
+  async function copyChanges() {
     setFailure(undefined);
-    void navigator.clipboard.writeText(clipboardText(server.changes())).then(
-      () => mounted.current && setCopied(true),
-      () => mounted.current && setFailure("copy"),
-    );
+    const pending = { drawing: open?.drawing, status: "pending" } as const;
+    setCopy(pending);
+    let status: "copied" | "failed";
+    try {
+      await navigator.clipboard.writeText(clipboardText(server.changes()));
+      status = "copied";
+    } catch {
+      status = "failed";
+    }
+    // An edit clears the attempt and a retry replaces it, even for the same shapes.
+    setCopy((current) => (current === pending ? { ...pending, status } : current));
   }
   /** Saves the whole drawing beside the private sketch before dropping the edits. */
   function keepPrivately() {
+    setCopy(undefined);
     setFailure(undefined);
     // Another window can have saved a newer private sketch.
     if (sketch.flush() || !sketch.reload()) return setFailure("keep");
@@ -266,17 +275,23 @@ export function Whiteboard({
       disabled={!canSave}
       onClick={() => {
         setDiscard(undefined);
+        setCopy(undefined);
         void server.save();
       }}
     >
       {label}
     </button>
   );
+  const copyStatus = copy && copy.drawing === open?.drawing ? copy.status : undefined;
   const recover = !!shared.scene.length && (
     <>
       {server.changes().length > 0 && (
         <button type="button" className="soft-btn" onClick={copyChanges}>
-          {copied ? "Copied" : "Copy my changes"}
+          {copyStatus === "pending"
+            ? "Copying…"
+            : copyStatus === "copied"
+              ? "Copied"
+              : "Copy my changes"}
         </button>
       )}
       <button type="button" className="soft-btn" disabled={shared.saving} onClick={keepPrivately}>
@@ -291,6 +306,7 @@ export function Whiteboard({
       disabled={shared.saving}
       onClick={() => {
         setDiscard(undefined);
+        setCopy(undefined);
         server.discard();
       }}
     >
@@ -441,6 +457,12 @@ export function Whiteboard({
             {notice && (
               <div className="whiteboard-notice row" role="alert">
                 {notice}
+                {copyStatus === "failed" && (
+                  <span>
+                    Could not copy your changes. Choose Copy my changes to retry or Keep in private
+                    sketch.
+                  </span>
+                )}
               </div>
             )}
             {discard && dirty && (
@@ -548,11 +570,6 @@ export function Whiteboard({
                 first.
               </div>
             )}
-            {failure === "copy" && (
-              <div className="whiteboard-notice row" role="alert">
-                Could not copy your changes. Check clipboard access.
-              </div>
-            )}
             {failure === "keep" && dirty && (
               <div className="whiteboard-notice row" role="alert">
                 Could not save the private sketch. Your changes are still on the shared board here.
@@ -586,7 +603,7 @@ export function Whiteboard({
               onRefuse={setFailure}
               onChange={(elements) => {
                 setFailure(undefined);
-                setCopied(false);
+                setCopy(undefined);
                 if (onShared) {
                   if (!locked && !sharing) {
                     setDiscard(undefined);
