@@ -884,12 +884,17 @@ kbd {
   padding: var(--gutter);
   outline: none;
 }
+.disconnect-dialog,
+.snooze-dialog,
 .settle-dialog {
   top: 50%;
   transform: translate(-50%, -50%);
   max-height: 90dvh;
   overflow: auto;
   overflow-wrap: anywhere;
+}
+.disconnect-dialog {
+  scroll-padding: var(--gutter);
 }
 .settle-evidence {
   border-block: 1px solid var(--line);

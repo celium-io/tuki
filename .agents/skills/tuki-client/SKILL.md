@@ -7,13 +7,25 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+Disconnect once erased private sketches without warning and left both buttons disabled when the reply stalled. Explain local loss before confirmation, bound the wait and never retry automatically. In the [phone whiteboard tests](../../../e2e/conversations/whiteboard.spec.ts), hold the request through Back and separately drop the reply after delivery. Check local storage, the synced draft and the other device’s access. Revocation and expiry must still clear local work.
+
+Resizing the sidebar or switching hosts once lost a pending disconnect. Keep it with the paired device. In the [workspace test](../../../e2e/pairing/workspace.spec.ts), check keyboard focus while both buttons are disabled and reach retry in a short window. Return from a [linked host](../../../e2e/pairing/hosts.spec.ts) before rejecting the request.
+
 A browser once asked for a fresh link after a proxy outage and kept that warning after the link changed. In the [pairing feedback tests](../../../e2e/pairing/pair-feedback.spec.ts), reject a superseded link, check the alert after editing and retry the same invitation after a temporary failure. Keep session expiry and revocation separate from attempt errors.
 
+A delayed clipboard write once confirmed a replacement pairing code. Keep copy feedback separate from device errors and ignore late results after retry, refresh or expiry. In the [phone link journey](../../../e2e/pairing/phone-link.spec.ts), hold the first write in memory, replace the code and verify that only the new link pairs once. Keep test links out of traces and the system clipboard.
+
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
+
+Clipped queue summaries and file counts once hid the difference between messages on touch screens. Keep review local to the queued ID and read file details from the current outbox. In the [queue journey](../../../e2e/conversations/queue-review.spec.ts), expand matching prefixes and different attachments, move one from the phone and check both the open details and delivered order in every viewer.
 
 A delayed viewer once sent a draft to a different model. Submit the model ID from the rendered conversation and verify it in Rust. Hold the viewer’s updates through **Done** and **Enter**, then change the model from a second viewer. In [session options](../../../e2e/conversations/session-options.spec.ts), check the draft and count prompts at the adapter before and after an explicit retry. Keep queued changes independent.
 
 The Tab hint once covered the end of a suggested prompt. In the [paired phone journey](../../../e2e/pairing/phone.spec.ts), check the text and tap target at 320, 390 and 430 CSS pixels. Verify that tapping inserts a shared draft without sending.
+
+Two saved prompts once looked identical on touch because only a hover title exposed their endings. In the [Stash journey](../../../e2e/conversations/stash.spec.ts), check the full text by touch and keyboard without editing the draft. Insert a new row from another viewer during deletion and verify the reviewed prompt disappears and its neighbor survives reopening.
+
+A late Stash reply once moved focus to Message, so Enter sent the draft instead of opening a preview. Hold the reply while forwarding live patches. Check the next key and the scripted agent's receipts. Remove the focused row from another viewer and check its successor. For a prompt taller than the panel, verify that Cancel is both focused and visible.
 
 A direct model change once left a rejection above every thread. Use the selected conversation’s pending state, keep the draft and allow queued changes to run separately. Check [a held selection](../../../e2e/conversations/session-options.spec.ts) and [a late rejection](../../../libs/client/src/transport/transport.test.ts) after switching threads.
 
@@ -85,7 +97,11 @@ An agent once changed a shared shortcut and created recurring work without a vis
 
 ## Protect unfinished edits
 
+My apps once listed only saved names, hiding local designs and making duplicate names indistinguishable. Keep the published app, saved draft and viewer-only builder work separate. In the [Apps journey](../../../e2e/conversations/apps.spec.ts), return to the same library page, resume by app ID alongside template setup, check the unsent follow-up after saving and open same-name drafts by keyboard. Check the other viewer sees only saved work and the [catalog reply](../../../apps/server/tests/integration/workspace/apps.test.ts) contains no records.
+
 Identical titles once hid which thread would receive a file. In [file destinations](../../../e2e/conversations/file-destinations.spec.ts), choose by context, confirm the receiving viewer’s draft and check a second viewer invalidating the task owner. Keep the selected ID through reorderings. A prompt once silently retained unrelated files. Review both lists and release dialog focus before replacing text. A second viewer can show the replacement first. Wait for it in the editor receiving Undo, then check the restored draft in both viewers. A rejected save once left the replacement in memory. [Refuse the write](../../../apps/server/tests/integration/conversations/queue.test.ts) and verify the original text and file positions in a fresh viewer. Find once searched the raw prompt and export used only the file type. Check highlighted filenames in display order and verify the exported names without document bytes.
+
+A failed Markdown save exposed a local path and left a warning after a successful retry. Keep file errors inside the desktop process. In the [export journey](../../../e2e/conversations/export.spec.ts), cancel and fail a retry, then compare the saved bytes with the web download. Only a completed write may clear the matching warning. Check [overlapping retries](../../../libs/client/src/transport/transport.test.ts) too.
 
 A reopened suggestion once sent the display name of a model to the agent. Keep the confirmed option ID separate from its label. Check the outgoing model and branch in the [reopened review](../../../libs/client/src/chat/ReplySuggestions.stories.tsx) with no live options. Git refs can leave the project, so use only an explicit branch name or a neutral generated name. Verify both against the actual branches in the [socket tests](../../../apps/server/tests/integration/conversations/reply-suggestions.test.ts).
 
@@ -97,7 +113,11 @@ Keep numbered reply reviews outside virtual rows. Use the original Markdown line
 
 Panel changes unmount editors. Keep resumable text in the viewer, scoped to the host and the exact item. For forms that cannot resume, use the [discard guard](../../../libs/client/src/host/editorDrafts.tsx) on every dismissal. Compare against the original values so reverting an edit closes without a prompt. Let the innermost control handle Escape first. Clear only the submitted draft when a save finishes. Hold the reply and type again after reopening the form in the [project display test](../../../e2e/settings/project-display.spec.ts). Never cache secret inputs or retry a write automatically.
 
+The plan editor once clipped pasted text and accepted comments that blocked the whole review. Measure the formatted UTF-8 feedback, including the quoted lines and separators. In [plan review](../../../e2e/conversations/plan-comments.spec.ts), check the pasted suffix, correct a note and compare the final prompt. Drop a reply near the draft limit and retry with the same receipts. Only the server knows which notes already count toward the draft.
+
 Closing a comment form once removed the reload warning while the review still held private notes. Keep the batch in the [viewer draft store](../../../libs/client/src/host/editorDrafts.tsx) until the matching reply or explicit removal. Drop the reply in [plan review](../../../e2e/conversations/plan-comments.spec.ts) and reject a stale [diff](../../../e2e/conversations/diff-feedback.spec.ts). Check the warning before and after retry. A commit message once blocked restart after its thread disappeared. Unstage the last file, delete the thread from another viewer and recover the text through **Unsaved edits** on the original host.
+
+A saved title once pointed to the wrong thread after two threads swapped names. In [plan comments](../../../e2e/conversations/plan-comments.spec.ts), give both copies identical text, rename during discard and reopen both threads. Check which thread kept its note. Keep saved context for offline recovery.
 
 The sidebar disappears when a [web link expires](../../../e2e/browser/restart.spec.ts), and the host picker disables [offline computers](../../../e2e/pairing/hosts.spec.ts). Expire the link before and after **Add comment**. Check that the old window keeps the exact text, the new window starts clean and a confirmed discard releases the warning. Check recovery from the original computer while a linked viewer is offline. Give both hosts the same thread ID, discard one local copy and read the other. End the grant during a pending save in the [plan story](../../../libs/client/src/chat/PlanReview.stories.tsx) and check that restart becomes available after the remaining review is saved.
 
@@ -221,6 +241,8 @@ Checking a neighboring title missed a full sidebar sort and regroup on every dra
 
 A composer selector with `:not()` inside `:has()` once made appending a transcript line scale with the sidebar size. Set the hint layout on the editor itself. Compare the same append with the selector enabled and disabled in the 300-thread test. Prefer local state for menus and toggles. Run the [transcript journey](../../../e2e/conversations/transcript.spec.ts) with both 10,000 messages and a populated sidebar. Check the cost of adding a line and the distance from the end before and after sending an attachment. A delayed scroll event alone cannot distinguish an expanding transcript from a reader scrolling up. Replacing a pending attachment once clamped the scroll position before the next resize. Record the clamped position while following the end and verify repeated attachments stay within two pixels.
 
+Shorter measured rows can clamp the end. A new message or attachment can then move the end again before ResizeObserver sees the correction. In the [transcript journey](../../../e2e/conversations/transcript.spec.ts), shrink the viewport and separately grow the list before the scroll event reaches the chat. Repeat with an upward scroll. Check the final reply is in the viewport after the [paired burst](../../../e2e/conversations/profile.spec.ts).
+
 A small number of mounted messages can still contain thousands of syntax spans. Run [the interaction tests](../../../e2e/conversations/interaction.spec.ts) and measure opening a single 4,000-line code reply and typing after pasting 8,000 paths. Check the exact highlighted text inside the scrolling code block. Lowercasing can change the length of a word such as “İstanbul” and shift later matches even when the scroll position looks right. At 568 × 320, keep an approval, two queued prompts and a multiline draft open together and verify that Queue message stays in view.
 
 For local input, target a visible response within 100 ms during streaming. For scrolling, target a frame per display refresh, about 16.7 ms at 60 Hz. Inspect slow frames as well as averages. See [Apple responsiveness guidance](https://developer.apple.com/documentation/xcode/improving-app-responsiveness) and [Android frame deadlines](https://developer.android.com/develop/ui/compose/performance/herobenchmark).
@@ -240,6 +262,8 @@ Native browser resizes and page measurements travel over different connections. 
 Keep socket lifecycle, draft acknowledgements and incoming patches in [transport](../../../libs/client/src/transport). Agent installation belongs to the agent feature. Put controls and styles used by two lazy screens in their shared feature directory. Loading one screen first can hide missing styles on the other. Run the built stories with each screen opened directly and compare the existing visual and accessibility baselines. Preserve the reviewed values for a settings operation and invalidate the dialog when the thread or agent changes.
 
 ### Refreshing the open workspace
+
+**Quote selection** once added unrelated text after a refresh reused old offsets. Keep the selection only for unchanged text and restore scrolling after CodeMirror measures the lines. In the [quote journey](../../../e2e/conversations/quote-selection.spec.ts), replace the selection or insert a line above it. Try quoting before and after reselecting. Check the draft and attachment in the other viewers and the reading position in a long file.
 
 A tool once wrote a file while an open panel kept its navigation-time result. Refresh the current query in place after folder activity and on focus. Keep unsaved text and its original comparison value separate from the latest read. Run the workspace disk journey in web and Electron with a tool held open, an outside edit and a filtered list scrolled past the first screen. Check the file on disk, draft, focus, scroll position and mounted row count.
 

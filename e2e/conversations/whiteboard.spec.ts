@@ -69,6 +69,7 @@ async function holdClipboard(page: Page) {
   const copied = await page.evaluateHandle(() => {
     const held = { text: "" };
     Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
       value: { writeText: async (text: string) => void (held.text = text) },
     });
     return held;
@@ -570,6 +571,119 @@ test("two viewers keep their zoom, undo and edits when the other one saves", asy
   expect(first === second, "Attaching again shows the same drawing").toBe(true);
 });
 
+test("copy recovery follows the latest attempt and drawing after a conflict", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  await addThreads(workspace, desktop, [web, desktop]);
+  await openBoard(desktop);
+  await button(desktop, "Share").click();
+  await button(desktop, "Create shared board").click();
+  await button(desktop, "Done").click();
+  await expect(save(desktop)).toBeDisabled();
+  await openShared(web);
+  await board(web).locator("canvas.interactive").hover();
+  await paste(web, { text: "West" });
+  await expect(save(web)).toBeEnabled();
+  await board(desktop).locator("canvas.interactive").hover();
+  await paste(desktop, { text: "East" });
+  await saveBoard(desktop);
+  await expect(board(web).getByText(/Someone else saved a newer version/)).toBeVisible({
+    timeout: 15_000,
+  });
+  const read = () =>
+    desktop.evaluate(
+      (threadId) =>
+        window.tuki.remote.request({ type: "board", threadId, action: { type: "read" } }),
+      ids.map,
+    );
+  const latest = await read();
+  expect(latest.elements).toMatchObject([{ text: "East" }]);
+  const errors: string[] = [];
+  web.on("pageerror", (error) => errors.push(error.message));
+  const copy = button(web, "Copy my changes");
+  const copied = button(web, "Copied");
+  const failed = board(web).getByText(/Could not copy your changes/);
+  const payload = await holdClipboard(web);
+  await copy.click();
+  await expect(copied).toBeVisible();
+  expect(JSON.parse(await payload()).elements).toMatchObject([{ text: "West" }]);
+  await board(web).locator("canvas.interactive").hover();
+  await paste(web, { text: "North" });
+  await expect(copy).toBeVisible();
+  for (const mode of ["missing", "throw", "reject"] as const) {
+    await web.evaluate((mode) => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value:
+          mode === "missing"
+            ? undefined
+            : {
+                writeText() {
+                  const error = new Error("clipboard blocked");
+                  if (mode === "throw") throw error;
+                  return Promise.reject(error);
+                },
+              },
+      });
+    }, mode);
+    await (mode === "missing" ? copy : copied).click();
+    await expect(failed).toContainText("Choose Copy my changes to retry or Keep in private sketch");
+    await expect(copy).toBeEnabled();
+    await expect(copied).toHaveCount(0);
+    await expect(button(web, "Keep in private sketch")).toBeEnabled();
+    const retry = await holdClipboard(web);
+    await copy.click();
+    await expect(copied).toBeVisible();
+    await expect(failed).toHaveCount(0);
+    expect(JSON.parse(await retry()).elements).toMatchObject([{ text: "West" }, { text: "North" }]);
+  }
+
+  const delay = () =>
+    web.evaluateHandle(() => {
+      const pending = Promise.withResolvers<void>();
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: () => pending.promise },
+      });
+      return pending;
+    });
+  const copying = button(web, "Copying…");
+  const beforeEdit = await delay();
+  await copied.click();
+  await expect(copying).toBeVisible();
+  await expect(copied).toHaveCount(0);
+  await board(web).locator("canvas.interactive").hover();
+  await paste(web, { text: "South" });
+  await expect(copy).toBeEnabled();
+  await beforeEdit.evaluate(({ resolve }) => resolve());
+  await expect(copied).toHaveCount(0);
+  const beforeRetry = await delay();
+  await copy.click();
+  await expect(copying).toBeEnabled();
+  const retry = await holdClipboard(web);
+  await copying.click();
+  await expect(copied).toBeVisible();
+  await beforeRetry.evaluate(({ reject }) => reject(new Error("late denial")));
+  const local = ["West", "North", "South"];
+  expect(JSON.parse(await retry()).elements.map((shape: Shape) => shape.text)).toEqual(local);
+  await expect(copied).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  await button(web, "Keep in private sketch").click();
+  await expect(board(web).getByText("Private on this device.")).toBeVisible();
+  await button(web, "Close").click();
+  await openBoard(web, true);
+  expect(await sketch(web, ids.map)).toEqual(local);
+  const reopened = await holdClipboard(web);
+  await board(web).locator(".excalidraw").first().focus();
+  await web.keyboard.press("ControlOrMeta+a");
+  await web.keyboard.press("ControlOrMeta+c");
+  expect(JSON.parse(await reopened()).elements.map((shape: Shape) => shape.text)).toEqual(local);
+  expect((await read()).drawing).toBe(latest.drawing);
+  expect(errors).toEqual([]);
+});
+
 test("the canvas stays still while someone draws in a narrow window", async ({
   page: web,
   workspace,
@@ -641,7 +755,9 @@ test("closing a blank side tab keeps its private sketch through reload", async (
   await button(web, "Side chats").click();
   await web.getByRole("menuitem", { name: "New side chat" }).click();
   await expect(attach).toBeVisible();
-  await button(web, "Close Side chat tab").click();
+  const neighbor = await web.getByRole("tab", { name: /Side chat$/, selected: true }).innerText();
+  expect(neighbor).toMatch(/^#[0-9a-f-]+ Side chat$/);
+  await button(web, "Close " + neighbor + " tab").click();
   await input(web).fill("Keep the map");
   await expect(input(desktop)).toHaveValue("Keep the map");
   await web.reload();
@@ -1157,6 +1273,149 @@ test("keys pressed on the board never reach the workspace", async ({ page: web, 
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
 
+  test("disconnect protects private work until confirmed and retries only on request", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    await phone.setViewportSize({ width: 390, height: 844 });
+    const { desktop, close } = await openPhone(workspace, phone);
+    const held = Promise.withResolvers<void>();
+    let requests = 0;
+    try {
+      await phone.route("**/pair", async (route) => {
+        expect(route.request().method()).toBe("DELETE");
+        switch (++requests) {
+          case 1:
+            return route.abort("failed");
+          case 2:
+            await held.promise;
+            return route.abort();
+          case 3:
+            return route.fulfill({ status: 503 });
+          default:
+            return route.continue();
+        }
+      });
+      await openBoard(phone);
+      await draw(phone, "Garden plan");
+      await button(phone, "Close").tap();
+      const sketches = () =>
+        phone.evaluate(() =>
+          Object.keys(localStorage)
+            .filter((key) => key.startsWith("tuki.whiteboard."))
+            .map((key) => localStorage.getItem(key)),
+        );
+      await expect.poll(sketches).toEqual([expect.stringContaining("Garden plan")]);
+      const saved = await sketches();
+      await input(phone).fill("Map the garden");
+      await expect(input(desktop)).toHaveValue("Map the garden");
+      async function review() {
+        await button(phone, "Thread options").tap();
+        await button(phone, "Disconnect this device").tap();
+        await expect(phone.getByText(/permanently deletes private sketches/)).toContainText(
+          "unsent work saved only on this device",
+        );
+        await expect(phone.getByText(/Synced drafts/)).toBeVisible();
+      }
+      await review();
+      await button(phone, "Cancel").tap();
+      await expect(input(phone)).toHaveValue("Map the garden");
+      expect(await sketches()).toEqual(saved);
+      expect(requests).toBe(0);
+
+      await review();
+      await button(phone, "Disconnect").tap();
+      const error = phone.getByRole("alert");
+      await expect(error).toContainText("Check Phone access");
+      await expect(error).not.toContainText("Failed to fetch");
+      expect(await sketches()).toEqual(saved);
+      const retry = button(phone, "Try again");
+      await retry.tap();
+      const pending = phone.getByRole("status").filter({ hasText: "Waiting for your computer" });
+      await expect(pending).toBeVisible();
+      await expect(button(phone, "Cancel")).toBeDisabled();
+      await phone.goBack();
+      await expect(pending).toBeVisible();
+      // A notification can request the chat before the disconnect times out.
+      await phone.evaluate(() => window.dispatchEvent(new Event("tuki-show-chat")));
+      await expect(retry).toBeEnabled({ timeout: 20_000 });
+      held.resolve();
+      await expect(error).toContainText("couldn’t confirm");
+      expect(requests).toBe(2);
+      await retry.tap();
+      await expect(error).toContainText("Check Phone access");
+      expect(requests).toBe(3);
+      expect(await sketches()).toEqual(saved);
+      await button(phone, "Cancel").tap();
+      await input(phone).fill("Still paired");
+      await expect(input(desktop)).toHaveValue("Still paired");
+      await review();
+      await button(phone, "Disconnect").tap();
+      await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+      await expect.poll(sketches).toEqual([]);
+      await expect(input(desktop)).toHaveValue("Still paired");
+      expect(requests).toBe(4);
+    } finally {
+      held.resolve();
+      await phone.close();
+      await close();
+    }
+  });
+
+  test("a lost disconnect reply still ends access on just that browser", async ({
+    workspace,
+    context,
+    browser,
+  }) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    const other = await browser.newPage({ ignoreHTTPSErrors: true });
+    try {
+      const { origin, pair } = await desktop.evaluate(() =>
+        window.tuki.managePhones!({ action: "pair" }),
+      );
+      if (!origin || !pair) throw new Error("Missing pairing invitation");
+      await other.goto(origin + "/#pair=" + pair);
+      await other.getByLabel("Device name").fill("Greenhouse");
+      await button(other, "Pair device").click();
+      await expect(input(other)).toBeVisible();
+      await openBoard(phone);
+      await draw(phone);
+      await button(phone, "Close").tap();
+      const saved = () =>
+        phone.evaluate(() =>
+          Object.keys(localStorage).some((key) => key.startsWith("tuki.whiteboard.")),
+        );
+      await expect.poll(saved).toBe(true);
+      let requests = 0;
+      await phone.route("**/pair", async (route) => {
+        requests++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(204);
+        await route.abort("failed");
+      });
+      await button(phone, "Thread options").tap();
+      await button(phone, "Disconnect this device").tap();
+      await button(phone, "Disconnect").tap();
+      await expect(phone.getByText(/Access was revoked/)).toBeVisible();
+      expect(await saved()).toBe(false);
+      await phone.reload();
+      await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+      expect(requests).toBe(1);
+      await input(other).fill("Second browser");
+      await expect(input(desktop)).toHaveValue("Second browser");
+      const remaining = await desktop.evaluate(async () =>
+        (await window.tuki.managePhones!({ action: "list" })).devices.map(({ name }) => name),
+      );
+      expect(remaining).toEqual(["Greenhouse"]);
+    } finally {
+      await other.close();
+      await phone.close();
+      await close();
+    }
+  });
+
   test("a phone draws, attaches and forgets its own sketch", async ({ workspace, context }) => {
     const phone = await context.newPage();
     const { desktop, close } = await openPhone(workspace, phone);
@@ -1189,11 +1448,11 @@ test.describe("on a phone", () => {
       await expect(picture(desktop)).toBeVisible();
       await button(phone, "Thread options").click();
       await button(phone, "Disconnect this device").click();
-      // Revocation can show the pairing screen before Disconnect reloads the page.
-      await Promise.all([
-        phone.waitForEvent("domcontentloaded"),
-        button(phone, "Disconnect").click(),
-      ]);
+      // Either the socket revocation or the HTTP response can arrive first.
+      await button(phone, "Disconnect").click();
+      await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+      await expect.poll(saved).toBe(0);
+      await phone.reload();
       await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
       expect(await saved()).toBe(0);
     } finally {

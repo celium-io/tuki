@@ -80,14 +80,59 @@
   user-select: text;
 }
 
-.prompt-panel .stash-title {
-  flex: 1;
+.prompt-panel :is(button, .icon) {
+  flex: none;
+}
+@media (pointer: coarse) {
+  .prompt-panel:has(.stash-row) {
+    max-height: min(36vh, 270px);
+  }
+  .stash-actions button {
+    min-height: var(--touch);
+  }
+}
+.prompt-panel .stash-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.stash-row button {
+  scroll-margin-block: 5px;
+}
+.prompt-panel .stash-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--row-height);
+  border-radius: var(--control-radius);
+}
+.stash-toggle svg {
+  color: var(--muted);
+}
+.stash-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.stash-toggle:hover {
+  background: var(--hover);
+}
+.stash-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.prompt-panel :is(button, .icon) {
-  flex: none;
+.stash-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+}
+.stash-row pre {
+  font: inherit;
+  line-height: 1.5;
+}
+.stash-actions + pre {
+  width: 100%;
 }
 @media (max-width: 470px) {
   .compose-tools.row:not(:has(.provider)) {

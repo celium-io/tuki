@@ -148,6 +148,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Edit counts and file approvals
 
+- Identical-looking patch rows can hide a line-ending conversion. Compare the original and proposed text before rendering. Check both directions and cancellation in the [checkpoint journey](../../../e2e/conversations/code-checkpoints.spec.ts). Verify that a [chat-only phone](../../../apps/server/tests/integration/pairing/phones-workspace.test.ts) receives only additions, without the conversion summary. Include bare CR in redaction tests because the diff writer treats it as a row boundary.
+
 - In the [work summary journey](../../../e2e/conversations/work-summary.spec.ts), count distinct completed edit paths separately from Git paths. Preserve unknown counts. Check chat-only access, restart and refresh after commit. In the [background tool test](../../../apps/server/tests/integration/conversations/thread-actions.test.ts), finish an earlier tool during a new reply and verify only the original row gets credit.
 - Open **Run project** from the card on desktop and web. Distinguish it from generic actions by choosing **Use this address**. Check the local field and block untrusted commands.
 - In [approval tests](../../../apps/desktop/tests/agents/permissions.spec.ts), distinguish preview failure from denial in the agent reply and chat notice. Check the native path appears once. Use **Deny** for file creation and replacement, then check absence or unchanged bytes.
@@ -158,6 +160,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 - A collapsed conflict list once authorized replacing a different edit from the one previewed. In the [merge journey](../../../e2e/conversations/merge-conflicts.spec.ts), save a second version before expanding and restore the first before confirming. Check disk and index bytes, then refresh and retry. In the [socket tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), reject the stale preview for every choice, including deletion. Run the merge mutation.
 
+- A textarea limit silently dropped the end of pasted diff comments. Validate the formatted UTF-8 message, including quotes and separators. In the [diff comment tests](../../../e2e/conversations/diff-comment-budget.spec.ts), retain the suffix, change the draft from another viewer and check the exact boundary and unchanged neighbor. A long quote can scroll beyond keyboard reach. Check Shift+Tab from the editor in [Diff Quote Too Long](../../../libs/client/src/workspace/WorkspacePanel.stories.tsx).
 - In [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), hold Git open across a restart on Windows. Refresh until the access warning clears and the checkout is free before removing it.
 - Git can skip directories successfully. Force a warning and deep untracked file. Check Changes, delete preview and stale refusal preserve files and registration. For WSL, reopen both UNC spellings and compare identity, preferences, terminal directory and ownership advice.
 - Select the original project by workspace after opening a linked folder last. Compare its checkout list before and after linked project removal to catch stale selection.
@@ -200,6 +203,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Themes, contexts and drawings
 
+- A denied clipboard retry once left **Copied** beside an error. In the [whiteboard journey](../../../e2e/conversations/whiteboard.spec.ts), simulate an unavailable clipboard, a synchronous exception and a rejected write in the viewer. Finish older writes after an edit and a retry. Check the copied shapes, reopened private sketch and unchanged shared drawing.
 - Closing a side tab once deleted private drawings and another viewer's pending text because the server saw an empty draft. In the [whiteboard journey](../../../e2e/conversations/whiteboard.spec.ts), reopen the sketch after reload and inspect the frames. In [side tabs](../../../e2e/conversations/side-tabs.spec.ts), hold the edit until a later change from the closing viewer arrives. Check [published boards and unused neighbors](../../../apps/server/tests/integration/conversations/side-chat.test.ts) separately.
 
 - When testing [Stop syncing](../../../apps/server/tests/integration/agents/context-unifier.test.ts), retain the original review while a background copy refreshes. A new review masks stale checks on copy hashes. Check that changing the owning folders still blocks removal.
