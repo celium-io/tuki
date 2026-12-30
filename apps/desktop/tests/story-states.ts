@@ -385,6 +385,13 @@ function onlyCommand(calls: unknown) {
 // Check transient results and submitted arguments independently of the final screenshot.
 export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
   switch (id) {
+    case "workspace-whiteboard--keep-private-copy":
+      assert.deepEqual(
+        result,
+        { attempts: [8, 8], feedback: "Copied", warning: false },
+        "Retry copying the drawing without leaving an old warning",
+      );
+      break;
     case "workspace-github--live-checks": {
       const target = {
         type: "github",

@@ -492,9 +492,16 @@ impl Thread {
                 title: title.clone(),
             })?;
         }
-        self.meta.fields["title"] = json!(title);
+        self.update_title(&title);
         self.meta.fields["customTitle"] = json!(true);
         Ok(())
+    }
+
+    fn update_title(&mut self, title: &str) {
+        if self.meta.fields["title"] != title {
+            self.meta.fields["title"] = json!(title);
+            self.organization_revision = uuid();
+        }
     }
 
     pub(in crate::runtime) async fn change_provider(

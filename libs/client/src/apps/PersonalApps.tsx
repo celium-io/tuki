@@ -1,9 +1,9 @@
-import { useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, FilePenLine, LayoutGrid, MessageCircle, Plus } from "lucide-react";
 import type { AppCommand, AppReceipt, AppSummary } from "@tuki/protocol";
 import { editorDrafts } from "../host/editorDrafts";
 import { useHost } from "../host/host";
-import { AppBuilder } from "./AppBuilder";
+import { AppBuilder, useDesignDraft, useBuilderPrompt } from "./AppBuilder";
 import { NewApp, useAppSetup } from "./NewApp";
 import { AppChatPanel, type Picked } from "./AppChatPanel";
 import { Records } from "./Records";
@@ -17,6 +17,7 @@ type Selection = AppReceipt & { draft: boolean; builder?: boolean };
 export default function PersonalApps() {
   const host = useHost();
   const [screen, setScreen] = useState<"library" | "new" | "describe" | Selection>("library");
+  const [pages, setPages] = useState<string[]>([]);
   const write = useWrite();
   const [setup, setSetup] = useAppSetup("new");
   function save(action: Extract<AppCommand, { type: "createDraft" | "publish" }>) {
@@ -60,7 +61,7 @@ export default function PersonalApps() {
         )}
         {write.error && <p role="alert">{write.error}</p>}
         {screen === "library" ? (
-          <Library open={setScreen} />
+          <Library open={setScreen} pages={pages} setPages={setPages} />
         ) : screen === "new" ? (
           <NewApp describe={() => setScreen("describe")} save={save} busy={write.busy} />
         ) : (
@@ -84,9 +85,103 @@ export default function PersonalApps() {
   );
 }
 
-function Library({ open }: { open: (choice: Selection | "new") => void }) {
+function useResumeBuilder(id: string, onClick: () => void, context?: string, disabled = false) {
+  const [local] = useDesignDraft(id);
+  const [prompt] = useBuilderPrompt(id);
+  const label = useId();
+  if (!local && !prompt) return null;
+  return (
+    <button
+      className="apps-open apps-resume"
+      disabled={disabled}
+      onClick={onClick}
+      aria-labelledby={context ? label + " " + context : undefined}
+    >
+      <FilePenLine />
+      <span id={label}>
+        <strong>{local ? "Resume design" : "Resume builder"}</strong>
+        {local && (
+          <>
+            {" "}
+            · <bdi>{local.design.name.trim() || "Untitled app"}</bdi>
+          </>
+        )}
+        <small>
+          {local
+            ? prompt
+              ? "Unsaved design and unsent message"
+              : "Unsaved design"
+            : "Unsent message"}{" "}
+          in this window
+        </small>
+      </span>
+    </button>
+  );
+}
+
+function LibraryRow({
+  app,
+  code,
+  open,
+}: {
+  app: AppSummary;
+  code: string;
+  open: (choice: Selection) => void;
+}) {
+  const identity = useId();
+  const review = useId();
+  const resume = useResumeBuilder(
+    app.id,
+    () => open({ ...app, draft: app.published === null, builder: true }),
+    identity,
+  );
+  return (
+    <div className="apps-library-row">
+      <button className="apps-open" onClick={() => open({ ...app, draft: app.published === null })}>
+        {app.published === null ? <FilePenLine /> : <LayoutGrid />}
+        <span id={identity}>
+          <strong dir="auto">{app.name}</strong>
+          <small>
+            <span>{app.published === null ? "Unpublished draft" : "Version " + app.published}</span>
+            {app.fieldLabels?.map((field, i) => (
+              <Fragment key={i}>
+                {" "}
+                · <bdi>{field}</bdi>
+              </Fragment>
+            ))}{" "}
+            · <bdi>#{code}</bdi>
+          </small>
+        </span>
+      </button>
+      {app.hasDraft && app.published !== null && (
+        <button
+          className="apps-open"
+          aria-labelledby={review + " " + identity}
+          onClick={() => open({ ...app, draft: true })}
+        >
+          <FilePenLine />
+          <span id={review}>
+            <strong>Review draft</strong>
+            <small dir="auto">{app.draftName ?? app.name}</small>
+          </span>
+        </button>
+      )}
+      {resume}
+    </div>
+  );
+}
+
+function Library({
+  open,
+  pages,
+  setPages,
+}: {
+  open: (choice: Selection | "new" | "describe") => void;
+  pages: string[];
+  setPages: (pages: string[]) => void;
+}) {
+  const resume = useResumeBuilder("new", () => open("describe"));
   const [setup] = useAppSetup("new");
-  const [pages, setPages] = useState<string[]>([]);
   const { data, notice } = usePage({ type: "list", after: pages.at(-1) ?? null });
   return (
     <>
@@ -97,7 +192,8 @@ function Library({ open }: { open: (choice: Selection | "new") => void }) {
         </button>
       </div>
       {notice}
-      {data?.length === 0 && !pages.length && (
+      {resume && <div className="apps-library-row">{resume}</div>}
+      {data?.length === 0 && !pages.length && !resume && (
         <div className="apps-empty">
           <LayoutGrid />
           <h3>Create your first app</h3>
@@ -109,27 +205,11 @@ function Library({ open }: { open: (choice: Selection | "new") => void }) {
           </button>
         </div>
       )}
-      {data?.map((app) => (
-        <div className="apps-library-row" key={app.id}>
-          <button
-            className="apps-open"
-            onClick={() => open({ ...app, draft: app.published === null })}
-          >
-            {app.published === null ? <FilePenLine /> : <LayoutGrid />}
-            <span>
-              <strong dir="auto">{app.name}</strong>
-              <small>
-                {app.published === null ? "Unpublished draft" : "Version " + app.published}
-              </small>
-            </span>
-          </button>
-          {app.hasDraft && app.published !== null && (
-            <button className="soft-btn" onClick={() => open({ ...app, draft: true })}>
-              Review draft
-            </button>
-          )}
-        </div>
-      ))}
+      {data?.map((app) => {
+        const short = app.id.slice(0, 8);
+        const collision = data.some((other) => other.id !== app.id && other.id.startsWith(short));
+        return <LibraryRow key={app.id} app={app} code={collision ? app.id : short} open={open} />;
+      })}
       <div className="apps-bar">
         {!!pages.length && (
           <button className="soft-btn" onClick={() => setPages(pages.slice(0, -1))}>
@@ -165,6 +245,7 @@ function Workspace({
   const [selected, select] = useState(0);
   const [chat, showChat] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const resume = useResumeBuilder(id, edit, undefined, busy || !!notice);
   const [draftValue, saveDraft] = useAppDraft(id);
   const [rows, setRows] = useState<Picked[]>(() => draftValue?.picked ?? []);
   const picked = draftValue?.picked ?? rows;
@@ -180,10 +261,12 @@ function Workspace({
       <div className="apps-main">
         <div className="apps-bar">
           <h2 dir="auto">{data.name}</h2>
-          <button className="soft-btn" disabled={busy || !!notice} onClick={edit}>
-            <FilePenLine />
-            Edit app
-          </button>
+          {resume ?? (
+            <button className="soft-btn" disabled={busy || !!notice} onClick={edit}>
+              <FilePenLine />
+              Edit app
+            </button>
+          )}
           {draft && <span className="apps-label">Draft</span>}
           {live && (
             <button

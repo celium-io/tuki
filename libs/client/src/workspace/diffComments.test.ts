@@ -6,8 +6,10 @@ import {
   patchRows,
   changedLines,
   diffFeedback,
+  diffBudget,
   diffSubmission,
   sameChange,
+  validateDiffComment,
 } from "./diffComments.ts";
 
 const patch = [
@@ -98,6 +100,59 @@ test("multiple comments append in review order, with file, revision, line, excer
     ]),
     "north/routes:9 (working, removed)\n> -lake\nKeep it.\n\nsouth/routes:35 (staged, added)\n> +path\nAdd a test.",
   );
+});
+
+test("diff comments count the entire formatted message in UTF-8, replacing an edit once", () => {
+  const line = {
+    ...changedLines(patch)[1]!,
+    text: "+🌿",
+    path: "庭/été",
+    revision: "working" as const,
+  };
+  const other = { ...line, number: 4, comment: "Keep it." };
+  const edit = { ...line, comment: "Replace me." };
+  const draft = "Map 🗺\n";
+  const prefix =
+    draft +
+    "\n\nRepository: forêt\n\n庭/été:4 (working, added)\n> +🌿\nKeep it.\n\n庭/été:13 (working, added)\n> +🌿\n";
+  const exact = "a".repeat(32_000 - Buffer.byteLength(prefix) - 3) + "山";
+  for (const validate of [
+    validateDiffComment(draft, [other], line, "forêt"),
+    validateDiffComment(draft, [other, edit], edit, "forêt"),
+  ]) {
+    assert.equal(validate(exact), undefined);
+    assert.match(validate(exact + "a")!, /1 byte over/);
+    assert.match(validate(exact + "🌿")!, /4 bytes over/);
+  }
+});
+
+test("an uncertain comment fits a full draft on retry but edits need space", () => {
+  const note = {
+    ...changedLines(patch)[1]!,
+    path: "routes",
+    revision: "working" as const,
+    comment: "Keep it.",
+    uncertain: true,
+  };
+  const full = "x".repeat(32_000);
+  assert.equal(diffBudget(full, [note], "garden"), 0);
+  assert.match(validateDiffComment(full, [note], note, "garden")("Replace it.")!, /over/);
+  const fresh = { ...note, uncertain: false };
+  assert.equal(diffBudget("Map", [note, fresh], "garden"), diffBudget("Map", [fresh], "garden"));
+});
+
+test("a long quote can leave no room even with an empty draft", () => {
+  const line = {
+    ...changedLines(patch)[1]!,
+    text: "+" + "山".repeat(11_000),
+    path: "garden",
+    revision: "staged" as const,
+  };
+  const validate = validateDiffComment("", [], line);
+  assert.match(validate("")!, /quoted line/);
+  assert.match(validate("Keep it.")!, /line by number/);
+  const full = validateDiffComment("x".repeat(32_000), [], { ...line, text: "+a" });
+  assert.match(full("")!, /Shorten the draft/);
 });
 
 test("insertions and deletions preserve source numbering for generated zero-context hunks", async () => {

@@ -85,6 +85,15 @@
   flex-wrap: nowrap;
   min-width: 0;
 }
+.apps-open > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.apps-resume {
+  background: var(--surface);
+  flex-basis: 240px;
+}
 .apps-open svg,
 .apps-starts svg,
 .apps-empty > svg {
