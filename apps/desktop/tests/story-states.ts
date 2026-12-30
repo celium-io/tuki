@@ -133,6 +133,7 @@ const required = new Set([
   "workspace-agent-management--remove-account",
   "workspace-agent-management--same-sign-in",
   "workspace-browser--capture-failed",
+  "workspace-browser--blank",
   "workspace-browser--capturing",
   "workspace-browser--compare-screenshots",
   "workspace-browser--comparison-limit",
@@ -186,6 +187,7 @@ const required = new Set([
   "workspace-client--session-controls",
   "workspace-client--steering-rejected",
   "workspace-client--stopping",
+  "workspace-client--streamed-browser",
   "workspace-client--survey-diagram",
   "workspace-client--thread-menu",
   "workspace-client--unavailable-tasks",
@@ -549,7 +551,18 @@ export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
       assert.equal(result.rendering, true, "Hold the picture until cancellation");
       assert.equal(result.attachmentCount, 0, "Do not attach the cancelled picture");
       break;
-    case "workspace-files-and-changes--preview-file":
+    case "workspace-files-and-changes--preview-file": {
+      const garden = ["D:/projects/garden", { type: "document", path: "index.html" }, undefined];
+      assert.deepEqual(result.refresh, garden);
+      assert.deepEqual(result.browse, [
+        "D:/projects/orchard",
+        { type: "files", path: "" },
+        undefined,
+      ]);
+      assert.deepEqual(result.returned, garden);
+      assert.equal(result.staleDialog, false);
+      assert.equal(result.linked, true);
+      assert.equal(result.staleError, false);
       assert.deepEqual(result.attachments, [["index.html"]], "Attach the selected file");
       assert.deepEqual(
         result.previews,
@@ -557,6 +570,7 @@ export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
         "Preview the selected HTML",
       );
       break;
+    }
     case "workspace-files-and-changes--html-link":
       assert.deepEqual(
         result,
@@ -571,7 +585,26 @@ export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
         "Reject the external address before launch",
       );
       break;
+    case "workspace-client--streamed-browser":
+      assert.deepEqual(
+        result,
+        { connecting: 0, back: [[{ type: "back", id: "acp" }]], stopped: 1, removed: 1, active: 1 },
+        "Keep one stream after reopening",
+      );
+      break;
+    case "workspace-browser--blank":
+      assert.deepEqual(result.opened, [["https://example.org/first"]]);
+      assert.equal(result.continued, "https://example.org/next/details");
+      break;
+    case "workspace-browser--invalid-address":
+      assert.deepEqual(result.navigation, [
+        [{ type: "navigate", id: "chart", url: "https://example.org/first" }],
+      ]);
+      assert.equal(result.address, "https://example.org/first");
+      break;
     case "workspace-browser--offline-preview":
+      assert.deepEqual(result.sourceTab, ["chart"]);
+      assert.equal(result.afterLateSource, "");
       assert.deepEqual(
         result.renders,
         [[{ type: "render", html: "<h1>Visits</h1>", title: undefined }]],

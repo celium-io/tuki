@@ -329,16 +329,43 @@ test("the whiteboard checks the grant and waits for the cancelled picture", () =
 });
 
 test("a successful preview cannot stand in for launching, rejection or draft review", () => {
+  const garden = ["D:/projects/garden", { type: "document", path: "index.html" }, undefined];
   for (const [id, result] of [
     [
+      "workspace-browser--blank",
+      { opened: [["https://example.org/first"]], continued: "https://example.org/next/details" },
+    ],
+    [
+      "workspace-browser--invalid-address",
+      {
+        navigation: [[{ type: "navigate", id: "chart", url: "https://example.org/first" }]],
+        address: "https://example.org/first",
+      },
+    ],
+    [
+      "workspace-client--streamed-browser",
+      { connecting: 0, back: [[{ type: "back", id: "acp" }]], stopped: 1, removed: 1, active: 1 },
+    ],
+    [
       "workspace-files-and-changes--preview-file",
-      { attachments: [["index.html"]], previews: [["<h1>Garden plan</h1>", "index.html"]] },
+      {
+        refresh: garden,
+        returned: garden,
+        browse: ["D:/projects/orchard", { type: "files", path: "" }, undefined],
+        staleDialog: false,
+        staleError: false,
+        linked: true,
+        attachments: [["index.html"]],
+        previews: [["<h1>Garden plan</h1>", "index.html"]],
+      },
     ],
     ["workspace-files-and-changes--html-link", { launches: 1, previews: 0 }],
     ["workspace-project-actions--run-project", { operations: ["inspect"], launches: 0 }],
     [
       "workspace-browser--offline-preview",
       {
+        sourceTab: ["chart"],
+        afterLateSource: "",
         renders: [[{ type: "render", html: "<h1>Visits</h1>", title: undefined }]],
         retainedHtml: "<h1>Visits</h1>",
       },

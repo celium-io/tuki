@@ -1,4 +1,4 @@
-import { expect, fn, mocked, within, type userEvent } from "storybook/test";
+import { expect, fn, mocked, within, waitFor, type userEvent } from "storybook/test";
 import preview, { checked } from "../../.storybook/preview";
 import { localCapabilities, workspaceCapabilities } from "../platform/platform";
 import type { GitAction, WorkspacePage, WorkspaceQuery } from "../platform/workspace";
@@ -10,11 +10,13 @@ import { WorkspacePanel } from "./index";
 import { CodeCheckpoints } from "./CodeCheckpoints";
 import { PatchExcerpt } from "./PatchExcerpt";
 
-import { HostContext, localHost } from "../host/host";
+import { useState } from "react";
+import { HostContext, localHost, createHost } from "../host/host";
 import { hasUnsavedEdits } from "../host/editorDrafts";
 import { reviewKey } from "./diffProgress";
 
 const root = "D:/projects/garden";
+const orchard = "D:/projects/orchard";
 const snapshot = "b".repeat(64);
 const working = { path: "routes.txt", revision: "working", status: "M" } as const;
 const extra = { path: "plan.txt", revision: "untracked", status: "?" } as const;
@@ -110,6 +112,8 @@ const meta = preview.meta({
     patch = "-Park\n+Garden";
     writeDraft.mockReset();
     const previous = window.tuki;
+    const orchardSession = fileSessions(localHost).get(orchard);
+    fileSessions(localHost).delete(orchard);
     const session = fileSessions(localHost).get(root);
     fileSessions(localHost).delete(root);
     page = changes;
@@ -127,6 +131,8 @@ const meta = preview.meta({
     return () => {
       useChats.setState(state);
       Object.assign(window, { tuki: previous });
+      if (orchardSession) fileSessions(localHost).set(orchard, orchardSession);
+      else fileSessions(localHost).delete(orchard);
       if (session) fileSessions(localHost).set(root, session);
       else fileSessions(localHost).delete(root);
     };
@@ -431,7 +437,34 @@ export const HtmlLink = meta.story({
   },
 });
 
+function ProjectSwitch(props: React.ComponentProps<typeof WorkspacePanel>) {
+  const [linked] = useState(() =>
+    createHost("linked", () => ({
+      ...window.tuki,
+      workspace: {
+        ...window.tuki.workspace,
+        query: async () => ({ type: "document", path: "index.html", text: "Linked garden" }),
+      },
+    })),
+  );
+  const [step, setStep] = useState(0);
+  const host = step === 1 ? linked : localHost;
+  return (
+    <>
+      {step < 3 && <button onClick={() => setStep(step + 1)}>Switch workspace</button>}
+      <HostContext key={host.id} value={host}>
+        <WorkspacePanel
+          {...props}
+          root={step === 2 ? orchard : root}
+          initialPath={step === 1 ? "index.html" : undefined}
+        />
+      </HostContext>
+    </>
+  );
+}
+
 export const PreviewFile = meta.story({
+  render: (args) => <ProjectSwitch {...args} />,
   args: { tab: "files" },
   play: async ({ args, canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "index.html" }));
@@ -439,6 +472,68 @@ export const PreviewFile = meta.story({
     await expect(canvas.getByRole("button", { name: "File tab index.html" })).toHaveAttribute(
       "aria-pressed",
       "true",
+    );
+    let reviewed!: () => void;
+    request.mockReturnValueOnce(
+      new Promise((resolve) => {
+        reviewed = () => resolve(undefined);
+      }),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Rename file" }));
+    await expect(request).toHaveBeenCalledWith({
+      type: "file",
+      root,
+      action: { type: "review", path: "index.html" },
+    });
+    await expect(canvas.getByRole("button", { name: "Delete file" })).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Browse files" }));
+    await expect(await canvas.findByRole("button", { name: "index.html" })).toBeVisible();
+    reviewed();
+    await waitFor(() => expect(canvas.getByRole("button", { name: "New file" })).toBeEnabled());
+    const dialog = body().queryByRole("dialog");
+    await checked(expect(dialog).toBeNull(), { staleDialog: !!dialog });
+    await userEvent.click(canvas.getByRole("button", { name: "File tab index.html" }));
+    await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(html);
+    let reject!: (reason: Error) => void;
+    query.mockReturnValueOnce(
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Refresh" }));
+    await checked(
+      expect(query).toHaveBeenLastCalledWith(
+        root,
+        { type: "document", path: "index.html" },
+        undefined,
+      ),
+      { refresh: query.mock.lastCall },
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Switch workspace" }));
+    const linked = await canvas.findByLabelText("File contents");
+    await checked(expect(linked).toHaveTextContent("Linked garden"), {
+      linked: linked.textContent?.includes("Linked garden"),
+    });
+    reject(new Error("Old host unavailable"));
+    await new Promise(requestAnimationFrame);
+    const error = canvas.queryByRole("alert");
+    await checked(expect(error).toBeNull(), { staleError: !!error });
+    await userEvent.click(canvas.getByRole("button", { name: "Switch workspace" }));
+    await expect(await canvas.findByRole("button", { name: "index.html" })).toBeVisible();
+    await checked(
+      expect(query).toHaveBeenLastCalledWith(orchard, { type: "files", path: "" }, undefined),
+      { browse: query.mock.lastCall },
+    );
+    await expect(canvas.queryByRole("button", { name: "File tab index.html" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Switch workspace" }));
+    await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(html);
+    await checked(
+      expect(query).toHaveBeenLastCalledWith(
+        root,
+        { type: "document", path: "index.html" },
+        undefined,
+      ),
+      { returned: query.mock.lastCall },
     );
     await userEvent.click(canvas.getByRole("button", { name: "Attach file" }));
     await checked(expect(args.onAttach).toHaveBeenCalledExactlyOnceWith("index.html"), {

@@ -85,12 +85,12 @@ const meta = preview.meta({
     ),
   ],
   beforeEach() {
-    const { list, onChange, watch, comparison, request: send } = browser;
+    const { state: savedState, onChange, watch, comparison, request: send } = browser;
     capture.mockReset();
     browser.comparison = compare;
     compare.mockReset();
     request.mockReset();
-    browser.list = async () => state;
+    browser.state = state;
     browser.onChange = () => () => {};
     browser.request = request;
     browser.watch = (id, receive) => {
@@ -105,7 +105,7 @@ const meta = preview.meta({
       };
     };
     return () => {
-      Object.assign(browser, { list, onChange, watch, comparison, request: send });
+      Object.assign(browser, { state: savedState, onChange, watch, comparison, request: send });
     };
   },
 });
@@ -201,7 +201,7 @@ export const Loading = meta.story({
     request.mockImplementation(async (command) =>
       command.type === "readPdf" && command.document === "sample" ? twoPages() : undefined,
     );
-    browser.list = async () => ({ ...state, tabs: [{ ...tab, loading: true }] });
+    browser.state = { ...state, tabs: [{ ...tab, loading: true }] };
   },
   play: async ({ canvas, userEvent }) => {
     const field = await canvas.findByRole("spinbutton", { name: "Page number" });
@@ -252,11 +252,57 @@ export const Loading = meta.story({
   },
 });
 
+let updateTabs: Parameters<typeof browser.onChange>[0];
 export const Blank = meta.story({
   beforeEach() {
-    browser.list = async () => ({ ...state, tabs: [], activeId: null });
+    browser.state = { ...state, tabs: [], activeId: null };
+    browser.onChange = (listener) => {
+      updateTabs = listener;
+      return () => {};
+    };
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, userEvent }) => {
+    let opened!: (id: string) => void;
+    const open = spyOn(browser, "open").mockReturnValueOnce(
+      new Promise((resolve) => {
+        opened = resolve;
+      }),
+    );
+    try {
+      const initial = await canvas.findByRole<HTMLInputElement>("textbox", {
+        name: "Browser address",
+      });
+      await userEvent.type(initial, "https://example.org/first{Enter}");
+      await checked(expect(open).toHaveBeenCalledWith("https://example.org/first"), {
+        opened: open.mock.calls,
+      });
+      await userEvent.click(initial);
+      await userEvent.clear(initial);
+      await userEvent.keyboard("https://example.org/next");
+      browser.state = state;
+      updateTabs(state);
+      opened(tab.id);
+      await expect(await canvas.findByRole("button", { name: tab.title })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await waitFor(() =>
+        expect(canvas.getByRole("textbox", { name: "Browser address" })).toHaveValue(
+          "https://example.org/next",
+        ),
+      );
+      await expect(initial).toHaveFocus();
+      await userEvent.keyboard("/details");
+      await checked(expect(initial).toHaveValue("https://example.org/next/details"), {
+        continued: initial.value,
+      });
+      await userEvent.keyboard("{Escape}");
+      browser.state = { ...state, tabs: [], activeId: null };
+      updateTabs(browser.state);
+    } finally {
+      open.mockRestore();
+    }
+
     await expect(await canvas.findByText("Open a website or a local app")).toBeVisible();
     const address = canvas.getByRole("textbox", { name: "Browser address" });
     await expect(address).not.toHaveFocus();
@@ -271,7 +317,7 @@ export const Blank = meta.story({
 export const ReviewFile = meta.story({
   args: { reviewFile: { path: "spring.html", open: fn() } },
   beforeEach() {
-    browser.list = async () => ({ ...state, tabs: [], activeId: null });
+    browser.state = { ...state, tabs: [], activeId: null };
   },
   play: async ({ args, canvas, userEvent }) => {
     const review = await canvas.findByRole("button", { name: "Review spring.html in Files" });
@@ -283,12 +329,12 @@ export const ReviewFile = meta.story({
 });
 
 function offlinePreview() {
-  browser.list = async () => ({ ...state, tabs: [{ ...tab, kind: "html", url: "" }] });
+  browser.state = { ...state, tabs: [{ ...tab, kind: "html", url: "" }] };
 }
 
 export const OfflinePreview = meta.story({
   beforeEach() {
-    browser.list = async () => ({
+    browser.state = {
       ...state,
       tabs: [
         {
@@ -298,9 +344,31 @@ export const OfflinePreview = meta.story({
           previewWarning: "A script stopped because browser storage is blocked offline.",
         },
       ],
-    });
+    };
   },
   play: async ({ canvas, userEvent }) => {
+    let resolve!: (value: string) => void;
+    const previous = new Promise<string>((done) => {
+      resolve = done;
+    });
+    const sourceRead = spyOn(browser, "source").mockReturnValueOnce(previous);
+    try {
+      await userEvent.click(await canvas.findByRole("button", { name: "HTML source" }));
+      await checked(expect(sourceRead).toHaveBeenCalledWith(tab.id), {
+        sourceTab: sourceRead.mock.lastCall,
+      });
+      await userEvent.click(canvas.getByRole("button", { name: "HTML source" }));
+      const draft = await canvas.findByRole<HTMLTextAreaElement>("textbox", {
+        name: "HTML source",
+      });
+      resolve("Old source");
+      await new Promise(requestAnimationFrame);
+      await checked(expect(draft).toHaveValue(""), { afterLateSource: draft.value });
+      await expect(canvas.getByRole("button", { name: "Render in new tab" })).toBeDisabled();
+      await userEvent.click(canvas.getByRole("button", { name: "Show preview" }));
+    } finally {
+      sourceRead.mockRestore();
+    }
     await expect(await canvas.findByText("Offline preview")).toBeVisible();
     await expect(await canvas.findByRole("status")).toHaveTextContent("storage is blocked");
     await expect(canvas.queryByRole("button", { name: "Run project" })).toBeNull();
@@ -410,7 +478,8 @@ function searchablePage() {
       else if (forward) current = current === 3 ? 1 : current + 1;
       else current = current === 1 ? 3 : current - 1;
       const matches = text === "visits" ? { current, count: 3 } : { current: 0, count: 0 };
-      publish({ ...state, tabs: [{ ...tab, matches: text ? matches : null }] });
+      browser.state = { ...state, tabs: [{ ...tab, matches: text ? matches : null }] };
+      publish(browser.state);
       return undefined;
     });
     return () => {
@@ -651,6 +720,32 @@ export const InvalidAddress = meta.story({
       name: "Browser address",
     });
     await checkFrame(canvas.getByLabelText("Page"));
+    let finish!: () => void;
+    const navigation = new Promise<undefined>((resolve) => {
+      finish = () => resolve(undefined);
+    });
+    request.mockImplementationOnce(() => navigation);
+    await userEvent.click(address);
+    address.select();
+    await userEvent.keyboard("https://example.org/first{Enter}");
+    await expect(request).toHaveBeenCalledWith({
+      type: "navigate",
+      id: tab.id,
+      url: "https://example.org/first",
+    });
+    await userEvent.click(address);
+    address.select();
+    await userEvent.keyboard("https://example.org/next");
+    address.select();
+    await userEvent.keyboard("https://example.org/first");
+    finish();
+    await new Promise(requestAnimationFrame);
+    await checked(expect(address).toHaveValue("https://example.org/first"), {
+      address: address.value,
+      navigation: request.mock.calls.filter(([action]) => action.type === "navigate"),
+    });
+    request.mockClear();
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(address);
     address.select();
     await userEvent.keyboard("ftp://example.org");
@@ -750,10 +845,10 @@ async function review(
 }
 
 function checkoutPage() {
-  browser.list = async () => ({
+  browser.state = {
     ...state,
     tabs: [{ ...tab, title: "Checkout", url: "https://example.org/checkout" }],
-  });
+  };
 }
 
 export const CompareScreenshots = meta.story({
@@ -907,10 +1002,10 @@ export const ComparisonPending = meta.story({
 
 export const BackgroundAgent = meta.story({
   beforeEach() {
-    browser.list = async () => ({
+    browser.state = {
       ...state,
       tabs: [tab, { ...tab, id: "report", agentOwned: true, title: "Draft report" }],
-    });
+    };
   },
   play: async ({ canvas }) => {
     await checkFrame(await canvas.findByLabelText("Page"));
@@ -925,11 +1020,11 @@ export const BackgroundAgent = meta.story({
 });
 export const DesktopSize = meta.story({
   beforeEach() {
-    browser.list = async () => ({
+    browser.state = {
       ...state,
       host: "desktop",
       tabs: [{ ...tab, desktopVisible: true }],
-    });
+    };
   },
   play: async ({ canvas }) => {
     await checkFrame(await canvas.findByLabelText("Page"));
@@ -940,10 +1035,10 @@ export const DesktopSize = meta.story({
 });
 export const DownloadBlocked = meta.story({
   beforeEach() {
-    browser.list = async () => ({
+    browser.state = {
       ...state,
       tabs: [{ ...tab, blockedTransfer: { kind: "download", id: "one" } }],
-    });
+    };
   },
   play: async ({ canvas }) => {
     await checkFrame(await canvas.findByLabelText("Page"));
