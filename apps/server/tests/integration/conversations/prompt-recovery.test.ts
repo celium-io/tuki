@@ -28,7 +28,7 @@ test("a dropped acknowledgement survives restart, keeps the queue paused and ret
     w.request({ type: "retryPrompt", ticket: failed.uncertainPrompt! }),
     /decision/,
   );
-  await assert.rejects(w.request({ type: "resumeQueue" }), /Resolve/);
+  await assert.rejects(w.resume(), /Resolve/);
   await w.request({ type: "connect" });
   await w.wait((c) => c.status === "ready");
   assert.equal(w.requests().length, 1);
@@ -218,7 +218,17 @@ test("quota choices expire on model change and archive", async (t) => {
   other.close();
   const { initial, close } = await w.otherViewer();
   close();
-  await w.request({ type: "setArchived", archived: true });
+  await w.request({
+    type: "setArchived",
+    archived: true,
+    review: (
+      await w.command({
+        type: "threadImpact",
+        threadId: initial.selected,
+        archive: true,
+      })
+    ).review,
+  });
   await w.open(initial.selected);
   const archived = await w.otherViewer(initial.selected);
   assert.equal(archived.initial.threads[initial.selected]?.archived, true);
@@ -358,7 +368,7 @@ test("dismissal preserves prompts queued while reconnect is starting until expli
     ["queued while checking", "later"],
   );
   assert.equal(w.requests().length, 1);
-  await w.request({ type: "resumeQueue" });
+  await w.resume();
   await w.wait((c) => c.status === "ready" && c.queue.length === 0);
   assert.deepEqual(
     w.requests().map((r) => r.prompt[0].text),

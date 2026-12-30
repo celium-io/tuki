@@ -338,6 +338,7 @@ pub(super) async fn call(
                         &thread_id,
                         crate::runtime::history::Change::Archive(action == Organization::Archive),
                         None,
+                        Default::default(),
                     )
                     .await?;
                 }

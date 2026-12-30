@@ -580,7 +580,17 @@ test("a guest learns whether to wait, and the owner can stop sharing", async (t)
   await studio.owner.request({
     type: "thread",
     threadId: source,
-    action: { type: "setArchived", archived: true },
+    action: {
+      type: "setArchived",
+      archived: true,
+      review: (
+        await studio.owner.request({
+          type: "threadImpact",
+          threadId: source,
+          archive: true,
+        })
+      ).review,
+    },
   });
   await t.waitFor(() => assert.deepEqual(pending(), []));
   const archived = await guest(read);
@@ -632,7 +642,7 @@ test("a damaged board keeps its guest waiting and never blocks deletion", async 
   await studio.owner.request({
     type: "thread",
     threadId: source,
-    action: { type: "deleteThread" },
+    action: { type: "deleteThread", review: impact.review },
   });
   assert.equal((await guest(read)).lost, "ended");
 });

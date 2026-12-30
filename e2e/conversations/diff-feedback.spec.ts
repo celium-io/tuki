@@ -87,12 +87,13 @@ for (const client of ["Electron", "web"]) {
       web.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
     expect(await canLeave()).toBe(page !== web);
     await button(page, "Review comments (1)").click();
-    await button(page, "Edit comment on routes.txt removed line 2").click();
+    await button(page, "Edit comment 1 on routes.txt removed line 2").click();
     await note.fill("Discard this edit.");
     await button(page, "Cancel").click();
     await button(page, "Discard changes").click();
     await expect(page.getByRole("dialog")).toContainText("Keep it.");
-    await button(page, "Edit comment on routes.txt removed line 2").click();
+    await expect(button(page, "Edit comment 1 on routes.txt removed line 2")).toBeFocused();
+    await button(page, "Edit comment 1 on routes.txt removed line 2").click();
     await note.fill("Keep the old route.");
     await note.press("Meta+Enter");
     await expect(page.getByRole("dialog")).toContainText("Keep the old route.");
@@ -108,7 +109,8 @@ for (const client of ["Electron", "web"]) {
     await button(page, "Add to draft").click();
     await expect(page.getByRole("dialog").getByRole("alert")).toContainText("out of date");
     await expect(message(other)).not.toHaveValue(/Keep the old route/);
-    await button(page, "Remove comment on routes.txt removed line 2").click();
+    await button(page, "Remove comment 1 on routes.txt removed line 2").click();
+    await button(page, "Remove comment").click();
     await button(page, "Back").click();
     await button(page, "Go back").click();
     await panel.getByRole("button", { name: /M routes.txt/ }).click();

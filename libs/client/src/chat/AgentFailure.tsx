@@ -73,7 +73,7 @@ export function AgentFailure({
 /** An archived conversation keeps its draft but cannot reach an agent. */
 export function ArchivedConversation({ thread, chat }: { thread: Thread; chat: Conversation }) {
   const host = useHost();
-  const { setArchived } = useChatActions();
+  const { restoreThread } = useChatActions();
   const offline = useChats((s) => s.disconnected);
   const unsent = !!thread.draft.trim() || chat.images.length > 0 || chat.queue.length > 0;
   return (
@@ -87,7 +87,7 @@ export function ArchivedConversation({ thread, chat }: { thread: Thread; chat: C
           <button
             className="soft-btn"
             disabled={offline}
-            onClick={() => void setArchived(thread, false)}
+            onClick={() => void restoreThread(thread)}
           >
             Restore conversation
           </button>

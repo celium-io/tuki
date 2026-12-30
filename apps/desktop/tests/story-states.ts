@@ -15,6 +15,7 @@ const confirmations = new Map([
   ["workspace-github--confirm-discussion", "Start discussion"],
   ["workspace-github--resolve-discussion", "Resolve discussion"],
   ["workspace-files-and-changes--restore-preview", "Restore file"],
+  ["workspace-files-and-changes--remove-diff-comment", "Remove comment"],
   ["workspace-worktrees--removal-confirmation", "Remove checkout"],
   ["workspace-files-and-changes--commit-confirmation", "Confirm commit"],
   ["workspace-scheduled-tasks--delete-confirmation", "Confirm deletion"],
@@ -63,6 +64,7 @@ const phoneControls = new Set([
   "workspace-client--phone-uncertain-delivery",
   "workspace-client--more-suggestions",
   "workspace-files-and-changes--phone-diff",
+  "workspace-files-and-changes--remove-diff-comment",
   "workspace-agent-failures--phone-sign-in-required",
   "workspace-agent-failures--phone-archived",
   "workspace-agent-failures--phone-approval-mode",
@@ -218,6 +220,7 @@ const required = new Set([
   "workspace-home--paused-automation",
   "workspace-home--projects",
   "workspace-home--prompt-in-project",
+  "workspace-home--prompt-rejected",
   "workspace-home--recover-prompt",
   "workspace-home--saved-layout",
   "workspace-home--turned-off",
@@ -430,6 +433,9 @@ export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
       assert.deepEqual(
         result,
         {
+          discardedCopies: [["map"]],
+          neighborOpen: false,
+          expiredCopy: "Check the crossing",
           exposed: false,
           expiredMain: "Review the trail map",
           expiredSide: "Check the bridge",

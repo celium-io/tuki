@@ -17,6 +17,9 @@ pub struct ThreadImpact {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub settlement: Option<Settlement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub review: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS, Default)]

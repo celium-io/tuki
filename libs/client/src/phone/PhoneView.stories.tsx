@@ -313,8 +313,55 @@ export const DisconnectRetry = meta.story({
 });
 
 export const Reconnecting = meta.story({
+  beforeEach() {
+    Object.assign(window.tuki, { phone: true });
+  },
   render: () => <Phone origin={origin} forget={forget} />,
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas, userEvent, canvasElement }) => {
+    const { chats } = useChats.getState();
+    const chat = chats.maps!;
+    const entries = Array.from({ length: 300 }, (_, position) => ({
+      ...chat.entries[0]!,
+      position,
+      type: "user" as const,
+      messageId: String(position),
+      text: "Trail " + position,
+    }));
+    useChats.setState({ chats: { maps: { ...chat, entries } } });
+    await canvas.findByText("Trail 299");
+    canvasElement.querySelector(".transcript-scroll")!.scrollTo(0, 0);
+    await canvas.findByText("Trail 0");
+    flushSync(() => useChats.setState({ disconnected: true }));
+    useChats.setState({
+      disconnected: false,
+      chats: { maps: { ...chat, entries: entries.slice(250), historyStart: 250 } },
+    });
+    const back = { name: "Load history and return to my place" };
+    request.mockRejectedValueOnce(new Error("History changed."));
+    await userEvent.click(await canvas.findByRole("button", back));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("History changed.");
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss" }));
+    request.mockClear();
+    await userEvent.click(await canvas.findByRole("button", back));
+    await expect(request).toHaveBeenCalledExactlyOnceWith({
+      type: "loadHistory",
+      threadId: "maps",
+      before: 250,
+      all: true,
+    });
+    // The first position was reused while this viewer was disconnected.
+    useChats.setState({
+      chats: {
+        maps: {
+          ...chat,
+          entries: [{ ...entries[0]!, text: "Different route" }, ...entries.slice(1)],
+        },
+      },
+    });
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Couldn’t restore your place");
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss" }));
+    useChats.setState({ chats });
+    request.mockClear();
     await userEvent.type(await canvas.findByLabelText("Message"), "Add a trail");
     const send = canvas.getByRole("button", { name: "Send message" });
     await expect(send).toBeEnabled();

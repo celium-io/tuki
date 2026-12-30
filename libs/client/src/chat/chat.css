@@ -580,6 +580,9 @@ button.attachment:hover {
     min-height: 44px;
   }
 }
+details.queued summary {
+  overflow-wrap: anywhere;
+}
 details.queued pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -656,6 +659,13 @@ details.queued pre {
 .earlier {
   display: block;
   margin: 0 auto 16px;
+}
+.reading-position {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+  padding: 6px;
 }
 .message {
   display: flex;
@@ -1946,6 +1956,7 @@ small + .model-score,
   .compose-tools .text-action,
   .model-search,
   .approval button,
+  .reading-position button,
   .earlier,
   .model-picker [cmdk-item],
   .model-filters button,

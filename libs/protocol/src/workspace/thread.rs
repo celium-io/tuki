@@ -153,8 +153,13 @@ pub enum ThreadAction {
     SelectThread,
     SetArchived {
         archived: bool,
+        #[ts(optional)]
+        review: Option<String>,
     },
-    DeleteThread,
+    DeleteThread {
+        #[ts(optional)]
+        review: Option<String>,
+    },
     ReturnToParent {
         child_id: String,
         answer_revision: String,
@@ -346,7 +351,9 @@ pub enum ThreadAction {
         turn_id: String,
         text: String,
     },
-    ResumeQueue,
+    ResumeQueue {
+        revision: String,
+    },
     EditQueued {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

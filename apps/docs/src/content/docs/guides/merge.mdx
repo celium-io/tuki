@@ -19,7 +19,9 @@ Commit or move local changes and untracked files first. Git moves the branch for
 
 ## Resolve a merge
 
-Open **Repository** on the host. Select a conflicted file to see what happened and choose a resolution.
+Open **Repository** on the host. Select a conflicted file. Check **Saved copy** and expand **Compare with current version** and **Compare with incoming version** to see both sides.
+
+If the file changes, choose **Refresh** and review it again. For binary files, compare the hexadecimal values before confirming. If the comparison is unavailable, use an external merge tool that supports the file’s size and encoding. Resolve and stage the file there, then refresh Tuki.
 
 <GuideShot src="/images/merge-conflict.png" width={1080} height={612} alt="Repository marks routes.txt as modified on both sides. Complete merge is disabled." />
 

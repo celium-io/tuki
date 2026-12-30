@@ -82,6 +82,11 @@
   white-space: nowrap;
   max-width: 35%;
 }
+.share-result:not(:empty) {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-block: 6px;
+}
 .share-panel .row {
   flex-wrap: wrap;
 }

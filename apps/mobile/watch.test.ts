@@ -269,6 +269,31 @@ test("a large queue shows only the newest six messages within the watch budget",
   assert.ok(Buffer.byteLength(JSON.stringify(view)) < 40 * 1024);
 });
 
+test("watch resume checks the displayed queue even when the count stays the same", async (t) => {
+  const h = harness(t);
+  const outbox = (queueRevision: string) => ({
+    images: [],
+    queue: [{ id: "one", text: "Check route" }],
+    queueRevision,
+  });
+  const shown = await h.connected({
+    ...first,
+    chat: { ...first.chat, paused: true },
+    outbox: outbox("first"),
+  });
+  h.last().receive({ view: { selected: "garden", outbox: outbox("second") } });
+  await h.ask("resume", { destination: shown.detail!.destination });
+  assert.deepEqual(h.actions(), []);
+  assert.match(h.views.at(-1)?.note ?? "", /queue changed/);
+  const sending = h.ask("resume");
+  await tick();
+  assert.deepEqual(h.actions(), [{ type: "resumeQueue", revision: "second" }]);
+  h.last().receive({ id: h.last().sent.at(-1)!.id, value: null });
+  h.last().receive({ view: { selected: "garden", chat: first.chat, outbox: first.outbox } });
+  await sending;
+  assert.equal(h.views.at(-1)?.result, "ok");
+});
+
 test("a watch reply stays with the provider and handoff it was written for", async (t) => {
   const h = harness(t);
   const original = await h.connected();

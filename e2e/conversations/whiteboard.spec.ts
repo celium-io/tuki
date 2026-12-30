@@ -6,7 +6,12 @@ import { linkedHosts, openLinkedHost } from "@tuki/testing/linked-hosts";
 import { peer } from "@tuki/testing/paths";
 import { freePort } from "@tuki/testing/phone-host";
 import { button, openPhone, openPairingHost } from "../fixtures/phone-browser.ts";
-import { openBrowserViewer, test, type ScriptedWorkspace } from "../fixtures/scripted-workspace.ts";
+import {
+  deleteReviewedThread,
+  openBrowserViewer,
+  test,
+  type ScriptedWorkspace,
+} from "../fixtures/scripted-workspace.ts";
 
 test.use({ ignoreHTTPSErrors: true, trace: "off" });
 
@@ -773,11 +778,7 @@ test("closing a blank side tab keeps its private sketch through reload", async (
   expect(frames.length).toBeGreaterThan(0);
   expect(frames.some((frame) => frame.includes(label))).toBe(false);
   await button(web, "Close").click();
-  await desktop.evaluate(
-    (threadId) =>
-      window.tuki.remote.request({ type: "thread", threadId, action: { type: "deleteThread" } }),
-    ids.map,
-  );
+  await deleteReviewedThread(desktop, ids.map);
   await expect.poll(() => sketch(web, id!)).toBeNull();
 });
 
@@ -1347,11 +1348,7 @@ test("deleting a thread removes its sketch and leaves the neighbor's", async ({
     await button(web, "Close").click();
   }
   for (const id of Object.values(ids)) expect(await sketch(web, id)).toEqual(drawn);
-  await desktop.evaluate(
-    (threadId) =>
-      window.tuki.remote.request({ type: "thread", threadId, action: { type: "deleteThread" } }),
-    ids.map,
-  );
+  await deleteReviewedThread(desktop, ids.map);
   await expect.poll(() => sketch(web, ids.map)).toBeNull();
   expect(await sketch(web, ids.guide)).toEqual(drawn);
 });

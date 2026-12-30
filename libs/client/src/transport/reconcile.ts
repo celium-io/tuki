@@ -84,10 +84,10 @@ export function reconcileViews(
       }
       const drop = (id: string) => {
         edits.savedRevisions.delete(id);
-        if (phone || native) return recover(id);
-        if (drafts.get(id)?.draft.trim())
-          unsaved = "The thread closed before your text was saved. Type it again.";
-        remove(id);
+        if (!phone && !native && drafts.get(id)?.draft.trim())
+          unsaved =
+            "The thread closed before your text was saved. Open Unsynced text to review it.";
+        recover(id);
       };
       const next = !initial ? { ...state.threads } : {};
       for (const [id, thread] of Object.entries(threads)) {

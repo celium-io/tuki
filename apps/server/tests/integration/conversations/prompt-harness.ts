@@ -172,6 +172,7 @@ export async function start(
       };
     },
     request,
+    resume: () => request({ type: "resumeQueue", revision: view.outbox.queueRevision! }),
     command,
     enableProfiler: () => command({ type: "preferences", changes: { labThreadProfiler: true } }),
     profile: (turn?: string) =>

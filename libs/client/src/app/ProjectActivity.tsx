@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   CircleCheck,
@@ -24,6 +24,7 @@ import { useProjectLabel } from "../preferences/store";
 import { DependencyGraph, stages, taskState, useTaskGraph } from "./TaskDependencies";
 import { ProjectResourcesPanel, ThreadReading, useReadings } from "./ProjectReadings";
 import { ManagedJobs } from "../projects/ManagedJobs";
+import { preserveNewFocus } from "./focusPrompt";
 import "./project-activity.css";
 
 type Scope = { threadId: string; root: string };
@@ -127,7 +128,7 @@ function Arrows({ items }: { items: ProjectTask[] }) {
 
 export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: () => void }) {
   const host = useHost();
-  const { revealThread, setArchived } = useChatActions();
+  const { revealThread, restoreThread } = useChatActions();
   const threads = useChats((s) => s.threads);
   const folders = useChats((s) => s.projectFolders);
   const label = useProjectLabel();
@@ -136,7 +137,26 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const [more, setMore] = useState(false);
   const [mode, setMode] = useState<"rename" | "delete" | "links">();
   const [revision, setRevision] = useState("");
-  function select(id: string) {
+  const origin = useRef<HTMLButtonElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const view = useRef<HTMLButtonElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  const focusBoard = useCallback(() => {
+    (add.current?.disabled ? view.current : add.current)?.focus();
+  }, []);
+  // A later graph refresh can remove the button after the dialog has returned focus.
+  const trackButton = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      return () => {
+        if (document.activeElement === button) focusBoard();
+      };
+    },
+    [focusBoard],
+  );
+  function select(id: string, button?: HTMLButtonElement) {
+    if (button) origin.current = button;
     setSelected(id);
     setMode(undefined);
     state.setError("");
@@ -236,6 +256,25 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
         .sort((a, b) => b.updated - a.updated);
   const count = (n: number, label: string) => n + " " + label + (n === 1 ? "" : "s");
   const task = byId.get(selected);
+  const previous = useRef({ selected, mode });
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = { selected, mode };
+    const dialog = detail.current;
+    if (!dialog || (!task && !creating)) return;
+    const active = document.activeElement;
+    if (active !== document.body && active !== dialog && !active?.matches(":disabled")) return;
+    // An update can remove the focused action or disable it while the request is in flight.
+    if (saving) {
+      dialog.focus({ preventScroll: true });
+      return;
+    }
+    const action =
+      from.selected === selected && from.mode && !mode
+        ? dialog.querySelector<HTMLButtonElement>(`[data-action="${from.mode}"]`)
+        : null;
+    (action && !action.disabled ? action : close.current)?.focus();
+  });
   const archived = task && threads[task.parentId]?.archived;
   const ownerThread = task && threads[task.childId];
   const linked =
@@ -255,7 +294,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
     state.setSaving(true);
     state.setError("");
     try {
-      await setArchived(id, false, (error) => {
+      await restoreThread(id, (error) => {
         if (taskButton && !taskButton.isConnected) return;
         state.setError(
           error instanceof Error ? error.message : "Could not restore the conversation.",
@@ -303,6 +342,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           {["Timeline", "Dependencies"].map((v, i) => (
             <button
               key={v}
+              ref={timeline === (i === 0) ? view : undefined}
               aria-pressed={timeline === (i === 0)}
               onClick={() => setTimeline(i === 0)}
             >
@@ -312,11 +352,12 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           ))}
         </div>
         <button
+          ref={add}
           className="soft-btn"
           disabled={disabled || !eligible.length}
-          onClick={() => {
+          onClick={(event) => {
             destination.start(threadId);
-            select("");
+            select("", event.currentTarget);
             setTitle("");
             setCreating(true);
           }}
@@ -337,7 +378,11 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
         <div className="pa-impact">
           <GitFork aria-hidden="true" />
           <div>
-            <button onClick={() => select(impact[0])}>
+            <button
+              key={impact[0]}
+              ref={trackButton}
+              onClick={(event) => select(impact[0], event.currentTarget)}
+            >
               <strong>
                 {name(byId.get(impact[0])!.parentId)} · {taskLabel(impact[0])}
               </strong>
@@ -426,12 +471,13 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                   return (
                     <button
                       key={t.taskId}
+                      ref={trackButton}
                       data-run={t.taskId}
                       data-status={t.stage ?? t.status}
                       data-impact={impact?.[0] === t.taskId}
                       data-blocked={!!blocked}
                       className="pa-node"
-                      onClick={() => select(t.taskId)}
+                      onClick={(event) => select(t.taskId, event.currentTarget)}
                       title={
                         source[t.source ?? "delegation"] + (links ? " · Depends on " + links : "")
                       }
@@ -521,11 +567,24 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
       >
         <Dialog.Portal>
           <Dialog.Overlay className="shade" />
-          <Dialog.Content className="dialog pa-detail" onKeyDown={(e) => e.stopPropagation()}>
+          <Dialog.Content
+            ref={detail}
+            className="dialog pa-detail"
+            onKeyDown={(e) => e.stopPropagation()}
+            onCloseAutoFocus={(event) => {
+              preserveNewFocus(event);
+              if (event.defaultPrevented) return;
+              event.preventDefault();
+              const button = origin.current;
+              origin.current = null;
+              if (button?.isConnected && !button.disabled) button.focus();
+              else focusBoard();
+            }}
+          >
             <div className="row">
               <Dialog.Title>{creating ? "Add task" : task && taskLabel(task.taskId)}</Dialog.Title>
               <span className="spacer" />
-              <Dialog.Close disabled={saving} className="icon" aria-label="Close task">
+              <Dialog.Close ref={close} disabled={saving} className="icon" aria-label="Close task">
                 <X />
               </Dialog.Close>
             </div>
@@ -657,7 +716,12 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                           <p role="alert">Tasks changed. Cancel and review the latest task.</p>
                         )}
                         <div className="pa-controls">
-                          <button type="button" disabled={saving} onClick={() => select(selected)}>
+                          <button
+                            autoFocus={mode === "delete"}
+                            type="button"
+                            disabled={saving}
+                            onClick={() => select(selected)}
+                          >
                             Cancel
                           </button>
                           <button className="primary-btn" disabled={!canSave}>
@@ -689,6 +753,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                             </button>
                           )}
                           <button
+                            data-action="rename"
                             disabled={disabled}
                             onClick={() => {
                               setTitle(task.title);
@@ -699,6 +764,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                             Rename
                           </button>
                           <button
+                            data-action="delete"
                             disabled={disabled}
                             onClick={() => {
                               setRevision(graph!.revision);
@@ -736,6 +802,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                     ) : (
                       !mode && (
                         <button
+                          data-action="links"
                           className="text-action"
                           disabled={disabled}
                           onClick={() => setMode("links")}
