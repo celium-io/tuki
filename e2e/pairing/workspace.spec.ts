@@ -519,6 +519,30 @@ test("workspace terminal requires an explicit grant and disconnecting removes th
   }
 });
 
+test("a paired workspace can ask a side question without sending it to the parent", async ({
+  workspace,
+  context,
+}) => {
+  const { desktop, close } = await openPairingHost(workspace);
+  const page = await context.newPage();
+  try {
+    await pair(desktop, page, false);
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill("Revise the garden twice");
+    await message.press("Enter");
+    await expect(desktop.getByText("Updated the garden notes.")).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await message.fill("/btw Confirm sunrise");
+    await button(page, "Send message").click();
+    await expect(page.locator(".side-view .message.agent")).toContainText("Confirm sunrise");
+    await expect(desktop.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
+    await expect(desktop.locator(".message.user")).toHaveCount(1);
+  } finally {
+    await page.close();
+    await close();
+  }
+});
+
 test("a narrow paired workspace chooses a live model for the next message", async ({
   workspace,
   context,

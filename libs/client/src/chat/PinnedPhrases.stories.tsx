@@ -21,7 +21,7 @@ const chat: Conversation = {
   entries: [],
   permissions: [],
   options: [],
-  commands: [],
+  commands: ["review", "side", "/btw"].map((name) => ({ name, description: name, hint: "" })),
   queue: [],
   images: [],
   paused: false,
@@ -170,11 +170,19 @@ export const SideChatCommand = meta.story({
     usePreferences.setState({ pinnedPhrases: [phrase(1, { text: "/side Explain this" })] });
   },
   play: async ({ canvas, userEvent }) => {
+    const editor = canvas.getByRole("textbox", { name: "Message" });
+    await userEvent.type(editor, "/");
+    await expect(await canvas.findByRole("option", { name: /\/review/ })).toBeVisible();
+    await expect(canvas.queryByRole("option", { name: /\/(side|btw)/ })).toBeNull();
+    await userEvent.clear(editor);
     await userEvent.click(canvas.getByRole("button", { name: "/side Explain this" }));
     await confirmPhrase("Insert");
-    await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue(
-      "/side Explain this",
-    );
+    await expect(editor).toHaveValue("/side Explain this");
+    await expect(canvas.getByText(/Remove \/side to send here/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Send message" })).toBeDisabled();
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Enter}");
+    await expect(editor).toHaveValue("/side Explain this");
     await expect(request).not.toHaveBeenCalled();
   },
 });
