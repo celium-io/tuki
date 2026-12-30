@@ -557,7 +557,11 @@ test("an offline host keeps its own review comments available for recovery", asy
     await button(desktop, "Unsaved edits · studio").click();
     const recovered = desktop.getByRole("dialog").getByRole("textbox");
     await expect(recovered).toHaveValue(/Review in studio/);
-    await button(desktop, "Discard local copy").click();
+    await desktop
+      .getByRole("button", {
+        name: /Discard local copy.*studio.*Plan comments.*source unavailable/,
+      })
+      .click();
     await button(desktop, "Discard changes").click();
     await expect(button(desktop, "Unsaved edits · studio")).toHaveCount(0);
     await button(desktop, "Unsaved edits").click();
@@ -650,8 +654,21 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await expect(output).toContainText("shell-after-switch");
       await button(desktop, "Terminal").click();
       await expect(button(desktop, "Allow once")).toHaveCount(0);
+      // Returning home remounts the workspace, but the disconnect belongs to the device.
+      const held = Promise.withResolvers<void>();
+      await phone.route("**/pair", async (route) => {
+        await held.promise;
+        await route.abort();
+      });
+      await button(phone, "Thread options").click();
+      await button(phone, "Disconnect this device").click();
+      await button(phone, "Disconnect").click();
+      await expect(button(phone, "Disconnecting…")).toBeDisabled();
       await phone.evaluate(() => window.dispatchEvent(new Event("tuki-show-chat")));
+      held.resolve();
       await expect(phone.getByLabel("Active host")).toHaveValue("");
+      await expect(button(phone, "Try again")).toBeEnabled();
+      await button(phone, "Cancel").click();
       await expect(phone.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
         "Stay on Desk",
       );

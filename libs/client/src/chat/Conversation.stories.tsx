@@ -348,6 +348,21 @@ export const SideChatTabs = meta.story({
     await expect(canvas.queryByRole("tab", { name: "Files" })).toBeNull();
     useChats.setState({
       threads: {
+        demo: thread,
+        side: sideThread,
+        side2: { ...sideThread, id: "side2", draft: "Private notes" },
+        literal: { ...sideThread, id: "literal", title: "#side Test strategy" },
+      },
+    });
+    await expect(await canvas.findByRole("tab", { name: "##side Test strategy" })).toHaveFocus();
+    await userEvent.click(canvas.getByRole("button", { name: "Add tab" }));
+    const choices = within(await within(document.body).findByRole("menu"));
+    for (const name of ["##side Test strategy", "#side2 Test strategy", "#side Test strategy"]) {
+      await expect(choices.getByRole("menuitem", { name })).toHaveAttribute("title", name);
+    }
+    await userEvent.keyboard("{Escape}");
+    useChats.setState({
+      threads: {
         demo: {
           ...thread,
           parentId: "source",
