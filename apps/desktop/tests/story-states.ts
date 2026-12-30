@@ -65,6 +65,7 @@ const phoneControls = new Set([
   "workspace-files-and-changes--html-link",
   "chat-reply-suggestions--retry",
   "chat-plan-review--add-comment",
+  "chat-plan-review--recover-comment",
   "chat-plan-review--changed-plan",
   "workspace-client--edit-approval",
   "workspace-client--incomplete-approval",
@@ -342,6 +343,18 @@ const required = new Map<string, string[]>([
   [
     "workspace-client--application",
     [
+      "toBeNull",
+      "toHaveValue",
+      "toHaveValue",
+      "toHaveAttribute",
+      "toHaveAttribute",
+      "toBeInTheDocument",
+      "toHaveValue",
+      "toHaveBeenCalled",
+      "toHaveBeenCalled",
+      "toHaveBeenCalled",
+      "toBeEnabled",
+      "toBeDisabled",
       "toHaveTextContent",
       "toBeEmptyDOMElement",
       "toHaveBeenCalled",
@@ -371,7 +384,26 @@ const required = new Map<string, string[]>([
   ],
   ["chat-reply-suggestions--pending", ["click", "toHaveFocus", "toBeDisabled"]],
   ["chat-reply-suggestions--retry", ["click", "toHaveTextContent", "toBeEnabled", "toHaveValue"]],
-  ["chat-plan-review--added", ["click", "toHaveBeenCalledExactlyOnceWith", "toBeNull", "toBeNull"]],
+  [
+    "chat-plan-review--recover-comment",
+    ["click", "toHaveAttribute", "click", "click", "toHaveValue", "toBeEnabled"],
+  ],
+  [
+    "chat-plan-review--added",
+    [
+      "click",
+      "toHaveTextContent",
+      "toHaveBeenCalled",
+      "toBeDisabled",
+      "toBeNull",
+      "toHaveBeenCalled",
+      "toHaveBeenCalledExactlyOnceWith",
+      "toBeNull",
+      "toBeNull",
+      "click",
+      "toHaveBeenCalledExactlyOnceWith",
+    ],
+  ],
   [
     "chat-plan-review--changed-plan",
     ["click", "toBeDisabled", "toHaveFocus", "toHaveTextContent", "toHaveBeenCalled"],
@@ -605,6 +637,36 @@ const required = new Map<string, string[]>([
       "click",
       "toBeVisible",
       "toBeVisible",
+      "click",
+      "toHaveBeenLastCalledWith",
+      "toBeNull",
+      "click",
+      "toBeNull",
+      "selectOptions",
+      "click",
+      "toBeEnabled",
+      "toBeNull",
+      "toHaveAttribute",
+      "toHaveAttribute",
+      "toBeNull",
+      "toHaveValue",
+      "toHaveValue",
+      "click",
+      "click",
+      "toHaveBeenLastCalledWith",
+      "toHaveValue",
+      "toBeNull",
+      "click",
+      "toHaveBeenLastCalledWith",
+      "toBeNull",
+      "toHaveValue",
+      "type",
+      "click",
+      "click",
+      "toHaveTextContent",
+      "toBeVisible",
+      "toHaveValue",
+      "toBeNull",
     ],
   ],
   ["workspace-github--resolved-discussion", ["click", "toBeVisible", "click", "toBeNull"]],
@@ -1892,6 +1954,11 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(button("Starting…")).toBeDisabled();
     case "chat-reply-suggestions--retry":
       return expect(button("Retry failed")).toBeEnabled();
+    case "chat-plan-review--recover-comment":
+      await expect(page.getByRole("textbox", { name: /Unfinished comment/ })).toHaveValue(
+        "Check the report",
+      );
+      return expect(button("Discard local copy")).toBeInViewport({ ratio: 1 });
     case "chat-plan-review--changed-plan":
       await expect(page.getByRole("checkbox")).not.toBeChecked();
       return expect(button("Add to draft")).toBeDisabled();

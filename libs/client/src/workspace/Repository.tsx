@@ -4,7 +4,7 @@ import "./workspace.css";
 import { useGitJob } from "./useGitJob";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowDownToLine, ArrowUpFromLine, GitBranch, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   GitOperation,
   RepositoryAction,
@@ -118,6 +118,13 @@ function RepositoryActions({
 }) {
   const host = useHost();
   const job = useGitJob();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [section, setSection] = useState<Section>(cloneOnly ? "Clone" : from ? "History" : "Sync");
   const [start, setStart] = useState(from ? "refs/heads/" + from : undefined);
   const [status, setStatus] = useState("");
@@ -135,7 +142,7 @@ function RepositoryActions({
         if (current) setInfo(result);
       })
       .catch((reason: Error) => {
-        if (current) setError(reason.message);
+        if (current) setError((previous) => previous || reason.message);
       });
     return () => {
       current = false;
@@ -159,6 +166,21 @@ function RepositoryActions({
     window.dispatchEvent(new Event("tuki:git-changed"));
     setRefresh((n) => n + 1);
   }
+  function startAction(action: Review["action"]): Review["action"] {
+    if (action.type === "clone") return { ...action, job: job.start() };
+    if (action.type === "update") {
+      const { operation } = action;
+      switch (operation.type) {
+        case "fetch":
+        case "pull":
+        case "push":
+        case "merge":
+        case "completeMerge":
+          return { ...action, operation: { ...operation, job: job.start() } };
+      }
+    }
+    return action;
+  }
   async function confirm(reviewed = review) {
     const review = reviewed;
     setStatus("");
@@ -173,13 +195,7 @@ function RepositoryActions({
           type: "repository",
           root,
           target,
-          action:
-            review.action.type === "update" &&
-            (review.action.operation.type === "push" ||
-              review.action.operation.type === "merge" ||
-              review.action.operation.type === "completeMerge")
-              ? { ...review.action, operation: { ...review.action.operation, job: job.start() } }
-              : review.action,
+          action: startAction(review.action),
         });
         if (folder) {
           setCheckout(folder);
@@ -191,6 +207,9 @@ function RepositoryActions({
             reload();
             setStatus(outcomes.resolveConflict);
           } else if (review.action.operation.type === "fetch") {
+            job.finish();
+            setStatus(outcomes.fetch);
+            // Keep the selected remote mounted while refreshing its counts.
             setInfo(
               await host.platform.remote.request({
                 type: "repository",
@@ -199,12 +218,16 @@ function RepositoryActions({
                 action: { type: "inspect" },
               }),
             );
-            setStatus(outcomes.fetch);
           } else done(outcomes[review.action.operation.type]);
         }
       }
     } catch (reason) {
-      if (review?.action.type === "update" && review.action.operation.type !== "fetch") reload();
+      // Untracking the checkout can remove this dialog during a fetch.
+      if (!mounted.current) return host.report(reason);
+      if (review?.action.type === "update") {
+        if (review.action.operation.type === "fetch") setRefresh((n) => n + 1);
+        else reload();
+      }
       setError(reason instanceof Error ? reason.message : "Git action failed.");
       setReview(undefined);
     } finally {

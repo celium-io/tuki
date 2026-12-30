@@ -5,5 +5,5 @@
     "erasableSyntaxOnly": true,
     "lib": ["ES2025", "ESNext.TypedArrays", "DOM", "DOM.Iterable"]
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "notifications/*.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts"]
 }

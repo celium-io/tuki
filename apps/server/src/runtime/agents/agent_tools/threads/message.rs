@@ -1,7 +1,7 @@
 //! A viewer can release one live MCP call. The call keeps the arguments and
 //! rechecks its original grant under the mutation lock before staging anything.
 use super::{Arc, Caller, Contract, Data, Hub, Result, Task, Thread, Value, check_target, start};
-use crate::runtime::{Duration, uuid};
+use crate::runtime::{Duration, delegation, uuid};
 use serde::Deserialize;
 use tokio::{sync::oneshot, time::Instant};
 use tuki_protocol::{AgentMessageRequest, AgentMessages};
@@ -56,8 +56,12 @@ impl Send {
     fn target<'a>(&self, hub: &Hub, d: &'a Data, caller: &Caller) -> Result<&'a Thread> {
         caller.check_launch(d)?;
         let source = &d.threads[&caller.id];
-        if self.message.trim().is_empty() || self.message.chars().count() > 32000 {
-            return Err("Enter a message of up to 32000 characters.".into());
+        if !delegation::valid_message(&self.message) {
+            return Err(format!(
+                "Enter a message of up to {} characters.",
+                delegation::MAX_TASK_CHARS
+            )
+            .into());
         }
         if let Some(contract) = &self.output_schema {
             contract.check()?;

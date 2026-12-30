@@ -5,7 +5,7 @@ import { mkdtempDisposableSync, readFileSync, unlinkSync, writeFileSync } from "
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { serverTests } from "@tuki/testing/paths";
+import { peersDir } from "@tuki/testing/paths";
 import assert from "node:assert/strict";
 import {
   useServer,
@@ -875,7 +875,7 @@ for (const version of ["v1", "v2"]) {
             version: "1",
             command: [
               process.execPath,
-              join(serverTests, "session-options.ts"),
+              join(peersDir, "session-options.ts"),
               version + "-" + scenario,
             ],
             env: {},
@@ -1746,7 +1746,7 @@ test("a v2 parent losing its automatic prompt acknowledgement grants no retry au
       name: "Lost receipt",
       enabled: true,
       version: "1",
-      command: [process.execPath, join(serverTests, "capabilities.ts"), "--workspace", "v2"],
+      command: [process.execPath, join(peersDir, "capabilities.ts"), "--workspace", "v2"],
       env: { TUKI_TEST_WAKE_LOG: log },
     },
   });
@@ -1831,16 +1831,72 @@ test("a deleted owner cannot leave a permanent blocker on a different manual tas
   assert.ok(!(await graph()).tasks.some((item) => item.taskId === manual.taskId));
 });
 
+test("delegation counts Unicode characters before trimming drafts and bounds results in bytes", async (t) => {
+  const p = await savedParent(t);
+  const title = "🌱".repeat(120);
+  const task = "🌱".repeat(32_000);
+  const links = async () => (await entries(p.threadId)).filter((e) => e.type === "delegation");
+  const access = (enabled: boolean) =>
+    p.access(enabled, requiredChat(p.client, p.threadId).workspaceTools!.revision);
+  await access(false);
+  for (const [name, text] of [
+    [title, "א".repeat(16_001)],
+    [title, task],
+    ["  Check  ", "  Review  "],
+  ] as const) {
+    const draft = await p.call(t, "delegate_task", { title: name, task: text });
+    assert.equal(draft.status, "awaiting_user", draft.error);
+    assert.equal(draft.title, name.trim());
+    const link = (await links()).at(-1)!;
+    const child = (await snapshot(link.childId)).threads[link.childId]!;
+    assert.equal(child.title, name.trim());
+    assert.equal(child.draft, text.trim());
+  }
+  assert.match((await launch(t, p, task, { title })).error, /workspace tools/i);
+  await access(true);
+  for (const start of [false, true]) {
+    const tooLong = start ? /input schema/ : /delegation limits/;
+    for (const [invalid, expected] of [
+      [{ task: task + "א" }, tooLong],
+      [{ task: " " + "a".repeat(32_000) }, tooLong],
+      [{ title: title + " " }, tooLong],
+      [{ title: "\u2003" }, /delegation limits/],
+      [{ task: " \n" }, /delegation limits/],
+    ] as const) {
+      const rejected = await p.call(t, "delegate_task", {
+        start,
+        title: "Review",
+        task: "Check",
+        ...invalid,
+      });
+      assert.match(rejected.error, expected);
+    }
+  }
+  assert.equal((await links()).length, 3);
+  const run = await launch(t, p, task, { title });
+  const result = await p.call(t, "task_wait", { taskId: run.taskId });
+  assert.equal(result.status, "completed");
+  assert.equal(result.truncated, true);
+  const reply = "Received: " + task;
+  assert.ok((await entries(run.threadId)).some((e) => e.type === "agent" && e.text === reply));
+  assert.ok(reply.startsWith(result.result));
+  assert.equal(Buffer.byteLength(result.result), 31_998);
+});
+
 test("delegation rejects unknown explicit model IDs before creating a child", async (t) => {
   const p = await savedParent(t);
   const count = async () => (await snapshot(p.threadId)).chat.delegatedTasks?.length ?? 0;
   const before = await count();
   for (const name of ["delegate_task", "tuki_thread_launch"]) {
-    const result = await p.call(t, name, {
-      ...(name === "delegate_task" ? { start: true, task: "Check" } : { message: "Check" }),
-      title: "Review",
-      model: "unknown-full-model",
-    });
+    const choose = (model: string) =>
+      p.call(t, name, {
+        ...(name === "delegate_task" ? { start: true, task: "Check" } : { message: "Check" }),
+        title: "Review",
+        model,
+      });
+    assert.match((await choose("🌱".repeat(129))).error, /input schema/);
+    assert.match((await choose("\u2003")).error, /1 to 128 characters/);
+    const result = await choose("🌱".repeat(128));
     assert.match(String(result.error), /demo.*other/);
     assert.equal(result.threadId, undefined);
     assert.equal(await count(), before);

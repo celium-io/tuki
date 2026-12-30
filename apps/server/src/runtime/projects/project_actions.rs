@@ -415,7 +415,11 @@ impl Hub {
     async fn action_files(&self, root: &str) -> Result<Definitions> {
         self.data.lock().await.check(root)?;
         let result = load(root).await;
-        if result.is_err() {
+        // Contention defers validation. Only a failed read invalidates the shared review.
+        if result
+            .as_ref()
+            .is_err_and(|error| !error.is::<workspace::GitBusy>())
+        {
             self.data.lock().await.action_reviews.remove(root);
         }
         result

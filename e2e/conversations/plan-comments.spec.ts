@@ -6,6 +6,8 @@ import { test } from "../fixtures/scripted-workspace.ts";
 
 const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const canLeave = (page: Page) =>
+  page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
 
 test("plan feedback leaves a live approval and queue untouched in a narrow pane", async ({
   workspace,
@@ -20,8 +22,18 @@ test("plan feedback leaves a live approval and queue untouched in a narrow pane"
   const step = button(page, "Comment on step 2");
   await expect(step).toBeInViewport({ ratio: 1 });
   await step.click();
-  await page.getByRole("dialog").getByLabel("Comment").fill("Wait for the report.");
+  const comment = page.getByRole("dialog").getByLabel("Comment");
+  await comment.fill("Wait for the report.");
+  await comment.dispatchEvent("keydown", { key: "Enter", ctrlKey: true, isComposing: true });
+  await expect(comment).toBeVisible();
+  await comment.dispatchEvent("keydown", { key: "Enter", metaKey: true, keyCode: 229 });
+  await expect(comment).toBeVisible();
+  expect(await canLeave(page)).toBe(false);
+  await comment.press("Escape");
+  await button(page, "Keep editing").click();
+  await expect(comment).toHaveValue("Wait for the report.");
   await button(page, "Add comment").click();
+  expect(await canLeave(page)).toBe(false);
   await button(page, "Review comments (1)").click();
   await button(page, "Add to draft").click();
   for (const viewer of [desktop, page]) {
@@ -32,6 +44,7 @@ test("plan feedback leaves a live approval and queue untouched in a narrow pane"
   }
   await button(desktop, "Deny").click();
   await expect(page.getByText("Permission: deny")).toBeVisible();
+  expect(await canLeave(page)).toBe(true);
 });
 
 test("a lost plan feedback reply cannot replay a saved note after another viewer edits the draft", async ({
@@ -76,6 +89,7 @@ test("a lost plan feedback reply cannot replay a saved note after another viewer
   await button(web, "Comment on step 1").click();
   await web.getByRole("dialog").getByLabel("Comment", { exact: true }).fill("Include the park.");
   await button(web, "Add comment").click();
+  expect(await canLeave(web)).toBe(false);
   await button(web, "Review comments (1)").click();
   await button(web, "Add to draft").click();
   await expect(button(web, "Adding…")).toBeDisabled();
@@ -87,9 +101,11 @@ test("a lost plan feedback reply cannot replay a saved note after another viewer
   await message(desktop).fill(edited);
   await expect(web.locator("#prompt")).toHaveValue(edited);
   await expect(web.getByRole("dialog").getByRole("alert")).toContainText("Check your draft");
+  expect(await canLeave(web)).toBe(false);
   expect(attempts).toBe(1);
   await button(web, "Add to draft").click();
   await expect(web.getByRole("dialog")).toHaveCount(0);
+  expect(await canLeave(web)).toBe(true);
   await expect(message(web)).toHaveValue(edited);
   await expect(message(desktop)).toHaveValue(edited);
   expect(attempts).toBe(2);
@@ -241,6 +257,9 @@ for (const version of ["v1", "v2"]) {
         release();
         await expect(dialog.getByRole("alert")).toContainText("Check your draft");
         await expect(dialog.getByText("Check the detour.")).toBeVisible();
+        await expect(dialog.getByText("Include the park.")).toBeVisible();
+        await expect(message(other)).toHaveValue("Edited elsewhere");
+        expect(await canLeave(web)).toBe(false);
       }
       await button(page, "Add to draft").click();
       const draft =
@@ -251,6 +270,7 @@ for (const version of ["v1", "v2"]) {
         await expect(file(viewer)).toBeVisible();
       }
       expect(await prompts()).toHaveLength(4);
+      if (page === web) expect(await canLeave(web)).toBe(true);
       await button(page, "Send message").click();
       await expect.poll(async () => (await prompts()).length).toBe(5);
       const blocks = (await prompts()).at(-1).params.prompt;

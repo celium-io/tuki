@@ -41,7 +41,7 @@ tasks:
       - "tests/integration/*.test.ts"
       - "host.ts"
       - "/apps/server/src/runtime/viewers/phones/devices.rs"
-      - "/apps/server/tests/*.ts"
+      - "/libs/testing/peers/capabilities.ts"
       - "/libs/testing/package.json"
       - "/libs/testing/phone-host.ts"
       - "/libs/testing/paths.ts"
@@ -56,6 +56,8 @@ tasks:
     deps: ["~:build", "server:build"]
     inputs:
       - "tests/launcher.test.ts"
+      - "/libs/testing/web-host.ts"
+      - "/libs/testing/package.json"
       - "host.ts"
       - "start.ts"
       - "/libs/testing/paths.ts"
@@ -68,6 +70,7 @@ tasks:
     inputs:
       - "@group(sources)"
       - "@group(shared)"
+      - "/libs/testing/web-host.ts"
       - "/libs/testing/package.json"
       - "/libs/testing/phone-host.ts"
       - "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"

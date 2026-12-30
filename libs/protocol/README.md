@@ -24,7 +24,7 @@ Run these from the repository root.
 
 | Path | Purpose |
 | --- | --- |
-| `src/lib.rs` | Client and server messages, the private launcher descriptor, profile directory names, protocol versions and the agent and browser types |
+| `src/lib.rs` | Client and server messages, private launcher descriptors (`RunningServer`, `RunningWebHost`), the web child's `WebHostReady` reply, profile directory names, protocol versions and the agent and browser types |
 | [src/workspace/project.rs](src/workspace/project.rs) | Optional project action resource class and local job summaries. Omit unchanged jobs from workspace patches and send an empty list when the last job exits. |
 | `src/workspace/boards.rs` | On-demand drawing reads and revision-checked saves. Viewer actions manage grants. `PendingBoard` lists open requests for the owner’s Inbox. `BoardLoss` tells a guest whether to wait, and never distinguishes a deleted, archived or revoked board. Peer actions only request, read, save or leave a board on the original server. |
 | `src/workspace.rs`, `src/workspace/` | Named workspace commands for thread organization, projects, GitHub, workflows, phone access, push registration, transcript paging and on-demand activity timelines controlled by the shared Thread profiler setting |
@@ -33,6 +33,8 @@ Run these from the repository root.
 | `bindings/` | Generated TypeScript. Never edit it by hand. |
 
 ## Rules and pitfalls
+
+- Keep the `WorkspaceCommand` enum in [workspace.rs](src/workspace.rs). Define payloads and nested actions in the [domain modules](src/workspace/) and re-export them through the same facade. A check limited to the facade missed untyped payloads after a move. The [boundary tests](../../.github/quality/boundaries.test.ts) check both locations. For a move, run `moon run protocol:check-bindings` and expect no generated diff.
 
 - A change in wording could hide a Whiteboard conflict or replace a draft warning. Give recoverable [viewer failures](src/workspace/viewer.rs) a stable code at the Rust source and keep the display message for older clients. Only match text when the host omits the code. Check a reworded failure and an unknown code with familiar text in the [transport tests](../client/src/transport/transport.test.ts).
 

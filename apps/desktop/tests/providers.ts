@@ -5,6 +5,7 @@ import { mkdtemp, rm, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { workspaceWindow } from "../../../e2e/fixtures/desktop-window.ts";
 import { serverEnvironment } from "@tuki/testing/server-environment";
 
 const require = createRequire(import.meta.url);
@@ -56,7 +57,7 @@ try {
     args: ["--user-data-dir=" + join(root, "profile"), "."],
     env,
   });
-  const page = await app.firstWindow();
+  const page = await workspaceWindow(app);
   await page.waitForURL((url) => url.protocol === "file:");
   await page.route("https://models.dev/**", (route) => route.abort());
   const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });

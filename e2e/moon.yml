@@ -33,10 +33,8 @@ fileGroups:
     - "/apps/web/host.ts"
     - "/apps/web/start.ts"
     - "/libs/testing/server-environment.ts"
-    - "/libs/testing/peers/agent.ts"
-    - "/libs/testing/peers/app.ts"
-    - "/libs/testing/peers/github.ts"
-    - "/apps/server/tests/*.ts"
+    - "/libs/testing/peers/*.ts"
+    - "!/libs/testing/peers/own-suggestions.ts"
 
 tasks:
   test:
@@ -61,8 +59,10 @@ tasks:
       - "@group(harness)"
       - "**/*.spec.ts"
       - "/apps/desktop/tests/**/*.spec.ts"
+      - "fixtures/{account,display,question}.ts"
       - "fixtures/browser-flow.ts"
       - "fixtures/desktop.ts"
+      - "fixtures/desktop-window.ts"
       - "fixtures/phone-browser.ts"
       - "fixtures/scripted-workspace.ts"
     options:

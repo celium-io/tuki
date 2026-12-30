@@ -155,6 +155,12 @@ test("project rules, READMEs and shared skills have real commands and links", as
   for (const path of [...packages, "AGENTS.md", "README.md", "DEVELOPMENT.md", ...skills]) {
     const file = new URL(path, root);
     const text = await readFile(file, "utf8").catch(() => assert.fail("Missing " + path));
+    if (path === "README.md" || path === "DEVELOPMENT.md") {
+      const heading = path === "README.md" ? "How it fits together" : "Architecture and storage";
+      const inventory = text.split("## " + heading)[1]?.split(/^## /m)[0];
+      for (const app of packages.filter((pkg) => pkg.startsWith("apps/")))
+        assert.ok(inventory?.includes("](" + app + ")"), path + " must list " + app);
+    }
     if (skills.includes(path)) {
       assert.ok(declared.includes(path), "Missing repository input " + path);
       assert.ok(rules.includes("](" + path + ")"), "AGENTS.md must link to " + path);

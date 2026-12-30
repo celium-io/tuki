@@ -79,10 +79,10 @@ test("app chat pins the selection, commits a reviewed batch once and keeps the c
   await restartAfter(0);
   const other = await connect(undefined, true);
   t.after(() => other.close());
-  async function done() {
+  async function done(viewer = other) {
     await t.waitFor(
       async () => {
-        const state = await read(other);
+        const state = await read(viewer);
         assert.ok(!state.pending || state.pending.type === "review");
       },
       { timeout: 15000 },
@@ -109,14 +109,39 @@ test("app chat pins the selection, commits a reviewed batch once and keeps the c
     );
   }
   await chat({ type: "configure", revision: 1, policy: { mode: "askFirst" } });
+  const started = Date.now();
   await send("One", 2);
   const preview = (await done()).pending;
   assert.ok(preview?.type === "review");
+  assert.ok(preview.expires >= started + 300_000 && preview.expires <= Date.now() + 300_000);
+  assert.equal(preview.expires, ((await read(other)).pending as typeof preview).expires);
   assert.equal(preview.changes[0]?.before?.id, first.id);
   assert.equal(preview.changes[0]?.after.fields.star, true);
   assert.equal((await rows())[0]?.revision, 1);
   await chat({ type: "resolve", id: preview.id, approve: false }, other);
   assert.equal((await done()).history.at(-1)?.result.type, "declined");
+  await send("One", 2);
+  const ignored = (await done()).pending;
+  assert.ok(ignored?.type === "review");
+  {
+    using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"));
+    db.exec("PRAGMA busy_timeout=5000");
+    db.exec(
+      "CREATE TRIGGER skip_exchange BEFORE INSERT ON app_exchanges BEGIN SELECT RAISE(IGNORE); END",
+    );
+    try {
+      await chat({ type: "resolve", id: ignored.id, approve: true }, other);
+      const failure = await done();
+      assert.ok(!failure.history.some((exchange) => exchange.id === ignored.id));
+      assert.deepEqual(
+        (await rows()).map((row) => row.revision),
+        [1, 1],
+      );
+      assert.match(failure.error ?? "", /No changes saved/);
+    } finally {
+      db.exec("DROP TRIGGER skip_exchange");
+    }
+  }
   await send("One", 2);
   const next = (await done()).pending;
   assert.ok(next?.type === "review");
@@ -199,4 +224,66 @@ test("app chat pins the selection, commits a reviewed batch once and keeps the c
   });
   assert.deepEqual(separate.history, []);
   assert.equal(separate.settings.policy.mode, "readOnly");
+
+  const reviewer = await connect(undefined, true);
+  t.after(() => reviewer.close());
+  // The last selected row is outside the first viewer and agent pages.
+  for (let i = 2; i < 50; i++) {
+    await app({
+      type: "records",
+      target,
+      change: { type: "create", fields: { title: String(i) } },
+    });
+  }
+  const page = (after: typeof choice | null) =>
+    app({
+      type: "records",
+      target,
+      change: { type: "list", trash: false, after },
+    }) as Promise<AppRows>;
+  const firstPage = await page(null);
+  assert.deepEqual(Object.keys(firstPage.items[0]!).sort(), ["fields", "id", "revision"]);
+  assert.ok(firstPage.next);
+  const selection = [...firstPage.items, ...(await page(firstPage.next)).items].map(
+    ({ id, revision }) => ({ id, revision }),
+  );
+  assert.equal(selection.length, 50);
+  const last = selection.at(-1)!;
+  const ask = (selection: (typeof choice)[], text = "Count", revision = 3) =>
+    chat({
+      type: "send",
+      agent: "Test assistant",
+      model: "Detailed",
+      text,
+      scope: "selected",
+      revision,
+      selection,
+    });
+  await assert.rejects(ask([...selection, last]), /selection/);
+  await assert.rejects(ask([...selection.slice(1), last]), /Duplicate selection/);
+  await assert.rejects(
+    ask([...selection.slice(0, -1), { ...last, revision: last.revision + 1 }]),
+    /Selection changed/,
+  );
+  await assert.rejects(ask([{ ...last, id: crypto.randomUUID() }]));
+  await ask(selection);
+  assert.match((await done(reviewer)).history.at(-1)!.answer, /50 selected/);
+
+  await chat({ type: "configure", revision: 3, policy: { mode: "askFirst" } });
+  await ask(selection, "One", 4);
+  const review = (await done(reviewer)).pending;
+  assert.ok(review?.type === "review");
+  assert.ok(
+    review.changes.length > 0 && !review.changes.some((change) => change.before?.id === last.id),
+  );
+  await app({ type: "records", target, change: { type: "delete", row: last } }, reviewer);
+  await chat({ type: "resolve", id: review.id, approve: true });
+  const rejected = await done(reviewer);
+  assert.match(rejected.error ?? "", /records changed/);
+  assert.ok(!rejected.history.some((exchange) => exchange.id === review.id));
+  assert.deepEqual((await page(null)).items, firstPage.items);
+  await assert.rejects(
+    ask([{ ...last, revision: last.revision + 1 }], "Count", 4),
+    /Selection changed/,
+  );
 });

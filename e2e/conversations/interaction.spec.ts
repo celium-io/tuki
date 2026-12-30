@@ -112,6 +112,18 @@ test("Escape in a queue edit preserves the edit and the pending approval", async
 
 test.describe("short phone", () => {
   test.use({ hasTouch: true, ignoreHTTPSErrors: true, viewport: { width: 568, height: 320 } });
+  async function checkSendSize(phone: Page, name: "Send message" | "Queue message") {
+    const control = button(phone, name);
+    await expect(control).toBeInViewport({ ratio: 1 });
+    await expect(control).toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
+    await expect(control).toHaveCSS("background-clip", "padding-box");
+    const bounds = (await control.boundingBox())!;
+    expect(bounds).toMatchObject({ width: 44, height: 44 });
+    expect(await control.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual([32, 32]);
+    expect(await control.locator("svg").boundingBox()).toMatchObject({ width: 18, height: 18 });
+    return bounds;
+  }
+
   test("approval, queue and a long draft leave room for reading and sending", async ({
     workspace,
     context,
@@ -128,6 +140,7 @@ test.describe("short phone", () => {
       await expect(button(desktop, "New phrase")).toBeVisible();
       await desktop.keyboard.press("Escape");
       await expect(button(phone, "Review directions")).toBeVisible();
+      await checkSendSize(phone, "Send message");
       await send(desktop, "approval");
       await expect(button(phone, "Allow once")).toBeVisible();
       for (const viewer of [desktop, phone]) {
@@ -142,11 +155,12 @@ test.describe("short phone", () => {
       await send(desktop, "Second");
       await expect(phone.getByText("Second", { exact: true })).toBeVisible();
       await message(phone).fill("More details\n".repeat(12));
-      await expect(button(phone, "Queue message")).toBeInViewport({ ratio: 1 });
+      const queue = await checkSendSize(phone, "Queue message");
       await expect(phone.locator(".transcript-scroll")).toBeVisible();
       await expect(phone.locator(".approval .request-body")).toBeInViewport({ ratio: 1 });
       await expect(button(phone, "Allow once")).toBeInViewport({ ratio: 1 });
-      await button(phone, "Queue message").tap();
+      // Tap the transparent rim outside the colored circle.
+      await phone.touchscreen.tap(queue.x + 3, queue.y + queue.height / 2);
       await expect(desktop.locator(".prompt-queue .row span")).toHaveCount(3);
       await button(phone, "Allow once").tap();
       await expect(desktop.getByText(/Received: More details/)).toBeVisible();

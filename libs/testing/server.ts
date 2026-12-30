@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createInterface } from "node:readline";
-import { githubPeer, peer, serverBinary, serverTests } from "./paths.ts";
+import { githubPeer, peer, serverBinary, peersDir } from "./paths.ts";
 import { serverEnvironment } from "./server-environment.ts";
 
 import type { ChildProcessByStdio } from "node:child_process";
@@ -106,7 +106,7 @@ async function start({
         TUKI_CODEX_COMMAND:
           noAdapters || noCodex
             ? undefined
-            : JSON.stringify([process.execPath, join(serverTests, codexScript), codexFlag]),
+            : JSON.stringify([process.execPath, join(peersDir, codexScript), codexFlag]),
         TUKI_WORKFLOW_KEYS_FILE: join(profile.path, "workflow-keys.json"),
         TUKI_WORKSPACE: scratch ? undefined : workspace,
         TUKI_MANAGED_HOME: undefined,

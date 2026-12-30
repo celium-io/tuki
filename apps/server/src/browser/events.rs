@@ -627,8 +627,7 @@ mod tests {
         refuses_popup(&browser, &cdp, &mut out).await;
     }
 
-    #[tokio::test]
-    async fn accepted_popup_closes_with_its_tab() {
+    async fn accepted_popup() -> (Browser, Cdp, UnboundedReceiver<String>, String) {
         let (browser, cdp, mut out, tab) = agent_tab().await;
         browser.update(&tab, |t| t.popup_url = Some("https://example.org/".into()));
         browser.adopt_popup(&cdp, "page", "child", "paused");
@@ -641,6 +640,60 @@ mod tests {
         }
         let popup = browser.list().tabs[1].id.clone();
         while out.try_recv().is_ok() {}
+        (browser, cdp, out, popup)
+    }
+
+    #[tokio::test]
+    async fn headless_popup_is_loading_without_a_frame_start() {
+        let (browser, cdp, _out, popup) = accepted_popup().await;
+        let state = browser.list();
+        assert!(!state.tabs[0].loading);
+        assert_eq!(state.tabs[1].url, "https://example.org/");
+        assert!(state.tabs[1].agent_owned);
+        assert!(
+            state.tabs[1].loading,
+            "a pending headless popup looked finished"
+        );
+
+        // A noopener popup can report only the end of the first load.
+        let stopped = |frame: &str| {
+            browser.handle(
+                &cdp,
+                &Event {
+                    method: "Page.frameStoppedLoading".into(),
+                    params: json!({"frameId":frame}),
+                    session: Some("paused".into()),
+                },
+            );
+        };
+        stopped("subframe");
+        assert!(browser.list().tabs[1].loading);
+        stopped("child");
+        assert!(!browser.list().tabs[1].loading);
+        assert_eq!(browser.list().tabs[1].id, popup);
+    }
+
+    #[tokio::test]
+    async fn headless_popup_crash_before_commit_ends_the_load() {
+        let (browser, cdp, _out, popup) = accepted_popup().await;
+        browser.handle(
+            &cdp,
+            &Event {
+                method: "Inspector.targetCrashed".into(),
+                params: json!({}),
+                session: Some("paused".into()),
+            },
+        );
+        let state = browser.list();
+        assert!(!state.tabs[1].loading);
+        assert!(state.tabs[1].error.is_some());
+        assert!(!browser.tabs().tabs[&popup].popup_loading);
+        assert!(state.tabs[0].error.is_none());
+    }
+
+    #[tokio::test]
+    async fn accepted_popup_closes_with_its_tab() {
+        let (browser, _cdp, mut out, popup) = accepted_popup().await;
         browser.close(&popup).await;
         let closed = command(out.try_recv().unwrap(), "Target.closeTarget");
         assert_eq!(closed["params"]["targetId"], "child");

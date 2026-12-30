@@ -273,6 +273,20 @@ function checkSource(file: string, source: string) {
   if (file.startsWith("apps/server/src/runtime/agents/")) {
     assert.doesNotMatch(source, /\bviewers::thread_commands\b/, "Share actions on Thread");
   }
+  if (file.endsWith("/viewers/app_chat.rs")) {
+    assert.doesNotMatch(
+      source,
+      /\b(?:ChatTurn|SubmitAppChanges|SaveAppExchange)\b|\bapp_chats\.(?:insert|remove)\(/,
+      "Keep turn ownership and saves in runtime/apps",
+    );
+  }
+  if (file.endsWith("/viewers/app_chat.rs") || file.startsWith("apps/server/src/runtime/apps/")) {
+    assert.doesNotMatch(
+      source,
+      /\bRecordOperation::Read\b/,
+      "Check the entire app selection in one storage operation",
+    );
+  }
   if (file.endsWith("/viewers/thread_commands.rs")) {
     assert.doesNotMatch(
       source,
@@ -287,7 +301,17 @@ function checkSource(file: string, source: string) {
       "Storage must not dispatch viewer or backup commands",
     );
   }
-  if (file === "libs/protocol/src/workspace.rs") {
+  if (file.endsWith("/viewers/commands.rs")) {
+    assert.doesNotMatch(
+      source,
+      /\.(?:used_as_blocker|edit_work|compose_thread|reopen_project|board_readers)\(/,
+      "Keep task, conversation and project decisions in their runtime modules",
+    );
+  }
+  if (
+    file === "libs/protocol/src/workspace.rs" ||
+    file.startsWith("libs/protocol/src/workspace/")
+  ) {
     assert.doesNotMatch(
       source,
       /\b(?:query|action|command):\s*(?:serde_json::)?Value\b/,
@@ -336,7 +360,7 @@ function checkSource(file: string, source: string) {
 test("applications consume libraries through their public entry points and own their runtimes", () => {
   const sources = files.filter(
     (f) =>
-      /^(?:apps\/(?:cli\/src|desktop\/src|docs|website|web|mobile|server\/(?:src|notifications))|libs\/(?:client\/src|packaging|testing|protocol\/src))\/.+\.(?:[mc][jt]s|[jt]sx?|rs|astro)$/.test(
+      /^(?:apps\/(?:cli\/src|desktop\/src|docs|website|web|mobile|push-relay|server\/src)|libs\/(?:client\/src|packaging|testing|protocol\/src))\/.+\.(?:[mc][jt]s|[jt]sx?|rs|astro)$/.test(
         f,
       ) && !/\.(?:test|stories)\.[jt]sx?$|\/tests(?:\/|\.rs$)/.test(f),
   );
@@ -524,6 +548,7 @@ function checkLocalCommands(projects: MoonProject[]) {
     ["root", "capture-docs", ["client:build-storybook"]],
     ["root", "capture-website", ["website:build"]],
     ["root", "capture-workspace", ["desktop:build", "web:build", "server:build"]],
+    ["website", "preview-check", ["website:build"]],
     ["docs", "preview-check", ["docs:build"]],
   ] as const)
     assert.deepEqual(
@@ -676,6 +701,7 @@ test("the boundary check rejects platform code, private imports and client-aware
     ["apps/mobile/main.ts", 'import { report } from "@tuki/client/src/chat/store"'],
     ["apps/mobile/main.ts", 'export { mount } from "../../libs/client/src/main"'],
     ["apps/desktop/src/main.ts", "void import(`@tuki/mobile/pairing`)"],
+    ["apps/push-relay/relay.ts", 'import "../server/src/browser/helper.ts"'],
     ["apps/web/main.tsx", 'import "@tuki/testing/paths"'],
     ["libs/client/src/main.ts", 'import "../../testing/paths.ts"'],
     ["apps/web/main.tsx", 'import "../../e2e/fixtures/desktop.ts"'],
@@ -703,6 +729,8 @@ test("the boundary check rejects platform code, private imports and client-aware
       "viewers::thread_commands::answer(t);",
     ],
     ["apps/server/src/runtime/viewers/thread_commands.rs", "t.chat.paused = false;"],
+    ["apps/server/src/runtime/viewers/app_chat.rs", "data.app_chats.insert(app, turn);"],
+    ["apps/server/src/runtime/apps/request.rs", "RecordOperation::Read { id: row.id }"],
     [
       "apps/server/src/runtime/conversations/lifecycle.rs",
       "hub.receive(&id, generation, json!(event)).await?;",
@@ -725,6 +753,8 @@ test("the boundary check rejects platform code, private imports and client-aware
     ["libs/client/src/app/SidePanel.tsx", 'import { report } from "../host/host"'],
     ["libs/client/src/chat/Composer.tsx", "void window.tuki.remote.request(command)"],
     ["libs/protocol/src/workspace.rs", "Terminal { command: Value }"],
+    ["libs/protocol/src/workspace/thread.rs", "Thread { action: serde_json::Value }"],
+    ["apps/server/src/runtime/viewers/commands.rs", "if data.used_as_blocker(task_id) {}"],
     ["apps/server/build.rs", 'let page = include_str!("index.html");'],
     ["apps/server/src/main.rs", "router.fallback_service(ServeDir::new(path));"],
   ] as const;

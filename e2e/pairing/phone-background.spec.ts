@@ -13,8 +13,9 @@ import {
   type Page,
 } from "@playwright/test";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
+import { workspaceWindow } from "../fixtures/desktop-window.ts";
 import { desktopOptions, type ScriptedWorkspace } from "../fixtures/scripted-workspace.ts";
-import { peer, serverTests, startWeb } from "@tuki/testing/paths";
+import { peer, peersDir, startWeb } from "@tuki/testing/paths";
 
 const prompt = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 let dir: string, descriptor: string;
@@ -31,7 +32,7 @@ test.beforeEach(async () => {
 
 async function open(script: `${string}.ts`, remote?: Record<string, string>, standalone = false) {
   const data = join(dir, "profile");
-  const adapter = resolve(serverTests, script);
+  const adapter = resolve(peersDir, script);
   const env: Record<string, string> = {
     ...process.env,
     ...remote,
@@ -65,7 +66,7 @@ async function open(script: `${string}.ts`, remote?: Record<string, string>, sta
   app = await electron.launch(desktopOptions(env));
   electronProcess = app.process();
   expect(await app.evaluate(({ app }) => app.getPath("userData"))).toBe(data);
-  const desktop = await app.firstWindow();
+  const desktop = await workspaceWindow(app);
   await expect(prompt(desktop)).toBeVisible();
   return desktop;
 }

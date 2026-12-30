@@ -16,7 +16,7 @@ export function agentCommands(
   async function installAgent(
     selection: Parameters<Native["install"]>[0],
     revision?: string,
-  ): Promise<InstalledAgent[]> {
+  ): Promise<InstalledAgent[] | "cancelled"> {
     if (!native) throw new Error("Open Tuki in Electron to install agents.");
     if (host.agents.getState().installing)
       throw new Error("Finish installing the other provider first.");
@@ -26,15 +26,23 @@ export function agentCommands(
     report({ stage: "Preparing" });
     try {
       const entry = await native.install(selection, report);
+      if (!entry) return "cancelled";
       report({ stage: "Finishing" });
-      return await (entry
-        ? request({
-            type: "saveAgent",
-            id: entry.id,
-            agent: entry.agent,
-            revision: revision ?? null,
-          })
-        : request({ type: "agents" }));
+      const saved = await request({
+        type: "saveAgent",
+        id: entry.id,
+        agent: entry.agent,
+        revision: revision ?? null,
+      });
+      const current = saved.find((item) => item.id === id);
+      if (
+        !current ||
+        current.version !==
+          (selection.source === "registry" ? selection.version : entry.agent.version) ||
+        (current.installId ?? undefined) !== entry.agent.installId
+      )
+        throw new Error("Could not confirm the installed agent.");
+      return saved;
     } finally {
       host.agents.setState({ installing: undefined });
     }

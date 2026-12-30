@@ -180,7 +180,9 @@ export function Agents({ onClose }: { onClose: () => void }) {
                 void run(
                   "Updating " + name + "…",
                   async () => {
-                    setInstalled(host, await api.install(update!.id, update!.version, revision));
+                    const result = await api.install(update!.id, update!.version, revision);
+                    if (result === "cancelled") return;
+                    setInstalled(host, result);
                     setNotice(name + " " + update!.version + " installed.");
                   },
                   at,
@@ -289,6 +291,7 @@ export function Agents({ onClose }: { onClose: () => void }) {
                         "Setting up " + agent.name + "…",
                         async () => {
                           const result = await useDetected!(agent);
+                          if (result === "cancelled") return;
                           setInstalled(host, result);
                           if (result.some((item) => item.id === agent.id && item.enabled))
                             setNotice(agent.name + " added.");
@@ -330,9 +333,9 @@ export function Agents({ onClose }: { onClose: () => void }) {
                         "Installing " + entry.name + "…",
                         async () => {
                           const result = await api.install(entry.id, entry.version);
+                          if (result === "cancelled") return;
                           setInstalled(host, result);
-                          if (registryInstallation(result, entry.id)?.version === entry.version)
-                            setNotice(entry.name + " " + entry.version + " installed.");
+                          setNotice(entry.name + " " + entry.version + " installed.");
                         },
                         at,
                       )

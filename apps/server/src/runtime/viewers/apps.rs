@@ -2,12 +2,9 @@
 use crate::app_definition::Definition;
 use crate::runtime::{Hub, LabFeature, Result, uuid};
 use crate::storage::{
-    AppChange, Operation, RecordChange, RecordCursor, RecordOperation, RecordQuery,
+    AppChange, AppOperation, AppResult, RecordChange, RecordOperation, RecordQuery,
 };
-use tuki_protocol::{
-    AppCommand, AppPage, AppReceipt, AppRecords, AppReply, AppRowKey, AppRows, AppSummary,
-    RecordReply,
-};
+use tuki_protocol::{AppCommand, AppPage, AppRecords, AppReply, AppRowKey, AppRows, RecordReply};
 
 fn records(change: AppRecords) -> Result<RecordOperation> {
     let update = |row: AppRowKey, change| RecordOperation::Change {
@@ -18,10 +15,7 @@ fn records(change: AppRecords) -> Result<RecordOperation> {
     Ok(match change {
         AppRecords::List { trash, after } => RecordOperation::List(RecordQuery {
             trash,
-            after: after.map(|row| RecordCursor {
-                id: row.id,
-                revision: row.revision,
-            }),
+            after,
             limit: Some(30),
             ..Default::default()
         }),
@@ -51,29 +45,22 @@ impl Hub {
     ) -> Result<AppReply> {
         self.data.lock().await.require_lab(LabFeature::Apps)?;
         let publish = matches!(action, AppCommand::Publish { .. });
-        let write = match action {
+        let op = match action {
             AppCommand::Chat { target, action } => {
                 return self.app_chat(target, action).await.map(AppReply::Chat);
             }
-            AppCommand::List { after } => {
-                let apps: Vec<AppSummary> =
-                    serde_json::from_value(self.store.run(Operation::Apps { after }).await?)?;
-                return Ok(AppReply::List(apps));
-            }
+            AppCommand::List { after } => AppOperation::Apps { after },
             AppCommand::Open {
                 app,
                 revision,
                 draft,
             } => {
-                let data = self.store.run(Operation::ReadApp { id: app }).await?;
-                if data["revision"] != revision {
+                let data = self.store.read_app(app).await?;
+                if data.revision != revision {
                     return Err("App changed. Reopen it from Apps.".into());
                 }
-                let document = &data[if draft { "draft" } else { "current" }];
-                if document.is_null() {
-                    return Err("This version is unavailable.".into());
-                }
-                let definition = Definition::parse(&serde_json::to_vec(document)?)?;
+                let definition = if draft { data.draft } else { data.current }
+                    .ok_or("This version is unavailable.")?;
                 return Ok(AppReply::Open(AppPage {
                     name: definition.name().into(),
                     views: definition.visible_views(),
@@ -83,42 +70,43 @@ impl Hub {
                 name,
                 fields,
                 layout,
-            } => Operation::CreateApp {
+            } => AppOperation::CreateApp {
                 definition: Definition::starter(name, fields, layout)?,
             },
-            AppCommand::Publish { app, revision } => Operation::ChangeApp {
+            AppCommand::Publish { app, revision } => AppOperation::ChangeApp {
                 id: app,
                 expected: revision,
                 change: AppChange::Publish,
             },
-            AppCommand::Records { target, change } => {
-                let operation = records(change)?;
-                let list = matches!(operation, RecordOperation::List(_));
-                let op = Operation::Records {
-                    app: target.app,
-                    published: target.published,
-                    view: target.view,
-                    operation,
-                };
-                if list {
-                    let page: AppRows = serde_json::from_value(self.store.run(op).await?)?;
-                    return Ok(AppReply::Records(RecordReply::List(page)));
-                }
-                op
-            }
+            AppCommand::Records { target, change } => AppOperation::Records {
+                app: target.app,
+                published: target.published,
+                view: target.view,
+                operation: records(change)?,
+            },
         };
-        let record = matches!(write, Operation::Records { .. });
-        let receipt = self.store.run(write).await?;
+        let reply = match self.store.app(op).await? {
+            AppResult::Catalog(entries) => {
+                return Ok(AppReply::List(
+                    entries
+                        .into_iter()
+                        .map(|entry| entry.summary)
+                        .collect::<Vec<_>>(),
+                ));
+            }
+            AppResult::Rows { items, next } => {
+                return Ok(AppReply::Records(RecordReply::List(AppRows {
+                    items: items.into_iter().map(|r| r.row).collect(),
+                    next,
+                })));
+            }
+            AppResult::Receipt(receipt) if publish => AppReply::Publish(receipt),
+            AppResult::Receipt(receipt) => AppReply::CreateDraft(receipt),
+            AppResult::Row(_) => AppReply::Records(RecordReply::Changed),
+            _ => return Err("Unexpected app response".into()),
+        };
         self.data.lock().await.apps_revision = uuid();
         self.notify();
-        if record {
-            return Ok(AppReply::Records(RecordReply::Changed));
-        }
-        let receipt: AppReceipt = serde_json::from_value(receipt)?;
-        Ok(if publish {
-            AppReply::Publish(receipt)
-        } else {
-            AppReply::CreateDraft(receipt)
-        })
+        Ok(reply)
     }
 }

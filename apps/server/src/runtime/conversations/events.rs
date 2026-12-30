@@ -229,6 +229,7 @@ impl Thread {
                     }
                     self.profile.detach(&positions);
                     self.entries.retain(|e| !remove(e));
+                    self.rows_removed();
                     if self.task_revision.is_some() {
                         self.task_revision = Some(uuid());
                     }

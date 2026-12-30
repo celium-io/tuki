@@ -1,7 +1,7 @@
 import { recoverable } from "../host/recovery";
-import { editorDrafts, useDiscard } from "../host/editorDrafts";
+import { useDiscard } from "../host/editorDrafts";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { PatchExcerpt } from "./PatchExcerpt";
 import { RelativeTime } from "../app/RelativeTime";
 import {
@@ -14,29 +14,33 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { useEffect, useState, useRef } from "react";
+
 import type {
-  GithubAction,
   GithubDetail,
   LocalCheck,
   GithubHistory,
   GithubTrends,
   GithubPeriod,
   GithubKind,
-  GithubItem,
   GithubLink,
   GithubLinkMode,
-  GithubReviewLines,
   GithubWrite,
 } from "@tuki/protocol";
 import { GithubReview } from "./GithubApproval";
-import { LineComment, type LineDraft, ReviewThreads, useReviewReplies } from "./ReviewThreads";
+import { LineComment, ReviewThreads, useReviewReplies } from "./ReviewThreads";
 import { WebLink } from "../WebLink";
 import { failurePercent, rateChange, runDuration, runState, runSummary } from "./githubRuns";
-import { usePreferences } from "../preferences/store";
-import { primaryRoot } from "../model/projects";
-import { useChatActions, useChats } from "../chat/store";
-import { useHost } from "../host/host";
+import { useChatActions } from "../chat/store";
+import { perHost, useHost } from "../host/host";
+import {
+  useGithubNavigation,
+  tabs,
+  type Project,
+  type Tab,
+  type allRuns,
+} from "./githubNavigation";
+import { useGithubDrafts, type Fields, type MessageDraft } from "./githubDrafts";
+import { useGithubActions, type PanelAction } from "./githubActions";
 
 const Description = recoverable(() => import("../chat/Answer"));
 function Updated({ value }: { value: string }) {
@@ -49,60 +53,9 @@ function Updated({ value }: { value: string }) {
     <>Unknown date</>
   );
 }
-const tabs = { pull: "Pull requests", issue: "Issues", run: "Actions", linked: "Linked" };
 const kinds = { pull: "Pull request", issue: "Issue", run: "Run" };
-type Tab = keyof typeof tabs;
-type MessageDraft = { body: string; event: string };
-type Project = import("@tuki/protocol").GithubProject;
-type Page = import("@tuki/protocol").GithubPage;
-type PanelAction = Extract<
-  GithubAction,
-  { type: "conversation" | "reviewLines" | "link" | "write" | "logs" | "diff" }
->;
-type Target = { kind: GithubKind; id: string };
-function draftKey(repo?: string, kind?: GithubKind, item?: GithubItem) {
-  return JSON.stringify([repo, kind, item?.id, item?.head, item?.base, item?.state]);
-}
-// A changed pull or issue must never receive stale text automatically. Keep the old
-// version available to copy, even after the user starts a fresh draft.
-function versionedDrafts<T>(describe: (draft: T) => string) {
-  const useDraft = editorDrafts<Map<string, T>>();
-  return function useVersion(key: string, version: string) {
-    const [all, save, read] = useDraft(key);
-    function write(next: T | undefined, ...expected: [] | [T | undefined]) {
-      const entries = new Map(read());
-      if (expected.length && entries.get(version) !== expected[0]) return;
-      if (next === undefined) entries.delete(version);
-      else entries.set(version, next);
-      save(entries.size ? entries : undefined);
-    }
-    const earlier = Array.from(all ?? []).flatMap(([id, draft]) =>
-      id === version
-        ? []
-        : [
-            {
-              text: describe(draft),
-              discard: () => {
-                const entries = new Map(read());
-                if (entries.get(id) !== draft) return;
-                entries.delete(id);
-                save(entries.size ? entries : undefined);
-              },
-            },
-          ],
-    );
-    return [all?.get(version), write, earlier] as const;
-  };
-}
-const useMessageDraft = versionedDrafts<MessageDraft>((d) => d.body || d.event);
-const useLineDraft = versionedDrafts<LineDraft>((d) => d.body);
-type Fields = { title: string; body: string; state: string; base?: string; draft: boolean };
-const useFields = versionedDrafts<Fields>((d) => [d.title, d.body].join("\n\n"));
-const useIssueDraft = versionedDrafts<{ title: string; description: string }>((d) =>
-  [d.title, d.description].join("\n\n"),
-);
-const allRuns = { workflowId: "", workflow: "", branch: "" };
-
+let nextHost = 0;
+const panelHost = perHost(() => ++nextHost);
 export function Github({
   threadId,
   disabled,
@@ -114,6 +67,7 @@ export function Github({
   trackedId?: string;
   link?: GithubLink;
 }) {
+  const host = useHost();
   const [running, setRunning] = useState(false);
   const [open, setOpen] = useState(false);
   return (
@@ -163,13 +117,19 @@ export function Github({
             <X size={16} />
           </Dialog.Close>
           <GithubPanel
-            key={JSON.stringify([threadId, trackedId])}
+            key={JSON.stringify([
+              panelHost(host),
+              threadId,
+              trackedId,
+              link?.repo,
+              link?.kind,
+              link?.id,
+            ])}
             close={() => setOpen(false)}
             initialLink={link}
             trackedId={trackedId}
             threadId={threadId}
-            running={running}
-            setRunning={setRunning}
+            setBusy={setRunning}
           />
         </Dialog.Content>
       </Dialog.Portal>
@@ -182,347 +142,75 @@ function GithubPanel({
   initialLink,
   trackedId,
   threadId,
-  running,
-  setRunning,
+  setBusy,
 }: {
   close: () => void;
   initialLink?: GithubLink;
   threadId: string;
   trackedId?: string;
-  running: boolean;
-  setRunning: (value: boolean) => void;
+  setBusy: (value: boolean) => void;
 }) {
-  const host = useHost();
-  const [project, setProject] = useState<Project>();
-  const [tab, setTab] = useState<Tab>(initialLink ? "linked" : "pull");
-  const [filter, setFilter] = useState("open");
-  const [page, setPage] = useState(1);
-  const [target, setTarget] = useState<Target | undefined>(
-    () => initialLink && { kind: initialLink.kind, id: initialLink.id },
-  );
-  const [items, setItems] = useState<Page>();
-  const [history, setHistory] = useState<GithubHistory>();
-  const [days, setDays] = useState(0);
-  const [trends, setTrends] = useState<GithubTrends>();
-  const [runFilter, setRunFilter] = useState(allRuns);
-  const [detail, setDetail] = useState<GithubDetail>();
-  const [extra, setExtra] = useState<string>();
-  const [changes, setChanges] = useState<GithubReviewLines>();
-  const scope = JSON.stringify([threadId, trackedId]);
-  const [uncertain, setUncertain] = useState(() => new Set<string>());
-  const [drafting, setDrafting] = useState(false);
-  const [edit, setEdit] = useState(false);
-  const [review, setReview] = useState<GithubWrite>();
-  const [refresh, setRefresh] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const repo = project?.repo;
-  const replies = useReviewReplies(repo, scope);
-  const [base, setBase] = useState<{ repo: string; branch: string }>();
-  useEffect(() => {
-    if (!repo || tab !== "pull" || target) return;
-    let current = true;
-    void host.platform.remote
-      .request({
-        type: "github",
-        threadId,
-        trackedId,
-        repo,
-        action: { type: "defaultBranch" },
-      })
-      .then((branch) => {
-        if (current) setBase({ repo, branch });
-      })
-      .catch(() => {
-        if (current) setBase(undefined);
-      });
-    return () => {
-      current = false;
-    };
-  }, [host, threadId, trackedId, repo, tab, target]);
-
-  const item = detail?.item;
-  const messageKey = draftKey(repo, target?.kind, item);
-  const key = JSON.stringify([scope, messageKey]);
-  const [emptyLine, selectLine] = useState<{ key: string; line: LineDraft }>();
-  const kind = target?.kind ?? tab;
-  const identity = JSON.stringify([
-    scope,
-    repo,
+  const nav = useGithubNavigation(threadId, trackedId, initialLink);
+  const { selection, project, result, navigate, link, root, defaultBranch } = nav;
+  const { target, tab, days } = selection;
+  const [form, setForm] = useState<{
+    visit: typeof nav.visit;
+    type: "edit" | "draft";
+  }>();
+  const mode = form?.visit === nav.visit ? form.type : undefined;
+  const drafts = useGithubDrafts(nav, mode === "draft");
+  const {
     kind,
-    item?.id,
-    !item && kind === "pull" ? project?.branch : undefined,
-  ]);
-  const [lineDraft, writeLine, lines] = useLineDraft(identity, messageKey);
-  const [message, writeMessage, messages] = useMessageDraft(identity, messageKey);
-  const [fields, writeFields, edits] = useFields(
-    identity,
-    JSON.stringify([item?.updatedAt, item?.head, item?.state]),
-  );
-  const refreshRequired = uncertain.has(messageKey);
-  function checkedDiscussion(key: string) {
-    setUncertain((previous) => {
-      if (!previous.has(key)) return previous;
-      const next = new Set(previous);
-      next.delete(key);
-      return next;
-    });
-  }
-  function setLineDraft(line?: LineDraft) {
-    selectLine(line ? { key, line } : undefined);
-    writeLine(line?.body ? line : undefined);
-  }
-  function setMessage(next?: MessageDraft) {
-    writeMessage(next && (next.body || next.event !== "comment") ? next : undefined);
-  }
-  const thread = useChats((s) => s.threads[threadId]);
-  const folders = usePreferences((s) => s.trackedRepositories[thread?.workspace ?? ""]);
-  const links = (thread?.githubLinks ?? project?.links ?? []).filter(
-    (l) =>
-      l.trackedId === trackedId ||
-      (!trackedId && !folders?.some((folder) => folder.id === l.trackedId)),
-  );
-  const link = links.find(
-    (l) =>
-      l.trackedId === trackedId && l.repo === repo && l.kind === target?.kind && l.id === target.id,
-  );
-  const pullRevision = link?.kind === "pull" ? link.revision : undefined;
-  // An old linked number must never be opened against a replacement origin.
-  const origin = useRef(initialLink?.repo);
-  useEffect(() => {
-    let current = true;
-    setLoading(true);
-    setError("");
-    setExtra(undefined);
-    setChanges(undefined);
-    setItems(undefined);
-    if (!days) setHistory(undefined);
-    setTrends(undefined);
-    setDetail(undefined);
-    async function load() {
-      const info = await host.platform.remote.request({
-        type: "github",
-        trackedId,
-        threadId,
-        repo: "",
-        action: { type: "project" },
-      });
-      if (!current) return;
-      setProject(info);
-      const changed = origin.current && origin.current !== info.repo;
-      origin.current = info.repo;
-      if (changed) {
-        setTarget(undefined);
-        setDays(0);
-        setRunFilter(allRuns);
-        setPage(1);
-        setEdit(false);
-        setReview(undefined);
-        setNotice("");
-        setRefresh((n) => n + 1);
-        return;
-      }
-      if (target) {
-        const data = await host.platform.remote.request({
-          type: "github",
-          trackedId,
-          threadId,
-          repo: info.repo,
-          action: { type: "read", ...target },
-        });
-        if (current) {
-          setDetail(data);
-          // A pull can load successfully while its discussion request failed.
-          if (data.reviewThreads && !data.moreReviewThreads)
-            checkedDiscussion(draftKey(info.repo, target.kind, data.item));
-        }
-      } else if (tab === "run") {
-        const { workflowId, branch } = runFilter;
-        if (days) {
-          const data = await host.platform.remote.request({
-            type: "github",
-            trackedId,
-            threadId,
-            repo: info.repo,
-            action: { type: "trends", workflowId, branch, days },
-          });
-          if (current) setTrends(data);
-          return;
-        }
-        const data = await host.platform.remote.request({
-          type: "github",
-          trackedId,
-          threadId,
-          repo: info.repo,
-          action: { type: "history", workflowId, branch, page },
-        });
-        if (current) setHistory(data);
-      } else if (tab !== "linked") {
-        const data = await host.platform.remote.request({
-          type: "github",
-          trackedId,
-          threadId,
-          repo: info.repo,
-          action: { type: "list", kind: tab, state: filter, page },
-        });
-        if (current) setItems(data);
-      }
-    }
-    void load()
-      .catch((e) => {
-        if (current) setError(String(e));
-      })
-      .finally(() => {
-        if (current) setLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [threadId, trackedId, tab, page, filter, target, refresh, runFilter, days, pullRevision]);
-
-  async function run(action: PanelAction, repository = repo) {
-    if (!repository || running) return;
-    setError("");
-    setNotice("");
-    setRunning(true);
-    try {
-      const cmd = { type: "github", trackedId, threadId, repo: repository } as const;
-      if (action.type === "conversation") {
-        const page = await host.platform.remote.request({ ...cmd, action });
-        setDetail((current) => {
-          if (
-            current?.item.id !== action.id ||
-            current.item.head !== action.head ||
-            current.conversation?.before !== action.before
-          )
-            return current;
-          const existing = new Set(current.conversation.entries.map((e) => e.id));
-          return {
-            ...current,
-            conversation: {
-              ...page,
-              entries: [
-                ...page.entries.filter((e) => !existing.has(e.id)),
-                ...current.conversation.entries,
-              ],
-            },
-          };
-        });
-      } else if (action.type === "reviewLines") {
-        setChanges(await host.platform.remote.request({ ...cmd, action }));
-        setExtra(undefined);
-      } else if (action.type === "link") {
-        await host.platform.remote.request({ ...cmd, action });
-      } else if (action.type === "write") {
-        const result = await host.platform.remote.request({ ...cmd, action });
-        setReview(undefined);
-        setEdit(false);
-        const kind = action.change.type;
-        if (kind === "update" || kind === "createIssue" || kind === "createPull")
-          writeFields(undefined, fields);
-        if (kind === "reply") replies.set(action.change);
-        if (kind === "startDiscussion") {
-          selectLine(undefined);
-          writeLine(undefined, lineDraft);
-        }
-        if (kind === "comment" || kind === "review") writeMessage(undefined, message);
-        if ((kind === "createPull" || kind === "createIssue") && result.number)
-          setTarget({ kind: kind === "createPull" ? "pull" : "issue", id: String(result.number) });
-        setNotice("GitHub accepted the action.");
-        setRefresh((n) => n + 1);
-      } else {
-        setExtra(await host.platform.remote.request({ ...cmd, action }));
-        setChanges(undefined);
-      }
-    } catch (e) {
-      if (
-        action.type === "write" &&
-        (action.change.type === "startDiscussion" || action.change.type === "resolveDiscussion")
-      ) {
-        setUncertain((previous) => new Set(previous).add(messageKey));
-        setError(String(e) + " Refresh and check the discussion before trying again.");
-      } else
-        setError(
-          action.type === "write" && action.change.type === "reply"
-            ? String(e) + " Refresh the discussion and check for your reply before trying again."
-            : String(e),
-        );
-      setReview(undefined);
-    } finally {
-      setRunning(false);
-    }
-  }
-  function reset() {
-    setEdit(false);
-    setTarget(undefined);
-    setReview(undefined);
-    setNotice("");
-    setError("");
-  }
-  function changeLink(mode: GithubLinkMode) {
-    if (target) void run({ type: "link", ...target, mode, revision: link?.revision ?? null });
-  }
-  const { draftIssue, selectThread } = useChatActions();
-  const root = thread?.workspace;
-  const linked = useChats(({ threads, projectFolders }) => {
-    if (!root || !repo || target?.kind !== "issue") return;
-    const projectRoot = primaryRoot(projectFolders, root);
-    return Object.values(threads).find(
-      (t) =>
-        !t.sideChat &&
-        !t.archived &&
-        t.githubLinks?.some(
-          (l) =>
-            l.kind === "issue" && l.repo.toLowerCase() === repo.toLowerCase() && l.id === target.id,
-        ) &&
-        primaryRoot(projectFolders, t.workspace) === projectRoot,
-    );
-  });
-  const [issueDraft, writeIssue, issues] = useIssueDraft(
-    identity,
-    JSON.stringify([detail?.issueRevision, !!linked && !drafting]),
-  );
-  const earlier = [
-    ...lines,
-    ...messages,
-    ...edits,
-    ...issues,
-    ...(detail && kind === "pull" ? replies.earlier(detail) : []),
-  ];
+    earlier,
+    issueDraft,
+    writeIssue,
+    linked,
+    fields,
+    writeFields,
+    lineDraft,
+    setLineDraft,
+    message,
+    setMessage,
+    replies,
+    messageKey,
+  } = drafts;
+  const {
+    run,
+    accepted,
+    running,
+    openDraft,
+    review,
+    setReview,
+    error: actionError,
+    setError,
+    output,
+    conversation,
+    refreshRequired,
+    checkedDiscussion,
+  } = useGithubActions(nav, drafts, setBusy, close);
+  const { selectThread } = useChatActions();
   const guard = useDiscard(false, true);
-  async function openDraft(title: string, description: string) {
-    if (!repo || !root || !item || !detail?.issueRevision || running) return;
-    setRunning(true);
-    setError("");
-    try {
-      await draftIssue({
-        threadId,
-        trackedId,
-        root,
-        repo,
-        id: item.id,
-        revision: detail.issueRevision,
-        title,
-        description,
+  const repo = project?.repo;
+  const detail = result.type === "detail" ? result.detail : undefined;
+  const loading = result.type === "loading";
+  const error = actionError || (result.type === "error" ? result.error : "");
+  const edit = () => setForm({ visit: nav.visit, type: "edit" });
+  function changeLink(mode: GithubLinkMode) {
+    if (target)
+      void run({
+        type: "link",
+        ...target,
+        mode,
+        revision: link?.revision ?? null,
       });
-      writeIssue(undefined, issueDraft);
-      close();
-    } catch (reason) {
-      setError(String(reason) + " To refresh the issue, cancel this draft first.");
-    } finally {
-      setRunning(false);
-    }
   }
-
-  const listing = tab === "run" ? history : items;
   return (
     <>
       <Dialog.Description>
         {repo ?? "Use the GitHub origin and GitHub CLI login on this host."}
       </Dialog.Description>
       {error && <div role="alert">{error}</div>}
-      {notice && <p role="status">{notice}</p>}
+      {accepted && <p role="status">GitHub accepted the action.</p>}
       {refreshRequired && detail?.moreReviewThreads && !error && (
         <div role="alert">
           The discussion list is incomplete. Check GitHub for your change before trying again.
@@ -530,6 +218,9 @@ function GithubPanel({
             I checked GitHub
           </button>
         </div>
+      )}
+      {refreshRequired && detail && !detail.moreReviewThreads && !error && (
+        <div role="alert">Refresh and check the discussion before trying again.</div>
       )}
       {guard.dialog}
       <fieldset disabled={running || (loading && !days)}>
@@ -544,17 +235,14 @@ function GithubPanel({
               </button>
             </section>
           ))}
-        {!review && !edit && !drafting && (
+        {!review && !mode && (
           <nav aria-label="GitHub">
             {(Object.keys(tabs) as Tab[]).map((t) => (
               <button
                 key={t}
                 aria-pressed={tab === t}
                 onClick={() => {
-                  reset();
-                  setDays(0);
-                  setTab(t);
-                  setPage(1);
+                  navigate({ tab: t, days: 0, page: 1, target: undefined });
                 }}
               >
                 {tabs[t]}
@@ -562,8 +250,7 @@ function GithubPanel({
             ))}
             <button
               onClick={() => {
-                setRefresh((n) => n + 1);
-                setNotice("");
+                navigate({});
               }}
             >
               Refresh
@@ -582,7 +269,7 @@ function GithubPanel({
           />
         )}
         <div hidden={!!review}>
-          {drafting && detail && repo && root ? (
+          {mode === "draft" && detail && repo && root ? (
             <IssueDraft
               saved={issueDraft}
               write={writeIssue}
@@ -591,7 +278,7 @@ function GithubPanel({
               repo={repo}
               cancel={() => {
                 const back = () => {
-                  setDrafting(false);
+                  setForm(undefined);
                   setError("");
                 };
                 // Refresh is only available outside the form. Keep rejected edits for comparison.
@@ -604,28 +291,28 @@ function GithubPanel({
               linked={!!linked}
               confirm={openDraft}
             />
-          ) : edit && project && (kind === "pull" || kind === "issue") ? (
+          ) : mode === "edit" && project && (kind === "pull" || kind === "issue") ? (
             <Editor
-              defaultBranch={base?.repo === project.repo ? base.branch : ""}
+              defaultBranch={defaultBranch}
               fields={fields}
               write={writeFields}
               kind={kind}
               project={project}
               detail={detail}
-              cancel={() => setEdit(false)}
+              cancel={() => setForm(undefined)}
               review={setReview}
             />
           ) : target ? (
             <>
-              <button className="soft-btn" onClick={reset}>
+              <button className="soft-btn" onClick={() => navigate({ target: undefined })}>
                 Back to {tabs[tab]}
               </button>
               {detail && (
                 <Details
                   close={close}
-                  detail={detail}
+                  detail={conversation ? { ...detail, conversation } : detail}
                   kind={target.kind}
-                  edit={() => setEdit(true)}
+                  edit={edit}
                   issueAction={
                     target.kind === "issue" &&
                     (linked ? (
@@ -644,8 +331,7 @@ function GithubPanel({
                         disabled={!root || !detail.issueRevision}
                         onClick={() => {
                           setError("");
-                          setNotice("");
-                          setDrafting(true);
+                          setForm({ visit: nav.visit, type: "draft" });
                         }}
                       >
                         Draft thread
@@ -655,12 +341,12 @@ function GithubPanel({
                   link={link}
                   changeLink={changeLink}
                   run={run}
-                  extra={extra}
+                  extra={output?.type === "text" ? output.text : undefined}
                   lineEditor={
                     <LineComment
                       item={detail.item}
-                      changes={changes}
-                      draft={lineDraft ?? (emptyLine?.key === key ? emptyLine.line : undefined)}
+                      changes={output?.type === "lines" ? output.lines : undefined}
+                      draft={lineDraft}
                       setDraft={setLineDraft}
                       review={setReview}
                       refreshRequired={refreshRequired}
@@ -669,129 +355,13 @@ function GithubPanel({
                   refreshRequired={refreshRequired}
                   review={setReview}
                   replies={replies}
-                  message={message ?? { body: "", event: "comment" }}
+                  message={message}
                   setMessage={setMessage}
                 />
               )}
             </>
-          ) : tab === "linked" ? (
-            <>
-              {links.map((l) => (
-                <div key={l.revision} className="gh-link">
-                  <button
-                    className="gh-item"
-                    disabled={l.trackedId !== trackedId || l.repo !== repo}
-                    onClick={() => setTarget({ kind: l.kind, id: l.id })}
-                  >
-                    <strong>
-                      #{l.id} <bdi>{l.title}</bdi>
-                    </strong>
-                    <span>
-                      {l.trackedId !== trackedId || l.repo !== repo
-                        ? l.repo + " · watch inactive"
-                        : l.watching
-                          ? "Watching"
-                          : l.kind}{" "}
-                      · {l.status}
-                    </span>
-                  </button>
-                  <button
-                    className="soft-btn"
-                    aria-label={"Unlink #" + l.id}
-                    onClick={() =>
-                      void run(
-                        {
-                          type: "link",
-                          mode: "remove",
-                          id: l.id,
-                          kind: l.kind,
-                          revision: l.revision,
-                        },
-                        l.repo,
-                      )
-                    }
-                  >
-                    Unlink
-                  </button>
-                </div>
-              ))}
-              {project && !links.length && (
-                <p>Link an issue or watch a pull request to follow it here.</p>
-              )}
-            </>
           ) : (
-            <>
-              {tab !== "run" && project && (
-                <div className="gh-tools">
-                  <select
-                    aria-label="Filter by state"
-                    value={filter}
-                    onChange={(e) => {
-                      setFilter(e.target.value);
-                      setPage(1);
-                    }}
-                  >
-                    <option value="open">Open</option>
-                    <option value="closed">Closed</option>
-                    <option value="all">All</option>
-                  </select>
-                  <button className="primary-btn" onClick={() => setEdit(true)}>
-                    {tab === "issue" ? "New issue" : "New pull request"}
-                  </button>
-                </div>
-              )}
-              {tab === "run" ? (
-                <RunHistory
-                  close={close}
-                  days={days}
-                  setDays={setDays}
-                  trends={trends}
-                  history={history}
-                  filter={runFilter}
-                  change={(next) => {
-                    setDays(0);
-                    setRunFilter(next);
-                    setPage(1);
-                  }}
-                  open={(id) => setTarget({ kind: "run", id })}
-                />
-              ) : (
-                items?.items.map((item) => (
-                  <button
-                    key={item.id}
-                    className="gh-item"
-                    onClick={() => setTarget({ kind: tab, id: item.id })}
-                  >
-                    <strong>
-                      #{item.id} <bdi>{item.title}</bdi>
-                    </strong>
-                    <span>
-                      {item.author} · {item.state} · <Updated value={item.updatedAt} />
-                    </span>
-                  </button>
-                ))
-              )}
-              {!days && listing && !listing.items.length && <p>No items on this page.</p>}
-              {!days && (listing?.more || page > 1) && (
-                <div className="row">
-                  <button
-                    className="soft-btn"
-                    disabled={page === 1}
-                    onClick={() => setPage(page - 1)}
-                  >
-                    Previous
-                  </button>
-                  Page {page}
-                  <button
-                    className="soft-btn"
-                    disabled={!listing?.more}
-                    onClick={() => setPage(page + 1)}
-                  >
-                    Next
-                  </button>
-                </div>
-              )}
-            </>
+            <Listing nav={nav} run={run} edit={edit} close={close} />
           )}
         </div>
       </fieldset>
@@ -799,6 +369,145 @@ function GithubPanel({
   );
 }
 
+function Listing({
+  nav,
+  run,
+  edit,
+  close,
+}: {
+  nav: ReturnType<typeof useGithubNavigation>;
+  run: (action: PanelAction, repo?: string) => Promise<void>;
+  edit: () => void;
+  close: () => void;
+}) {
+  const {
+    visit: { trackedId },
+    selection: { tab, page, days, filter, runFilter },
+    navigate,
+    project,
+    links,
+    result,
+  } = nav;
+  const repo = project?.repo;
+  const items = result.type === "list" ? result.page : undefined;
+  const history = result.type === "history" ? result.history : undefined;
+  const trends = result.type === "trends" ? result.trends : undefined;
+  const listing = history ?? items;
+  return tab === "linked" ? (
+    <>
+      {links.map((l) => (
+        <div key={l.revision} className="gh-link">
+          <button
+            className="gh-item"
+            disabled={l.trackedId !== trackedId || l.repo !== repo}
+            onClick={() => navigate({ target: { kind: l.kind, id: l.id } })}
+          >
+            <strong>
+              #{l.id} <bdi>{l.title}</bdi>
+            </strong>
+            <span>
+              {l.trackedId !== trackedId || l.repo !== repo
+                ? l.repo + " · watch inactive"
+                : l.watching
+                  ? "Watching"
+                  : l.kind}{" "}
+              · {l.status}
+            </span>
+          </button>
+          <button
+            className="soft-btn"
+            aria-label={"Unlink #" + l.id}
+            onClick={() =>
+              void run(
+                {
+                  type: "link",
+                  mode: "remove",
+                  id: l.id,
+                  kind: l.kind,
+                  revision: l.revision,
+                },
+                l.repo,
+              )
+            }
+          >
+            Unlink
+          </button>
+        </div>
+      ))}
+      {project && !links.length && <p>Link an issue or watch a pull request to follow it here.</p>}
+    </>
+  ) : (
+    <>
+      {tab !== "run" && project && (
+        <div className="gh-tools">
+          <select
+            aria-label="Filter by state"
+            value={filter}
+            onChange={(e) => {
+              navigate({ filter: e.target.value, page: 1 });
+            }}
+          >
+            <option value="open">Open</option>
+            <option value="closed">Closed</option>
+            <option value="all">All</option>
+          </select>
+          <button className="primary-btn" onClick={edit}>
+            {tab === "issue" ? "New issue" : "New pull request"}
+          </button>
+        </div>
+      )}
+      {tab === "run" ? (
+        <RunHistory
+          close={close}
+          days={days}
+          setDays={(days) => navigate({ days })}
+          trends={trends}
+          history={history}
+          filter={runFilter}
+          change={(next) => {
+            navigate({ days: 0, runFilter: next, page: 1 });
+          }}
+          open={(id) => navigate({ target: { kind: "run", id } })}
+        />
+      ) : (
+        items?.items.map((item) => (
+          <button
+            key={item.id}
+            className="gh-item"
+            onClick={() => navigate({ target: { kind: tab, id: item.id } })}
+          >
+            <strong>
+              #{item.id} <bdi>{item.title}</bdi>
+            </strong>
+            <span>
+              {item.author} · {item.state} · <Updated value={item.updatedAt} />
+            </span>
+          </button>
+        ))
+      )}
+      {!days && listing && !listing.items.length && <p>No items on this page.</p>}
+      {!days && (listing?.more || page > 1) && (
+        <div className="row">
+          <button
+            className="soft-btn"
+            disabled={page === 1}
+            onClick={() => navigate({ page: page - 1 })}
+          >
+            Previous
+          </button>
+          Page {page}
+          <button
+            className="soft-btn"
+            disabled={!listing?.more}
+            onClick={() => navigate({ page: page + 1 })}
+          >
+            Next
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
 function TrendResults({ data, close }: { data: GithubTrends; close: () => void }) {
   const { current, previous, incomplete, end } = data;
   const delta =
@@ -920,7 +629,11 @@ function RunHistory({
             value={filter.workflowId}
             onChange={(e) => {
               const workflowId = e.target.value;
-              change({ ...filter, workflowId, workflow: workflows.get(workflowId) ?? "" });
+              change({
+                ...filter,
+                workflowId,
+                workflow: workflows.get(workflowId) ?? "",
+              });
             }}
           >
             <option value="">All workflows</option>
@@ -1511,7 +1224,14 @@ function Details({
                 review(
                   event === "comment"
                     ? { type: "comment", id, body }
-                    : { type: "review", id, head, base: item.base, event, body },
+                    : {
+                        type: "review",
+                        id,
+                        head,
+                        base: item.base,
+                        event,
+                        body,
+                      },
                 )
               }
             >

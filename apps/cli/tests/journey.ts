@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import { once } from "node:events";
 import {
   writeFileSync,
@@ -11,11 +12,13 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { serverEnvironment } from "@tuki/testing/server-environment";
-import type { RpcClient, View } from "@tuki/testing/workspace-rpc";
+import { checkWebHost } from "@tuki/testing/web-host";
+import { promptPeer } from "@tuki/testing/paths";
+import { connectViewer, waitForViewer } from "@tuki/testing/workspace-rpc";
 
 // Node accepts headers on a WebSocket handshake, unlike the DOM constructor.
 const BrowserSocket = WebSocket as typeof WebSocket &
@@ -29,35 +32,20 @@ async function pairedPrompt(
   revoke: () => void,
 ) {
   const signal = AbortSignal.timeout(20000);
-  const views: View[] = [];
-  const replies = new Map<number, { error?: string; code?: string }>();
-  // Keep observing patches while a command is pending. An answer and an
-  // acknowledgement can arrive in either order, even in the same read.
-  socket.onmessage = ({ data }) => {
-    const frame = JSON.parse(data);
-    if (frame.view) views.push(frame.view);
-    if (frame.id !== undefined) replies.set(frame.id, frame);
-  };
   async function waitFor(check: () => boolean) {
     while (!check()) {
       assert.equal(socket.readyState, WebSocket.OPEN);
       await once(socket, "message", { signal });
     }
   }
-  let sequence = 0;
-  async function send(command: Parameters<RpcClient["request"]>[0]) {
-    const id = ++sequence;
-    socket.send(JSON.stringify({ id, command }));
-    await waitFor(() => replies.has(id));
-    const reply = replies.get(id)!;
-    if (typeof reply.error === "string")
-      throw Object.assign(new Error(reply.error), { code: reply.code });
-  }
   try {
-    await once(socket, "open", { signal });
-    socket.send(JSON.stringify({ version: 1, cookie: true }));
-    await waitFor(() => views.length > 0);
-    assert.deepEqual(views[0]!.remoteAccess, {
+    const { views, request } = await waitForViewer(
+      signal,
+      connectViewer(socket, { version: 1, cookie: true }),
+    );
+    const send = (command: Parameters<typeof request>[0]) =>
+      waitForViewer(signal, request(command));
+    assert.deepEqual(views[0].remoteAccess, {
       id,
       expires,
       workspace: true,
@@ -66,10 +54,10 @@ async function pairedPrompt(
     await assert.rejects(send({ type: "phones", action: "list" }), /unavailable/);
     const provider = "registry-sample";
     const text = "checkpoint";
-    const { selected: threadId, threads } = views[0]!;
-    assert.deepEqual(Object.keys(threads!), [threadId]);
-    assert.equal(threads![threadId]!.workspace, root);
-    assert.equal(threads![threadId]!.provider, provider);
+    const { selected: threadId, threads } = views[0];
+    assert.deepEqual(Object.keys(threads), [threadId]);
+    assert.equal(threads[threadId]!.workspace, root);
+    assert.equal(threads[threadId]!.provider, provider);
     async function prompt(threadId: string, count: number) {
       await send({ type: "thread", threadId, action: { type: "setDraft", draft: text } });
       const start = views.length;
@@ -190,7 +178,6 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
   assert.notEqual(invoke("serve", "--lan", "--origin", "http://host.example").status, 0);
   assert.notEqual(invoke("pair", "--terminal").status, 0);
   const receipt = join(dir.path, "receipt");
-  const adapter = resolve(import.meta.dirname, "../../server/tests/prompt.ts");
   const setup = (
     profile: string,
     folder: string,
@@ -200,7 +187,7 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
   ) => {
     const answers = [
       folder,
-      ...(install ? [id, process.execPath, "y", JSON.stringify([adapter, receipt])] : [""]),
+      ...(install ? [id, process.execPath, "y", JSON.stringify([promptPeer, receipt])] : [""]),
       "local",
       "n",
       "",
@@ -285,6 +272,19 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
   await start(args, async () => {
     const descriptor = join(profile, "web.json");
     const active = readFileSync(descriptor, "utf8");
+    await checkWebHost(descriptor, async () => {
+      const { stdout } = await promisify(execFile)(program, ["--json", "status"], {
+        env,
+        windowsHide: true,
+        timeout: 15000,
+      });
+      const status = JSON.parse(stdout);
+      if (!status.browser) {
+        assert.equal(status.origin, null);
+        assert.match(status.warning, /offline/);
+      }
+      return status.browser;
+    });
     for (const patch of [{ phoneUnavailable: true }, { pid: 0 }]) {
       writeFileSync(descriptor, JSON.stringify({ ...JSON.parse(active), ...patch }));
       try {

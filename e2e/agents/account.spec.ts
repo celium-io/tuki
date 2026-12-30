@@ -14,7 +14,7 @@ for (const version of ["1", "2"]) {
     workspace,
   }) => {
     const status = join(workspace.dir, "account-status");
-    const desktop = await workspace.open("account.ts", {
+    const desktop = await workspace.open(`${import.meta.dirname}/../fixtures/account.ts`, {
       TUKI_TEST_ACCOUNT_ACP: version,
       TUKI_TEST_ACCOUNT_LOG: status,
       TUKI_TEST_EXTERNAL_AUTH: "1",
@@ -44,7 +44,7 @@ for (const version of ["1", "2"]) {
   }) => {
     const log = join(workspace.dir, "account.log");
     await writeFile(log, "");
-    const desktop = await workspace.open("account.ts", {
+    const desktop = await workspace.open(`${import.meta.dirname}/../fixtures/account.ts`, {
       TUKI_TEST_ACCOUNT_ACP: version,
       TUKI_TEST_ACCOUNT_LOG: log,
     });

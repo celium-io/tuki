@@ -157,14 +157,14 @@ export interface Platform {
     ): Promise<Account | Extract<import("@tuki/protocol").ServerMessage, { type: "question" }>>;
     list(): Promise<InstalledAgent[]>;
     detect?(): Promise<DetectedAgent[]>;
-    useDetected?(agent: DetectedAgent): Promise<InstalledAgent[]>;
+    useDetected?(agent: DetectedAgent): Promise<InstalledAgent[] | "cancelled">;
     catalog(): Promise<RegistryEntry[]>;
     install(
       id: string,
       version: string,
       revision?: string,
       previous?: string,
-    ): Promise<InstalledAgent[]>;
+    ): Promise<InstalledAgent[] | "cancelled">;
     enable(id: string, enabled: boolean, revision: string): Promise<InstalledAgent[]>;
     uninstall(id: string, revision: string): Promise<InstalledAgent[]>;
     clean(): Promise<{ removed: number; retained: number }>;

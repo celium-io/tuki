@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { connectViewer } from "./viewer.ts";
+import { connectViewer, waitForViewer } from "./viewer.ts";
 
 test("a failed viewer reports the handshake stage without exposing connection data", async () => {
   for (const opened of [false, true]) {
@@ -77,15 +77,43 @@ test("only the requesting viewer can complete its request", async () => {
   await b.client.close();
 });
 
+test("one viewer matches concurrent replies in reverse order", { timeout: 5000 }, async () => {
+  const { client, emit, id } = await viewer();
+  const projects = client.request({ type: "projects" });
+  const first = id();
+  const agents = client.request({ type: "agents" });
+  const second = id();
+  assert.notEqual(first, second);
+  emit({ id: second, value: [] });
+  assert.deepEqual(await agents, []);
+  emit({ id: first, value: { root: "sample", projects: ["sample"] } });
+  assert.deepEqual(await projects, { root: "sample", projects: ["sample"] });
+  await client.close();
+});
+
+test(
+  "a stalled viewer times out without waiting for a close frame",
+  { timeout: 5000 },
+  async () => {
+    const { client } = await viewer();
+    const controller = new AbortController();
+    const request = waitForViewer(controller.signal, client.request({ type: "projects" }));
+    controller.abort(new Error("Request deadline"));
+    await assert.rejects(request, /Request deadline/);
+    await client.close();
+  },
+);
+
 test("closing one viewer rejects only its outstanding requests", { timeout: 5000 }, async () => {
   const a = await viewer();
   const b = await viewer();
-  const lost = assert.rejects(a.client.requestRaw({ type: "projects" }), /closed/i);
+  const lost = assert.rejects(a.client.request({ type: "projects" }), /closed/i);
+  const alsoLost = assert.rejects(a.client.request({ type: "agents" }), /closed/i);
   const kept = b.client.requestRaw({ type: "projects" });
   await a.client.close();
   b.emit({ id: b.id(), value: 42 });
   assert.equal(await kept, 42);
-  await lost;
+  await Promise.all([lost, alsoLost]);
   await assert.rejects(a.client.requestRaw({ type: "projects" }), /closed/i);
   await b.client.close();
 });
