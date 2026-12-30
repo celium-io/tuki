@@ -52,8 +52,8 @@ function CodeView({
     file: string;
     top: number;
     left: number;
-    anchor: number;
-    head: number;
+    text: string;
+    selection: EditorState["selection"];
     focused: boolean;
   }>(undefined);
   useLayoutEffect(() => {
@@ -82,25 +82,28 @@ function CodeView({
     });
     editor.current = view;
     if (editable) view.focus();
-    const top = root ? fileSessions(owner).get(root)?.positions.get(filename) : undefined;
     const previous = location.current;
-    if (previous?.file === filename && !editable) {
-      const limit = view.state.doc.length;
+    location.current = undefined;
+    const restore = previous?.file === filename && !editable ? previous : undefined;
+    const top =
+      restore?.top ?? (root ? fileSessions(owner).get(root)?.positions.get(filename) : undefined);
+    if (restore) {
+      // A refresh supplies a whole file, with no edits to map the selection through.
       view.dispatch({
-        selection: {
-          anchor: Math.min(previous.anchor, limit),
-          head: Math.min(previous.head, limit),
-        },
+        selection:
+          restore.text === text
+            ? restore.selection
+            : { anchor: Math.min(restore.selection.main.head, initial.length) },
       });
-      if (previous.focused) view.focus();
-      view.scrollDOM.scrollTo(previous.left, previous.top);
-    } else if (top !== undefined) {
+      if (restore.focused) view.focus();
+    }
+    if (top !== undefined) {
       // CodeMirror adjusts the scroll anchor when it measures the real line height.
       // Apply the saved offset after that first layout.
       view.requestMeasure({
         read: () => top,
         write: (offset) => {
-          view.scrollDOM.scrollTop = offset;
+          view.scrollDOM.scrollTo(restore?.left ?? 0, offset);
         },
       });
     } else if (line && line <= view.state.doc.lines) {
@@ -134,8 +137,8 @@ function CodeView({
         file: filename,
         top: view.scrollDOM.scrollTop,
         left: view.scrollDOM.scrollLeft,
-        anchor: view.state.selection.main.anchor,
-        head: view.state.selection.main.head,
+        text,
+        selection: view.state.selection,
         focused: view.hasFocus,
       };
       editor.current = null;
