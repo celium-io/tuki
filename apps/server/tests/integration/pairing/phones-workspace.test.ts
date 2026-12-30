@@ -782,6 +782,8 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
     /unavailable/,
   );
   await t.waitFor(() => assert.ok(viewer.views.some((view) => view.side?.selected === side)));
+  // A viewer only receives removals for thread summaries it has already seen.
+  await t.waitFor(() => assert.ok(primary.views.some((view) => view.threads?.[side]?.sideChat)));
   await viewer.request({ type: "discardUnusedSideChat", threadId: side });
   await t.waitFor(() => assert.ok(primary.views.some((view) => view.threads?.[side] === null)));
 });
