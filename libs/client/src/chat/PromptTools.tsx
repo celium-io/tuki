@@ -28,7 +28,7 @@ interface Props {
 }
 
 export function PromptTools({
-  thread: { id, draft, handoffPosition },
+  thread: { id, draft, draftGeneration, handoffPosition },
   inputId,
   stash,
   panel,
@@ -54,8 +54,8 @@ export function PromptTools({
   const cancel = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
   const neighbors = useRef<Element[] | null>(null);
-  const [message, setMessage] = useState("");
-  const [link, setLink] = useState("");
+  const [result, setResult] = useState<{ message: string; link?: string }>();
+  const copyRequest = useRef(0);
   const input = () => document.getElementById(inputId) as HTMLTextAreaElement | null;
 
   // Capture focus before React removes a row, including changes from another viewer.
@@ -79,6 +79,14 @@ export function PromptTools({
   useLayoutEffect(() => {
     alert.current?.scrollIntoView({ block: "nearest" });
   }, [failure]);
+
+  useLayoutEffect(() => {
+    if (panel !== "Prompt link") return;
+    setResult(undefined);
+    return () => {
+      copyRequest.current++;
+    };
+  }, [panel, draft, draftGeneration]);
 
   useLayoutEffect(() => {
     const candidates = neighbors.current;
@@ -151,19 +159,23 @@ export function PromptTools({
     }
   }
   async function copyLink() {
-    setMessage("");
-    setLink("");
+    const request = ++copyRequest.current;
+    setResult(undefined);
+    function show(message: string, link?: string) {
+      if (request === copyRequest.current) setResult({ message, link });
+    }
     try {
-      const url = promptLink(await host.platform.promptOrigin(), draft);
+      const origin = await host.platform.promptOrigin();
+      if (request !== copyRequest.current) return;
+      const url = promptLink(origin, draft);
       try {
         await navigator.clipboard.writeText(url);
-        setMessage("Link copied. Open it in Tuki on the web or paste into a message.");
+        show("Link copied. Open it in Tuki on the web or paste into a message.");
       } catch {
-        setMessage("Copy the link below.");
-        setLink(url);
+        show("Copy the link below.", url);
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not create a prompt link.");
+      show(error instanceof Error ? error.message : "Could not create a prompt link.");
     }
   }
   if (hash) {
@@ -335,17 +347,17 @@ export function PromptTools({
           <button className="soft-btn" disabled={!draft.trim()} onClick={() => void copyLink()}>
             Copy prompt link
           </button>
-          {link && (
+          {result?.link && (
             <input
               aria-label="Prompt URL"
               readOnly
-              value={link}
+              value={result.link}
               onFocus={(event) => event.currentTarget.select()}
             />
           )}
         </>
       )}
-      {message && <small role="status">{message}</small>}
+      {result && <small role="status">{result.message}</small>}
     </div>
   );
 }
