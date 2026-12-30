@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, FilePenLine, LayoutGrid, MessageCircle, Plus } f
 import type { AppSummary, AppPage, AppCommand, AppReceipt } from "@tuki/protocol";
 import { editorDrafts } from "../host/editorDrafts";
 import { useHost } from "../host/host";
+import { AppBuilder } from "./AppBuilder";
 import { NewApp, useAppSetup } from "./NewApp";
 import { AppChatPanel, type Picked } from "./AppChatPanel";
 import { Records } from "./Records";
@@ -11,11 +12,11 @@ import "./apps.css";
 
 const useAppDraft = editorDrafts<{ text: string; picked: Picked[] }>();
 
-type Selection = AppReceipt & { draft: boolean };
+type Selection = AppReceipt & { draft: boolean; builder?: boolean };
 
 export default function PersonalApps() {
   const host = useHost();
-  const [screen, setScreen] = useState<"library" | "new" | Selection>("library");
+  const [screen, setScreen] = useState<"library" | "new" | "describe" | Selection>("library");
   const write = useWrite();
   const [setup, setSetup] = useAppSetup("new");
   function save(action: Extract<AppCommand, { type: "createDraft" | "publish" }>) {
@@ -27,6 +28,20 @@ export default function PersonalApps() {
       if (action.type === "createDraft") setSetup(undefined, setup);
       setScreen({ ...result, draft: result.published === null });
     });
+  }
+  if (screen === "describe" || (typeof screen === "object" && screen.builder)) {
+    return (
+      <div className="personal-apps">
+        <div className="apps-content">
+          <AppBuilder
+            setup={() => setScreen("new")}
+            initial={screen === "describe" ? null : screen}
+            library={() => setScreen("library")}
+            open={(choice) => setScreen({ ...choice, builder: false })}
+          />
+        </div>
+      </div>
+    );
   }
   return (
     <div className="personal-apps">
@@ -47,11 +62,12 @@ export default function PersonalApps() {
         {screen === "library" ? (
           <Library open={setScreen} />
         ) : screen === "new" ? (
-          <NewApp save={save} busy={write.busy} />
+          <NewApp describe={() => setScreen("describe")} save={save} busy={write.busy} />
         ) : (
           <Workspace
             key={screen.id + ":" + screen.revision}
             selection={screen}
+            edit={() => setScreen({ ...screen, builder: true })}
             busy={write.busy}
             publish={() => save({ type: "publish", app: screen.id, revision: screen.revision })}
           />
@@ -126,10 +142,12 @@ function Library({ open }: { open: (choice: Selection | "new") => void }) {
 
 function Workspace({
   selection,
+  edit,
   publish,
   busy,
 }: {
   selection: Selection;
+  edit: () => void;
   publish: () => void;
   busy: boolean;
 }) {
@@ -153,6 +171,10 @@ function Workspace({
       <div className="apps-main">
         <div className="apps-bar">
           <h2 dir="auto">{data.name}</h2>
+          <button className="soft-btn" disabled={busy || !!notice} onClick={edit}>
+            <FilePenLine />
+            Edit app
+          </button>
           {draft && <span className="apps-label">Draft</span>}
           {live && (
             <button

@@ -70,7 +70,8 @@ import { patchView, useDiffReview } from "./DiffReview";
 import { canReview, groupChanges, reviewOrder } from "./diffProgress";
 import { useDiffProgress } from "./useDiffProgress";
 import { compactPatch } from "./diffComments";
-import { editorDrafts, useDiscard } from "../host/editorDrafts";
+import { useDiscard } from "../host/editorDrafts";
+import { gitEditTitle, useCommitDraft } from "../host/UnsavedEdits";
 import { revealTab } from "../revealTab";
 import { useHost } from "../host/host";
 
@@ -467,7 +468,6 @@ export default function WorkspacePanel(props: WorkspacePanelProps) {
   );
 }
 
-const useCommitDraft = editorDrafts<string>();
 function WorkspaceContents({
   repository,
   picker,
@@ -503,8 +503,11 @@ function WorkspaceContents({
   const [filter, setFilter] = useState(saved?.filter ?? "");
   const linkedFolder = useRef<string | undefined>(undefined);
   const commitKey = JSON.stringify([threadId, root, repository?.id]);
-  const [message = "", writeMessage] = useCommitDraft(commitKey);
-  const setMessage = (text: string) => writeMessage(text || undefined);
+  const [commit, writeMessage] = useCommitDraft(commitKey);
+  const message = commit?.message ?? "";
+  function setMessage(text: string) {
+    writeMessage(text ? { title: gitEditTitle(host, threadId, root), message: text } : undefined);
+  }
   const [working, setBusy] = useState(false);
   const [refresh, reload] = useWorkspaceRefresh(root);
   const readId = useRef(0);
@@ -635,7 +638,7 @@ function WorkspaceContents({
         const id = job.start();
         try {
           await host.platform.workspace.git(root, { ...action, job: id }, repository);
-          writeMessage(undefined, message);
+          writeMessage(undefined, commit);
           job.finish({ text: "Created local commit." });
         } catch (reason) {
           job.finish({ text: errorText(reason), error: true });

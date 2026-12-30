@@ -214,56 +214,15 @@ export function Records({ app, published, view, unavailable, selection }: Props)
           {!trash && can("create") && !pages.length && <p>Add your first record to get started.</p>}
         </div>
       )}
-      {!!data?.items.length &&
-        (view.layout === "table" ? (
-          <div className="apps-scroll" tabIndex={0} role="region" aria-label="Record table">
-            <table>
-              <thead>
-                <tr>
-                  {view.fields.map((f) => (
-                    <th key={f.id} scope="col">
-                      {f.label}
-                    </th>
-                  ))}
-                  {hasRowActions && <th scope="col">Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((row) => (
-                  <tr key={row.id}>
-                    {view.fields.map((f) => (
-                      <td key={f.id}>{cell(row, f)}</td>
-                    ))}
-                    {hasRowActions && <td>{actions(row)}</td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className={"apps-" + view.layout}>
-            {data.items.map((row) => (
-              <article key={row.id}>
-                {view.fields.map((f, i) => (
-                  <div
-                    key={f.id}
-                    className={
-                      f.kind.type === "image"
-                        ? "apps-picture"
-                        : i === 0
-                          ? "apps-title"
-                          : "apps-value"
-                    }
-                  >
-                    {i !== 0 && f.kind.type !== "image" && !toggle(f) && <small>{f.label}</small>}
-                    {cell(row, f)}
-                  </div>
-                ))}
-                {hasRowActions && actions(row)}
-              </article>
-            ))}
-          </div>
-        ))}
+      {!!data?.items.length && (
+        <RecordLayout
+          items={data.items}
+          view={view}
+          cell={cell}
+          toggle={toggle}
+          actions={hasRowActions ? actions : undefined}
+        />
+      )}
       <div className="apps-bar">
         {!!pages.length && (
           <button
@@ -299,6 +258,97 @@ export function Records({ app, published, view, unavailable, selection }: Props)
         />
       )}
     </>
+  );
+}
+
+function RecordLayout({
+  items,
+  view,
+  cell,
+  toggle,
+  actions,
+}: {
+  items: AppRow[];
+  view: AppView;
+  cell: (row: AppRow, field: AppField) => ReactNode;
+  toggle?: (field: AppField) => boolean;
+  actions?: (row: AppRow) => ReactNode;
+}) {
+  return view.layout === "table" ? (
+    <div className="apps-scroll" tabIndex={0} role="region" aria-label="Record table">
+      <table>
+        <thead>
+          <tr>
+            {view.fields.map((f) => (
+              <th key={f.id} scope="col">
+                {f.label}
+              </th>
+            ))}
+            {actions && <th scope="col">Actions</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((row) => (
+            <tr key={row.id}>
+              {view.fields.map((f) => (
+                <td key={f.id}>{cell(row, f)}</td>
+              ))}
+              {actions && <td>{actions(row)}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div className={"apps-" + view.layout}>
+      {items.map((row) => (
+        <article key={row.id}>
+          {view.fields.map((f, i) => (
+            <div
+              key={f.id}
+              className={
+                f.kind.type === "image" ? "apps-picture" : i === 0 ? "apps-title" : "apps-value"
+              }
+            >
+              {i !== 0 && f.kind.type !== "image" && !toggle?.(f) && <small>{f.label}</small>}
+              {cell(row, f)}
+            </div>
+          ))}
+          {actions && actions(row)}
+        </article>
+      ))}
+    </div>
+  );
+}
+
+// No record query or live controls are mounted for simulated designs.
+export function sampleLayout(view: AppView) {
+  const items = ["Mountain", "Coffee", "Leaf"].map((id, index) => ({
+    id,
+    revision: index + 1,
+    fields: {},
+  }));
+  return (
+    <RecordLayout
+      items={items}
+      view={view}
+      cell={(row, f) => {
+        switch (f.kind.type) {
+          case "image":
+            return picture(row.id);
+          case "money":
+            return f.kind.currency + " " + formatAmount(1299 * row.revision);
+          case "integer":
+            return row.revision * 3;
+          case "boolean":
+            return row.revision === 2 ? "No" : "Yes";
+          case "references":
+            return "?";
+          case "text":
+            return f.label + " " + row.revision;
+        }
+      }}
+    />
   );
 }
 

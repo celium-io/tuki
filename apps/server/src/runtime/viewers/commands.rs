@@ -1,11 +1,26 @@
 use crate::runtime::{
-    Arc, Composer, Hub, Imported, MarkImported, Result, Usage, Value, Viewer, ViewerRole,
-    agent_tools, json, merge, phones, preferences, project_actions, projects, schedules, terminal,
-    tracked, unifier, uuid, workflows, workspace, worktrees,
+    Arc, Hub, Imported, MarkImported, Result, Usage, Value, Viewer, ViewerRole, agent_tools, json,
+    phones, project_actions, projects, schedules, terminal, tracked, unifier, uuid, workflows,
+    workspace, worktrees,
 };
 use tuki_protocol::WorkspaceCommand as Cmd;
 
 impl Viewer {
+    fn require_selected(&self, thread_id: &str) -> Result<()> {
+        if self.selected != thread_id {
+            return Err("Selected conversation changed.".into());
+        }
+        Ok(())
+    }
+
+    fn check_remote_request(&self, thread_id: &str) -> Result<()> {
+        self.require_selected(thread_id)?;
+        if self.remote.is_some() {
+            return Err("A remote request is in progress.".into());
+        }
+        Ok(())
+    }
+
     fn require_owner(&self) -> Result<()> {
         if !matches!(self.role, ViewerRole::Owner) {
             return Err("This operation requires the profile owner.".into());
@@ -73,7 +88,7 @@ impl Hub {
             }
             Cmd::Apps { action } => {
                 v.check_connected()?;
-                return self.personal_apps(action).await;
+                return self.personal_apps(v, action).await;
             }
             Cmd::Board { thread_id, action } => {
                 if v.selected != thread_id && v.watching.as_deref() != Some(&thread_id) {
@@ -104,12 +119,7 @@ impl Hub {
                 return Ok(Value::Null);
             }
             Cmd::RemoteChoices { thread_id, host } => {
-                if v.selected != thread_id {
-                    return Err("Selected conversation changed.".into());
-                }
-                if v.remote.is_some() {
-                    return Err("A remote request is in progress.".into());
-                }
+                v.check_remote_request(&thread_id)?;
                 let hub = self.clone();
                 v.remote = Some(Box::pin(async move {
                     Ok(serde_json::to_value(
@@ -119,12 +129,7 @@ impl Hub {
                 return Ok(Value::Null);
             }
             Cmd::RunRemote { thread_id, run } => {
-                if v.selected != thread_id {
-                    return Err("Selected conversation changed.".into());
-                }
-                if v.remote.is_some() {
-                    return Err("A remote request is in progress.".into());
-                }
+                v.check_remote_request(&thread_id)?;
                 let hub = self.clone();
                 let connection = v.connection.clone();
                 v.remote = Some(Box::pin(async move {
@@ -142,12 +147,7 @@ impl Hub {
                 host,
                 task_id,
             } => {
-                if v.selected != thread_id {
-                    return Err("Selected conversation changed.".into());
-                }
-                if v.remote.is_some() {
-                    return Err("A remote request is in progress.".into());
-                }
+                v.check_remote_request(&thread_id)?;
                 let hub = self.clone();
                 v.remote = Some(Box::pin(async move {
                     hub.remote_result(&thread_id, &host, &task_id).await
@@ -166,25 +166,8 @@ impl Hub {
                     .await;
             }
             Cmd::HostResources { thread_id, root } => {
-                if v.selected != thread_id {
-                    return Err("Selected conversation changed.".into());
-                }
-                let roots = {
-                    let data = self.data.lock().await;
-                    v.process_roots(&data, &thread_id, &root)?
-                };
-                let mut readings = super::resources::read(roots.clone()).await?;
-                v.check_connected()?;
-                // Re-check after sampling. Never charge a closed process to a new session.
-                let current = {
-                    let data = self.data.lock().await;
-                    v.process_roots(&data, &thread_id, &root)?
-                };
-                for (pid, owner) in roots {
-                    if current.get(&pid) != Some(&owner) {
-                        readings.threads.remove(&owner);
-                    }
-                }
+                v.require_selected(&thread_id)?;
+                let readings = v.host_resources(self, &root).await?;
                 return Ok(serde_json::to_value(readings)?);
             }
             Cmd::ThreadImpact { thread_id, settle } => {
@@ -195,48 +178,11 @@ impl Hub {
                     v.check_connected()?;
                     return Ok(serde_json::to_value(impact)?);
                 }
-                let (root, checkout, boards) = {
-                    let data = self.data.lock().await;
-                    let root = &data
-                        .threads
-                        .get(&thread_id)
-                        .ok_or("Unknown thread")?
-                        .meta
-                        .workspace;
-                    // Side chats are archived and deleted with their thread.
-                    let mut boards = data.side_chats(&thread_id);
-                    boards.push(thread_id.clone());
-                    (root.clone(), data.is_worktree(root), boards)
-                };
-                let status = if checkout || worktrees::checkout_branch(&root, false).await.is_some()
-                {
-                    Some(tuki_protocol::RetainedCheckout {
-                        dirty: worktrees::has_local_files(&root).await.ok(),
-                    })
-                } else {
-                    None
-                };
-                let mut readers = None;
-                for id in boards {
-                    // A damaged board is deleted too, and must not block that.
-                    if let Some(count) = self.board_readers(&id).await.unwrap_or(Some(0)) {
-                        *readers.get_or_insert(0) += count;
-                    }
-                }
-                v.check_connected()?;
-                let data = self.data.lock().await;
-                let mut impact = data.thread_impact(&thread_id)?;
-                if root != data.threads[&thread_id].meta.workspace {
-                    return Err("Thread moved. Review it again.".into());
-                }
-                impact.checkout = status;
-                impact.board_readers = readers;
+                let impact = self.removal_impact(v, thread_id).await?;
                 return Ok(serde_json::to_value(impact)?);
             }
             Cmd::TaskGraph { thread_id, root } => {
-                if v.selected != thread_id {
-                    return Err("Selected conversation changed.".into());
-                }
+                v.require_selected(&thread_id)?;
                 let graph = self.data.lock().await.task_graph(&thread_id, &root)?;
                 return Ok(serde_json::to_value(graph)?);
             }
@@ -247,26 +193,14 @@ impl Hub {
                 task_id,
                 revision,
             } => {
-                if v.selected != thread_id {
-                    return Err("Selected conversation changed.".into());
-                }
+                v.require_selected(&thread_id)?;
                 self.require_thread_folder(&owner_id).await?;
                 let mut data = self.data.lock().await;
                 v.check_connected()?;
-                let graph = data.task_graph(&thread_id, &root)?;
-                if graph.revision != revision {
-                    return Err("Tasks changed. Refresh the project tasks and try again.".into());
-                }
-                let task = graph
-                    .tasks
-                    .iter()
-                    .find(|task| {
-                        task.task_id == task_id
-                            && task.parent_id == owner_id
-                            && task.source == Some(tuki_protocol::TaskSource::Manual)
-                    })
-                    .ok_or("Choose a manual task in this project.")?;
-                let id = self.draft_task(&mut data, task).await?;
+                let graph = data.reviewed_tasks(&thread_id, &root, &revision)?;
+                let id = self
+                    .draft_task(&mut data, &graph, &owner_id, &task_id)
+                    .await?;
                 self.notify();
                 return Ok(json!(id));
             }
@@ -276,43 +210,13 @@ impl Hub {
                 owner_id,
                 expected_owner,
                 revision,
-                mut edit,
+                edit,
             } => {
-                if v.selected != thread_id {
-                    return Err("Selected conversation changed.".into());
-                }
+                v.require_selected(&thread_id)?;
                 let mut data = self.data.lock().await;
                 v.check_connected()?;
-                let graph = data.task_graph(&thread_id, &root)?;
-                if graph.revision != revision
-                    || !data.threads.get(&owner_id).is_some_and(|t| {
-                        data.folder(&t.meta.workspace).and_then(|f| f.id.as_ref())
-                            == data.folder(&root).and_then(|f| f.id.as_ref())
-                    })
-                {
-                    return Err("Tasks changed. Refresh the project tasks and try again.".into());
-                }
-                if let Some(expected) = expected_owner {
-                    let owner = data.thread(&owner_id)?;
-                    if owner.meta.fields["title"] != expected.title
-                        || owner.meta.provider != expected.provider
-                        || owner.handoff_position() != expected.handoff_position
-                    {
-                        return Err("The destination changed. Choose the thread again.".into());
-                    }
-                }
-                if let tuki_protocol::WorkEdit::Delete { task_id } = &edit
-                    && data.used_as_blocker(task_id)
-                {
-                    return Err("Remove this task as a blocker before deleting it.".into());
-                }
-                if let tuki_protocol::WorkEdit::Create { title }
-                | tuki_protocol::WorkEdit::Rename { title, .. } = &mut edit
-                {
-                    agent_tools::secrets::redact_text(title, 0, &mut 0);
-                }
-                data.thread(&owner_id)?
-                    .edit_work(store, edit, false)
+                data.reviewed_tasks(&thread_id, &root, &revision)?;
+                data.edit_project_work(store, &root, &owner_id, expected_owner, edit)
                     .await?;
                 self.notify();
                 return Ok(Value::Null);
@@ -325,15 +229,10 @@ impl Hub {
                 blocked,
                 revision,
             } => {
-                if v.selected != thread_id {
-                    return Err("Selected conversation changed.".into());
-                }
+                v.require_selected(&thread_id)?;
                 let mut data = self.data.lock().await;
                 v.check_connected()?;
-                let graph = data.task_graph(&thread_id, &root)?;
-                if graph.revision != revision {
-                    return Err("Tasks changed. Refresh the project tasks and try again.".into());
-                }
+                let graph = data.reviewed_tasks(&thread_id, &root, &revision)?;
                 data.set_task_blocker(store, &graph, &task_id, blocker_id, blocked)
                     .await?;
                 self.notify();
@@ -344,9 +243,7 @@ impl Hub {
                 root,
                 query,
             } => {
-                if v.selected != thread_id {
-                    return Err("Selected conversation changed.".into());
-                }
+                v.require_selected(&thread_id)?;
                 let matches = self.search_messages(&thread_id, &root, &query).await?;
                 return Ok(serde_json::to_value(matches)?);
             }
@@ -393,28 +290,7 @@ impl Hub {
                 return self.unify(unifier::Request::Stop { revision }).await;
             }
             Cmd::NewScratch { provider, draft } => {
-                let folder = projects::scratch_folder().await?;
-                let mut d = self.data.lock().await;
-                v.check_connected()?;
-                if draft.is_empty() {
-                    let mut t = d.compose_thread(folder.root.clone(), provider, json!({}))?;
-                    t.composer = Some(Composer::Owned(Arc::downgrade(&v.connection)));
-                    d.check_removal(&folder.root)?;
-                    t.pending_folder = Some(folder.clone());
-                    d.publish_folder(folder, None);
-                    v.selected = t.id();
-                    d.threads.insert(t.id(), t);
-                } else {
-                    v.selected = d
-                        .register_conversation(store, folder, provider, draft)
-                        .await?;
-                }
-                if v.role.phone().is_none() {
-                    d.apply_new_chat_access(&v.selected)?;
-                }
-                if self.available_provider(&d, &d.threads[&v.selected].meta.provider) {
-                    d.thread(&v.selected)?.prepare_new(self)?;
-                }
+                self.open_scratch(v, provider, draft).await?;
                 self.notify();
                 return Ok(json!(v.selected));
             }
@@ -699,36 +575,7 @@ impl Hub {
                     .await;
             }
             Cmd::Terminal { command } => {
-                let mut owner = None;
-                if let tuki_protocol::TerminalCommand::Open { root, login, .. } = &command {
-                    self.require_folder(root).await?;
-                    let d = self.data.lock().await;
-                    d.check(root)?;
-                    if d.threads
-                        .get(&v.selected)
-                        .is_some_and(|t| t.meta.workspace == *root)
-                    {
-                        owner = Some(v.selected.clone());
-                    }
-                    if v.role.phone().is_some() && d.project_owner(&v.selected)? != root.as_str() {
-                        return Err("Select the terminal's project first.".into());
-                    }
-                    if let Some(login) = login.as_deref().and_then(|key| v.logins.get_mut(key)) {
-                        if d.provider_revision(&login.provider) != login.revision {
-                            return Err("Sign-in expired".into());
-                        }
-                        drop(d);
-                        // A folder or link can change while the sign-in dialog is open.
-                        login.check_profile(self).await?;
-                        let d = self.data.lock().await;
-                        d.check(root)?;
-                        if d.provider_revision(&login.provider) != login.revision {
-                            return Err("Sign-in expired".into());
-                        }
-                    }
-                }
-                v.check_connected()?;
-                return v.terminal(self, command, owner).await;
+                return v.terminal(self, command).await;
             }
             Cmd::PreloadModels {
                 thread_id,
@@ -932,52 +779,13 @@ impl Hub {
                     .await?;
             }
             Cmd::AddRoot { root, provider } => {
-                let saved = self.data.lock().await.removed.contains_key(&root);
-                let (mut d, root) = if saved {
-                    if !crate::runtime::available(&root).await {
-                        return Err("The project folder is unavailable.".into());
-                    }
-                    (self.data.lock().await, root)
-                } else {
-                    let real = projects::external_path(&root).await?;
-                    self.resolve_external_root(root, real).await?
-                };
-                let reopen = d.removed.contains_key(&root);
-                if reopen {
-                    d.reopen_project(store, &root).await?;
-                    self.refresh_worktree_branches(&d, Some(&root));
-                    if let Some(id) = d.latest(Some(&root)) {
-                        v.selected = id;
-                        self.notify();
-                        return Ok(Value::Null);
-                    }
-                }
-                v.selected = d
-                    .open_folder(
-                        store,
-                        crate::project::external_folder(root.clone()),
-                        provider,
-                    )
-                    .await?;
-                if !reopen {
-                    self.refresh_worktree_branches(&d, Some(&root));
-                }
-                d.apply_new_chat_access(&v.selected)?;
+                self.add_root(v, root, provider).await?;
             }
             Cmd::Ping => return Ok(Value::Null),
             Cmd::Projects => return Ok(self.project_list(Some(&v.selected)).await),
             Cmd::Agents => return Ok(self.data.lock().await.installed()),
             Cmd::Preferences { changes } => {
-                // Let a project edit already writing files finish before opt-out.
-                let _writes = if changes.lab_contexts == Some(false) {
-                    Some(self.context_writes.lock().await)
-                } else {
-                    None
-                };
-                let mut d = self.data.lock().await;
-                v.check_connected()?;
-                let next = d.patched_preferences(changes)?;
-                d.save_preferences(store, next).await?;
+                self.update_preferences(v, changes).await?;
             }
             Cmd::ReviewAgentSetting { id, undo } => {
                 let mut d = self.data.lock().await;
@@ -986,23 +794,18 @@ impl Hub {
                 d.save_preferences(store, prefs).await?;
             }
             Cmd::ResetPreferences => {
-                let _writes = self.context_writes.lock().await;
-                let mut d = self.data.lock().await;
-                let mut next = d.preferences.clone();
-                merge(&mut next, &preferences::defaults());
-                d.save_preferences(store, next).await?;
+                self.reset_preferences().await?;
             }
             Cmd::SetProjectDisplay {
                 project_id,
                 title,
                 icon,
             } => {
-                let mut d = self.data.lock().await;
-                let project = d
-                    .project_by_id(&project_id)
-                    .ok_or("Project is no longer registered.")?;
-                let next = d.patched_project_preferences(&project.root, title, icon, None)?;
-                d.save_preferences(store, next).await?;
+                self.data
+                    .lock()
+                    .await
+                    .change_project_display(store, &project_id, title, icon)
+                    .await?;
             }
             Cmd::PinPhrase { content } => {
                 self.data.lock().await.pin_phrase(store, content).await?;

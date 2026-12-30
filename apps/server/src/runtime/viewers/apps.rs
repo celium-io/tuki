@@ -41,10 +41,12 @@ fn records(change: AppRecords) -> Result<RecordOperation> {
 impl Hub {
     pub(super) async fn personal_apps(
         self: &std::sync::Arc<Self>,
+        viewer: &mut super::Viewer,
         action: AppCommand,
     ) -> Result<Value> {
         self.data.lock().await.require_lab(LabFeature::Apps)?;
         let op = match action {
+            AppCommand::Builder { action } => return self.app_builder(viewer, action).await,
             AppCommand::Chat { target, action } => return self.app_chat(target, action).await,
             AppCommand::List { after } => AppOperation::Apps { after },
             AppCommand::Open {
@@ -82,6 +84,10 @@ impl Hub {
                 operation: records(change)?,
             },
         };
+        self.execute_app(op).await
+    }
+
+    pub(super) async fn execute_app(&self, op: AppOperation) -> Result<Value> {
         let reply = match self.store.app(op).await? {
             AppResult::Catalog(entries) => {
                 return Ok(serde_json::to_value(

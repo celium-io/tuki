@@ -1,0 +1,430 @@
+use super::{SessionSetup, SetupTarget, ThreadOrganization};
+use crate::PromptImage;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ts_rs::TS;
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct MessageMatch {
+    pub thread_id: String,
+    #[ts(type = "number")]
+    pub position: i64,
+    pub excerpt: String,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct SuggestionLaunch {
+    #[ts(type = "number")]
+    pub position: i64,
+    #[ts(type = "number")]
+    pub time: u64,
+    pub reply: String,
+    pub line: u32,
+    pub prompt: String,
+    pub root: String,
+    pub project_id: String,
+    pub provider: String,
+    pub revision: Option<String>,
+    pub model: Option<String>,
+    pub isolated: bool,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+}
+
+/// UTF-16 offsets refer to the plain draft, without any display labels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct DraftFile {
+    pub id: String,
+    pub at: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ReviewedDraft {
+    pub draft: String,
+    pub files: Vec<DraftFile>,
+    pub attachment_ids: Vec<String>,
+    pub provider: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum PlanCommentSource {
+    Pending {
+        id: String,
+    },
+    Current {
+        #[ts(type = "number")]
+        position: i64,
+        version: String,
+    },
+    Reviewed,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct PlanComment {
+    pub id: String,
+    pub revision: u32,
+    pub source: PlanCommentSource,
+    pub feedback: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct DraftInsertion {
+    pub draft: String,
+    pub at: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub before: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct Prompt {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<PromptImage>,
+    #[serde(
+        default,
+        rename = "fileOffsets",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub file_offsets: Option<Vec<u32>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
+    // Ordered ACP blocks with attachment bodies stored only in images.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "unknown[]")]
+    pub layout: Option<Vec<Value>>,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct StashedPrompt {
+    pub id: String,
+    pub text: String,
+}
+
+/// A choice for a future turn, independent of the active provider configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct NextModel {
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub effort: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ThreadAction {
+    SetOrganization {
+        revision: String,
+        #[ts(optional)]
+        review: Option<String>,
+        state: ThreadOrganization,
+    },
+    SelectThread,
+    SetArchived {
+        archived: bool,
+    },
+    DeleteThread,
+    ReturnToParent {
+        child_id: String,
+    },
+    ForkThread {
+        cursor_id: Option<String>,
+    },
+    ImportSession {
+        listing_id: String,
+        session_id: String,
+    },
+    StashPrompt {
+        draft: String,
+    },
+    AppendDiffComments {
+        draft: String,
+        feedback: String,
+    },
+    AppendPlanComments {
+        draft: String,
+        comments: Vec<PlanComment>,
+    },
+    RestoreStashedPrompt {
+        id: String,
+        draft: String,
+    },
+    DeleteStashedPrompt {
+        id: String,
+    },
+    UseSuggestion {
+        id: String,
+    },
+    HoldComposer {
+        held: bool,
+    },
+    InsertDraftText {
+        insertion: DraftInsertion,
+        draft_generation: u32,
+        draft_files: Vec<DraftFile>,
+        text: String,
+    },
+    SetDraft {
+        draft: String,
+        // Required for typing. Reviewed replacements carry a complete precondition instead.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        draft_revision: Option<u32>,
+        #[ts(optional)]
+        reviewed: Option<ReviewedDraft>,
+        // A reconnect may race a submit still being handled on the previous socket.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        draft_generation: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        draft_files: Option<Vec<DraftFile>>,
+    },
+    Pin {
+        pinned: bool,
+    },
+    ClearSetup {
+        target: SetupTarget,
+    },
+    SetSetup {
+        target: SetupTarget,
+        setup: SessionSetup,
+    },
+    RenameThread {
+        title: String,
+    },
+    SelectModel {
+        from: String,
+        provider: String,
+        model: Option<String>,
+        handoff: bool,
+    },
+    SetNextModel {
+        provider: String,
+        session_id: String,
+        selection: NextModel,
+    },
+    ChangeProvider {
+        provider: String,
+    },
+    Handoff {
+        from: String,
+        provider: String,
+    },
+    Connect,
+    Disconnect,
+    Stop,
+    // Sends text beside the shared draft, attachments and staged model.
+    SendIndependent {
+        expected_provider: String,
+        text: String,
+    },
+    SetBrowserAccess {
+        enabled: bool,
+    },
+    RemoveImage {
+        id: String,
+    },
+    AppendBrowserFeedback {
+        expected_provider: String,
+        draft: String,
+        draft_generation: u32,
+        attachment_ids: Vec<String>,
+        feedback: String,
+        image: PromptImage,
+    },
+    AttachImages {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        expected_provider: Option<String>,
+        images: Vec<PromptImage>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        insertion: Option<DraftInsertion>,
+    },
+    Submit {
+        // A viewer can send immediately behind its draft save on the same socket.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        after_draft: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        draft_generation: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        expected_provider: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        expected_model: Option<String>,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        draft_files: Option<Vec<DraftFile>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        next_model: Option<NextModel>,
+        // One-click starters must still target the same empty composer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        starter_provider: Option<String>,
+        // A pinned phrase is separate from the draft. Reject it if another
+        // viewer has started typing, since submission clears the draft.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        empty_draft: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        suggested_draft_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        links: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachment_ids: Vec<String>,
+    },
+    ContinueTask {
+        provider: String,
+        task_id: String,
+        message: String,
+    },
+    ResumeInterrupted {
+        resume_id: String,
+    },
+    ScheduleQuotaResume {
+        ticket: String,
+    },
+    CancelQuotaResume {
+        ticket: String,
+    },
+    ResumeQuota {
+        ticket: String,
+    },
+    DismissQuota {
+        ticket: String,
+    },
+    RetryPrompt {
+        ticket: String,
+    },
+    DismissPrompt {
+        ticket: String,
+    },
+    Steer {
+        turn_id: String,
+        text: String,
+    },
+    ResumeQueue,
+    EditQueued {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        revision: Option<String>,
+        text: String,
+        links: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        file_offsets: Option<Vec<u32>>,
+    },
+    MoveQueued {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        revision: Option<String>,
+        order: Vec<String>,
+        before_id: Option<String>,
+    },
+    RemoveQueued {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        revision: Option<String>,
+    },
+    SendAttachments {
+        target_id: String,
+        #[ts(optional)]
+        target_title: Option<String>,
+        #[ts(optional)]
+        source_files: Option<Vec<DraftFile>>,
+        target_provider: String,
+        #[ts(optional, type = "number")]
+        target_handoff_position: Option<i64>,
+        attachment_ids: Vec<String>,
+        // Null copies the files to the other draft. Text submits a separate prompt.
+        text: Option<String>,
+    },
+    CloseListing {
+        listing_id: String,
+    },
+    Respond {
+        request_id: String,
+        option_id: Option<String>,
+    },
+    Answer {
+        request_id: String,
+        action: String,
+        content: Option<String>,
+    },
+    RewindThread {
+        cursor_id: String,
+    },
+    ListSessions {
+        #[ts(optional)]
+        listing_id: Option<String>,
+        cursor: Option<String>,
+    },
+    CancelWork {
+        owner: String,
+        kind: String,
+        id: String,
+    },
+    CancelChild {
+        session_id: String,
+    },
+    DeleteSession {
+        listing_id: String,
+        session_id: String,
+    },
+    InspectSession {
+        listing_id: String,
+        session_id: String,
+    },
+    ArchiveSession {
+        listing_id: String,
+        session_id: String,
+        archived: bool,
+    },
+    ManageProviders {
+        provider: String,
+        session_id: String,
+        #[ts(optional)]
+        revision: Option<String>,
+        action: String,
+        data: Option<String>,
+    },
+    SetOption {
+        config_id: String,
+        value: String,
+    },
+    ConfirmApproval {
+        revision: String,
+        value: String,
+    },
+}

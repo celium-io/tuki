@@ -119,15 +119,18 @@ test("contributors can navigate from the mutation gate to selection, cases and t
   assert.ok(gate);
   for (const target of [
     ".github/quality/mutations.ts",
+    ".github/quality/mutations",
     ".github/quality/run-mutations.ts",
     ".agents/skills/tuki-quality/SKILL.md#4-add-a-mutation-case",
   ])
     assert.ok(hasGuideLink(gate, path, target), "Missing mutation link to " + target);
   assert.match(gate, /baseline/i);
   assert.match(gate, /intended assertion/i);
-  const skill = await readFile(new URL(".agents/skills/tuki-quality/SKILL.md", root), "utf8");
+  const skillPath = ".agents/skills/tuki-quality/SKILL.md";
+  const skill = await readFile(new URL(skillPath, root), "utf8");
   const procedure = skill.split(/^## 4\. Add a mutation case\s*$/m)[1]?.split(/^## /m)[0];
   assert.ok(procedure);
+  assert.ok(hasGuideLink(procedure, skillPath, ".github/quality/mutations"));
   assert.match(procedure, /moon run root:mutations --force -- <suite>/);
   assert.match(procedure, /moon run root:test-quality root:typecheck/);
 });

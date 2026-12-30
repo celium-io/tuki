@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createStore, useStore } from "zustand";
-import { perHost, useHost } from "./host";
+import { perHost, useHost, type Host } from "./host";
 
 function warn(event: BeforeUnloadEvent) {
   event.preventDefault();
@@ -36,29 +36,63 @@ export function editorDrafts<T>() {
       () => {
         unsubscribe();
         if (store.getState().size) track(false);
+        store.setState(new Map(), true);
       },
       { once: true },
     );
     return store;
   });
-  return function useDraft(key: string) {
-    const store = storeFor(useHost());
+  function update(
+    host: Host,
+    key: string,
+    value: T | undefined,
+    ...expected: [] | [T | undefined]
+  ) {
+    if (host.lifetime.signal.aborted) return;
+    const store = storeFor(host);
+    const current = store.getState();
+    if (current.get(key) === value) return;
+    // A save or discard can finish after this editor has been reopened.
+    if (expected.length && current.get(key) !== expected[0]) return;
+    const next = new Map(current);
+    if (value === undefined) next.delete(key);
+    else next.set(key, value);
+    store.setState(next, true);
+  }
+  function useDraft(key: string) {
+    const host = useHost();
+    const store = storeFor(host);
     const saved = useStore(store, (s) => s.get(key));
     const write = useCallback(
-      (value: T | undefined, ...expected: [] | [T | undefined]) => {
-        const current = store.getState();
-        if (current.get(key) === value) return;
-        // A save can finish after the user has reopened the same item and typed more.
-        if (expected.length && current.get(key) !== expected[0]) return;
-        const next = new Map(current);
-        if (value === undefined) next.delete(key);
-        else next.set(key, value);
-        store.setState(next, true);
-      },
-      [key, store],
+      (value: T | undefined, ...expected: [] | [T | undefined]) =>
+        update(host, key, value, ...expected),
+      [host, key],
     );
-    return [saved, write, () => store.getState().get(key)] as const;
-  };
+    // A new item acquires its permanent ID only after the first successful save.
+    function moveTo(id: string, expected: T) {
+      if (host.lifetime.signal.aborted) return;
+      const current = store.getState();
+      if (current.get(key) !== expected || current.has(id)) return;
+      const next = new Map(current);
+      next.delete(key);
+      next.set(id, expected);
+      store.setState(next, true);
+    }
+    return [saved, write, () => store.getState().get(key), moveTo] as const;
+  }
+  function useAll() {
+    const host = useHost();
+    const drafts = useStore(storeFor(host));
+    return Array.from(drafts, ([key, value]) => ({
+      key,
+      value,
+      discard: () => update(host, key, undefined, value),
+    }));
+  }
+  function useCount() {
+    return useStore(storeFor(useHost()), (drafts) => drafts.size);
+  }
+  return Object.assign(useDraft, { useAll, useCount });
 }
 
 export function useDiscard(
