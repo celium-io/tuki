@@ -1,6 +1,6 @@
 import { startingFirstSend } from "../model/state";
 import { useId, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpToLine, Pencil, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpToLine, ChevronDown, Pencil, X } from "lucide-react";
 import type { ThreadAction } from "@tuki/protocol";
 import type { Thread } from "./history";
 import { busy, type Conversation, useChats, useChatActions } from "./store";
@@ -43,6 +43,32 @@ function useCommand(threadId: string) {
   return { run, pending, error, setError };
 }
 
+function fileName(file: NonNullable<Queued["images"]>[number]) {
+  return file.name || (file.mimeType.startsWith("image/") ? "Pasted image" : file.mimeType);
+}
+
+function QueueFiles({ images }: Pick<Queued, "images">) {
+  if (!images?.length) return null;
+  return (
+    <ul className="queue-files">
+      {images.map((file, index) => {
+        const padding = file.data.endsWith("==") ? 2 : file.data.endsWith("=") ? 1 : 0;
+        const size = Math.floor((file.data.length * 3) / 4) - padding;
+        return (
+          <li key={index}>
+            <bdi>{fileName(file)}</bdi> · {file.mimeType} · {size.toLocaleString()}{" "}
+            {size === 1 ? "byte" : "bytes"}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function revealReview(panel: HTMLDivElement | null) {
+  panel?.scrollIntoView({ block: "nearest" });
+}
+
 function focusQueueEditor(input: HTMLTextAreaElement | null) {
   if (!input) return;
   input.focus({ preventScroll: true });
@@ -52,6 +78,7 @@ function focusQueueEditor(input: HTMLTextAreaElement | null) {
 export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
   const { messageLinks, resumeQueue } = useChatActions();
   const [edit, setEdit] = useState<Queued>();
+  const [review, setReview] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const inputId = useId();
   const replacing = useEditStart(edit && inputId);
@@ -62,6 +89,7 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
   if (!queue.length && !edit) return null;
   const current = edit && queue.find((item) => item.id === edit.id);
   const changed = !current || current.revision !== edit?.revision;
+  const collapsed = queue.length > 3 && !expanded && !edit;
   const order = queue.map((item) => item.id);
   const first = queue[0]?.delegated ? 1 : 0;
   function close() {
@@ -85,76 +113,98 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
         </button>
       )}
       {queue.map((item, index) => {
-        if (queue.length > 3 && !expanded && !edit && index > 0) return null;
+        if (collapsed && index > 0) return null;
         const target = { id: item.id, revision: item.revision };
         const move = (beforeId: string | null) =>
           run({ type: "moveQueued", ...target, order, beforeId });
         const disabled = locked || !!edit || item.delegated;
         const model = item.nextModel && queuedModel(item.nextModel, chat.options);
+        const open = review === item.id;
+        const files = item.images?.map(fileName).join(", ");
+        const suffix =
+          queue.length > 1 && !collapsed ? ", " + (index + 1) + (files ? ", " + files : "") : "";
         return (
-          <div className="row" key={item.id}>
-            {!sending && <small>{index + 1}</small>}
-            <span dir="auto" title={item.text}>
-              {item.text || "Attachment"}
-            </span>
-            {model && (
-              <small className="queued-model" title={"Model on send: " + model}>
-                {model}
-              </small>
+          <div key={item.id}>
+            <div className="row queue-row">
+              {!sending && <small>{index + 1}</small>}
+              <button
+                className="queue-summary"
+                aria-label={`Review queued prompt ${index + 1}, ${item.text || "Attachment"}${files ? " " + files : ""}`}
+                aria-expanded={open}
+                onClick={() => setReview(open ? undefined : item.id)}
+              >
+                <span dir="auto" title={item.text}>
+                  {item.text || "Attachment"}
+                </span>{" "}
+                {files && <small dir="auto">{files}</small>}
+                <ChevronDown />
+              </button>
+              {model && (
+                <small className="queued-model" title={"Model on send: " + model}>
+                  {model}
+                </small>
+              )}
+              <div className="queue-actions">
+                <button
+                  className="icon"
+                  title="Edit queued prompt"
+                  aria-label={"Edit queued prompt" + suffix}
+                  disabled={disabled}
+                  onClick={() => {
+                    setError("");
+                    setEdit(item);
+                  }}
+                >
+                  <Pencil />
+                </button>
+                {queue.length > 1 && (
+                  <>
+                    <button
+                      className="icon"
+                      title="Run next"
+                      aria-label={"Run next" + suffix}
+                      disabled={disabled || index <= first}
+                      onClick={() => move(order[first]!)}
+                    >
+                      <ArrowUpToLine />
+                    </button>
+                    <button
+                      className="icon"
+                      title="Move up"
+                      aria-label={"Move up" + suffix}
+                      disabled={disabled || index <= first}
+                      onClick={() => move(order[index - 1]!)}
+                    >
+                      <ArrowUp />
+                    </button>
+                    <button
+                      className="icon"
+                      title="Move down"
+                      aria-label={"Move down" + suffix}
+                      disabled={disabled || index === queue.length - 1}
+                      onClick={() => move(order[index + 2] ?? null)}
+                    >
+                      <ArrowDown />
+                    </button>
+                  </>
+                )}
+                <button
+                  className="icon"
+                  title="Remove queued prompt"
+                  aria-label={"Remove queued prompt" + suffix}
+                  disabled={locked || !!edit}
+                  onClick={() => run({ type: "removeQueued", ...target })}
+                >
+                  <X />
+                </button>
+              </div>
+            </div>
+            {open && (
+              <div className="queue-details" ref={revealReview}>
+                <div dir="auto">{item.text}</div>
+                <QueueFiles images={item.images} />
+              </div>
             )}
-            {!!item.images?.length && <small>{item.images.length} attached</small>}
-            <button
-              className="icon"
-              title="Edit queued prompt"
-              aria-label="Edit queued prompt"
-              disabled={disabled}
-              onClick={() => {
-                setError("");
-                setEdit(item);
-              }}
-            >
-              <Pencil />
-            </button>
-            {queue.length > 1 && (
-              <>
-                <button
-                  className="icon"
-                  title="Run next"
-                  aria-label="Run next"
-                  disabled={disabled || index <= first}
-                  onClick={() => move(order[first]!)}
-                >
-                  <ArrowUpToLine />
-                </button>
-                <button
-                  className="icon"
-                  title="Move up"
-                  aria-label="Move up"
-                  disabled={disabled || index <= first}
-                  onClick={() => move(order[index - 1]!)}
-                >
-                  <ArrowUp />
-                </button>
-                <button
-                  className="icon"
-                  title="Move down"
-                  aria-label="Move down"
-                  disabled={disabled || index === queue.length - 1}
-                  onClick={() => move(order[index + 2] ?? null)}
-                >
-                  <ArrowDown />
-                </button>
-              </>
-            )}
-            <button
-              className="icon"
-              title="Remove queued prompt"
-              aria-label="Remove queued prompt"
-              disabled={locked || !!edit}
-              onClick={() => run({ type: "removeQueued", ...target })}
-            >
-              <X />
-            </button>
           </div>
         );
       })}
@@ -183,6 +233,7 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
               });
             }}
           />
+          <QueueFiles images={edit.images} />
           {changed && (
             <small role="alert">
               This queued message changed or was sent. Copy your edit before closing.
