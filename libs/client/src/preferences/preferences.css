@@ -246,7 +246,8 @@
   border-radius: var(--control-radius);
 }
 @media (pointer: coarse) {
-  .prefs :is(nav button, .settings-search, .prefs-choice label, .prefs-field select) {
+  .prefs
+    :is(nav button, .settings-search, .prefs-choice label, .prefs-field select, #default-model) {
     min-height: var(--touch);
   }
   .prefs :is(.settings-search, select, #project-name, .agent-search input) {
@@ -314,8 +315,16 @@
   border-radius: var(--control-radius);
   font-size: 13px;
 }
-.prefs [data-setting="model"] select {
+.prefs [data-setting="model"] :is(select, .provider) {
   width: 260px;
+  max-width: min(45%, 320px);
+}
+.prefs [data-setting="model"] .model-chevron {
+  margin-left: auto;
+}
+.prefs [data-setting="model"] .agent-icon {
+  width: 13px;
+  height: 13px;
 }
 .prefs select {
   max-width: min(45%, 320px);
@@ -629,7 +638,8 @@
     flex-wrap: wrap;
     gap: 8px;
   }
-  .settings-shell select {
+  .settings-shell select,
+  .settings-shell [data-setting="model"] :is(select, .provider) {
     max-width: 100%;
   }
   .settings-shell .prefs-choice label {

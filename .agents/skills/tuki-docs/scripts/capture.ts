@@ -578,9 +578,13 @@ const fixtures: Record<string, Fixture> = {
   },
   settings: {
     story: "preferences-settings--project-override",
-    crop: ".settings-header, .settings-shell nav, .settings-detail",
+    crop: ".settings-header, .settings-shell nav, .settings-detail, .model-picker",
+    async prepare(page) {
+      await page.getByRole("button", { name: "Default model", exact: true }).click();
+      await page.getByPlaceholder("Search models").waitFor();
+    },
     width: 960,
-    height: 580,
+    height: 720,
     margin: 0,
   },
   "phone-access": {

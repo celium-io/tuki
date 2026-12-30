@@ -15,7 +15,7 @@ Check the [Providers & accounts story](../../../libs/client/src/preferences/Acco
 
 Keep thread creation in the workspace and project removal in the project menu. Settings once duplicated both, including a second **New thread** action in signed-out menus. Check the [account actions](../../../libs/client/src/preferences/AgentManagement.stories.tsx), [account-specific command](../../../e2e/agents/accounts.spec.ts) and [project menu](../../../e2e/settings/project-display.spec.ts) when changing these paths.
 
-Keep new thread defaults in **Threads** and live access in **Permissions**. A provider alone cannot select the model for a new conversation. Check both a [prepared draft](../../../apps/desktop/tests/settings/preferences.spec.ts) and the [first prompt to a cold agent](../../../apps/server/tests/integration/agents/agent-management.test.ts). The [project override story](../../../libs/client/src/preferences/Preferences.stories.tsx) checks that linked folders inherit the model and account together.
+Keep new thread defaults in **Threads** and live access in **Permissions**. Use the [same model menu](../../../libs/client/src/chat/ModelMenu.tsx) for chat and defaults. Check that picking a default leaves the active model unchanged and Escape returns to the settings control. A provider alone cannot select the model for a new conversation. Check both a [prepared draft](../../../apps/desktop/tests/settings/preferences.spec.ts) and the [first prompt to a cold agent](../../../apps/server/tests/integration/agents/agent-management.test.ts). The [project override story](../../../libs/client/src/preferences/Preferences.stories.tsx) checks that linked folders inherit the model and account together.
 
 ## Dialog focus
 

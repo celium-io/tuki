@@ -522,14 +522,13 @@ export const UnavailableDefault = meta.story({
   },
   play: async ({ canvas, userEvent }) => {
     const control = canvas.getByLabelText(/Default model/);
-    await expect(control).toHaveDisplayValue("Claude Code · Agent default (unavailable)");
-    await expect(
-      canvas.getByRole("option", { name: "Claude Code · Agent default (unavailable)" }),
-    ).toBeDisabled();
-    await userEvent.selectOptions(control, "codex");
+    await expect(control).toHaveTextContent("Claude Code · Agent default (unavailable)");
+    await userEvent.click(control);
+    const popup = within(document.body);
+    await expect(popup.queryByRole("option", { name: /Claude Code/ })).toBeNull();
+    await userEvent.click(await popup.findByRole("option", { name: "Codex" }));
     await expect(usePreferences.getState().provider).toBe("codex");
-    await expect(control).toHaveDisplayValue("Codex · Agent default");
-    await expect(canvas.queryByRole("option", { name: /unavailable/ })).toBeNull();
+    await expect(control).toHaveTextContent("Codex · Agent default");
   },
 });
 
@@ -577,7 +576,15 @@ export const ProjectOverride = meta.story({
     });
     await userEvent.selectOptions(canvas.getByLabelText("Apply to"), atlas);
     const model = canvas.getByLabelText("Default model");
-    await userEvent.selectOptions(model, "Mini · Codex");
+    await userEvent.click(model);
+    const picker = within(
+      await within(document.body).findByRole("dialog", { name: "Default model" }),
+    );
+    await userEvent.click(picker.getByRole("button", { name: "Codex" }));
+    await userEvent.type(picker.getByPlaceholderText("Search models"), "mini");
+    await expect(picker.queryByRole("option", { name: /Standard/ })).toBeNull();
+    await expect(picker.queryByRole("group", { name: "Effort" })).toBeNull();
+    await userEvent.click(picker.getByRole("option", { name: /Mini.*Codex/ }));
     await expect(window.tuki.remote.request).toHaveBeenCalledWith({
       type: "setProjectProvider",
       root: atlas,
@@ -588,9 +595,9 @@ export const ProjectOverride = meta.story({
       overrides: { [atlas]: "codex" },
       modelOverrides: { [atlas]: "mini" },
     });
-    await waitFor(() => expect(model).toHaveDisplayValue("Mini · Codex"));
+    await waitFor(() => expect(model).toHaveTextContent("Mini · Codex"));
     await userEvent.selectOptions(canvas.getByLabelText("Apply to"), "D:/projects/atlas-notes");
-    await expect(model).toHaveDisplayValue("Inherit Mini · Codex");
+    await expect(model).toHaveTextContent("Inherit Mini · Codex");
     await userEvent.selectOptions(canvas.getByLabelText("Apply to"), atlas);
     await userEvent.tab();
   },
@@ -606,7 +613,7 @@ export const NoAgents = meta.story({
   play: async ({ canvas }) => {
     const provider = canvas.getByLabelText(/Default model/);
     await expect(provider).toBeDisabled();
-    await expect(provider).toHaveDisplayValue("No agents enabled");
+    await expect(provider).toHaveTextContent("No agents enabled");
     provider.scrollIntoView({ block: "center" });
   },
 });
