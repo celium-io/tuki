@@ -281,13 +281,7 @@ function ConnectedWorkspace({
     if (view?.id === "home" && compact && panel.active) setSide(undefined);
     showChat();
   }
-  const sidebarButton = useRef<HTMLButtonElement>(null);
   const sidebarLabel = side ? "Close thread sidebar" : "Open thread sidebar";
-  const wasDetails = useRef(false);
-  useLayoutEffect(() => {
-    if (!side && wasDetails.current) sidebarButton.current?.focus();
-    wasDetails.current = side === "details" || side === "timeline";
-  }, [side]);
   const sideThread = watching ? panel.threads[watching] : undefined;
   const sideChat = useChats((s) => (watching ? s.chats[watching] : undefined));
   const [attachTo, setAttachTo] = useState<string>();
@@ -524,7 +518,7 @@ function ConnectedWorkspace({
         find(owner);
       else if (event.key === "Escape" && finding) closeSearch();
       else if (event.key === "Escape" && (side === "details" || side === "timeline") && inSide)
-        setSide(undefined);
+        panel.dismiss();
       else if (mod && event.code === "KeyP") setPalette("open");
       else if (mod && event.shiftKey && event.code === "KeyN") {
         if (canCreate) void panel.create();
@@ -864,7 +858,7 @@ function ConnectedWorkspace({
                   data-quick-active={
                     terminal || side === "files" || side === "changes" || side === "browser"
                   }
-                  ref={sidebarButton}
+                  ref={panel.sidebarButton}
                   aria-controls={side ? "tools" : undefined}
                   aria-expanded={!!side}
                   aria-label={sidebarLabel}
