@@ -329,7 +329,20 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   assert.equal(review.tasks, 0);
   assert.equal(review.unfinished, 0);
   await assert.rejects(viewer.request({ type: "threadImpact", threadId }), /unavailable/);
+  assert.equal(viewer.views[0].threads[viewer.views[0].selected]?.lastShare, undefined);
   for (const forbidden of [
+    {
+      type: "thread",
+      threadId: viewer.views[0].selected,
+      action: {
+        type: "sendAttachments",
+        share: { id: crypto.randomUUID(), revision: 1 },
+        targetId: child,
+        targetProvider: "claude",
+        attachmentIds: ["file"],
+        text: "Review",
+      },
+    },
     {
       type: "answerAgentMessage",
       threadId: viewer.views[0].selected,

@@ -74,7 +74,7 @@ const signInFolder =
 const accountFile = signInFolder && join(signInFolder, "sign-in.json");
 let pending, cwd, terminalId, instructions, stopGate;
 let currentModel = "demo";
-let modelTrace: string | undefined;
+let modelTrace = process.env.TUKI_TEST_MODEL_TRACE;
 let credentialCommand;
 let interruptedTab: string | undefined;
 const visual = `<!doctype html><body style="background:#091021;color:white;font:17px system-ui;padding:32px">
