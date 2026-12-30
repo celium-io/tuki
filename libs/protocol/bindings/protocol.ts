@@ -205,7 +205,7 @@ export type CheckoutState = "clean" | "modified" | "unknown" | "changed";
 
 export type CheckpointAction = { "type": "list" } | { "type": "preview", id: string, } | { "type": "restore", id: string, preview: string, };
 
-export type CheckpointPreview = { preview: string, current: string, restored: string, };
+export type CheckpointPreview = { preview: string, current: string, restored: string, lineEndings?: string, };
 
 export type CheckpointReplies = { list: Array<CodeCheckpoint>, preview: CheckpointPreview, restore: null, };
 

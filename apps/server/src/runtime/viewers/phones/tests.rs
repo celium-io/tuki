@@ -139,7 +139,7 @@ fn phone_views_exclude_private_setup_and_local_controls() {
 #[test]
 fn chat_only_approval_excludes_preexisting_file_contents() {
     let mut chat = json!({"permissions":[{"requestId":"host-write","presentation":"patch",
-        "detail":"Replace routes.txt\n@@ -1,2 +1,2 @@\n Home\n-Lake\n+Garden\n"}]});
+        "detail":"Replace routes.txt\nLine endings · LF → mixed\n@@ -1,3 +1,3 @@\n Home\n-Lake\n+Garden\r Private\n"}]});
     let original = chat.clone();
     filter_chat(&mut chat, true);
     assert_eq!(chat, original);
