@@ -263,7 +263,12 @@ private struct Conversation: View {
                             link.update { $0.answer(text, to: prompt, field: field.name) }
                         }
                     }
-                    if field.optional { Button("Skip") { link.update { $0.answer("", to: prompt, field: field.name) } } }
+                    if let custom = field.custom {
+                        TextFieldLink(custom.title, prompt: Text(field.title)) { text in
+                            link.update { $0.answer(text, to: prompt, field: custom.name) }
+                        }
+                    }
+                    if field.optional { Button("Skip") { link.update { $0.answer(nil, to: prompt, field: field.name) } } }
                 }
                 Button("Decline") { link.update { $0.respond(to: prompt, allow: nil) } }
             }

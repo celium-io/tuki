@@ -58,7 +58,7 @@ class WatchActions(
     // Speak or type a message for the open conversation, or for a new one in this project.
     val write: (Draft) -> Unit,
     val confirm: () -> Unit,
-    val choose: (Prompt, String, String) -> Unit, val dictate: (Prompt, String) -> Unit,
+    val choose: (Prompt, String, String?) -> Unit, val dictate: (Prompt, String) -> Unit,
     val respond: (Prompt, Boolean?) -> Unit,
     val act: (Request) -> Unit, val read: (String) -> Unit
 )
@@ -241,7 +241,8 @@ private fun Asked(prompt: Prompt, ask: Ask, state: WatchState, mark: Modifier, o
         Text(field.title, color = cream, style = MaterialTheme.typography.bodyMedium)
         for (choice in field.options) Action(choice.title, !state.busy) { on.choose(prompt, field.name, choice.value) }
         if (field.options.isEmpty()) Primary("Answer", !state.busy) { on.dictate(prompt, field.name) }
-        if (field.optional) Action("Skip", !state.busy) { on.choose(prompt, field.name, "") }
+        field.custom?.let { Action(it.title, !state.busy) { on.dictate(prompt, it.name) } }
+        if (field.optional) Action("Skip", !state.busy) { on.choose(prompt, field.name, null) }
     }
     Action("Decline", !state.busy) { on.respond(prompt, null) }
 }
