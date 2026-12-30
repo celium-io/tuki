@@ -141,6 +141,8 @@ Keep non-React state in `src/model` and shell contracts in `src/platform`. Separ
 
 A parent story can exercise a dialog while the [component inventory](../../../apps/desktop/tests/story-coverage.test.ts) still misses its named export. Render each exported control directly in at least one story, for example its error and retry state. Keep the parent journey for navigation. Run both `moon run desktop:test` and `moon run desktop:test-storybook` to check the reference and the interaction.
 
+Storybook starts a fresh interaction log on each `mount`. The [Application story](../../../libs/client/src/app/Application.stories.tsx) checked both expired drafts, but a later mount erased those assertions from the built runner's log. Put [required interactions](../../../apps/desktop/tests/story-states.ts) after the final mount. Verify the recorded calls in the built story and include later, similar assertions when testing that a missing check fails.
+
 Check the empty, rejected and populated [dependency stories](../../../libs/client/src/app/DelegatedTasks.stories.tsx) together. An extra scrolling wrapper collapsed paragraph margins and clipped the refresh button’s focus outline in the empty dialog. Keep the list as the scroll container and wrap the editor only when it appears inline.
 
 When a shared story fixture changes, select all its stories by `importPath` in the built index. Filtering by name missed Narrow Activity when the dependency fixture began returning the server’s stale revision message. Check both the blocker error and the retained task title after a rejected edit in normal and instrumented builds.

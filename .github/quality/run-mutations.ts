@@ -840,7 +840,7 @@ if (selected("app-storage")) {
 
   const query = join(copy.path, "apps/server/src/mcp/apps/query.rs");
   const lookup = readFileSync(query, "utf8");
-  const active = 'if record["trashed"] != false {';
+  const active = "if record.trashed {";
   const deleted = "mcp::apps::tests::deleted_records_are_unavailable_even_to_views_with_delete";
   const visibility = "active app record check";
   assert.equal(lookup.split(active).length, 2, "Update mutation target for " + visibility);

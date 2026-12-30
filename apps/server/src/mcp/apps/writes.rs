@@ -1,7 +1,7 @@
 //! A provider can submit one proposal. Only a successful end of turn can
 //! release it, and only the trusted caller can consume a pending review.
-use super::{DENIED, Grant, Operation, Role, Store};
-use crate::storage::app_writes::{Batch, Plan, Policy, Proposal, Settings, Submission};
+use super::{AppOperation, AppResult, DENIED, Grant, Role, Store};
+use crate::storage::app_writes::{Batch, Plan, Policy, Preview, Proposal, Submission};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -18,21 +18,36 @@ pub struct Answer {
 pub enum Outcome {
     Unchanged,
     Applied(Value),
-    Review(Review),
+    Review(Box<Review>),
 }
 
 /// No clone, serialized ticket, editable payload or approval tool. Drop to decline.
 pub struct Review {
     store: Store,
     plan: Plan,
-    preview: Value,
+    preview: Preview,
     deadline: Instant,
+    expires: i64,
     shutdown: watch::Receiver<bool>,
 }
 
 impl Review {
-    pub fn preview(&self) -> &Value {
-        &self.preview
+    pub(crate) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+    pub(crate) fn expires(&self) -> i64 {
+        self.expires
+    }
+
+    pub fn preview(&self) -> Value {
+        json!(self.preview)
+    }
+
+    pub(crate) fn changes(&self) -> Result<Vec<tuki_protocol::AppReviewChange>, &'static str> {
+        match &self.preview {
+            Preview::Records { changes, .. } => Ok(changes.clone()),
+            Preview::Draft(_) => Err(DENIED),
+        }
     }
 
     pub async fn approve(self) -> Result<Value, &'static str> {
@@ -44,17 +59,20 @@ impl Review {
             self.shutdown,
         )
         .await?;
-        result.get("applied").cloned().ok_or(DENIED)
+        match result {
+            AppResult::Applied(value) => Ok(json!(value)),
+            _ => Err(DENIED),
+        }
     }
 }
 
 async fn submit(
     store: &Store,
     plan: Plan,
-    reviewed: Option<Value>,
+    reviewed: Option<Preview>,
     deadline: Instant,
     shutdown: watch::Receiver<bool>,
-) -> Result<Value, &'static str> {
+) -> Result<AppResult, &'static str> {
     let live = Arc::new(());
     let submission = Submission {
         plan,
@@ -66,7 +84,7 @@ async fn submit(
     // Store work may already be queued on a blocking thread when this future
     // is dropped. The transaction checks this lifetime before commit.
     store
-        .run(Operation::SubmitAppChanges(submission))
+        .app(AppOperation::SubmitAppChanges(submission))
         .await
         .map_err(|_| DENIED)
 }
@@ -80,12 +98,14 @@ struct Request {
 impl Grant {
     pub(super) async fn load_settings(&self) -> Result<(), &'static str> {
         if let Role::Assistant { id, .. } = &self.role {
-            let value = self
+            let AppResult::Settings(settings) = self
                 .store
-                .run(Operation::AppSettings { app: id.clone() })
+                .app(AppOperation::AppSettings { app: id.clone() })
                 .await
-                .map_err(|_| DENIED)?;
-            let settings: Settings = serde_json::from_value(value).map_err(|_| DENIED)?;
+                .map_err(|_| DENIED)?
+            else {
+                return Err(DENIED);
+            };
             self.settings.set(settings).map_err(|_| DENIED)?;
         }
         Ok(())
@@ -140,18 +160,27 @@ impl Grant {
             return Err(DENIED);
         }
         let result = submit(&self.store, plan.clone(), None, deadline, shutdown.clone()).await?;
-        if let Some(preview) = result.get("review") {
-            return Ok(Outcome::Review(Review {
-                store: self.store.clone(),
-                plan,
-                preview: preview.clone(),
-                deadline: Instant::now() + Duration::from_secs(300),
-                shutdown,
-            }));
+        match result {
+            AppResult::Review(preview) => {
+                let lifetime = Duration::from_secs(300);
+                let deadline = Instant::now() + lifetime;
+                let expires = (std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_err(|_| DENIED)?
+                    + deadline.saturating_duration_since(Instant::now()))
+                .as_millis() as i64;
+                Ok(Outcome::Review(Box::new(Review {
+                    store: self.store.clone(),
+                    plan,
+                    preview,
+                    deadline,
+                    expires,
+                    shutdown,
+                })))
+            }
+            AppResult::Applied(saved) => Ok(Outcome::Applied(json!(saved))),
+            _ => Err(DENIED),
         }
-        Ok(Outcome::Applied(
-            result.get("applied").cloned().ok_or(DENIED)?,
-        ))
     }
 }
 
