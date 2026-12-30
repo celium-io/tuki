@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ThreadAction } from "@tuki/protocol";
-import { useServer, connect, primary, type View } from "@tuki/testing/workspace-rpc";
+import { useServer, connect, primary, restartAfter, type View } from "@tuki/testing/workspace-rpc";
 
 useServer();
 
@@ -70,10 +70,16 @@ test("side chats isolate the live parent, context, tabs and returned draft", asy
   });
   await wait((v) => v.threads?.[parentId]?.busy === false);
   const blank = await create("");
-  await request({ type: "closeSideChat", threadId: blank });
+  await assert.rejects(
+    primary.requestRaw({ type: "closeSideChat", threadId: blank }),
+    /Invalid workspace command/,
+  );
+  await other.request({ type: "discardUnusedSideChat", threadId: blank });
+  await watch(blank);
+  await request({ type: "discardUnusedSideChat", threadId: blank });
   await assert.rejects(watch(blank), /Unknown thread/);
   await act(next, { type: "setDraft", draft: "Still editing" });
-  await other.request({ type: "closeSideChat", threadId: next });
+  await request({ type: "discardUnusedSideChat", threadId: next });
   await watch(next);
   await wait((v) => v.threads?.[next]?.draft === "Still editing");
   await assert.rejects(
@@ -88,4 +94,69 @@ test("side chats isolate the live parent, context, tabs and returned draft", asy
   await act(parentId, { type: "deleteThread" });
   await wait((v) => v.threads?.[id] === null && v.threads?.[next] === null);
   await assert.rejects(watch(id), /Unknown thread/);
+});
+
+test("a published board alone keeps a side chat across close and restart", async () => {
+  await restartAfter(0);
+  const parentId = primary.views[0].selected;
+  const threadId = await primary.request({
+    type: "newSideChat",
+    parentId,
+    draft: "",
+    command: null,
+  });
+  const watch = () => primary.request({ type: "watchThread", threadId });
+  const elements = [
+    {
+      type: "rectangle",
+      id: "lake",
+      x: 10,
+      y: 20,
+      width: 120,
+      height: 60,
+      version: 1,
+    },
+  ];
+  await watch();
+  await primary.request({
+    type: "board",
+    threadId,
+    action: { type: "publish", elements },
+  });
+  await primary.request({ type: "discardUnusedSideChat", threadId });
+  await restartAfter(0);
+  await watch();
+  const saved = await primary.request({
+    type: "board",
+    threadId,
+    action: { type: "read" },
+  });
+  assert.deepEqual(saved.elements, elements);
+});
+
+test("a second viewer can leave a private side chat and come back after the creator closes it", async (t) => {
+  await restartAfter(0);
+  const parentId = primary.views[0].selected;
+  const create = () =>
+    primary.request({
+      type: "newSideChat",
+      parentId,
+      draft: "",
+      command: null,
+    });
+  const threadId = await create();
+  const neighbor = await create();
+  const other = await connect(parentId, true);
+  await other.request({ type: "watchThread", threadId });
+  await t.waitFor(() => assert.ok(other.views.some((view) => view.side?.selected === threadId)));
+  await other.request({ type: "watchThread", threadId: null });
+  await other.close();
+  await primary.request({ type: "discardUnusedSideChat", threadId });
+  await primary.request({ type: "discardUnusedSideChat", threadId: neighbor });
+  const reopened = await connect(parentId, true);
+  await reopened.request({ type: "watchThread", threadId });
+  await assert.rejects(
+    reopened.request({ type: "watchThread", threadId: neighbor }),
+    /Unknown thread/,
+  );
 });

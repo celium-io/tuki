@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, FilePenLine, LayoutGrid, MessageCircle, Plus } from "lucide-react";
-import type { AppCommand, AppReceipt } from "@tuki/protocol";
+import type { AppCommand, AppReceipt, AppSummary } from "@tuki/protocol";
 import { editorDrafts } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 import { AppBuilder } from "./AppBuilder";
@@ -67,6 +67,13 @@ export default function PersonalApps() {
           <Workspace
             key={screen.id + ":" + screen.revision}
             selection={screen}
+            openLatest={(app) => {
+              write.clear();
+              setScreen({
+                ...app,
+                draft: app.published === null || (screen.draft && app.hasDraft),
+              });
+            }}
             edit={() => setScreen({ ...screen, builder: true })}
             busy={write.busy}
             publish={() => save({ type: "publish", app: screen.id, revision: screen.revision })}
@@ -141,18 +148,20 @@ function Library({ open }: { open: (choice: Selection | "new") => void }) {
 }
 
 function Workspace({
+  openLatest,
   selection,
   edit,
   publish,
   busy,
 }: {
+  openLatest: (app: AppSummary) => void;
   selection: Selection;
   edit: () => void;
   publish: () => void;
   busy: boolean;
 }) {
   const { id, revision, draft, published } = selection;
-  const { data, notice } = usePage({ type: "open", app: id, revision, draft });
+  const { data, notice } = usePage({ type: "open", app: id, revision, draft }, openLatest);
   const [selected, select] = useState(0);
   const [chat, showChat] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -246,6 +255,7 @@ function Workspace({
                 app={id}
                 published={published}
                 view={view}
+                openLatest={openLatest}
                 unavailable={notice}
                 selection={{ picked, pick }}
               />
@@ -253,6 +263,7 @@ function Workspace({
       </div>
       {live && chat && (
         <AppChatPanel
+          openLatest={openLatest}
           text={draftValue?.text ?? ""}
           draft={(text, expected) => {
             if (expected !== undefined) {

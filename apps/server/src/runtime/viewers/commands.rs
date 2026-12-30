@@ -989,8 +989,8 @@ impl Hub {
                 }
                 v.watching = thread_id;
             }
-            Cmd::CloseSideChat { thread_id } => {
-                self.close_unused_side_chat(v, &thread_id).await?;
+            Cmd::DiscardUnusedSideChat { thread_id } => {
+                self.discard_unused_side_chat(v, &thread_id).await?;
             }
             Cmd::LaunchSuggestion {
                 thread_id,

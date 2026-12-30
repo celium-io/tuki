@@ -37,6 +37,8 @@ A tracked file goes back to its staged version, or to the last commit if nothing
 
 To undo a single agent edit, open the thread that made it, select its folder in **Changes** and choose **Code checkpoints** (the history icon). **Preview** shows what will change, and **Restore file** replaces only that file.
 
+If Tuki can't compare the files line by line, **Preview** shows both versions in full. Compare **Current file** with **After restore**. Choose **Cancel** to keep the current file.
+
 <GuideShot src="/images/code-checkpoint.png" width={1012} height={748} alt="The restore preview removes Garden and puts Lake back in routes.txt." />
 
 **Don't rely on checkpoints as a backup.** They last until the server stops and cover the latest edit to up to eight files. The agent must ask Tuki to replace a tracked text file up to 64 KiB. Direct edits, shell commands and new files never create checkpoints. If you change or stage the file or switch branches, Tuki can refuse to restore it.
