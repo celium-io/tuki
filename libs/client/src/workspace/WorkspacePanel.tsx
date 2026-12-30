@@ -481,11 +481,8 @@ function Changes(
   const gitRevision = useChats((state) => state.gitRevisions?.[root]);
   const listed = useRef(gitRevision);
   useEffect(() => {
-    if (query.type === "changes") {
-      listed.current = gitRevision;
-      return;
-    }
-    if (listed.current === gitRevision) return;
+    // Opening a diff cancels any pending list read, even after the revision changed.
+    if (page?.type !== "document" || listed.current === gitRevision) return;
     let active = true;
     void host.platform.workspace.query(root, { type: "changes" }, repository).then(
       (result) => {
@@ -501,7 +498,7 @@ function Changes(
     return () => {
       active = false;
     };
-  }, [host, root, repository, gitRevision, query.type]);
+  }, [host, root, repository, gitRevision, page]);
   const commitKey = JSON.stringify([threadId, root, repository?.id]);
   const [commit, writeMessage] = useCommitDraft(commitKey);
   const message = commit?.message ?? "";

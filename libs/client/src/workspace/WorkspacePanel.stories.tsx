@@ -844,8 +844,28 @@ export const ReviewProgress = meta.story({
     await expect(await canvas.findByText("0/3 reviewed")).toBeVisible();
     finish();
     await expect(await canvas.findByText("1/3 reviewed")).toBeVisible();
+    // Open a diff while a different viewer's index edit is refreshing the list.
+    const previous = page;
+    let releaseList!: () => void;
+    query.mockClear();
+    query.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseList = () => resolve(previous);
+      }),
+    );
+    useChats.setState({ gitRevisions: { [root]: "changed" } });
+    await waitFor(() =>
+      expect(query).toHaveBeenCalledWith(root, { type: "changes", staging: true }, undefined),
+    );
+    page = { ...changes, changes: [working] };
     await userEvent.click(canvas.getByRole("button", { name: /M routes.txt Viewed/ }));
     await expect(await canvas.findByRole("checkbox", { name: "Viewed" })).toBeChecked();
+    await expect(await canvas.findByText("1/1 reviewed")).toBeVisible();
+    releaseList();
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Next unread" })).toBeDisabled());
+    page = previous;
+    useChats.setState({ gitRevisions: { [root]: "restored" } });
+    await expect(await canvas.findByText("1/3 reviewed")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Next unread" }));
     await expect(await canvas.findByText("Staged / routes.txt")).toBeVisible();
     await expect(canvas.getByRole("checkbox", { name: "Viewed" })).not.toBeChecked();
