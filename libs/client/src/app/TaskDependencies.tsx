@@ -1,4 +1,4 @@
-import { blockerChoices, pendingBlockers, taskNames } from "../model/projectTasks";
+import { blockerChoices, pendingBlockers, taskDisplayText, taskNames } from "../model/projectTasks";
 import { useHost } from "../host/host";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CheckCircle2, CircleDashed, Network, Plus, RefreshCw, Unlink, X } from "lucide-react";
@@ -167,11 +167,13 @@ export function DependencyGraph({
 
   const tasks = graph?.tasks.filter((t) => t.source !== "turn") ?? [];
   const byId = new Map(tasks.map((task) => [task.taskId, task]));
-  const { reference, label: taskLabel, duplicate } = state.names;
-  const parent = (task: ProjectTask) => threads[task.parentId]?.title || "Parent thread";
+  const { reference, label: taskLabel, duplicate, title } = state.names;
+  const parent = (task: ProjectTask) =>
+    taskDisplayText(threads[task.parentId]?.title ?? "") || "Parent thread";
   const name = (task: ProjectTask) =>
-    task.title + " · " + parent(task) + " · " + reference(task.taskId);
-  const identity = (task: ProjectTask) => JSON.stringify([task.parentId, parent(task), task.title]);
+    title(task.taskId) + " · " + parent(task) + " · " + reference(task.taskId);
+  const identity = (task: ProjectTask) =>
+    JSON.stringify([task.parentId, threads[task.parentId]?.title, task.title]);
   const target = byId.get(editing);
   const options =
     target &&
@@ -260,7 +262,7 @@ export function DependencyGraph({
                   <small>
                     {reference(id)} · <bdi>{parent(task)}</bdi>
                   </small>
-                  <strong dir="auto">{task.title}</strong>
+                  <strong dir="auto">{title(id)}</strong>
                   <small>
                     {taskState(task)}{" "}
                     {task.blockers.length &&

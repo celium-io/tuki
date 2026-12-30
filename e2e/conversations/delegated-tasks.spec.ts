@@ -640,6 +640,17 @@ test("blocker choices and links identify the same tasks across viewers and reord
   await expect(picker).toHaveValue(old);
   await expect(add).toBeEnabled();
   await button(desktop, "Close task").click();
+  // A direction mark changes the saved title without changing its visible name.
+  await cards(desktop).first().click();
+  await button(desktop, "Rename").click();
+  await desktop.getByLabel("Task title").fill("Label pots\u200e");
+  await button(desktop, "Save title").click();
+  await expect(picker).toHaveValue("");
+  await expect(add).toBeDisabled();
+  await expect(cards(web).locator("strong")).toHaveText(labels);
+  await expect(option(old)).toHaveText(names[0]!);
+  await button(desktop, "Close task").click();
+  await picker.selectOption(old);
   for (const [i, id] of [old, next].entries()) {
     if (i) {
       await open.click();

@@ -107,3 +107,24 @@ test("literal task titles cannot impersonate a generated reference", () => {
   assert.equal(reference("thread:aabbccdd-01"), "###aabbccdd");
   assert.equal(label("thread:11223344-02"), "Label pots · #11223344");
 });
+
+test("invisible marks cannot hide duplicate tasks or reorder their codes", () => {
+  const tasks = [
+    { ...task("garden:1"), title: "Label pots" },
+    { ...task("garden:2"), title: "Label pots\u200e" },
+    { ...task("garden:3"), title: "Label pots\u202e" },
+    { ...task("garden:4"), title: "Label\u200b pots" },
+    { ...task("garden:5"), title: "\u202e" },
+    { ...task("garden:6"), title: "Untitled task" },
+    { ...task("garden:7"), title: "👩‍🌾" },
+  ];
+  const { label } = taskNames({ revision: "a", tasks });
+  assert.equal(label("garden:1"), "Label pots · #1");
+  assert.equal(label("garden:2"), "Label pots · #2");
+  assert.equal(label("garden:3"), "Label pots · #3");
+  assert.match(label("garden:4"), / · #4$/);
+  assert.equal(label("garden:5"), "Untitled task · #5");
+  assert.equal(label("garden:6"), "Untitled task · #6");
+  assert.equal(label("garden:7"), "👩‍🌾");
+  assert.equal(tasks[1]!.title, "Label pots\u200e");
+});

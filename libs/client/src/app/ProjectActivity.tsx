@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { openWebLink } from "../WebLink";
 import type { ProjectTask } from "@tuki/protocol";
-import { pendingBlockers, projectTasks } from "../model/projectTasks";
+import { pendingBlockers, projectTasks, taskDisplayText } from "../model/projectTasks";
 import { useChats, primaryRoot } from "../chat/state";
 import { ThreadDestination, useDestination } from "../chat/ThreadDestination";
 import { useChatActions } from "../chat/store";
@@ -216,7 +216,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const start = items.reduce((a, t) => (t.time ? Math.min(a, t.time) : a), now);
   const end = items.reduce((a, t) => Math.max(a, t.time + (elapsed(t, now) ?? 0)), start + 1000);
   const disabled = !graph || offline || saving;
-  const name = (id: string) => threads[id]?.title || "Untitled thread";
+  const name = (id: string) => taskDisplayText(threads[id]?.title ?? "") || "Untitled thread";
   async function restore(id: string, taskButton?: HTMLButtonElement) {
     state.setSaving(true);
     state.setError("");
