@@ -94,7 +94,7 @@ export type AppScope = "selected" | "wholeApp";
 
 export type AppSuggestion = { answer: string, definition: AppDesign | null, };
 
-export type AppSummary = { id: string, name: string, revision: number, published: number | null, hasDraft: boolean, };
+export type AppSummary = { id: string, name: string, revision: number, published: number | null, hasDraft: boolean, draftName: string | null, fieldLabels: Array<string>, };
 
 export type AppTarget = { app: string, published: number, view: string, };
 
