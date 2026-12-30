@@ -417,6 +417,7 @@ test("a rejected attachment write cannot append a queued send or change a draft"
   await to.act(paste);
   const before = await snapshot(to.threadId);
   const draftFiles = before.threads[to.threadId]!.draftFiles!;
+  assert.equal(typeof before.threads[to.threadId]!.draftGeneration, "number");
   assert.equal(draftFiles.length, 1);
   const gate = before.chat.permissions[0]!;
   const db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"));
@@ -451,6 +452,11 @@ test("a rejected attachment write cannot append a queued send or change a draft"
     await assert.rejects(to.act({ type: "removeImage", id }), /copy rejected/);
   });
   const after = await snapshot(to.threadId);
+  assert.equal(
+    after.threads[to.threadId]!.draftGeneration,
+    before.threads[to.threadId]!.draftGeneration,
+    "A refused queued send must leave the draft generation available for retry",
+  );
   assert.deepEqual(after.threads[to.threadId]?.draftFiles, draftFiles);
   assert.deepEqual(after.outbox, before.outbox);
   assert.deepEqual((await snapshot(from.threadId)).outbox, source);

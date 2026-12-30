@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { githubPeer, peer, startWeb } from "@tuki/testing/paths";
+import { workspaceWindow } from "../fixtures/desktop-window.ts";
 import { desktopOptions } from "../fixtures/scripted-workspace.ts";
 type SpeechResult = { transcript: string }[] & { isFinal: boolean };
 type SpeechWindow = typeof window & {
@@ -40,7 +41,7 @@ test("No Project, promotion and shared project context across Electron and web",
   const launch = () => electron.launch(desktopOptions(env, dir));
   try {
     app = await launch();
-    const desktop = await app.firstWindow();
+    const desktop = await workspaceWindow(app);
     await expect(crumb(desktop)).toHaveText("No Project");
     const scratch = await crumb(desktop).getAttribute("title");
     if (!scratch) throw new Error("Missing scratch directory");
@@ -176,7 +177,7 @@ test("No Project, promotion and shared project context across Electron and web",
     await app.close();
     app = undefined;
     app = await launch();
-    const reopened = await app.firstWindow();
+    const reopened = await workspaceWindow(app);
     await expect(crumb(reopened)).toHaveText("Notebook");
     expect(await reopened.evaluate(() => sessionStorage.getItem("lastThread"))).toBe(desktopThread);
   } finally {
@@ -455,7 +456,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await expect(prompt(web)).toBeVisible();
     expect(new URL(web.url()).hash).toBe("");
     app = await electron.launch(desktopOptions(env));
-    const desktop = await app.firstWindow();
+    const desktop = await workspaceWindow(app);
     await expect(prompt(desktop)).toBeVisible();
     for (const viewer of [desktop, web]) {
       const settings = viewer.getByRole("button", { name: "Settings", exact: true });

@@ -102,6 +102,7 @@ for (const client of ["desktop", "web"]) {
         /Seedling 200|iVBORw0KGgo/,
       );
       writeFileSync(path, body.replaceAll("Seedling", "Flower"));
+      let restored = page;
       if (client === "desktop") {
         await p.evaluate(() => {
           const key = sessionStorage.getItem("lastThread")!;
@@ -110,11 +111,10 @@ for (const client of ["desktop", "web"]) {
           localStorage.setItem("panelTabs", JSON.stringify(layouts));
         });
         await workspace.close();
-        await workspace.open(peer);
+        restored = await workspace.open(peer);
       } else {
         await page.reload();
       }
-      const restored = client === "desktop" ? await workspace.application.firstWindow() : page;
       await expect(restored.getByRole("tab", { name: "Browser" })).toHaveAttribute(
         "aria-selected",
         "true",
