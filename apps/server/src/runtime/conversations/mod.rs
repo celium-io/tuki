@@ -328,6 +328,8 @@ pub(super) struct Thread {
     pub(super) requested_model: Option<String>,
     pub(super) pending_folder: Option<tuki_protocol::ProjectFolder>,
     pub(super) board_binding: std::sync::Weak<()>,
+    // Only the creating connection can discard a fresh, unshared side chat.
+    pub(super) unused_side_chat_owner: std::sync::Weak<()>,
     pub(super) composer: Option<Composer>,
     idle_since: Option<tokio::time::Instant>,
     idle_resume: Option<idle::Resume>,
@@ -414,6 +416,7 @@ impl Thread {
             requested_model: None,
             pending_folder: None,
             board_binding: std::sync::Weak::new(),
+            unused_side_chat_owner: std::sync::Weak::new(),
             composer: None,
             idle_since: None,
             idle_resume: None,

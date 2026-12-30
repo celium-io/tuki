@@ -917,7 +917,20 @@ export const Sidebar = memo(function Sidebar({
             <Archive />
           </button>
         )}
-        {host.platform.pairedHost && <DisconnectWorkspace {...host.platform.pairedHost} />}
+        {host.platform.pairedHost && (
+          <>
+            <span className="workspace-host" title={host.platform.pairedHost.origin}>
+              {new URL(host.platform.pairedHost.origin).host}
+            </span>
+            <Dialog.Trigger
+              className="icon"
+              title="Disconnect this device"
+              aria-label="Disconnect this device"
+            >
+              <LogOut />
+            </Dialog.Trigger>
+          </>
+        )}
         {host.platform.capabilities.manageHost && (
           <IconButton
             icon={ChartNoAxesCombined}
@@ -931,59 +944,3 @@ export const Sidebar = memo(function Sidebar({
     </aside>
   );
 });
-
-function DisconnectWorkspace({
-  origin,
-  forget,
-  expires,
-}: {
-  expires?: number;
-  origin: string;
-  forget: () => Promise<void>;
-}) {
-  const [leaving, setLeaving] = useState(false);
-  const [error, setError] = useState(false);
-  return (
-    <Dialog.Root onOpenChange={() => setError(false)}>
-      <span className="workspace-host" title={origin}>
-        {new URL(origin).host}
-      </span>
-      <Dialog.Trigger
-        className="icon"
-        title="Disconnect this device"
-        aria-label="Disconnect this device"
-      >
-        <LogOut />
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog" onKeyDown={(e) => e.stopPropagation()}>
-          <Dialog.Title>Disconnect this device?</Dialog.Title>
-          <Dialog.Description>
-            You’ll need a new pairing link to reconnect to {origin}.
-            {expires && " Browser access expires " + new Date(expires).toLocaleString() + "."}
-          </Dialog.Description>
-          {error && <p role="alert">Unable to disconnect. Revoke this device on the host.</p>}
-          <div className="row">
-            <Dialog.Close className="soft-btn" disabled={leaving}>
-              Cancel
-            </Dialog.Close>
-            <button
-              className="primary-btn"
-              disabled={leaving}
-              onClick={() => {
-                setLeaving(true);
-                void forget().catch(() => {
-                  setLeaving(false);
-                  setError(true);
-                });
-              }}
-            >
-              Disconnect
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
