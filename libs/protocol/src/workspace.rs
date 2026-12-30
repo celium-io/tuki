@@ -376,7 +376,7 @@ pub enum WorkspaceCommand {
         root: String,
         target: WorktreeTarget,
     },
-    CloseSideChat {
+    DiscardUnusedSideChat {
         thread_id: String,
     },
     ContinueThread {
