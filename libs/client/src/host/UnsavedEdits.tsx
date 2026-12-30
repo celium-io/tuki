@@ -85,6 +85,7 @@ export const useUnfinishedComment = editorDrafts<LocalEdit & { text: string }>()
 export const useHomePrompt = editorDrafts<{
   text: string;
   root: string;
+  submission?: { requestId: string; text: string; root: string; refused?: boolean };
   pending?: boolean;
   error?: string;
 }>();

@@ -143,6 +143,13 @@ pub enum WorkspaceCommand {
         before: u32,
         all: bool,
     },
+    OpenHomeDraft {
+        request_id: String,
+        // Only an explicit null requests a No Project folder.
+        #[serde(deserialize_with = "Option::deserialize")]
+        root: Option<String>,
+        draft: String,
+    },
     NewScratch {
         provider: Option<String>,
         draft: String,

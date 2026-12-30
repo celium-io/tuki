@@ -45,7 +45,7 @@ for (const client of ["Electron", "web"]) {
       await note.fill("Keep this alias.");
       await button("Add comment").click();
       await button("Review comments (2)").click();
-      await button("Edit comment on routes.txt added line 2").click();
+      await button("Edit comment 1 on routes.txt added line 2").click();
       const neighbor = "\n\nroutes.txt:2 (working, removed)\n> -Lake\nKeep this alias.";
       const text = "🌿".repeat(7900);
       const exact = text + "a".repeat(32000 - Buffer.byteLength(header + text + neighbor));

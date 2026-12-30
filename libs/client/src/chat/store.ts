@@ -271,6 +271,11 @@ export const chatActions = perHost((host: Host) => {
     navigating(undefined, created);
     return created;
   }
+  function openHomeDraft(root: string | null, draft: string, requestId: string) {
+    const created = host.platform.remote.request({ type: "openHomeDraft", root, draft, requestId });
+    navigating(undefined, created);
+    return created;
+  }
   function draftIssue(draft: import("@tuki/protocol").GithubIssueDraft) {
     const created = host.platform.remote.request({ type: "draftIssue", draft });
     navigating(undefined, created);
@@ -636,7 +641,7 @@ export const chatActions = perHost((host: Host) => {
     setSetup,
     newScratch,
     newThread,
-    draftThread,
+    openHomeDraft,
     draftIssue,
     continueThread,
     newSideChat,

@@ -276,6 +276,7 @@ pub struct Hub {
     app: Arc<AppState>,
     store: Store,
     data: Mutex<Data>,
+    home_drafts: Mutex<()>,
     context_writes: Mutex<()>,
     model_reads: tokio::sync::Semaphore,
     predictions: tokio::sync::Semaphore,
