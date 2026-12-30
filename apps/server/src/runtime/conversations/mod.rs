@@ -5,6 +5,7 @@ pub(in crate::runtime) mod history;
 pub(super) mod idle;
 mod lifecycle;
 pub(in crate::runtime) mod new_thread;
+mod removal;
 mod search;
 mod settlement;
 pub(in crate::runtime) mod side_chat;
@@ -341,6 +342,7 @@ pub(super) struct Thread {
     pub outbox_revision: u64,
     saved_outbox: Option<u64>,
     pub instance: u64,
+    archive_revision: String,
     pub transcript_revision: u64,
     pub changed_from: usize,
     dirty: Vec<usize>,
@@ -435,6 +437,7 @@ impl Thread {
             outbox_revision: 0,
             saved_outbox: None,
             instance: next_revision(),
+            archive_revision: uuid(),
             transcript_revision: 0,
             changed_from: 0,
             live: None,

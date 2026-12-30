@@ -153,8 +153,13 @@ pub enum ThreadAction {
     SelectThread,
     SetArchived {
         archived: bool,
+        #[ts(optional)]
+        review: Option<String>,
     },
-    DeleteThread,
+    DeleteThread {
+        #[ts(optional)]
+        review: Option<String>,
+    },
     ReturnToParent {
         child_id: String,
         answer_revision: String,

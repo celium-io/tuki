@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { githubPeer, peer } from "@tuki/testing/paths";
-import { test } from "../fixtures/scripted-workspace.ts";
+import { deleteReviewedThread, test } from "../fixtures/scripted-workspace.ts";
 
 const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });
 const field = (p: Page, name: string) => p.getByRole("textbox", { name, exact: true });
@@ -192,15 +192,7 @@ test("an unstaged commit message can be recovered after another viewer deletes i
   const recovered = page.getByRole("dialog").getByRole("textbox");
   await expect(recovered).toHaveValue("Describe the route");
   await button(page, "Close").click();
-  await desktop.evaluate(
-    (threadId) =>
-      window.tuki.remote.request({
-        type: "thread",
-        threadId,
-        action: { type: "deleteThread" },
-      }),
-    threadId,
-  );
+  await deleteReviewedThread(desktop, threadId);
   await expect(row).toHaveCount(0);
   await button(page, "Unsaved edits").click();
   await expect(recovered).toHaveValue("Describe the route");

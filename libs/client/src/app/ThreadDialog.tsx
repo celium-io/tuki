@@ -1,6 +1,6 @@
 import { WebLink } from "../WebLink";
 import { useDiscard } from "../host/editorDrafts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { ThreadImpact } from "@tuki/protocol";
 import { useHost } from "../host/host";
 import { useChats } from "../chat/state";
@@ -116,14 +116,23 @@ function RenameDialog({ thread, close }: { thread: Thread; close: () => void }) 
   );
 }
 function EditDialog({ selection, close }: { selection: Selection; close: () => void }) {
-  const { deleteThread, setArchived } = useChatActions();
+  const { removeThread } = useChatActions();
   const { type, thread } = selection;
   const deleting = type === "delete";
   const host = useHost();
   const revision = useChats((s) => s.taskGraphRevision);
   const current = useChats((s) => s.threads[thread.id]);
+  const [invalid, setInvalid] = useState(false);
   const changed =
+    invalid ||
     !current ||
+    current.busy ||
+    current.draftGeneration !== thread.draftGeneration ||
+    current.draftRevision !== thread.draftRevision ||
+    current.hasAttachments !== thread.hasAttachments ||
+    current.outboxRevision !== thread.outboxRevision ||
+    current.completedTurn !== thread.completedTurn ||
+    current.provider !== thread.provider ||
     current.title !== thread.title ||
     current.draft !== thread.draft ||
     current.workspace !== thread.workspace ||
@@ -132,38 +141,69 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
   const children = useChats((s) =>
     Object.values(s.threads)
       .filter((t) => t.parentId === thread.id)
-      .map((t) => t.id)
+      .map((t) =>
+        t.sideChat
+          ? JSON.stringify([
+              t.id,
+              t.draftGeneration,
+              t.draftRevision,
+              t.outboxRevision,
+              t.completedTurn,
+              t.busy,
+            ])
+          : t.id,
+      )
+      .sort()
       .join(","),
   );
   const [impact, setImpact] = useState<ThreadImpact>();
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [initialChildren] = useState(children);
+  const [initialRevision] = useState(revision);
+  const signal = impact ? revision : initialRevision;
+  const checkReview = useEffectEvent((result: ThreadImpact) => {
+    if (!result?.review) setError("Review unavailable. Update the host and try again.");
+    else if (!impact) setImpact(result);
+    else if (result.review !== impact.review) setInvalid(true);
+  });
   useEffect(() => {
+    if (changed || initialChildren !== children) setInvalid(true);
+  }, [changed, initialChildren, children]);
+  useEffect(() => {
+    if (changed || saving || error) return;
     let live = true;
-    setImpact(undefined);
-    setError(false);
-    void host.platform.remote.request({ type: "threadImpact", threadId: thread.id }).then(
-      (result) => {
-        if (live) setImpact(result);
-      },
-      () => {
-        if (live) setError(true);
-      },
-    );
+    void host.platform.remote
+      .request({ type: "threadImpact", threadId: thread.id, archive: !deleting })
+      .then(
+        (result) => {
+          if (live) checkReview(result);
+        },
+        (reason: unknown) => {
+          if (live)
+            setError(
+              reason instanceof Error
+                ? reason.message
+                : "Could not check this thread. Close and try again.",
+            );
+        },
+      );
     return () => {
       live = false;
     };
-  }, [host, thread.id, revision, children]);
+  }, [host, thread.id, deleting, signal, changed, saving, error]);
   const blocked =
-    !impact ||
+    !impact?.review ||
     changed ||
-    current.busy ||
+    saving ||
+    !!error ||
     (deleting && (impact.unfinished > 0 || impact.remoteTasks > 0));
   const label = deleting ? "Delete" : "Archive";
   return (
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open && !saving) close();
       }}
     >
       <Dialog.Portal>
@@ -180,10 +220,10 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
               <>Move “{thread.title}” and its side chats to Archived? You can restore them later.</>
             )}
           </Dialog.Description>
-          {changed ? (
+          {changed && !saving ? (
             <p role="alert">This thread changed. Close and review it again.</p>
           ) : error ? (
-            <p role="alert">Couldn’t check this thread. Close and try again.</p>
+            <p role="alert">{error}</p>
           ) : !impact ? (
             <p role="status">Checking tasks and files…</p>
           ) : (
@@ -246,13 +286,26 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
             onSubmit={(event) => {
               event.preventDefault();
               if (blocked) return;
-              if (deleting) void deleteThread(thread);
-              else void setArchived(thread, true);
-              close();
+              if (impact?.review) {
+                setSaving(true);
+                void removeThread(thread, !deleting, impact.review).then(
+                  close,
+                  (reason: unknown) => {
+                    setSaving(false);
+                    setError(
+                      reason instanceof Error
+                        ? reason.message
+                        : "Close and review this thread again.",
+                    );
+                  },
+                );
+              }
             }}
           >
             <div className="row">
-              <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+              <Dialog.Close className="soft-btn" disabled={saving}>
+                Cancel
+              </Dialog.Close>
               <button type="submit" className="primary-btn" disabled={blocked}>
                 {label}
               </button>

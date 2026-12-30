@@ -70,6 +70,7 @@ export interface Thread extends SavedMetadata {
   unread?: boolean;
   noHistory?: boolean;
   hasAttachments?: boolean;
+  outboxRevision?: number;
   draft: string;
   draftGeneration?: number;
   draftRevision?: number;

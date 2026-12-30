@@ -64,7 +64,7 @@ test("shared approvals, stable queue identity and small draft patches", async (t
   await second.request({ type: "newThread", root, provider: "claude", draft: "", parentId: null });
   const switched = await waitFor(second, (v) => v.selected !== threadId);
   assert.equal(switched.chat?.permissions.length, 0);
-  await assert.rejects(act(second, { type: "deleteThread" }), /Stop this turn/);
+  await assert.rejects(thread(second, threadId).act({ type: "deleteThread" }), /Stop this turn/);
   // A single broadcast can cover both edits. The sender still needs the clear
   // even when the previous server snapshot also had an empty draft.
   const before = primary.views.length;

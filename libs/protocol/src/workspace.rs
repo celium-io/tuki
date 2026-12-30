@@ -353,6 +353,8 @@ pub enum WorkspaceCommand {
         thread_id: String,
         #[ts(optional)]
         settle: Option<bool>,
+        #[ts(optional)]
+        archive: Option<bool>,
     },
     Worktrees {
         #[ts(optional)]

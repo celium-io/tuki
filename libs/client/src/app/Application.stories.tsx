@@ -261,7 +261,13 @@ export const Application = meta.story({
     const page = within(document.body);
     selected.focus();
     await userEvent.click(canvas.getByRole("button", { name: "Actions for Review changes" }));
-    request.mockResolvedValueOnce({ tasks: 0, subthreads: 0, unfinished: 0, remoteTasks: 0 });
+    request.mockResolvedValueOnce({
+      tasks: 0,
+      subthreads: 0,
+      unfinished: 0,
+      remoteTasks: 0,
+      review: "original",
+    });
     await userEvent.click(await page.findByRole("menuitem", { name: "Archive" }));
     const archive = within(await page.findByRole("dialog", { name: "Archive this thread?" }));
     const confirm = archive.getByRole<HTMLButtonElement>("button", { name: "Archive" });

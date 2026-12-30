@@ -450,9 +450,8 @@ impl Board {
 
 impl Hub {
     async fn load_board(&self, id: &str) -> Result<Option<Board>> {
-        Ok(serde_json::from_value(
-            self.store.run(ReadBoard { thread: id.into() }).await?,
-        )?)
+        let data = self.store.run(ReadBoard { thread: id.into() }).await?;
+        Ok(data.as_str().map(serde_json::from_str).transpose()?)
     }
 
     /// An agent needs the exact permission it started with. A person's own
@@ -578,20 +577,24 @@ impl Hub {
         Ok(())
     }
 
-    /// Count the linked threads that would lose this board. None without a board.
-    pub(super) async fn board_readers(&self, id: &str) -> Result<Option<usize>> {
-        Ok(self
-            .load_board(id)
-            .await?
-            .and_then(|row| match row.content {
-                Content::Local { grants, .. } => Some(
-                    grants
-                        .iter()
-                        .filter(|g| g.request.access != Access::Off)
-                        .count(),
-                ),
-                Content::Remote { .. } => None,
-            }))
+    pub(super) async fn board_impact(&self, id: &str) -> Result<(Option<[u8; 32]>, Option<usize>)> {
+        let data = self.store.run(ReadBoard { thread: id.into() }).await?;
+        let Some(raw) = data.as_str() else {
+            return Ok((None, None));
+        };
+        // Include even malformed boards in the transaction check so a damaged board
+        // can still be deleted, but a repaired one requires fresh review.
+        let readers = match serde_json::from_str::<Board>(raw).map(|row| row.content) {
+            Ok(Content::Local { grants, .. }) => Some(
+                grants
+                    .iter()
+                    .filter(|g| g.request.access != Access::Off)
+                    .count(),
+            ),
+            Ok(Content::Remote { .. }) => None,
+            Err(_) => Some(0),
+        };
+        Ok((Some(crate::storage::board_version(raw)), readers))
     }
 
     /// Returns the thread title that a join request shows to the owner.
