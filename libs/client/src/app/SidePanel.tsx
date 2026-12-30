@@ -48,6 +48,8 @@ import { Github } from "../workspace/Github";
 import { busy, useChats, type Conversation, useChatActions } from "../chat/store";
 import "./side-panel.css";
 import { hostKey, useHost, type Host } from "../host/host";
+import { hasWork } from "../model/model";
+import { hasBoardRecord } from "../whiteboard/sketches";
 
 const tools = {
   details: "Thread details",
@@ -127,7 +129,7 @@ function withoutTimelines(layouts: Record<string, Layout>) {
 
 export function useSidePanel(selected: string, startInChat = false) {
   const host = useHost();
-  const { closeSideChat, newSideChat, watchThread } = useChatActions();
+  const { discardUnusedSideChat, newSideChat, watchThread } = useChatActions();
   const threads = useChats((s) => s.threads);
   const scratch = useFolder(threads[selected]?.workspace)?.kind === "scratch";
   const profiler = usePreferences((s) => s.labThreadProfiler);
@@ -209,7 +211,9 @@ export function useSidePanel(selected: string, startInChat = false) {
       ...all,
       [selected]: { tabs: next, active: active === id ? neighbor : active },
     }));
-    if (threads[id]?.sideChat) void closeSideChat(id);
+    const thread = threads[id];
+    if (thread?.sideChat && !hasWork(thread) && !hasBoardRecord(host, id))
+      void discardUnusedSideChat(id);
   }
   const saved = Object.values(threads)
     .filter((t) => t.sideChat && t.parentId === selected && !t.archived)
