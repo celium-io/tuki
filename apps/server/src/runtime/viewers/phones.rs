@@ -544,6 +544,7 @@ pub(in crate::runtime) fn filter_chat(chat: &mut Value, workspace: bool) {
                 | "applyingModel"
                 | "commands"
                 | "paused"
+                | "resumeHistoryRecipient"
                 | "preparing"
                 | "importing"
                 | "startingAt"

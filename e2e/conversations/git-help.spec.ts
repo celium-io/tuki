@@ -218,7 +218,7 @@ test("Identical diff comments reach the agent with distinct tracked checkouts", 
     await message(other).fill(exact);
     await expect(button(viewer, "Add to draft")).toBeEnabled();
     await message(other).fill("");
-    await expect(message(viewer)).toHaveValue("");
+    await expect(viewer.locator("#prompt")).toHaveValue("");
     await button(viewer, "Add to draft").click();
     await expect(message(viewer)).toHaveValue(/Use the trail marker\.$/);
     const draft = await message(viewer).inputValue();
