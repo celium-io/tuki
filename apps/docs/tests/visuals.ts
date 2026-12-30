@@ -96,6 +96,11 @@ const illustratedSections: Record<string, string[]> = {
     "review-and-merge",
   ],
   "guides/usage": ["resume-after-a-usage-limit"],
+  "guides/side-chats": [
+    "ask-a-side-question",
+    "bring-the-answer-back",
+    "switch-between-side-chats",
+  ],
   "guides/queue": [
     "change-waiting-messages",
     "steer-the-current-turn",

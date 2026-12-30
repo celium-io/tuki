@@ -116,16 +116,29 @@ export const EarlierMessagesFailed = meta.story({
   },
 });
 export const EmptySideChat = meta.story({
-  render: () => (
-    <Chat
-      thread={{ ...thread, sideChat: true }}
-      chat={{ ...chat, entries: [] }}
-      onFile={noop}
-      onAgents={noop}
-      secondary
-    />
-  ),
-  play: async ({ canvas, canvasElement }) => {
+  beforeEach() {
+    const restore = replyDraft();
+    useChats.setState({ threads: { demo: thread, side: sideThread } });
+    return restore;
+  },
+  render: function EmptySide() {
+    const panel = useSidePanel(thread.id);
+    if (panel.active !== sideThread.id) return <SideMenu panel={panel} />;
+    return (
+      <Chat
+        thread={{ ...thread, id: sideThread.id, sideChat: true }}
+        chat={{ ...chat, entries: [] }}
+        onFile={noop}
+        onAgents={noop}
+        sidePromptRef={panel.focusSidePrompt}
+      />
+    );
+  },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Side chats" }));
+    await userEvent.click(
+      await within(document.body).findByRole("menuitem", { name: sideThread.title }),
+    );
     await expect(await canvas.findByText("Started from the main conversation")).toBeVisible();
     await expect(canvas.queryByRole("heading", { name: "Side chat" })).toBeNull();
     await expect(canvas.getByRole("textbox", { name: "Side message" })).toHaveFocus();
@@ -235,6 +248,8 @@ export const AskInSideChat = meta.story({
   beforeEach: replyDraft,
   render: () => <App />,
   play: async ({ canvas, userEvent }) => {
+    let release!: (id: string) => void;
+    const reply = new Promise<string>((resolve) => (release = resolve));
     const open = fn(async (command: WorkspaceCommand) => {
       if (command.type !== "newSideChat") return;
       useChats.setState((state) => ({
@@ -244,7 +259,7 @@ export const AskInSideChat = meta.story({
         },
         chats: { ...state.chats, side: { ...chat, status: "idle", entries: [], options: [] } },
       }));
-      return sideThread.id;
+      return reply;
     });
     Object.assign(window.tuki.remote, { request: open });
     await selectReply(canvas);
@@ -256,7 +271,19 @@ export const AskInSideChat = meta.story({
       draft: "> Ready for review.\n\n",
       command: null,
     });
+    const main = canvas.getByRole("textbox", { name: "Message" });
+    await userEvent.click(main);
+    useChats.setState({ error: "Another operation failed." });
+    release(sideThread.id);
+    const show = await canvas.findByRole("button", { name: "Open side chat" });
+    await expect(main).toHaveFocus();
+    await expect(canvas.queryByRole("textbox", { name: "Side message" })).toBeNull();
+    await expect(canvas.getByText("Another operation failed.")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss" }));
+    await userEvent.click(show);
     const editor = await canvas.findByRole("textbox", { name: "Side message" });
+    await expect(editor).toHaveFocus();
+    await expect(canvas.queryByRole("button", { name: "Open side chat" })).toBeNull();
     await expect(editor).toHaveValue("> Ready for review.\n\n");
     await expect(open).toHaveBeenCalledWith({ type: "watchThread", threadId: sideThread.id });
     await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue("Keep my draft");
@@ -276,7 +303,13 @@ function ChatPanelFixture() {
       {panel.active === "side" && side && (
         <>
           <SideChatActions thread={panel.threads.side!} parent={panel.threads.demo!} />
-          <Chat secondary thread={panel.threads.side!} chat={side} onAgents={noop} onFile={noop} />
+          <Chat
+            sidePromptRef={panel.focusSidePrompt}
+            thread={panel.threads.side!}
+            chat={side}
+            onAgents={noop}
+            onFile={noop}
+          />
         </>
       )}
     </div>

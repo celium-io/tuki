@@ -35,6 +35,7 @@ import {
   ShieldQuestion,
   X,
 } from "lucide-react";
+import { ReplyLost } from "../platform/platform";
 import { ariaKeys, menuKeys } from "../platform/keys";
 import { ShortcutLabel } from "../ShortcutLabel";
 import { IconButton } from "./IconButton";
@@ -50,6 +51,7 @@ import { busy, useChats, type Conversation, useChatActions } from "../chat/store
 import "./side-panel.css";
 import { hostKey, useHost, type Host } from "../host/host";
 import { hasWork } from "../model/model";
+import type { SideChatNotice } from "../model/state";
 import { hasBoardRecord } from "../whiteboard/sketches";
 
 const tools = {
@@ -128,9 +130,25 @@ function withoutTimelines(layouts: Record<string, Layout>) {
   return next;
 }
 
+function updateNotice(host: Host, parent: string, changes: SideChatNotice) {
+  const notices = new Map(host.chats.getState().sideChatNotices);
+  const next = { ...notices.get(parent), ...changes };
+  if (next.pending || next.created || next.error || next.unconfirmed) notices.set(parent, next);
+  else notices.delete(parent);
+  host.chats.setState({ sideChatNotices: notices });
+}
+
+function untilInteraction() {
+  const intent = new AbortController();
+  const cancel = () => intent.abort();
+  for (const event of ["keydown", "pointerdown", "input", "compositionstart"])
+    document.addEventListener(event, cancel, { capture: true, signal: intent.signal });
+  return intent;
+}
+
 export function useSidePanel(selected: string, startInChat = false) {
   const host = useHost();
-  const { discardUnusedSideChat, newSideChat, watchThread } = useChatActions();
+  const { discardUnusedSideChat, newSideChat, watchThread, onNavigate } = useChatActions();
   const threads = useChats((s) => s.threads);
   const scratch = useFolder(threads[selected]?.workspace)?.kind === "scratch";
   const profiler = usePreferences((s) => s.labThreadProfiler);
@@ -191,26 +209,83 @@ export function useSidePanel(selected: string, startInChat = false) {
       // A full or disabled session store only prevents restoring the layout on reload.
     }
   }, [layouts, storageKey, desktop, selected]);
+  // Creation, the live summary and the watched editor can arrive separately.
+  // A newer interaction cancels only the automatic navigation and focus.
+  const creating = useRef<{ request: symbol; intent: AbortController } | null>(null);
+  const focusing = useRef<{ id: string; intent: AbortController } | null>(null);
+  const cancel = useCallback(() => {
+    creating.current?.intent.abort();
+    focusing.current?.intent.abort();
+  }, []);
+  useLayoutEffect(() => {
+    const stop = onNavigate(cancel);
+    return () => {
+      stop();
+      cancel();
+    };
+  }, [selected, onNavigate, cancel]);
+  const focusSidePrompt = useCallback((input: HTMLTextAreaElement | null) => {
+    const target = focusing.current;
+    if (!input || !target || target.id !== input.dataset.thread) return;
+    focusing.current = null;
+    if (!target.intent.signal.aborted && !document.activeElement?.matches(".panel-tab"))
+      input.focus();
+    target.intent.abort();
+  }, []);
   const open = useCallback(
     (id?: string, threadId = selected) => {
+      cancel();
+      if (id && !isTool(id)) {
+        focusing.current = { id, intent: untilInteraction() };
+        if (host.chats.getState().sideChatNotices?.get(threadId)?.created === id)
+          updateNotice(host, threadId, { created: undefined });
+      }
       setLayouts((all) => {
         const current = all[threadId] ?? empty;
         const tabs = id && !current.tabs.includes(id) ? [...current.tabs, id] : current.tabs;
         return { ...all, [threadId]: { tabs, active: id } };
       });
     },
-    [selected],
+    [host, selected, cancel],
   );
+  const notice = useChats((s) => s.sideChatNotices?.get(selected));
+  const created = notice?.created;
+  const child = created ? threads[created] : undefined;
+  const ready =
+    child?.sideChat &&
+    child.parentId === selected &&
+    !child.archived &&
+    child.workspace === threads[selected]?.workspace;
+  useLayoutEffect(() => {
+    const pending = creating.current;
+    if (ready && created && pending && !pending.intent.signal.aborted) open(created);
+  }, [ready, created, open]);
   const handoffPosition = threads[selected]?.handoffPosition;
   const create = useCallback(
     async (draft = "", command: string | null = null) => {
+      cancel();
+      const request = Symbol();
+      creating.current = { request, intent: untilInteraction() };
+      updateNotice(host, selected, { pending: request, created: undefined, error: undefined });
       try {
-        open(await newSideChat(selected, handoffPosition, draft, command));
+        const id = await newSideChat(selected, handoffPosition, draft, command);
+        if (host.chats.getState().sideChatNotices?.get(selected)?.pending === request)
+          updateNotice(host, selected, { pending: undefined, created: id });
       } catch (e) {
-        host.report(e);
+        if (creating.current?.request === request) creating.current.intent.abort();
+        const state = host.chats.getState();
+        if (host.lifetime.signal.aborted) return;
+        const current = state.sideChatNotices?.get(selected)?.pending === request;
+        if (e instanceof ReplyLost)
+          updateNotice(
+            host,
+            selected,
+            current ? { pending: undefined, unconfirmed: true } : { unconfirmed: true },
+          );
+        else if (current) updateNotice(host, selected, { pending: undefined, error: String(e) });
       }
     },
-    [host, selected, handoffPosition, newSideChat, open],
+    [host, selected, handoffPosition, newSideChat, cancel],
   );
   function dismiss() {
     returnFocus.current = selected;
@@ -243,6 +318,9 @@ export function useSidePanel(selected: string, startInChat = false) {
     open,
     close,
     create,
+    focusSidePrompt,
+    notice,
+    created: ready ? created : undefined,
     saved,
     threads,
     selected,
@@ -252,6 +330,51 @@ export function useSidePanel(selected: string, startInChat = false) {
 }
 
 type Panel = ReturnType<typeof useSidePanel>;
+
+export function SideChatFeedback({ panel }: { panel: Panel }) {
+  const host = useHost();
+  const disconnected = useChats((s) => s.disconnected);
+  const { selected, created, notice } = panel;
+  if (disconnected || !notice) return null;
+  return (
+    <>
+      {notice.unconfirmed && (
+        <div className="error-strip" role="alert">
+          Couldn’t confirm the side chat. Check Side chats before sending again.
+          <IconButton
+            title="Dismiss connection notice"
+            icon={X}
+            run={() => updateNotice(host, selected, { unconfirmed: false })}
+          />
+        </div>
+      )}
+      {notice.error && (
+        <div className="error-strip" role="alert">
+          {notice.error}
+          <IconButton
+            title="Dismiss side chat notice"
+            icon={X}
+            run={() => updateNotice(host, selected, { error: undefined })}
+          />
+        </div>
+      )}
+      {created && (
+        <div className="error-strip" role="status">
+          <button className="soft-btn" onClick={() => panel.open(created)}>
+            Open side chat
+          </button>
+          <bdi className="created-side-title">{panel.labelFor(created)}</bdi>
+          <IconButton
+            title="Dismiss side chat notice"
+            icon={X}
+            run={() => updateNotice(host, selected, { created: undefined })}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
 function title(t: Thread) {
   return t.sideChat && t.title === "New thread" ? "Side chat" : t.title;
 }

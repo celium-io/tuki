@@ -248,7 +248,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     });
   }
   if (method === "session/prompt") {
-    if (modelTrace) appendFileSync(modelTrace, JSON.stringify({ method, params }) + "\n");
+    if (modelTrace)
+      appendFileSync(modelTrace, JSON.stringify({ peer: process.pid, method, params }) + "\n");
     const blocks: {
       type: string;
       text?: string;

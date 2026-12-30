@@ -5,7 +5,7 @@ import { setInstalled } from "../agents/agents";
 import { localCapabilities } from "../platform/platform";
 import type { Thread } from "../model/model";
 import { useChats } from "../chat/state";
-import { PanelTabs, ThreadDetails, useSidePanel } from "./SidePanel";
+import { PanelTabs, SideChatFeedback, ThreadDetails, useSidePanel } from "./SidePanel";
 
 const thread: Thread = {
   id: "route",
@@ -20,6 +20,7 @@ function Details() {
   return (
     <div className="side-view" style={{ width: 360, height: 480 }}>
       <PanelTabs panel={panel} />
+      <SideChatFeedback panel={panel} />
       <ThreadDetails panel={panel} />
     </div>
   );
@@ -112,9 +113,12 @@ export const Empty = meta.story({
     await checked(expect(window.tuki.remote.request).not.toHaveBeenCalled(), {
       local: mocked(window.tuki.remote.request).mock.calls,
     });
-    await checked(expect(linked.chats.getState().error).toBe("Error: Cannot create side chat"), {
-      linkedError: linked.chats.getState().error,
+    const alert = await canvas.findByRole("alert");
+    await checked(expect(alert).toHaveTextContent("Error: Cannot create side chat"), {
+      linkedError: alert.textContent,
     });
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss side chat notice" }));
+    await expect(canvas.queryByRole("alert")).toBeNull();
     await checked(expect(useChats.getState().error).toBe("Local error"), {
       localError: useChats.getState().error,
     });
