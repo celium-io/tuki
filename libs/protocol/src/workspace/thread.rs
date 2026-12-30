@@ -44,6 +44,15 @@ pub struct DraftFile {
     pub at: u32,
 }
 
+/// A viewer chooses a fresh ID and the next revision of the destination.
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AttachmentShare {
+    pub id: String,
+    pub revision: u32,
+}
+
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
@@ -170,6 +179,11 @@ pub enum ThreadAction {
     DeleteThread,
     ReturnToParent {
         child_id: String,
+        answer_revision: String,
+        draft_revision: u32,
+        reviewed: ReviewedDraft,
+        #[ts(optional)]
+        mention_at: Option<u32>,
     },
     ForkThread {
         cursor_id: Option<String>,
@@ -380,6 +394,9 @@ pub enum ThreadAction {
         revision: Option<String>,
     },
     SendAttachments {
+        #[ts(optional)]
+        #[serde(skip_serializing_if = "Option::is_none")]
+        share: Option<AttachmentShare>,
         target_id: String,
         #[ts(optional)]
         target_title: Option<String>,

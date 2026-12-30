@@ -10,6 +10,7 @@ Use `connectViewer(socket, handshake)` from `@tuki/testing/workspace-rpc` when a
 - Import `promptPeer` or `peersDir` from [@tuki/testing/paths](paths.ts) to find shared scripts from any working directory. The CLI journey and desktop package test use the same [prompt peer](peers/prompt.ts). When a Rust socket test launches a shared peer, include it in the [mutation workspace](../../.github/quality/run-mutations.ts) too.
 - The [app chat peer](peers/app.ts) runs in a disposable workspace. Only debug servers accept the scripted command in `TUKI_TEST_APP_COMMAND`. Tests exercise selection and approval through the real socket without using any configured agent account.
 - [Server environment](server-environment.ts) removes inherited phone host settings. Supply isolated overrides for paired tests.
+- Set `TUKI_TEST_MODEL_TRACE` to a disposable file in a scripted workspace to compare prompt blocks and model changes at the [agent peer](peers/agent.ts). Use synthetic inputs only.
 - [Web host discovery](web-host.ts) tests the same temporary address changes and HTTP responses through web, desktop and CLI startup. Call it with an isolated, running host and keep the Node event loop free to answer probes.
 - [Phone host](phone-host.ts) starts a paired session, opens sockets the way the native app does, reads the thread list a phone receives and creates conversations. [Linked hosts](linked-hosts.ts) starts several servers with separate profiles. The [agent](peers/agent.ts) and [GitHub](peers/github.ts) peers are scripts for tests.
 

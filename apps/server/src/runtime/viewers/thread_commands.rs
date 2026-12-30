@@ -207,10 +207,8 @@ impl Hub {
             return Err("Select this thread first.".into());
         }
         // A delayed send or approval must never reach another provider's session.
-        if !matches!(
-            action,
-            SetDraft { .. } | SelectThread | Pin { .. } | ReturnToParent { .. }
-        ) && handoff_position != t.handoff_position()
+        if !matches!(action, SetDraft { .. } | SelectThread | Pin { .. })
+            && handoff_position != t.handoff_position()
         {
             return Err("The agent changed. Review this thread and try again.".into());
         }
@@ -314,9 +312,22 @@ impl Hub {
                 }
                 return result;
             }
-            ReturnToParent { child_id } => {
-                d.append_answer(&id, &child_id)?;
-                d.thread(&id)?.save(store).await?;
+            ReturnToParent {
+                child_id,
+                answer_revision,
+                draft_revision,
+                reviewed,
+                mention_at,
+            } => {
+                if v.selected != id && v.selected != child_id {
+                    return Err("Open the parent or child thread and try again.".into());
+                }
+                let child = d.thread(&child_id)?;
+                child.require_owner(&v.connection)?;
+                let answer = child.reviewed_answer(&id, &answer_revision)?;
+                d.thread(&id)?
+                    .append_answer(store, reviewed, draft_revision, mention_at, &answer)
+                    .await?;
                 v.selected = id;
                 return Ok(());
             }
@@ -519,6 +530,7 @@ impl Hub {
                 return t.receive_files(self, images, None, insertion).await;
             }
             SendAttachments {
+                share,
                 target_id,
                 target_title,
                 source_files,
@@ -546,7 +558,7 @@ impl Hub {
                     return Err("Choose another active thread in this project.".into());
                 }
                 target.check_attachment_target(&target_provider, target_handoff_position)?;
-                return target.receive_files(self, images, text, None).await;
+                return target.receive_share(self, images, text, share).await;
             }
             Submit {
                 after_draft,

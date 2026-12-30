@@ -271,6 +271,8 @@ pub(super) struct QueuedPrompt {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Outbox {
+    #[serde(skip_serializing)]
+    pub last_share: Option<tuki_protocol::AttachmentShare>,
     // Private receipts are persisted with the draft, never published to viewers.
     #[serde(skip_serializing)]
     plan_receipts: VecDeque<(String, String)>,
@@ -476,6 +478,7 @@ impl Thread {
         json!({
             "id": self.meta.id,
             "plan_receipts": self.outbox.plan_receipts,
+            "last_share": self.outbox.last_share,
             "plan_revision": self.outbox.plan_revision,
             "diff_receipts": self.outbox.diff_receipts,
             "diff_revision": self.outbox.diff_revision,

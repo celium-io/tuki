@@ -30,7 +30,7 @@ import { ThreadAccount } from "../agents/ThreadAccount";
 import { WorkspacePanel } from "../workspace";
 import { activity, activityTitle } from "../model/activity";
 import { useChats, useChatActions } from "../chat/store";
-import { basename, threadMarkdown } from "../chat/history";
+import { basename, exportMarkdown } from "../chat/history";
 import { useAppearance } from "../preferences/appearance";
 import {
   usePreferences,
@@ -521,10 +521,7 @@ function PhoneWorkspace({
             onClick={() =>
               withHistory(
                 selected,
-                (c) =>
-                  void host.platform
-                    .exportThread(threadMarkdown(thread, c.entries, host.agents.getState().all))
-                    .catch(host.report),
+                (c) => void exportMarkdown(host, thread, c.entries).catch(host.report),
               )
             }
           >

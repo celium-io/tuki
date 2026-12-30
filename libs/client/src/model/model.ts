@@ -52,7 +52,8 @@ export interface Thread extends SavedMetadata {
   forkOrigin?: { threadId: string; checkpoint: boolean; excerpt?: string | null };
   worktreeProposal?: import("@tuki/protocol").WorktreeProposal;
   sideChat?: boolean;
-  hasAnswer?: boolean;
+  answerRevision?: string;
+  draftAttachmentIds?: string[];
   pendingSession?: Extract<
     import("@tuki/protocol").ClientMessage,
     { type: "fork" | "forkAt" | "import" }
@@ -74,6 +75,7 @@ export interface Thread extends SavedMetadata {
   draftRevision?: number;
   planRevision?: number;
   diffRevision?: number;
+  lastShare?: import("@tuki/protocol").AttachmentShare | null;
   draftFiles?: import("@tuki/protocol").DraftFile[];
   running?: boolean;
   hasLocalTurn?: boolean;
