@@ -44,22 +44,20 @@ tasks:
     deps: ["~:check", "~:build"]
     inputs: ["@group(sources)"]
   preview-check:
-    command: node .agents/skills/tuki-docs/scripts/check-preview.ts --built docs
+    command: node apps/docs/tests/preview.ts --built
     deps: ["~:build"]
-    inputs:
+    inputs: &preview-inputs
       - "@group(sources)"
-      - "/.agents/skills/tuki-docs/scripts/check-preview.ts"
+      - "tests/**/*.ts"
+      - "/.github/quality/site-preview.ts"
       - "/.github/quality/site-performance.ts"
     options:
       runFromWorkspaceRoot: true
       runInCI: false
   performance:
-    command: node .agents/skills/tuki-docs/scripts/check-preview.ts --built docs --lighthouse
+    command: node apps/docs/tests/preview.ts --built --lighthouse
     deps: ["~:validate", "root:install-site-browser"]
-    inputs:
-      - "@group(sources)"
-      - "/.agents/skills/tuki-docs/scripts/check-preview.ts"
-      - "/.github/quality/site-performance.ts"
+    inputs: *preview-inputs
     options:
       runFromWorkspaceRoot: true
   # Publishes dist to docs.tuki.run. Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.

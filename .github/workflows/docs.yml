@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "apps/docs/**"
+      - "!apps/docs/tests/**"
   workflow_dispatch:
 
 permissions:
