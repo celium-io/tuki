@@ -182,6 +182,28 @@ class WatchStateTest {
         }
     }
 
+    @Test fun customTextAndSkipAreDifferentFromBlankDictation() {
+        val form = """{"id":"q1","type":"question","title":"Plan","detail":"","canAllow":true,
+            "fields":[{"name":"question_0","title":"Route","optional":true,
+              "options":[{"value":" a ","title":"Trail"}],"custom":{"name":"question_0_custom","title":"Other"}},
+              {"name":"note","title":"Note","optional":true}]}"""
+        val asked = reading.receive(update(ask = form, answer = "npm run deploy"))
+        assertEquals("npm run deploy", asked.detail!!.answer)
+        val prompt = asked.detail!!.prompt!!
+        val other = asked.field!!.custom!!
+        assertEquals("Other", other.title)
+        assertSame(asked, asked.answer(prompt, other.name, "  "))
+        val custom = asked.answer(prompt, other.name, "Lake")
+        assertEquals("note", custom.field!!.name)
+        assertSame(custom, custom.answer(prompt, other.name, "Late"))
+        fun finish(state: WatchState) = data(state.answer(prompt, "note", null).pending!!).getJSONObject("values")
+        assertEquals("""{"question_0_custom":"Lake"}""", finish(custom).toString())
+        assertEquals(" a ", finish(asked.answer(prompt, "question_0", " a ")).getString("question_0"))
+        assertEquals("{}", finish(asked.answer(prompt, "question_0", null)).toString())
+        val replaced = asked.receive(update(at = 9002, ask = form.replace("q1", "q2")))
+        assertSame(replaced, replaced.answer(prompt, other.name, "Late"))
+    }
+
     @Test fun questionsAreAnsweredOneFieldAtATime() {
         val asked = reading.receive(update(at = 9001, status = "waiting", ask = question))
         assertEquals("kind", asked.field!!.name)
@@ -190,7 +212,7 @@ class WatchStateTest {
         assertNull(half.pending)
         assertEquals("note", half.field!!.name)
         assertSame(half, half.answer(prompt, "kind", "a"))
-        val request = half.answer(prompt, "note", "").pending!!
+        val request = half.answer(prompt, "note", null).pending!!
         assertEquals("answer", data(request).getString("action"))
         assertEquals("q1", data(request).getString("ask"))
         assertEquals(setOf("kind"), data(request).getJSONObject("values").keys().asSequence().toSet())
