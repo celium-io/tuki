@@ -2,7 +2,7 @@ import { recoverable } from "../host/recovery";
 import { primaryRoot } from "../model/projects";
 import { ScheduleRuns } from "../app/ScheduleRuns";
 import { runLabel, scheduleRows } from "../model/automationHistory";
-import { memo, Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useState, useRef } from "react";
 import { RelativeTime, WakeTime } from "../app/RelativeTime";
 import { hasWork, hasDraft, threadUpdated } from "../model/model";
 import { Timeline, type TranscriptJump } from "../chat/Timeline";
@@ -30,7 +30,7 @@ import { ThreadAccount } from "../agents/ThreadAccount";
 import { WorkspacePanel } from "../workspace";
 import { activity, activityTitle } from "../model/activity";
 import { useChats, useChatActions } from "../chat/store";
-import { basename, threadMarkdown } from "../chat/history";
+import { basename, exportMarkdown } from "../chat/history";
 import { useAppearance } from "../preferences/appearance";
 import {
   usePreferences,
@@ -355,12 +355,15 @@ function PhoneWorkspace({
   browser = false,
 }: Omit<PhoneProps, "forget"> & { disconnect: ReturnType<typeof useDisconnect> }) {
   const host = useHost();
-  const { dismissError, onNavigate, withHistory } = useChatActions();
+  const { cancelHistoryAction, dismissError, onNavigate, withHistory } = useChatActions();
   useAppearance();
   useButtonTooltips();
   const profiler = usePreferences((s) => s.labThreadProfiler);
   const leaving = browser && disconnect.pending;
   const [screen, setScreen] = useState<Screen>(leaving ? "forget" : "chat");
+  useLayoutEffect(() => {
+    if (screen === "menu") return cancelHistoryAction;
+  }, [screen, cancelHistoryAction]);
   const [wide, setWide] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const measure = useCallback((element: HTMLDivElement | null) => {
@@ -390,6 +393,7 @@ function PhoneWorkspace({
   const selected = useChats((s) => s.selected);
   const thread = useChats((s) => s.threads[selected]);
   const chat = useChats((s) => s.chats[selected]);
+  const loadingHistory = useChats((s) => s.loadingHistory?.has(selected));
 
   const screenDepth = screen === "forget" ? 2 : screen === "chat" ? 0 : 1;
   usePhoneBack(browser, screenDepth + (finding ? 1 : 0), leaving);
@@ -397,7 +401,7 @@ function PhoneWorkspace({
   const error = useChats((s) => s.error);
   const disconnected = useChats((s) => s.disconnected);
   const folder = projectFolders?.find((f) => f.root === thread?.workspace);
-  const label = useProjectLabel();
+  const label = useProjectLabel("compact");
   const icon = useProjectIcon();
   const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
   useEffect(() => {
@@ -438,6 +442,7 @@ function PhoneWorkspace({
     if (next === "threads" && wide) return setCollapsed(!collapsed);
     setScreen(next);
   };
+  const historyDisabled = !chat.entries.length || loadingHistory || !!disconnected;
   const inChat = screen === "chat";
   const split = wide && inChat && !collapsed;
   const showThreads = split || screen === "threads";
@@ -505,7 +510,7 @@ function PhoneWorkspace({
         <div className="phone-list">
           {visits.previous && <button onClick={visits.previous}>Previous thread</button>}
           <button
-            disabled={!chat.entries.length}
+            disabled={historyDisabled}
             onClick={() =>
               withHistory(selected, () => {
                 find(true);
@@ -517,19 +522,19 @@ function PhoneWorkspace({
           </button>
           {profiler && <button onClick={action("timeline")}>Timeline</button>}
           <button
-            disabled={!chat.entries.length}
+            disabled={historyDisabled}
             onClick={() =>
               withHistory(
                 selected,
-                (c) =>
-                  void host.platform
-                    .exportThread(threadMarkdown(thread, c.entries, host.agents.getState().all))
-                    .catch(host.report),
+                (c) => void exportMarkdown(host, thread, c.entries).catch(host.report),
               )
             }
           >
             Share conversation
           </button>
+          <div className="phone-history" role="status" aria-label="Conversation history">
+            {loadingHistory && "Loading earlier messages…"}
+          </div>
           {!host.id && companion && <PhoneTools companion={companion} />}
           <small>{origin}</small>
           {expires && <small>Browser access expires {new Date(expires).toLocaleString()}</small>}
@@ -603,7 +608,7 @@ const ThreadList = memo(function ThreadList({
   const requests = useInbox(threads);
   const [search, setSearch] = useState("");
   const [inbox, setInbox] = useState(false);
-  const label = useProjectLabel();
+  const label = useProjectLabel("compact");
   const icon = useProjectIcon();
   const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
   const waiting = requests.items;

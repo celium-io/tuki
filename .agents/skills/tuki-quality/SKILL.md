@@ -138,6 +138,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Delegation and linked hosts
 
+- An untouched Home editor once replaced another viewer’s arrangement. In [Home](../../../e2e/conversations/home.spec.ts), count writes after undoing edits and delay incoming updates through **Done**. The [Home mutation](../../../.github/quality/mutations/pairing.ts) removes the server comparison. Check that the [workspace test](../../../apps/server/tests/integration/workspace/home.test.ts) rejects the whole stale patch, including unrelated settings.
+
 - A draft once rejected 16,001 Hebrew letters by counting UTF-8 bytes. In the [delegation tests](../../../apps/server/tests/integration/agents/delegation.test.ts), send multibyte text through MCP as a draft and an immediate task. Count code points before trimming. Check the saved draft, full child reply and byte-limited result at the parent.
 - In [partial group waits](../../../apps/server/tests/integration/agents/delegation.test.ts), observe permissions and sibling completion concurrently by ID with the agent startup budget. Hold the first reply for the second approval and check only the unread result wakes the parent.
 - A ready reply without cancellation can still have live work. In [thread actions](../../../apps/server/tests/integration/conversations/thread-actions.test.ts), archive the parent while a tool or terminal runs without a grant or background list. Verify the child stays active until completion. Check replay and disconnect clear liveness in [transcript tests](../../../apps/server/src/runtime/conversations/transcript.rs).
@@ -160,6 +162,10 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
+- In the [paired commit draft test](../../../e2e/pairing/workspace.spec.ts), start in **No Project**, then wait for the intended project path before opening **Changes**. Pairing can already show that path. A late switch can close the panel before the test enters a commit message.
+- A path-only Stage fixture failed to parse before the phone access check ran. Build [permission cases](../../../apps/server/src/runtime/viewers/phones/tests.rs) with typed actions so new required fields break the build. Test malformed requests separately over the socket and run the server unit tests as well as the paired workspace journey.
+- Stage once accepted a newer file at the same path. In the [index tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), change a reviewed blob, its staged base and the clean filter output. Compare the whole index and committed files. In [paired review](../../../e2e/conversations/work-summary.spec.ts), stage and unstage from another viewer with a diff open and check the count through zero. A partially staged file offers both actions. Wait for the staged row to disappear and check the index before staging again.
+
 - A textarea limit silently dropped the end of pasted diff comments. Validate the formatted UTF-8 message, including quotes and separators. In the [diff comment tests](../../../e2e/conversations/diff-comment-budget.spec.ts), retain the suffix, change the draft from another viewer and check the exact boundary and unchanged neighbor. A long quote can scroll beyond keyboard reach. Check Shift+Tab from the editor in [Diff Quote Too Long](../../../libs/client/src/workspace/WorkspacePanel.stories.tsx).
 - In [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), hold Git open across a restart on Windows. Refresh until the access warning clears and the checkout is free before removing it.
 - Git can skip directories successfully. Force a warning and deep untracked file. Check Changes, delete preview and stale refusal preserve files and registration. For WSL, reopen both UNC spellings and compare identity, preferences, terminal directory and ownership advice.
@@ -172,6 +178,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 - Run `moon run cli:test-startup desktop:test-startup`. Require zero projects then one after adding a folder in the [CLI journey](../../../apps/cli/tests/journey.ts). Filtering scratch folders there must preserve them at first launch and offline reopen in [desktop startup tests](../../../apps/desktop/tests/packaged-startup.test.ts).
 
 ### Browser controls and feedback
+
+- Native `maxLength` cut off task titles before validation and counted supplementary characters twice. In the [task journey](../../../e2e/conversations/delegated-tasks.spec.ts), insert text through the keyboard, check both editors against the server’s character limit and compare the corrected unsent draft on another viewer. Exercise paste and correction in the [activity story](../../../libs/client/src/app/DelegatedTasks.stories.tsx).
 
 - In [launch tests](../../../apps/server/src/browser/chromium.rs), distinguish early browser exit from timeout. Inject private loader text and show only known libraries and install steps. Check download status only on cold install.
 - In the [comparison journey](../../../e2e/browser/comparison.spec.ts), wait for canvas pixels to match the restored viewport before navigating. The button updates before the frame.

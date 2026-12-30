@@ -12,7 +12,7 @@ interface Props {
   action: "open" | "attach";
   choose: (path: string) => void;
   sideChats?: Thread[];
-  referenceChat?: (id: string) => void;
+  referenceChat?: (thread: Thread) => void;
   close: () => void;
 }
 
@@ -39,7 +39,9 @@ export function FilePicker({ workspace, action, choose, close, sideChats, refere
   const needle = query.trim().replaceAll("\\", "/").toLowerCase();
   const found = usePathSearch(workspace, result, needle);
   const paths = found?.paths.filter((path) => path.toLowerCase().includes(needle)) ?? [];
-  const chats = sideChats?.filter((t) => t.title.toLowerCase().includes(needle) && t.hasAnswer);
+  const chats = sideChats?.filter(
+    (t) => t.title.toLowerCase().includes(needle) && t.answerRevision,
+  );
   const label = action === "open" ? "Open file" : "Reference a project file";
   return (
     <Command.Dialog
@@ -76,7 +78,7 @@ export function FilePicker({ workspace, action, choose, close, sideChats, refere
                 key={t.id}
                 disabled={t.busy}
                 value={t.id}
-                onSelect={() => referenceChat(t.id)}
+                onSelect={() => referenceChat(t)}
               >
                 <MessageSquare />
                 <span dir="auto">{t.title}</span>

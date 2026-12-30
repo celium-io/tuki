@@ -113,13 +113,21 @@ pub(super) async fn check_index(root: &Path) -> Result<()> {
     }
 }
 
-pub(super) async fn ls_files(
+pub(super) async fn ls_files(root: &Path, args: &[&str], visit: impl FnMut(&[u8])) -> Result<bool> {
+    ls_files_in(root, args, None, visit).await
+}
+
+pub(super) async fn ls_files_in(
     root: &Path,
     args: &[&str],
+    index: Option<&Path>,
     mut visit: impl FnMut(&[u8]),
 ) -> Result<bool> {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let mut cmd = command(root, args, false);
+    if let Some(index) = index {
+        cmd.env("GIT_INDEX_FILE", index);
+    }
     // Settlement must stay local. Older Git versions reject --no-lazy-fetch.
     cmd.env("GIT_NO_LAZY_FETCH", "1");
     #[cfg(windows)]
@@ -183,7 +191,18 @@ pub(super) async fn bytes(
     input: Option<&[u8]>,
     details: bool,
 ) -> Result<Vec<u8>> {
-    let cmd = command(root, args, input.is_some());
+    run(command(root, args, input.is_some()), args, input, details).await
+}
+
+pub(super) async fn add(root: &Path, index: &Path, paths: &[u8]) -> Result<()> {
+    let args = ["add", "--pathspec-from-file=-", "--pathspec-file-nul"];
+    let mut cmd = command(root, &args, true);
+    cmd.env("GIT_INDEX_FILE", index);
+    run(cmd, &args, Some(paths), false).await?;
+    Ok(())
+}
+
+async fn run(cmd: Command, args: &[&str], input: Option<&[u8]>, details: bool) -> Result<Vec<u8>> {
     let network = matches!(args[0], "clone" | "fetch" | "push");
     let long = matches!(args[0], "commit" | "push") || (args[0] == "merge" && details);
     let mut command = CommandWrap::from(cmd);
