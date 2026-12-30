@@ -98,8 +98,10 @@ test("Stash restoration starts a new Undo history", async ({ workspace, page: we
   await button(web, "Close prompt panel").click();
   await replaceComposition(web, desktop);
   await button(web, "Attach").click();
-  await web.getByRole("menuitem", { name: "Stash, 1 saved" }).click();
-  await button(web, "Add to draft").click();
+  await web.getByRole("menuitem", { name: "Stash, 1 saved", exact: true }).click();
+  const add = button(web, "Add to draft, prompt 1");
+  await expect(add).toHaveAccessibleDescription("Saved");
+  await add.click();
   await expect(input).toHaveValue("新案\n\nSaved");
   await input.press("ControlOrMeta+z");
   expect(await input.inputValue()).toBe("新案\n\nSaved");
