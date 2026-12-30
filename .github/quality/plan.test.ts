@@ -40,6 +40,7 @@ const full = {
   sites: ["docs", "website"],
   coverage: "both",
   mutations: all,
+  licenses: true,
   full: true,
   reuse: false,
 };
@@ -269,6 +270,7 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
     coverage: "none",
     mutations: [],
     full: false,
+    licenses: false,
     reuse: true,
   };
   for (const name of ["capture", "capture-workspace", "compose-workspace"])
@@ -336,6 +338,46 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
   assert.deepEqual(change("CONTRIBUTING.md"), plan());
 });
 
+test("main includes intervening unverified pushes and rejects an unrelated baseline", () => {
+  using repo = mkdtempDisposableSync(join(tmpdir(), "main-plan-"));
+  const { file, commit, git, initial } = workspace(repo.path);
+  writeFileSync(file("apps/cli/src/host.rs"), "first");
+  const cancelled = commit();
+  writeFileSync(file("apps/docs/src/content/docs/guides/backups.mdx"), "second");
+  const head = commit();
+  assert.deepEqual(plan(cancelled, head, repo.path).groups, []);
+  const cumulative = plan(initial, head, repo.path);
+  assert.deepEqual(
+    cumulative.groups.map((group) => group.name),
+    ["verify-backend", "verify-node"],
+  );
+  assert.deepEqual(cumulative.sites, ["docs"]);
+  git("switch", "-qc", "other", initial);
+  writeFileSync(file("apps/cli/src/host.rs"), "different");
+  const unrelated = commit();
+  assert.deepEqual(plan(unrelated, head, repo.path), plan());
+  assert.deepEqual(plan(undefined, head, repo.path), plan());
+});
+
+test("dependency and policy changes keep both license checks", () => {
+  using repo = mkdtempDisposableSync(join(tmpdir(), "license-plan-"));
+  const { file, commit, initial } = workspace(repo.path);
+  let base = initial;
+  for (const path of [
+    "deny.toml",
+    "Cargo.lock",
+    "apps/desktop/package.json",
+    "pnpm-lock.yaml",
+    ".github/quality/licenses.ts",
+    "apps/mobile/android/package.json",
+  ]) {
+    writeFileSync(file(path), "{}\n");
+    const head = commit();
+    assert.deepEqual(plan(base, head, repo.path), plan(), path);
+    base = head;
+  }
+});
+
 test("Moon selects the required checks from the actual PR diff", () => {
   using repo = mkdtempDisposableSync(join(tmpdir(), "quality-plan-"));
   const { git, file, commit, initial } = workspace(repo.path);
@@ -358,10 +400,24 @@ test("Moon selects the required checks from the actual PR diff", () => {
     coverage: "none",
     mutations: [],
     full: false,
+    licenses: false,
     reuse: true,
   };
-  assert.deepEqual(change("apps/cli/src/host.rs"), full);
-  assert.deepEqual(change("apps/cli/tests/host.test.ts"), full);
+  const cliSelection = { ...docs, sites: [], coverage: "server" };
+  assert.deepEqual(change("apps/cli/src/host.rs"), {
+    ...cliSelection,
+    groups: ["verify-backend", "verify-node"],
+  });
+  assert.deepEqual(change("apps/cli/tests/arguments.rs"), {
+    ...cliSelection,
+    groups: ["verify-backend"],
+  });
+  for (const file of ["host.test.ts", "journey.ts", "package.test.ts"])
+    assert.deepEqual(change("apps/cli/tests/" + file), {
+      ...cliSelection,
+      groups: ["verify-static", "verify-node"],
+    });
+  assert.deepEqual(change("apps/cli/tests/unknown.ts"), full);
   assert.deepEqual(change("apps/docs/src/content/docs/guides/backups.mdx"), docs);
   const site = { ...docs, sites: ["website"] };
   assert.deepEqual(change("apps/docs/src/styles/home.css", "apps/website/src/pages/index.astro"), {
@@ -399,6 +455,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     coverage: "both",
     mutations: [],
     full: false,
+    licenses: false,
     reuse: true,
   };
   const node = {
@@ -638,11 +695,22 @@ test("Moon selects the required checks from the actual PR diff", () => {
   assert.deepEqual(change("DEVELOPMENT.md"), { ...docs, sites: [] });
   assert.deepEqual(change("README.md", "e2e/conversations/references.spec.ts"), browser);
   assert.deepEqual(change("libs/client/src/chat/Message.tsx"), ui);
-  for (const name of ["activity", "attention", "automationHistory", "home", "model"])
+  for (const name of ["attention", "automationHistory", "home"])
     assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
       ...ui,
       mutations: ["whiteboard"],
     });
+  for (const name of ["activity", "model"])
+    assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
+      ...ui,
+      mutations: ["whiteboard watch"],
+    });
+  for (const name of ["projects", "snapshots", "state", "transcript"])
+    assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
+      ...ui,
+      mutations: ["watch"],
+    });
+  assert.deepEqual(change("libs/client/src/platform/agentRegistry.ts").mutations, ["watch"]);
   const phone = selection("libs/client/src/phone/phoneLink.ts");
   assert.equal(phone.full, false);
   assert.deepEqual(
@@ -664,11 +732,15 @@ test("Moon selects the required checks from the actual PR diff", () => {
     "build.ts",
     "installer.nsh",
     "upgrade-deb.sh",
-    "smoke.ts",
     "speech-notices/NOTICES.txt",
   ]) {
     assert.deepEqual(change("apps/desktop/packaging/" + file), full, file);
   }
+  assert.deepEqual(change("apps/desktop/packaging/smoke.ts"), {
+    ...docs,
+    groups: ["verify-static"],
+    sites: [],
+  });
   assert.deepEqual(change("apps/desktop/tests/visuals.ts"), {
     ...ui,
     groups: [...frontend, "verify-node"],
@@ -802,7 +874,9 @@ test("Moon selects the required checks from the actual PR diff", () => {
       ...ui,
       mutations: ["whiteboard"],
     });
-  assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, ["draft whiteboard"]);
+  assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, [
+    "draft whiteboard watch",
+  ]);
   assert.deepEqual(change("libs/client/src/chat/diagram.ts"), {
     ...ui,
     mutations: ["diagrams"],
@@ -811,7 +885,16 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...ui,
     mutations: ["draft"],
   });
-  assert.deepEqual(change(".github/quality/run-mutations.ts"), full);
+  for (const file of ["run-mutations", "mutations", "mutation-target"])
+    assert.deepEqual(change(".github/quality/" + file + ".ts"), {
+      ...node,
+      groups: file === "mutation-target" ? ["verify-backend", "verify-static"] : ["verify-static"],
+      mutations: all,
+    });
+  assert.deepEqual(
+    change(".github/quality/run-mutations.ts", "libs/client/src/chat/planComments.ts"),
+    { ...ui, mutations: all },
+  );
   const backend = {
     ...ui,
     groups: ["verify-backend", "verify-node", "verify-integration", ...e2e],
@@ -853,7 +936,20 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...backend,
     groups: ["verify-backend", "verify-static", "verify-node", "verify-integration", ...e2e],
   };
-  assert.deepEqual(change("apps/server/tests/capabilities.ts"), serverTs);
+  for (const path of ["apps/server/src/browser/page.ts", "apps/server/tests/capabilities.ts"]) {
+    const result = selection(path);
+    assert.deepEqual(
+      { ...result, groups: result.groups.map((group) => group.name) },
+      serverTs,
+      path,
+    );
+    const checks = result.groups.find((group) => group.name === "verify-static")!;
+    assert.deepEqual(
+      checks.targets.split(" ").filter((task) => task.startsWith("server:")),
+      ["server:typecheck", "server:format-ts", "server:lint-ts"],
+      path,
+    );
+  }
   for (const path of ["apps/server/tests/prompt.ts", "apps/server/src/runtime/viewers/admin.rs"]) {
     const result = selection(path);
     assert.equal(result.full, false, path);
@@ -862,7 +958,6 @@ test("Moon selects the required checks from the actual PR diff", () => {
       path,
     );
   }
-  assert.deepEqual(change("apps/server/src/browser/page.ts"), serverTs);
   for (const file of [
     "runtime/conversations/queue.rs",
     "runtime/conversations/mod.rs",
@@ -1070,6 +1165,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ["e2e", "/apps/desktop/tests/**/*.spec.ts", "apps/desktop/tests/browser/stream.spec.ts"],
     ["libs/client", "src/**/*", "libs/client/src/chat/modelReleases.test.ts"],
     ["apps/server", "src/**/*.ts", "apps/server/src/browser/page.ts"],
+    ["apps/server", "**/*.ts", "apps/server/tests/capabilities.ts"],
     ["apps/web", "tests/launcher.test.ts", "apps/web/tests/launcher.test.ts"],
     ["apps/web", "host.test.ts", "apps/web/host.test.ts"],
     ["apps/web", "/libs/testing/paths.ts", "libs/testing/paths.ts"],

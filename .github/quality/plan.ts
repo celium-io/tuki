@@ -1,4 +1,4 @@
-import { mutationShards } from "./mutations.ts";
+import { mutationShards, mutationTool } from "./mutations.ts";
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
@@ -6,6 +6,7 @@ const staticTasks = ["client", "web", "desktop", "e2e", "testing", "packaging", 
   (project) => ["format", "lint", "typecheck"].map((task) => project + ":" + task),
 );
 const mobileChecks = ["mobile:format", "mobile:lint", "mobile:typecheck"];
+const serverChecks = ["server:typecheck", "server:format-ts", "server:lint-ts"];
 
 const serverIntegrations = [
   "server:integration-agents",
@@ -44,9 +45,7 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
   if (has("root:verify-backend"))
     groups.push({ name: "verify-backend", targets: "root:verify-backend" });
   const checks = [
-    "server:typecheck",
-    "server:format-ts",
-    "server:lint-ts",
+    ...serverChecks,
     "cli:format-ts",
     "cli:lint-ts",
     "cli:typecheck",
@@ -100,6 +99,7 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
   const ui = has("desktop:coverage-ui");
   return {
     groups,
+    licenses: has("root:licenses-rust") || has("root:licenses-js"),
     sites: ["docs", "website"].filter((site) => has(site + ":performance")),
     coverage: server ? (ui ? "both" : "server") : ui ? "ui" : "none",
     mutations: mutationShards(paths),
@@ -119,6 +119,9 @@ const sitePreview = /^apps\/(?:docs\/tests\/(?:preview|visuals)|website\/tests\/
 const sharedPreview = /^\.github\/quality\/site-preview\.ts$/;
 const ruleTest =
   /^\.github\/quality\/(?:boundaries|check|plan|repository\/(?:coverage|documentation|guidance|moon|workflows))\.test\.ts$/;
+const cliRust = /^apps\/cli\/(?:src\/.+|tests\/arguments)\.rs$/;
+const cliTest = /^apps\/cli\/tests\/(?:host\.test|journey|package\.test)\.ts$/;
+const smoke = /^apps\/desktop\/packaging\/smoke\.ts$/;
 const source =
   /^(?:apps\/(?:server|desktop)\/(?:src|tests)|libs\/client\/src)\/.+\.(?:rs|sql|js|mjs|cjs|tsx?|css|html|svg|png|json)$/;
 const storybook = /^libs\/client\/\.storybook\/(?:.+\.tsx?|storybook\.lock)$/;
@@ -148,6 +151,30 @@ function covered(path: string, has: HasTask) {
   const stories = has("desktop:test-storybook") && has("desktop:coverage-ui");
   const storyBuilds = has("client:build-storybook") && has("client:build-storybook-coverage");
   const tooling = ["root:format", "root:lint", "root:typecheck"].every(has);
+  if (mutationTool.test(path))
+    return (
+      tooling &&
+      coverage &&
+      has("root:mutations") &&
+      (!path.endsWith("/mutation-target.ts") ||
+        (has("root:test-mutation-cache") && has("root:verify-backend"))) &&
+      has("root:test-quality") &&
+      has("root:test-repository")
+    );
+  if (cliRust.test(path))
+    return (
+      ["cli:format", "cli:lint", "cli:test", "root:verify-backend"].every(has) &&
+      coverage &&
+      (path.startsWith("apps/cli/tests/") || (has("cli:build") && cliStartup))
+    );
+  if (cliTest.test(path))
+    return (
+      ["cli:format-ts", "cli:lint-ts", "cli:typecheck", "cli:test-package"].every(has) && cliStartup
+    );
+  if (smoke.test(path))
+    return ["desktop:format", "desktop:lint", "desktop:typecheck", "desktop:test-package"].every(
+      has,
+    );
   if (docsTool.test(path)) return tooling;
   if (sharedPreview.test(path))
     return tooling && coverage && has("docs:performance") && has("website:performance");
@@ -233,6 +260,8 @@ function covered(path: string, has: HasTask) {
   if (path.startsWith("apps/desktop/src/") && testSource.test(path))
     return has("desktop:typecheck") && desktop;
   if (path.startsWith("apps/web/tests/integration/")) return webIntegration && has("web:typecheck");
+  if (path.startsWith("apps/server/") && path.endsWith(".ts") && !serverChecks.every(has))
+    return false;
   if (path.startsWith("apps/server/tests/integration/")) {
     const task = "server:integration-" + path.split("/")[4];
     return (
@@ -240,8 +269,7 @@ function covered(path: string, has: HasTask) {
         path === "apps/server/tests/integration/conversations/prompt-harness.ts") &&
       serverIntegrations.includes(task) &&
       has(task) &&
-      coverage &&
-      ["server:typecheck", "server:format-ts", "server:lint-ts"].every(has)
+      coverage
     );
   }
   if (path.startsWith("apps/web/") && testSource.test(path))
@@ -254,7 +282,6 @@ function covered(path: string, has: HasTask) {
     return (
       (path !== "apps/server/tests/prompt.ts" || cliStartup) &&
       (!path.startsWith("apps/server/src/") || (cliStartup && webStartup)) &&
-      (!path.endsWith(".ts") || has("server:typecheck")) &&
       has("root:verify-backend") &&
       coverage &&
       has("root:mutations") &&
@@ -410,9 +437,10 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
     return select(() => true, undefined, reuse);
   }
   if (!base || !head || ![base, head].every((sha) => /^[0-9a-f]{40}$/.test(sha)))
-    return full("no PR comparison");
+    return full("no verified comparison");
   const options = { cwd, encoding: "utf8", stdio: "pipe" } as const;
   try {
+    execFileSync("git", ["merge-base", "--is-ancestor", base, head], options);
     const diff = execFileSync(
       "git",
       ["diff", "--name-status", "--no-renames", "-z", base, head],
@@ -428,6 +456,12 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
         return full("move, deletion or ambiguous path");
       // The always-on repository job already runs the README assertions.
       if (readme.test(path)) continue;
+      if (
+        /(^|\/)(?:package\.json|Cargo\.toml|Cargo\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|deny\.toml)$/.test(
+          path,
+        )
+      )
+        return full("dependency or license input");
       // These inputs require all tests but cannot change untracked client
       // tooling. Check every path before permitting archive reuse.
       if (/^libs\/protocol\/(?:src\/.+\.rs|bindings\/.+\.ts)$/.test(path)) {
@@ -436,6 +470,10 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
       }
       if (
         ![
+          cliRust,
+          cliTest,
+          smoke,
+          mutationTool,
           source,
           testSource,
           storybook,

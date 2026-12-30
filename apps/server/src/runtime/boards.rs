@@ -19,7 +19,8 @@ impl std::fmt::Display for MissingBoard {
 }
 impl std::error::Error for MissingBoard {}
 
-pub(super) const STALE: &str = "Whiteboard changed. Read it again before editing.";
+pub(super) const STALE: tuki_protocol::WorkspaceErrorCode =
+    tuki_protocol::WorkspaceErrorCode::WhiteboardChanged;
 pub(super) const DENIED: &str = "Whiteboard access ended or unavailable.";
 const EDIT: &str = "This thread cannot edit this whiteboard.";
 const LINKED: usize = 64;

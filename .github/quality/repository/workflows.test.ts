@@ -38,11 +38,29 @@ test("title edits run their own check without restarting Quality", async () => {
   const quality = await readYaml<Triggers>(".github/workflows/quality.yml");
   assert.equal(quality.on.pull_request.types, undefined, "An edit must not restart Quality");
   assert.deepEqual(permissions, { contents: "read" });
-  assert.equal(concurrency.group, "title-${{ github.event.pull_request.number }}");
+  assert.equal(concurrency["cancel-in-progress"], true);
   // The main ruleset requires this job by name.
   assert.deepEqual(Object.keys(jobs), ["title"]);
   const title = jobs.title!;
-  assert.equal(title.if, undefined);
+  for (const [action, changes, skip] of [
+    ["opened", {}, false],
+    ["synchronize", {}, false],
+    ["reopened", {}, false],
+    ["edited", { body: {} }, true],
+    ["edited", { title: {} }, false],
+    ["edited", { title: {}, body: {} }, false],
+    ["edited", { base: {}, body: {} }, false],
+    ["edited", {}, false],
+  ] as const) {
+    const github = { event: { action, changes, pull_request: { number: 3 } } };
+    const evaluate = (value: string) =>
+      value.replace(/\$\{\{(.*?)\}\}/g, (_, expr) =>
+        String(new Function("github", "return " + expr)(github)),
+      );
+    assert.equal(evaluate(title.if!), String(!skip));
+    assert.equal(evaluate(title.name!), skip ? "description-only" : "title");
+    assert.equal(evaluate(concurrency.group), skip ? "title-3-body" : "title-3-check");
+  }
   const check = title.steps.at(-1);
   assert.equal(check?.run, "node .github/quality/title.ts");
   assert.deepEqual(check?.env, { PR_TITLE: "${{ github.event.pull_request.title }}" });
@@ -115,13 +133,28 @@ test("quality jobs own their checks and install only the tools they use", async 
   const ui = workflow.jobs["coverage-ui"];
   assert.ok(workflow.on.pull_request.branches.includes("main"));
   assert.equal(workflow.env.MOON_CONCURRENCY, "1", "Isolate timed suites on each runner");
-  for (const output of ["groups", "sites", "coverage", "mutations", "reuse"])
+  for (const output of ["groups", "sites", "coverage", "mutations", "reuse", "licenses"])
     assert.equal(plan.outputs[output], "${{ steps.plan.outputs." + output + " }}");
   assert.equal(plan.steps[0]!.with["fetch-depth"], 0);
-  assert.equal(plan.steps.at(-1)!.env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  const baseline = plan.steps.at(-2)!;
+  assert.equal(baseline.id, "baseline");
+  assert.equal(baseline.if, "github.event_name == 'push'");
+  assert.deepEqual(plan.permissions, { actions: "read", contents: "read" });
+  assert.deepEqual(baseline.env, { GH_TOKEN: "${{ github.token }}" });
+  assert.match(
+    baseline.run!,
+    /quality\.yml\/runs\?branch=main&event=push&status=success&per_page=1/,
+  );
+  assert.ok(baseline.run!.includes('[[ "$base" =~ ^[0-9a-f]{40}$ ]]'));
+  assert.ok(baseline.run!.includes('echo "sha=$base" >> "$GITHUB_OUTPUT"'));
+  assert.equal(
+    plan.steps.at(-1)!.env.BASE_SHA,
+    "${{ github.event.pull_request.base.sha || steps.baseline.outputs.sha }}",
+  );
   assert.equal(plan.steps.at(-1)!.run, "node .github/quality/plan.ts");
   assert.ok(repository.steps.some((step) => step.run === "moon run root:test-repository --force"));
-  assert.ok(repository.steps.some((step) => step.run?.includes("--filter 'tuki>js-yaml'")));
+  for (const pkg of ["js-yaml", "oxlint"])
+    assert.ok(repository.steps.some((step) => step.run?.includes(`--filter 'tuki>${pkg}'`)));
   assert.ok(repository.steps.some((step) => step.run === "moon run root:test-quality --force"));
   const sites = workflow.jobs.sites;
   assert.equal(sites.needs, "plan");
@@ -286,8 +319,8 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.equal(mutations.strategy.matrix.cases, "${{ fromJSON(needs.plan.outputs.mutations) }}");
   assert.deepEqual(gate.needs, ["plan", "mutation-cases"]);
   assert.equal(
-    gate.if,
-    "${{ (!cancelled() || failure()) && needs.plan.outputs.mutations != '[]' }}",
+    gate.if?.trim(),
+    "(!cancelled() || failure()) && needs.plan.outputs.mutations != '[]' && (needs.mutation-cases.result != 'success' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')",
   );
   assert.equal(gate.steps[0]!.env.RESULT, "${{ needs.mutation-cases.result }}");
   assert.equal(gate.steps[0]!.run, 'test "$PLAN/$RESULT" = success/success');
@@ -386,13 +419,23 @@ test("Verify requires every scheduled group and the repository checks", async ()
   assert.ok(shared.run!.deps.includes("desktop:install-chromium"));
   assert.equal(desktop["install-chromium"]!.options.runInCI, "only");
   assert.equal(desktop["install-chromium"]!.command, "playwright install chromium --only-shell");
-  assert.deepEqual(verify.needs, ["plan", "repository", "licenses", "groups", "sites"]);
+  assert.deepEqual(verify.needs, [
+    "plan",
+    "repository",
+    "licenses",
+    "groups",
+    "sites",
+    "mutation-cases",
+  ]);
   assert.equal(verify.if, "${{ !cancelled() || failure() }}");
   assert.equal(verify.steps[0]!.if, undefined);
   assert.deepEqual(verify.steps[0]!.env, {
     PLAN: "${{ needs.plan.result }}",
     REPOSITORY: "${{ needs.repository.result }}",
+    EXPECTED_LICENSES: "${{ needs.plan.outputs.licenses == 'false' && 'skipped' || 'success' }}",
     LICENSES: "${{ needs.licenses.result }}",
+    EXPECTED_MUTATIONS: "${{ needs.plan.outputs.mutations == '[]' && 'skipped' || 'success' }}",
+    MUTATIONS: "${{ needs.mutation-cases.result }}",
     EXPECTED: "${{ needs.plan.outputs.groups == '[]' && 'skipped' || 'success' }}",
     RESULT: "${{ needs.groups.result }}",
     EXPECTED_SITES: "${{ needs.plan.outputs.sites == '[]' && 'skipped' || 'success' }}",
@@ -401,19 +444,20 @@ test("Verify requires every scheduled group and the repository checks", async ()
   assert.deepEqual(verify.steps[0]?.run?.trim().split("\n"), [
     'test "$PLAN" = success',
     'test "$REPOSITORY" = success',
-    'test "$LICENSES" = success',
+    'test "$LICENSES" = "$EXPECTED_LICENSES"',
+    'test "$MUTATIONS" = "$EXPECTED_MUTATIONS"',
     'test "$RESULT" = "$EXPECTED"',
     'test "$SITES" = "$EXPECTED_SITES"',
   ]);
 });
 
-test("every pull request checks Rust and production JavaScript licenses", async () => {
+test("dependency changes check Rust and production JavaScript licenses on both platforms", async () => {
   const { licenses } = (await readYaml<Workflow>(".github/workflows/quality.yml")).jobs;
   const { tasks } = await readYaml("moon.yml");
   const suites = tasks["test-quality"]!.command.split(" ");
   for (const name of ["plan", "signoff", "title", "nightly", "licenses", "boundaries"])
     assert.ok(suites.includes(".github/quality/" + name + ".test.ts"), name);
-  assert.equal(licenses.if, undefined);
+  assert.equal(licenses.if, "needs.plan.outputs.licenses == 'true'");
   assert.equal(tasks["licenses-rust"]!.command, "cargo deny --locked check licenses sources");
   assert.equal(tasks["licenses-js"]!.command, "node .github/quality/licenses.ts");
   assert.equal(licenses["runs-on"], "${{ matrix.os }}");
@@ -523,7 +567,7 @@ test("only workers request cancellation after a pull request failure", async () 
     "mutation-cases",
   ];
   for (const [name, job] of Object.entries(jobs)) {
-    if (name === "nightly") continue; // The gated reusable workflow is checked separately.
+    if (name === "nightly" || name === "plan") continue; // The gated reusable workflow is checked separately.
     if (!workers.includes(name)) {
       assert.equal(job.permissions, undefined, name + " must keep the read-only token");
       continue;
@@ -593,7 +637,7 @@ for (const [site, flag] of [
 }
 
 test("nightlies publish only green Quality runs on main, each under its own tag", async () => {
-  type NightlyJob = Pick<Job, "needs" | "steps" | "permissions"> & { if: string };
+  type NightlyJob = Pick<Job, "name" | "needs" | "steps" | "permissions"> & { if: string };
   const workflow = await readYaml<{
     on: {
       workflow_call: { inputs: Record<string, unknown>; secrets: Record<string, unknown> };
@@ -641,14 +685,32 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
     "Cargo.lock",
     "**/Cargo.toml",
     ".github/quality/nightly.ts",
-    ".github/quality/plan.ts",
-    ".github/quality/title.ts",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "apps/cli/package.ts",
+    "apps/cli/tests/package.test.ts",
+    "apps/cli/src/host.rs",
+    "apps/cli/src/main.rs",
+    "apps/cli/src/service.rs",
+    "apps/cli/src/service/unix.rs",
+    "apps/cli/src/service/windows.rs",
+    "apps/cli/src/update.rs",
+    "apps/desktop/packaging/**",
+    "libs/packaging/*.ts",
     "apps/desktop/src/main/launcher.ts",
     "apps/desktop/src/main/updates.ts",
     "apps/web/host.ts",
   ])
     assert.ok(workflow.on.pull_request.paths.includes(path), path);
   const { plan, package: build, publish } = workflow.jobs;
+  assert.equal(plan.name, "package-plan");
+  for (const path of [
+    ".github/quality/plan.ts",
+    ".github/quality/title.ts",
+    "apps/cli/**",
+    ".github/actions/**",
+  ])
+    assert.ok(!workflow.on.pull_request.paths.includes(path), path);
   assert.equal(plan.if, undefined);
   assert.deepEqual(Object.keys(workflow.jobs).sort(), ["package", "plan", "publish"]);
   assert.equal(build.needs, "plan");
