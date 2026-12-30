@@ -25,6 +25,7 @@ export const useDiffDraft = editorDrafts<{
 }>();
 export const useCommitDraft = editorDrafts<{ title: string; message: string }>();
 export const useUnfinishedComment = editorDrafts<{ title: string; text: string }>();
+export const useShareNote = editorDrafts<{ title: string; text: string }>();
 
 // Keep recovery independent of the live thread list and the current Git index.
 function Edits({ label }: { label: string }) {
@@ -32,8 +33,15 @@ function Edits({ label }: { label: string }) {
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
+  const shares = useShareNote.useAll();
   const guard = useDiscard(false);
   const edits = [
+    ...shares.map(({ key, value, discard }) => ({
+      key: "share" + key,
+      label: "Message with files",
+      ...value,
+      discard,
+    })),
     ...unfinished.map(({ key, value, discard }) => ({
       key: "unfinished" + key,
       label: "Unfinished comment",
@@ -101,6 +109,7 @@ export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
+    useShareNote.useCount() +
     useUnfinishedComment.useCount();
   if (!count) return null;
   return (

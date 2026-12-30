@@ -9,6 +9,8 @@ import { useEditStart } from "./usePromptEditor";
 import { moveFile } from "./promptText";
 import "./prompt-queue.css";
 import { useHost } from "../host/host";
+import { useShareNote } from "../host/UnsavedEdits";
+import { useDiscard } from "../host/editorDrafts";
 import { ThreadDestination, useDestination } from "./ThreadDestination";
 
 type Queued = Conversation["queue"][number];
@@ -286,12 +288,25 @@ export function shareTargets(thread: Thread, threads: Record<string, Thread>) {
   );
 }
 
+export function shareKey(thread: Thread, target?: Thread) {
+  return JSON.stringify([
+    thread.workspace,
+    thread.id,
+    thread.provider,
+    thread.handoffPosition,
+    target?.id,
+    target?.provider,
+    target?.handoffPosition,
+  ]);
+}
+
 export function ShareAttachments({
   thread,
   images,
   files,
   layout,
   reading,
+  review,
   close,
 }: {
   thread: Thread;
@@ -299,20 +314,29 @@ export function ShareAttachments({
   files: string[];
   layout?: Thread["draftFiles"];
   reading: boolean;
+  review: () => void;
   close: () => void;
 }) {
   const threads = useChats((state) => state.threads);
   const targets = shareTargets(thread, threads);
   const destination = useDestination(targets);
   const target = destination.selected;
-  const [message, setMessage] = useState("");
+  // Only the note survives navigation. Reopening must start with current files and a fresh choice.
+  const [note, writeNote, currentNote] = useShareNote(shareKey(thread, target));
+  const message = note?.text ?? "";
+  const guard = useDiscard(!!note, true);
+  function finish() {
+    if (currentNote() !== note) return;
+    writeNote(undefined, note);
+    close();
+  }
   const { run, pending, error } = useCommand(thread.id);
   const unavailable = !targets.length || thread.archived;
   const changed =
     JSON.stringify(layout) !== JSON.stringify(thread.draftFiles) ||
     files.length !== images.length ||
     files.some((file, i) => file !== images[i]?.id);
-  const disabled = pending || reading || changed || unavailable || !target;
+  const disabled = pending || reading || changed || !images.length || unavailable || !target;
   const share = (text: string | null) => {
     if (!target || disabled) return;
     return run(
@@ -326,7 +350,7 @@ export function ShareAttachments({
         targetHandoffPosition: target.handoffPosition,
         text,
       },
-      close,
+      finish,
     );
   };
   return (
@@ -337,8 +361,19 @@ export function ShareAttachments({
         aria-label="Message with files"
         placeholder="Optional message for Send copy"
         value={message}
-        disabled={pending}
-        onChange={(e) => setMessage(e.target.value)}
+        disabled={pending || !target}
+        onChange={(e) => {
+          if (!target) return;
+          const text = e.target.value;
+          writeNote(
+            text
+              ? {
+                  title: thread.title + " #" + thread.id + " → " + target.title + " #" + target.id,
+                  text,
+                }
+              : undefined,
+          );
+        }}
       />
       <div className="row">
         <button className="soft-btn" disabled={disabled || !!message} onClick={() => share(null)}>
@@ -347,13 +382,38 @@ export function ShareAttachments({
         <button className="soft-btn" disabled={disabled} onClick={() => share(message.trim())}>
           Send copy
         </button>
-        <button className="icon" aria-label="Cancel sharing" disabled={pending} onClick={close}>
+        <button
+          className="icon"
+          aria-label="Cancel sharing"
+          disabled={pending}
+          onClick={() => guard.confirm(finish)}
+        >
           <X />
         </button>
       </div>
       {changed && (
-        <small role="alert">Attachments changed. Reopen sharing to review the files.</small>
+        <small role="alert">
+          {reading
+            ? "Attachments changed. Wait for files to finish loading."
+            : images.length
+              ? "Attachments changed. Review the files below."
+              : "All files removed. Attach files to continue."}
+        </small>
       )}
+      {changed && !reading && !!images.length && (
+        <>
+          <QueueFiles images={images} />
+          <button
+            key={JSON.stringify([images.map((file) => file.id), thread.draftFiles])}
+            className="soft-btn"
+            disabled={pending}
+            onClick={review}
+          >
+            Use these files
+          </button>
+        </>
+      )}
+      {guard.dialog}
       {error && <small role="alert">{error}</small>}
     </div>
   );

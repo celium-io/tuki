@@ -96,7 +96,10 @@ export const ShareFiles = meta.story({
     await expect(canvas.getAllByRole("option")).toHaveLength(2);
     await expect(canvas.getByRole("option", { name: "Review notes (Codex)" })).toBeVisible();
     await expect(canvas.getByText("Send copy")).toBeDisabled();
+    const note = canvas.getByLabelText("Message with files");
+    await expect(note).toBeDisabled();
     await userEvent.selectOptions(select, "other");
+    await userEvent.type(note, "For the original agent");
     useChats.setState({
       threads: {
         demo: { ...thread, handoffPosition: 4 },
@@ -106,7 +109,9 @@ export const ShareFiles = meta.story({
     await expect(await canvas.findByRole("alert")).toHaveTextContent("destination changed");
     await expect(canvas.getByText("Send copy")).toBeDisabled();
     await expect(canvas.getByText("Copy to draft")).toBeDisabled();
+    await expect(note).toHaveValue("");
     await userEvent.selectOptions(select, "other");
+    await expect(note).toHaveValue("");
     await userEvent.click(canvas.getByText("Copy to draft"));
     const action = {
       type: "sendAttachments" as const,
@@ -132,6 +137,16 @@ export const ShareFiles = meta.story({
     });
     await userEvent.click(await openShare());
     await expect(canvas.getByLabelText("Message with files")).toHaveValue("");
+    await userEvent.selectOptions(canvas.getByLabelText("Destination thread"), "other");
+    await expect(canvas.getByLabelText("Message with files")).toHaveValue("");
+    useChats.setState({
+      threads: { demo: thread, other: { ...thread, id: "other", title: "Review notes" } },
+    });
+    await userEvent.selectOptions(canvas.getByLabelText("Destination thread"), "other");
+    await expect(canvas.getByLabelText("Message with files")).toHaveValue("For the original agent");
+    await userEvent.clear(canvas.getByLabelText("Message with files"));
+    await userEvent.click(canvas.getByLabelText("Cancel sharing"));
+    await userEvent.click(await openShare());
   },
 });
 export const ChangedAttachments = meta.story({
@@ -144,7 +159,14 @@ export const ChangedAttachments = meta.story({
           images={images}
           reading={[new File(["notes"], "notes.txt")]}
         />
-        <ShareAttachments thread={thread} images={images} files={["old"]} reading close={noop} />
+        <ShareAttachments
+          thread={thread}
+          images={images}
+          files={["old"]}
+          reading
+          close={noop}
+          review={noop}
+        />
       </div>
     );
   },
