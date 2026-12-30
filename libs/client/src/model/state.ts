@@ -89,6 +89,7 @@ export interface State {
   jobs?: import("@tuki/protocol").ManagedJob[];
   appsRevision?: string;
   resourceRevision?: string;
+  gitRevisions?: Partial<Record<string, string>>;
   taskGraphRevision?: string;
   managedProjects?: string;
   projectFolders?: import("@tuki/protocol").ProjectFolder[];
