@@ -307,6 +307,16 @@ export const DeleteConfirmation = meta.story({
     await userEvent.click(list.getByRole("button", { name: "Cancel" }));
     await expect(request).not.toHaveBeenCalled();
     await userEvent.click(list.getByRole("button", { name: "Delete " + sentence }));
+    // Even an identical-looking revision needs a new confirmation.
+    usePreferences.setState({
+      pinnedPhrases: [{ ...phrases[0]!, revision: "updated" }, ...phrases.slice(1)],
+    });
+    await expect(await list.findByRole("alert")).toHaveTextContent("Deletion canceled");
+    await expect(list.queryByRole("button", { name: "Delete" })).toBeNull();
+    usePreferences.setState({ pinnedPhrases: phrases });
+    await userEvent.click(await list.findByRole("button", { name: "Delete " + sentence }));
+    await expect(list.queryByRole("alert")).toBeNull();
+    await expect(request).not.toHaveBeenCalled();
     await expect(list.getByRole("button", { name: "Delete" })).toBeEnabled();
   },
 });
@@ -326,6 +336,7 @@ export const Delete = meta.story({
       revision: "revision-1",
     });
     await expect(list.queryByText(sentence)).toBeNull();
+    await expect(list.queryByRole("alert")).toBeNull();
     // The remaining phrases keep their own keys.
     await expect(canvas.getByRole("button", { name: tests, hidden: true })).toHaveAttribute(
       "aria-keyshortcuts",
