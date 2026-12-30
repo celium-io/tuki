@@ -10,6 +10,7 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { workspaceWindow } from "./desktop-window.ts";
 import { desktopDir, peersDir } from "@tuki/testing/paths";
 
 // Use the desktop package's installed Electron even when Playwright runs from the repo root.
@@ -82,7 +83,7 @@ export const test = base.extend<{ workspace: ScriptedWorkspace; switches: string
       delete env.TUKI_ACP_PROXY_CHAINS;
       const launch = desktopOptions(env);
       app = await electron.launch({ ...launch, args: [...switches, ...launch.args] });
-      const desktop = await app.firstWindow();
+      const desktop = await workspaceWindow(app);
       await blockDesktopCatalog(desktop);
       await expect(desktop.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
       await openBrowserViewer(web, data);

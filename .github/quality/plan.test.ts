@@ -984,6 +984,13 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   }
   for (const file of [
     "runtime/conversations/queue.rs",
+    "runtime/conversations/queue/attachments.rs",
+    "runtime/conversations/queue/dispatch.rs",
+    "runtime/conversations/queue/drafts.rs",
+    "runtime/conversations/queue/recovery.rs",
+    "runtime/conversations/queue/review.rs",
+    "runtime/conversations/queue/submit.rs",
+    "runtime/conversations/queue/suggestions.rs",
     "runtime/conversations/mod.rs",
     "runtime/conversations/events.rs",
     "runtime/agents/agent_tools.rs",
@@ -1328,6 +1335,7 @@ test("integration selection separates binary prerequisites from the affected are
   assert.deepEqual(selected(devices), [mobile, pairing, workspaceTests, web]);
   assert.deepEqual(selected(run, "apps/web/phone.ts"), [agents, workflows, workspaceTests, web]);
   assert.deepEqual(selected(queue), all);
+  assert.deepEqual(selected("apps/server/src/runtime/conversations/queue/submit.rs"), all);
   assert.deepEqual(selected(run), [agents, workflows, workspaceTests]);
   assert.deepEqual(
     selected(devices, run, "apps/server/tests/integration/projects/github.test.ts"),

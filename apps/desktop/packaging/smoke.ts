@@ -26,6 +26,7 @@ import {
   type Page,
   type ElectronApplication,
 } from "@playwright/test";
+import { workspaceWindow } from "../../../e2e/fixtures/desktop-window.ts";
 import { verifyFFmpeg } from "./ffmpeg.ts";
 import { existingServer } from "../src/main/launcher.ts";
 import desktop from "../package.json" with { type: "json" };
@@ -336,7 +337,7 @@ async function launch<T>(
         false,
       );
     } else assert.equal(menu, undefined);
-    const page = await app.firstWindow({ timeout: 20000 });
+    const page = await workspaceWindow(app, 20_000);
     const review = page.getByRole("dialog", { name: "Context Unifier" });
     if (expectReview) {
       await expect(review.getByText("Off", { exact: true })).toBeVisible();

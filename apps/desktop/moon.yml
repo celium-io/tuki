@@ -121,7 +121,7 @@ tasks:
   test-package:
     command: "pnpm run test-package"
     deps: ["~:package", "~:install-chromium"]
-    inputs: ["@group(packages)", "packaging/smoke.ts", "$TUKI_TEST_INSTALLER", "$GITHUB_ACTIONS", "$RUNNER_ENVIRONMENT", "packaging/ffmpeg.ts", "/libs/testing/package.json", "/libs/testing/paths.ts", "/libs/testing/peers/prompt.ts", "$TUKI_VERSION", "src/main/launcher.ts", "/libs/protocol/bindings/**/*"]
+    inputs: ["@group(packages)", "packaging/smoke.ts", "/e2e/fixtures/desktop-window.ts", "$TUKI_TEST_INSTALLER", "$GITHUB_ACTIONS", "$RUNNER_ENVIRONMENT", "packaging/ffmpeg.ts", "/libs/testing/package.json", "/libs/testing/paths.ts", "/libs/testing/peers/prompt.ts", "$TUKI_VERSION", "src/main/launcher.ts", "/libs/protocol/bindings/**/*"]
     options:
       cache: false
 
@@ -136,6 +136,7 @@ tasks:
       - "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
       - "/e2e/fixtures/scripted-workspace.ts"
       - "/e2e/fixtures/desktop.ts"
+      - "/e2e/fixtures/desktop-window.ts"
       - "/e2e/fixtures/browser-flow.ts"
       - "tests/**/*.ts"
       - "packaging/**/*.ts"
@@ -217,6 +218,7 @@ tasks:
       - "@group(packages)"
       - "@group(sources)"
       - "tests/providers.ts"
+      - "/e2e/fixtures/desktop-window.ts"
       - "/libs/testing/server-environment.ts"
       - "/apps/server/tests/proxy/relay.ts"
     deps:
