@@ -46,6 +46,7 @@ export const shared = {
   conversations: "runtime/conversations/mod.rs",
   queueAttachments: "runtime/conversations/queue/attachments.rs",
   queueDispatch: "runtime/conversations/queue/dispatch.rs",
+  queueDrafts: "runtime/conversations/queue/drafts.rs",
   queueReview: "runtime/conversations/queue/review.rs",
   queueSubmit: "runtime/conversations/queue/submit.rs",
   startup: "runtime/conversations/startup.rs",

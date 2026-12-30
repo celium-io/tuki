@@ -1081,6 +1081,9 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   assert.deepEqual(change("apps/server/src/runtime/conversations/suggestions.rs").mutations, [
     "reply-suggestions",
   ]);
+  assert.deepEqual(change("apps/server/tests/integration/conversations/stash.test.ts").mutations, [
+    "queue",
+  ]);
   for (const suite of ["manual-drafts", "thread-actions"]) {
     assert.deepEqual(
       change(`apps/server/tests/integration/conversations/${suite}.test.ts`).mutations,

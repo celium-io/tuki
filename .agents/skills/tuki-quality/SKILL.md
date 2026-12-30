@@ -122,6 +122,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Agent sessions and replies
 
+- Clearing inline positions during Stash once put files back in upload order. In the [Stash tests](../../../apps/server/tests/integration/conversations/stash.test.ts), paste in reverse order alongside loose files with the same name. Check IDs and bytes after a refused save, restart and restore. In the [paired journey](../../../e2e/conversations/stash.spec.ts), compare thumbnails with the image blocks received by the adapter. The queue mutation removes the sort.
+
 - In the [handoff journey](../../../apps/desktop/tests/agents/handoff.spec.ts), overflow the composer. Check focus, caret, scroll, immediate typing and rendered text after a fence. Send unchanged with an earlier **Next task** and check trimming still yields **Continue conversation**.
 - Count warnings across the entire view in the [sign-in journeys](../../../e2e/agents/failures.spec.ts). Require one at startup, after send or mid-reply. Check both viewers retain interrupted work and file counts.
 - Exercise session options through [both ACP versions](../../../apps/server/tests/integration/agents/session-options.test.ts). Inspect serialized lists, reject duplicates before map conversion and keep input out of errors.

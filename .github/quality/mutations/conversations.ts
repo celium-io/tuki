@@ -6,6 +6,14 @@ export const queue: MutationSuite = {
   name: "queue",
   client: [
     {
+      spec: "apps/server/tests/integration/conversations/stash.test.ts",
+      file: shared.queueDrafts,
+      from: "draft_order(&files, item)",
+      to: "{ let _ = item; 0 }",
+      pattern: "^Stash detaches inline files in reading order",
+      messages: ["Keep reading order when Stash clears file positions"],
+    },
+    {
       spec: queueClientTest,
       file: shared.threadCommands,
       from: /\bgeneration != t\.meta\.draft_generation(?=\s+\|\|)/,

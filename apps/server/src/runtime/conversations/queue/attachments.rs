@@ -2,6 +2,14 @@ use super::super::{Arc, Attachment, Hub, Prompt, PromptImage, Result, Store, Thr
 use crate::session::file_position;
 use tuki_protocol::{DraftFile, DraftInsertion};
 
+// A stable sort leaves loose uploads after the inline files in their original order.
+pub(super) fn draft_order(files: &[DraftFile], item: &Attachment) -> usize {
+    files
+        .iter()
+        .position(|file| file.id == item.id)
+        .unwrap_or(files.len())
+}
+
 impl Thread {
     pub(in crate::runtime) fn check_attachment_target(
         &self,
@@ -23,12 +31,7 @@ impl Thread {
         let files = &self.meta.draft_files;
         let mut ordered: Vec<_> = attachments.iter().collect();
         if !files.is_empty() {
-            ordered.sort_by_key(|item| {
-                files
-                    .iter()
-                    .position(|file| file.id == item.id)
-                    .unwrap_or(files.len())
-            });
+            ordered.sort_by_key(|item| draft_order(files, item));
         }
         Ok(ordered.into_iter().map(|a| a.image.clone()).collect())
     }
