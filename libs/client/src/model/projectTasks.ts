@@ -88,6 +88,7 @@ export function taskNames(graph?: TaskGraph | null) {
       .trim()
       .replace(/\s+/g, " ")
       .normalize();
+  const keys = new Map<string, string>();
   const counts = new Map<string, number>();
   const short = (id: string) => id.slice(id.lastIndexOf(":") + 1).slice(0, 8);
   const seen = new Set<string>();
@@ -97,6 +98,7 @@ export function taskNames(graph?: TaskGraph | null) {
     const visible = key(title);
     const name = visible || "Untitled task";
     titles.set(id, visible ? title : name);
+    keys.set(id, name);
     counts.set(name, (counts.get(name) ?? 0) + 1);
     const prefix = short(id);
     if (seen.has(prefix)) collisions.add(prefix);
@@ -106,11 +108,11 @@ export function taskNames(graph?: TaskGraph | null) {
     const prefix = short(id);
     let code = "#" + (collisions.has(prefix) ? id : prefix);
     // A literal title may already contain another task's displayed code.
-    const title = key(titles.get(id)!);
+    const title = keys.get(id)!;
     while (counts.has(title + " · " + code)) code = "#" + code;
     return code;
   }
-  const duplicate = (id: string) => counts.get(key(titles.get(id)!))! > 1;
+  const duplicate = (id: string) => counts.get(keys.get(id)!)! > 1;
   function label(id: string) {
     const title = titles.get(id)!;
     return duplicate(id) ? title + " · " + reference(id) : title;
