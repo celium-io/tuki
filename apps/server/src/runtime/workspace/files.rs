@@ -183,7 +183,7 @@ pub(super) async fn discard(
     };
     let file = location(root, &path)?;
     let guard = repository::lock_path(file.clone()).await;
-    let page = changes(root).await?;
+    let page = changes(root, None).await?;
     let row = page
         .changes
         .iter()

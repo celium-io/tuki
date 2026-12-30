@@ -34,7 +34,8 @@ test("file approvals show removed lines only to viewers with project access", as
   const id = await createThread(t, desktop, "Review");
   const { root } = await desktop.request({ type: "projects" });
   const file = join(root, "routes.txt");
-  await writeFile(file, "Home\nPrivate route\n");
+  const original = "Home\r\nPrivate route\r\n";
+  await writeFile(file, original);
   const { viewer: workspace } = await browser(port, false, id);
   const url = "ws://127.0.0.1:" + port + "/client";
   const { pair } = await desktop.request({ type: "phones", action: "pair" });
@@ -50,18 +51,24 @@ test("file approvals show removed lines only to viewers with project access", as
         assert.equal(approval.hasInput, viewer !== phone);
         assert.match(approval.detail, /\+Garden/);
         assert.equal(approval.detail.includes("-Private route"), viewer !== phone);
+        if (viewer === phone) {
+          assert.equal(
+            approval.detail,
+            "Replace routes.txt\nOnly additions shown. Review the full change on the host.\n+Home\n+Garden",
+          );
+        } else assert.match(approval.detail, /Line endings · CRLF → LF/);
       }
     },
     { timeout: 15000 },
   );
-  assert.ok(!JSON.stringify(phone.views).includes("Private route"));
+  assert.doesNotMatch(JSON.stringify(phone.views), /Private route|Line endings|CRLF/);
   await owner.act({
     type: "respond",
     requestId: requiredChat(desktop, id).permissions[0]!.requestId,
     optionId: null,
   });
   await t.waitFor(() => assert.equal(requiredChat(desktop, id).status, "ready"));
-  assert.equal(await readFile(file, "utf8"), "Home\nPrivate route\n");
+  assert.equal(await readFile(file, "utf8"), original);
 });
 
 test("a paired viewer of the sending thread cannot see or release a live agent message", async (t) => {
@@ -329,7 +336,20 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   assert.equal(review.tasks, 0);
   assert.equal(review.unfinished, 0);
   await assert.rejects(viewer.request({ type: "threadImpact", threadId }), /unavailable/);
+  assert.equal(viewer.views[0].threads[viewer.views[0].selected]?.lastShare, undefined);
   for (const forbidden of [
+    {
+      type: "thread",
+      threadId: viewer.views[0].selected,
+      action: {
+        type: "sendAttachments",
+        share: { id: crypto.randomUUID(), revision: 1 },
+        targetId: child,
+        targetProvider: "claude",
+        attachmentIds: ["file"],
+        text: "Review",
+      },
+    },
     {
       type: "answerAgentMessage",
       threadId: viewer.views[0].selected,
@@ -640,7 +660,11 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
   await assert.rejects(second.request({ ...save, text: "outdated" }), /changed/);
   assert.deepEqual(await primary.request(read), { ...read.query, text: "reviewed" });
   for (const forbidden of [
-    { type: "git", root, action: { type: "stageAll", paths: [save.path] } },
+    {
+      type: "git",
+      root,
+      action: { type: "stageAll", paths: [save.path], versions: ["stale"] },
+    },
     { type: "git", root, action: { type: "reviewDiscard", path: save.path } },
     { type: "file", root, action: { type: "delete", path: save.path, version: "stale" } },
     { type: "repository", root, action: { type: "initialize" } },
@@ -671,8 +695,27 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
   assert.deepEqual(await second.request(untracked), original);
   assert.notDeepEqual(await primary.request(untracked), original);
   await assert.rejects(viewer.request({ ...untracked, root: dirname(root) }));
-  const stage = { type: "git", root, action: { type: "stage", path: save.path } } as const;
+  const list = await viewer.request({
+    type: "query",
+    root,
+    query: { type: "changes", staging: true },
+  });
+  const version = list.changes.find((row) => row.path === save.path)?.version;
+  assert.ok(version);
+  const stage = {
+    type: "git",
+    root,
+    action: { type: "stage", path: save.path, version },
+  } as const;
+  await second.request({ ...save, expected: "reviewed", text: "new edit" });
+  await assert.rejects(viewer.request(stage), /review/i);
+  assert.equal(git("ls-files"), "");
+  assert.equal(await readFile(file, "utf8"), "new edit");
+  await second.request({ ...save, expected: "new edit" });
   await viewer.request(stage);
+  const revisions = () =>
+    second.views.flatMap((view) => (view.gitRevisions?.[root] ? [view.gitRevisions[root]] : []));
+  await t.waitFor(() => assert.equal(revisions().length, 1));
   assert.equal(git("show", ":notes.txt"), "reviewed");
   assert.equal(git("ls-files").trim(), save.path);
   const check = {
@@ -701,6 +744,8 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
   } as const;
   await viewer.request({ ...stage, action: { type: "unstage", path: save.path } });
   assert.equal(git("ls-files"), "");
+  await t.waitFor(() => assert.equal(revisions().length, 2));
+  assert.notEqual(revisions()[0], revisions()[1]);
   await assert.rejects(second.request(commit), /changed/);
   await viewer.request(stage);
   const hooks = join(root, ".git", "disabled-test-hooks");
@@ -739,7 +784,11 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
   await viewer.request({
     type: "thread",
     threadId: selected,
-    action: { type: "renameThread", title: "Reviewed" },
+    action: {
+      type: "renameThread",
+      expectedTitle: viewer.views[0].threads[selected]!.title,
+      newTitle: "Reviewed",
+    },
   });
   await t.waitFor(() =>
     assert.ok(primary.views.some((v) => v.threads?.[selected]?.title === "Reviewed")),
@@ -775,6 +824,8 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
     /unavailable/,
   );
   await t.waitFor(() => assert.ok(viewer.views.some((view) => view.side?.selected === side)));
+  // A viewer only receives removals for thread summaries it has already seen.
+  await t.waitFor(() => assert.ok(primary.views.some((view) => view.threads?.[side]?.sideChat)));
   await viewer.request({ type: "discardUnusedSideChat", threadId: side });
   await t.waitFor(() => assert.ok(primary.views.some((view) => view.threads?.[side] === null)));
 });
@@ -801,7 +852,11 @@ test("workspace file access stays in the selected project and excludes private p
     /outside the Tuki profile/,
   );
   await assert.rejects(
-    primary.request({ type: "git", root: nested, action: { type: "stageAll", paths: ["note"] } }),
+    primary.request({
+      type: "git",
+      root: nested,
+      action: { type: "stageAll", paths: ["note"], versions: ["stale"] },
+    }),
     /outside the Tuki profile/,
   );
   assert.equal(nestedGit("ls-files"), "");

@@ -7,7 +7,7 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 Type what you want and press **Enter**. **Shift+Enter** adds a line.
 
-In the desktop app, right-click an underlined word to choose a correction or **Add to Dictionary**. On Windows and macOS, this also saves the word in your system dictionary. Right-click in the box to cut, copy, paste or select all. You can also select text in a reply and right-click to copy it.
+On desktop, right-click an underlined word for corrections or **Add to Dictionary**. On Windows and macOS, added words also enter your system dictionary. Right-click the draft to cut, copy, paste or select all. Right-click selected reply text to copy it.
 
 ## Add files, pull requests and skills
 
@@ -18,7 +18,7 @@ In the desktop app, right-click an underlined word to choose a correction or **A
 | `/` | A command from your agent |
 | `$` | A skill |
 
-Keep typing to narrow the list. Press **Enter** once a match is highlighted. **If nothing is highlighted, Enter can send your message.** **Esc** closes the list and leaves your text alone.
+Type to filter. **Enter** selects the highlighted match. **If nothing is highlighted, Enter can send your message.** **Esc** closes the list without changing your draft.
 
 <GuideShot src="/images/prompt-tools.png" width={1160} height={480} alt="Typing @fil lists filters.ts and filters.test.ts above the draft." />
 
@@ -28,10 +28,10 @@ Keep typing to narrow the list. Press **Enter** once a match is highlighted. **I
 
 ## Quote code or a reply
 
-- **Code:** open the file in **Files**, select the lines and choose **Quote selection**. The path and line numbers come with it. If the file changes before you quote it, select the lines again.
-- **A reply:** select the text and choose **Quote**.
+- In **Files**, select lines and choose **Quote selection** to include the path and line numbers. If the file changes, select the lines again.
+- In a reply, select text and choose **Quote**.
 
-The quote lands in your draft, so you can trim it before sending.
+You can edit the quote before sending.
 
 ## Send while the agent is busy
 
@@ -39,13 +39,13 @@ Go ahead. Your message waits in the [queue](/guides/queue) and goes out when the
 
 ## Follow the work
 
-Finished commands fold into one line. Failed and running ones stay in view. Click any of them to see the output.
+Finished commands collapse. Failed and running commands stay visible. Click a command for output.
 
 <GuideShot src="/images/commands.png" width={1008} height={260} alt="Ran 2 commands on one line, above Compile failed and Watch changes." />
 
-Scroll up and the chat stops following new messages. **Jump to latest** takes you back down.
+At the bottom, replies scroll into view automatically. Scroll up to pause. **Jump to latest** resumes following.
 
-**If a turn ends with a command still running, Tuki marks it as cancelled.** Check your files before you run it again.
+**Tuki marks commands still running at turn end as cancelled.** Check your files before rerunning them.
 
 ## Read a reply
 
@@ -63,15 +63,17 @@ Follow heading and footnote links within a reply. File links open **Files** at t
 
 From Home or Workflows, **Back to chat** restores your place.
 
-Press **Ctrl+F** to find a document name or a phrase across bold text, inline code or links. Find shows the words in the reply first, then opens the Markdown source for extra matches in link destinations.
+Press **Ctrl+F** or tap **Thread options → Find in thread**. Search spans formatting, then opens Markdown for hidden matches in links.
 
 ## Keep a prompt for later
 
-**Attach → Stash → Stash text** saves your draft text in this thread. [Open a saved prompt](/guides/prompts#save-a-prompt-for-later) to read it before adding it to your draft.
+**Attach → Stash → Stash text** saves draft text in this thread. [Preview a prompt](/guides/prompts#save-a-prompt-for-later) before adding it.
 
-**Reuse prompt** replaces the draft text. **Ctrl+Z** (**⌘Z** on Mac) restores it.
+Undo and Redo apply to your current draft. Sending, switching threads, adding stashed text or receiving a new draft from another device starts a fresh history.
 
-If either message has files, review them first. Original files stay in the conversation. **Replace text and keep files** keeps your current attachments. Choose **Cancel** to change them first. Nothing goes out until you send.
+**Reuse prompt** replaces draft text without sending. **Ctrl+Z** (**⌘Z** on Mac) restores your draft.
+
+Review any files first. Original files stay in the conversation. **Replace text and keep files** keeps your draft attachments. Choose **Cancel** to change them.
 
 ## More ways to write
 

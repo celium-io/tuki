@@ -9,6 +9,8 @@ Start with the nearest existing control and its [Storybook story](../../../DEVEL
 
 ## Dialog focus
 
+Opening a review once focused the first trash button, so a second Enter erased a private comment. Focus the heading when the first control deletes work. In [plan comments](../../../e2e/conversations/plan-comments.spec.ts), repeat Enter, distinguish two notes on one step by name and description, then check focus after cancellation and removal. On a phone, Back should dismiss only the confirmation.
+
 Automatic focus on a dialog button once opened a tooltip that consumed Escape. In [agent sessions](../../../apps/desktop/tests/agents/sessions.spec.ts), wait past the hint delay before pressing Escape. Reopen and Tab to the next button. That deliberate hint should dismiss first.
 
 ## Brand and typography
@@ -66,7 +68,11 @@ Follow the [Storybook procedure](../../../DEVELOPMENT.md#storybook) for every sh
 
 Check the shared client in desktop and web layouts, including a 320 CSS pixel viewport. Try long names, keyboard navigation and touch. Check that focus stays in view, footer controls remain reachable and the page does not scroll horizontally.
 
-A closing menu can restore focus to its trigger after the user has moved to a tab. In the [right panel keyboard test](../../../e2e/conversations/side-tabs.spec.ts), press ArrowLeft before the menu finishes closing. Check that the selected tab still receives the next key and that Escape from the menu still returns focus to the trigger.
+A closing menu can restore focus to its trigger after the user has moved to a tab or closed it. In the [right panel keyboard tests](../../../e2e/conversations/side-tabs.spec.ts), press ArrowLeft or Delete before the menu finishes closing. Check that the selected tab or sidebar opener still receives the next key and that Escape from the menu still returns focus to the trigger.
+
+Closing the final tab left focus on the document because there was no neighbor. Restore the opener after a local dismissal, once compact layouts reveal it. In the [side tab tests](../../../e2e/conversations/side-tabs.spec.ts), wait for the first reply in both viewers before checking that Tab reaches **Copy**. An empty composer can still have a queued prompt whose review button comes first. Closing a shared chat leaves it open in another window. Archive it separately and check that the tab disappears without moving that window’s focus.
+
+Reopen same-title chats in reverse order and match each tab, menu choice and close button to its draft without putting draft text in the label. A visible prefix broke typeahead. Give each menu item a unique search value starting with its title and press the first letter twice to reach both chats.
 
 Use `moon run desktop:test-storybook` to check interactions, accessibility and screenshots. Review visual diffs and inspect the control in light and dark themes. For shared settings, verify the confirmed value in a second viewer and check what happens on cancellation or rejection.
 

@@ -94,7 +94,6 @@ fn thread_control_requires_a_current_view_and_host_admin_is_always_denied() {
         json!({"type":"phones","action":"revoke","id":"other"}),
         json!({"type":"browser"}),
         json!({"type":"terminal","command":{"type":"open","id":uuid(),"root":"project","cols":80,"rows":24}}),
-        json!({"type":"git","root":"project","action":{"type":"stage","path":"example.txt"}}),
         json!({"type":"draftIssue","draft":{"threadId":"current","root":"project","repo":"example/project","id":"7","revision":"reviewed","title":"Search","description":""}}),
         json!({"type":"newThread","root":"project","draft":"","parentId":"parent"}),
         json!({"type":"setWorkspaceTools","threadId":"current","revision":"rev","enabled":true}),
@@ -119,6 +118,29 @@ fn thread_control_requires_a_current_view_and_host_admin_is_always_denied() {
 }
 
 #[test]
+fn paired_workspaces_can_stage_one_file_but_bulk_staging_stays_on_the_host() {
+    let git = |action| Cmd::Git {
+        target: None,
+        root: "project".into(),
+        action,
+    };
+    let stage = git(GitAction::Stage {
+        path: "example.txt".into(),
+        version: "reviewed".into(),
+    });
+    let batch = git(GitAction::StageAll {
+        paths: vec!["example.txt".into()],
+        versions: vec!["reviewed".into()],
+    });
+    assert!(!allowed("current", None, &stage));
+    assert!(!allowed("current", None, &batch));
+    for terminal in [false, true] {
+        assert!(workspace_allowed("current", None, terminal, &stage));
+        assert!(!workspace_allowed("current", None, terminal, &batch));
+    }
+}
+
+#[test]
 fn phone_views_exclude_private_setup_and_local_controls() {
     let mut chat = json!({"secretRequest":{},"workspaceTools":{},"accountState":{},"githubRequest":{},
         "pendingWorkspaceTools":{},"listing":{},"quota":[],"permissions":[{"requestId":"ask"}]});
@@ -139,7 +161,7 @@ fn phone_views_exclude_private_setup_and_local_controls() {
 #[test]
 fn chat_only_approval_excludes_preexisting_file_contents() {
     let mut chat = json!({"permissions":[{"requestId":"host-write","presentation":"patch",
-        "detail":"Replace routes.txt\n@@ -1,2 +1,2 @@\n Home\n-Lake\n+Garden\n"}]});
+        "detail":"Replace routes.txt\nLine endings · LF → mixed\n@@ -1,3 +1,3 @@\n Home\n-Lake\n+Garden\r Private\n"}]});
     let original = chat.clone();
     filter_chat(&mut chat, true);
     assert_eq!(chat, original);

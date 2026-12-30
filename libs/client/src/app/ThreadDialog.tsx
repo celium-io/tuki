@@ -1,6 +1,6 @@
 import { WebLink } from "../WebLink";
 import { useDiscard } from "../host/editorDrafts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ThreadImpact } from "@tuki/protocol";
 import { useHost } from "../host/host";
 import { useChats } from "../chat/state";
@@ -14,15 +14,111 @@ export interface Selection {
 }
 export function ThreadDialog({ selection, close }: { selection: Selection; close: () => void }) {
   const { type, thread } = selection;
+  if (type === "rename") return <RenameDialog thread={thread} close={close} />;
   if (type === "snooze") return <SnoozeDialog thread={thread} close={close} />;
   if (type === "settle") return <SettleDialog thread={thread} close={close} />;
   return <EditDialog selection={selection} close={close} />;
 }
+function RenameDialog({ thread, close }: { thread: Thread; close: () => void }) {
+  const { renameThread } = useChatActions();
+  const current = useChats((s) => s.threads[thread.id]);
+  const [reviewed, setReviewed] = useState(thread);
+  const [title, setTitle] = useState(thread.title);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const guard = useDiscard(title !== reviewed.title);
+  const changed =
+    !current ||
+    current.workspace !== thread.workspace ||
+    current.handoffPosition !== thread.handoffPosition ||
+    current.archived !== thread.archived;
+  const conflict = current && current.title !== reviewed.title;
+  const blocked = saving || changed || conflict || !title.trim();
+
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open && !saving) guard.confirm(close);
+      }}
+    >
+      <Dialog.Portal>
+        {guard.dialog}
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content className="dialog rename-dialog">
+          <Dialog.Title>Rename thread</Dialog.Title>
+          <Dialog.Description>{basename(thread.workspace)}</Dialog.Description>
+          <form
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (blocked) return;
+              setSaving(true);
+              setError("");
+              try {
+                await renameThread(reviewed, title.trim());
+                close();
+              } catch (reason) {
+                setError(
+                  reason instanceof Error ? reason.message : "Couldn’t save the title. Try again.",
+                );
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <input
+              ref={input}
+              dir="auto"
+              aria-label="Thread title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onFocus={(e) => e.target.select()}
+              readOnly={saving}
+              maxLength={120}
+            />
+            {!saving &&
+              (changed ? (
+                <p role="alert">This thread changed. Close and review it again.</p>
+              ) : conflict ? (
+                <>
+                  <p role="alert">
+                    The title changed to “<bdi>{current.title}</bdi>”. Keep editing to replace it,
+                    or cancel to leave it unchanged.
+                  </p>
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    onClick={() => {
+                      setReviewed(current);
+                      setError("");
+                      input.current?.focus();
+                    }}
+                  >
+                    Keep editing
+                  </button>
+                </>
+              ) : (
+                error && <p role="alert">{error}</p>
+              ))}
+            <div className="row">
+              <Dialog.Close className="soft-btn" disabled={saving}>
+                Cancel
+              </Dialog.Close>
+              <button type="submit" className="primary-btn" disabled={blocked}>
+                {saving ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
 function EditDialog({ selection, close }: { selection: Selection; close: () => void }) {
-  const { deleteThread, renameThread, setArchived } = useChatActions();
+  const { deleteThread, setArchived } = useChatActions();
   const { type, thread } = selection;
   const deleting = type === "delete";
-  const renaming = type === "rename";
   const host = useHost();
   const revision = useChats((s) => s.taskGraphRevision);
   const current = useChats((s) => s.threads[thread.id]);
@@ -39,12 +135,9 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
       .map((t) => t.id)
       .join(","),
   );
-  const [title, setTitle] = useState(thread.title);
-  const guard = useDiscard(renaming && title !== thread.title);
   const [impact, setImpact] = useState<ThreadImpact>();
   const [error, setError] = useState(false);
   useEffect(() => {
-    if (renaming) return;
     let live = true;
     setImpact(undefined);
     setError(false);
@@ -59,30 +152,26 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
     return () => {
       live = false;
     };
-  }, [host, thread.id, renaming, revision, children]);
-  const blocked = renaming
-    ? !title.trim()
-    : !impact ||
-      changed ||
-      current.busy ||
-      (deleting && (impact.unfinished > 0 || impact.remoteTasks > 0));
-  const label = deleting ? "Delete" : renaming ? "Save" : "Archive";
+  }, [host, thread.id, revision, children]);
+  const blocked =
+    !impact ||
+    changed ||
+    current.busy ||
+    (deleting && (impact.unfinished > 0 || impact.remoteTasks > 0));
+  const label = deleting ? "Delete" : "Archive";
   return (
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) guard.confirm(close);
+        if (!open) close();
       }}
     >
       <Dialog.Portal>
-        {guard.dialog}
         <Dialog.Overlay className="shade" />
         <Dialog.Content className="dialog">
-          <Dialog.Title>{renaming ? "Rename thread" : label + " this thread?"}</Dialog.Title>
+          <Dialog.Title>{label + " this thread?"}</Dialog.Title>
           <Dialog.Description>
-            {renaming ? (
-              basename(thread.workspace)
-            ) : deleting ? (
+            {deleting ? (
               <>
                 Permanently delete “{thread.title}”, its drafts, side chats, saved visuals and local
                 usage records? Project files stay intact.
@@ -91,89 +180,77 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
               <>Move “{thread.title}” and its side chats to Archived? You can restore them later.</>
             )}
           </Dialog.Description>
-          {!renaming &&
-            (changed ? (
-              <p role="alert">This thread changed. Close and review it again.</p>
-            ) : error ? (
-              <p role="alert">Couldn’t check this thread. Close and try again.</p>
-            ) : !impact ? (
-              <p role="status">Checking tasks and files…</p>
-            ) : (
-              <>
-                {impact.tasks > 0 && (
-                  <p>
-                    {impact.tasks} {impact.tasks === 1 ? "task" : "tasks"} · {impact.unfinished}{" "}
-                    unfinished.{" "}
-                    {deleting
-                      ? impact.unfinished
-                        ? "Complete or cancel unfinished tasks before deleting. Restore archived threads to edit tasks."
-                        : "Their board entries will be removed."
-                      : "Unfinished tasks stay on the board. Restore the thread to see finished tasks or make changes."}
-                  </p>
-                )}
-                {impact.remoteTasks > 0 && (
-                  <p>
-                    Tuki is tracking {impact.remoteTasks} remote{" "}
-                    {impact.remoteTasks === 1 ? "task" : "tasks"}.{" "}
-                    {deleting
-                      ? "Wait for remote work to finish before deleting this thread."
-                      : "Archiving leaves remote work running."}
-                  </p>
-                )}
-                {impact.subthreads > 0 && (
-                  <p>
-                    {deleting ? (
-                      <>
-                        {impact.subthreads}{" "}
-                        {impact.subthreads === 1 ? "subthread stays" : "subthreads stay"} available
-                        separately.
-                      </>
-                    ) : (
-                      "Finished subthreads move with this thread. Running threads, drafts and requests for your attention stay where they are."
-                    )}
-                  </p>
-                )}
-                {impact.boardReaders !== undefined && (deleting || impact.boardReaders > 0) && (
-                  <p>
-                    {deleting ? "The shared whiteboard is deleted too. " : ""}
-                    {impact.boardReaders > 0 &&
-                      `${impact.boardReaders} linked ${
-                        impact.boardReaders === 1 ? "thread loses" : "threads lose"
-                      } access to ${deleting ? "it" : "the shared whiteboard until you restore this thread"}.`}
-                  </p>
-                )}
-                {impact.checkout && (
-                  <p>
-                    The worktree checkout stays on disk.{" "}
-                    {impact.checkout.dirty === null
-                      ? "Couldn’t check for local changes."
-                      : impact.checkout.dirty
-                        ? "It contains uncommitted changes or local files."
-                        : "It has no uncommitted changes."}
-                  </p>
-                )}
-              </>
-            ))}
+          {changed ? (
+            <p role="alert">This thread changed. Close and review it again.</p>
+          ) : error ? (
+            <p role="alert">Couldn’t check this thread. Close and try again.</p>
+          ) : !impact ? (
+            <p role="status">Checking tasks and files…</p>
+          ) : (
+            <>
+              {impact.tasks > 0 && (
+                <p>
+                  {impact.tasks} {impact.tasks === 1 ? "task" : "tasks"} · {impact.unfinished}{" "}
+                  unfinished.{" "}
+                  {deleting
+                    ? impact.unfinished
+                      ? "Complete or cancel unfinished tasks before deleting. Restore archived threads to edit tasks."
+                      : "Their board entries will be removed."
+                    : "Unfinished tasks stay on the board. Restore the thread to see finished tasks or make changes."}
+                </p>
+              )}
+              {impact.remoteTasks > 0 && (
+                <p>
+                  Tuki is tracking {impact.remoteTasks} remote{" "}
+                  {impact.remoteTasks === 1 ? "task" : "tasks"}.{" "}
+                  {deleting
+                    ? "Wait for remote work to finish before deleting this thread."
+                    : "Archiving leaves remote work running."}
+                </p>
+              )}
+              {impact.subthreads > 0 && (
+                <p>
+                  {deleting ? (
+                    <>
+                      {impact.subthreads}{" "}
+                      {impact.subthreads === 1 ? "subthread stays" : "subthreads stay"} available
+                      separately.
+                    </>
+                  ) : (
+                    "Finished subthreads move with this thread. Running threads, drafts and requests for your attention stay where they are."
+                  )}
+                </p>
+              )}
+              {impact.boardReaders !== undefined && (deleting || impact.boardReaders > 0) && (
+                <p>
+                  {deleting ? "The shared whiteboard is deleted too. " : ""}
+                  {impact.boardReaders > 0 &&
+                    `${impact.boardReaders} linked ${
+                      impact.boardReaders === 1 ? "thread loses" : "threads lose"
+                    } access to ${deleting ? "it" : "the shared whiteboard until you restore this thread"}.`}
+                </p>
+              )}
+              {impact.checkout && (
+                <p>
+                  The worktree checkout stays on disk.{" "}
+                  {impact.checkout.dirty === null
+                    ? "Couldn’t check for local changes."
+                    : impact.checkout.dirty
+                      ? "It contains uncommitted changes or local files."
+                      : "It has no uncommitted changes."}
+                </p>
+              )}
+            </>
+          )}
           <form
             onSubmit={(event) => {
               event.preventDefault();
               if (blocked) return;
               if (deleting) void deleteThread(thread);
-              else if (!renaming) void setArchived(thread, true);
-              else if (title.trim()) renameThread(thread.id, title.trim());
+              else void setArchived(thread, true);
               close();
             }}
           >
-            {renaming && (
-              <input
-                dir="auto"
-                aria-label="Thread title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                onFocus={(e) => e.target.select()}
-                maxLength={120}
-              />
-            )}
             <div className="row">
               <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
               <button type="submit" className="primary-btn" disabled={blocked}>
@@ -353,53 +430,150 @@ function CheckoutEvidence({ repo }: { repo: import("@tuki/protocol").SettlementR
   );
 }
 
+// datetime-local accepts wall times that the local clock skips. Compare the
+// selected fields in UTC with the fields at the instant Date actually chose.
+function wakeTime(date: string) {
+  const local = new Date(date);
+  const until = local.getTime();
+  const wallTime = Date.parse(date + "Z");
+  const minute = 60_000;
+  if (!Number.isFinite(until) || until - local.getTimezoneOffset() * minute !== wallTime)
+    return { error: "This local time doesn’t exist. Choose another time." };
+
+  // Date chooses the first occurrence. Check the next offset too, including
+  // transitions shorter than an hour.
+  const next = new Date(until + 24 * 60 * minute);
+  const later = new Date(wallTime + next.getTimezoneOffset() * minute);
+  const repeated = later > local && later.getTimezoneOffset() === next.getTimezoneOffset();
+  const label = local.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "longOffset",
+  });
+  return {
+    until,
+    label: repeated
+      ? "This time occurs twice. Using the first occurrence, " + label
+      : "Wakes " + label,
+  };
+}
+
+function snoozeNotice(reviewed: Thread, current: Thread | undefined, failed: boolean) {
+  if (!current || current.archived) return `“${reviewed.title}” is no longer available to snooze.`;
+  if (current.waiting) return `Answer the pending request in “${current.title}” first.`;
+  if (
+    reviewed.title !== current.title ||
+    reviewed.organizationRevision !== current.organizationRevision ||
+    reviewed.handoffPosition !== current.handoffPosition
+  ) {
+    const change =
+      reviewed.title === current.title
+        ? `“${reviewed.title}” changed.`
+        : `“${reviewed.title}” was renamed to “${current.title}”.`;
+    const state = current.organization;
+    if (state?.type === "snoozed")
+      return change + " It’s now snoozed until " + new Date(state.until).toLocaleString() + ".";
+    return change + (state?.type === "settled" ? " It’s now settled." : " It’s now active.");
+  }
+  if (failed)
+    return `Couldn’t confirm snooze for “${reviewed.title}”. Check the thread and try again.`;
+}
+
 function SnoozeDialog({ thread, close }: { thread: Thread; close: () => void }) {
   const { setOrganization } = useChatActions();
+  const current = useChats((s) => s.threads[thread.id]);
+  const [reviewed, setReviewed] = useState(thread);
+  const input = useRef<HTMLInputElement>(null);
   const [date, setDate] = useState("");
   const [expired, setExpired] = useState(false);
-  const until = Date.parse(date);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const wake = useMemo(() => (date ? wakeTime(date) : undefined), [date]);
+  const error =
+    wake?.error ||
+    (expired || (wake?.until !== undefined && wake.until <= Date.now())
+      ? "Choose a future date and time."
+      : "");
+  const notice = snoozeNotice(reviewed, current, failed);
+  const blocked = saving || !!notice || !!error || !wake?.until;
+
+  function submit() {
+    if (blocked || !wake?.until) return;
+    if (wake.until <= Date.now()) return setExpired(true);
+    setSaving(true);
+    void setOrganization(reviewed, { type: "snoozed", until: wake.until }).then(close, () => {
+      setSaving(false);
+      setFailed(true);
+    });
+  }
+
   return (
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open && !saving) close();
       }}
     >
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog">
+        <Dialog.Content className="dialog snooze-dialog">
           <Dialog.Title>Snooze thread</Dialog.Title>
           <Dialog.Description>
-            Choose when “{thread.title}” returns to Projects in your local time.
+            {notice
+              ? "Check the thread and your local wake time."
+              : `Choose when “${reviewed.title}” returns to Projects in your local time.`}
           </Dialog.Description>
           <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!(until > Date.now())) return setExpired(true);
-              void setOrganization(thread, { type: "snoozed", until });
-              close();
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit();
             }}
           >
             <label>
               Wake date and time
               <input
+                ref={input}
                 type="datetime-local"
                 required
+                disabled={saving}
+                aria-invalid={!!error}
+                aria-describedby={date ? "wake-time" : undefined}
                 value={date}
-                onChange={(e) => {
+                onChange={(event) => {
                   setExpired(false);
-                  setDate(e.target.value);
+                  setDate(event.target.value);
                 }}
               />
             </label>
-            {(expired || (date && !(until > Date.now()))) && (
-              <p role="alert">Choose a future date and time.</p>
+            {date && (
+              <p id="wake-time" role={error ? "alert" : "status"}>
+                {error || wake?.label}
+              </p>
+            )}
+            {!saving && notice && <p role="alert">{notice}</p>}
+            {!saving && notice && current && !current.archived && !current.waiting && (
+              <button
+                type="button"
+                className="soft-btn"
+                onClick={() => {
+                  setReviewed(current);
+                  setFailed(false);
+                  input.current?.focus();
+                }}
+              >
+                Review changes
+              </button>
             )}
             <div className="row">
-              <Dialog.Close type="button" className="soft-btn">
+              <Dialog.Close type="button" disabled={saving} className="soft-btn">
                 Cancel
               </Dialog.Close>
-              <button className="primary-btn">Snooze</button>
+              <button type="submit" disabled={blocked} className="primary-btn">
+                {saving ? "Saving…" : "Snooze"}
+              </button>
             </div>
           </form>
         </Dialog.Content>

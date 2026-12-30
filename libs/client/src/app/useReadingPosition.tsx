@@ -19,7 +19,7 @@ interface Place {
   entry: Entry;
   index: number;
   offset: number;
-  mode: "page" | "offer" | "all" | "retry";
+  mode: "page" | "offer" | "retry";
 }
 
 // The page button is inside the virtual row. A fresh window can add or
@@ -35,9 +35,10 @@ export function useReadingPosition(
   indices: number[] | undefined,
   pinned: RefObject<boolean>,
   visible: boolean,
+  loading: boolean | undefined,
 ) {
   const host = useHost();
-  const { loadHistory } = useChatActions();
+  const { loadHistory, withHistory } = useChatActions();
   const offline = useChats((s) => s.disconnected);
   const [place, setPlace] = useState<Place>();
   const cancel = useCallback(() => setPlace(undefined), []);
@@ -51,8 +52,7 @@ export function useReadingPosition(
   // the new snapshot. A reader may have scrolled while the socket was down.
   const remember = useEffectEvent((start: number) => {
     if (place) {
-      if (place.mode === "all" || start - place.index > automaticLimit)
-        setPlace({ ...place, mode: "offer" });
+      if (start - place.index > automaticLimit) setPlace({ ...place, mode: "offer" });
       return;
     }
     if (visible ? list.isAtEnd() : pinned.current) return;
@@ -138,15 +138,14 @@ export function useReadingPosition(
     recovery: place && !offline && (
       <div role="status" className="reading-position">
         {place.mode === "retry" && <span role="alert">Couldn’t load earlier messages.</span>}
-        {offer ? (
+        {offer && !loading ? (
           <button
             className="soft-btn"
-            onClick={() => {
-              const request = { ...place, mode: "all" } as const;
-              setPlace(request);
-              if (historyStart)
-                void loadHistory(id, historyStart, true).catch(() => failed(request));
-            }}
+            onClick={() =>
+              withHistory(id, () => {
+                setPlace((saved) => (saved === place ? { ...place, mode: "page" } : saved));
+              })
+            }
           >
             Load history and return to my place
           </button>

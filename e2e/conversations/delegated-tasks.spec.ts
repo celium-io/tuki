@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 import { openThreadActions } from "../fixtures/desktop.ts";
+import { button, openPhone } from "../fixtures/phone-browser.ts";
 
 test("a pending task survives archival and blocks deletion from another window", async ({
   workspace,
@@ -511,6 +512,90 @@ test("a late draft reply or restore failure leaves the viewer on the blocker the
   await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
 });
 
+test("Manual task titles preserve edits through the limit and create an exact unsent draft", async ({
+  workspace,
+  browser,
+  page: web,
+}) => {
+  const phone = await browser.newPage({
+    hasTouch: true,
+    ignoreHTTPSErrors: true,
+    viewport: { width: 320, height: 640 },
+  });
+  const { desktop, close } = await openPhone(workspace, phone);
+  try {
+    const message = (p: typeof web) => p.getByRole("textbox", { name: "Message", exact: true });
+    await message(desktop).fill("Review release notes");
+    await message(desktop).press("Enter");
+    await expect(web.getByText("Received: Review release notes", { exact: true })).toBeVisible();
+    for (const viewer of [desktop, web]) {
+      await viewer
+        .getByRole("button", { name: /Project activity in / })
+        .first()
+        .click();
+      await expect(button(viewer, "Task")).toBeEnabled();
+    }
+
+    await button(desktop, "Task").click();
+    const title = desktop.getByRole("textbox", { name: "Task title" });
+    const prefix = "Check release notes ".repeat(8);
+    for (const suffix of ["Do not publish yet", "Publish immediately"]) {
+      await title.clear();
+      await title.focus();
+      await desktop.keyboard.insertText(prefix + suffix);
+      await expect(title).toHaveValue(prefix + suffix);
+      await expect(title).toHaveAttribute("aria-invalid", "true");
+      await expect(title).toHaveAccessibleDescription(
+        `${suffix.length} characters over the 160-character limit.`,
+      );
+      await expect(button(desktop, "Create task")).toBeDisabled();
+      await title.press("Enter");
+      await expect(title).toHaveValue(prefix + suffix);
+    }
+    const cards = web.locator(".pa-node");
+    await expect(cards).toHaveCount(0);
+    const boundary = "🌿".repeat(159) + "a";
+    await title.clear();
+    await desktop.keyboard.insertText(" " + boundary + " ");
+    await expect(title).toHaveValue(" " + boundary + " ");
+    await button(desktop, "Create task").click();
+    await expect(cards).toHaveCount(1);
+    await cards.getByText(boundary, { exact: true }).click();
+    await button(web, "Rename").click();
+    await web.setViewportSize({ width: 320, height: 640 });
+    const rename = web.getByRole("textbox", { name: "Task title" });
+    await expect(rename).toHaveValue(boundary);
+    await rename.press("End");
+    await rename.press("b");
+    await expect(rename).toHaveValue(boundary + "b");
+    await expect(rename).toHaveAttribute("aria-invalid", "true");
+    await expect(rename).toHaveAccessibleDescription("1 character over the 160-character limit.");
+    await expect(button(web, "Save title")).toBeDisabled();
+    await rename.press("Enter");
+    await expect(desktop.locator(".pa-node")).toContainText(boundary);
+    const dialog = web.getByRole("dialog");
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+    const corrected = "🌿".repeat(77) + " Do not publish";
+    await rename.clear();
+    await web.keyboard.insertText(corrected);
+    await expect(rename).toHaveValue(corrected);
+    await expect(rename).toHaveAttribute("aria-invalid", "false");
+    await expect(rename).toHaveAccessibleDescription("");
+    await button(web, "Save title").click();
+    await desktop.locator(".pa-node").getByText(corrected, { exact: true }).click();
+    await button(desktop, "Create draft").click();
+    await expect(message(desktop)).toHaveValue(corrected);
+    await button(phone, "Threads").tap();
+    await phone.locator(".phone-threads button").filter({ hasText: "Draft ·" }).tap();
+    await expect(message(phone)).toHaveValue(corrected);
+    for (const viewer of [desktop, phone]) await expect(viewer.locator(".message")).toHaveCount(0);
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
+
 test("a manual task keeps one editable conversation across viewers and a restart", async ({
   workspace,
   page: web,
@@ -569,4 +654,133 @@ test("a manual task keeps one editable conversation across viewers and a restart
   await expect(web.getByText("Received: Keep these edits", { exact: true })).toBeVisible();
   await expect(input(web)).toHaveValue("");
   await expect(web.locator(".thread-name")).toHaveCount(2);
+});
+
+test("blocker choices and links identify the same tasks across viewers and reordering", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Plan the garden");
+  await input.press("Enter");
+  await expect(web.getByText("Received: Plan the garden", { exact: true })).toBeVisible();
+  const show = async (page: typeof web) => {
+    await page
+      .getByRole("button", { name: /Project activity in / })
+      .first()
+      .click();
+    await expect(page.locator(".project-activity")).toBeVisible();
+  };
+  const button = (page: typeof web, name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const cards = (page: typeof web) => page.locator(".pa-node");
+  await Promise.all([show(web), show(desktop)]);
+  for (const [index, title] of ["Label pots", "Label pots", "Check mulch", "East plan"].entries()) {
+    await button(web, "Task").click();
+    await web.getByLabel("Task title").fill(title);
+    await button(web, "Create task").click();
+    await expect(cards(desktop)).toHaveCount(index + 1);
+  }
+  const east = (page: typeof web) => cards(page).filter({ hasText: /^East plan/ });
+  await expect(cards(web)).toHaveCount(4);
+  const ids = await cards(web).evaluateAll((nodes) => nodes.map((node) => node.dataset.run!));
+  const picker = web.getByLabel("Blocked by");
+  const add = button(web, "Add");
+  const open = web.getByRole("button", { name: /Add blocker for East plan/ });
+  const option = (id: string) => picker.locator('option[value="' + id + '"]');
+  const old = ids[0]!,
+    next = ids[1]!;
+  await east(web).click();
+  await button(web, "Edit blockers").click();
+  await open.click();
+  await picker.press("l");
+  await expect(picker).toHaveValue(next);
+  await picker.press("l");
+  await expect(picker).toHaveValue(old);
+  const labels = await cards(web).locator("strong").allTextContents();
+  const first = labels[0]!,
+    second = labels[1]!;
+  expect(first).not.toBe(second);
+  const names = await Promise.all([old, next].map((id) => option(id).innerText()));
+  for (const [index, label] of [first, second].entries()) {
+    const ref = label.match(/#\S+/)?.[0];
+    expect(ref).toBeTruthy();
+    expect(names[index]).toContain(ref);
+  }
+  await cards(desktop).first().click();
+  await button(desktop, "Running").click();
+  await expect(cards(web).first()).toContainText("Running");
+  await button(desktop, "Close task").click();
+  await expect.poll(() => picker.locator("option").nth(1).getAttribute("value")).toBe(old);
+  await expect(picker).toHaveValue(old);
+  await expect(option(old)).toHaveText(names[0]!);
+  await expect(option(next)).toHaveText(names[1]!);
+  await expect(cards(desktop).locator("strong")).toHaveText(labels);
+  await cards(desktop)
+    .filter({ hasText: /^Check mulch/ })
+    .click();
+  await button(desktop, "Running").click();
+  await expect.poll(() => picker.locator("option").nth(1).getAttribute("value")).toBe(ids[2]);
+  await expect(picker).toHaveValue(old);
+  await expect(add).toBeEnabled();
+  await button(desktop, "Close task").click();
+  // A direction mark changes the saved title without changing its visible name.
+  await cards(desktop).first().click();
+  await button(desktop, "Rename").click();
+  await desktop.getByLabel("Task title").fill("Label pots\u200e");
+  await button(desktop, "Save title").click();
+  await expect(picker).toHaveValue("");
+  await expect(add).toBeDisabled();
+  await expect(cards(web).locator("strong")).toHaveText(labels);
+  await expect(option(old)).toHaveText(names[0]!);
+  await button(desktop, "Close task").click();
+  await picker.selectOption(old);
+  for (const [i, id] of [old, next].entries()) {
+    if (i) {
+      await open.click();
+      await picker.selectOption(id);
+    }
+    await add.click();
+    await expect(web.locator(".task-edge")).toHaveCount(i + 1);
+  }
+  await open.click();
+  await picker.selectOption(ids[2]!);
+  await cards(desktop)
+    .filter({ hasText: /^Check mulch/ })
+    .click();
+  await button(desktop, "Rename").click();
+  await desktop.getByLabel("Task title").fill("Remove oak");
+  await button(desktop, "Save title").click();
+  await expect(option(ids[2]!)).toContainText("Remove oak");
+  await expect(picker).toHaveValue("");
+  await expect(add).toBeDisabled();
+  await expect(web.getByRole("alert")).toContainText("Choose a blocker again");
+  await picker.selectOption(ids[2]!);
+  await expect(add).toBeEnabled();
+  await button(web, "Cancel").click();
+  await desktop.reload();
+  await show(desktop);
+  const link = (page: typeof web, title: string) => button(page, "Depends on " + title);
+  for (const [title, state] of [
+    [first, "Running"],
+    [second, "Pending"],
+  ] as const) {
+    await east(desktop).click();
+    await expect(desktop.getByRole("button", { name: /^Depends on / })).toHaveCount(2);
+    await link(desktop, title).click();
+    await expect(desktop.getByRole("dialog", { name: title, exact: true })).toBeVisible();
+    await expect(button(desktop, state)).toHaveAttribute("aria-pressed", "true");
+    await button(desktop, "Close task").click();
+  }
+  const remove = web.getByRole("button", { name: /Remove blocker Label pots/ });
+  await expect(remove).toHaveCount(2);
+  await remove.and(web.getByRole("button", { name: first.match(/#\S+/)![0] })).click();
+  await expect(remove).toHaveCount(1);
+  await web.reload();
+  await show(web);
+  await east(web).click();
+  await expect(link(web, first)).toHaveCount(0);
+  await expect(link(web, second)).toBeVisible();
+  await expect(cards(web).locator("strong")).toHaveText([first, second, "Remove oak", "East plan"]);
 });

@@ -18,7 +18,7 @@ const phrase = (page: Page, text: string) =>
   page
     .getByRole("group", { name: "Pinned phrases" })
     .getByRole("button", { name: text, exact: true });
-async function pin(page: Page, text: string, icon: string, key: string) {
+async function pin(page: Page, text: string, icon: string | undefined, key: string) {
   await page.getByRole("button", { name: /^(Pin a phrase|Manage pinned phrases)$/ }).click();
   const form = page.getByRole("dialog", { name: "Pinned phrases" });
   const create = form.getByRole("button", { name: "New phrase" });
@@ -27,15 +27,17 @@ async function pin(page: Page, text: string, icon: string, key: string) {
   // A new thread leaves little room above the message box.
   await expect(save).toBeInViewport({ ratio: 1 });
   await form.getByLabel("Phrase", { exact: true }).fill(text);
-  await form.getByRole("button", { name: "Icon: Message square" }).click();
-  const picker = page.getByRole("dialog", { name: "Choose an icon" });
-  await picker.getByRole("radio", { name: "Blue" }).click();
-  await picker.getByRole("combobox").fill(icon);
-  // The grid appears once the full set has loaded.
-  await expect(picker.getByRole("status")).toHaveText(/^\d+ icons?$/);
-  await page.keyboard.press("Enter");
-  await expect(picker).toHaveCount(0);
-  await expect(form).toBeVisible();
+  if (icon) {
+    await form.getByRole("button", { name: "Icon: Message square" }).click();
+    const picker = page.getByRole("dialog", { name: "Choose an icon" });
+    await picker.getByRole("radio", { name: "Blue" }).click();
+    await picker.getByRole("combobox").fill(icon);
+    // The grid appears once the full set has loaded.
+    await expect(picker.getByRole("status")).toHaveText(/^\d+ icons?$/);
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(0);
+    await expect(form).toBeVisible();
+  }
   await form.getByLabel("Shortcut").selectOption(key);
   await save.click();
   await expect(create).toBeVisible();
@@ -60,10 +62,16 @@ test("pinned phrases send, queue and join a draft from the keyboard in Electron 
   }
   await startAgent(desktop);
 
-  await message(desktop).focus();
+  await message(desktop).pressSequentially("Discarded");
+  await expect(message(web)).toHaveValue("Discarded");
+  await message(desktop).press("ControlOrMeta+a");
+  await message(desktop).press("Backspace");
+  await expect(message(web)).toHaveValue("");
   await desktop.keyboard.press("Alt+1");
   for (const page of [desktop, web]) await expect(sent(page, sentence)).toHaveCount(1);
   await expect(message(desktop)).toHaveValue("");
+  await message(desktop).press("ControlOrMeta+z");
+  expect(await message(desktop).inputValue()).toBe("");
 
   // Text already in the box is never sent or replaced.
   await message(web).fill("First, ");
@@ -77,6 +85,7 @@ test("pinned phrases send, queue and join a draft from the keyboard in Electron 
   await expect(message(desktop)).toHaveValue(sentence + " First, ");
   await message(desktop).press("End");
   await phrase(desktop, sentence).click();
+  await button(desktop, "Insert phrase").click();
   await expect(message(web)).toHaveValue(sentence + " First, " + sentence);
   await message(desktop).press("ControlOrMeta+z");
   await expect(message(web)).toHaveValue(sentence + " First, ");
@@ -88,6 +97,7 @@ test("pinned phrases send, queue and join a draft from the keyboard in Electron 
   await desktop.keyboard.press("Alt+3");
   await expect(button(desktop, "Allow once")).toBeVisible();
   await phrase(web, sentence).click();
+  await button(web, "Queue phrase").click();
   await expect(web.locator(".queued").filter({ hasText: sentence })).toBeVisible();
   await expect(sent(desktop, sentence)).toHaveCount(1);
   await button(desktop, "Allow once").click();
@@ -106,6 +116,120 @@ test("pinned phrases send, queue and join a draft from the keyboard in Electron 
   await enable(web);
   await desktop.reload();
   await expect(phrase(desktop, sentence)).toBeVisible();
+});
+
+const manager = (page: Page) => page.getByRole("dialog", { name: "Pinned phrases" });
+const shortcut = (page: Page) => manager(page).getByLabel("Shortcut");
+const text = (page: Page) => manager(page).getByRole("textbox", { name: "Phrase" });
+
+async function seed(page: Page, slots: number[]) {
+  await enable(page);
+  await page.evaluate(async (slots) => {
+    for (const slot of slots)
+      await window.tuki.remote.request({
+        type: "pinPhrase",
+        content: { text: "Step " + slot, slot, icon: "star", color: "default" },
+      });
+  }, slots);
+}
+
+test("a claimed shortcut requires an explicit choice even with one free key", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  await seed(web, [1, 2, 3, 4, 5, 6, 8]);
+  await button(desktop, "Manage pinned phrases").click();
+  await button(desktop, "New phrase").click();
+  await text(desktop).fill("Shared race 7");
+  await shortcut(desktop).selectOption("7");
+  await button(desktop, "Icon: Message square").click();
+  await desktop.getByRole("gridcell", { name: "Rocket", exact: true }).click();
+  await pin(web, "Other user 7", "star", "7");
+  const select = shortcut(desktop);
+  const save = button(desktop, "Pin phrase");
+  await expect(select).toHaveAccessibleDescription(/Choose another shortcut/);
+  await expect(select).toHaveValue("7");
+  await expect(select).toHaveAttribute("aria-invalid", "true");
+  await expect(select.locator("option:checked")).toBeDisabled();
+  await expect(save).toBeDisabled();
+
+  await pin(web, "Last slot", "star", "9");
+  await expect(select).toHaveAccessibleDescription(/All nine shortcuts/);
+  await expect(save).toBeDisabled();
+  await button(web, "Manage pinned phrases").click();
+  await button(web, "Delete Last slot").click();
+  await button(web, "Delete").click();
+  await expect(button(web, "Edit Last slot")).toHaveCount(0);
+  await button(web, "Close pinned phrases").click();
+  await expect(select).toHaveAccessibleDescription(/Choose another shortcut/);
+  await expect(save).toBeDisabled();
+  await select.press("ArrowDown");
+  await expect(select).toHaveValue("9");
+  await expect(select).not.toHaveAttribute("aria-invalid", "true");
+  await expect(text(desktop)).toHaveValue("Shared race 7");
+  await expect(button(desktop, "Icon: Rocket")).toBeVisible();
+  await save.click();
+  await expect(button(desktop, "New phrase")).toBeVisible();
+  await desktop.keyboard.press("Escape");
+
+  await web.reload();
+  await expect(phrase(web, "Pinned phrase 7, Other user 7")).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Alt+7",
+  );
+  await expect(phrase(web, "Pinned phrase 8, Step 8")).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Alt+8",
+  );
+  await expect(phrase(web, "Shared race 7")).toHaveAttribute("aria-keyshortcuts", "Alt+9");
+  await expect(phrase(web, "Shared race 7").locator("svg")).toHaveClass(/lucide-rocket/);
+  await startAgent(desktop);
+  await message(desktop).press("Alt+9");
+  await expect(web.locator(".message.user .bubble")).toHaveText(["Shared race 7"]);
+  await expect(web.getByText("Received: Shared race 7", { exact: true })).toBeVisible();
+});
+
+test("the original shortcut can become free again without replacing a stale edit", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  await seed(desktop, [2]);
+  await web.setViewportSize({ width: 320, height: 740 });
+  await button(web, "Manage pinned phrases").click();
+  await button(web, "Edit Step 2").click();
+  await expect(text(web)).toHaveValue("Step 2");
+  await text(web).fill("Keep my edit");
+  await shortcut(web).selectOption("4");
+  await pin(desktop, "Taken", "star", "4");
+  await expect(shortcut(web)).toHaveAccessibleDescription(/Choose another shortcut/);
+  await expect(shortcut(web)).toHaveValue("4");
+  await expect(button(web, "Save phrase")).toBeDisabled();
+  await expect(button(web, "Save phrase")).toBeInViewport();
+
+  await button(desktop, "Manage pinned phrases").click();
+  await button(desktop, "Edit Taken").click();
+  await shortcut(desktop).selectOption("3");
+  await button(desktop, "Save phrase").click();
+  await expect(shortcut(web)).toHaveValue("4");
+  await expect(button(web, "Save phrase")).toBeEnabled();
+  await button(desktop, "Edit Step 2").click();
+  await text(desktop).fill("Newer edit");
+  await button(desktop, "Save phrase").click();
+  await expect(button(desktop, "Edit Newer edit")).toBeVisible();
+  await button(web, "Save phrase").click();
+  await expect(manager(web).getByRole("alert")).toContainText("This phrase changed");
+  await expect(text(web)).toHaveValue("Keep my edit");
+  await desktop.keyboard.press("Escape");
+  await expect(phrase(desktop, "Pinned phrase 2, Newer edit")).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Alt+2",
+  );
+  await expect(phrase(desktop, "Pinned phrase 3, Taken")).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Alt+3",
+  );
 });
 
 async function enableOff(page: Page) {
@@ -170,10 +294,10 @@ test("a long list scrolls beside the message box and the icon picker recovers of
   expect(first.x + first.width).toBeLessThanOrEqual(box.x);
   expect(manage.y + manage.height).toBeLessThanOrEqual(box.y + box.height + 1);
   expect(manage.y - first.y).toBeLessThan(180);
-  await expect(phrase(web, "Step 9")).not.toBeInViewport();
-  await phrase(web, "Step 5").hover();
+  await expect(phrase(web, "Pinned phrase 9, Step 9")).not.toBeInViewport();
+  await phrase(web, "Pinned phrase 5, Step 5").hover();
   await web.mouse.wheel(0, 400);
-  await expect(phrase(web, "Step 9")).toBeInViewport({ ratio: 1 });
+  await expect(phrase(web, "Pinned phrase 9, Step 9")).toBeInViewport({ ratio: 1 });
   // A shortcut works while its button is scrolled out of view.
   await message(web).fill("Then ");
   await web.keyboard.press("Alt+1");
@@ -268,9 +392,127 @@ test("a paired phone uses phrases without managing them", async ({ workspace, co
       true,
     );
     await phrase(phone, sentence).click();
+    await button(phone, "Send phrase").click();
     for (const page of [phone, desktop]) await expect(sent(page, sentence)).toHaveCount(1);
   } finally {
     await phone.close();
     await close();
   }
+});
+
+test.describe("touch review", () => {
+  test.use({ hasTouch: true });
+  const prefix =
+    "Inspect the synthetic garden inventory and make a short checklist for tomorrow, listing the equipment needed for each plot. ";
+  const north = prefix + "Review the north garden only.";
+  const south = prefix + "Review the south garden only.";
+
+  test("review matching pinned phrases on a paired phone before sending", async ({
+    workspace,
+    context,
+    page: web,
+  }) => {
+    const phone = await context.newPage();
+    await phone.setViewportSize({ width: 390, height: 844 });
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      await enable(desktop);
+      await pin(desktop, north, undefined, "7");
+      await pin(desktop, south, undefined, "8");
+      await expect(button(phone, "Manage pinned phrases")).toHaveCount(0);
+      const seventh = button(phone, "Pinned phrase 7, " + north);
+      const eighth = button(phone, "Pinned phrase 8, " + south);
+      await expect(seventh).toHaveText("7");
+      await expect(eighth).toHaveText("8");
+      const preview = phone.getByRole("dialog", { name: "Pinned phrase 8" });
+      const messages = desktop.locator(".message.user");
+      for (const width of [320, 390]) {
+        await phone.setViewportSize({ width, height: 844 });
+        await eighth.tap();
+        await expect(preview.getByText(south, { exact: true })).toBeInViewport({ ratio: 1 });
+        await expect(button(phone, "Send phrase")).toBeInViewport({ ratio: 1 });
+        expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        await button(phone, "Cancel").tap();
+        await expect(preview).toHaveCount(0);
+      }
+
+      // A clear from the other viewer must not silently change Insert to Send.
+      await message(desktop).fill("Keep the seed list");
+      await expect(message(phone)).toHaveValue("Keep the seed list");
+      await eighth.tap();
+      await expect(button(phone, "Insert phrase")).toBeVisible();
+      await message(desktop).fill("");
+      await expect(message(phone)).toHaveValue("");
+      await expect(preview).toHaveCount(0);
+
+      await web.setViewportSize({ width: 1280, height: 850 });
+      await button(web, "Side chats").click();
+      await web.getByRole("menuitem", { name: "New side chat" }).click();
+      const trigger = web.locator(".side-view").getByRole("button", { name: south });
+      await trigger.press("Enter");
+      await expect(web.getByRole("dialog").getByText(south, { exact: true })).toBeVisible();
+      await web.keyboard.press("Alt+7");
+      await web.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+      await expect(web.locator(".side-view .message.user")).toHaveCount(0);
+      await expect(messages).toHaveCount(0);
+
+      for (const [trigger, text] of [
+        [eighth, south],
+        [seventh, north],
+      ] as const) {
+        await trigger.tap();
+        await expect(phone.getByRole("dialog").getByText(text, { exact: true })).toBeVisible();
+        await button(phone, "Send phrase").tap();
+        await expect(desktop.getByText("Received: " + text, { exact: true })).toBeVisible();
+      }
+      await expect(messages).toHaveCount(2);
+
+      await phone.locator(".composer input[type=file]").setInputFiles({
+        name: "notes.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("Garden notes"),
+      });
+      const remove = phone.getByRole("button", { name: /Remove.*notes.txt/ });
+      await expect(remove).toBeVisible();
+      await eighth.tap();
+      await button(phone, "Insert phrase").tap();
+      await expect(message(phone)).toHaveValue(south);
+      await expect(remove).toBeVisible();
+
+      await eighth.tap();
+      await expect(preview).toBeVisible();
+      await button(desktop, "Manage pinned phrases").click();
+      const manager = desktop.getByRole("dialog", { name: "Pinned phrases" });
+      await manager
+        .getByRole("button", { name: /^Edit / })
+        .last()
+        .click();
+      const changed = "Greenhouse\n" + "x".repeat(3900) + "\nEnd of inventory";
+      await manager.getByRole("textbox", { name: "Phrase" }).fill(changed);
+      await button(desktop, "Save phrase").click();
+      await expect(button(phone, "Pinned phrase 8, " + changed)).toBeVisible();
+      await expect(preview).toHaveCount(0);
+
+      await button(phone, "Pinned phrase 8, " + changed).tap();
+      const body = preview.locator("p");
+      await expect(body).toHaveText(changed);
+      await body.press("End");
+      await expect
+        .poll(() => body.evaluate((el) => el.scrollTop > 0 && el.scrollWidth <= el.clientWidth))
+        .toBe(true);
+      await expect(button(phone, "Insert phrase")).toBeInViewport({ ratio: 1 });
+      await manager.getByRole("button", { name: /^Delete Greenhouse/ }).click();
+      await button(desktop, "Delete").click();
+      await expect(phone.locator('[data-phrase="8"]')).toHaveCount(0);
+      await expect(preview).toHaveCount(0);
+      await button(phone, north).tap();
+      await expect(phone.getByRole("dialog").getByText(north, { exact: true })).toBeVisible();
+      await expect(message(phone)).toHaveValue(south);
+      await expect(messages).toHaveCount(2);
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
 });

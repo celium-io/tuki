@@ -152,7 +152,8 @@ test("Thread details recover from damaged tabs in Electron and narrow web", asyn
     const sideMessage = page.getByRole("textbox", { name: "Side message" });
     await details.getByRole("button", { name: "New side chat" }).click();
     await sideMessage.fill(draft);
-    await button("Close Side chat tab").click();
+    const label = await page.getByRole("tab", { selected: true, name: /Side chat/ }).innerText();
+    await button("Close " + label + " tab").click();
     await expect(tab).toHaveAttribute("aria-selected", "true");
     await page.evaluate(() => {
       const id = sessionStorage.getItem("lastThread")!;
@@ -175,7 +176,7 @@ test("Thread details recover from damaged tabs in Electron and narrow web", asyn
       await expect(details).toHaveCount(0);
       await open.click();
     }
-    await details.getByRole("button", { name: "Side chat", exact: true }).first().click();
+    await details.getByRole("button", { name: label, exact: true }).click();
     await expect(sideMessage).toHaveValue(draft);
     await page.evaluate(() => {
       const save = Storage.prototype.setItem;
@@ -187,7 +188,12 @@ test("Thread details recover from damaged tabs in Electron and narrow web", asyn
     await tab.click();
     await expect(details).toBeVisible();
     await button("Close panel").click();
-    await expect(open).toBeVisible();
+    await expect(open).toBeFocused();
+    await open.press("Enter");
+    await tab.press("Delete");
+    await expect(page.getByRole("tab", { name: label, exact: true })).toBeFocused();
+    await page.keyboard.press("Delete");
+    await expect(open).toBeFocused();
     expect(errors).toEqual([]);
   }
 });
@@ -229,5 +235,139 @@ test("Right panel tabs retain keyboard focus when a chat mounts in Electron and 
     await expect(chat).toBeFocused();
     await button("Close Side chat tab").click();
     await expect(tabs).toHaveCount(0);
+    await expect(button("Open thread sidebar")).toBeFocused();
   }
+});
+
+test("closing the last tab restores the sidebar button only for the viewer who closed it", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const main = web.getByRole("textbox", { name: "Message", exact: true });
+  await main.fill("Route plan");
+  await main.press("Enter");
+  await expect(main).toHaveValue("");
+  // While the first prompt is queued, Tab reaches its review button before Copy.
+  for (const page of [web, desktop])
+    await expect(page.getByText("Received: Route plan", { exact: true })).toBeVisible();
+  await main.fill("/side Route options");
+  await main.press("Enter");
+  await expect(web.getByRole("button", { name: "Add to chat" })).toBeEnabled();
+  for (const page of [web, desktop]) {
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const opener = button("Open thread sidebar");
+    const saved = page.getByRole("tab", { name: "Route options" });
+    if (page === desktop) {
+      await button("Side chats").click();
+      // Delete the reopened tab before the menu can restore focus to its trigger.
+      await page.clock.install();
+      await page.clock.pauseAt(new Date(Date.now() + 1000));
+      await page.getByRole("menuitem", { name: "Route options" }).click();
+    }
+    await saved.press("Delete");
+    if (page === desktop) {
+      await page.clock.runFor(1);
+      await page.clock.resume();
+    }
+    await expect(opener).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.locator(".center .message").first().getByRole("button", { name: "Copy", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Control+Shift+e");
+    await page.getByRole("tab", { name: "Files" }).press("Delete");
+    await expect(opener).toBeFocused();
+  }
+
+  await desktop.getByRole("button", { name: "Side chats", exact: true }).click();
+  await desktop.getByRole("menuitem", { name: /New side chat/ }).click();
+  await desktop.getByRole("textbox", { name: "Side message" }).waitFor();
+  await web.getByRole("button", { name: "Side chats", exact: true }).click();
+  await web.getByRole("menuitem", { name: "Side chat", exact: true }).click();
+  await web.getByRole("textbox", { name: "Side message" }).waitFor();
+  const sideId = await desktop.evaluate(
+    () =>
+      JSON.parse(sessionStorage.getItem("panelTabs")!)[sessionStorage.getItem("lastThread")!]
+        .active as string,
+  );
+  await main.focus();
+  await desktop.getByRole("button", { name: "Close Side chat tab" }).press("Enter");
+  await expect(desktop.getByRole("button", { name: "Open thread sidebar" })).toBeFocused();
+  await desktop.getByRole("textbox", { name: "Message", exact: true }).fill("Keep the map");
+  await expect(main).toHaveValue("Keep the map");
+  await expect(web.getByRole("textbox", { name: "Side message" })).toBeVisible();
+  await expect(main).toBeFocused();
+  // A local close keeps a shared chat. Archiving it removes the other viewer's tab.
+  await desktop.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({
+        type: "thread",
+        threadId,
+        action: { type: "setArchived", archived: true },
+      }),
+    sideId,
+  );
+  await expect(web.getByRole("tablist", { name: "Right panel" })).toHaveCount(0);
+  await expect(main).toBeFocused();
+});
+
+test("same-name side chats keep their labels and drafts across menus and keyboard navigation", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  await page.setViewportSize({ width: 1440, height: 920 });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const menu = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+  const editor = page.getByRole("textbox", { name: "Side message" });
+  const drafts = ["Unsent idea", "Backup route via river"];
+  for (const [index, draft] of drafts.entries()) {
+    await button(index ? "Add tab" : "Side chats").click();
+    await page.getByRole("menuitem", { name: /New side chat/ }).click();
+    await expect(editor).toHaveValue("");
+    await editor.fill(draft);
+  }
+  const tabs = page.getByRole("tablist", { name: "Right panel" }).getByRole("tab");
+  await expect(tabs).toHaveCount(2);
+  const labels = await tabs.allTextContents();
+  expect(new Set(labels).size).toBe(2);
+  for (const [index, label] of labels.entries()) {
+    expect(label).toMatch(/^#[0-9a-f-]+ Side chat$/);
+    await expect(tab(label)).toHaveAttribute("title", label);
+    await desktop
+      .getByRole("button", { name: index ? "Add tab" : "Side chats", exact: true })
+      .click();
+    await desktop.getByRole("menuitem", { name: label, exact: true }).click();
+    await expect(desktop.getByRole("textbox", { name: "Side message" })).toHaveValue(
+      drafts[index]!,
+    );
+    await button("Close " + label + " tab").click();
+    await expect(tab(label)).toHaveCount(0);
+  }
+  await page.setViewportSize({ width: 1024, height: 768 });
+  for (const index of [1, 0]) {
+    await button(index ? "Side chats" : "Add tab").click();
+    for (const label of labels) await expect(menu(label)).toHaveAttribute("title", label);
+    const choices = page.getByRole("menuitem", { name: / Side chat$/ });
+    await page.keyboard.press("Home");
+    await expect(page.getByRole("menuitem", { name: /New side chat/ })).toBeFocused();
+    await page.keyboard.press("s");
+    await expect(choices.first()).toBeFocused();
+    await page.keyboard.press("s");
+    await expect(choices.last()).toBeFocused();
+    await menu(labels[index]!).click();
+    await expect(editor).toHaveValue(drafts[index]!);
+  }
+  await tab(labels[0]!).press("ArrowLeft");
+  await expect(tab(labels[1]!)).toBeFocused();
+  await expect(editor).toHaveValue(drafts[1]!);
+  await page.keyboard.press("ArrowRight");
+  await expect(tab(labels[0]!)).toBeFocused();
+  await expect(editor).toHaveValue(drafts[0]!);
+  await page.keyboard.press("Delete");
+  await expect(tab(labels[0]!)).toHaveCount(0);
+  await expect(tab(labels[1]!)).toBeFocused();
+  await expect(editor).toHaveValue(drafts[1]!);
 });

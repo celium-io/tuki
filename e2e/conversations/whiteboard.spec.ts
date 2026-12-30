@@ -69,6 +69,7 @@ async function holdClipboard(page: Page) {
   const copied = await page.evaluateHandle(() => {
     const held = { text: "" };
     Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
       value: { writeText: async (text: string) => void (held.text = text) },
     });
     return held;
@@ -570,6 +571,119 @@ test("two viewers keep their zoom, undo and edits when the other one saves", asy
   expect(first === second, "Attaching again shows the same drawing").toBe(true);
 });
 
+test("copy recovery follows the latest attempt and drawing after a conflict", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  await addThreads(workspace, desktop, [web, desktop]);
+  await openBoard(desktop);
+  await button(desktop, "Share").click();
+  await button(desktop, "Create shared board").click();
+  await button(desktop, "Done").click();
+  await expect(save(desktop)).toBeDisabled();
+  await openShared(web);
+  await board(web).locator("canvas.interactive").hover();
+  await paste(web, { text: "West" });
+  await expect(save(web)).toBeEnabled();
+  await board(desktop).locator("canvas.interactive").hover();
+  await paste(desktop, { text: "East" });
+  await saveBoard(desktop);
+  await expect(board(web).getByText(/Someone else saved a newer version/)).toBeVisible({
+    timeout: 15_000,
+  });
+  const read = () =>
+    desktop.evaluate(
+      (threadId) =>
+        window.tuki.remote.request({ type: "board", threadId, action: { type: "read" } }),
+      ids.map,
+    );
+  const latest = await read();
+  expect(latest.elements).toMatchObject([{ text: "East" }]);
+  const errors: string[] = [];
+  web.on("pageerror", (error) => errors.push(error.message));
+  const copy = button(web, "Copy my changes");
+  const copied = button(web, "Copied");
+  const failed = board(web).getByText(/Could not copy your changes/);
+  const payload = await holdClipboard(web);
+  await copy.click();
+  await expect(copied).toBeVisible();
+  expect(JSON.parse(await payload()).elements).toMatchObject([{ text: "West" }]);
+  await board(web).locator("canvas.interactive").hover();
+  await paste(web, { text: "North" });
+  await expect(copy).toBeVisible();
+  for (const mode of ["missing", "throw", "reject"] as const) {
+    await web.evaluate((mode) => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value:
+          mode === "missing"
+            ? undefined
+            : {
+                writeText() {
+                  const error = new Error("clipboard blocked");
+                  if (mode === "throw") throw error;
+                  return Promise.reject(error);
+                },
+              },
+      });
+    }, mode);
+    await (mode === "missing" ? copy : copied).click();
+    await expect(failed).toContainText("Choose Copy my changes to retry or Keep in private sketch");
+    await expect(copy).toBeEnabled();
+    await expect(copied).toHaveCount(0);
+    await expect(button(web, "Keep in private sketch")).toBeEnabled();
+    const retry = await holdClipboard(web);
+    await copy.click();
+    await expect(copied).toBeVisible();
+    await expect(failed).toHaveCount(0);
+    expect(JSON.parse(await retry()).elements).toMatchObject([{ text: "West" }, { text: "North" }]);
+  }
+
+  const delay = () =>
+    web.evaluateHandle(() => {
+      const pending = Promise.withResolvers<void>();
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: () => pending.promise },
+      });
+      return pending;
+    });
+  const copying = button(web, "Copying…");
+  const beforeEdit = await delay();
+  await copied.click();
+  await expect(copying).toBeVisible();
+  await expect(copied).toHaveCount(0);
+  await board(web).locator("canvas.interactive").hover();
+  await paste(web, { text: "South" });
+  await expect(copy).toBeEnabled();
+  await beforeEdit.evaluate(({ resolve }) => resolve());
+  await expect(copied).toHaveCount(0);
+  const beforeRetry = await delay();
+  await copy.click();
+  await expect(copying).toBeEnabled();
+  const retry = await holdClipboard(web);
+  await copying.click();
+  await expect(copied).toBeVisible();
+  await beforeRetry.evaluate(({ reject }) => reject(new Error("late denial")));
+  const local = ["West", "North", "South"];
+  expect(JSON.parse(await retry()).elements.map((shape: Shape) => shape.text)).toEqual(local);
+  await expect(copied).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  await button(web, "Keep in private sketch").click();
+  await expect(board(web).getByText("Private on this device.")).toBeVisible();
+  await button(web, "Close").click();
+  await openBoard(web, true);
+  expect(await sketch(web, ids.map)).toEqual(local);
+  const reopened = await holdClipboard(web);
+  await board(web).locator(".excalidraw").first().focus();
+  await web.keyboard.press("ControlOrMeta+a");
+  await web.keyboard.press("ControlOrMeta+c");
+  expect(JSON.parse(await reopened()).elements.map((shape: Shape) => shape.text)).toEqual(local);
+  expect((await read()).drawing).toBe(latest.drawing);
+  expect(errors).toEqual([]);
+});
+
 test("the canvas stays still while someone draws in a narrow window", async ({
   page: web,
   workspace,
@@ -641,7 +755,9 @@ test("closing a blank side tab keeps its private sketch through reload", async (
   await button(web, "Side chats").click();
   await web.getByRole("menuitem", { name: "New side chat" }).click();
   await expect(attach).toBeVisible();
-  await button(web, "Close Side chat tab").click();
+  const neighbor = await web.getByRole("tab", { name: /Side chat$/, selected: true }).innerText();
+  expect(neighbor).toMatch(/^#[0-9a-f-]+ Side chat$/);
+  await button(web, "Close " + neighbor + " tab").click();
   await input(web).fill("Keep the map");
   await expect(input(desktop)).toHaveValue("Keep the map");
   await web.reload();

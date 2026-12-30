@@ -73,10 +73,38 @@ test("a paired workspace edits and stages a project file, reconnects and loses a
     const preview = page.getByLabel("File contents", { exact: true });
     await expect(preview).toContainText("Old map");
     await expect(button(page, "Edit file")).toHaveCount(0);
+    const reason = page.getByText("Read only · Mixed line endings");
+    await expect(reason).toBeInViewport();
+    await writeFile(map, "Old map\rLegend\r");
+    await button(page, "Refresh").click();
+    await expect(page.getByText("Read only · Bare CR line endings")).toBeInViewport();
+    await expect(reason).toHaveCount(0);
+    await expect(button(page, "Edit file")).toHaveCount(0);
+    expect(await readFile(map, "utf8")).toBe("Old map\rLegend\r");
     await writeFile(map, "New map\nLegend\n");
     await button(page, "Refresh").click();
     await expect(preview).toContainText("New map");
+    await expect(page.getByText(/Read only ·/)).toHaveCount(0);
     await expect(button(page, "Edit file")).toBeEnabled();
+    await button(page, "Edit file").click();
+    const editor = page.getByLabel("Edit file contents");
+    await editor.press("End");
+    await page.keyboard.type(" draft");
+    await writeFile(map, "Other map\r\nLegend\n");
+    await button(page, "Save changes").click();
+    await button(page, "Reload latest").click();
+    await button(page, "Discard changes").click();
+    await expect(page.getByRole("dialog").getByRole("alert")).toHaveText(
+      "Read only · Mixed line endings",
+    );
+    await expect(editor).toContainText("New map draft");
+    await expect(button(page, "Save changes")).toBeDisabled();
+    expect(await readFile(map, "utf8")).toBe("Other map\r\nLegend\n");
+    await writeFile(map, "New map\nLegend\n");
+    await button(page, "Reload latest").click();
+    await button(page, "Discard changes").click();
+    await expect(editor).not.toContainText("draft");
+    await button(page, "Cancel").click();
     await button(page, "Browse files").click();
     await button(page, "route.md").click();
     const edit = async (target: Page, text: string) => {
@@ -158,7 +186,12 @@ test("a revoked workspace's commit draft cannot block Reload after pairing again
       project,
     );
     await pair(desktop, page, false);
+    await button(page, "New thread in No Project").click();
+    await expect(page.locator(".welcome h1").getByRole("button")).toHaveAccessibleName(
+      "What’s on your mind?",
+    );
     await button(page, "New thread in trails").click();
+    await expect(page.locator(".welcome h1")).toHaveAttribute("title", project);
     await button(page, "Changes").click();
     await page.getByLabel("Commit message").fill("Keep this edit");
     await button(page, "Files").click();

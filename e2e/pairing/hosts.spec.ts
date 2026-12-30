@@ -557,7 +557,11 @@ test("an offline host keeps its own review comments available for recovery", asy
     await button(desktop, "Unsaved edits · studio").click();
     const recovered = desktop.getByRole("dialog").getByRole("textbox");
     await expect(recovered).toHaveValue(/Review in studio/);
-    await button(desktop, "Discard local copy").click();
+    await desktop
+      .getByRole("button", {
+        name: /Discard local copy.*studio.*Plan comments.*source unavailable/,
+      })
+      .click();
     await button(desktop, "Discard changes").click();
     await expect(button(desktop, "Unsaved edits · studio")).toHaveCount(0);
     await button(desktop, "Unsaved edits").click();
@@ -627,6 +631,12 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await page.getByRole("menuitem", { name: "New side chat" }).click();
       await expect.poll(() => watches.at(-1)).toEqual(expect.any(String));
       await button(phone, "Threads").click();
+      await button(phone, "Inbox 1").click();
+      const waiting = phone.getByRole("region", { name: "Needs attention" });
+      await expect(waiting.getByRole("button", { name: /approval.*studio/i })).toContainText(
+        basename(workspace.dir),
+      );
+      await button(phone, "Inbox 1").click();
       for (const client of [desktop, page, phone]) {
         const list = client.getByRole("region", { name: "studio · Control" });
         await list.getByRole("button", { name: /approval/i }).click();

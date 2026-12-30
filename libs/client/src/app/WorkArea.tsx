@@ -245,7 +245,7 @@ const Transcript = memo(function Transcript({
   const priorEnd = useRef<number | null>(null);
   const { controls, match: active, needle } = useThreadSearch(entries, closeSearch);
   const [highlight, setHighlight] = useState<{ position: number; index: number }>();
-  const [loading, setLoading] = useState(false);
+  const loading = useChats((s) => s.loadingHistory?.has(id));
   const searching = active !== undefined;
   // Virtual rows keep the same absolute offset across prepends and streaming
   // edits. A replacement message at that offset gets its own component state.
@@ -280,6 +280,7 @@ const Transcript = memo(function Transcript({
     indices,
     pinned,
     visible,
+    loading,
   );
   const readerInput = () => {
     cancel();
@@ -294,6 +295,17 @@ const Transcript = memo(function Transcript({
     if (sent) setHighlight(undefined);
     follow();
   }, [follow, sent]);
+  const size = list.getTotalSize();
+  useLayoutEffect(() => {
+    // Measuring shorter rows can clamp the end. An append can hide that
+    // intermediate size from both ResizeObserver and the next scroll event.
+    if (!visible || !pinned.current || searching || highlight) return;
+    const height = list.scrollRect?.height;
+    if (!height || size - height >= lastTop.current) return;
+    const el = scroll.current!;
+    if (el.clientHeight && el.scrollHeight - el.clientHeight - el.scrollTop <= 1)
+      lastTop.current = el.scrollTop;
+  }, [size, list, visible, searching, highlight]);
   useLayoutEffect(() => {
     // The keyboard, composer or an approval can resize the viewport in the
     // same frame as new output. Keep following only an already-pinned reader.
@@ -399,7 +411,7 @@ const Transcript = memo(function Transcript({
           lastTop.current = el.scrollTop;
         }}
       >
-        <div className="transcript" style={{ height: list.getTotalSize() }}>
+        <div className="transcript" style={{ height: size }}>
           {list.getVirtualItems().map(({ index: row, key, start }) => {
             const index = indices?.[row] ?? row;
             const entry = entries[index];
@@ -425,12 +437,7 @@ const Transcript = memo(function Transcript({
                     className="soft-btn earlier"
                     ref={measureEarlier}
                     disabled={loading}
-                    onClick={() => {
-                      setLoading(true);
-                      void loadHistory(id, historyStart)
-                        .catch(host.report)
-                        .finally(() => setLoading(false));
-                    }}
+                    onClick={() => void loadHistory(id, historyStart).catch(host.report)}
                   >
                     Load earlier messages
                   </button>
@@ -497,7 +504,7 @@ const Transcript = memo(function Transcript({
 });
 
 function ProjectChoices({ projects }: { projects: string[] }) {
-  const label = useProjectLabel();
+  const label = useProjectLabel(useHost().platform.phone ? "compact" : "name");
   const icon = useProjectIcon();
   const choices = [
     { root: "", name: "No Project" },
@@ -529,7 +536,7 @@ function ProjectHeading({
   const offline = useChats((s) => s.disconnected);
   const reading = useReadingAttachments(thread.id);
   const scratch = useFolder(thread.workspace)?.kind === "scratch";
-  const projectLabel = useProjectLabel();
+  const projectLabel = useProjectLabel(useHost().platform.phone ? "compact" : "name");
   const label = scratch ? "What’s on your mind?" : projectLabel(thread.workspace);
   const current = scratch ? "" : thread.workspace;
   if (

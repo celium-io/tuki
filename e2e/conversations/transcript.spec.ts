@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "../fixtures/scripted-workspace.ts";
 import { peer } from "@tuki/testing/paths";
@@ -216,6 +216,85 @@ async function typeWhileStreaming(page: Page, dir: string, device: "Desktop" | "
 
 test.describe("paired phone", () => {
   test.use({ ignoreHTTPSErrors: true });
+  test("Share and Find wait for one complete conversation on a slow connection", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const loads: unknown[] = [];
+    const delayed: Array<() => void> = [];
+    let hold = false;
+    await phone.routeWebSocket("**/client", (socket) => {
+      const host = socket.connectToServer();
+      socket.onMessage((message) => {
+        const { command } = JSON.parse(String(message));
+        if (command?.type === "loadHistory") loads.push(command);
+        host.send(message);
+      });
+      host.onMessage((message) => {
+        if (hold) delayed.push(() => socket.send(message));
+        else socket.send(message);
+      });
+    });
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      const threadId = await seed(desktop, workspace.dir);
+      await button(phone, "Threads").tap();
+      await phone.getByRole("button", { name: /Field logs/ }).tap();
+      const earlier = button(phone, "Load earlier messages");
+      const share = button(phone, "Share conversation");
+      const find = button(phone, "Find in thread");
+      const search = phone.getByRole("searchbox", { name: "Find in thread" });
+      const status = phone.getByRole("status", { name: "Conversation history" });
+      let downloads = 0;
+      phone.on("download", () => downloads++);
+      for (const first of [earlier, share, find]) {
+        await expect(phone.getByText("Field log 9999")).toBeInViewport();
+        if (first === earlier)
+          await phone.locator(".transcript-scroll").evaluate((el) => el.scrollTo(0, 0));
+        else await button(phone, "Thread options").tap();
+        hold = true;
+        await first.tap();
+        if (first === earlier) await button(phone, "Thread options").tap();
+        await expect(status).toHaveText("Loading earlier messages\u2026");
+        await expect(status).toBeInViewport();
+        for (const action of [share, find]) {
+          await expect(action).toBeDisabled();
+          await action.tap({ force: true });
+        }
+        await expect.poll(() => delayed.length).toBeGreaterThan(0);
+        await expect(search).toHaveCount(0);
+        expect(downloads).toBe(first === find ? 1 : 0);
+        const download = first === share ? phone.waitForEvent("download") : undefined;
+        hold = false;
+        for (const deliver of delayed.splice(0)) deliver();
+        if (download) {
+          const file = await download;
+          const markdown = await readFile(await file.path(), "utf8");
+          expect(markdown).toContain("Field log 0");
+          expect(markdown).toContain("Field log 9999");
+        }
+        if (first !== find) {
+          await expect(share).toBeEnabled();
+          await expect(search).toHaveCount(0);
+        } else {
+          await search.fill("Sample:");
+          await expect(phone.locator(".thread-find output")).toHaveText("1 of 2");
+        }
+        await expect(status).toBeHidden();
+        await expect(phone.getByText(/History changed/)).toHaveCount(0);
+        expect(loads.splice(0)).toEqual([
+          { type: "loadHistory", threadId, before: 9900, all: first !== earlier },
+        ]);
+        expect(downloads).toBe(first === earlier ? 0 : 1);
+        if (first !== find) await phone.reload();
+      }
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
+
   test("reconnect restores the visible message and offset on older pages", async ({
     workspace,
     context,
@@ -614,6 +693,61 @@ test("A resize that clamps the end keeps following unless the reader scrolls", a
   expect(await resize(600)).toBeGreaterThan(600);
   expect(await gap()).toBeGreaterThan(300);
   await expect(jump).toBeVisible();
+});
+
+test("A shorter measured row preserves follow across attachments and appends", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  const id = await seed(page, workspace.dir);
+  await page.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
+    id,
+  );
+  const latest = page.getByText("Field log 9999");
+  await expect(latest).toBeInViewport();
+  const scroll = page.locator(".transcript-scroll");
+  const jump = button(page, "Jump to latest");
+  for (const change of ["attachment", "append", "scroll up"] as const) {
+    const { correction, gap } = await scroll.evaluate(async (el, change) => {
+      const box = el.parentElement!;
+      const list = el.querySelector<HTMLElement>(".transcript")!;
+      const message = el.querySelector<HTMLElement>('[data-position="9999"]')!;
+      const settle = async () => {
+        for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+      };
+      box.style.paddingBottom = "";
+      message.style.paddingBottom = "36px";
+      await settle();
+      const previous = el.scrollTop;
+      let correction = 0;
+      // Before the scroll reaches the chat, an attachment can shrink the
+      // viewport or two new estimated rows can grow the list.
+      el.addEventListener(
+        "scroll",
+        () => {
+          correction = previous - el.scrollTop;
+          if (change === "attachment") box.style.paddingBottom = "36px";
+          else list.style.height = list.offsetHeight + 192 + "px";
+          if (change === "scroll up") el.scrollBy(0, -600);
+        },
+        { capture: true, once: true },
+      );
+      message.style.paddingBottom = "";
+      await settle();
+      return { correction, gap: el.scrollHeight - el.clientHeight - el.scrollTop };
+    }, change);
+    expect(correction).toBeGreaterThan(30);
+    if (change === "scroll up") {
+      expect(gap).toBeGreaterThan(300);
+      await expect(jump).toBeVisible();
+    } else {
+      expect(gap).toBeLessThan(2);
+      await expect(latest).toBeInViewport();
+      await expect(jump).toHaveCount(0);
+    }
+  }
 });
 
 test("Sending from a search result follows the delayed reply", async ({ workspace }) => {
