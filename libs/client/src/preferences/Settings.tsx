@@ -201,7 +201,7 @@ export function Settings({
               <div className="prefs-field">
                 <span>
                   Open web links in
-                  <small>Right-click a link to choose where to open it once.</small>
+                  <small>Right-click to choose per link.</small>
                 </span>
                 <Choices
                   label="Open web links in"
@@ -253,8 +253,7 @@ export function Settings({
               <label htmlFor="auto-resume">
                 Automatically resume interrupted threads
                 <small>
-                  When the server restarts, ask the same agent to check progress and continue. This
-                  can use additional tokens.
+                  After a restart, the same agent checks progress and continues. This uses tokens.
                 </small>
               </label>
               <input
@@ -273,14 +272,7 @@ export function Settings({
     case "projects":
       return <ProjectSettings initialProject={project} />;
     case "providers":
-      return (
-        <section className="prefs-section">
-          <h2>
-            New threads <small>Server default</small>
-          </h2>
-          <DefaultProvider />
-        </section>
-      );
+      return <DefaultProvider />;
     case "sharing":
       return <ContextUnifier />;
     case "devices":
@@ -311,15 +303,14 @@ export function Settings({
           <p id="lab-warning" className="lab-warning">
             <TriangleAlert aria-hidden="true" />
             <span>
-              <strong>These features are experimental.</strong> They may change or stop working.
-              Workflows and scheduled tasks can edit files and use agent credits without you
-              present.
+              <strong>These features are experimental.</strong> Workflows and scheduled tasks can
+              edit files and use agent credits unattended.
             </span>
           </p>
           <p id="lab-scope">
-            These switches affect everyone on this server. Save edits before turning a feature off.
-            Tuki closes it in all windows, keeps saved items and pauses any tasks or triggers it
-            controls. Resume each task or trigger individually.
+            Save edits first. Turning a feature off closes it for everyone on this server. Tuki
+            keeps saved items and pauses related tasks and triggers. Resume each task or trigger
+            individually.
           </p>
           {labFeatures.map(({ setting, title, description }) => (
             <label data-setting={setting} key={setting} className="prefs-field">

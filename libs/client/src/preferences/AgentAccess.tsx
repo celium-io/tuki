@@ -43,8 +43,7 @@ export function IdleAgents() {
         <span>
           Idle agents
           <small>
-            After 15 minutes out of view, Tuki disconnects compatible agents with no work or session
-            access. Sending a message reconnects them.
+            Eligible agents disconnect after 15 minutes out of view. Send a message to reconnect.
           </small>
         </span>
         {!review && (
@@ -96,80 +95,77 @@ export function AgentAccess() {
   const grant = chat?.workspaceTools ?? chat?.pendingWorkspaceTools;
   return (
     <section className="prefs-section agent-access">
-      {thread && chat && (
+      <div className="access-scopes">
+        {thread && chat && (
+          <section className="prefs-section">
+            <h2>
+              This session{" "}
+              <small>
+                <bdi>{thread.title}</bdi>
+              </small>
+            </h2>
+            <p>Shared by all viewers until the agent disconnects.</p>
+            <div className="access-choices">
+              <label data-setting="browser-session">
+                <input
+                  type="checkbox"
+                  aria-label="Browser control for this session"
+                  checked={chat.browserAccess}
+                  disabled={thread.archived}
+                  onChange={(e) => void setBrowserAccess(thread.id, e.target.checked)}
+                />{" "}
+                Browser control
+              </label>
+              <label data-setting="tools-session">
+                <input
+                  type="checkbox"
+                  aria-label="Workspace tools for this session"
+                  checked={grant?.enabled ?? false}
+                  disabled={!grant || thread.archived}
+                  onChange={(e) => {
+                    if (grant) setWorkspaceTools(thread.id, grant.revision, e.target.checked);
+                  }}
+                />{" "}
+                Workspace tools
+              </label>
+            </div>
+
+            <small>
+              {chat.workspaceTools
+                ? "Connected to Tuki’s MCP server."
+                : chat.pendingWorkspaceTools
+                  ? "Tools work only if the agent connects to Tuki’s MCP server."
+                  : "Connect an agent with Tuki MCP support to use workspace tools."}
+            </small>
+          </section>
+        )}
         <section className="prefs-section">
           <h2>
-            This session{" "}
-            <small>
-              <bdi>{thread.title}</bdi>
-            </small>
+            New threads <small>Server defaults</small>
           </h2>
-          <p>
-            Changes affect everyone viewing this thread. Access ends when the agent disconnects.
-          </p>
+          <p>Handoffs, delegated tasks and automated runs start with both permissions off.</p>
           <div className="access-choices">
-            <label data-setting="browser-session">
+            <label data-setting="browser-default">
               <input
                 type="checkbox"
-                aria-label="Browser control for this session"
-                checked={chat.browserAccess}
-                disabled={thread.archived}
-                onChange={(e) => void setBrowserAccess(thread.id, e.target.checked)}
+                aria-label="Browser control for new threads"
+                checked={defaultBrowserAccess}
+                onChange={(e) => update({ defaultBrowserAccess: e.target.checked })}
               />{" "}
               Browser control
             </label>
-            <label data-setting="tools-session">
+            <label data-setting="tools-default">
               <input
                 type="checkbox"
-                aria-label="Workspace tools for this session"
-                checked={grant?.enabled ?? false}
-                disabled={!grant || thread.archived}
-                onChange={(e) => {
-                  if (grant) setWorkspaceTools(thread.id, grant.revision, e.target.checked);
-                }}
+                aria-label="Workspace tools for new threads"
+                checked={defaultWorkspaceTools}
+                onChange={(e) => update({ defaultWorkspaceTools: e.target.checked })}
               />{" "}
               Workspace tools
             </label>
           </div>
-
-          <small>
-            {chat.workspaceTools
-              ? "The agent is connected to Tuki’s MCP server."
-              : chat.pendingWorkspaceTools
-                ? "This choice takes effect only if the agent connects to Tuki’s MCP server."
-                : "Connect an agent with Tuki MCP support to use workspace tools."}
-          </small>
         </section>
-      )}
-      <section className="prefs-section">
-        <h2>
-          New threads <small>Server defaults</small>
-        </h2>
-        <p>
-          These defaults apply to chats you start here. Handoffs, delegated tasks and automated runs
-          start with both permissions off.
-        </p>
-        <div className="access-choices">
-          <label data-setting="browser-default">
-            <input
-              type="checkbox"
-              aria-label="Browser control for new threads"
-              checked={defaultBrowserAccess}
-              onChange={(e) => update({ defaultBrowserAccess: e.target.checked })}
-            />{" "}
-            Browser control
-          </label>
-          <label data-setting="tools-default">
-            <input
-              type="checkbox"
-              aria-label="Workspace tools for new threads"
-              checked={defaultWorkspaceTools}
-              onChange={(e) => update({ defaultWorkspaceTools: e.target.checked })}
-            />{" "}
-            Workspace tools
-          </label>
-        </div>
-      </section>
+      </div>
       <section className="prefs-section">
         <h2>What agents can do</h2>
         <p>
@@ -191,12 +187,10 @@ export function AgentAccess() {
         <span>
           Agent messages
           <small>
-            Let agents with workspace tools start a turn in an existing thread on this host. On
-            request asks you to review each message in the sending thread.
+            Let agents start turns in existing threads on this host. On request lets you review each
+            message before sending.
           </small>
-          <small>
-            New delegations, task results and completion notices still work in every mode.
-          </small>
+          <small>Delegations, task results and notices always work.</small>
         </span>
         <div className="access-choices">
           {(["off", "onRequest", "automatic"] as const).map((mode) => (

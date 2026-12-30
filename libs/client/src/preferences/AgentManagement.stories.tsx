@@ -449,7 +449,7 @@ export const Accounts = meta.story({
     const rows = within(canvas.getByRole("list", { name: "Claude Code accounts" }));
     await expect(await rows.findByText("Example Max · sam@example.com")).toBeVisible();
     await expect(rows.getByText("Session · tokens · 38% used")).toBeVisible();
-    await expect(rows.getByText(/Used for new threads/)).toBeVisible();
+    await expect(rows.getByRole("img", { name: "Used for new threads" })).toBeVisible();
     await expect(rows.getByText("Not signed in")).toBeVisible();
     await expect(rows.queryByRole("button", { name: "New thread with Work" })).toBeNull();
     await expect(canvas.getAllByRole("button", { name: "Add account" })).toHaveLength(2);

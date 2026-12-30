@@ -30,6 +30,13 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await expect(web.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   await web.keyboard.press("Control+Comma");
   await expect(web.getByRole("navigation", { name: "Preferences" })).toBeVisible();
+  const search = web.getByRole("searchbox", { name: "Search settings" });
+  const back = web.getByRole("button", { name: /^Back to chat/ });
+  const [searchBox, backBox] = await Promise.all([search.boundingBox(), back.boundingBox()]);
+  expect(searchBox!.height).toBeGreaterThanOrEqual(44);
+  expect(backBox!.height).toBeGreaterThanOrEqual(44);
+  expect(backBox!.x + backBox!.width).toBeLessThanOrEqual(searchBox!.x);
+  expect(searchBox!.x + searchBox!.width).toBeLessThanOrEqual(320);
   await web.getByRole("button", { name: "Lab", exact: true }).click();
   const lab = web.getByRole("region", { name: "Lab" });
   const expectLabOff = async () => {

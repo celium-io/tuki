@@ -72,6 +72,12 @@ export const Preferences = meta.story({
     request.mockResolvedValueOnce([]);
     await userEvent.click(canvas.getByRole("button", { name: "Providers & accounts" }));
     await expect(switchPage).toHaveBeenCalledWith("providers");
+    // Both configured agents and the install search fit together on a short desktop.
+    const heading = canvas.getByRole("heading", { name: "Providers & accounts" });
+    const install = canvas.getByRole("searchbox", { name: "Search agents" });
+    await expect(
+      install.getBoundingClientRect().bottom - heading.getBoundingClientRect().top,
+    ).toBeLessThan(420);
   },
 });
 export const UsageHistory = meta.story({

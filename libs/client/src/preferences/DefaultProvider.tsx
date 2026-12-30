@@ -26,8 +26,8 @@ export function DefaultProvider({ scope = "" }: { scope?: string }) {
           {only
             ? "New threads use " + only.name + " while it is the only enabled agent."
             : scope
-              ? "Applies to new threads here. Existing threads keep their agent."
-              : "Server default for new threads. Projects can override it."}
+              ? "Only new threads in this folder."
+              : "For new threads unless a project overrides it."}
         </small>
       </label>
       <select

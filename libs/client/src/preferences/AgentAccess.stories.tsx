@@ -248,7 +248,7 @@ export const PendingWorkspaceTools = meta.story({
       chats: { demo: { ...chat, pendingWorkspaceTools: { revision: "confirmed", enabled: true } } },
     });
     await waitFor(() => expect(grant).toBeChecked());
-    await expect(canvas.queryByText(/The agent is connected/)).toBeNull();
+    await expect(canvas.queryByText(/Connected to Tuki’s MCP server/)).toBeNull();
   },
 });
 export const RevokeWorkspaceTools = meta.story({

@@ -148,7 +148,6 @@ function ProjectDisplay({
   }
   return (
     <>
-      {" "}
       <form
         data-setting="display"
         className="project-display"

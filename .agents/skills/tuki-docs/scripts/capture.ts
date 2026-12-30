@@ -369,7 +369,7 @@ const fixtures: Record<string, Fixture> = {
     story: "workspace-agent-management--accounts",
     crop: ".agent-card:first-of-type",
     width: 610,
-    margin: 8,
+    margin: 0,
   },
   suggestions: {
     story: "preferences-suggestions--model-choices",
@@ -557,7 +557,7 @@ const fixtures: Record<string, Fixture> = {
     story: "preferences-settings--backup-review",
     crop: ".backup-review",
     width: 570,
-    margin: 9,
+    margin: 4,
     async prepare(page) {
       await page.getByRole("button", { name: "Review backup" }).click();
       await page.getByText("Project paths (1)").click();

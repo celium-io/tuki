@@ -54,9 +54,20 @@ function Account({
   return (
     <li>
       <div>
-        <strong dir="auto">{name}</strong>
-        {preferred && <span className="account-default"> · Used for new threads</span>}
-        <small className={signedOut ? "agent-warning" : undefined}>{text}</small>
+        <div className="agent-summary">
+          <strong dir="auto">{name}</strong>
+          {preferred && (
+            <span
+              className="account-default"
+              title="Used for new threads"
+              role="img"
+              aria-label="Used for new threads"
+            >
+              <Check />
+            </span>
+          )}
+          <small className={signedOut ? "agent-warning" : undefined}>{text}</small>
+        </div>
         {status?.quota.slice(0, 2).map((line) => (
           <small key={line}>{line.replaceAll(" / ", " · ")}</small>
         ))}
@@ -73,12 +84,16 @@ function Account({
               Sign in
             </button>
           ) : (
-            <button className="soft-btn" aria-label={"New thread with " + name} onClick={onThread}>
+            <button
+              className="text-action"
+              aria-label={"New thread with " + name}
+              onClick={onThread}
+            >
               New thread
             </button>
           ))}
         <Menu.Root modal={false}>
-          <Menu.Trigger className="soft-btn" aria-label={"Manage " + name}>
+          <Menu.Trigger className="text-action" aria-label={"Manage " + name}>
             Manage
           </Menu.Trigger>
           <Menu.Portal>
@@ -146,21 +161,28 @@ export function AgentCard({
     <section className="agent-card" aria-label={name}>
       <div className="agent-head">
         <div>
-          <strong>
-            <AgentIcon provider={agent.id} /> {name}
-          </strong>
-          <small>
-            {agent.version}
-            {!agent.enabled && " · Disabled"}
-            {automatic.enabled && " · Updates automatically"}
-            {update && <span className="agent-warning"> · {update} available</span>}
-          </small>
+          <div className="agent-summary">
+            <strong>
+              <AgentIcon provider={agent.id} /> {name}
+            </strong>
+            <small>
+              {agent.version}
+              {!agent.enabled && " · Disabled"}
+              {automatic.enabled && " · Updates automatically"}
+              {update && <span className="agent-warning"> · {update} available</span>}
+            </small>
+          </div>
           {!agent.account && agent.enabled && (
             <small>Tuki can’t keep separate accounts for this agent.</small>
           )}
           {feedback}
         </div>
         <div className="agent-actions">
+          {agent.account && !agent.account.unavailable && agent.enabled && desktop && (
+            <button className="text-action" disabled={busy} onClick={() => setAdding(true)}>
+              <Plus /> {agent.account.preview ? "Add account (preview)" : "Add account"}
+            </button>
+          )}
           {update && editable && (
             <button className="soft-btn" disabled={busy || agent.inUse} onClick={onUpdate}>
               Update
@@ -245,11 +267,6 @@ export function AgentCard({
           This agent’s current version or settings can’t run added accounts. Rename or remove them
           in the desktop app.
         </small>
-      )}
-      {agent.account && !agent.account.unavailable && agent.enabled && desktop && (
-        <button className="text-action" disabled={busy} onClick={() => setAdding(true)}>
-          <Plus /> {agent.account.preview ? "Add account (preview)" : "Add account"}
-        </button>
       )}
       {adding && agent.account && !agent.account.unavailable && (
         <AddAccount

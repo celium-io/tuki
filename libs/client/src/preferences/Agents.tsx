@@ -150,7 +150,7 @@ export function Agents({ onClose }: { onClose: () => void }) {
         <h2 data-setting="accounts">Your agents</h2>
         <p>
           {groups.length
-            ? "A conversation stays with the account it started on. Check the sign-in before sending."
+            ? "Threads keep their account. Check the sign-in before sending."
             : "Add an agent below to start your first conversation."}
         </p>
         {!shown && feedback}
@@ -221,10 +221,7 @@ export function Agents({ onClose }: { onClose: () => void }) {
       <section className="prefs-section agent-list">
         <h2 data-setting="install">Add an agent</h2>
         {!desktop ? (
-          <p>
-            Open Tuki in Electron to add, update or remove agents and their accounts, manage
-            automatic updates and clean up old versions.
-          </p>
+          <p>Open Tuki in Electron to manage installations, updates and accounts.</p>
         ) : (
           <>
             <div className="agent-search">
@@ -314,13 +311,16 @@ export function Agents({ onClose }: { onClose: () => void }) {
               return (
                 <div key={at} className="prefs-field">
                   <div>
-                    <strong>
-                      <AgentIcon provider={entry.id} /> {entry.name}
-                    </strong>
-                    <small>
-                      {entry.version} ·{" "}
-                      {entry.kind === "unsupported" ? "Unavailable on this platform" : entry.kind}
-                    </small>
+                    <div className="agent-summary">
+                      <strong>
+                        <AgentIcon provider={entry.id} /> {entry.name}
+                      </strong>
+                      <small>
+                        {entry.version}
+                        {entry.kind && " · "}
+                        {entry.kind === "unsupported" ? "Unavailable on this platform" : entry.kind}
+                      </small>
+                    </div>
                     {entry.description && <p>{entry.description}</p>}
                     {feedbackAt(at)}
                   </div>
