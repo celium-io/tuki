@@ -141,7 +141,10 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/runtime/conversations/failure.rs", ["failures"]],
   ["apps/server/src/runtime/automation/schedules.rs", ["workflows", "predictions"]],
   [manualDrafts, ["delegation"]],
-  ["apps/server/src/runtime/conversations/new_thread.rs", ["delegation"]],
+  [
+    "apps/server/src/runtime/conversations/new_thread.rs",
+    ["agent-tools", "delegation", "projects", "home"],
+  ],
   [threadActions, ["delegation"]],
   [promptRecovery, ["prompt"]],
   [promptRewind, ["prompt"]],

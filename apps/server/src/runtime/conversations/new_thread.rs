@@ -1,8 +1,32 @@
-use crate::runtime::{Composer, Data, Hub, Result, Viewer};
+use crate::runtime::{Composer, Data, Hub, Result, Viewer, projects};
 use serde_json::json;
 use std::sync::Arc;
 
 impl Hub {
+    pub(in crate::runtime) async fn open_scratch(
+        self: &Arc<Self>,
+        v: &mut Viewer,
+        provider: Option<String>,
+        draft: String,
+    ) -> Result<()> {
+        let folder = projects::scratch_folder().await?;
+        let mut d = self.data.lock().await;
+        v.check_connected()?;
+        if draft.is_empty() {
+            let mut t = d.compose_thread(folder.root.clone(), provider, json!({}))?;
+            t.composer = Some(Composer::Owned(Arc::downgrade(&v.connection)));
+            d.check_removal(&folder.root)?;
+            t.pending_folder = Some(folder.clone());
+            v.selected = t.id();
+            d.publish_folder(folder, Some(t));
+        } else {
+            v.selected = d
+                .register_conversation(&self.store, folder, provider, draft)
+                .await?;
+        }
+        self.prepare_selection(&mut d, v, true)
+    }
+
     pub(in crate::runtime) async fn continue_thread(
         self: &Arc<Self>,
         v: &mut Viewer,
@@ -35,9 +59,20 @@ impl Hub {
     pub(in crate::runtime) async fn draft_task(
         self: &Arc<Self>,
         d: &mut Data,
-        task: &tuki_protocol::ProjectTask,
+        graph: &tuki_protocol::TaskGraph,
+        owner_id: &str,
+        task_id: &str,
     ) -> Result<String> {
         use tuki_protocol::WorkStatus::{Cancelled, Completed};
+        let task = graph
+            .tasks
+            .iter()
+            .find(|task| {
+                task.task_id == task_id
+                    && task.parent_id == owner_id
+                    && task.source == Some(tuki_protocol::TaskSource::Manual)
+            })
+            .ok_or("Choose a manual task in this project.")?;
         let parent = &d.threads[&task.parent_id];
         if parent.meta.fields["archived"] == true {
             return Err("Restore the task's thread first.".into());
@@ -108,7 +143,16 @@ impl Hub {
                 )
                 .await?;
         }
-        if parent_id.is_none() && v.role.phone().is_none() {
+        self.prepare_selection(d, v, parent_id.is_none())
+    }
+
+    fn prepare_selection(
+        self: &Arc<Self>,
+        d: &mut Data,
+        v: &Viewer,
+        top_level: bool,
+    ) -> Result<()> {
+        if top_level && v.role.phone().is_none() {
             d.apply_new_chat_access(&v.selected)?;
         }
         if self.available_provider(d, &d.threads[&v.selected].meta.provider) {

@@ -7,7 +7,7 @@ pub(in crate::runtime) mod resources;
 pub(crate) mod worktrees;
 use super::{
     Arc, Data, Hub, LabFeature, PathBuf, PromoteScratch, RegisterFolder, Result, Store, Thread,
-    Value, agent_tools, json, uuid, workspace,
+    Value, Viewer, agent_tools, json, uuid, workspace,
 };
 use crate::project::external_folder;
 use std::{fs, path::Path};
@@ -347,6 +347,41 @@ impl Data {
 }
 
 impl Hub {
+    pub(super) async fn add_root(
+        self: &Arc<Self>,
+        v: &mut Viewer,
+        root: String,
+        provider: Option<String>,
+    ) -> Result<()> {
+        let saved = self.data.lock().await.removed.contains_key(&root);
+        let (mut d, root) = if saved {
+            if !crate::runtime::available(&root).await {
+                return Err("The project folder is unavailable.".into());
+            }
+            (self.data.lock().await, root)
+        } else {
+            let real = external_path(&root).await?;
+            self.resolve_external_root(root, real).await?
+        };
+        let reopen = d.removed.contains_key(&root);
+        if reopen {
+            d.reopen_project(&self.store, &root).await?;
+            self.refresh_worktree_branches(&d, Some(&root));
+            if let Some(id) = d.latest(Some(&root)) {
+                v.selected = id;
+                return Ok(());
+            }
+        }
+        v.selected = d
+            .open_folder(&self.store, external_folder(root.clone()), provider)
+            .await?;
+        if !reopen {
+            self.refresh_worktree_branches(&d, Some(&root));
+        }
+        d.apply_new_chat_access(&v.selected)?;
+        Ok(())
+    }
+
     // Availability is a hint for viewers. Every launch checks the exact root again.
     pub(super) async fn require_folder(&self, root: &str) -> Result<()> {
         self.data.lock().await.check(root)?;

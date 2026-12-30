@@ -1071,7 +1071,12 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
       ["delegation"],
     );
   }
-  for (const file of ["task/graph.rs", "work.rs", "new_thread.rs"]) {
+  assert.deepEqual(change("apps/server/src/runtime/conversations/new_thread.rs").mutations, [
+    "agent-tools",
+    "delegation projects",
+    "home",
+  ]);
+  for (const file of ["task/graph.rs", "work.rs"]) {
     assert.deepEqual(change("apps/server/src/runtime/conversations/" + file).mutations, [
       "delegation",
     ]);

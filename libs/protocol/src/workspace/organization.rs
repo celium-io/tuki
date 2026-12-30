@@ -1,0 +1,94 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ThreadImpact {
+    pub tasks: usize,
+    pub unfinished: usize,
+    pub remote_tasks: usize,
+    pub subthreads: usize,
+    pub checkout: Option<RetainedCheckout>,
+    /// Linked threads that can open this thread's shared whiteboard. Omitted without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub board_readers: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub settlement: Option<Settlement>,
+}
+
+#[derive(Debug, Serialize, TS, Default)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct Settlement {
+    pub revision: String,
+    pub needs_review: bool,
+    pub tasks: Vec<SettlementTask>,
+    pub repositories: Vec<SettlementRepository>,
+    pub pulls: Vec<SettlementPull>,
+    pub unknown: bool,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct SettlementTask {
+    pub thread_id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct SettlementRepository {
+    pub thread_id: String,
+    pub dirty: Option<bool>,
+    pub ahead: Option<u32>,
+    pub target: Option<String>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct SettlementPull {
+    pub repo: String,
+    pub id: String,
+    pub title: String,
+    pub open: Option<bool>,
+    pub base: Option<String>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct RetainedCheckout {
+    pub dirty: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ThreadStatus {
+    #[default]
+    Idle,
+    Starting,
+    Ready,
+    Working,
+    Stopping,
+    Rewinding,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ThreadOrganization {
+    Active,
+    Settled,
+    Snoozed {
+        #[ts(type = "number")]
+        until: u64,
+    },
+}

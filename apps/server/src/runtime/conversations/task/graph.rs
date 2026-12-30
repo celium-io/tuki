@@ -1,17 +1,65 @@
 //! Links belong to a specific durable receipt. They never control queue dispatch.
 use super::{Result, Store, uuid};
-use crate::runtime::{Data, delegation::task_thread};
+use crate::runtime::{Data, agent_tools, delegation::task_thread};
 use crate::storage::Operation::SaveTaskBlockers;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use tuki_protocol::{ArchivedBlocker, ProjectTask, TaskGraph, TaskSource};
+use tuki_protocol::{ArchivedBlocker, ProjectTask, TaskGraph, TaskSource, WorkEdit, WorkOwner};
 
 const CHANGED: &str = "Tasks changed. Refresh the project tasks and try again.";
 
 impl Data {
     pub(in crate::runtime) fn task_graph(&self, selected: &str, root: &str) -> Result<TaskGraph> {
         self.visible_tasks(selected, root, false)
+    }
+
+    pub(in crate::runtime) fn reviewed_tasks(
+        &self,
+        selected: &str,
+        root: &str,
+        revision: &str,
+    ) -> Result<TaskGraph> {
+        let graph = self.task_graph(selected, root)?;
+        if graph.revision != revision {
+            return Err(CHANGED.into());
+        }
+        Ok(graph)
+    }
+
+    pub(in crate::runtime) async fn edit_project_work(
+        &mut self,
+        store: &Store,
+        root: &str,
+        owner_id: &str,
+        expected_owner: Option<WorkOwner>,
+        mut edit: WorkEdit,
+    ) -> Result<()> {
+        if !self.threads.get(owner_id).is_some_and(|t| {
+            self.folder(&t.meta.workspace).and_then(|f| f.id.as_ref())
+                == self.folder(root).and_then(|f| f.id.as_ref())
+        }) {
+            return Err(CHANGED.into());
+        }
+        if let Some(expected) = expected_owner {
+            let owner = self.thread(owner_id)?;
+            if owner.meta.fields["title"] != expected.title
+                || owner.meta.provider != expected.provider
+                || owner.handoff_position() != expected.handoff_position
+            {
+                return Err("The destination changed. Choose the thread again.".into());
+            }
+        }
+        if let WorkEdit::Delete { task_id } = &edit
+            && self.used_as_blocker(task_id)
+        {
+            return Err("Remove this task as a blocker before deleting it.".into());
+        }
+        if let WorkEdit::Create { title } | WorkEdit::Rename { title, .. } = &mut edit {
+            agent_tools::secrets::redact_text(title, 0, &mut 0);
+        }
+        self.thread(owner_id)?.edit_work(store, edit, false).await?;
+        Ok(())
     }
 
     pub(in crate::runtime) fn agent_tasks(&self, selected: &str) -> Result<TaskGraph> {
@@ -237,7 +285,7 @@ impl Data {
     }
 
     // Include archived work and delegated receipts outside the visible graph.
-    pub(in crate::runtime) fn used_as_blocker(&self, id: &str) -> bool {
+    fn used_as_blocker(&self, id: &str) -> bool {
         let linked = |links: &[String]| links.iter().any(|b| b == id);
         self.threads.values().any(|t| {
             t.meta.work.iter().any(|i| linked(&i.blockers))

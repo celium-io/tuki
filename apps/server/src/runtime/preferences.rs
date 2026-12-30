@@ -1,7 +1,7 @@
 //! Both viewer commands and agent tools edit the current host preferences.
 use super::{
-    Data, PauseAutomations, Result, SavePreferences, Store, UnregisterProject, Value, agent_tools,
-    json, merge, predictions, uuid, workflows,
+    Data, Hub, PauseAutomations, Result, SavePreferences, Store, UnregisterProject, Value, Viewer,
+    agent_tools, json, merge, predictions, uuid, workflows,
 };
 use tuki_protocol::{HomePlacement, PreferencePatch, PromptSuggestions};
 
@@ -214,6 +214,33 @@ pub(super) fn apply_override(
             }
         }
         None => {}
+    }
+}
+
+impl Hub {
+    pub(super) async fn update_preferences(
+        &self,
+        v: &mut Viewer,
+        changes: PreferencePatch,
+    ) -> Result<()> {
+        // Let a project edit already writing files finish before opt-out.
+        let _writes = if changes.lab_contexts == Some(false) {
+            Some(self.context_writes.lock().await)
+        } else {
+            None
+        };
+        let mut d = self.data.lock().await;
+        v.check_connected()?;
+        let next = d.patched_preferences(changes)?;
+        d.save_preferences(&self.store, next).await
+    }
+
+    pub(super) async fn reset_preferences(&self) -> Result<()> {
+        let _writes = self.context_writes.lock().await;
+        let mut d = self.data.lock().await;
+        let mut next = d.preferences.clone();
+        merge(&mut next, &defaults());
+        d.save_preferences(&self.store, next).await
     }
 }
 
@@ -470,6 +497,20 @@ impl Data {
         apply_override(&mut prefs, "projectIcons", root, icon);
         apply_override(&mut prefs, "overrides", root, provider);
         Ok(prefs)
+    }
+
+    pub(super) async fn change_project_display(
+        &mut self,
+        store: &Store,
+        project_id: &str,
+        title: Option<Option<String>>,
+        icon: Option<Option<String>>,
+    ) -> Result<()> {
+        let project = self
+            .project_by_id(project_id)
+            .ok_or("Project is no longer registered.")?;
+        let next = self.patched_project_preferences(&project.root, title, icon, None)?;
+        self.save_preferences(store, next).await
     }
 
     pub(super) async fn change_project_provider(

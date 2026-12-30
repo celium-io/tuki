@@ -1,5 +1,88 @@
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ProjectFolderKind {
+    External,
+    Managed,
+    Linked,
+    Worktree,
+    Scratch,
+}
+
+/// The project groups conversations. The exact root still scopes file access.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ProjectFolder {
+    pub id: Option<String>,
+    pub name: String,
+    pub root: String,
+    pub primary: bool,
+    pub kind: ProjectFolderKind,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ProjectEdit {
+    pub revision: String,
+    pub instructions: String,
+    pub memory: String,
+    pub notes: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ResourceCategory {
+    Issue,
+    Pull,
+    Documentation,
+    Website,
+    File,
+    Folder,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ResourceSource {
+    Thread,
+    Created,
+    Agent,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ProjectResource {
+    pub revision: String,
+    pub category: ResourceCategory,
+    pub target: String,
+    pub title: String,
+    pub description: String,
+    pub source: ResourceSource,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub root: Option<String>,
+}
+
+/// Private response to the requesting viewer. Never part of a workspace snapshot.
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ProjectContext {
+    pub revision: String,
+    pub instructions: String,
+    pub memory: String,
+    pub notes: String,
+    pub directory: String,
+    pub applied: bool,
+}
+
 /// An omitted override preserves the saved value. Explicit null clears it.
 pub fn project_override<'de, D: serde::Deserializer<'de>>(
     d: D,
