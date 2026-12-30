@@ -34,6 +34,8 @@ type Options = (
 };
 
 const invalid = "Use a fresh pairing link from your Tuki host.";
+const unavailable = "Pairing is temporarily unavailable. Try again in a moment.";
+const refused = "Could not pair. Check Phone access on your computer.";
 const alreadyPaired =
   "This browser is already paired. Reconnect and disconnect it before using a new link.";
 const incompatible = "Update Tuki on your phone and computer before connecting.";
@@ -54,9 +56,13 @@ async function exchange(origin: string, pair: string, name: string, browser: boo
       body: data,
       signal: AbortSignal.timeout(15000),
     });
-    if (response.status === 409) throw new Error(alreadyPaired);
-    if (response.status !== 204) throw new Error(response.status === 406 ? incompatible : invalid);
-    return "";
+    const { status } = response;
+    if (status === 204) return "";
+    if (status === 401) throw new Error(invalid);
+    if (status === 406) throw new Error(incompatible);
+    if (status === 409) throw new Error(alreadyPaired);
+    if (status === 408 || status === 429 || status >= 500) throw new Error(unavailable);
+    throw new Error(refused);
   }
   return new Promise<string>((resolve, reject) => {
     const ws = new WebSocket(endpoint(origin));
@@ -119,12 +125,12 @@ export async function startPhone(options: Options) {
   pendingLink = undefined;
   let busy = true;
   let generation = 0;
-  function showPair(value = "", error = "") {
+  function showPair(value = "", feedback: { error?: string; notice?: string } = {}) {
     render(
       createElement(PairPhone, {
         key: ++generation,
         value,
-        error,
+        ...feedback,
         browser,
         scan: options.scan,
         connect: pair,
@@ -145,14 +151,15 @@ export async function startPhone(options: Options) {
         try {
           await options.save(JSON.stringify({ origin: link.origin, device }));
         } catch {
-          throw new Error(storageFailure);
+          showPair("", { notice: storageFailure });
+          return;
         }
       }
       await connect(link.origin, device, "pair");
     } catch (e) {
       if (
         e instanceof Error &&
-        [invalid, incompatible, storageFailure, alreadyPaired].includes(e.message)
+        [invalid, incompatible, alreadyPaired, unavailable, refused].includes(e.message)
       )
         throw e;
       throw new Error(offline);
@@ -210,14 +217,12 @@ export async function startPhone(options: Options) {
             showPair(
               "",
               expired
-                ? "Browser access expired. Pair again to continue."
+                ? { notice: "Browser access expired. Pair again to continue." }
                 : code === 4406
-                  ? incompatible
+                  ? { error: incompatible }
                   : wasActive
-                    ? "Access was revoked. Pair again to continue."
-                    : browser
-                      ? ""
-                      : invalid,
+                    ? { notice: "Access was revoked. Pair again to continue." }
+                    : { error: browser ? "" : invalid },
             );
           },
         },
@@ -244,7 +249,7 @@ export async function startPhone(options: Options) {
     } catch {
       if (attempt === generation) {
         navigation = undefined;
-        showPair("", offline);
+        showPair("", { error: offline });
       }
       return;
     }
@@ -300,7 +305,7 @@ export async function startPhone(options: Options) {
     if (typeof device !== "string" || !codePattern.test(device)) throw new Error(invalid);
     await connect(origin, device, "resume");
   } catch {
-    showPair("", "Could not unlock this device. Reopen Tuki or pair again.");
+    showPair("", { error: "Could not unlock this device. Reopen Tuki or pair again." });
   } finally {
     busy = false;
   }
