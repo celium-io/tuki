@@ -58,7 +58,8 @@ function phoneTitle(t: import("../model/model").Thread) {
 
 type PairProps = {
   value: string;
-  error: string;
+  error?: string;
+  notice?: string;
   browser: boolean;
   connect: (value: string, name: string) => Promise<void>;
   scan?: () => Promise<string>;
@@ -105,6 +106,7 @@ export function PairPhone(props: PairProps) {
       >
         <img width="56" height="56" src={mark} alt="Tuki" />
         <h1>Pair with your computer</h1>
+        {props.notice && <p role="status">{props.notice}</p>}
         <p>
           On your computer, choose <strong>Settings → Phone access → Pair a phone</strong> or run{" "}
           <code>tuki pair</code> in a terminal.
@@ -128,7 +130,10 @@ export function PairPhone(props: PairProps) {
             autoComplete="off"
             placeholder="Paste link"
             value={value}
-            onChange={(e) => setValue(e.target.value.trim())}
+            onChange={(e) => {
+              setValue(e.target.value.trim());
+              setError("");
+            }}
           />
         </label>
         {value && !link && (
