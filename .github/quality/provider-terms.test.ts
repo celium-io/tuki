@@ -1,7 +1,8 @@
 // Agents own sign-in. Tuki product code must never handle provider credentials.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 const root = new URL("../../", import.meta.url);
@@ -126,14 +127,35 @@ test("the repository rules keep provider sign-in with the agent", async () => {
   assert.match(section, /own ACP auth methods or its own terminal login/);
   assert.match(section, /Never read, store, log, snapshot or replay provider credentials/);
   assert.match(section, /provider-terms\.test\.ts/);
+  assert.match(section, /reviewed ACP Registry icons only to identify agents inside Tuki/);
   assert.match(section, /neutral agent icon/);
 });
 
-// Vendors require permission before their logos appear in another product. Agents
-// share a neutral icon and are identified by name.
+// Only the in-app icon component uses the reviewed ACP snapshot.
+const iconDirectory = "libs/client/src/agents/registryIcons/";
 const brandPackages = /^(?:@lobehub\/icons|simple-icons|@icons-pack\/|react-icons$)/;
 const brandFiles =
   /(?:^|[/._-])(?:anthropic|claude|openai|chatgpt|codex|gemini|copilot|cursor|grok|antigravity|kiro|githubcopilot|muse|opencode|pi(?=[._-]))[^/]*\.(?:svg|png|ico|webp)$/i;
+
+function unreviewedImage(path: string) {
+  if (path.startsWith(iconDirectory))
+    return !/^[a-z0-9][a-z0-9-]{0,79}\.svg$/.test(path.slice(iconDirectory.length));
+  return brandFiles.test(path);
+}
+
+test("only the reviewed ACP Registry snapshot is bundled for agent identification", async () => {
+  const directory = new URL(iconDirectory, root);
+  const snapshot = createHash("sha256");
+  for (const name of (await readdir(directory)).sort()) {
+    assert.ok(!unreviewedImage(iconDirectory + name), name);
+    snapshot.update(name).update(await readFile(new URL(name, directory)));
+  }
+  // Review the files against the upstream revision linked in libs/client/README.md.
+  assert.equal(
+    snapshot.digest("hex"),
+    "80caf4bafd79dd5f7405d1948ebea0c76aa47586fe3f4efa57af8a1ad383b55d",
+  );
+});
 
 test("brand checks match logo packages and image names only", () => {
   for (const name of [
@@ -153,15 +175,20 @@ test("brand checks match logo packages and image names only", () => {
     "assets/muse-color.svg",
     "assets/opencode.svg",
     "assets/githubcopilot.svg",
+    "apps/website/public/claude-acp.svg",
+    iconDirectory + "codex-acp.png",
+    iconDirectory + "extra/claude-acp.svg",
   ])
-    assert.ok(brandFiles.test(path), path);
+    assert.ok(unreviewedImage(path), path);
   for (const path of [
+    iconDirectory + "claude-acp.svg",
+    iconDirectory + "codex-acp.svg",
     "apps/docs/public/images/account.png",
     "assets/picture.png",
     "apps/docs/agents/claude-code.mdx",
     "libs/client/src/icon.svg",
   ])
-    assert.ok(!brandFiles.test(path), path);
+    assert.ok(!unreviewedImage(path), path);
 });
 
 test("launchers never install agent adapters by default", async () => {
@@ -180,7 +207,7 @@ test("launchers never install agent adapters by default", async () => {
   }
 });
 
-test("Tuki ships no provider logos", async () => {
+test("provider images stay in the ACP snapshot and logo packages stay out", async () => {
   const files = spawnSync("git", ["ls-files", "-z", "--", "apps", "libs", "tests"], {
     cwd: root,
     encoding: "utf8",
@@ -188,10 +215,7 @@ test("Tuki ships no provider logos", async () => {
   assert.ifError(files.error);
   assert.equal(files.status, 0, files.stderr);
   const tracked = files.stdout.split("\0").filter(Boolean);
-  assert.deepEqual(
-    tracked.filter((path) => brandFiles.test(path)),
-    [],
-  );
+  assert.deepEqual(tracked.filter(unreviewedImage), []);
   for (const manifest of tracked.filter((path) =>
     /^(?:(?:apps|libs)\/[^/]+|tests)\/package\.json$/.test(path),
   )) {

@@ -315,7 +315,7 @@ export function Agents({ onClose }: { onClose: () => void }) {
                 <div key={at} className="prefs-field">
                   <div>
                     <strong>
-                      <AgentIcon provider={entry.id} /> {entry.name}
+                      <AgentIcon provider={providerIdForRelease(entry.id)} /> {entry.name}
                     </strong>
                     <small>
                       {entry.version} ·{" "}
