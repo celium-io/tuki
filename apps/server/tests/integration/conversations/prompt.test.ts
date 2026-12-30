@@ -359,7 +359,8 @@ for (const edit of ["draft", "undo", "queue", "none"]) {
         text: "Changed after queuing",
         links: [],
       });
-    await w.request({ type: "resumeQueue" });
+    if (edit === "queue") await w.wait((c) => c.queue[0]?.revision);
+    await w.resume();
     await t.waitFor(
       () => assert.ok(w.requests().length === 2 || w.entries().some((e) => e.type === "notice")),
       { timeout: 15000 },

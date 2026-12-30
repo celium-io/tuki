@@ -62,7 +62,7 @@ fn thread_control_requires_a_current_view_and_host_admin_is_always_denied() {
             json!({"type":"respond","requestId":"request","optionId":"allow"}),
             json!({"type":"submit","text":"reply"}),
             json!({"type":"stop"}),
-            json!({"type":"resumeQueue"}),
+            json!({"type":"resumeQueue","revision":"reviewed"}),
             json!({"type":"scheduleQuotaResume","ticket":"current"}),
             json!({"type":"cancelQuotaResume","ticket":"current"}),
             json!({"type":"resumeQuota","ticket":"current"}),

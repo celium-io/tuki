@@ -50,7 +50,7 @@ function focusQueueEditor(input: HTMLTextAreaElement | null) {
 }
 
 export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
-  const { messageLinks, resumeQueue } = useChatActions();
+  const { messageLinks } = useChatActions();
   const [edit, setEdit] = useState<Queued>();
   const [expanded, setExpanded] = useState(false);
   const inputId = useId();
@@ -59,7 +59,15 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
   const locked = pending || !!chat.applyingModel;
   const queue = chat.queue;
   const sending = startingFirstSend(chat);
-  if (!queue.length && !edit) return null;
+  if (!queue.length && !edit)
+    return error ? (
+      <div className="queued" role="alert">
+        {error}
+        <button className="soft-btn" onClick={() => setError("")}>
+          Dismiss
+        </button>
+      </div>
+    ) : null;
   const current = edit && queue.find((item) => item.id === edit.id);
   const changed = !current || current.revision !== edit?.revision;
   const order = queue.map((item) => item.id);
@@ -216,7 +224,17 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
       )}
       {error && <small role="alert">{error}</small>}
       {!busy(chat) && !chat.uncertainPrompt && !!queue.length && (
-        <button className="soft-btn" disabled={pending || !!edit} onClick={() => resumeQueue(id)}>
+        <button
+          className="soft-btn"
+          disabled={pending || !!edit}
+          onClick={() => {
+            if (!chat.queueRevision) {
+              setError("Update Tuki on your computer before resuming the queue.");
+              return;
+            }
+            void run({ type: "resumeQueue", revision: chat.queueRevision });
+          }}
+        >
           Resume queue
         </button>
       )}

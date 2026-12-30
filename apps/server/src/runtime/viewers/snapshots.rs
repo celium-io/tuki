@@ -700,6 +700,9 @@ impl Transcript {
             {
                 outbox["queue"][0]["delegated"] = json!(true);
             }
+            if let Some(revision) = t.queue_revision() {
+                outbox["queueRevision"] = json!(revision);
+            }
             view.outbox = Some(outbox);
             self.outbox = Some(t.outbox_revision);
         }

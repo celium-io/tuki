@@ -7,6 +7,8 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+A delayed **Resume queue** once sent edited or reordered messages the viewer had never seen. Carry the displayed queue revision with its outbox, including through the watch relay. Check it in Rust before unpausing. Renew item revisions when changing agents because a switch before the first delivery has no handoff entry. Verify both cases in the [agent failure tests](../../../apps/server/tests/integration/conversations/failures.test.ts). In the [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts), swap identical messages and change membership. In the [delayed viewer journey](../../../e2e/conversations/resume-queue.spec.ts), hold incoming frames through Resume and verify that only a fresh click sends the reviewed messages in order.
+
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
 
 A delayed viewer once sent a draft to a different model. Submit the model ID from the rendered conversation and verify it in Rust. Hold the viewer’s updates through **Done** and **Enter**, then change the model from a second viewer. In [session options](../../../e2e/conversations/session-options.spec.ts), check the draft and count prompts at the adapter before and after an explicit retry. Keep queued changes independent.

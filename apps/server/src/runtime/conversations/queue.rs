@@ -33,7 +33,11 @@ pub(in crate::runtime) fn move_file(old: &str, new: &str, at: u32) -> u32 {
 }
 
 impl Thread {
-    pub(in crate::runtime) fn resume_queue(&mut self, hub: &Arc<Hub>) -> Result<()> {
+    pub(in crate::runtime) fn resume_queue(
+        &mut self,
+        hub: &Arc<Hub>,
+        revision: &str,
+    ) -> Result<()> {
         if self.applying_model() {
             return Err("Wait for the queued model change to finish.".into());
         }
@@ -43,6 +47,11 @@ impl Thread {
         if self.recovering_prompt() || self.outbox.pending.is_some() {
             return Err("Resolve the previous prompt before resuming.".into());
         }
+        if self.queue_revision().as_deref() != Some(revision) {
+            return Err(
+                "The queue changed. Review the messages and their order before resuming.".into(),
+            );
+        }
         self.chat.paused = false;
         self.connect(hub)
     }
@@ -50,16 +59,15 @@ impl Thread {
     /// Queued messages belong to the person who wrote them, so they survive a
     /// change of agent. Settings and layouts came from the previous agent.
     pub(super) fn detach_queue(&mut self) {
-        if self
-            .outbox
-            .queue
-            .iter()
-            .any(|q| q.next_model.is_some() || q.prompt.layout.is_some())
-        {
-            for queued in &mut self.outbox_mut().queue {
-                queued.next_model = None;
-                queued.prompt.layout = None;
-            }
+        if self.outbox.queue.is_empty() {
+            return;
+        }
+        for queued in &mut self.outbox_mut().queue {
+            // A switch before the first delivery has no handoff entry. Invalidate
+            // the previous agent's review even when the text stays the same.
+            queued.revision = Some(uuid());
+            queued.next_model = None;
+            queued.prompt.layout = None;
         }
     }
 

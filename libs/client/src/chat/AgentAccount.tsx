@@ -27,10 +27,14 @@ export function AgentAccount({ thread, close }: { thread: Thread; close: () => v
   const [confirm, setConfirm] = useState(false);
   const { provider, workspace } = thread;
   const { resumeQueue } = useChatActions();
-  const waiting = useChats((s) => {
+  const queueRevision = useChats((s) => {
     const chat = s.chats[thread.id];
-    return chat?.status === "idle" && chat.paused && !chat.uncertainPrompt ? chat.queue.length : 0;
+    return chat?.status === "idle" && chat.paused && !chat.uncertainPrompt
+      ? chat.queueRevision
+      : undefined;
   });
+  // The dialog hides the queue. A change behind it needs a new review in chat.
+  const [reviewed] = useState(queueRevision);
   const signedIn = /^(?:authenticated|not_required)(?: \/ |$)/.test(account?.state ?? "");
   const [request, setRequest] = useState<AccountRequest>({
     type: "account",
@@ -105,12 +109,17 @@ export function AgentAccount({ thread, close }: { thread: Thread; close: () => v
                     : account?.state.replaceAll("_", " ")) ||
                   "Contacting agent..."}
               </p>
-              {signedIn && waiting > 0 && (
+              {signedIn && queueRevision && reviewed !== queueRevision && (
+                <p role="alert">
+                  The queue changed. Close this dialog to review it before resuming.
+                </p>
+              )}
+              {signedIn && queueRevision && reviewed === queueRevision && (
                 <p>
                   <button
                     className="soft-btn"
                     onClick={() => {
-                      void resumeQueue(thread.id);
+                      void resumeQueue(thread, queueRevision);
                       close();
                     }}
                   >

@@ -37,6 +37,7 @@ const waiting = {
   ...chat,
   status: "idle",
   paused: true,
+  queueRevision: "reviewed",
   queue,
   options: [],
   canHandoff: true,
@@ -77,7 +78,9 @@ export const SignedInWithQueue = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: /^Sign in to / }));
     const dialog = within(await within(document.body).findByRole("dialog"));
     await expect(await dialog.findByRole("button", { name: "Resume queue" })).toBeEnabled();
-    await expect(request).not.toHaveBeenCalledWith(threadCommand({ type: "resumeQueue" }));
+    await expect(request).not.toHaveBeenCalledWith(
+      threadCommand({ type: "resumeQueue", revision: "reviewed" }),
+    );
   },
 });
 

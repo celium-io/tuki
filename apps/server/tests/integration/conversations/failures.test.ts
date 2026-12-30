@@ -16,7 +16,7 @@ const queued = (w: Harness) => w.wait((c) => c.status === "idle" && c.paused && 
 // The view already looks paused before the retry, so wait for a newer result.
 async function retry(w: Harness) {
   const before = w.thread()!.updated;
-  await w.request({ type: "resumeQueue" });
+  await w.resume();
   return w.wait((c) => c.status === "idle" && c.paused && w.thread()!.updated > before);
 }
 const account = (w: Harness, method: string | null) =>
@@ -59,7 +59,7 @@ for (const version of ["v1", "v2"])
     await w.open();
     assert.equal(failure(w)?.kind, "rejected", "The reason must survive a restart");
     w.set("mode", "ok");
-    await w.request({ type: "resumeQueue" });
+    await w.resume();
     await w.wait((c) => c.status === "ready" && !c.queue.length && w.requests().length);
     await t.waitFor(() => assert.equal(failure(w) ?? null, null), slow);
     assert.equal(w.requests()[0].prompt[0].text, "Review the build");
@@ -131,7 +131,7 @@ for (const [mode, version] of [
       ["Review the build"],
     );
     assert.equal(w.requests().length, sent, "Signing in must not send anything");
-    await w.request({ type: "resumeQueue" });
+    await w.resume();
     await w.wait((c) => c.status === "ready" && !c.queue.length);
     assert.equal(w.requests().length, sent + 1);
     assert.equal(w.users().length, 1);
@@ -242,8 +242,14 @@ test("another agent can take a message that was never delivered", async (t) => {
     }),
     /Review the current provider/,
   );
+  await assert.rejects(
+    other.request({ type: "resumeQueue", revision: other.initial.outbox.queueRevision! }),
+    /The queue changed/,
+    "Reject the original viewer even before there is a handoff entry",
+  );
   other.close();
-  await w.request({ type: "resumeQueue" });
+  assert.equal(w.requests(".codex").length, 0);
+  await w.resume();
   await t.waitFor(() => assert.equal(w.requests(".codex").length, 1), slow);
   const [sent] = w.requests(".codex");
   assert.equal(sent.prompt[0].text, "Review the build");
@@ -263,7 +269,7 @@ test("a refused message can move to another agent before anyone signs in", async
     handoff: false,
   });
   await w.wait((c) => c.status === "ready");
-  await w.request({ type: "resumeQueue" });
+  await w.resume();
   await t.waitFor(() => assert.equal(w.requests(".codex").length, 1), slow);
   assert.equal(w.requests(".codex")[0].prompt[0].text, "Review the build");
 });
@@ -276,6 +282,8 @@ test("switching with history keeps the queue paused until it is resumed", async 
   await w.request({ type: "disconnect" });
   await w.submit("Second");
   await queued(w);
+  const previous = await w.otherViewer();
+  t.after(() => previous.close());
   await w.request({
     type: "selectModel",
     from: "claude",
@@ -284,8 +292,12 @@ test("switching with history keeps the queue paused until it is resumed", async 
     handoff: true,
   });
   await w.wait((c) => c.status === "ready");
+  await assert.rejects(
+    previous.request({ type: "resumeQueue", revision: previous.initial.outbox.queueRevision! }),
+    /The agent changed/,
+  );
   assert.equal(w.requests(".codex").length, 0);
-  await w.request({ type: "resumeQueue" });
+  await w.resume();
   await t.waitFor(() => assert.equal(w.requests(".codex").length, 1), slow);
   const text = w
     .requests(".codex")[0]
@@ -322,7 +334,7 @@ test("an archived conversation keeps its draft and queue until it is restored", 
   w.set("mode", "ok");
   for (const action of [
     { type: "submit", text: "Unsent draft" },
-    { type: "resumeQueue" },
+    { type: "resumeQueue", revision: stale.initial.outbox.queueRevision! },
     { type: "connect" },
   ] as const)
     await assert.rejects(
@@ -336,7 +348,7 @@ test("an archived conversation keeps its draft and queue until it is restored", 
   assert.equal(w.thread()?.draft, "Unsent draft");
   assert.equal(w.requests().length, 0);
   await w.request({ type: "setArchived", archived: false });
-  await w.request({ type: "resumeQueue" });
+  await w.resume();
   await t.waitFor(() => assert.equal(w.requests().length, 1), slow);
   assert.equal(w.requests()[0].prompt[0].text, "Queued message");
   assert.equal(w.thread()?.draft, "Unsent draft");
