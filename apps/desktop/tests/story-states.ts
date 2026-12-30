@@ -216,6 +216,30 @@ const required = new Map<string, string[]>([
   ["workspace-scheduled-tasks--waiting-for-slot", ["toBeVisible", "toBeVisible", "toBeEnabled"]],
   ["workspace-scheduled-tasks--waiting-for-agent", ["toBeVisible", "toBeNull"]],
   [
+    "workspace-scheduled-tasks--project-defaults",
+    [
+      "toHaveTextContent",
+      "selectOptions",
+      "toBeEnabled",
+      "toBeDisabled",
+      "toHaveValue",
+      "toBeDisabled",
+      "toHaveBeenCalled",
+      "toHaveValue",
+      "toBeEnabled",
+    ],
+  ],
+  [
+    "workspace-phone--thread-list",
+    [
+      "toHaveValue",
+      "toBeInTheDocument",
+      "toHaveValue",
+      "selectOptions",
+      "toHaveBeenCalledExactlyOnceWith",
+    ],
+  ],
+  [
     "workspace-workflows--waiting-for-place",
     ["toBeVisible", "toHaveStyle", "toBeEnabled", "toBeVisible", "toBeNull", "toBeVisible"],
   ],
@@ -318,6 +342,12 @@ const required = new Map<string, string[]>([
   [
     "workspace-client--application",
     [
+      "toHaveValue",
+      "toHaveBeenCalled",
+      "toHaveBeenCalled",
+      "toHaveBeenCalled",
+      "toBeEnabled",
+      "toBeDisabled",
       "toHaveTextContent",
       "toBeEmptyDOMElement",
       "toHaveBeenCalled",
@@ -333,6 +363,7 @@ const required = new Map<string, string[]>([
       "click",
       "toHaveValue",
       "toBeDisabled",
+      "toHaveTextContent",
       "toBeEnabled",
       "toHaveTextContent",
       "toBeDisabled",
@@ -1511,6 +1542,7 @@ const required = new Map<string, string[]>([
     "workspace-client--project-choice",
     [
       "click",
+      "toHaveLength",
       "toBeNull",
       "keyboard",
       "toHaveFocus",
@@ -1545,6 +1577,7 @@ const required = new Map<string, string[]>([
       "toBeChecked",
       "toBeVisible",
       "toBeVisible",
+      "toHaveLength",
       "toBeLessThanOrEqual",
       "toBeGreaterThanOrEqual",
       "toBeLessThanOrEqual",

@@ -274,7 +274,8 @@ test("contributors leave the full checks to GitHub Actions and require every gat
   assert.ok(hasGuideLink(merging, "AGENTS.md", "CONTRIBUTING.md#sign-off"));
   assert.ok(hasGuideLink(merging, "AGENTS.md", "CONTRIBUTING.md#ai-assistance"));
   assert.match(merging, /exact PR head/i);
-  assert.match(merging, /skipped .*coverage.*mutations.*plan explicitly/i);
+  assert.match(merging, /skipped .*coverage.*plan explicitly/i);
+  assert.match(merging, /skipped .*mutations.*successful selected shards confirmed by .verify./i);
   assert.match(merging, /do not push a merge of `main` only to catch up/i);
   assert.match(merging, /git merge-tree --write-tree/, "Review the combined tree locally");
   assert.match(merging, /integrate `main`, push and wait for new checks when/i);
