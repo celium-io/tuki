@@ -1,3 +1,4 @@
+import { conversationTitle } from "../model/chatLabels";
 import { Fragment, useEffect, useCallback, useRef, useState } from "react";
 import { ChevronRight, Ellipsis, GitBranch } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -138,7 +139,8 @@ export function Breadcrumbs({ thread, project }: { thread: Thread; project: stri
     id = ancestor.parentId;
   }
   path.reverse();
-  const trail = [project, ...path.map((t) => t.title), thread.title].join(" › ");
+  const title = conversationTitle(threads, thread);
+  const trail = [project, ...path.map((t) => t.title), title].join(" › ");
   return (
     <nav className="crumb" aria-label="Thread path" title={trail}>
       <span dir="auto" title={thread.workspace}>
@@ -182,7 +184,7 @@ export function Breadcrumbs({ thread, project }: { thread: Thread; project: stri
         </Fragment>
       ))}
       <strong dir="auto" aria-current="page" title={trail}>
-        {thread.title}
+        {title}
       </strong>
     </nav>
   );

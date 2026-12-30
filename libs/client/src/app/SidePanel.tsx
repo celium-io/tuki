@@ -51,15 +51,8 @@ import "./side-panel.css";
 import { hostKey, useHost, type Host } from "../host/host";
 import { hasWork } from "../model/model";
 import { hasBoardRecord } from "../whiteboard/sketches";
+import { panelTools as tools, panelLabels, chatTitle as title } from "../model/chatLabels";
 
-const tools = {
-  details: "Thread details",
-  timeline: "Timeline",
-  files: "Files",
-  changes: "Changes",
-  browser: "Browser",
-  terminal: "Terminal",
-};
 const shortcuts: Partial<Record<Side, string>> = {
   files: "Ctrl+Shift+E",
   changes: "Ctrl+Shift+G",
@@ -232,11 +225,11 @@ export function useSidePanel(selected: string, startInChat = false) {
   const saved = Object.values(threads)
     .filter((t) => t.sideChat && t.parentId === selected && !t.archived)
     .sort((a, b) => b.updated - a.updated);
-  const labels = panelLabels(saved, tabs, threads);
+  const labels = panelLabels(threads, tabs);
   return {
     sidebarButton,
     dismiss,
-    labelFor: (id: string) => (isTool(id) ? tools[id] : labels.get(id)!),
+    labelFor: (id: string) => (isTool(id) ? tools[id] : (labels.get(id) ?? title(threads[id]!))),
     tabs,
     active,
     watching,
@@ -252,37 +245,6 @@ export function useSidePanel(selected: string, startInChat = false) {
 }
 
 type Panel = ReturnType<typeof useSidePanel>;
-function title(t: Thread) {
-  return t.sideChat && t.title === "New thread" ? "Side chat" : t.title;
-}
-
-const panelActions = new Set([...Object.values(tools), "New side chat", "Project actions"]);
-
-function panelLabels(saved: Thread[], tabs: string[], threads: Record<string, Thread>) {
-  const labels = new Map<string, string>();
-  if (!saved.length && tabs.every(isTool)) return labels;
-  const groups = new Map<string, string[]>();
-  for (const id of new Set([...saved.map((chat) => chat.id), ...tabs])) {
-    if (isTool(id)) continue;
-    const name = title(threads[id]!);
-    labels.set(id, name);
-    const group = groups.get(name);
-    if (group) group.push(id);
-    else groups.set(name, [id]);
-  }
-  for (const [name, ids] of groups) {
-    if (ids.length === 1 && !panelActions.has(name)) continue;
-    // Keep the distinguishing part visible when the title is truncated.
-    let length = 4;
-    while (new Set(ids.map((id) => id.slice(0, length))).size < ids.length) length++;
-    for (const id of ids) {
-      let label = "#" + id.slice(0, length) + " " + name;
-      while (groups.has(label)) label = "#" + label;
-      labels.set(id, label);
-    }
-  }
-  return labels;
-}
 
 function ChatIcon({ thread }: { thread: Thread }) {
   if (thread.waiting)
@@ -367,7 +329,7 @@ export function ThreadDetails({ panel }: { panel: Panel }) {
           : "Idle";
   return (
     <section className="thread-details" aria-label="Thread details">
-      <h2 dir="auto">{title(thread)}</h2>
+      <h2 dir="auto">{panel.labelFor(selected)}</h2>
       <dl>
         <dt>Project</dt>
         <dd dir="auto" title={thread.workspace}>
@@ -737,7 +699,7 @@ export function SideChatActions({ thread, parent }: { thread: Thread; parent: Th
   );
 }
 
-export type Side = "details" | "timeline" | "files" | "changes" | "browser" | "terminal";
+export type Side = keyof typeof tools;
 export const toolIcons = {
   details: Info,
   timeline: ChartGantt,

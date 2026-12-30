@@ -1,3 +1,4 @@
+import { conversationTitle, sideChatLabels } from "../model/chatLabels";
 import { recoverable } from "../host/recovery";
 import { primaryRoot } from "../model/projects";
 import { ScheduleRuns } from "../app/ScheduleRuns";
@@ -392,6 +393,9 @@ function PhoneWorkspace({
   const closeSearch = useCallback(() => find(false), []);
   const selected = useChats((s) => s.selected);
   const thread = useChats((s) => s.threads[selected]);
+  const sideTitle = useChats((s) =>
+    thread?.sideChat ? conversationTitle(s.threads, thread) : undefined,
+  );
   const chat = useChats((s) => s.chats[selected]);
   const loadingHistory = useChats((s) => s.loadingHistory?.has(selected));
 
@@ -447,7 +451,7 @@ function PhoneWorkspace({
   const split = wide && inChat && !collapsed;
   const showThreads = split || screen === "threads";
   const labels = {
-    chat: thread.title,
+    chat: sideTitle ?? thread.title,
     home: "Home",
     threads: "Threads",
     changes: "Changes",
@@ -612,6 +616,8 @@ const ThreadList = memo(function ThreadList({
   const icon = useProjectIcon();
   const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
   const waiting = requests.items;
+  const labels = sideChatLabels(Object.entries(threads));
+  const title = (t: import("../model/model").Thread) => labels.get(t.id) ?? phoneTitle(t);
   const visible = !inbox
     ? Object.values(threads)
         .filter(
@@ -623,7 +629,7 @@ const ThreadList = memo(function ThreadList({
               t.organization ||
               t.title !== "New thread" ||
               t.id === selected) &&
-            (phoneTitle(t) + " " + label(t.workspace) + " " + basename(t.workspace))
+            (title(t) + " " + label(t.workspace) + " " + basename(t.workspace))
               .toLowerCase()
               .includes(search.toLowerCase()),
         )
@@ -644,7 +650,7 @@ const ThreadList = memo(function ThreadList({
       }}
     >
       <span>
-        <strong dir="auto">{phoneTitle(t)}</strong>
+        <strong dir="auto">{title(t)}</strong>
         {run && <small className="thread-info">{runLabel(t)}</small>}
         <small className="thread-info">
           <bdi>{project(t.workspace)}</bdi> · <bdi>{providerName(t.provider)}</bdi>
