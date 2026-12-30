@@ -20,6 +20,8 @@ import { useChats, primaryRoot } from "../chat/state";
 import { ThreadDestination, useDestination } from "../chat/ThreadDestination";
 import { useChatActions } from "../chat/store";
 import { useHost } from "../host/host";
+import { useDiscard } from "../host/editorDrafts";
+import { editSource, useTaskTitleDraft } from "../host/UnsavedEdits";
 import { useProjectLabel } from "../preferences/store";
 import { DependencyGraph, stages, taskState, useTaskGraph } from "./TaskDependencies";
 import { ProjectResourcesPanel, ThreadReading, useReadings } from "./ProjectReadings";
@@ -166,29 +168,6 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const [trace, setTrace] = useState("");
   const [selected, setSelected] = useState("");
   const [creating, setCreating] = useState(false);
-  const [title, setTitle] = useState("");
-  const titleHint = useId();
-  const titleError = taskTitleError(title);
-  const titleField = (
-    <div>
-      <label>
-        Task title
-        <input
-          autoFocus={mode === "rename"}
-          placeholder="Up to 160 characters"
-          required
-          disabled={saving}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          aria-invalid={!!title && !!titleError}
-          aria-describedby={titleHint}
-        />
-      </label>
-      <div id={titleHint} role="status">
-        {title && titleError}
-      </div>
-    </div>
-  );
   const [now, setNow] = useState(Date.now);
   const samples = useReadings(threadId, root, !!offline || !!threads[threadId]?.archived);
   useEffect(() => {
@@ -283,12 +262,52 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           (t) => t.manualTaskId === task.taskId && t.parentId === task.parentId,
         )
       : undefined;
-  const stale = (mode === "delete" || mode === "rename") && revision !== graph?.revision;
+  const project = folders?.find((folder) => folder.root === root)?.id ?? current;
+  const [draft, writeDraft] = useTaskTitleDraft(
+    JSON.stringify(task ? [project, task.childId, task.taskId] : [project]),
+  );
+  const guard = useDiscard(!!draft, true);
+  const title = draft?.text ?? task?.title ?? "";
+  function setTitle(text: string) {
+    if (text === (task?.title ?? "")) return writeDraft(undefined);
+    const source =
+      draft?.source ??
+      (task
+        ? editSource(host, task.childId, task.title)
+        : editSource(host, null, undefined, label(current)));
+    writeDraft({ source, text });
+  }
+  const stale =
+    mode === "delete"
+      ? revision !== graph?.revision
+      : mode === "rename" && draft && draft.source.detail !== task?.title;
+  const titleHint = useId();
+  const titleError = taskTitleError(title);
+  const titleField = (
+    <div>
+      <label>
+        Task title
+        <input
+          autoFocus={mode === "rename"}
+          placeholder="Up to 160 characters"
+          required
+          disabled={saving}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          aria-invalid={!!title && !!titleError}
+          aria-describedby={titleHint}
+        />
+      </label>
+      <div id={titleHint} role="status">
+        {title && titleError}
+      </div>
+    </div>
+  );
   const start = items.reduce((a, t) => (t.time ? Math.min(a, t.time) : a), now);
   const end = items.reduce((a, t) => Math.max(a, t.time + (elapsed(t, now) ?? 0)), start + 1000);
   const disabled = !graph || offline || saving;
   const canCreate = !!owner && !disabled && !titleError;
-  const canSave = !disabled && !stale && (mode !== "rename" || !titleError);
+  const canSave = !disabled && !stale && (mode !== "rename" || (!!draft && !titleError));
   const name = (id: string) => taskDisplayText(threads[id]?.title ?? "") || "Untitled thread";
   async function restore(id: string, taskButton?: HTMLButtonElement) {
     state.setSaving(true);
@@ -356,9 +375,10 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           className="soft-btn"
           disabled={disabled || !eligible.length}
           onClick={(event) => {
-            destination.start(threadId);
+            // A resumed title may have been entered for a different thread.
+            if (draft) destination.select();
+            else destination.start(threadId);
             select("", event.currentTarget);
-            setTitle("");
             setCreating(true);
           }}
         >
@@ -604,14 +624,17 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       owner.id,
                       { action: "create", title },
                       {
-                        title: owner.title,
-                        provider: owner.provider,
-                        handoffPosition: owner.handoffPosition,
+                        form: e.currentTarget,
+                        expectedOwner: {
+                          title: owner.title,
+                          provider: owner.provider,
+                          handoffPosition: owner.handoffPosition,
+                        },
                       },
                     )
                   ) {
                     setCreating(false);
-                    setTitle("");
+                    writeDraft(undefined, draft);
                   }
                 }}
               >
@@ -691,19 +714,22 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                     task.source === "manual" &&
                     (mode === "delete" || mode === "rename" ? (
                       <form
+                        key={task.taskId}
                         onSubmit={async (e) => {
                           e.preventDefault();
                           if (!canSave) return;
+                          const form = e.currentTarget;
                           if (
                             await edit(
                               task.childId,
                               mode === "delete"
                                 ? { action: "delete", taskId: task.taskId }
                                 : { action: "rename", taskId: task.taskId, title },
+                              { form },
                             )
                           ) {
-                            if (mode === "delete") select("");
-                            else setMode(undefined);
+                            if (mode === "rename") writeDraft(undefined, draft);
+                            if (form.isConnected) select(mode === "delete" ? "" : selected);
                           }
                         }}
                       >
@@ -712,7 +738,26 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                         ) : (
                           <p>Delete this task? Its thread will stay.</p>
                         )}
-                        {stale && (
+                        {stale && mode === "rename" && draft && (
+                          <>
+                            <p role="alert">
+                              The saved title changed. Compare your edit with the title above.
+                            </p>
+                            <button
+                              type="button"
+                              disabled={disabled}
+                              onClick={() =>
+                                writeDraft(
+                                  { ...draft, source: { ...draft.source, detail: task.title } },
+                                  draft,
+                                )
+                              }
+                            >
+                              Keep my title
+                            </button>
+                          </>
+                        )}
+                        {stale && mode === "delete" && (
                           <p role="alert">Tasks changed. Cancel and review the latest task.</p>
                         )}
                         <div className="pa-controls">
@@ -720,9 +765,17 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                             autoFocus={mode === "delete"}
                             type="button"
                             disabled={saving}
-                            onClick={() => select(selected)}
+                            onClick={() =>
+                              guard.confirm(
+                                () => {
+                                  if (mode === "rename") writeDraft(undefined, draft);
+                                  select(selected);
+                                },
+                                mode === "rename" && !!draft,
+                              )
+                            }
                           >
-                            Cancel
+                            {mode === "rename" && draft ? "Discard edit" : "Cancel"}
                           </button>
                           <button className="primary-btn" disabled={!canSave}>
                             {mode === "delete" ? "Delete task" : "Save title"}
@@ -755,11 +808,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                           <button
                             data-action="rename"
                             disabled={disabled}
-                            onClick={() => {
-                              setTitle(task.title);
-                              setRevision(graph!.revision);
-                              setMode("rename");
-                            }}
+                            onClick={() => setMode("rename")}
                           >
                             Rename
                           </button>
@@ -826,6 +875,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+      {guard.dialog}
     </div>
   );
 }

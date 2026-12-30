@@ -77,7 +77,11 @@ export function useTaskGraph({ threadId, root }: Scope) {
     };
   }, [host, threadId, root, signal, offline, refresh, saving]);
 
-  async function edit(ownerId: string, edit: WorkEdit, expectedOwner?: WorkOwner) {
+  async function edit(
+    ownerId: string,
+    edit: WorkEdit,
+    { expectedOwner, form }: { expectedOwner?: WorkOwner; form?: HTMLFormElement } = {},
+  ) {
     if (!graph || saving || offline) return false;
     setSaving(true);
     setError("");
@@ -93,6 +97,8 @@ export function useTaskGraph({ threadId, root }: Scope) {
       });
       return true;
     } catch (error) {
+      // Following a link can replace the form while its save is pending.
+      if (form && !form.isConnected) return false;
       setError(
         error instanceof Error
           ? error.message

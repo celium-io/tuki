@@ -53,9 +53,9 @@ export function RecoveredDrafts() {
 const copies = perHost(() => ({ next: 1 }));
 export function editSource(
   host: Host,
-  threadId: string,
+  threadId: string | null,
   detail?: string,
-  title = host.chats.getState().threads[threadId]?.title,
+  title = threadId && host.chats.getState().threads[threadId]?.title,
 ) {
   return {
     threadId,
@@ -82,6 +82,7 @@ export const useDiffDraft = editorDrafts<
 >();
 export const useCommitDraft = editorDrafts<LocalEdit & { message: string }>();
 export const useUnfinishedComment = editorDrafts<LocalEdit & { text: string }>();
+export const useTaskTitleDraft = editorDrafts<LocalEdit & { text: string }>();
 export const useHomePrompt = editorDrafts<{
   text: string;
   root: string;
@@ -123,8 +124,12 @@ function Edit({
   heading: string;
 }) {
   const host = useHost();
-  const currentTitle = (state: State) =>
-    !source || state.disconnected ? undefined : state.threads[source.threadId]?.title;
+  function currentTitle(state: State) {
+    if (!source) return undefined;
+    // A new task belongs to the project until the user confirms a destination.
+    if (source.threadId === null) return "Started in “" + source.title + "”";
+    return state.disconnected ? undefined : state.threads[source.threadId]?.title;
+  }
   const title = useChats(currentTitle);
   const currentDestination = (state: State) =>
     !destination || state.disconnected ? undefined : state.threads[destination.id]?.title;
@@ -191,9 +196,20 @@ function Edits({ label }: { label: string }) {
   const unfinished = useUnfinishedComment.useAll();
   const prompts = useHomePrompt.useAll();
   const project = useProjectLabel("distinct");
+  const tasks = useTaskTitleDraft.useAll();
   const queued = useQueueEdit.useAll();
   const shares = useShareNote.useAll();
   const edits = [
+    ...tasks.map(({ key, value: { source, text }, discard }) => ({
+      key: "task" + key,
+      label: source.threadId === null ? "New task" : "Task title",
+      source: {
+        ...source,
+        detail: source.detail && "Last reviewed as “" + source.detail + "”",
+      },
+      text,
+      discard,
+    })),
     // One Home prompt per host. It has a project choice but no thread yet.
     ...prompts.map(({ key, value, discard }) => ({
       key,
@@ -263,6 +279,7 @@ function Edits({ label }: { label: string }) {
 
 export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
   const count =
+    useTaskTitleDraft.useCount() +
     useHomePrompt.useCount() +
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +

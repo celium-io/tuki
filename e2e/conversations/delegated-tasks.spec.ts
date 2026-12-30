@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 import { openThreadActions } from "../fixtures/desktop.ts";
@@ -722,6 +722,11 @@ test("Manual task titles preserve edits through the limit and create an exact un
     await expect(rename).toHaveAttribute("aria-invalid", "true");
     await expect(rename).toHaveAccessibleDescription("1 character over the 160-character limit.");
     await expect(button(web, "Save title")).toBeDisabled();
+    await rename.press("Escape");
+    await cards.getByText(boundary, { exact: true }).click();
+    await button(web, "Rename").click();
+    await expect(rename).toHaveValue(boundary + "b");
+    await expect(button(web, "Save title")).toBeDisabled();
     await rename.press("Enter");
     await expect(desktop.locator(".pa-node")).toContainText(boundary);
     const dialog = web.getByRole("dialog");
@@ -934,4 +939,203 @@ test("blocker choices and links identify the same tasks across viewers and reord
   await expect(link(web, first)).toHaveCount(0);
   await expect(link(web, second)).toBeVisible();
   await expect(cards(web).locator("strong")).toHaveText([first, second, "Remove oak", "East plan"]);
+});
+
+function taskBoard(page: Page) {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const title = page.getByLabel("Task title");
+  const card = (name: string) =>
+    page.locator(".pa-node").filter({ has: page.getByText(name, { exact: true }) });
+  return {
+    button,
+    title,
+    card,
+    open: () =>
+      page
+        .getByRole("button", { name: /Project activity in / })
+        .first()
+        .click(),
+    async create(text: string) {
+      await button("Task").click();
+      await title.fill(text);
+      await button("Create task").click();
+      await expect(card(text)).toBeVisible();
+    },
+    async rename(text: string) {
+      await button("Rename").click();
+      await title.fill(text);
+    },
+  };
+}
+
+test("manual task titles survive unrelated updates, a rejected save and a competing rename", async ({
+  workspace,
+  page,
+}) => {
+  const held = Promise.withResolvers<() => void>();
+  let hold = true;
+  await page.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { command } = JSON.parse(String(message));
+      if (hold && command?.type === "editWork" && command.edit.action === "rename") {
+        hold = false;
+        held.resolve(() => server.send(message));
+      } else server.send(message);
+    });
+  });
+  const desktop = await workspace.open(peer);
+  const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Garden plan");
+  await input.press("Enter");
+  await expect(page.getByText("Received: Garden plan", { exact: true })).toBeVisible();
+  const web = taskBoard(page);
+  const other = taskBoard(desktop);
+  await web.open();
+  await other.open();
+  await web.create("Bed plan east");
+  await web.create("Bed plan west");
+  await web.card("Bed plan east").click();
+  const text = "  Check the sprinklers  ";
+  await web.rename(text);
+  await other.card("Bed plan west").click();
+  await other.button("Running").click();
+  await expect(web.card("Bed plan west")).toContainText("Running");
+  await expect(web.button("Save title")).toBeEnabled();
+  await web.button("Save title").click();
+  const release = await held.promise;
+  await other.button("Completed").click();
+  await expect(other.card("Bed plan west")).toContainText("Completed");
+  release();
+  await expect(page.getByRole("dialog")).toContainText("Tasks changed");
+  await expect(web.title).toHaveValue(text);
+  await expect(other.card("Bed plan east")).toBeVisible();
+  await expect(web.card("Bed plan west")).toContainText("Completed");
+  await other.button("Close task").click();
+  await other.card("Bed plan east").click();
+  await other.rename("Rotate seedlings");
+  await web.button("Save title").click();
+  await expect(desktop.getByRole("dialog", { name: text.trim() })).toBeVisible();
+  await expect(other.title).toHaveValue("Rotate seedlings");
+  await expect(other.button("Save title")).toBeDisabled();
+  await other.button("Close task").click();
+  await other.card(text.trim()).click();
+  await other.button("Rename").click();
+  await expect(other.title).toHaveValue("Rotate seedlings");
+  await expect(other.button("Save title")).toBeDisabled();
+  await web.button("Delete").click();
+  await other.button("Keep my title").click();
+  await expect(web.card(text.trim())).toBeVisible();
+  await other.button("Save title").click();
+  await expect(web.card("Rotate seedlings")).toBeVisible();
+  await expect(web.button("Delete task")).toBeDisabled();
+  await web.button("Cancel").click();
+  await web.rename(text);
+  await other.button("Delete").click();
+  await other.button("Delete task").click();
+  await expect(web.card("Rotate seedlings")).toHaveCount(0);
+  await expect(web.card("Bed plan west")).toContainText("Completed");
+  await web.card("Bed plan west").click();
+  await web.rename(text);
+  await web.button("Close task").click();
+  await web.button("Unsaved edits").click();
+  const copies = page.getByRole("dialog", { name: "Unsaved edits" });
+  const removed = "Task title · Garden plan · Last reviewed as “Rotate seedlings”";
+  const neighbor = "Task title · Garden plan · Last reviewed as “Bed plan west”";
+  await expect(copies.getByRole("textbox", { name: removed })).toHaveValue(text);
+  await expect(copies.getByRole("textbox", { name: neighbor })).toHaveValue(text);
+  await copies
+    .getByRole("button", { name: "Discard local copy · Unsaved edits · " + removed })
+    .click();
+  await expect(page.getByRole("dialog", { name: "Discard changes?" })).toContainText(removed);
+  await web.button("Discard changes").click();
+  await expect(copies.getByRole("textbox", { name: removed })).toHaveCount(0);
+  await expect(copies.getByRole("textbox", { name: neighbor })).toHaveValue(text);
+  await copies.getByRole("button", { name: "Close", exact: true }).click();
+  await web.card("Bed plan west").click();
+  await web.button("Rename").click();
+  await expect(web.title).toHaveValue(text);
+  await web.button("Discard edit").click();
+  await web.button("Discard changes").click();
+  await web.button("Close task").click();
+  await expect(web.button("Unsaved edits")).toHaveCount(0);
+  await expect(other.card("Bed plan west")).toContainText("Completed");
+  await expect(other.card(text.trim())).toHaveCount(0);
+});
+
+test("manual task titles stay local across dismissal and blocker navigation", async ({
+  workspace,
+  page,
+}) => {
+  const held = Promise.withResolvers<() => void>();
+  await page.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { command, id } = JSON.parse(String(message));
+      if (command?.type === "editWork" && command.edit.action === "rename")
+        held.resolve(() => socket.send(JSON.stringify({ id, error: "Rename refused." })));
+      else server.send(message);
+    });
+  });
+  const desktop = await workspace.open(peer);
+  const other = taskBoard(desktop);
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Garden plan");
+  await input.press("Enter");
+  await expect(page.getByText("Received: Garden plan", { exact: true })).toBeVisible();
+  const { open, button, title, card, create, rename } = taskBoard(page);
+  const canLeave = () =>
+    page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  await open();
+  await create("Water garden");
+  await create("Connect hose");
+  await button("Task").click();
+  await title.fill("  New bed  ");
+  await title.press("Escape");
+  expect(await canLeave()).toBe(false);
+  await button("Task").click();
+  await expect(title).toHaveValue("  New bed  ");
+  await expect(button("Create task")).toBeDisabled();
+  await button("Close task").click();
+  await button("Unsaved edits").click();
+  const discard = page.getByRole("button", {
+    name: /^Discard local copy · Unsaved edits · New task · Started in “.+”$/,
+  });
+  await discard.click();
+  await button("Keep editing").click();
+  await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue("  New bed  ");
+  await discard.click();
+  await button("Discard changes").click();
+  await expect(button("Unsaved edits")).toHaveCount(0);
+  expect(await canLeave()).toBe(true);
+  await card("Water garden").click();
+  await rename("  Water roses  ");
+  await other.open();
+  await other.card("Water garden").click();
+  await other.button("Edit blockers").click();
+  await desktop.getByRole("button", { name: /Add blocker for Water garden/ }).click();
+  await desktop.getByLabel("Blocked by").selectOption({ index: 1 });
+  await other.button("Add").click();
+  await expect(button("Depends on Connect hose")).toBeVisible();
+  await expect(button("Save title")).toBeEnabled();
+  await expect(title).toHaveValue("  Water roses  ");
+  await button("Save title").click();
+  const reject = await held.promise;
+  await button("Depends on Connect hose").click();
+  reject();
+  await expect(button("Rename")).toBeEnabled();
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
+  await button("Rename").click();
+  await expect(title).toHaveValue("Connect hose");
+  await page.getByRole("button", { name: /Prerequisite for .*Water garden/ }).click();
+  await button("Rename").click();
+  await expect(title).toHaveValue("  Water roses  ");
+  await button("Open parent thread").click();
+  await open();
+  await card("Water garden").click();
+  await button("Rename").click();
+  await expect(title).toHaveValue("  Water roses  ");
+  await title.fill("Water garden");
+  expect(await canLeave()).toBe(true);
+  await expect(button("Save title")).toBeDisabled();
 });
