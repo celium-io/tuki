@@ -349,6 +349,7 @@ test("a paired phone can only append feedback in its selected conversation", asy
   t.after(stop);
   const id = phone.views[0].selected;
   const draft = phone.views[0].threads[id]!.draft;
+  const revision = phone.views[0].threads[id]!.diffRevision ?? 0;
   const action = {
     type: "appendDiffComments",
     draft,
@@ -388,13 +389,13 @@ test("a paired phone can only append feedback in its selected conversation", asy
   const fresh = (await connect(id)).views[0].threads;
   assert.equal(fresh[side]!.draft, "Private note");
   assert.equal(fresh[id]!.draft, [draft, action.feedback].filter(Boolean).join("\n\n"));
-  const comment = { id: crypto.randomUUID(), revision: 0, feedback: "Keep this path" };
+  const comment = { id: crypto.randomUUID(), revision, feedback: "Keep this path" };
   const review = { ...action, draft: fresh[id]!.draft, feedback: { comments: [comment] } };
   await assert.rejects(thread(phone, side).act(review), /unavailable on a paired phone/);
   await thread(phone, id).act(review);
   await thread(phone, id).act(review);
   const confirmed = phone.views.findLast((view) => view.threads?.[id])!.threads![id]!;
-  assert.equal(confirmed.diffRevision, 1);
+  assert.equal(confirmed.diffRevision, revision + 1);
   assert.equal(confirmed.draft, review.draft + "\n\n" + comment.feedback);
   assert.ok(!JSON.stringify(phone.views).includes(comment.id));
   const plan = {
