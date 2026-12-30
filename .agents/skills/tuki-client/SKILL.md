@@ -7,6 +7,10 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+Disconnect once erased private sketches without warning and left both buttons disabled when the reply stalled. Explain local loss before confirmation, bound the wait and never retry automatically. In the [phone whiteboard tests](../../../e2e/conversations/whiteboard.spec.ts), hold the request through Back and separately drop the reply after delivery. Check local storage, the synced draft and the other device’s access. Revocation and expiry must still clear local work.
+
+Resizing the sidebar or switching hosts once lost a pending disconnect. Keep it with the paired device. In the [workspace test](../../../e2e/pairing/workspace.spec.ts), check keyboard focus while both buttons are disabled and reach retry in a short window. Return from a [linked host](../../../e2e/pairing/hosts.spec.ts) before rejecting the request.
+
 A browser once asked for a fresh link after a proxy outage and kept that warning after the link changed. In the [pairing feedback tests](../../../e2e/pairing/pair-feedback.spec.ts), reject a superseded link, check the alert after editing and retry the same invitation after a temporary failure. Keep session expiry and revocation separate from attempt errors.
 
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
