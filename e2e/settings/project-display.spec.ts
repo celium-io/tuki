@@ -43,7 +43,7 @@ test("removing and reopening a project updates Settings in both windows", async 
       window.tuki.remote.request({
         type: "thread",
         threadId,
-        action: { type: "setDraft", draft: "First words" },
+        action: { type: "setDraft", draft: "First words", draftRevision: 0 },
       }),
     threadId,
   );

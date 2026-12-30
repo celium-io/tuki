@@ -1,5 +1,5 @@
 use crate::runtime::{
-    Arc, Hub, Imported, MarkImported, Result, Usage, Viewer, ViewerRole, agent_tools, json, phones,
+    Arc, Hub, Imported, MarkImported, Result, Usage, Viewer, ViewerRole, agent_tools, phones,
     project_actions, projects, schedules, terminal, tracked, unifier, uuid, workflows, workspace,
     worktrees,
 };
@@ -95,10 +95,7 @@ impl Hub {
             }
             Cmd::Apps { action } => {
                 v.check_connected()?;
-                return self
-                    .personal_apps(action)
-                    .await
-                    .map(|value| Reply::Apps(Box::new(value)));
+                return self.personal_apps(v, action).await;
             }
             Cmd::Board { thread_id, action } => {
                 if v.selected != thread_id && v.watching.as_deref() != Some(&thread_id) {

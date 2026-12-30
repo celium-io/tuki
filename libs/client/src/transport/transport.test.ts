@@ -38,7 +38,7 @@ type Packet = {
   command?: {
     type: string;
     threadId?: string;
-    action?: { type: string; draft?: string };
+    action?: { type: string; draft?: string; afterDraft?: number };
     handoffPosition?: number;
     operation?: ProjectActionCommand;
   };
@@ -97,7 +97,17 @@ class Socket {
     this.onopen();
   }
   receive(packet: object) {
-    this.onmessage({ data: JSON.stringify(packet) });
+    this.onmessage({
+      data: JSON.stringify(packet, (key, value) => {
+        if (key !== "threads" || !value) return value;
+        return Object.fromEntries(
+          Object.entries(value).map(([id, thread]) => [
+            id,
+            thread && typeof thread === "object" ? { draftRevision: 0, ...thread } : thread,
+          ]),
+        );
+      }),
+    });
   }
 }
 Object.assign(globalThis, { WebSocket: Socket });
@@ -515,7 +525,7 @@ test("a new desktop renderer restores unacknowledged text without replaying a pr
   const { client, ws } = await open();
   assert.deepEqual(
     ws.sent.slice(1).map((p) => p.command?.action),
-    [{ type: "setDraft", draft: "Latest text", draftGeneration: 2 }],
+    [{ type: "setDraft", draftRevision: 0, draft: "Latest text", draftGeneration: 2 }],
   );
   ws.receive({ id: ws.last.id, value: null });
   await tick();
@@ -529,6 +539,55 @@ test("a new desktop renderer restores unacknowledged text without replaying a pr
   assert.equal(conflict.client.remote.canReload?.(), false);
   conflict.client.remote.dismissRecovered?.("Unsynced edit");
   assert.equal(conflict.client.remote.canReload?.(), true);
+});
+
+test("desktop reload keeps a moved inline file when the text returns to its original value", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  async function open() {
+    const client = platform(async () => ({ url: "mock", token: "test" }), {} as Native);
+    setWindow({ tuki: client });
+    const start = client.remote.start();
+    await tick();
+    const ws = currentSocket();
+    ws.open();
+    ws.receive({
+      view: {
+        selected: "id",
+        threads: {
+          id: {
+            id: "id",
+            draft: "xx",
+            draftFiles: [{ id: "file", at: 1 }],
+            draftGeneration: 2,
+            draftRevision: 3,
+          },
+        },
+        chat: {},
+        outbox: { queue: [], images: [{ id: "file", data: "QQ==", mimeType: "text/plain" }] },
+      },
+    });
+    await start;
+    return { client, ws };
+  }
+  const first = await open();
+  first.ws.close();
+  const files = [{ id: "file", at: 0 }];
+  setDraft("id", "x", files);
+  setDraft("id", "xx", files);
+  const { client, ws } = await open();
+  assert.deepEqual(displayedThread().draftFiles, files);
+  assert.deepEqual(ws.last.command?.action, {
+    type: "setDraft",
+    draft: "xx",
+    draftFiles: files,
+    draftGeneration: 2,
+    draftRevision: 3,
+  });
+  assert.equal(client.remote.canReload?.(), false);
+  ws.receive({ id: ws.last.id, value: null });
+  await tick();
+  assert.equal(client.remote.canReload?.(), true);
+  assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
 });
 
 test("desktop restores its selection without replacing the legacy import key", async (t) => {
@@ -664,7 +723,13 @@ test("foreground refresh drops a suspended phone socket and only resends the lat
   next.receive({ view });
   assert.deepEqual(
     next.sent.slice(1).map((packet) => packet.command),
-    [{ type: "thread", threadId: "log", action: { type: "setDraft", draft: "offline edit" } }],
+    [
+      {
+        type: "thread",
+        threadId: "log",
+        action: { type: "setDraft", draftRevision: 0, draft: "offline edit" },
+      },
+    ],
   );
   lateClose({ code: 1006 });
   const ping = remote.request({ type: "ping" });
@@ -1310,7 +1375,7 @@ test("a pending edit stays user-authored across a stale suggestion and reconnect
   reopened.receive({ view });
   checkEdit();
   const save = reopened.last;
-  assert.deepEqual(save.command?.action, { type: "setDraft", draft });
+  assert.deepEqual(save.command?.action, { type: "setDraft", draftRevision: 0, draft });
   reopened.receive({ id: save.id, value: null });
   await tick();
   reopened.receive({ view });
@@ -1476,7 +1541,7 @@ test("a draft save clears only its own warning after the latest edit is safe", a
   ws.receive({
     view: {
       selected: "id",
-      threads: { id: { id: "id", draft: "" } },
+      threads: { id: { id: "id", draft: "" }, other: { id: "other", draft: "" } },
       chat: {},
       outbox: { images: [], queue: [] },
       entries: { length: 0, changed: [] },
@@ -1500,14 +1565,20 @@ test("a draft save clears only its own warning after the latest edit is safe", a
   await tick();
   assert.equal(useChats.getState().error, warning);
   ws.receive({ id: save("other", "second"), value: null });
+  const retry = ws.sent.at(-2)!;
+  assert.equal(retry.command?.action?.draft, "first");
+  ws.receive({ id: retry.id, error: warning });
   await tick();
   assert.equal(useChats.getState().error, warning);
   const old = save("id", "third");
-  const current = save("id", "fourth");
+  remote.setDraft("id", "fourth");
+  t.mock.timers.tick(200);
+  assert.equal(ws.last.id, old);
   ws.receive({ id: old, value: null });
   await tick();
   assert.equal(useChats.getState().error, warning);
-  ws.receive({ id: current, value: null });
+  assert.equal(ws.last.command?.action?.draft, "fourth");
+  ws.receive({ id: ws.last.id, value: null });
   await tick();
   assert.equal(useChats.getState().error, undefined);
   ws.receive({ id: save("id", "fifth"), error: warning });
@@ -1558,7 +1629,10 @@ test("offline edits survive a failed send and reconnect without resubmitting", a
   ws.receive({ id: saving.id, value: null });
   await tick();
   ws.receive({
-    view: { selected: "id", threads: { id: { id: "id", draft: "offline", handoffPosition: 4 } } },
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", draft: "offline", draftRevision: 1, handoffPosition: 4 } },
+    },
   });
   assert.equal(displayedThread().draft, "latest");
   t.mock.timers.tick(200);
@@ -1709,7 +1783,12 @@ test("offline draft edits retain live file positions and never restore removed a
     { id: "added", at: 10 },
   ];
   assert.deepEqual(displayedThread().draftFiles, draftFiles);
-  assert.deepEqual(currentSocket().last.command?.action, { type: "setDraft", draft, draftFiles });
+  assert.deepEqual(currentSocket().last.command?.action, {
+    type: "setDraft",
+    draftRevision: 0,
+    draft,
+    draftFiles,
+  });
   assert.deepEqual(
     displayedChat().images.map((image) => image.id),
     ["kept", "added"],
@@ -1943,12 +2022,20 @@ test("desktop restart needs an acknowledged draft, idle work and a live connecti
   ws.receive({ id: ws.last.id, value: null });
   await safe;
   assert.equal(run.mock.callCount(), 1);
+  client.remote.setDraft("id", "Local changes");
+  ws.receive({
+    view: { selected: "id", threads: { id: { id: "id", draft: "Other edit", draftRevision: 5 } } },
+  });
+  await assert.rejects(restart(), /syncing/);
+  client.remote.dismissRecovered?.("Local changes");
+  await restart();
+  assert.equal(run.mock.callCount(), 2);
   ws.close();
   await assert.rejects(restart(), /syncing/);
-  assert.equal(run.mock.callCount(), 1);
+  assert.equal(run.mock.callCount(), 2);
 });
 
-test("manual backup waits for its own draft acknowledgement and never exports offline", async (t) => {
+test("backups wait for the edit present at the start and manual export refuses offline", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const save = t.mock.fn(async () => "saved.tuki");
   const daily = t.mock.fn(async (enabled = true) => ({ enabled, directory: "copies" }));
@@ -1972,7 +2059,14 @@ test("manual backup waits for its own draft acknowledgement and never exports of
   await tick();
   const ws = currentSocket();
   ws.open();
-  ws.receive({ view: { selected: "id", outbox: { queue: [], images: [] }, chat: {} } });
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", draft: "" } },
+      outbox: { queue: [], images: [] },
+      chat: {},
+    },
+  });
   await start;
   assert.equal(ws.sent.length, 1, "transport startup alone must never initiate a desktop import");
   client.remote.setDraft("id", "first");
@@ -2001,6 +2095,28 @@ test("manual backup waits for its own draft acknowledgement and never exports of
   assert.equal(restore.mock.callCount(), 0);
   assert.equal(await client.backups.restore("reviewed"), "restored-reviewed");
   assert.equal(restore.mock.callCount(), 1);
+  for (const enabled of [undefined, true]) {
+    client.remote.setDraft("id", "A");
+    t.mock.timers.tick(200);
+    const active = ws.last;
+    client.remote.setDraft("id", "AB");
+    const before = daily.mock.callCount();
+    const backup = client.backups.daily(enabled);
+    assert.equal(ws.last, active);
+    if (enabled) client.remote.setDraft("id", "ABC");
+    ws.receive({ id: active.id, value: null });
+    await tick();
+    assert.equal(ws.last.command?.action?.draft, enabled ? "ABC" : "AB");
+    assert.equal(daily.mock.callCount(), before, "The daily backup must include the queued edit");
+    client.remote.setDraft("id", "ABCD");
+    ws.receive({ id: ws.last.id, value: null });
+    await tick();
+    assert.equal(ws.last.command?.action?.draft, "ABCD");
+    assert.equal(daily.mock.callCount(), before + 1, "Later typing cannot hold the backup open");
+    await backup;
+    ws.receive({ id: ws.last.id, value: null });
+    await tick();
+  }
   ws.close();
   await assert.rejects(client.backups.export(), /Wait for your drafts/);
   assert.equal(save.mock.callCount(), 1);
@@ -3635,7 +3751,14 @@ async function openDraftPhone() {
       view: {
         selected: "id",
         remoteAccess: { id: "phone" },
-        threads: { id: { id: "id", draft: "", draftGeneration } },
+        threads: {
+          id: {
+            id: "id",
+            draft: "",
+            draftGeneration,
+            draftRevision: draftGeneration === 3 ? 0 : 2,
+          },
+        },
         chat: {},
         outbox: { queue: [], images: [] },
       },
@@ -3661,12 +3784,15 @@ test("a paired save clears the warning and the tab copy only for the acknowledge
   await tick();
   assert.match(sessionStorage.getItem(key)!, /first/);
   const earlier = save("second");
-  const current = save("latest");
+  api.remote.setDraft("id", "latest");
+  t.mock.timers.tick(200);
+  assert.equal(ws.last.id, earlier);
   ws.receive({ id: earlier, value: null });
   await tick();
   assert.equal(owner.chats.getState().error, "Save failed");
   assert.match(sessionStorage.getItem(key)!, /latest/);
-  ws.receive({ id: current, value: null });
+  assert.equal(ws.last.command?.action?.draft, "latest");
+  ws.receive({ id: ws.last.id, value: null });
   await tick();
   assert.equal(owner.chats.getState().error, undefined);
   assert.equal(sessionStorage.getItem(key), null);
@@ -3682,7 +3808,7 @@ test("a consumed generation removes only the submitted edit and revocation erase
     assert.equal(ws.last.command?.action?.type, "submit");
     assert.deepEqual(
       ws.sent.at(-2)?.command?.action,
-      { type: "setDraft", draft: "original", draftGeneration: 3 },
+      { type: "setDraft", draftRevision: 0, draft: "original", draftGeneration: 3 },
       "Guard the first save before Send",
     );
     if (newer) actions.setDraft("id", "a newer edit");
@@ -3803,3 +3929,411 @@ for (const submit of [false, true])
       assert.equal(owner.chats.getState().recoveredDrafts, undefined);
     },
   );
+
+test("continuous edits wait for the writer's revision before a queued Send", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { owner, ws } = await openDraftPhone();
+  const actions = chatActions(owner);
+  const current = () => owner.chats.getState().threads.id!;
+  const publish = (draft: string, draftRevision: number, draftGeneration = 3) =>
+    ws.receive({
+      view: {
+        selected: "id",
+        threads: { id: { id: "id", draft, draftGeneration, draftRevision } },
+      },
+    });
+  actions.setDraft("id", "R");
+  t.mock.timers.tick(200);
+  const first = ws.last;
+  actions.setDraft("id", "Ri");
+  t.mock.timers.tick(200);
+  publish("R", 1);
+  actions.setDraft("id", "River");
+  const sent = actions.submit(current(), "River");
+  assert.equal(ws.last, first);
+  assert.equal(current().draft, "River");
+  ws.receive({ id: first.id, value: null });
+  await tick();
+  const save = ws.sent.at(-2)!;
+  assert.deepEqual(save.command?.action, {
+    type: "setDraft",
+    draft: "River",
+    draftRevision: 1,
+    draftGeneration: 3,
+  });
+  const submit = ws.last;
+  assert.equal(submit.command?.action?.type, "submit");
+  assert.equal(submit.command?.action?.afterDraft, 1);
+  actions.setDraft("id", "Next");
+  publish("River", 2);
+  ws.receive({ id: save.id, value: null });
+  await tick();
+  t.mock.timers.tick(300);
+  assert.equal(ws.last, submit);
+  publish("", 3, 4);
+  ws.receive({ id: submit.id, value: null });
+  assert.equal(await sent, true);
+  t.mock.timers.tick(200);
+  assert.equal(current().draft, "Next");
+  assert.deepEqual(ws.last.command?.action, {
+    type: "setDraft",
+    draft: "Next",
+    draftRevision: 3,
+    draftGeneration: 4,
+  });
+  assert.equal(owner.chats.getState().recoveredDrafts, undefined);
+});
+
+for (const phase of ["debounce", "pending", "offline", "after echo"] as const)
+  test("a competing replacement during " + phase + " keeps the local copy separate", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { owner, ws, api } = await openDraftPhone();
+    const actions = chatActions(owner);
+    actions.setDraft("id", "Local");
+    if (phase !== "debounce") t.mock.timers.tick(200);
+    const save = ws.last;
+    if (phase === "after echo")
+      ws.receive({
+        view: {
+          selected: "id",
+          threads: { id: { id: "id", draft: "Local", draftGeneration: 3, draftRevision: 1 } },
+        },
+      });
+    actions.setDraft("id", "Local changes");
+    let target = ws;
+    if (phase === "offline") {
+      ws.close();
+      t.mock.timers.tick(250);
+      await tick();
+      target = currentSocket();
+      target.open();
+    }
+    const count = target.sent.length;
+    target.receive({
+      view: {
+        selected: "id",
+        remoteAccess: { id: "phone" },
+        threads: {
+          id: {
+            id: "id",
+            draft: "Shared",
+            draftGeneration: 3,
+            draftRevision: phase === "after echo" ? 2 : 1,
+          },
+        },
+        chat: {},
+        outbox: { queue: [], images: [] },
+      },
+    });
+    if (phase === "pending") ws.receive({ id: save.id, error: "The draft changed." });
+    if (phase === "after echo") ws.receive({ id: save.id, value: null });
+    await tick();
+    t.mock.timers.tick(500);
+    assert.equal(owner.chats.getState().threads.id?.draft, "Shared");
+    assert.deepEqual(owner.chats.getState().recoveredDrafts, ["Local changes"]);
+    assert.equal(target.sent.length, count);
+    assert.match(sessionStorage.getItem("tuki.unsavedDrafts")!, /Local changes/);
+    api.remote.dismissRecovered?.("Local changes");
+    assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
+    assert.equal(owner.chats.getState().threads.id?.draft, "Shared");
+  });
+
+test("an older server cannot receive an unguarded replacement or a dependent send", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { owner, ws } = await openDraftPhone();
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", draft: "", draftGeneration: 3, draftRevision: undefined } },
+    },
+  });
+  const actions = chatActions(owner);
+  actions.setDraft("id", "Kept locally");
+  t.mock.timers.tick(200);
+  assert.match(owner.chats.getState().error ?? "", /Update the Tuki host/);
+  assert.equal(await actions.submit(owner.chats.getState().threads.id!, "Kept locally"), false);
+  assert.equal(ws.sent.length, 1);
+  assert.match(sessionStorage.getItem("tuki.unsavedDrafts")!, /Kept locally/);
+});
+
+for (const newer of [false, true])
+  test(
+    "a matching echo followed by rejection releases the stale base, newer typing " + newer,
+    async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const { owner, ws, api } = await openDraftPhone();
+      const actions = chatActions(owner);
+      actions.setDraft("id", "Same");
+      const synced = api.remote.syncDraft("id");
+      const save = ws.last;
+      ws.receive({
+        view: {
+          selected: "id",
+          threads: { id: { id: "id", draft: "Same", draftGeneration: 3, draftRevision: 1 } },
+        },
+      });
+      if (newer) actions.setDraft("id", "Same path");
+      ws.receive({ id: save.id, error: "" });
+      await assert.rejects(synced, /Check your draft/);
+      t.mock.timers.tick(300);
+      assert.equal(ws.last, save);
+      assert.equal(owner.chats.getState().threads.id?.draft, "Same");
+      assert.deepEqual(owner.chats.getState().recoveredDrafts, newer ? ["Same path"] : []);
+      actions.setDraft("id", "Explicit edit");
+      t.mock.timers.tick(200);
+      assert.deepEqual(ws.last.command?.action, {
+        type: "setDraft",
+        draft: "Explicit edit",
+        draftGeneration: 3,
+        draftRevision: 1,
+      });
+    },
+  );
+
+for (const offline of [true, false])
+  test("editing past a waiting Send keeps both texts, disconnected " + offline, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { owner, ws } = await openDraftPhone();
+    const actions = chatActions(owner);
+    actions.setDraft("id", "First");
+    t.mock.timers.tick(200);
+    const save = ws.last;
+    actions.setDraft("id", "Intended");
+    const pending = actions.submit(owner.chats.getState().threads.id!, "Intended");
+    actions.setDraft("id", "Newer");
+    ws.receive({
+      view: {
+        selected: "id",
+        threads: { id: { id: "id", draft: "First", draftGeneration: 3, draftRevision: 1 } },
+      },
+    });
+    if (offline) ws.close();
+    else ws.receive({ id: save.id, value: null });
+    assert.equal(await pending, false);
+    assert.deepEqual(owner.chats.getState().recoveredDrafts, ["Intended"]);
+    assert.equal(owner.chats.getState().threads.id?.draft, "Newer");
+    if (!offline) assert.equal(ws.last.command?.action?.draft, "Newer");
+    assert.ok(!ws.sent.some((p) => p.command?.action?.type === "submit"));
+  });
+
+for (const outcome of ["conflict", "failed save", "saved", "revoked"] as const)
+  test(
+    "a superseded immediate Send preserves both edits except on revocation: " + outcome,
+    async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const { owner, ws, api } = await openDraftPhone();
+      const actions = chatActions(owner);
+      actions.setDraft("id", "Intended");
+      if (outcome === "saved") {
+        t.mock.timers.tick(200);
+        ws.receive({
+          view: {
+            selected: "id",
+            threads: { id: { id: "id", draft: "Intended", draftGeneration: 3, draftRevision: 1 } },
+          },
+        });
+        ws.receive({ id: ws.last.id, value: null });
+        await tick();
+      }
+      const pending = actions.submit(owner.chats.getState().threads.id!, "Intended");
+      const save = ws.sent.at(-2)!;
+      const submit = ws.last;
+      assert.equal(submit.command?.action?.type, "submit");
+      actions.setDraft("id", "Newer");
+      if (outcome === "revoked") ws.onclose?.({ code: 4401 });
+      else {
+        if (outcome === "conflict")
+          ws.receive({
+            view: {
+              selected: "id",
+              threads: { id: { id: "id", draft: "Shared", draftGeneration: 3, draftRevision: 1 } },
+            },
+          });
+        if (outcome !== "saved") ws.receive({ id: save.id, error: "Save failed" });
+        ws.receive({ id: submit.id, error: "Message not sent" });
+      }
+      assert.equal(await pending, false);
+      const key = "tuki.unsavedDrafts";
+      const state = owner.chats.getState();
+      if (outcome === "revoked") {
+        assert.equal(sessionStorage.getItem(key), null);
+        assert.equal(state.recoveredDrafts, undefined);
+        return;
+      }
+      assert.equal(state.threads.id?.draft, outcome === "conflict" ? "Shared" : "Newer");
+      assert.deepEqual(
+        state.recoveredDrafts,
+        outcome === "conflict" ? ["Newer", "Intended"] : ["Intended"],
+      );
+      assert.match(sessionStorage.getItem(key)!, /Intended/);
+      assert.match(sessionStorage.getItem(key)!, /Newer/);
+      assert.equal(api.remote.canReload?.(), false);
+      api.remote.dismissRecovered?.("Intended");
+      assert.equal(api.remote.canReload?.(), false);
+      if (outcome === "conflict") {
+        api.remote.dismissRecovered?.("Newer");
+        assert.equal(api.remote.canReload?.(), true);
+        assert.equal(sessionStorage.getItem(key), null);
+      }
+    },
+  );
+
+for (const action of [
+  "newSideChat",
+  "stashPrompt",
+  "restoreStashedPrompt",
+  "attachImages",
+] as const)
+  test(action + " waits for the latest edit even behind another save", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { owner, ws, api } = await openDraftPhone();
+    const actions = chatActions(owner);
+    actions.setDraft("id", "/side A");
+    t.mock.timers.tick(200);
+    const first = ws.last;
+    const draft = "/side AB";
+    actions.setDraft("id", draft);
+    const pending =
+      action === "newSideChat"
+        ? actions.newSideChat("id", undefined, "AB", draft)
+        : action === "attachImages"
+          ? actions.attachImages(owner.chats.getState().threads.id!, [], { draft, at: 0 })
+          : api.remote.request({
+              type: "thread",
+              threadId: "id",
+              action:
+                action === "stashPrompt"
+                  ? { type: action, draft }
+                  : { type: action, draft, id: "stashed" },
+            });
+    assert.equal(ws.last, first);
+    function confirm(draft: string, draftRevision: number) {
+      ws.receive({
+        view: {
+          selected: "id",
+          threads: { id: { id: "id", draft, draftGeneration: 3, draftRevision } },
+        },
+      });
+      ws.receive({ id: ws.last.id, value: null });
+    }
+    confirm("/side A", 1);
+    await tick();
+    assert.equal(ws.last.command?.action?.draft, draft);
+    assert.equal(ws.last.command?.action?.type, "setDraft");
+    confirm(draft, 2);
+    await tick();
+    assert.equal(ws.last.command?.action?.type ?? ws.last.command?.type, action);
+    ws.receive({ id: ws.last.id, value: "child" });
+    await pending;
+  });
+
+test("a side chat cannot consume a matching command after a competing edit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { owner, ws } = await openDraftPhone();
+  const actions = chatActions(owner);
+  const draft = "/side Garden";
+  actions.setDraft("id", draft);
+  const pending = actions.newSideChat("id", undefined, "Garden", draft);
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", draft, draftGeneration: 3, draftRevision: 1 } },
+    },
+  });
+  ws.receive({ id: ws.last.id, error: "Stale draft" });
+  await assert.rejects(pending, /Check your draft/);
+  assert.ok(!ws.sent.some((packet) => packet.command?.type === "newSideChat"));
+});
+
+test("a competing edit preserves shared file positions and refuses the waiting diff append", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { owner, ws, api } = await openDraftPhone();
+  const actions = chatActions(owner);
+  function publish(draft: string, at: number, draftRevision: number) {
+    ws.receive({
+      view: {
+        selected: "id",
+        threads: {
+          id: {
+            id: "id",
+            draft,
+            draftGeneration: 3,
+            draftRevision,
+            draftFiles: [{ id: "map", at }],
+          },
+        },
+      },
+    });
+  }
+  publish("Route", 2, 0);
+  const draft = "My route";
+  actions.setDraft("id", draft, [{ id: "map", at: 5 }]);
+  const append = api.remote.request({
+    type: "thread",
+    threadId: "id",
+    action: { type: "appendDiffComments", draft, feedback: "Check the crossing." },
+  });
+  const save = ws.last;
+  assert.equal(save.command?.action?.type, "setDraft");
+  publish("New route", 7, 1);
+  ws.receive({ id: save.id, error: "The draft changed." });
+  await assert.rejects(append, /Check your draft/);
+  assert.equal(ws.last, save);
+  const state = owner.chats.getState();
+  assert.equal(state.threads.id?.draft, "New route");
+  assert.deepEqual(state.threads.id?.draftFiles, [{ id: "map", at: 7 }]);
+  assert.deepEqual(state.recoveredDrafts, [draft]);
+  assert.equal(api.remote.canReload?.(), false);
+});
+
+for (const order of ["view first", "send reply first", "both replies first"] as const)
+  for (const typing of [false, true])
+    test(
+      "a stale Send cannot recover someone else's submitted text, newer typing " +
+        typing +
+        ", " +
+        order,
+      async (t) => {
+        t.mock.timers.enable({ apis: ["setTimeout"] });
+        const { owner, ws, api } = await openDraftPhone();
+        const publish = (draft: string, draftGeneration: number, draftRevision: number) =>
+          ws.receive({
+            view: {
+              selected: "id",
+              threads: { id: { id: "id", draft, draftGeneration, draftRevision } },
+            },
+          });
+        publish("Shared", 3, 1);
+        const sent = chatActions(owner).submit(owner.chats.getState().threads.id!, "Shared");
+        assert.equal(ws.last.command?.action?.type, "submit");
+        if (typing) chatActions(owner).setDraft("id", "Next");
+        if (order === "view first") publish("", 4, 2);
+        ws.receive({ id: ws.last.id, error: "This draft changed or was already sent." });
+        assert.equal(await sent, false);
+        if (order === "send reply first") publish("", 4, 2);
+        if (order !== "view first" && typing) {
+          assert.equal(ws.last.command?.action?.draft, "Next");
+          ws.receive({ id: ws.last.id, error: "Previous generation" });
+          await tick();
+        }
+        if (order === "both replies first") {
+          publish("", 4, 2);
+          await tick();
+        }
+        assert.equal(owner.chats.getState().threads.id?.draft, typing ? "Next" : "");
+        assert.equal(owner.chats.getState().recoveredDrafts, undefined);
+        if (typing) {
+          assert.equal(api.remote.canReload?.(), false);
+          assert.deepEqual(ws.last.command?.action, {
+            type: "setDraft",
+            draft: "Next",
+            draftGeneration: 4,
+            draftRevision: 2,
+          });
+          ws.receive({ id: ws.last.id, value: null });
+          await tick();
+        }
+        assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
+        assert.equal(api.remote.canReload?.(), true);
+      },
+    );

@@ -94,6 +94,10 @@ pub(super) struct Metadata {
     // Shared across edits. A successful submit consumes this generation for every viewer.
     #[serde(default, rename = "draftGeneration")]
     pub draft_generation: u32,
+    // Text and inline positions change independently of submission. Adding and
+    // removing uploads is reconciled by ID, without replacing the text.
+    #[serde(default, rename = "draftRevision")]
+    pub draft_revision: u32,
     // This small placement list can move with edits without republishing file bytes.
     #[serde(default, rename = "draftFiles", skip_serializing_if = "Vec::is_empty")]
     pub draft_files: Vec<tuki_protocol::DraftFile>,

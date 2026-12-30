@@ -132,16 +132,45 @@ export function platform(
         draftWarning = undefined;
       }
     },
-    (id) => (sending.has(id) ? undefined : host.chats.getState().threads[id]?.draftGeneration),
+    (id) => host.chats.getState().threads[id],
+    (id) => sending.has(id),
+    (id, current, recoveredDrafts) =>
+      host.chats.setState((state) => ({
+        threads: { ...state.threads, [id]: current },
+        recoveredDrafts,
+      })),
     native && !limited ? (id) => host.chats.getState().threads[id]?.draft : undefined,
   );
-  const { drafts, recovered, dismissRecovered, markSubmitted, flush, setDraft } = edits;
+  const {
+    drafts,
+    saving,
+    savedRevisions,
+    keepCopy,
+    recovered,
+    dismissRecovered,
+    markSubmitted,
+    flush,
+    setDraft,
+  } = edits;
   const apply = reconcileViews(host, edits, {
     native,
     phone: !!phone,
     limited,
     canNotify: () => host === localHost,
   });
+  async function syncDraft(threadId: string) {
+    const edit = drafts.get(threadId);
+    if (!edit) return;
+    // A lost reply could replay this edit over a later append or replacement.
+    // Wait for it before applying the reviewed change.
+    const original = connection.socket;
+    flush();
+    const active = saving.get(threadId);
+    await active?.saving;
+    if (active !== edit && connection.socket === original) await edit.saving;
+    if (connection.socket !== original || !edit.confirmed || drafts.has(threadId))
+      throw new Error("Check your draft and try again.");
+  }
   function request<C extends WorkspaceCommand>(command: C): Promise<Reply<C>> {
     if (
       connection.ready &&
@@ -151,6 +180,19 @@ export function platform(
       drafts.get(command.threadId)?.draft.trim() === command.action.text.trim()
     )
       markSubmitted(command.threadId, command.action.draftGeneration);
+    // A command that consumes the displayed text cannot overtake a coalesced edit.
+    const dependency =
+      command.type === "newSideChat" && command.command != null
+        ? command.parentId
+        : command.type === "thread" &&
+            (command.action.type === "stashPrompt" ||
+              command.action.type === "restoreStashedPrompt" ||
+              command.action.type === "appendDiffComments" ||
+              (command.action.type === "attachImages" && command.action.insertion))
+          ? command.threadId
+          : undefined;
+    if (dependency && drafts.has(dependency))
+      return syncDraft(dependency).then(() => send(command));
     if (command.type === "watchThread") connection.watching = command.threadId;
     if (
       [
@@ -181,8 +223,47 @@ export function platform(
       return Promise.reject(new Error("Check your draft before adding comments."));
     if (connection.ready && command.type === "thread" && command.action.type === "submit") {
       const id = command.threadId;
+      const edit = drafts.get(id);
+      const active = saving.get(id);
+      if (edit && !active) return Promise.reject(new Error("Check your draft before sending."));
+      const current = host.chats.getState().threads[id];
+      const ownSave =
+        current?.draftRevision !== undefined && savedRevisions.get(id) === current.draftRevision;
+      const attempted = edit?.draft ?? (ownSave ? current?.draft : undefined);
+      const sentText = command.action.text;
+      function keepAttempt() {
+        const latest = host.chats.getState().threads[id];
+        if (
+          (edit || (drafts.has(id) && latest?.draftGeneration === current?.draftGeneration)) &&
+          attempted &&
+          attempted.trim() === sentText.trim() &&
+          !host.lifetime.signal.aborted &&
+          latest?.draft !== attempted
+        )
+          host.chats.setState({ recoveredDrafts: keepCopy(attempted) });
+      }
+      if (active && active !== edit) {
+        const original = connection.socket;
+        return active.saving!.then(() => {
+          if (connection.socket !== original || !edit || drafts.get(id) !== edit) {
+            keepAttempt();
+            throw new Error("Message not sent. Check your draft before sending.");
+          }
+          return request(command);
+        });
+      }
       sending.add(id);
-      return send(command).finally(() => sending.delete(id));
+      return send(
+        edit ? { ...command, action: { ...command.action, afterDraft: edit.revision } } : command,
+      )
+        .catch((error) => {
+          keepAttempt();
+          throw error;
+        })
+        .finally(() => {
+          sending.delete(id);
+          if (drafts.has(id)) flush();
+        });
     }
     const terminal =
       command.type === "projectActions" && command.operation.type === "run"
@@ -199,6 +280,11 @@ export function platform(
     }
     return send(command);
   }
+  const canReload = () =>
+    !recovered().length &&
+    !drafts.size &&
+    !sending.size &&
+    Array.from(linkedViewers).every((viewer) => viewer.canReload?.() !== false);
   return {
     capabilities,
     panelStorage: limited ? undefined : native ? "local" : "session",
@@ -227,7 +313,7 @@ export function platform(
         host,
         edits,
         connection,
-        sending,
+        canReload,
         hasTerminals: () => !!(shells.size || sessionTerminals.size),
       },
     ),
@@ -239,11 +325,7 @@ export function platform(
       return browserOrigin;
     },
     remote: {
-      canReload: () =>
-        !recovered().length &&
-        !drafts.size &&
-        !sending.size &&
-        Array.from(linkedViewers).every((viewer) => viewer.canReload?.() !== false),
+      canReload,
       // A suspended WebView can retain an apparently open socket for minutes.
       // A new view refreshes grants and selection and only retries draft edits.
       resume: limited
@@ -257,17 +339,7 @@ export function platform(
         host.chats.setState({ recoveredDrafts: dismissRecovered(value) });
       },
       setDraft,
-      async syncDraft(threadId) {
-        const edit = drafts.get(threadId);
-        if (!edit) return;
-        // A lost reply could replay this edit over a later append or replacement.
-        // Wait for it before applying the reviewed change.
-        const original = connection.socket;
-        flush();
-        await edit.saving;
-        if (connection.socket !== original || drafts.has(threadId))
-          throw new Error("Check your draft and try again.");
-      },
+      syncDraft,
       start: () =>
         connection.start({
           edits,

@@ -628,3 +628,49 @@ test("every listed output is ignored and temporary names stay short", async () =
   const temp = taskTemp(root, base.path);
   assert.match(basename(temp), /^tuki-task-[0-9a-f]{8}$/);
 });
+
+test("the mutation runner requires the intended assertion even when the log or cause quotes it", () => {
+  using f = fixture();
+  const root = join(f.mine, "libs/client/src/chat");
+  const runner = fileURLToPath(new URL("./run-mutations.ts", import.meta.url));
+  write(
+    join(root, "diagram.ts"),
+    "export const hidden = (entries) => !entries.at(-1)?.isIntersecting;",
+  );
+  const run = (body: string) => {
+    write(
+      join(root, "diagram.test.ts"),
+      `
+      import { test } from "node:test";
+      import assert from "node:assert/strict";
+      import { hidden } from "./diagram.ts";
+      test("only visible diagrams reach a worker and cancelled rows cannot publish", { timeout: 100 }, async () => {
+        if (!hidden([])) { ${body} }
+      });
+      `,
+    );
+    const result = spawnSync(process.execPath, [runner, "diagrams"], {
+      cwd: f.mine,
+      encoding: "utf8",
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined, TUKI_TASK_TEMP_BASE: f.base },
+    });
+    assert.match(result.stdout, /Baseline passed for src\/chat\/diagram.ts/);
+    return result;
+  };
+  const message = "hidden rows must not start the renderer";
+  const detected = run(`await assert.doesNotReject(Promise.reject(Error("No")), "${message}");`);
+  assert.equal(detected.status, 0, detected.stderr);
+  assert.match(detected.stdout, /Detected omitted/);
+  for (const body of [
+    "return;",
+    `console.log("${message}"); assert.fail("unrelated failure");`,
+    `await assert.doesNotReject(Promise.reject(Error("${message}")), "unrelated failure");`,
+    `throw Error("${message}");`,
+    "await new Promise(resolve => setTimeout(resolve, 250));",
+  ]) {
+    const result = run(body);
+    assert.equal(result.status, 1, body);
+    assert.doesNotMatch(result.stdout, /Detected omitted/);
+    assert.match(result.stderr, /Expected only the mutation to trip the assertion/);
+  }
+});

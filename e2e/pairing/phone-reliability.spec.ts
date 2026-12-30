@@ -13,6 +13,7 @@ async function network(page: Page) {
     drop: false,
     holdReplies: false,
     holdViews: false,
+    heldDraft: "",
     offline: false,
     connections: 0,
     actions: [] as string[],
@@ -36,6 +37,11 @@ async function network(page: Page) {
     });
     host.onMessage((m) => {
       if (state.drop) return;
+      if (state.holdReplies) {
+        const view = JSON.parse(String(m)).view;
+        const draft = view?.threads?.[view.selected]?.draft;
+        if (typeof draft === "string") state.heldDraft = draft;
+      }
       if (state.holdReplies || (state.holdViews && JSON.parse(String(m)).view))
         delayed.push(() => ws.send(m));
       else ws.send(m);
@@ -108,7 +114,11 @@ test("a second viewer cannot consume an already sent shared draft", async ({ pag
     await button(page, "Send message").click();
     await expect.poll(() => net.actions.includes("submit")).toBe(true);
     net.resume();
-    await expect(page.getByText(/draft.*changed|already sent/i)).toBeVisible();
+    await expect(
+      page.getByRole("alert").filter({ hasText: /draft.*changed|already sent/i }),
+    ).toBeVisible();
+    await expect(box(page)).toHaveValue("");
+    await expect(page.getByText("Unsynced text from a changed conversation")).toHaveCount(0);
     await expect(desktop.getByText("Received: same draft")).toHaveCount(1);
   } finally {
     await close();
@@ -329,6 +339,36 @@ test("chat shows waiting threads and Threads reopens outside Inbox", async ({
     await button(desktop, "Deny").click();
     await button(page, "Threads").click();
     await expect(page.getByRole("searchbox")).toHaveValue("");
+  } finally {
+    await close();
+  }
+});
+
+test("a conflicting phone edit stays available for review beside the shared draft", async ({
+  page,
+  workspace,
+}) => {
+  const net = await network(page);
+  const { desktop, close } = await openPhone(workspace, page);
+  try {
+    await box(desktop).fill("Route");
+    await expect(box(page)).toHaveValue("Route");
+    net.holdReplies = true;
+    await box(desktop).fill("Follow the river");
+    await expect.poll(() => net.heldDraft).toBe("Follow the river");
+    await box(page).fill("Check the bridge");
+    await expect.poll(() => net.actions.includes("setDraft")).toBe(true);
+    net.resume();
+    const copy = page.getByText("Unsynced text from a changed conversation");
+    await expect(copy).toBeVisible();
+    await copy.tap();
+    await expect(page.getByText("Check the bridge", { exact: true })).toBeVisible();
+    for (const viewer of [page, desktop]) await expect(box(viewer)).toHaveValue("Follow the river");
+    await button(page, "Discard local copy").tap();
+    await expect(copy).toHaveCount(0);
+    await box(page).fill("Follow the river and check the bridge");
+    await expect(box(desktop)).toHaveValue("Follow the river and check the bridge");
+    expect(net.actions).not.toContain("submit");
   } finally {
     await close();
   }

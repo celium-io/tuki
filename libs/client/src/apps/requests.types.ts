@@ -1,5 +1,6 @@
 import type { Platform } from "../platform/platform";
 import type {
+  AppBuilderAction,
   AppCommand,
   AppRows,
   AppChat,
@@ -17,6 +18,9 @@ type Replies = WorkspaceReplies<never, never, never>;
 type Family = "github" | "apps" | "repository" | "codeCheckpoints";
 type Actions<K extends Family> = Extract<WorkspaceCommand, { type: K }>["action"]["type"];
 export type AllReplies = Exact<SameKeys<WorkspaceCommand["type"], keyof Replies>>;
+export type BuilderActions = Exact<
+  SameKeys<AppBuilderAction["type"], keyof Replies["apps"]["builder"]>
+>;
 export type AllActions = Exact<
   {
     [K in Family]: SameKeys<Actions<K>, keyof Replies[K]>;
@@ -58,6 +62,8 @@ function contracts(
   request<string>({ type: "apps", action: { type: "list", after: null } });
   // @ts-expect-error A reconnect must never publish a draft.
   page({ type: "publish", app: "notes", revision: 1 });
+  // @ts-expect-error Reconnecting must never repeat a suggestion or cancel one.
+  page({ type: "builder", action: { type: "stop", id: "once" } });
   // @ts-expect-error An unrestricted action could write.
   page(action);
   const target = { app: "notes", published: 1, view: "List" };

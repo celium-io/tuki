@@ -383,7 +383,7 @@ pub enum Operation {
     CreateSideChat {
         thread: Value,
         outbox: Value,
-        consume_command: bool,
+        consumed_revision: Option<u32>,
     },
     OrganizeThreads {
         changes: Vec<(String, Option<Value>)>,

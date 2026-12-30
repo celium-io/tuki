@@ -83,7 +83,15 @@ test("ACP v1 steering targets one live turn, preserves the queue, attachment and
   await assert.rejects(act({ ...action, text: "  " }), /Enter a direction/);
   await assert.rejects(act({ ...action, text: "x".repeat(32001) }), /Enter a direction/);
   await assert.rejects(act({ ...action, turnId: "stale" }), /no longer available/);
+  const generation = other.client.views[0].threads[id]!.draftGeneration;
   await act({ type: "submit", text: "Next request" });
+  // Start the next edit only once this viewer has seen the consumed draft.
+  await t.waitFor(() =>
+    assert.equal(
+      other.client.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.draftGeneration,
+      generation! + 1,
+    ),
+  );
   await other.act({ type: "setDraft", draft: "Unsent message" });
   await other.act({
     type: "attachImages",

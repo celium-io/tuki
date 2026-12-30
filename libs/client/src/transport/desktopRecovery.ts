@@ -7,13 +7,13 @@ type DesktopSession = {
   host: Host;
   edits: ReturnType<typeof pendingDrafts>;
   connection: { readonly ready: boolean; readonly pending: number };
-  sending: ReadonlySet<string>;
+  canReload(): boolean;
   hasTerminals(): boolean;
 };
 
 export function desktopRecovery(
   { updates, backups }: Pick<Native, "updates" | "backups">,
-  { host, edits: { drafts, syncDrafts }, connection, sending, hasTerminals }: DesktopSession,
+  { host, edits: { drafts, syncDrafts }, connection, canReload, hasTerminals }: DesktopSession,
 ): Pick<Platform, "updates" | "backups"> {
   return {
     updates: updates
@@ -23,7 +23,7 @@ export function desktopRecovery(
             if (action === "restart") {
               await syncDrafts();
               const state = host.chats.getState();
-              if (!connection.ready || drafts.size || sending.size || connection.pending)
+              if (!connection.ready || !canReload() || connection.pending)
                 throw Error("Wait for pending changes to finish syncing.");
               if (
                 hasTerminals() ||

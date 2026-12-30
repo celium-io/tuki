@@ -34,19 +34,33 @@ export type AgentMessages = "off" | "onRequest" | "automatic";
 
 export type AppAction = { "type": "create", } | { "type": "edit", } | { "type": "toggle", field: string, } | { "type": "delete", } | { "type": "purge", };
 
+export type AppBuilderAction = { "type": "open", target: AppRevision | null, } | { "type": "suggest", target: AppRevision | null, id: string, text: string, history: Array<AppBuilderMessage>, } | { "type": "stop", id: string, } | { "type": "save", target: AppRevision | null, definition: AppDesign, } | { "type": "history", target: AppRevision, before: number | null, } | { "type": "recover", target: AppRevision, checkpoint: number, } | { "type": "discard", target: AppRevision, } | { "type": "restore", target: AppRevision, version: number, } | { "type": "previewVersion", target: AppRevision, version: number, };
+
+export type AppBuilderMessage = { question: string, answer: string, };
+
 export type AppChat = { failedQuestion: string | null, agents: { [key in string]: Array<string> }, settings: AppWriteSettings, history: Array<AppExchange>, older: boolean, pending: AppPending | null, error: string | null, };
 
 export type AppChatAction = { "type": "read", before: string | null, } | { "type": "configure", revision: number, policy: AppPolicy, } | { "type": "send", agent: string, model: string, text: string, revision: number, selection: Array<AppRowKey>, scope: AppScope, } | { "type": "resolve", id: string, approve: boolean, } | { "type": "stop", id: string, };
 
 export type AppChatResult = { "type": "answer", } | { "type": "saved", count: number, } | { "type": "declined", } | { "type": "pending", };
 
-export type AppCommand = { "type": "chat", target: AppTarget, action: AppChatAction, } | { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
+export type AppCheckpoint = { revision: number, name: string, };
+
+export type AppCollection = { id: string, fields: Array<AppField>, };
+
+export type AppCommand = { "type": "builder", action: AppBuilderAction, } | { "type": "chat", target: AppTarget, action: AppChatAction, } | { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
+
+export type AppDesign = { format: number, name: string, collections: Array<AppCollection>, views: Array<AppViewSpec>, };
+
+export type AppEditor = { current: AppDesign | null, draft: AppDesign | null, available: boolean, };
 
 export type AppExchange = { id: string, question: string, answer: string, agent: string, model: string, scope: AppScope, selected: number, result: AppChatResult, };
 
 export type AppField = { id: string, label: string, required: boolean, kind: AppFieldKind, };
 
 export type AppFieldKind = { "type": "text", } | { "type": "integer", } | { "type": "boolean", } | { "type": "money", currency: string, } | { "type": "image", } | { "type": "references", collection: string, };
+
+export type AppHistory = { drafts: Array<AppCheckpoint>, versions: Array<AppVersion>, };
 
 export type AppLayout = "table" | "list" | "gallery";
 
@@ -60,11 +74,13 @@ export type AppReceipt = { id: string, revision: number, published: number | nul
 
 export type AppRecords = { "type": "list", trash: boolean, after: AppRowKey | null, } | { "type": "create", fields: { [key in string]: AppValue }, } | { "type": "edit", row: AppRowKey, set: { [key in string]: AppValue }, clear: Array<string>, } | { "type": "setFlag", row: AppRowKey, field: string, value: boolean, } | { "type": "delete", row: AppRowKey, } | { "type": "restore", row: AppRowKey, };
 
-export type AppReplies = { list: Array<AppSummary>, open: AppPage, createDraft: AppReceipt, publish: AppReceipt, records: RecordReply, chat: ChatReply, };
+export type AppReplies = { builder: BuilderReplies, list: Array<AppSummary>, open: AppPage, createDraft: AppReceipt, publish: AppReceipt, records: RecordReply, chat: ChatReply, };
 
 export type AppReviewChange = { view: string, before: AppRow | null, after: AppReviewRow, };
 
 export type AppReviewRow = { fields: { [key in string]: AppValue }, trashed: boolean, };
+
+export type AppRevision = { app: string, revision: number, };
 
 export type AppRow = { id: string, revision: number, fields: { [key in string]: AppValue }, };
 
@@ -76,13 +92,19 @@ export type AppRule = "deny" | "ask" | "agentDecides" | "automatic";
 
 export type AppScope = "selected" | "wholeApp";
 
+export type AppSuggestion = { answer: string, definition: AppDesign | null, };
+
 export type AppSummary = { id: string, name: string, revision: number, published: number | null, hasDraft: boolean, };
 
 export type AppTarget = { app: string, published: number, view: string, };
 
 export type AppValue = string | number | boolean | Array<string>;
 
+export type AppVersion = { version: number, created: number, };
+
 export type AppView = { id: string, collection: string, layout: AppLayout, fields: Array<AppField>, actions: Array<AppAction>, };
+
+export type AppViewSpec = { id: string, collection: string, layout: AppLayout, fields: Array<string>, actions: Array<AppAction>, };
 
 export type AppWriteSettings = { revision: number, policy: AppPolicy, };
 
@@ -169,6 +191,8 @@ export type BrowserState = { startup?: string, host: BrowserHost, activeId: stri
  * One browser tab as clients display it.
  */
 export type BrowserTab = { pdf?: string, previewWarning?: string, id: string, kind: TabKind, title: string, url: string, loading: boolean, error: string | null, canGoBack: boolean, canGoForward: boolean, agentOwned: boolean, desktopVisible?: boolean, blockedTransfer?: BlockedTransfer, dialog?: BrowserDialog, matches: FindMatches | null, };
+
+export type BuilderReplies = { open: AppEditor, suggest: AppSuggestion, stop: null, save: AppReceipt, history: AppHistory, recover: AppReceipt, discard: AppReceipt, restore: AppReceipt, previewVersion: AppDesign, };
 
 /**
  * A missing section retains the viewer's previous value.
@@ -749,7 +773,7 @@ export type TerminalEvent = { queued: boolean, jobId?: string, } | { data: strin
  */
 export type TerminalLogin = { name: string, args: Array<string>, env: { [key in string]: string }, };
 
-export type ThreadAction = { "type": "setOrganization", revision: string, review?: string, state: ThreadOrganization, } | { "type": "selectThread" } | { "type": "setArchived", archived: boolean, } | { "type": "deleteThread" } | { "type": "returnToParent", childId: string, } | { "type": "forkThread", cursorId: string | null, } | { "type": "importSession", listingId: string, sessionId: string, } | { "type": "stashPrompt", draft: string, } | { "type": "appendDiffComments", draft: string, feedback: string, } | { "type": "appendPlanComments", draft: string, comments: Array<PlanComment>, } | { "type": "restoreStashedPrompt", id: string, draft: string, } | { "type": "deleteStashedPrompt", id: string, } | { "type": "useSuggestion", id: string, } | { "type": "holdComposer", held: boolean, } | { "type": "insertDraftText", insertion: DraftInsertion, draftGeneration: number, draftFiles: Array<DraftFile>, text: string, } | { "type": "setDraft", draft: string, reviewed?: ReviewedDraft, draftGeneration?: number, draftFiles?: Array<DraftFile>, } | { "type": "pin", pinned: boolean, } | { "type": "clearSetup", target: SetupTarget, } | { "type": "setSetup", target: SetupTarget, setup: SessionSetup, } | { "type": "renameThread", title: string, } | { "type": "selectModel", from: string, provider: string, model: string | null, handoff: boolean, } | { "type": "setNextModel", provider: string, sessionId: string, selection: NextModel, } | { "type": "changeProvider", provider: string, } | { "type": "handoff", from: string, provider: string, } | { "type": "connect" } | { "type": "disconnect" } | { "type": "stop" } | { "type": "sendIndependent", expectedProvider: string, text: string, } | { "type": "setBrowserAccess", enabled: boolean, } | { "type": "removeImage", id: string, } | { "type": "appendBrowserFeedback", expectedProvider: string, draft: string, draftGeneration: number, attachmentIds: Array<string>, feedback: string, image: PromptImage, } | { "type": "attachImages", expectedProvider?: string, images: Array<PromptImage>, insertion?: DraftInsertion, } | { "type": "submit", draftGeneration?: number, expectedProvider?: string, expectedModel?: string, text: string, draftFiles?: Array<DraftFile>, nextModel?: NextModel, starterProvider?: string, emptyDraft?: boolean, suggestedDraftId?: string | null, links?: Array<string>, attachmentIds?: Array<string>, } | { "type": "continueTask", provider: string, taskId: string, message: string, } | { "type": "resumeInterrupted", resumeId: string, } | { "type": "scheduleQuotaResume", ticket: string, } | { "type": "cancelQuotaResume", ticket: string, } | { "type": "resumeQuota", ticket: string, } | { "type": "dismissQuota", ticket: string, } | { "type": "retryPrompt", ticket: string, } | { "type": "dismissPrompt", ticket: string, } | { "type": "steer", turnId: string, text: string, } | { "type": "resumeQueue" } | { "type": "editQueued", id: string, revision?: string, text: string, links: Array<string>, fileOffsets?: Array<number>, } | { "type": "moveQueued", id: string, revision?: string, order: Array<string>, beforeId: string | null, } | { "type": "removeQueued", id: string, revision?: string, } | { "type": "sendAttachments", targetId: string, targetTitle?: string, sourceFiles?: Array<DraftFile>, targetProvider: string, targetHandoffPosition?: number, attachmentIds: Array<string>, text: string | null, } | { "type": "closeListing", listingId: string, } | { "type": "respond", requestId: string, optionId: string | null, } | { "type": "answer", requestId: string, action: string, content: string | null, } | { "type": "rewindThread", cursorId: string, } | { "type": "listSessions", listingId?: string, cursor: string | null, } | { "type": "cancelWork", owner: string, kind: string, id: string, } | { "type": "cancelChild", sessionId: string, } | { "type": "deleteSession", listingId: string, sessionId: string, } | { "type": "inspectSession", listingId: string, sessionId: string, } | { "type": "archiveSession", listingId: string, sessionId: string, archived: boolean, } | { "type": "manageProviders", provider: string, sessionId: string, revision?: string, action: string, data: string | null, } | { "type": "setOption", configId: string, value: string, } | { "type": "confirmApproval", revision: string, value: string, };
+export type ThreadAction = { "type": "setOrganization", revision: string, review?: string, state: ThreadOrganization, } | { "type": "selectThread" } | { "type": "setArchived", archived: boolean, } | { "type": "deleteThread" } | { "type": "returnToParent", childId: string, } | { "type": "forkThread", cursorId: string | null, } | { "type": "importSession", listingId: string, sessionId: string, } | { "type": "stashPrompt", draft: string, } | { "type": "appendDiffComments", draft: string, feedback: string, } | { "type": "appendPlanComments", draft: string, comments: Array<PlanComment>, } | { "type": "restoreStashedPrompt", id: string, draft: string, } | { "type": "deleteStashedPrompt", id: string, } | { "type": "useSuggestion", id: string, } | { "type": "holdComposer", held: boolean, } | { "type": "insertDraftText", insertion: DraftInsertion, draftGeneration: number, draftFiles: Array<DraftFile>, text: string, } | { "type": "setDraft", draft: string, draftRevision?: number, reviewed?: ReviewedDraft, draftGeneration?: number, draftFiles?: Array<DraftFile>, } | { "type": "pin", pinned: boolean, } | { "type": "clearSetup", target: SetupTarget, } | { "type": "setSetup", target: SetupTarget, setup: SessionSetup, } | { "type": "renameThread", title: string, } | { "type": "selectModel", from: string, provider: string, model: string | null, handoff: boolean, } | { "type": "setNextModel", provider: string, sessionId: string, selection: NextModel, } | { "type": "changeProvider", provider: string, } | { "type": "handoff", from: string, provider: string, } | { "type": "connect" } | { "type": "disconnect" } | { "type": "stop" } | { "type": "sendIndependent", expectedProvider: string, text: string, } | { "type": "setBrowserAccess", enabled: boolean, } | { "type": "removeImage", id: string, } | { "type": "appendBrowserFeedback", expectedProvider: string, draft: string, draftGeneration: number, attachmentIds: Array<string>, feedback: string, image: PromptImage, } | { "type": "attachImages", expectedProvider?: string, images: Array<PromptImage>, insertion?: DraftInsertion, } | { "type": "submit", afterDraft?: number, draftGeneration?: number, expectedProvider?: string, expectedModel?: string, text: string, draftFiles?: Array<DraftFile>, nextModel?: NextModel, starterProvider?: string, emptyDraft?: boolean, suggestedDraftId?: string | null, links?: Array<string>, attachmentIds?: Array<string>, } | { "type": "continueTask", provider: string, taskId: string, message: string, } | { "type": "resumeInterrupted", resumeId: string, } | { "type": "scheduleQuotaResume", ticket: string, } | { "type": "cancelQuotaResume", ticket: string, } | { "type": "resumeQuota", ticket: string, } | { "type": "dismissQuota", ticket: string, } | { "type": "retryPrompt", ticket: string, } | { "type": "dismissPrompt", ticket: string, } | { "type": "steer", turnId: string, text: string, } | { "type": "resumeQueue" } | { "type": "editQueued", id: string, revision?: string, text: string, links: Array<string>, fileOffsets?: Array<number>, } | { "type": "moveQueued", id: string, revision?: string, order: Array<string>, beforeId: string | null, } | { "type": "removeQueued", id: string, revision?: string, } | { "type": "sendAttachments", targetId: string, targetTitle?: string, sourceFiles?: Array<DraftFile>, targetProvider: string, targetHandoffPosition?: number, attachmentIds: Array<string>, text: string | null, } | { "type": "closeListing", listingId: string, } | { "type": "respond", requestId: string, optionId: string | null, } | { "type": "answer", requestId: string, action: string, content: string | null, } | { "type": "rewindThread", cursorId: string, } | { "type": "listSessions", listingId?: string, cursor: string | null, } | { "type": "cancelWork", owner: string, kind: string, id: string, } | { "type": "cancelChild", sessionId: string, } | { "type": "deleteSession", listingId: string, sessionId: string, } | { "type": "inspectSession", listingId: string, sessionId: string, } | { "type": "archiveSession", listingId: string, sessionId: string, archived: boolean, } | { "type": "manageProviders", provider: string, sessionId: string, revision?: string, action: string, data: string | null, } | { "type": "setOption", configId: string, value: string, } | { "type": "confirmApproval", revision: string, value: string, };
 
 export type ThreadImpact = { tasks: number, unfinished: number, remoteTasks: number, subthreads: number, checkout: RetainedCheckout | null, 
 /**
@@ -850,7 +874,7 @@ export type WorkspaceCommand = { "type": "reviewIdleAgents" } | { "type": "disco
 /**
  * Only failures that a viewer can act on need a stable code.
  */
-export type WorkspaceErrorCode = "whiteboardChanged" | "planChanged" | "planReviewExpired" | "commentDraftLimit" | "modelPending" | "modelChanged" | "nextModelChanged" | "modelRequired" | "linkedHostsDisabled";
+export type WorkspaceErrorCode = "whiteboardChanged" | "draftChanged" | "planChanged" | "planReviewExpired" | "commentDraftLimit" | "modelPending" | "modelChanged" | "nextModelChanged" | "modelRequired" | "linkedHostsDisabled";
 
 export type WorkspaceFailure = { id: unknown, error: string, code?: WorkspaceErrorCode, };
 

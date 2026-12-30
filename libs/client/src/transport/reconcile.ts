@@ -79,9 +79,10 @@ export function reconcileViews(
         !opened.draft
       ) {
         remove(state.selected);
-        setDraft(selected, typed);
+        setDraft(selected, typed, undefined, opened);
       }
       const drop = (id: string) => {
+        edits.savedRevisions.delete(id);
         if (phone || native) return recover(id);
         if (drafts.get(id)?.draft.trim())
           unsaved = "The thread closed before your text was saved. Type it again.";
@@ -97,17 +98,7 @@ export function reconcileViews(
           continue;
         }
         if (notify) notifyThread(native?.notifications, state.threads[id], thread, selected, label);
-        // Another viewer may have sent an older version while our last
-        // edit was in flight. Keep a separate copy, never a sendable draft.
-        const edit = drafts.get(id);
-        const base = edit?.submitted ?? edit?.base;
-        if (base !== undefined && base !== thread.draftGeneration) recover(id);
-        // A second viewer can replace text without consuming its generation.
-        // Never overwrite that edit with the previous renderer's local copy.
-        else if (native && edit?.restored) {
-          if (thread.draft === edit.draft) remove(id);
-          else if (thread.draft !== edit.expected) recover(id);
-        }
+        edits.reconcile(id, thread);
         const pending = drafts.get(id);
         if (pending) {
           // Keep the local edit but reconcile files added or removed by another viewer.

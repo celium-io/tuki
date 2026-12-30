@@ -1,4 +1,5 @@
 pub(in crate::runtime) mod admin;
+mod app_builder;
 mod app_chat;
 mod apps;
 pub(in crate::runtime) mod commands;
@@ -16,8 +17,10 @@ pub(super) struct Viewer {
     comparison: Option<PendingReply>,
     remote: Option<PendingReply>,
     board: Option<PendingReply>,
+    builder: Option<PendingReply>,
     pub(super) connection: Arc<()>,
     held_composers: Vec<String>,
+    saved_drafts: HashMap<String, u32>,
     dictation_drafts: std::collections::HashSet<String>,
     pub(super) pending_actions: HashMap<String, terminal::PendingAction>,
     pub(super) terminals: HashMap<String, terminal::Terminal>,
@@ -45,6 +48,7 @@ impl Viewer {
             output,
             terminals: HashMap::new(),
             held_composers: Vec::new(),
+            saved_drafts: HashMap::new(),
             dictation_drafts: Default::default(),
             pending_actions: HashMap::new(),
             logins: HashMap::new(),
@@ -54,6 +58,7 @@ impl Viewer {
             comparison: None,
             remote: None,
             board: None,
+            builder: None,
             watching,
             selected,
             visuals: vec![],

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Reply } from "../platform/replies";
-import type { AppCommand, AppRecords, AppChatAction } from "@tuki/protocol";
+import type { AppCommand, AppRecords, AppChatAction, AppBuilderAction } from "@tuki/protocol";
 import { useChats } from "../chat/store";
 import { useHost } from "../host/host";
 
@@ -9,6 +9,10 @@ function message(error: unknown) {
 }
 
 type PageAction =
+  | {
+      type: "builder";
+      action: Extract<AppBuilderAction, { type: "open" | "history" | "previewVersion" }>;
+    }
   | Extract<AppCommand, { type: "list" | "open" }>
   | (Extract<AppCommand, { type: "records" }> & { change: Extract<AppRecords, { type: "list" }> })
   | (Extract<AppCommand, { type: "chat" }> & { action: Extract<AppChatAction, { type: "read" }> });

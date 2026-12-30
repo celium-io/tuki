@@ -240,7 +240,7 @@ test("app chat pins the selection, commits a reviewed batch once and keeps the c
       type: "records",
       target,
       change: { type: "list", trash: false, after },
-    }) as Promise<AppRows>;
+    });
   const firstPage = await page(null);
   assert.deepEqual(Object.keys(firstPage.items[0]!).sort(), ["fields", "id", "revision"]);
   assert.ok(firstPage.next);

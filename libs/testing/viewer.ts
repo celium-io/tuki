@@ -28,6 +28,8 @@ export async function connectViewer(
   onClose?: () => void,
 ) {
   const views: View[] = [];
+  // Tests may clear the event log while the viewer stays connected.
+  const revisions = new Map<string, number>();
   const terminals: { terminal: string; event: TerminalEvent }[] = [];
   const first = Promise.withResolvers<void>();
   const closed = Promise.withResolvers<void>();
@@ -56,6 +58,10 @@ export async function connectViewer(
     const { id, value, error, code, view, terminal, event } = JSON.parse(String(data));
     if (terminal) terminals.push({ terminal, event });
     if (view) {
+      for (const [id, thread] of Object.entries((view as View).threads ?? {})) {
+        if (thread?.draftRevision === undefined) revisions.delete(id);
+        else revisions.set(id, thread.draftRevision);
+      }
       views.push(view);
       first.resolve();
     }
@@ -69,13 +75,14 @@ export async function connectViewer(
     } else call.resolve(value);
   };
   await first.promise;
-  function requestRaw(command: unknown) {
+  function requestRaw(command: unknown, transform?: (json: string) => string) {
     if (disconnected) return Promise.reject(new Error("Viewer closed"));
     const id = ++sequence;
     return new Promise<unknown>((resolve, reject) => {
       pending.set(id, { resolve, reject });
       try {
-        socket.send(JSON.stringify({ id, command }));
+        const frame = JSON.stringify({ id, command });
+        socket.send(transform ? transform(frame) : frame);
       } catch (error) {
         pending.delete(id);
         reject(error);
@@ -92,7 +99,19 @@ export async function connectViewer(
       await closed.promise;
     },
     async request<C extends WorkspaceCommand>(command: C): Promise<FixtureReply<C>> {
-      const reply = await requestRaw(command);
+      // Ordinary typing uses this viewer's latest patch. Raw frames and explicit
+      // revisions let tests exercise legacy and stale drafts.
+      const frame =
+        command.type === "thread" &&
+        command.action.type === "setDraft" &&
+        !command.action.reviewed &&
+        command.action.draftRevision === undefined
+          ? {
+              ...command,
+              action: { ...command.action, draftRevision: revisions.get(command.threadId) },
+            }
+          : command;
+      const reply = await requestRaw(frame);
       if (
         command.type === "projects" &&
         !(reply && typeof reply === "object" && "root" in reply && typeof reply.root === "string")

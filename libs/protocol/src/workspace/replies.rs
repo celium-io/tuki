@@ -4,7 +4,7 @@ use super::*;
 // Keep the Rust result and its TypeScript lookup in one declaration. Never
 // deserialize these untagged alternatives by shape (several are identical).
 macro_rules! replies {
-    ($reply:ident, $map:ident { $($variant:ident: $ty:ty,)* }) => {
+    ($reply:ident, $map:ident { $($(#[$attr:meta])* $variant:ident: $ty:ty,)* }) => {
         #[derive(Serialize)]
         #[serde(untagged)]
         pub enum $reply { $($variant($ty),)* }
@@ -12,7 +12,7 @@ macro_rules! replies {
         #[derive(TS)]
         #[ts(export, export_to = "protocol.ts", rename_all = "camelCase")]
         #[allow(non_snake_case)]
-        pub struct $map { $(pub $variant: $ty,)* }
+        pub struct $map { $($(#[$attr])* pub $variant: $ty,)* }
     };
 }
 
@@ -62,7 +62,30 @@ replies!(GithubReply, GithubReplies {
     Write: GithubReceipt,
 });
 
+impl From<AppReply> for WorkspaceReply {
+    fn from(reply: AppReply) -> Self {
+        Self::Apps(Box::new(reply))
+    }
+}
+
+replies!(
+    BuilderReply,
+    BuilderReplies {
+        Open: AppEditor,
+        Suggest: AppSuggestion,
+        Stop: (),
+        Save: AppReceipt,
+        History: AppHistory,
+        Recover: AppReceipt,
+        Discard: AppReceipt,
+        Restore: AppReceipt,
+        PreviewVersion: AppDesign,
+    }
+);
+
 replies!(AppReply, AppReplies {
+    #[ts(as = "BuilderReplies")]
+    Builder: BuilderReply,
     List: Vec<AppSummary>,
     Open: AppPage,
     CreateDraft: AppReceipt,
@@ -361,6 +384,17 @@ mod tests {
         assert_eq!(
             to_value(AppReply::Chat(ChatReply::Changed)).unwrap(),
             Value::Null
+        );
+        let suggestion = AppSuggestion {
+            answer: "Ready".into(),
+            definition: None,
+        };
+        assert_eq!(
+            to_value(WorkspaceReply::from(AppReply::Builder(
+                BuilderReply::Suggest(suggestion)
+            )))
+            .unwrap(),
+            json!({"answer":"Ready","definition":null})
         );
         assert_eq!(
             to_value(GithubReply::List(GithubPage {

@@ -342,6 +342,7 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
               : "Disconnected from the Tuki host.",
           );
           ready = false;
+          edits.savedRevisions.clear();
           markDisconnected(host);
           for (const job of pending.values()) job.reject(err);
           pending.clear();

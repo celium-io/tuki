@@ -31,9 +31,12 @@ test("a failed viewer reports the handshake stage without exposing connection da
 
 async function viewer() {
   let id = 0;
+  let sent: unknown;
   const socket = {
     send(data: string) {
-      id = JSON.parse(data).id;
+      const frame = JSON.parse(data);
+      id = frame.id;
+      sent = frame.command;
     },
     close() {
       socket.onclose({ code: 1000 });
@@ -44,8 +47,28 @@ async function viewer() {
   const emit = (packet: object) => socket.onmessage({ data: JSON.stringify(packet) });
   const opening = connectViewer(socket as unknown as WebSocket, { token: "fixture" });
   emit({ view: {} });
-  return { client: await opening, emit, id: () => id };
+  return { client: await opening, emit, id: () => id, sent: () => sent };
 }
+
+test("typed draft edits use the latest revision and preserve explicit stale revisions", async () => {
+  const { client, emit, id, sent } = await viewer();
+  emit({ view: { threads: { notes: { draftRevision: 7 } } } });
+  const edit = {
+    type: "thread",
+    threadId: "notes",
+    action: { type: "setDraft", draft: "next" },
+  } as const;
+  const current = client.request(edit);
+  assert.deepEqual(sent(), { ...edit, action: { ...edit.action, draftRevision: 7 } });
+  emit({ id: id(), value: null });
+  await current;
+  const stale = { ...edit, action: { ...edit.action, draftRevision: 3 } };
+  const rejected = client.request(stale);
+  assert.deepEqual(sent(), stale);
+  emit({ id: id(), error: "Draft changed" });
+  await assert.rejects(rejected, /Draft changed/);
+  await client.close();
+});
 
 test("a failure stays a rejection even when its display text is empty", async () => {
   const { client, emit, id } = await viewer();

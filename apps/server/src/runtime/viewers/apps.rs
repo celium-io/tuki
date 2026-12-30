@@ -4,7 +4,10 @@ use crate::runtime::{Hub, LabFeature, Result, uuid};
 use crate::storage::{
     AppChange, AppOperation, AppResult, RecordChange, RecordOperation, RecordQuery,
 };
-use tuki_protocol::{AppCommand, AppPage, AppRecords, AppReply, AppRowKey, AppRows, RecordReply};
+use tuki_protocol::{
+    AppCommand, AppPage, AppReceipt, AppRecords, AppReply, AppRowKey, AppRows, RecordReply,
+    WorkspaceReply,
+};
 
 fn records(change: AppRecords) -> Result<RecordOperation> {
     let update = |row: AppRowKey, change| RecordOperation::Change {
@@ -41,13 +44,19 @@ fn records(change: AppRecords) -> Result<RecordOperation> {
 impl Hub {
     pub(super) async fn personal_apps(
         self: &std::sync::Arc<Self>,
+        viewer: &mut super::Viewer,
         action: AppCommand,
-    ) -> Result<AppReply> {
+    ) -> Result<WorkspaceReply> {
         self.data.lock().await.require_lab(LabFeature::Apps)?;
         let publish = matches!(action, AppCommand::Publish { .. });
         let op = match action {
+            AppCommand::Builder { action } => return self.app_builder(viewer, action).await,
             AppCommand::Chat { target, action } => {
-                return self.app_chat(target, action).await.map(AppReply::Chat);
+                return self
+                    .app_chat(target, action)
+                    .await
+                    .map(AppReply::Chat)
+                    .map(Into::into);
             }
             AppCommand::List { after } => AppOperation::Apps { after },
             AppCommand::Open {
@@ -64,7 +73,8 @@ impl Hub {
                 return Ok(AppReply::Open(AppPage {
                     name: definition.name().into(),
                     views: definition.visible_views(),
-                }));
+                })
+                .into());
             }
             AppCommand::CreateDraft {
                 name,
@@ -85,6 +95,23 @@ impl Hub {
                 operation: records(change)?,
             },
         };
+        self.execute_app(
+            op,
+            if publish {
+                AppReply::Publish
+            } else {
+                AppReply::CreateDraft
+            },
+        )
+        .await
+        .map(Into::into)
+    }
+
+    pub(super) async fn execute_app(
+        &self,
+        op: AppOperation,
+        receipt: impl FnOnce(AppReceipt) -> AppReply,
+    ) -> Result<AppReply> {
         let reply = match self.store.app(op).await? {
             AppResult::Catalog(entries) => {
                 return Ok(AppReply::List(
@@ -100,8 +127,7 @@ impl Hub {
                     next,
                 })));
             }
-            AppResult::Receipt(receipt) if publish => AppReply::Publish(receipt),
-            AppResult::Receipt(receipt) => AppReply::CreateDraft(receipt),
+            AppResult::Receipt(saved) => receipt(saved),
             AppResult::Row(_) => AppReply::Records(RecordReply::Changed),
             _ => return Err("Unexpected app response".into()),
         };

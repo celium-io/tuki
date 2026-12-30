@@ -43,6 +43,9 @@ impl Hub {
             .retain_composer(&self.store, &viewer.connection)
             .await?;
         viewer.check_connected()?;
+        let consumed_revision = command
+            .as_ref()
+            .map(|_| parent.meta.draft_revision.wrapping_add(1));
         let root = parent.meta.workspace.clone();
         let provider = Some(parent.meta.provider.clone());
         let extra = json!({"sideChat":true, "parentId":parent_id, "sideContext":parent.continuation_context(),
@@ -71,11 +74,13 @@ impl Hub {
             .run(CreateSideChat {
                 thread: json!(child.meta),
                 outbox: child.saved_queue(),
-                consume_command: command.is_some(),
+                consumed_revision,
             })
             .await?;
-        if command.is_some() {
-            d.thread(parent_id)?.meta.draft.clear();
+        if let Some(revision) = consumed_revision {
+            let parent = d.thread(parent_id)?;
+            parent.meta.draft.clear();
+            parent.meta.draft_revision = revision;
         }
         let id = child.id();
         d.threads.insert(id.clone(), child);

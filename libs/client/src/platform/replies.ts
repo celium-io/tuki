@@ -19,7 +19,9 @@ type AppResult<A extends AppCommand> = A extends { type: "records" }
   ? ReadResult<A["change"]["type"], "list", Replies["apps"]["records"]>
   : A extends { type: "chat" }
     ? ReadResult<A["action"]["type"], "read", Replies["apps"]["chat"]>
-    : Replies["apps"][A["type"]];
+    : A extends { type: "builder" }
+      ? Replies["apps"]["builder"][A["action"]["type"]]
+      : Replies["apps"][A["type"]];
 
 type ReadResult<Action, Read, Data> = Action extends Read ? NonNullable<Data> : null;
 type ProjectActionResult<A> = A extends "run" ? null : Replies["projectActions"];

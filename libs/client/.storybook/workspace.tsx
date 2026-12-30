@@ -170,11 +170,11 @@ export function setupWorkspace() {
   useModelReleases.setState({ refreshAfter: Infinity });
   const scores = useCodingScores.getState();
   useCodingScores.setState({ refreshAfter: Infinity });
-  const { list, onShow, onChange, watch, find } = browser;
+  const { state, onShow, onChange, watch, find } = browser;
   browser.watch = () => noop;
   browser.find = fn(async () => undefined);
   browser.onChange = browser.onShow = () => noop;
-  browser.list = async () => ({ host: "desktop", activeId: null, tabs: [] });
+  browser.state = { host: "desktop", activeId: null, tabs: [] };
   // A sketch outlives its story, and the menu says when one is saved.
   forgetSketches();
   request.mockClear();
@@ -245,7 +245,7 @@ export function setupWorkspace() {
   });
   return () => {
     Object.assign(window, { tuki: previous });
-    Object.assign(browser, { list, onShow, onChange, watch, find });
+    Object.assign(browser, { state, onShow, onChange, watch, find });
     useModelReleases.setState(releases, true);
     useCodingScores.setState(scores, true);
     useChats.setState(old, true);

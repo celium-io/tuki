@@ -49,6 +49,7 @@ impl Thread {
             && self.outbox.images.is_empty()
         {
             self.remember_layout(prompt.layout);
+            self.advance_draft();
             self.meta.draft = prompt.text;
             self.outbox_mut().images = prompt.images.into_iter().map(Attachment::from).collect();
             if let Some(offsets) = prompt.file_offsets {

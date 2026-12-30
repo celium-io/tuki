@@ -176,11 +176,26 @@ test("phone enrollment is owner-only, versioned, single-use and separate from lo
   assert.equal(host.labThreadProfiler, false);
   assert.equal(host.projectTitles?.[project.root], prefs.projectTitles?.[project.root]);
   assert.ok(desktop.views[0].threads[id]);
+  const revision = phone.views[0].threads[id]!.draftRevision;
+  assert.equal(typeof revision, "number");
+  assert.equal(revision, desktop.views[0].threads[id]?.draftRevision);
   await phone.request({
     type: "thread",
     threadId: id,
-    action: { type: "setDraft", draft: "Shared from phone" },
+    action: { type: "setDraft", draft: "Shared from phone", draftRevision: revision },
   });
+  assert.equal(
+    phone.views.findLast((view) => view.threads?.[id])?.threads?.[id]?.draftRevision,
+    revision! + 1,
+  );
+  await assert.rejects(
+    phone.request({
+      type: "thread",
+      threadId: id,
+      action: { type: "setDraft", draft: "Late", draftRevision: revision },
+    }),
+    /draft changed/i,
+  );
   await t.waitFor(() =>
     assert.ok(desktop.views.some((v) => v.threads?.[id]?.draft === "Shared from phone")),
   );
