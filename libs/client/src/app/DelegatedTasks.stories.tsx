@@ -684,8 +684,24 @@ export const ProjectActivityTimeline = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Task" }));
     const dialog = within(await within(document.body).findByRole("dialog", { name: "Add task" }));
     await userEvent.selectOptions(dialog.getByRole("combobox"), "routes");
-    await userEvent.type(dialog.getByRole("textbox"), "Audit redirects");
-    await userEvent.click(dialog.getByRole("button", { name: "Create task" }));
+    const title = dialog.getByRole("textbox", { name: "Task title" });
+    const create = dialog.getByRole("button", { name: "Create task" });
+    const pasted = "🌿".repeat(160) + "!";
+    await userEvent.click(title);
+    await userEvent.paste("Check\tnotes");
+    await expect(title).toHaveAccessibleDescription("Remove control characters from the title.");
+    await expect(create).toBeDisabled();
+    await userEvent.clear(title);
+    await userEvent.paste(pasted);
+    await expect(title).toHaveValue(pasted);
+    await expect(title).toHaveAccessibleDescription("1 character over the 160-character limit.");
+    await expect(create).toBeDisabled();
+    await userEvent.keyboard("{Backspace}");
+    await expect(title).toHaveValue("🌿".repeat(160));
+    await expect(create).toBeEnabled();
+    await userEvent.clear(title);
+    await userEvent.type(title, "Audit redirects");
+    await userEvent.click(create);
     const lane = within(await canvas.findByRole("region", { name: "Release checks" }));
     await expect(await lane.findByText("Audit redirects")).toBeVisible();
     await expect(linked.platform.remote.request).toHaveBeenCalledWith({
