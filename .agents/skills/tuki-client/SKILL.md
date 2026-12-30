@@ -7,6 +7,10 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+Disconnect once erased private sketches without warning and left both buttons disabled when the reply stalled. Explain local loss before confirmation, bound the wait and never retry automatically. In the [phone whiteboard tests](../../../e2e/conversations/whiteboard.spec.ts), hold the request through Back and separately drop the reply after delivery. Check local storage, the synced draft and the other device’s access. Revocation and expiry must still clear local work.
+
+Resizing the sidebar or switching hosts once lost a pending disconnect. Keep it with the paired device. In the [workspace test](../../../e2e/pairing/workspace.spec.ts), check keyboard focus while both buttons are disabled and reach retry in a short window. Return from a [linked host](../../../e2e/pairing/hosts.spec.ts) before rejecting the request.
+
 A browser once asked for a fresh link after a proxy outage and kept that warning after the link changed. In the [pairing feedback tests](../../../e2e/pairing/pair-feedback.spec.ts), reject a superseded link, check the alert after editing and retry the same invitation after a temporary failure. Keep session expiry and revocation separate from attempt errors.
 
 A delayed clipboard write once confirmed a replacement pairing code. Keep copy feedback separate from device errors and ignore late results after retry, refresh or expiry. In the [phone link journey](../../../e2e/pairing/phone-link.spec.ts), hold the first write in memory, replace the code and verify that only the new link pairs once. Keep test links out of traces and the system clipboard.
@@ -16,6 +20,8 @@ The paired client once replaced the chat with Threads even on a tablet. Size the
 A delayed viewer once sent a draft to a different model. Submit the model ID from the rendered conversation and verify it in Rust. Hold the viewer’s updates through **Done** and **Enter**, then change the model from a second viewer. In [session options](../../../e2e/conversations/session-options.spec.ts), check the draft and count prompts at the adapter before and after an explicit retry. Keep queued changes independent.
 
 The Tab hint once covered the end of a suggested prompt. In the [paired phone journey](../../../e2e/pairing/phone.spec.ts), check the text and tap target at 320, 390 and 430 CSS pixels. Verify that tapping inserts a shared draft without sending.
+
+Two saved prompts once looked identical on touch because only a hover title exposed their endings. In the [Stash journey](../../../e2e/conversations/stash.spec.ts), check the full text by touch and keyboard without editing the draft. Insert a new row from another viewer during deletion and verify the reviewed prompt disappears and its neighbor survives reopening.
 
 A direct model change once left a rejection above every thread. Use the selected conversation’s pending state, keep the draft and allow queued changes to run separately. Check [a held selection](../../../e2e/conversations/session-options.spec.ts) and [a late rejection](../../../libs/client/src/transport/transport.test.ts) after switching threads.
 
