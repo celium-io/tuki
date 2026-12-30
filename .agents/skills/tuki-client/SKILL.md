@@ -39,6 +39,8 @@ The Tab hint once covered the end of a suggested prompt. In the [paired phone jo
 
 Two saved prompts once looked identical on touch because only a hover title exposed their endings. In the [Stash journey](../../../e2e/conversations/stash.spec.ts), check the full text by touch and keyboard without editing the draft. Insert a new row from another viewer during deletion and verify the reviewed prompt disappears and its neighbor survives reopening.
 
+Stash once left a rejected save above unrelated threads. Keep feedback in the open review and leave other errors intact. In the [Stash feedback tests](../../../e2e/conversations/stash-feedback.spec.ts), lose the request and the reply separately. Check the draft in both viewers before an explicit repeat. A reusable prompt can legitimately appear twice. Stash can work before the scripted agent starts. Wait for its model to appear before testing that nothing reaches the agent.
+
 A late Stash reply once moved focus to Message, so Enter sent the draft instead of opening a preview. Hold the reply while forwarding live patches. Check the next key and the scripted agent's receipts. Remove the focused row from another viewer and check its successor. For a prompt taller than the panel, verify that Cancel is both focused and visible.
 
 A direct model change once left a rejection above every thread. Use the selected conversation’s pending state, keep the draft and allow queued changes to run separately. Check [a held selection](../../../e2e/conversations/session-options.spec.ts) and [a late rejection](../../../libs/client/src/transport/transport.test.ts) after switching threads.
