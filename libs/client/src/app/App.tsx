@@ -67,6 +67,7 @@ import {
   toolIcons,
   PanelTabs,
   SideMenu,
+  SideChatFeedback,
   SideChatActions,
   ThreadDetails,
   useSidePanel,
@@ -878,6 +879,7 @@ function ConnectedWorkspace({
                 </button>
               </header>
               {!sideError && errorStrip}
+              {!(compact && side) && <SideChatFeedback panel={panel} />}
               {exportError && (
                 <div className="error-strip" role="alert">
                   Couldn’t save the Markdown file. Choose a folder you can write to and try again.
@@ -938,6 +940,7 @@ function ConnectedWorkspace({
               <div className="side-view" onFocusCapture={markSide} onPointerDownCapture={markSide}>
                 <PanelTabs panel={panel} />
                 {sideError && errorStrip}
+                {compact && <SideChatFeedback panel={panel} />}
                 {side === "details" ? (
                   <ThreadDetails key={selected} panel={panel} />
                 ) : side === "timeline" ? (
@@ -1008,7 +1011,7 @@ function ConnectedWorkspace({
                     <Chat
                       visible={!page}
                       key={side}
-                      secondary
+                      sidePromptRef={panel.focusSidePrompt}
                       thread={sideThread}
                       chat={sideChat}
                       onAgents={() => setPage("agents")}

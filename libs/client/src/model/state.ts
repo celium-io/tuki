@@ -76,6 +76,13 @@ export interface Conversation {
 }
 export type RecoveredDraft = { id: string; threadId?: string; text: string };
 
+export interface SideChatNotice {
+  pending?: symbol;
+  created?: string;
+  error?: string;
+  unconfirmed?: boolean;
+}
+
 export interface State {
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
@@ -106,6 +113,7 @@ export interface State {
   selected: string;
   error?: string;
   errorSource?: { type: "folder" } | { type: "answer"; parentId: string; childId: string };
+  sideChatNotices?: ReadonlyMap<string, SideChatNotice>;
   exportErrors?: ReadonlyMap<string, symbol>;
 }
 

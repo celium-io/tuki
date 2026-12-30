@@ -271,3 +271,8 @@
 .desk[data-compact="true"] :is(#navigation, #tools) {
   min-width: 100% !important;
 }
+.created-side-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

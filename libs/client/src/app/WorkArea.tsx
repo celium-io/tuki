@@ -120,7 +120,7 @@ interface ChatProps extends ResultActions {
   closeSearch?: () => void;
   jump?: TranscriptJump;
   onJumped?: () => void;
-  secondary?: boolean;
+  sidePromptRef?: React.RefCallback<HTMLTextAreaElement>;
   onSideChat?: (draft: string, command?: string) => Promise<void>;
 }
 function StartupStatus({ chat }: { chat: Conversation }) {
@@ -530,7 +530,7 @@ function ProjectHeading({
   thread,
   chat,
   secondary,
-}: Pick<ChatProps, "thread" | "chat" | "secondary">) {
+}: Pick<ChatProps, "thread" | "chat"> & { secondary: boolean }) {
   const { newScratch, newThread } = useChatActions();
   const projects = useProjectChoices();
   const offline = useChats((s) => s.disconnected);
@@ -602,9 +602,10 @@ export function Chat({
   closeSearch,
   jump,
   onJumped,
-  secondary,
+  sidePromptRef,
   onSideChat,
 }: ChatProps) {
+  const secondary = !!sidePromptRef;
   const host = useHost();
   const { id } = thread;
   const replacePrompt = useRef<((value: string | UserPrompt) => void) | null>(null);
@@ -665,7 +666,7 @@ export function Chat({
       modelPicker={modelPicker}
       visible={visible}
       key={thread.handoffPosition}
-      secondary={secondary}
+      sidePromptRef={sidePromptRef}
       onSideChat={onSideChat}
       thread={thread}
       chat={chat}

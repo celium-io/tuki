@@ -366,14 +366,10 @@ interface Props {
   thread: Thread;
   chat: Conversation;
   onFiles?: () => void;
-  secondary?: boolean;
+  sidePromptRef?: React.RefCallback<HTMLTextAreaElement>;
   onSideChat?: (draft: string, command?: string) => Promise<void>;
   onAgents?: () => void;
   onSetup?: () => void;
-}
-function focusSidePrompt(input: HTMLTextAreaElement | null) {
-  // The chat can arrive after keyboard navigation has already focused its tab.
-  if (!document.activeElement?.matches(".panel-tab")) input?.focus();
 }
 
 function DetectedProviders({ choose }: { choose: () => void }) {
@@ -452,9 +448,10 @@ export function Composer({
   onFiles,
   onAgents,
   onSetup,
-  secondary,
+  sidePromptRef,
   onSideChat,
 }: Props) {
+  const secondary = !!sidePromptRef;
   const host = useHost();
   const { chooseSuggestion, connect, dismissPrompt, respond, retryPrompt, stop, submit } =
     useChatActions();
@@ -1019,7 +1016,7 @@ export function Composer({
               }
               aria-label={secondary ? "Side message" : "Message"}
               autoFocus={editor.history.key === 0 ? !secondary : editor.history.focused}
-              ref={secondary && editor.history.key === 0 ? focusSidePrompt : undefined}
+              ref={editor.history.key === 0 ? sidePromptRef : undefined}
               aria-description={
                 prediction
                   ? touch
