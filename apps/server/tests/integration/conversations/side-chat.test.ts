@@ -9,6 +9,7 @@ import {
   primary,
   profileDir,
   restartAfter,
+  thread,
   type View,
 } from "@tuki/testing/workspace-rpc";
 
@@ -17,8 +18,7 @@ useServer();
 test("side chats isolate the live parent, context, tabs and returned draft", async (t) => {
   const { views, request } = primary;
   const parentId = views[0].selected;
-  const act = (threadId: string, action: ThreadAction) =>
-    request({ type: "thread", threadId, action });
+  const act = (threadId: string, action: ThreadAction) => thread(primary, threadId).act(action);
   const wait = async (predicate: (view: View) => unknown) => {
     await t.waitFor(() => assert.ok(views.some(predicate), String(predicate)), { timeout: 15000 });
     return views.find(predicate)!;

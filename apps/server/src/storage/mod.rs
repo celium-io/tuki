@@ -282,6 +282,16 @@ pub enum Operation {
         data: Option<tuki_protocol::ProjectResource>,
         previous: Option<String>,
     },
+    HomeDraft {
+        request: String,
+        fingerprint: String,
+    },
+    CreateHomeDraft {
+        request: String,
+        fingerprint: String,
+        thread: Value,
+        folder: Option<tuki_protocol::ProjectFolder>,
+    },
     RegisterFolder {
         folder: tuki_protocol::ProjectFolder,
         thread: Option<Value>,
@@ -391,12 +401,14 @@ pub enum Operation {
     },
     ArchiveThreads {
         ids: Vec<String>,
+        boards: BoardVersions,
         owner: String,
         archived: bool,
         replacement: Option<(tuki_protocol::ProjectFolder, Value)>,
     },
     Remove {
         ids: Vec<String>,
+        boards: BoardVersions,
         parent: Option<String>,
         replacement: Option<(tuki_protocol::ProjectFolder, Value)>,
     },
@@ -465,4 +477,11 @@ impl sqlite::Sqlite {
     pub(crate) fn app_json(&mut self, op: AppOperation) -> Result<Value> {
         Ok(serde_json::to_value(self.app(op)?)?)
     }
+}
+
+pub(crate) type BoardVersions = std::collections::BTreeMap<String, Option<[u8; 32]>>;
+
+pub(crate) fn board_version(data: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(data).into()
 }

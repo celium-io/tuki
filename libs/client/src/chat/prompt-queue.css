@@ -90,6 +90,10 @@
 .share-panel .row {
   flex-wrap: wrap;
 }
+.share-panel .queue-files {
+  max-height: 18vh;
+  overflow-y: auto;
+}
 .prompt-queue .queue-row {
   flex-wrap: wrap;
 }

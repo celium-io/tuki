@@ -2,6 +2,7 @@ import { expect, fn, waitFor, within } from "storybook/test";
 import type { HomePlacement } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { chat, request, root, setupWorkspace, thread } from "../../.storybook/workspace";
+import { ReplyLost } from "../platform/platform";
 import { useChats } from "../chat/store";
 import { createHost, HostContext } from "../host/host";
 import { arrangeHome } from "../model/home";
@@ -174,7 +175,7 @@ export const NoProjects = meta.story({
     await userEvent.type(canvas.getByRole("textbox", { name: "New prompt" }), "Plan a walk");
     await userEvent.click(open);
     await expect(requests()).toEqual([
-      { type: "newScratch", provider: null, draft: "Plan a walk" },
+      { type: "openHomeDraft", requestId: expect.any(String), root: null, draft: "Plan a walk" },
     ]);
   },
 });
@@ -201,11 +202,10 @@ export const PromptInProject = meta.story({
     await userEvent.type(prompt, "{Enter}");
     await expect(requests()).toEqual([
       {
-        type: "newThread",
+        type: "openHomeDraft",
         root: coast,
-        provider: null,
+        requestId: expect.any(String),
         draft: "Check tides\nand wind",
-        parentId: null,
       },
     ]);
     await waitFor(() => expect(prompt).toHaveValue(""));
@@ -264,7 +264,7 @@ export const ReopenedPrompt = meta.story({
     await userEvent.click(home);
     await expect(await canvas.findByRole("button", { name: "Opening…" })).toBeDisabled();
     await userEvent.type(canvas.getByRole("textbox", name), " and wind{Enter}");
-    const opened = expect.objectContaining({ type: "newThread" });
+    const opened = expect.objectContaining({ type: "openHomeDraft" });
     await expect(requests().filter((command) => opened.asymmetricMatch(command))).toHaveLength(1);
     await userEvent.click(canvas.getByRole("button", { name: "Back to chat" }));
     refuse(new Error("This project is closed."));
@@ -277,10 +277,24 @@ export const ReopenedPrompt = meta.story({
 
 export const PromptRejected = meta.story({
   play: async ({ canvas, userEvent }) => {
-    request.mockRejectedValueOnce(new Error("This project is closed."));
+    request
+      .mockRejectedValueOnce(new ReplyLost())
+      .mockRejectedValueOnce(new Error("The original thread was deleted."))
+      .mockRejectedValueOnce(new Error("This project is closed."));
     const prompt = canvas.getByRole("textbox", { name: "New prompt" });
     await userEvent.type(prompt, "Check tides{Enter}");
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("couldn’t confirm");
+    await expect(prompt).toHaveValue("Check tides");
+    await expect(request).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole("button", { name: "Retry opening" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("deleted");
+    await expect(requests()[1]).toEqual(requests()[0]);
+    await userEvent.click(canvas.getByRole("button", { name: "Use as a new prompt" }));
+    await expect(prompt).toHaveValue("Check tides");
+    await expect(request).toHaveBeenCalledTimes(2);
+    await userEvent.type(prompt, "{Enter}");
     await expect(await canvas.findByRole("alert")).toHaveTextContent("This project is closed.");
+    await expect(requests()[2]).not.toEqual(requests()[0]);
     await expect(prompt).toHaveValue("Check tides");
     await expect(canvas.getByRole("button", { name: "Open thread" })).toBeEnabled();
   },
@@ -533,7 +547,7 @@ export const AnotherHost = meta.story({
     await expect(linkedRequest.mock.calls.map(([command]) => command)).toEqual([
       openThread("crossing"),
       openThread("demo"),
-      { type: "newThread", root, provider: null, draft: "Water", parentId: null },
+      { type: "openHomeDraft", requestId: expect.any(String), root, draft: "Water" },
     ]);
     await expect(request).not.toHaveBeenCalled();
   },

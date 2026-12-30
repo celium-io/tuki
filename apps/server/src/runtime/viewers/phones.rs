@@ -302,6 +302,10 @@ fn workspace_allowed(
         Cmd::ThreadImpact {
             settle: Some(true), ..
         }
+        | Cmd::ThreadImpact {
+            archive: Some(true),
+            ..
+        }
         | Cmd::SaveDocument { .. }
         | Cmd::DiscardUnusedSideChat { .. } => true,
         Cmd::NewThread {
@@ -375,6 +379,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         | Cmd::Phones {
             action: PhoneAction::Forget,
         }
+        | Cmd::OpenHomeDraft { .. }
         | Cmd::NewScratch { .. }
         | Cmd::NewThread {
             parent_id: None, ..

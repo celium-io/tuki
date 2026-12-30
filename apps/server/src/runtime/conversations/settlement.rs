@@ -1,8 +1,7 @@
 //! Review exactly the family that organization would move. Never fetch or update a ref.
 use crate::runtime::{
-    Data, Duration, Hub, Result, Viewer, github, tracked,
+    Data, Duration, Hub, Result, github, tracked,
     workspace::{checkout_changes, checkout_root, git},
-    worktrees,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
@@ -87,49 +86,6 @@ impl Data {
 }
 
 impl Hub {
-    pub(in crate::runtime) async fn removal_impact(
-        &self,
-        v: &mut Viewer,
-        thread_id: String,
-    ) -> Result<ThreadImpact> {
-        let (root, checkout, boards) = {
-            let data = self.data.lock().await;
-            let root = &data
-                .threads
-                .get(&thread_id)
-                .ok_or("Unknown thread")?
-                .meta
-                .workspace;
-            // Side chats are archived and deleted with their thread.
-            let mut boards = data.side_chats(&thread_id);
-            boards.push(thread_id.clone());
-            (root.clone(), data.is_worktree(root), boards)
-        };
-        let status = if checkout || worktrees::checkout_branch(&root, false).await.is_some() {
-            Some(tuki_protocol::RetainedCheckout {
-                dirty: worktrees::has_local_files(&root).await.ok(),
-            })
-        } else {
-            None
-        };
-        let mut readers = None;
-        for id in boards {
-            // A damaged board is deleted too, and must not block that.
-            if let Some(count) = self.board_readers(&id).await.unwrap_or(Some(0)) {
-                *readers.get_or_insert(0) += count;
-            }
-        }
-        v.check_connected()?;
-        let data = self.data.lock().await;
-        let mut impact = data.thread_impact(&thread_id)?;
-        if root != data.threads[&thread_id].meta.workspace {
-            return Err("Thread moved. Review it again.".into());
-        }
-        impact.checkout = status;
-        impact.board_readers = readers;
-        Ok(impact)
-    }
-
     pub(in crate::runtime) async fn settlement(
         &self,
         id: &str,

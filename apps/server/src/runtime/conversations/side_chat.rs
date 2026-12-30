@@ -122,6 +122,7 @@ impl Hub {
         }
         self.store
             .run(Remove {
+                boards: Default::default(),
                 ids: vec![id.into()],
                 parent: None,
                 replacement: None,

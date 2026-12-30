@@ -218,7 +218,17 @@ test("quota choices expire on model change and archive", async (t) => {
   other.close();
   const { initial, close } = await w.otherViewer();
   close();
-  await w.request({ type: "setArchived", archived: true });
+  await w.request({
+    type: "setArchived",
+    archived: true,
+    review: (
+      await w.command({
+        type: "threadImpact",
+        threadId: initial.selected,
+        archive: true,
+      })
+    ).review,
+  });
   await w.open(initial.selected);
   const archived = await w.otherViewer(initial.selected);
   assert.equal(archived.initial.threads[initial.selected]?.archived, true);

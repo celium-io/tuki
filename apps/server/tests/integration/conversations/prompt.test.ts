@@ -859,7 +859,11 @@ test("an interrupted subthread stays available for recovery when its parent move
     state: { type: "settled" },
     revision: before.initial.threads[parent]!.organizationRevision!,
   });
-  await w.request({ type: "setArchived", archived: true });
+  await w.request({
+    type: "setArchived",
+    archived: true,
+    review: (await w.command({ type: "threadImpact", threadId: parent, archive: true })).review,
+  });
   const after = await w.otherViewer(child);
   after.close();
   const rows = after.initial.threads;

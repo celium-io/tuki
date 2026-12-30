@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import {
@@ -16,7 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { AppField, AppRecords, AppRow, AppRowKey, AppSummary, AppView } from "@tuki/protocol";
-import type { Picked } from "./AppChatPanel";
+import { markChanged, recordLabel, rowNumber, type Picked } from "./recordLabel";
 import { useHost } from "../host/host";
 import { usePage, useWrite } from "./requests";
 import { edit, formatAmount, recordReferences } from "./values";
@@ -175,7 +175,11 @@ type Props = {
   published: number;
   view: AppView;
   unavailable?: ReactNode;
-  selection?: { picked: Picked[]; pick: (rows: Picked[]) => void };
+  selection?: {
+    picked: Picked[];
+    pick: (rows: Picked[], reason?: "invalidate") => void;
+    collection?: string;
+  };
 };
 export function Records({ app, published, view, unavailable, selection, openLatest }: Props) {
   const [trash, showBin] = useState(false);
@@ -197,6 +201,11 @@ export function Records({ app, published, view, unavailable, selection, openLate
     },
     openLatest,
   );
+  useLayoutEffect(() => {
+    if (!data || !selection || selection.collection !== view.collection) return;
+    const next = markChanged(selection.picked, data, pages.at(-1), trash);
+    if (next !== selection.picked) selection.pick(next, "invalidate");
+  }, [data, selection, pages, trash, view.collection]);
   const write = useWrite();
   const can = (type: AppView["actions"][number]["type"]) =>
     view.actions.some((a) => a.type === type);
@@ -248,12 +257,15 @@ export function Records({ app, published, view, unavailable, selection, openLate
   }
   const hasRowActions = !!selection || trash || can("edit") || can("delete");
   function actions(row: AppRow) {
-    const title = view.fields.find((f) => f.kind.type === "text");
-    const label = String(
-      (title && Object.hasOwn(row.fields, title.id) && row.fields[title.id]) || row.id,
-    );
+    const label = recordLabel(view, row);
+    const picked = selection?.picked.find((item) => item.id === row.id && item.view === view.id);
     const checked =
-      selection?.picked.some((item) => item.id === row.id && item.view === view.id) ?? false;
+      !!picked &&
+      !picked.stale &&
+      picked.revision === row.revision &&
+      picked.published === published;
+    const action = checked ? "Selected" : picked ? "Reselect" : "Select";
+    const next = { ...key(row), label, view: view.id, published };
     return (
       <div className="apps-buttons">
         {trash ? (
@@ -269,11 +281,15 @@ export function Records({ app, published, view, unavailable, selection, openLate
             {selection && (
               <button
                 className="text-action apps-pick"
-                aria-label={"Select " + label + " for app chat"}
+                title={row.id}
+                aria-label={action + " " + rowNumber(row.id) + " · " + label + " for app chat"}
                 aria-pressed={checked}
                 disabled={
                   busy ||
-                  (!checked &&
+                  (picked?.stale &&
+                    picked.revision === row.revision &&
+                    picked.published === published) ||
+                  (!picked &&
                     (selection.picked.length >= 50 ||
                       selection.picked.some((item) => item.view !== view.id)))
                 }
@@ -281,11 +297,13 @@ export function Records({ app, published, view, unavailable, selection, openLate
                   selection.pick(
                     checked
                       ? selection.picked.filter((item) => item.id !== row.id)
-                      : [...selection.picked, { ...key(row), label, view: view.id, published }],
+                      : picked
+                        ? selection.picked.map((item) => (item === picked ? next : item))
+                        : [...selection.picked, next],
                   )
                 }
               >
-                {checked ? "Selected" : "Select"}
+                {action} · {rowNumber(row.id)}
               </button>
             )}
             {can("edit") && (

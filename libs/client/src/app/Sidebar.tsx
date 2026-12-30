@@ -267,7 +267,7 @@ export function OrganizationItems({
   onEdit: SidebarProps["onEdit"];
 }) {
   const host = useHost();
-  const { setArchived, setOrganization, setPinned } = useChatActions();
+  const { restoreThread, setOrganization, setPinned } = useChatActions();
   const waiting = t.waiting;
   const working = t.busy;
   if (t.transient || t.sideChat) return null;
@@ -346,8 +346,7 @@ export function OrganizationItems({
       <Menu.Item
         disabled={working || (!t.archived && waiting)}
         onSelect={() => {
-          if (t.archived || !host.platform.capabilities.manageHost)
-            void setArchived(t.id, !t.archived);
+          if (t.archived) void restoreThread(t.id);
           else onEdit({ type: "archive", thread: t });
         }}
       >
