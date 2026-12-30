@@ -15,7 +15,7 @@ export const queue: MutationSuite = {
     },
     {
       spec: queueClientTest,
-      file: shared.queue,
+      file: shared.queueAttachments,
       from: /self\.outbox_mut\(\)\.queue\.pop_back\(\);(?=\s+return Err\(error\);\s+\}\s+return Ok)/,
       to: "",
       pattern: "^a rejected attachment write cannot append a queued send or change a draft$",
@@ -23,7 +23,15 @@ export const queue: MutationSuite = {
     },
     {
       spec: queueClientTest,
-      file: shared.queue,
+      file: shared.queueSubmit,
+      from: "self.meta.draft_generation = generation;",
+      to: "",
+      pattern: "^a rejected attachment write cannot append a queued send or change a draft$",
+      messages: ["A refused queued send must leave the draft generation available for retry"],
+    },
+    {
+      spec: queueClientTest,
+      file: shared.queueSubmit,
       from: ".map(|f| f.at)",
       to: ".map(|_| end)",
       pattern:
@@ -99,7 +107,7 @@ export const prompt: MutationSuite = {
     },
     {
       spec: promptRecoverySpec,
-      file: shared.queue,
+      file: shared.queueDispatch,
       from: "prompt: self.outgoing_prompt(queued.prompt.clone(), position),",
       to: 'prompt: Prompt { text: "stale draft".into(), ..queued.prompt.clone() },',
       pattern: "^submissions during an ordinary acknowledgement wait run in order$",
@@ -123,7 +131,7 @@ export const prompt: MutationSuite = {
     },
     {
       spec: promptSpec,
-      file: shared.queue,
+      file: shared.queueSubmit,
       from: "(None, None) => None,",
       to: "(None, _) => None,",
       pattern: "^v[12] rejects a stale suggested draft",
@@ -134,7 +142,7 @@ export const prompt: MutationSuite = {
     },
     {
       spec: promptSpec,
-      file: shared.queue,
+      file: shared.queueSubmit,
       from: "draft.provider != self.meta.provider || draft.handoff != self.handoff_position()",
       to: "false",
       pattern: "^v[12] requires an edit before sending a suggestion across a handoff",

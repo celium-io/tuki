@@ -7,7 +7,7 @@ export const sessionOptions: MutationSuite = {
   client: [
     {
       spec: sessionOptionsClientTest,
-      file: shared.queue,
+      file: shared.queueSubmit,
       from: /self\.chat\s*\.next_model\s*\.clone\(\)\s*\.or_else\(\|\| self\.queued_selection\(\)\),/,
       to: "None,",
       pattern: "^v[12] binds next-message settings to the intended prompt, queued$",

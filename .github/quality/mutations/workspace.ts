@@ -107,7 +107,7 @@ export const diffComments: MutationSuite = {
   client: [
     {
       spec: diffCommentsClientTest,
-      file: shared.queue,
+      file: shared.queueReview,
       from: "|| !self.outbox.images.iter().map(|item| &item.id).eq(ids)",
       to: "",
       pattern: "^element feedback saves one marked image",
@@ -115,7 +115,7 @@ export const diffComments: MutationSuite = {
     },
     {
       spec: diffCommentsClientTest,
-      file: shared.queue,
+      file: shared.queueReview,
       from: "self.outbox_mut().images.pop();",
       to: "",
       pattern: "^element feedback saves one marked image",
@@ -123,7 +123,7 @@ export const diffComments: MutationSuite = {
     },
     {
       spec: diffCommentsClientTest,
-      file: shared.queue,
+      file: shared.queueReview,
       from: "find(|(key, _)| key == &id)",
       to: "find(|_| false)",
       pattern: "^plan comment receipts survive restart",
@@ -131,7 +131,7 @@ export const diffComments: MutationSuite = {
     },
     {
       spec: diffCommentsClientTest,
-      file: shared.queue,
+      file: shared.queueReview,
       from: "current.as_ref() == Some(&version)",
       to: "true || current.as_ref() == Some(&version)",
       pattern: "^plan comment receipts survive restart",
