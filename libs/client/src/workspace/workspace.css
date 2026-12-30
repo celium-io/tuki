@@ -615,6 +615,10 @@
   border: 1px solid var(--line);
   resize: vertical;
 }
+.ws-diff-review textarea {
+  /* Kerning a long unbroken paste can stall Chromium for seconds while wrapping. */
+  font-kerning: none;
+}
 .ws-review-note {
   border-top: 1px solid var(--line);
   padding: 12px 0;

@@ -56,6 +56,9 @@ export type SpeechAction =
   | { type: "language"; language: string }
   | { type: "cancel" }
   | { type: "unload" };
+/** The socket closed after sending a request but before its reply arrived. */
+export class ReplyLost extends Error {}
+
 // UI availability only. The host independently authorizes every command.
 export const workspaceCapabilities = {
   chooseNextModel: true,
@@ -187,7 +190,8 @@ export interface Platform {
   projects(): Promise<ProjectList>;
 
   release(id: string): Promise<void>;
-  exportThread(content: string): Promise<void>;
+  // Browser downloads and share sheets cannot confirm a file was written.
+  exportThread(content: string): Promise<import("./view").MarkdownSave | void>;
   saveAttachment?(extension: "csv" | "pdf" | "txt", data: string): Promise<void>;
   visual(html: string): Promise<string>;
   releaseVisual(url: string): Promise<void>;
