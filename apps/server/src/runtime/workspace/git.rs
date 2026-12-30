@@ -183,7 +183,17 @@ pub(super) async fn bytes(
     input: Option<&[u8]>,
     details: bool,
 ) -> Result<Vec<u8>> {
-    let cmd = command(root, args, input.is_some());
+    run(command(root, args, input.is_some()), args, input, details).await
+}
+
+pub(super) async fn update_index(root: &Path, index: &Path, args: &[&str]) -> Result<()> {
+    let mut cmd = command(root, args, false);
+    cmd.env("GIT_INDEX_FILE", index);
+    run(cmd, args, None, false).await?;
+    Ok(())
+}
+
+async fn run(cmd: Command, args: &[&str], input: Option<&[u8]>, details: bool) -> Result<Vec<u8>> {
     let network = matches!(args[0], "clone" | "fetch" | "push");
     let long = matches!(args[0], "commit" | "push") || (args[0] == "merge" && details);
     let mut command = CommandWrap::from(cmd);

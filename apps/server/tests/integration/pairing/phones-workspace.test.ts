@@ -644,6 +644,7 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
     { type: "git", root, action: { type: "reviewDiscard", path: save.path } },
     { type: "file", root, action: { type: "delete", path: save.path, version: "stale" } },
     { type: "repository", root, action: { type: "initialize" } },
+    { type: "repository", root, action: { type: "conflictPreview", path: save.path } },
     {
       type: "repository",
       root,

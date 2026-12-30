@@ -128,6 +128,7 @@ async fn check_branch(root: &Path, name: &str) -> Result<()> {
 
 pub(super) mod conflicts;
 mod history;
+mod resolution;
 async fn inspect(hub: &Hub, root: &Path) -> Result<RepositoryInfo> {
     let (prefix, status, refs, names) = tokio::try_join!(
         git(root, &["rev-parse", "--show-prefix"]),
@@ -241,6 +242,7 @@ async fn update(
     root: &Path,
     info: &RepositoryInfo,
     operation: GitOperation,
+    index: Option<resolution::Index>,
 ) -> Result<()> {
     use GitOperation::*;
     let remote = |name: &str| {
@@ -270,13 +272,33 @@ async fn update(
         return Err("Finish the current Git operation or resolve the conflicts first.".into());
     }
     match operation {
-        ResolveConflict { path, choice } => {
+        ResolveConflict {
+            path,
+            choice,
+            review,
+        } => {
             super::check_profile(hub, project, root).await?;
             let state = info
                 .merge
                 .as_ref()
                 .ok_or("There is no conflict to resolve.")?;
-            conflicts::resolve(root, state, &path, choice).await?;
+            if !state
+                .conflicts
+                .iter()
+                .any(|file| file.path == path && file.supported)
+            {
+                return Err("Review this conflict again before resolving it.".into());
+            }
+            let prepared = resolution::prepare(
+                root,
+                &path,
+                choice,
+                &review,
+                index.ok_or("Missing index lock.")?,
+            )
+            .await?;
+            hub.data.lock().await.check_target(project, target)?;
+            prepared.publish(root, &path).await?;
         }
         Merge { source, .. } => {
             clean()?;
@@ -604,6 +626,11 @@ pub(in crate::runtime) async fn repository(
         RepositoryAction::Inspect => Ok(RepositoryReply::Inspect(Box::new(
             inspect(hub, root).await?,
         ))),
+        RepositoryAction::ConflictPreview { path } => {
+            super::check_profile(hub, project, root).await?;
+            let preview = resolution::preview(root, path).await?;
+            Ok(RepositoryReply::ConflictPreview(Box::new(preview)))
+        }
         RepositoryAction::History {
             commit,
             snapshot,
@@ -680,9 +707,12 @@ pub(in crate::runtime) async fn repository(
             let _guard = git_lock(root).await?;
             // Take the document lock after the Git lock, as checkpoint restore does.
             // Keep saves out of the gap between fingerprinting and replacing a file.
-            let _document = if let GitOperation::ResolveConflict { path, .. } = &operation {
+            let reservation = if let GitOperation::ResolveConflict { path, .. } = &operation {
                 let local = relative(path).map_err(|_| "Select a conflict in this checkout.")?;
-                Some(lock_path(root.join(local)).await)
+                Some((
+                    lock_path(root.join(local)).await,
+                    resolution::Index::lock(root).await?,
+                ))
             } else {
                 None
             };
@@ -691,7 +721,8 @@ pub(in crate::runtime) async fn repository(
                 return Err("The repository changed. Refresh and review the action again.".into());
             }
             hub.data.lock().await.check_target(project, target)?;
-            update(hub, project, target, root, &info, operation).await?;
+            let (_document, index) = reservation.unzip();
+            update(hub, project, target, root, &info, operation, index).await?;
             hub.refresh_branch(project).await;
             Ok(RepositoryReply::Update(()))
         }

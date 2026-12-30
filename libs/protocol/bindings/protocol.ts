@@ -232,6 +232,8 @@ export type ConflictChoice = "working" | "current" | "incoming";
 
 export type ConflictFile = { path: string, code: string, supported: boolean, binary: boolean, missing: boolean, };
 
+export type ConflictPreview = { path: string, review: string, binary: boolean, working: string | null, current: string | null, incoming: string | null, };
+
 export type ContextCatalog = { skills: Array<ContextEntry>, skillsReported: boolean, instructions: Array<ContextEntry>, memory: Array<ContextEntry>, limited: boolean, };
 
 /**
@@ -314,7 +316,7 @@ width: number, height: number, };
 
 export type GitAction = { "type": "stage", path: string, } | { "type": "unstage", path: string, } | { "type": "commit", message: string, snapshot: string, job?: string, } | { "type": "stageAll", paths: Array<string>, } | { "type": "unstageAll", paths: Array<string>, } | { "type": "reviewDiscard", path: string, } | { "type": "discard", path: string, version: string, };
 
-export type GitOperation = { "type": "merge", source: string, job?: string, } | { "type": "abortMerge" } | { "type": "resolveConflict", path: string, choice: ConflictChoice, } | { "type": "completeMerge", allowMarkers?: boolean, job?: string, } | { "type": "fetch", remote: string, job?: string, } | { "type": "push", remote: string, job?: string, } | { "type": "pull", remote: string, job?: string, } | { "type": "createBranch", name: string, from: string, } | { "type": "switchBranch", name: string, } | { "type": "renameBranch", name: string, } | { "type": "deleteBranch", name: string, } | { "type": "addRemote", name: string, url: string, } | { "type": "setRemote", name: string, url: string, } | { "type": "removeRemote", name: string, };
+export type GitOperation = { "type": "merge", source: string, job?: string, } | { "type": "abortMerge" } | { "type": "resolveConflict", path: string, choice: ConflictChoice, review: string, } | { "type": "completeMerge", allowMarkers?: boolean, job?: string, } | { "type": "fetch", remote: string, job?: string, } | { "type": "push", remote: string, job?: string, } | { "type": "pull", remote: string, job?: string, } | { "type": "createBranch", name: string, from: string, } | { "type": "switchBranch", name: string, } | { "type": "renameBranch", name: string, } | { "type": "deleteBranch", name: string, } | { "type": "addRemote", name: string, url: string, } | { "type": "setRemote", name: string, url: string, } | { "type": "removeRemote", name: string, };
 
 export type GitProgress = "merge" | "rebase" | "cherryPick" | "revert" | "apply" | "conflicts";
 
@@ -673,13 +675,13 @@ export type RemoteRun = { host: string, branch: string, title: string, message: 
 
 export type RemoteStart = { branch: string, commit: string, linkNotSaved?: boolean, host: string, taskId: string, threadId: string, status: string, result: string | null, truncated: boolean, };
 
-export type RepositoryAction = { "type": "initialize" } | { "type": "inspect" } | { "type": "history", commit?: string, snapshot: string, source: string | null, incoming: boolean, skip: number, path: string | null, } | { "type": "clone", url: string, folder: string, job?: string, } | { "type": "update", snapshot: string, operation: GitOperation, };
+export type RepositoryAction = { "type": "initialize" } | { "type": "inspect" } | { "type": "conflictPreview", path: string, } | { "type": "history", commit?: string, snapshot: string, source: string | null, incoming: boolean, skip: number, path: string | null, } | { "type": "clone", url: string, folder: string, job?: string, } | { "type": "update", snapshot: string, operation: GitOperation, };
 
 export type RepositoryHistory = { commits: Array<HistoryCommit>, more: boolean, files: Array<string>, patch: string | null, };
 
 export type RepositoryInfo = { merge?: MergeState, upstream?: string, ahead?: number, behind?: number, snapshot: string, branch: string | null, head: string | null, dirty: boolean, branches: Array<string>, tracking: Array<string>, remotes: Array<GitRemote>, };
 
-export type RepositoryReplies = { inspect: RepositoryInfo, history: RepositoryHistory, clone: string, initialize: null, update: null, };
+export type RepositoryReplies = { inspect: RepositoryInfo, conflictPreview: ConflictPreview, history: RepositoryHistory, clone: string, initialize: null, update: null, };
 
 export type RepositoryTarget = { threadId: string, id: string, };
 

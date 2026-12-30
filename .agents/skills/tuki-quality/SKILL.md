@@ -156,6 +156,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
+- A collapsed conflict list once authorized replacing a different edit from the one previewed. In the [merge journey](../../../e2e/conversations/merge-conflicts.spec.ts), save a second version before expanding and restore the first before confirming. Check disk and index bytes, then refresh and retry. In the [socket tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), reject the stale preview for every choice, including deletion. Run the merge mutation.
+
 - In [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), hold Git open across a restart on Windows. Refresh until the access warning clears and the checkout is free before removing it.
 - Git can skip directories successfully. Force a warning and deep untracked file. Check Changes, delete preview and stale refusal preserve files and registration. For WSL, reopen both UNC spellings and compare identity, preferences, terminal directory and ownership advice.
 - Select the original project by workspace after opening a linked folder last. Compare its checkout list before and after linked project removal to catch stale selection.

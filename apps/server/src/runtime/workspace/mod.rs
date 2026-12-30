@@ -518,8 +518,13 @@ pub(super) async fn query(
         } else {
             None
         };
-        let warning = encoded
-            .then(|| "Read-only comparison. Non-UTF-8 text may use another encoding.".into());
+        let warning = encoded.then(|| {
+            if comparison.is_none() {
+                "Non-UTF-8 text. No comparison is available. Review both versions in an external tool that supports this encoding.".into()
+            } else {
+                "Read-only comparison. Non-UTF-8 text may use another encoding.".into()
+            }
+        });
         let text = if comparison.is_some() || encoded {
             String::new()
         } else {
@@ -530,7 +535,7 @@ pub(super) async fn query(
             .phone()
             .map(|grant| grant.access().id)
             .unwrap_or_default();
-        let version = if patch.is_empty() {
+        let version = if text.is_empty() && comparison.is_none() {
             String::new()
         } else {
             let mut hash = Sha256::new()

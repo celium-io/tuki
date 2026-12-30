@@ -82,6 +82,7 @@ export function Repository({
           </Dialog.Close>
           <Dialog.Description>{root}</Dialog.Description>
           <RepositoryActions
+            key={JSON.stringify([root, target?.id, target?.threadId, initial])}
             initial={initial}
             from={from}
             threadId={threadId}

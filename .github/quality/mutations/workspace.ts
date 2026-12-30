@@ -11,6 +11,14 @@ export const merge: MutationSuite = {
       pattern: "^complete merge checks the reviewed index",
       messages: ["Reject staged conflict markers without explicit review"],
     },
+    {
+      spec: "apps/server/tests/integration/workspace/workspace.test.ts",
+      file: "runtime/workspace/repository/resolution.rs",
+      from: "if review.version != version {",
+      to: "if version.is_empty() {",
+      pattern: "^conflict resolution protects newer edits",
+      messages: ["Reject a preview of different saved bytes"],
+    },
   ],
   dependencies: ["apps/server/src/runtime/workspace/repository/conflicts.rs"],
 };
