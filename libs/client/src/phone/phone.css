@@ -147,6 +147,10 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.phone-history:empty {
+  position: absolute;
+}
+.phone-history:not(:empty),
 .phone-list .phone-access {
   margin: 0 6px 8px;
   font-size: 14px;

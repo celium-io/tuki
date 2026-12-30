@@ -3,6 +3,7 @@ import { NotebookPen } from "lucide-react";
 import { planFeedback, type PlanComment } from "../chat/planComments";
 import { useChats } from "../chat/state";
 import type { State } from "../model/state";
+import { useProjectLabel } from "../preferences/store";
 import { diffFeedback, type DiffComment } from "../workspace/diffComments";
 import { editorDrafts, useDiscard } from "./editorDrafts";
 import { perHost, useHost, type Host } from "./host";
@@ -41,6 +42,12 @@ export const useDiffDraft = editorDrafts<
 export const useCommitDraft = editorDrafts<LocalEdit & { message: string }>();
 export const useUnfinishedComment = editorDrafts<LocalEdit & { text: string }>();
 export const useTaskTitleDraft = editorDrafts<LocalEdit & { text: string }>();
+export const useHomePrompt = editorDrafts<{
+  text: string;
+  root: string;
+  pending?: boolean;
+  error?: string;
+}>();
 export type QueueEdit = LocalEdit & {
   id: string;
   revision?: string;
@@ -62,7 +69,8 @@ function Edit({
   discard,
   multiple,
   heading,
-}: LocalEdit & {
+}: {
+  source?: LocalEdit["source"];
   label: string;
   text: string;
   discard?: () => void;
@@ -71,6 +79,7 @@ function Edit({
 }) {
   const host = useHost();
   function currentTitle(state: State) {
+    if (!source) return undefined;
     // A new task belongs to the project until the user confirms a destination.
     if (source.threadId === null) return "Started in “" + source.title + "”";
     return state.disconnected ? undefined : state.threads[source.threadId]?.title;
@@ -79,9 +88,9 @@ function Edit({
   const target = displayLabel(
     [
       label,
-      title || "Saved as “" + source.title + "” (source unavailable)",
-      source.detail,
-      multiple && "Copy " + source.copy,
+      source && (title || "Saved as “" + source.title + "” (source unavailable)"),
+      source?.detail,
+      multiple && source && "Copy " + source.copy,
     ]
       .filter(Boolean)
       .join(" · "),
@@ -129,6 +138,8 @@ function Edits({ label }: { label: string }) {
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
+  const prompts = useHomePrompt.useAll();
+  const project = useProjectLabel("distinct");
   const tasks = useTaskTitleDraft.useAll();
   const queued = useQueueEdit.useAll();
   const edits = [
@@ -141,6 +152,13 @@ function Edits({ label }: { label: string }) {
       },
       text,
       discard,
+    })),
+    // One Home prompt per host. It has a project choice but no thread yet.
+    ...prompts.map(({ key, value, discard }) => ({
+      key,
+      label: "Home prompt · " + (value.root ? project(value.root) : "No Project"),
+      text: value.text,
+      discard: value.pending ? undefined : discard,
     })),
     ...queued.map(({ key, value, discard }) => ({
       key: "queue" + key,
@@ -199,6 +217,7 @@ function Edits({ label }: { label: string }) {
 export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
   const count =
     useTaskTitleDraft.useCount() +
+    useHomePrompt.useCount() +
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
