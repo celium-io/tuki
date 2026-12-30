@@ -60,10 +60,16 @@ test("pinned phrases send, queue and join a draft from the keyboard in Electron 
   }
   await startAgent(desktop);
 
-  await message(desktop).focus();
+  await message(desktop).pressSequentially("Discarded");
+  await expect(message(web)).toHaveValue("Discarded");
+  await message(desktop).press("ControlOrMeta+a");
+  await message(desktop).press("Backspace");
+  await expect(message(web)).toHaveValue("");
   await desktop.keyboard.press("Alt+1");
   for (const page of [desktop, web]) await expect(sent(page, sentence)).toHaveCount(1);
   await expect(message(desktop)).toHaveValue("");
+  await message(desktop).press("ControlOrMeta+z");
+  expect(await message(desktop).inputValue()).toBe("");
 
   // Text already in the box is never sent or replaced.
   await message(web).fill("First, ");

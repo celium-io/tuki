@@ -213,6 +213,8 @@ The suggestion list once consumed Enter with no match and ranked descriptions be
 
 Keep the textarea native while typing. Rewriting its default value split undo into characters. Assigning a new value let Chromium undo an IME replacement into another draft. Reset the edited textarea at draft boundaries. In the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts), replace one composition with another, edit from a second viewer and check Undo and Redo through reload. Check [Reuse prompt with a pasted file](../../../e2e/conversations/composer.spec.ts) and dismiss [Use original](../../../e2e/conversations/dictation.spec.ts) on replacement even when the button has focus.
 
+Send advances the draft generation even if the displayed text stays the same. Undo once restored deleted text after sending a [pinned phrase](../../../e2e/conversations/phrases.spec.ts) from an empty field. Check that case and hold the Send reply while replacing the message. The next draft and its selection must survive, and Undo must leave the sent text out.
+
 After a synced replacement, find **Message** again. The [Application story](../../../libs/client/src/app/Application.stories.tsx) once tried to clear the detached textarea after cancelling Archive. Check the replacement text before clearing the current field and verify it empties.
 
 Selection and visibility differ. A hidden window or an inactive host can keep its connection open. Report only the visible main and side conversations, clear the report on host switches and check the unread dot from a second viewer in [turn state](../../../e2e/conversations/turn-state.spec.ts).
