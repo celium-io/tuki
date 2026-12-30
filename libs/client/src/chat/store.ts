@@ -271,6 +271,11 @@ export const chatActions = perHost((host: Host) => {
     navigating(undefined, created);
     return created;
   }
+  function openHomeDraft(root: string | null, draft: string, requestId: string) {
+    const created = host.platform.remote.request({ type: "openHomeDraft", root, draft, requestId });
+    navigating(undefined, created);
+    return created;
+  }
   function draftIssue(draft: import("@tuki/protocol").GithubIssueDraft) {
     const created = host.platform.remote.request({ type: "draftIssue", draft });
     navigating(undefined, created);
@@ -580,7 +585,8 @@ export const chatActions = perHost((host: Host) => {
     action(threadId, { type: "retryPrompt", ticket });
   const dismissPrompt = (threadId: string, ticket: string) =>
     action(threadId, { type: "dismissPrompt", ticket });
-  const resumeQueue = (threadId: string) => action(threadId, { type: "resumeQueue" });
+  const resumeQueue = (thread: Thread, revision: string) =>
+    action(thread, { type: "resumeQueue", revision });
   async function connect(threadId: string) {
     // Preparing a session also writes the thread. Let the first edit report
     // its own failure, and skip speculative startup for a superseded edit.
@@ -635,7 +641,7 @@ export const chatActions = perHost((host: Host) => {
     setSetup,
     newScratch,
     newThread,
-    draftThread,
+    openHomeDraft,
     draftIssue,
     continueThread,
     newSideChat,

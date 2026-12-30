@@ -217,6 +217,7 @@ const required = new Set([
   "workspace-home--paused-automation",
   "workspace-home--projects",
   "workspace-home--prompt-in-project",
+  "workspace-home--prompt-rejected",
   "workspace-home--recover-prompt",
   "workspace-home--saved-layout",
   "workspace-home--turned-off",

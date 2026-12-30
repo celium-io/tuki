@@ -418,7 +418,7 @@ for (const version of ["v1", "v2"]) {
           assert.equal(chat().status, "ready");
         });
         await assert.rejects(sendCopy, /model availability/);
-        await assert.rejects(act({ type: "resumeQueue" }), /model availability/);
+        await assert.rejects(act({ type: "resumeQueue", revision: "" }), /model availability/);
         await from.act({ ...copy, text: null });
       } finally {
         if (existsSync(holdStart)) unlinkSync(holdStart);
@@ -755,9 +755,12 @@ for (const version of ["v1", "v2"]) {
       try {
         await act({ type: "setOption", configId: "model", value: "basic" });
         await t.waitFor(() => assert.equal(trace()[3]?.params.value, "basic"));
-        await act({ type: "resumeQueue" });
+        await act({ type: "resumeQueue", revision: snapshot.outbox.queueRevision! });
         await t.waitFor(() => assert.equal(chat().applyingModel, true));
-        await assert.rejects(act({ type: "resumeQueue" }), /queued model change/);
+        await assert.rejects(
+          act({ type: "resumeQueue", revision: snapshot.outbox.queueRevision! }),
+          /queued model change/,
+        );
         await assert.rejects(
           act({ type: "rewindThread", cursorId: "previous" }),
           /queued model change/,

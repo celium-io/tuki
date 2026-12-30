@@ -64,7 +64,7 @@ impl Hub {
                 | Handoff { .. }
                 | ForkThread { .. }
                 | ImportSession { .. }
-                | ResumeQueue
+                | ResumeQueue { .. }
                 | ResumeQuota { .. }
                 | ResumeInterrupted { .. }
                 | RetryPrompt { .. }
@@ -669,7 +669,7 @@ impl Hub {
             ResumeInterrupted { resume_id } => t.resume_interrupted(self, &resume_id).await?,
             RetryPrompt { ticket } => t.resolve_prompt(self, &ticket, true)?,
             DismissPrompt { ticket } => t.resolve_prompt(self, &ticket, false)?,
-            ResumeQueue => t.resume_queue(self)?,
+            ResumeQueue { revision } => t.resume_queue(self, &revision)?,
             EditQueued {
                 id,
                 revision,
@@ -787,7 +787,7 @@ fn needs_agent(action: &ThreadAction) -> bool {
             | Submit { .. }
             | SendIndependent { .. }
             | Steer { .. }
-            | ResumeQueue
+            | ResumeQueue { .. }
             | RetryPrompt { .. }
             | ContinueTask { .. }
             | ResumeInterrupted { .. }

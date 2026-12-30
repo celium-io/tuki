@@ -28,7 +28,7 @@ test("a dropped acknowledgement survives restart, keeps the queue paused and ret
     w.request({ type: "retryPrompt", ticket: failed.uncertainPrompt! }),
     /decision/,
   );
-  await assert.rejects(w.request({ type: "resumeQueue" }), /Resolve/);
+  await assert.rejects(w.resume(), /Resolve/);
   await w.request({ type: "connect" });
   await w.wait((c) => c.status === "ready");
   assert.equal(w.requests().length, 1);
@@ -358,7 +358,7 @@ test("dismissal preserves prompts queued while reconnect is starting until expli
     ["queued while checking", "later"],
   );
   assert.equal(w.requests().length, 1);
-  await w.request({ type: "resumeQueue" });
+  await w.resume();
   await w.wait((c) => c.status === "ready" && c.queue.length === 0);
   assert.deepEqual(
     w.requests().map((r) => r.prompt[0].text),

@@ -118,6 +118,7 @@ replies!(CheckpointReply, CheckpointReplies {
 
 replies!(RepositoryReply, RepositoryReplies {
     Inspect: Box<RepositoryInfo>,
+    ConflictPreview: Box<ConflictPreview>,
     History: Box<RepositoryHistory>,
     Clone: String,
     Initialize: (),
@@ -246,6 +247,7 @@ workspace_replies! {
     HostResources: HostResources,
     DraftTask: String,
     LoadProfile: Box<ThreadProfile>,
+    OpenHomeDraft: String,
     NewScratch: String,
     ProjectResources: Vec<ProjectResource>,
     ProjectContext: ProjectContext,

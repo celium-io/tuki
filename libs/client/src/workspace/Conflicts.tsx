@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
-import type { ConflictFile, GitOperation, MergeState, RepositoryTarget } from "@tuki/protocol";
+import type {
+  ConflictFile,
+  ConflictPreview,
+  GitOperation,
+  MergeState,
+  RepositoryTarget,
+} from "@tuki/protocol";
 import { useHost } from "../host/host";
 import { GitHelp } from "./GitHelp";
-import { PatchExcerpt } from "./PatchExcerpt";
 
 const operationNames = {
   merge: "Merge in progress",
@@ -42,62 +47,109 @@ function Resolution({
   change,
   state,
 }: Pick<Props, "root" | "target" | "change" | "state"> & { file: ConflictFile }) {
-  const { path, code, missing, binary, supported } = file;
+  const { path, supported } = file;
   const { platform } = useHost();
-  const [preview, setPreview] = useState("");
+  const [preview, setPreview] = useState<ConflictPreview>();
+  const [error, setError] = useState("");
   useEffect(() => {
-    if (!supported || binary || missing) return;
+    if (!supported) return;
     let current = true;
-    void platform.workspace
-      .query(root, { type: "document", revision: "working", path }, target)
-      .then((page) => {
-        if (current)
-          setPreview(page.type === "document" && page.text ? page.text : "No text diff available.");
+    void platform.remote
+      .request({ type: "repository", root, target, action: { type: "conflictPreview", path } })
+      .then((result) => {
+        if (!current) return;
+        if (
+          result?.path !== path ||
+          typeof result.binary !== "boolean" ||
+          !result.review ||
+          [result.working, result.current, result.incoming].some(
+            (value) => value !== null && typeof value !== "string",
+          )
+        ) {
+          setError("The conflict preview is incomplete.");
+        } else setPreview(result);
       })
-      .catch(() => {
-        if (current)
-          setPreview("Cannot preview this file. Review the working copy before staging.");
+      .catch((reason: Error) => {
+        if (current) setError(reason.message || "Cannot preview this file.");
       });
     return () => {
       current = false;
     };
-  }, [path, root, target, platform, supported, binary, missing]);
-  if (!supported) return <p>Review this file in the terminal. Tuki cannot safely replace it.</p>;
+  }, [path, root, target, platform, supported]);
+  if (!supported || error)
+    return (
+      <p role="alert">
+        {error || "Tuki cannot safely replace this file."} Refresh to try again or compare and
+        resolve both versions in an external merge tool.
+      </p>
+    );
+  if (!preview) return <p role="status">Reading changes…</p>;
+  const { working, review } = preview;
+  const missing = working === null;
   const rebase = state.operation === "rebase";
+  const sides = {
+    current: rebase ? "rebased version" : "current version",
+    incoming: rebase ? "replayed commit" : "incoming version",
+  };
+  function confirm(choice: "current" | "incoming" | "working", label: string, detail: string) {
+    if (preview?.binary) {
+      const bytes = (value: string | null) => (value === null ? "Deleted" : value || "Empty file");
+      detail +=
+        "\n\nCompare bytes in hexadecimal before confirming.\nSaved copy\n" +
+        bytes(working) +
+        "\n" +
+        sides.current +
+        "\n" +
+        bytes(preview.current) +
+        "\n" +
+        sides.incoming +
+        "\n" +
+        bytes(preview.incoming);
+    }
+    change({ type: "resolveConflict", path, choice, review }, label, detail);
+  }
   return (
     <div className="ws-resolution">
-      {missing ? (
-        <p>Deleted in the working copy.</p>
-      ) : binary ? (
+      {preview.binary && !missing ? (
         <p>Binary file. Choose a whole version or stage the file on disk.</p>
-      ) : preview ? (
-        <PatchExcerpt text={preview} label={"Conflict in " + path} />
       ) : (
-        <p role="status">Reading changes…</p>
+        <>
+          <strong>Saved copy</strong>
+          {missing ? (
+            <p>Deleted in the working copy.</p>
+          ) : (
+            <pre className="ws-patch" tabIndex={0} role="region" aria-label={"Conflict in " + path}>
+              {working || "Empty file"}
+            </pre>
+          )}
+          {(["current", "incoming"] as const).map((choice) => (
+            <details key={choice}>
+              <summary>Compare with {sides[choice]}</summary>
+              {preview[choice] === null ? (
+                <p>File deleted</p>
+              ) : (
+                <pre className="ws-patch" tabIndex={0} role="region" aria-label={sides[choice]}>
+                  {preview[choice] || "Empty file"}
+                </pre>
+              )}
+            </details>
+          ))}
+        </>
       )}
       <p>To keep your own edits, save the file and refresh before staging.</p>
       <div className="row">
         {(["current", "incoming"] as const).map((choice) => {
-          const current = choice === "current";
-          const deleted = current
-            ? ["DU", "DD", "UA"].includes(code)
-            : ["UD", "DD", "AU"].includes(code);
-          const side = rebase
-            ? current
-              ? "rebased version"
-              : "replayed commit"
-            : current
-              ? "current version"
-              : "incoming version";
+          const deleted = preview[choice] === null;
+          const side = sides[choice];
           const label = deleted ? "Accept deletion" : "Keep " + side;
-          if (code === "DD" && !current) return null;
+          if (deleted && preview.current === null && choice === "incoming") return null;
           return (
             <button
               key={choice}
               className="soft-btn"
               onClick={() =>
-                change(
-                  { type: "resolveConflict", path, choice },
+                confirm(
+                  choice,
                   label,
                   deleted
                     ? "Delete " +
@@ -118,8 +170,8 @@ function Resolution({
         <button
           className="primary-btn"
           onClick={() =>
-            change(
-              { type: "resolveConflict", path, choice: "working" },
+            confirm(
+              "working",
               "Stage resolution",
               missing
                 ? "Stage the deletion of " + path + "."

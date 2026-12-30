@@ -87,7 +87,11 @@ impl Sqlite {
         profile::open(&tx)?;
         apps::open(&tx)?;
         tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS whiteboards(
+            "CREATE TABLE IF NOT EXISTS home_drafts(
+                request TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
+                thread TEXT REFERENCES threads(id) ON DELETE SET NULL);
+             CREATE INDEX IF NOT EXISTS home_draft_thread ON home_drafts(thread);
+             CREATE TABLE IF NOT EXISTS whiteboards(
             thread TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
             data TEXT NOT NULL);",
         )?;
@@ -371,6 +375,32 @@ impl Storage for Sqlite {
                 if tx.execute("INSERT OR IGNORE INTO projects VALUES(?)", [&root])? == 1 {
                     put_folder(&tx, &external_folder(root))?;
                 }
+                tx.commit()?;
+            }
+            HomeDraft { request, fingerprint } => {
+                let receipt = db.query_row(
+                    "SELECT fingerprint, thread FROM home_drafts WHERE request=?",
+                    [request],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+                ).optional()?;
+                let Some((saved, id)) = receipt else { return Ok(Value::Null) };
+                if saved != fingerprint {
+                    return Err("This request belongs to a different prompt or viewer.".into());
+                }
+                // Deletion must not turn an old retry into a new conversation.
+                return Ok(Value::String(id.ok_or("The original thread was deleted.")?));
+            }
+            CreateHomeDraft { request, fingerprint, thread, folder } => {
+                let tx = db.transaction()?;
+                if let Some(folder) = folder {
+                    register_folder(&tx, &folder, Some(&thread))?;
+                } else {
+                    put_thread(&tx, &thread)?;
+                }
+                tx.execute(
+                    "INSERT INTO home_drafts(request,fingerprint,thread) VALUES(?,?,?)",
+                    params![request, fingerprint, field(&thread, "id")?],
+                )?;
                 tx.commit()?;
             }
             RegisterFolder { folder, thread } => {

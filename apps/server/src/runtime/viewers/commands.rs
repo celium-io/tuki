@@ -313,6 +313,15 @@ impl Hub {
                     .await
                     .map(|result| Reply::ContextSync(Box::new(result)));
             }
+            Cmd::OpenHomeDraft {
+                request_id,
+                root,
+                draft,
+            } => {
+                self.open_home_draft(v, request_id, root, draft).await?;
+                self.notify();
+                return Ok(Reply::OpenHomeDraft(v.selected.clone()));
+            }
             Cmd::NewScratch { provider, draft } => {
                 self.open_scratch(v, provider, draft).await?;
                 self.notify();

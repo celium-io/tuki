@@ -244,6 +244,10 @@ impl Index {
         )
         .await?;
         let path = PathBuf::from(path.trim_end_matches(['\r', '\n']));
+        Self::reserve(path)
+    }
+
+    pub(super) fn reserve(path: PathBuf) -> Result<Self> {
         let lock = path.with_extension("lock");
         fs::File::create_new(&lock).map_err(
             |_| "The Git index is locked. Wait for other Git operations to finish and refresh.",
@@ -253,6 +257,23 @@ impl Index {
             path,
             lock,
         })
+    }
+
+    async fn copy(self, allow_new: bool) -> Result<Self> {
+        tokio::task::spawn_blocking(move || -> Result<Self> {
+            if !allow_new || self.path.try_exists()? {
+                fs::copy(&self.path, &self.candidate)?;
+            }
+            Ok(self)
+        })
+        .await?
+    }
+
+    pub(super) async fn update(self, root: &Path, args: &[&str]) -> Result<Self> {
+        // Losing the reviewed conflict index must never create a one-file index.
+        let index = self.copy(false).await?;
+        git::write_index(root, &index.candidate, args, None).await?;
+        Ok(index)
     }
 
     pub(super) async fn prepare(
@@ -270,13 +291,7 @@ impl Index {
         {
             return Err(STALE.into());
         }
-        let index = tokio::task::spawn_blocking(move || -> Result<Self> {
-            if self.path.try_exists()? {
-                fs::copy(&self.path, &self.candidate)?;
-            }
-            Ok(self)
-        })
-        .await??;
+        let index = self.copy(true).await?;
         let mut input = vec![];
         for path in paths {
             input.extend_from_slice(path.as_bytes());
@@ -284,7 +299,13 @@ impl Index {
         }
         let selected = paths.iter().map(String::as_str).collect();
         let before = entries(root, Some(&index.path), &selected).await?;
-        git::add(root, &index.candidate, &input).await?;
+        git::write_index(
+            root,
+            &index.candidate,
+            &["add", "--pathspec-from-file=-", "--pathspec-file-nul"],
+            Some(&input),
+        )
+        .await?;
         let after = entries(root, Some(&index.candidate), &selected).await?;
         if before.others.finalize() != after.others.finalize() {
             return Err(STALE.into());

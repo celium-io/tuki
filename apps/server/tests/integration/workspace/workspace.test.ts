@@ -8,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   unlinkSync,
   rmdirSync,
   symlinkSync,
@@ -496,6 +497,7 @@ function repository(root: string, viewer = primary) {
   return {
     send,
     inspect,
+    preview: (path: string) => send({ type: "conflictPreview", path }),
     async update(operation: GitOperation, state?: RepositoryInfo) {
       const { snapshot } = state ?? (await inspect());
       return send({ type: "update", snapshot, operation });
@@ -1270,8 +1272,10 @@ test("conflict resolution protects newer edits and stages only the selected file
     file = join(root, "garden.txt");
   const binary = join(root, "map.bin"),
     gate = join(root, "gate.txt"),
-    pond = join(root, "pond.txt");
-  for (const name of [file, gate, pond]) writeFileSync(name, "Base\n");
+    bank = join(root, "water", "bank.txt"),
+    pond = join(root, "water", "pond.txt");
+  mkdirSync(join(root, "water"));
+  for (const name of [file, gate, bank, pond]) writeFileSync(name, "Base\n");
   writeFileSync(binary, Buffer.from([0, 1]));
   git("add", ".");
   git("commit", "-qm", "Base");
@@ -1279,13 +1283,14 @@ test("conflict resolution protects newer edits and stages only the selected file
   writeFileSync(file, "Lake\n");
   writeFileSync(binary, Buffer.from([0, 2]));
   writeFileSync(pond, "Incoming");
+  writeFileSync(bank, "Incoming bank");
   git("rm", "-q", "gate.txt");
   git("commit", "-qam", "Lake");
   git("switch", "-q", "main");
   writeFileSync(file, "Trees\n");
   writeFileSync(binary, Buffer.from([0, 3]));
   writeFileSync(gate, "Current");
-  git("rm", "-q", "pond.txt");
+  git("rm", "-q", "water/pond.txt", "water/bank.txt");
   git("commit", "-qam", "Trees");
   await primary.request({ type: "addRoot", root });
   const repo = repository(root),
@@ -1298,30 +1303,202 @@ test("conflict resolution protects newer edits and stages only the selected file
       ["garden.txt", "UU", false],
       ["gate.txt", "UD", false],
       ["map.bin", "UU", true],
-      ["pond.txt", "DU", false],
+      ["water/bank.txt", "DU", false],
+      ["water/pond.txt", "DU", false],
     ],
   );
-  const stage = {
-    type: "resolveConflict",
-    choice: "working",
-    path: "garden.txt",
-  } as const;
+  const resolve = async (path: string, choice: "current" | "working" | "incoming") => {
+    const { review } = await other.preview(path);
+    return repo.update({ type: "resolveConflict", path, choice, review });
+  };
+  const path = "garden.txt";
+  const stage = { type: "resolveConflict", path, choice: "working" } as const;
+  const original = await other.preview(path);
   writeFileSync(file, "Reviewed\n");
-  await assert.rejects(other.update({ ...stage, choice: "incoming" }, snapshot), /changed/);
+  await assert.rejects(
+    other.update({ ...stage, choice: "incoming", review: original.review }, snapshot),
+    /changed/,
+  );
+  const list = await repo.inspect();
+  const entries = git("ls-files", "--stage");
+  writeFileSync(file, "Temporary scratch\n");
+  const preview = await other.preview(path);
+  assert.deepEqual(
+    [preview.current, preview.incoming, preview.working],
+    ["Trees\n", "Lake\n", "Temporary scratch\n"],
+  );
+  writeFileSync(file, "Reviewed\n");
+  for (const choice of ["working", "incoming", "current"] as const) {
+    await assert.rejects(
+      repo.update({ ...stage, choice, review: preview.review }, list),
+      /changed/,
+      "Reject a preview of different saved bytes",
+    );
+    assert.equal(readFileSync(file, "utf8"), "Reviewed\n");
+    assert.equal(git("ls-files", "--stage"), entries);
+  }
+  await assert.rejects(
+    primary.requestRaw({
+      type: "repository",
+      root,
+      action: { type: "update", snapshot: list.snapshot, operation: stage },
+    }),
+    /Invalid workspace command/,
+  );
+  await assert.rejects(repo.update({ ...stage, review: "" }, list), /changed/);
+  const deletion = await other.preview("gate.txt");
+  assert.equal(deletion.incoming, null);
+  writeFileSync(gate, "Newer");
+  await assert.rejects(
+    repo.update({ ...stage, path: "gate.txt", choice: "incoming", review: deletion.review }),
+    /changed/,
+  );
+  assert.equal(readFileSync(gate, "utf8"), "Newer");
+  const locked = join(root, ".git", "index.lock");
+  writeFileSync(locked, "occupied");
+  await assert.rejects(resolve(path, "incoming"), /locked/);
+  assert.equal(readFileSync(locked, "utf8"), "occupied");
+  unlinkSync(locked);
   assert.equal(readFileSync(file, "utf8"), "Reviewed\n");
-  await repo.update(stage);
+  assert.equal(git("ls-files", "--stage"), entries);
+  await resolve(path, "working");
   assert.equal(git("show", ":garden.txt"), "Reviewed\n");
-  assert.match(git("ls-files", "-u"), /map.bin/);
-  await assert.rejects(repo.update({ ...stage, path: "../outside" }), /conflict/);
-  await other.update({ ...stage, path: "map.bin", choice: "incoming" });
+  assert.deepEqual(
+    (await other.inspect()).merge?.conflicts.map((f) => f.path),
+    ["gate.txt", "map.bin", "water/bank.txt", "water/pond.txt"],
+  );
+  await assert.rejects(
+    repo.update({ ...stage, path: "../outside", review: preview.review }),
+    /conflict/,
+  );
+  await resolve("map.bin", "incoming");
   assert.deepEqual(readFileSync(binary), Buffer.from([0, 2]));
-  await repo.update({ ...stage, path: "gate.txt", choice: "incoming" });
+  await resolve("gate.txt", "incoming");
   assert.equal(existsSync(gate), false);
-  await repo.update({ ...stage, path: "pond.txt", choice: "incoming" });
+  unlinkSync(bank);
+  unlinkSync(pond);
+  rmdirSync(join(root, "water"));
+  await resolve("water/bank.txt", "current");
+  assert.equal(existsSync(join(root, "water")), false);
+  assert.equal(git("ls-files", "--stage", "water/bank.txt"), "");
+  assert.equal((await repo.preview("water/pond.txt")).working, null);
+  await resolve("water/pond.txt", "incoming");
   assert.equal(readFileSync(pond, "utf8"), "Incoming");
   await other.update({ type: "completeMerge" });
   assert.equal(git("status", "--short"), "");
   assert.equal(git("show", "HEAD:garden.txt"), "Reviewed\n");
+});
+
+test("conflict preview refuses unavailable text and preserves edits made by a Git filter", async (t) => {
+  const root = fixture(t),
+    git = createRepository(root);
+  const path = "garden.txt",
+    file = join(root, path);
+  writeFileSync(file, "Base\n");
+  git("add", ".");
+  git("commit", "-qm", "Base");
+  git("switch", "-qc", "topic");
+  writeFileSync(file, "Lake\n");
+  git("commit", "-qam", "Lake");
+  git("switch", "-q", "main");
+  writeFileSync(file, "Park\n");
+  git("commit", "-qam", "Park");
+  assert.throws(() => git("merge", "topic"));
+  await primary.request({ type: "addRoot", root });
+  const repo = repository(root);
+  const stages = git("ls-files", "--stage");
+  writeFileSync(file, Buffer.from([67, 97, 102, 233, 10]));
+  await assert.rejects(repo.preview(path), /non-UTF-8/);
+  const query = { path, revision: "working" } as const;
+  const page = await readWorkspace(root, { type: "document", ...query });
+  assert.match(page.warning ?? "", /Non-UTF-8.*external tool/);
+  assert.equal(page.text, "");
+  assert.equal(page.version, "");
+  assert.equal((await readWorkspace(root, { type: "diffVersion", ...query })).version, "");
+  writeFileSync(file, "");
+  assert.equal((await repo.preview(path)).working, "");
+  writeFileSync(file, "Reviewed\n");
+  mkdirSync(join(root, ".git", "info"), { recursive: true });
+  writeFileSync(join(root, ".git", "info", "attributes"), "garden.txt filter=review\n");
+  git(
+    "config",
+    "filter.review.smudge",
+    "if test -f .git/index.lock; then printf 'Later edit' > garden.txt; fi; cat",
+  );
+  const { review } = await repo.preview(path);
+  await assert.rejects(
+    repo.update({ type: "resolveConflict", path, choice: "incoming", review }),
+    /changed/,
+  );
+  assert.equal(readFileSync(file, "utf8"), "Later edit");
+  assert.equal(git("ls-files", "--stage"), stages);
+  assert.equal(existsSync(join(root, ".git", "index.lock")), false);
+  git(
+    "config",
+    "filter.review.smudge",
+    "if test -f .git/index.lock; then mv .git/index .git/aside 2>/dev/null; fi; cat",
+  );
+  const index = join(root, ".git", "index");
+  const beforeMove = await repo.preview(path);
+  await assert.rejects(
+    repo.update({ type: "resolveConflict", path, choice: "incoming", review: beforeMove.review }),
+  );
+  assert.equal(existsSync(index), false, "Never recreate a missing conflict index");
+  assert.equal(readFileSync(file, "utf8"), "Later edit");
+  renameSync(join(root, ".git", "aside"), index);
+  assert.equal(git("ls-files", "--stage"), stages);
+  git("config", "filter.review.smudge", "cat");
+  const beforeFilter = await repo.preview(path);
+  git("config", "filter.review.smudge", "printf 'Different output'; cat");
+  await assert.rejects(
+    repo.update({ type: "resolveConflict", path, choice: "incoming", review: beforeFilter.review }),
+    /changed/,
+  );
+  assert.equal(readFileSync(file, "utf8"), "Later edit");
+  assert.equal(git("ls-files", "--stage"), stages);
+  const project = fixture(t);
+  await primary.request({ type: "addRoot", root: project });
+  const threadId = (await connect()).views[0].selected;
+  const viewer = await connect(threadId),
+    peer = await connect(threadId);
+  const scope = { threadId, root: project };
+  const [tracked] = await viewer.request({ type: "trackRepository", ...scope, path: root });
+  assert.ok(tracked);
+  const target = { threadId, id: tracked.id };
+  const command = { type: "repository", root, target } as const;
+  git(
+    "config",
+    "filter.review.smudge",
+    "if test -f .git/index.lock; then touch .git/reading; while ! test -f .git/continue; do sleep 0.1; done; fi; cat",
+  );
+  const snapshot = (await viewer.request({ ...command, action: { type: "inspect" } })).snapshot;
+  const reviewed = await viewer.request({ ...command, action: { type: "conflictPreview", path } });
+  const pending = viewer
+    .request({
+      ...command,
+      action: {
+        type: "update",
+        snapshot,
+        operation: { type: "resolveConflict", path, choice: "incoming", review: reviewed.review },
+      },
+    })
+    .catch((error: Error) => error);
+  try {
+    await t.waitFor(() => assert.ok(existsSync(join(root, ".git", "reading"))), { timeout: 8000 });
+    await peer.request({ type: "untrackRepository", ...scope, id: target.id });
+  } finally {
+    writeFileSync(join(root, ".git", "continue"), "");
+  }
+  assert.match(String(await pending), /tracked repository changed/i);
+  assert.equal(readFileSync(file, "utf8"), "Later edit");
+  assert.equal(git("ls-files", "--stage"), stages);
+  git("config", "--unset", "filter.review.smudge");
+  unlinkSync(file);
+  const absent = await repo.preview(path);
+  assert.equal(absent.working, null);
+  await repo.update({ type: "resolveConflict", path, choice: "working", review: absent.review });
+  assert.equal(git("ls-files", "--stage"), "");
+  assert.equal(existsSync(file), false);
 });
 
 for (const operation of ["rebase", "cherryPick", "revert", "conflicts"] as const) {
@@ -1369,6 +1546,7 @@ for (const operation of ["rebase", "cherryPick", "revert", "conflicts"] as const
       type: "resolveConflict",
       choice: "current",
       path: "garden.txt",
+      review: (await repo.preview("garden.txt")).review,
     });
     assert.equal(readFileSync(file, "utf8"), operation === "rebase" ? "Lake\n" : "Trees\n");
     assert.equal(git("ls-files", "-u"), "");
