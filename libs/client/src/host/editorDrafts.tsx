@@ -103,14 +103,14 @@ export function useDiscard(
     returnFocus: React.RefObject<HTMLElement | null>;
   },
 ) {
-  const [action, setAction] = useState<() => void>();
+  const [action, setAction] = useState<{ discard: () => void; target?: string }>();
   useLayoutEffect(() => {
     if (!dirty || retained) return;
     track(true);
     return () => track(false);
   }, [dirty, retained]);
-  function confirm(discard: () => void, changed = dirty) {
-    if (changed) setAction(() => discard);
+  function confirm(discard: () => void, changed = dirty, target?: string) {
+    if (changed) setAction({ discard, target });
     else discard();
   }
   const cancel = () => setAction(undefined);
@@ -119,12 +119,22 @@ export function useDiscard(
       <Dialog.Portal container={modal?.container.current}>
         <Dialog.Overlay className="shade discard-shade" />
         <Dialog.Content
-          className="dialog discard-changes"
+          className={
+            action.target ? "dialog discard-changes ws-confirm ws-review" : "dialog discard-changes"
+          }
           onKeyDown={(e) => e.stopPropagation()}
           onCloseAutoFocus={() => modal?.returnFocus.current?.focus()}
         >
           <Dialog.Title>Discard changes?</Dialog.Title>
-          <Dialog.Description>Your unsaved changes will be lost.</Dialog.Description>
+          <Dialog.Description>
+            {action.target && (
+              <>
+                <bdi>{action.target}</bdi>
+                <br />
+              </>
+            )}
+            Your unsaved changes will be lost.
+          </Dialog.Description>
           <div className="row">
             <button data-tooltip="" type="button" className="soft-btn" onClick={cancel}>
               Keep editing
@@ -135,7 +145,7 @@ export function useDiscard(
               className="primary-btn"
               onClick={() => {
                 cancel();
-                action();
+                action.discard();
               }}
             >
               Discard changes

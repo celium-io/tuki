@@ -66,6 +66,8 @@ pub struct AppSummary {
     #[ts(type = "number | null")]
     pub published: Option<i64>,
     pub has_draft: bool,
+    pub draft_name: Option<String>,
+    pub field_labels: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, TS)]
