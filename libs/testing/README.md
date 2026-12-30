@@ -8,6 +8,7 @@ Call `useServer()` once at the top of a test file that needs the server. Imports
 - [Paths](paths.ts) finds executables and scripted peers relative to this package. Resolve paths here so coverage, mutations and package tests launch the same files.
 - The [app chat peer](peers/app.ts) runs in a disposable workspace. Only debug servers accept the scripted command in `TUKI_TEST_APP_COMMAND`. Tests exercise selection and approval through the real socket without using any configured agent account.
 - [Server environment](server-environment.ts) removes inherited phone host settings. Supply isolated overrides for paired tests.
+- [Web host discovery](web-host.ts) tests the same temporary address changes and HTTP responses through web, desktop and CLI startup. Call it with an isolated, running host and keep the Node event loop free to answer probes.
 - [Phone host](phone-host.ts) starts a paired session, opens sockets the way the native app does, reads the thread list a phone receives and creates conversations. [Linked hosts](linked-hosts.ts) starts several servers with separate profiles. The [agent](peers/agent.ts) and [GitHub](peers/github.ts) peers are scripts for tests.
 
 Use `moon run testing:format-fix` to format the helpers. Run `moon run testing:test testing:typecheck testing:lint testing:format` and the consuming integration suite. The output-free unit suite can [resume](../../DEVELOPMENT.md#resuming-checks). Add each new helper to the consuming Moon tasks and check [CI selection](../../.github/quality/plan.test.ts) before moving or renaming it.

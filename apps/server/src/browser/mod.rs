@@ -93,7 +93,7 @@ struct Tab {
     world: Option<i64>,
     dialog: Option<automation::DialogReply>,
     requested: Option<String>,
-    /// A desktop popup's first load. Its page may not answer until the site does.
+    /// Until a popup's first commit, a resize can wait for the site's response.
     popup_loading: bool,
     viewer: Option<documents::Viewer>,
     popup_url: Option<String>,
@@ -624,7 +624,8 @@ impl Browser {
         // Seed its frame before publication so downloads and hash changes can
         // be attributed immediately. Later frameNavigated events replace it.
         // Asking the page would hide the popup until its site responds.
-        let frame = if opening_url.is_some() {
+        let opening_popup = opening_url.is_some();
+        let frame = if opening_popup {
             match &target {
                 Some(target) => Some(target.id.clone()),
                 None => adopted.as_ref().and_then(|popup| popup.frame.clone()),
@@ -651,10 +652,11 @@ impl Browser {
                     html,
                     owner,
                     title,
+                    // A paused headless popup can omit its first frameStartedLoading.
+                    // Publish the pending navigation before the viewer selects it.
+                    loading: opening_popup,
                     url: opening_url.unwrap_or_default(),
                     navigation: 0,
-                    // Every other tab opens blank or reports its own start.
-                    loading: adopted.is_some(),
                     error: None,
                     preview_warning: None,
                     can_go_back: false,
@@ -664,7 +666,7 @@ impl Browser {
                     world: None,
                     dialog: None,
                     requested: None,
-                    popup_loading: adopted.is_some(),
+                    popup_loading: opening_popup,
                     viewer: None,
                     gesture: None,
                     popup_url: None,

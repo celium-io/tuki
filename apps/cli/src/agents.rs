@@ -118,6 +118,56 @@ fn package(spec: &str) -> Result<(&str, &str)> {
     Ok((name, version))
 }
 
+fn npm_executable(folder: &Path, name: &str, version: &str) -> Result<PathBuf> {
+    let root = dunce::canonicalize(folder)?.join("node_modules").join(name);
+    ensure!(
+        dunce::canonicalize(&root)? == root,
+        "Invalid npm package directory."
+    );
+    let manifest = root.join("package.json");
+    ensure!(
+        fs::symlink_metadata(&manifest)?.is_file(),
+        "Invalid npm manifest."
+    );
+    let pkg: Value = serde_json::from_slice(&fs::read(manifest)?)?;
+    ensure!(
+        pkg["version"] == version && pkg["name"] == name,
+        "Installed package identity mismatch."
+    );
+    let bin = &pkg["bin"];
+    let target = bin
+        .as_str()
+        .or_else(|| {
+            let entries = bin.as_object()?;
+            let first = entries.values().next()?;
+            entries
+                .get(name.rsplit('/').next()?)
+                .or_else(|| {
+                    entries
+                        .values()
+                        .all(|value| value == first)
+                        .then_some(first)
+                })?
+                .as_str()
+        })
+        .context("Expected a single adapter executable.")?;
+    ensure!(
+        !target.contains('\\')
+            && !target.contains(':')
+            && Path::new(target).components().all(|part| matches!(
+                part,
+                std::path::Component::CurDir | std::path::Component::Normal(_)
+            )),
+        "Invalid adapter path."
+    );
+    let path = dunce::canonicalize(root.join(target))?;
+    ensure!(
+        path.is_file() && path.starts_with(&root),
+        "Invalid adapter executable."
+    );
+    Ok(path)
+}
+
 async fn install(dir: &Path, id: &str, spec: &str, yes: bool) -> Result<Value> {
     let (name, version) = package(spec)?;
     ensure!(
@@ -158,33 +208,7 @@ async fn install(dir: &Path, id: &str, spec: &str, yes: bool) -> Result<Value> {
         )
         .await??;
         ensure!(status.success(), "npm install failed.");
-        let root = dunce::canonicalize(folder.join("node_modules").join(name))?;
-        ensure!(
-            root.starts_with(dunce::canonicalize(&folder)?),
-            "Invalid npm package directory."
-        );
-        let pkg: Value = serde_json::from_slice(&fs::read(root.join("package.json"))?)?;
-        ensure!(
-            pkg["version"] == version && pkg["name"] == name,
-            "Installed package identity mismatch."
-        );
-        let bin = &pkg["bin"];
-        let target = bin
-            .as_str()
-            .or_else(|| bin[name.rsplit('/').next().unwrap()].as_str())
-            .or_else(|| {
-                bin.as_object()
-                    .filter(|m| m.len() == 1)?
-                    .values()
-                    .next()?
-                    .as_str()
-            })
-            .context("Expected a single adapter executable.")?;
-        let path = dunce::canonicalize(root.join(target))?;
-        ensure!(
-            path.is_file() && path.starts_with(&root),
-            "Invalid adapter executable."
-        );
+        let path = npm_executable(&folder, name, version)?;
         let mut agent =
             json!({"id":id,"name":name,"version":version,"installId":key,"automatic":false});
         fs::write(folder.join("install.json"), serde_json::to_vec(&agent)?)?;
@@ -262,17 +286,5 @@ pub async fn run(server: &Server, action: Action) -> Result<Value> {
     result
 }
 
-#[test]
-fn exact_npm_specifications() {
-    assert!(package("@example/agent@1.2.3").is_ok());
-    for bad in [
-        "foo",
-        "../project@1.0.0",
-        "@../x@1.0.0",
-        "git+ssh:example@1.2.3",
-        "--prefix@1.2.3",
-        "x@latest",
-    ] {
-        assert!(package(bad).is_err());
-    }
-}
+#[cfg(test)]
+mod tests;

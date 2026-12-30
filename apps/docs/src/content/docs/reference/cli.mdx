@@ -31,7 +31,7 @@ Keep the host running.
 - `tuki projects add PATH` adds an existing folder. With several agents, `--agent ID` picks one for the first conversation. Adding a folder again keeps its conversations.
 - `tuki projects list` omits **No Project** folders. `tuki agents list` shows available agents.
 - `tuki agents add ID PATH` adds an ACP adapter that’s already on this computer. Put its arguments after `--`. Tuki saves them, so leave credentials out.
-- `tuki agents install ID PACKAGE@VERSION` installs one from npm. Installation scripts are disabled.
+- `tuki agents install ID PACKAGE@VERSION` installs one from npm. Use an exact version. Installation scripts are disabled. The package must identify [one launch file](/agents/registry#install-a-registry-agent).
 - `tuki agents disable ID`, `enable ID` and `remove ID` manage an agent you added.
 
 Use `claude`, `codex` or a unique ID such as `registry-example`. **Only add an adapter you trust.** It runs under your account.

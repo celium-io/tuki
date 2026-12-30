@@ -5,7 +5,7 @@ use crate::runtime::{
 };
 use std::{collections::HashSet, path::Path};
 use tuki_protocol::{WorktreeBase, WorktreeInfo, WorktreeList, WorktreeMode, WorktreeTarget};
-use workspace::{git, git_lock};
+use workspace::{CheckoutChanges, git, git_lock};
 
 const CHANGED: &str = "The worktree or branch changed. Refresh and review it again.";
 
@@ -693,9 +693,10 @@ async fn remove_checkout(root: &Path, target: &WorktreeTarget) -> Result<Removal
     Ok(Removal::Complete)
 }
 
-pub(in crate::runtime) async fn has_local_files(path: &str) -> Result<bool> {
-    Ok(!git(
-        Path::new(path),
+async fn checkout_changes(path: &str) -> Result<CheckoutChanges> {
+    let root = Path::new(path);
+    let status = git(
+        root,
         &[
             "status",
             "--porcelain",
@@ -705,8 +706,13 @@ pub(in crate::runtime) async fn has_local_files(path: &str) -> Result<bool> {
             "--ignore-submodules=none",
         ],
     )
-    .await?
-    .is_empty())
+    .await
+    .map_err(|_| "Could not check this checkout for local changes.")?;
+    workspace::checkout_changes(root, !status.is_empty()).await
+}
+
+pub(in crate::runtime) async fn has_local_files(path: &str) -> Result<bool> {
+    Ok(checkout_changes(path).await?.dirty())
 }
 
 // A checkout can already belong to an independent project or use an alias.
@@ -738,13 +744,15 @@ async fn checkout_access(path: &str) -> Result<()> {
 }
 
 async fn require_clean(path: &str) -> Result<()> {
-    if has_local_files(path).await? {
-        return Err(
-            "Keep this checkout until all edits, untracked and ignored files are moved or saved."
-                .into(),
-        );
+    match checkout_changes(path).await? {
+        CheckoutChanges::Clean => Ok(()),
+        CheckoutChanges::Files => {
+            Err("Uncommitted changes, untracked files or ignored files are present.".into())
+        }
+        CheckoutChanges::Operation(_) => {
+            Err("Finish the Git operation in this checkout before removing it.".into())
+        }
     }
-    Ok(())
 }
 
 #[cfg(windows)]
@@ -920,23 +928,17 @@ impl Hub {
             .iter_mut()
             .filter(|r| r.managed && !r.current && !r.missing && !r.locked)
         {
-            let message = match has_local_files(&row.target.path).await {
-                Ok(false) => {
-                    if row.removal_blocker.is_none() {
-                        row.removal_blocker = checkout_access(&row.target.path)
-                            .await
-                            .err()
-                            .map(|e| e.to_string());
-                    }
-                    continue;
-                }
-                Ok(true) => "Uncommitted changes, untracked files or ignored files are present.",
-                Err(_) => "Could not check this checkout for local changes.",
-            };
-            row.removal_blocker = Some(match row.removal_blocker.take() {
-                Some(reason) => format!("{reason} {message}"),
-                None => message.to_owned(),
-            });
+            if let Err(error) = require_clean(&row.target.path).await {
+                row.removal_blocker = Some(match row.removal_blocker.take() {
+                    Some(reason) => format!("{reason} {error}"),
+                    None => error.to_string(),
+                });
+            } else if row.removal_blocker.is_none() {
+                row.removal_blocker = checkout_access(&row.target.path)
+                    .await
+                    .err()
+                    .map(|e| e.to_string());
+            }
         }
         Ok(serde_json::to_value(list)?)
     }
