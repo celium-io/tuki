@@ -1,4 +1,5 @@
 import { expect } from "storybook/test";
+import { createHost, HostContext } from "../host/host";
 import preview from "../../.storybook/preview";
 import { Composer } from "./Composer";
 import { PromptQueue, ResumeQueueButton } from "./PromptQueue";
@@ -244,18 +245,34 @@ export const PhoneHandoffResume = meta.story({
 });
 export const StaleQueueEdit = meta.story({
   beforeEach: pausedQueue,
-  render: () => <CurrentConversation />,
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas, userEvent, mount }) => {
+    const other = createHost("studio", () => window.tuki);
+    other.chats.setState(useChats.getState());
+    await mount(<CurrentConversation />);
     await userEvent.click(canvas.getByLabelText("Edit queued prompt"));
     const input = canvas.getByLabelText("Queued message");
     await userEvent.type(input, " today");
+    await mount(
+      <HostContext value={other}>
+        <CurrentConversation />
+      </HostContext>,
+    );
+    await userEvent.click(await canvas.findByLabelText("Edit queued prompt"));
+    const second = canvas.getByLabelText("Queued message");
+    await expect(second).toHaveValue(queued.text);
+    await userEvent.type(second, " somewhere else");
+    other.lifetime.abort();
+    await expect(await canvas.findByLabelText("Edit queued prompt")).toBeEnabled();
     const changed = { ...queued, text: "Review the map", revision: "replacement" };
     useChats.setState({ chats: { demo: { ...chat, paused: true, queue: [changed] } } });
+    await mount(<CurrentConversation />);
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
       "Copy your edit before closing.",
     );
     await expect(canvas.getByText(changed.text)).toBeVisible();
-    await expect(input).toHaveValue("Check the trail today");
+    const restored = canvas.getByLabelText("Queued message");
+    await expect(restored).toHaveValue("Check the trail today");
+    await expect(restored).toHaveFocus();
     await expect(canvas.getByText("Save edit")).toBeDisabled();
     await expect(canvas.getByText("Cancel edit")).toBeEnabled();
     await expect(canvas.getByText("Resume queue")).toBeDisabled();
