@@ -647,7 +647,16 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
     {
       type: "repository",
       root,
-      action: { type: "update", snapshot: "stale", operation: { type: "pull", remote: "origin" } },
+      action: { type: "clone", url: root, folder: "copy", job: crypto.randomUUID() },
+    },
+    {
+      type: "repository",
+      root,
+      action: {
+        type: "update",
+        snapshot: "stale",
+        operation: { type: "pull", remote: "origin", job: crypto.randomUUID() },
+      },
     },
   ] satisfies WorkspaceCommand[])
     await assert.rejects(viewer.request(forbidden), /unavailable/, "Keep bulk staging local");
