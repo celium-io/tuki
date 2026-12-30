@@ -450,6 +450,58 @@ test("A resize that clamps the end keeps following unless the reader scrolls", a
   await expect(jump).toBeVisible();
 });
 
+test("A shorter measured row followed by an append preserves the reader's choice", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  const id = await seed(page, workspace.dir);
+  await page.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
+    id,
+  );
+  const latest = page.getByText("Field log 9999");
+  await expect(latest).toBeInViewport();
+  const scroll = page.locator(".transcript-scroll");
+  const jump = button(page, "Jump to latest");
+  for (const scrollUp of [0, 600]) {
+    const { correction, gap } = await scroll.evaluate(async (el, scrollUp) => {
+      const list = el.querySelector<HTMLElement>(".transcript")!;
+      const message = el.querySelector<HTMLElement>('[data-position="9999"]')!;
+      const settle = async () => {
+        for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+      };
+      message.style.paddingBottom = "36px";
+      await settle();
+      const previous = el.scrollTop;
+      let correction = 0;
+      // Measure the shorter row, then simulate two estimated rows arriving
+      // before the browser delivers the resulting scroll to the chat.
+      el.addEventListener(
+        "scroll",
+        () => {
+          correction = previous - el.scrollTop;
+          list.style.height = list.offsetHeight + 192 + "px";
+          if (scrollUp) el.scrollBy(0, -scrollUp);
+        },
+        { capture: true, once: true },
+      );
+      message.style.paddingBottom = "";
+      await settle();
+      return { correction, gap: el.scrollHeight - el.clientHeight - el.scrollTop };
+    }, scrollUp);
+    expect(correction).toBeGreaterThan(30);
+    if (scrollUp) {
+      expect(gap).toBeGreaterThan(300);
+      await expect(jump).toBeVisible();
+    } else {
+      expect(gap).toBeLessThan(2);
+      await expect(latest).toBeInViewport();
+      await expect(jump).toHaveCount(0);
+    }
+  }
+});
+
 test("Sending from a search result follows the delayed reply", async ({ workspace }) => {
   const page = await workspace.open(peer);
   const id = await seed(page, workspace.dir);
