@@ -1,5 +1,6 @@
 import type { DraftFile, WorkspaceCommand } from "@tuki/protocol";
 import type { Thread } from "../model/model";
+import type { RecoveredDraft } from "../model/state";
 
 const storageKey = "tuki.unsavedDrafts";
 
@@ -28,11 +29,11 @@ type Edit = {
 export function pendingDrafts(
   send: (command: WorkspaceCommand) => Promise<unknown>,
   ready: (threadId: string) => boolean,
-  report: (error: unknown) => void,
+  reportStorage: (failed: boolean) => void,
   reportSave: (threadId: string, error?: string) => void,
   thread: (threadId: string) => Thread | undefined,
   sending: (threadId: string) => boolean,
-  restoreShared: (id: string, current: Thread, recovered: string[]) => void,
+  restoreShared: (id: string, current: Thread, recovered: RecoveredDraft[]) => void,
   previousText?: (threadId: string) => string | undefined,
 ) {
   const drafts = new Map<string, Edit>();
@@ -40,9 +41,10 @@ export function pendingDrafts(
   // Only this viewer's writes can need a recovery copy after a rejected Send.
   const savedRevisions = new Map<string, number>();
   let pairing: string | undefined;
-  let recovered: string[] = [];
-  function keepCopy(value: string) {
-    if (value.trim() && !recovered.includes(value)) recovered = [...recovered, value];
+  let recovered: RecoveredDraft[] = [];
+  function keepCopy(threadId: string, text: string) {
+    if (text.trim() && !recovered.some((copy) => copy.threadId === threadId && copy.text === text))
+      recovered = [...recovered, { id: crypto.randomUUID(), threadId, text }];
     persist();
     return recovered;
   }
@@ -50,18 +52,44 @@ export function pendingDrafts(
     const edit = drafts.get(id);
     if (!edit) return;
     drafts.delete(id);
-    keepCopy(edit.draft);
+    keepCopy(id, edit.draft);
   }
-  function dismissRecovered(value: string) {
-    recovered = recovered.filter((text) => text !== value);
+  function dismissRecovered(copyId: string) {
+    if (!recovered.some((copy) => copy.id === copyId)) return recovered;
+    recovered = recovered.filter((copy) => copy.id !== copyId);
     persist();
     return recovered;
   }
+  // A local web address can be reused by a different profile. Guard this
+  // viewer's in-memory edits instead of saving them under that address.
+  function warn(event: BeforeUnloadEvent) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+  let guarding = false;
+  function guard(needed: boolean) {
+    if (guarding === needed) return;
+    if (needed) {
+      if (
+        typeof document === "undefined" ||
+        !document.documentElement?.hasAttribute("data-warn-before-unload")
+      )
+        return;
+      window.addEventListener("beforeunload", warn);
+    } else window.removeEventListener("beforeunload", warn);
+    guarding = needed;
+  }
+
   // Keep unsynced text in this window through a renderer reload. Restore only
   // after the desktop handshake or matching phone grant. Never store commands or credentials.
   function persist() {
-    if (!pairing) return;
-    if (!drafts.size && !recovered.length) return clearPhoneDrafts();
+    const dirty = drafts.size > 0 || recovered.length > 0;
+    if (!pairing) return guard(dirty);
+    if (!dirty) {
+      reportStorage(false);
+      guard(false);
+      return clearPhoneDrafts();
+    }
     try {
       const edits = Array.from(
         drafts,
@@ -77,9 +105,12 @@ export function pendingDrafts(
         }),
       );
       sessionStorage.setItem(storageKey, JSON.stringify({ pairing, edits, recovered }));
+      reportStorage(false);
+      guard(false);
     } catch {
+      guard(true);
       clearPhoneDrafts();
-      report("Keep this tab open. Your device could not save unsynced text.");
+      reportStorage(true);
     }
   }
   function restore(id: string) {
@@ -89,8 +120,24 @@ export function pendingDrafts(
       if (!value) return;
       const saved = JSON.parse(value);
       if (saved.pairing !== id || !Array.isArray(saved.edits)) return clearPhoneDrafts();
-      if (Array.isArray(saved.recovered))
-        recovered = saved.recovered.filter((value: unknown) => typeof value === "string");
+      if (Array.isArray(saved.recovered)) {
+        const ids = new Set<string>();
+        for (const copy of saved.recovered) {
+          // Earlier versions stored strings without a source.
+          const text = typeof copy === "string" ? copy : copy?.text;
+          if (typeof text !== "string" || !text.trim()) continue;
+          const id =
+            typeof copy.id === "string" && copy.id && !ids.has(copy.id)
+              ? copy.id
+              : crypto.randomUUID();
+          ids.add(id);
+          recovered.push({
+            id,
+            text,
+            threadId: typeof copy.threadId === "string" ? copy.threadId : undefined,
+          });
+        }
+      }
       for (const edit of saved.edits) {
         if (
           typeof edit?.id === "string" &&

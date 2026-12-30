@@ -643,9 +643,14 @@ test("a new desktop renderer restores unacknowledged text without replaying a pr
   const conflict = await open("Another viewer");
   assert.equal(conflict.ws.sent.length, 1);
   assert.equal(displayedThread().draft, "Another viewer");
-  assert.deepEqual(localHost.chats.getState().recoveredDrafts, ["Unsynced edit"]);
+  assert.deepEqual(
+    localHost.chats.getState().recoveredDrafts?.map((copy) => copy.text),
+    ["Unsynced edit"],
+  );
   assert.equal(conflict.client.remote.canReload?.(), false);
-  conflict.client.remote.dismissRecovered?.("Unsynced edit");
+  conflict.client.remote.dismissRecovered?.(
+    localHost.chats.getState().recoveredDrafts!.find((copy) => copy.text === "Unsynced edit")!.id,
+  );
   assert.equal(conflict.client.remote.canReload?.(), true);
 });
 
@@ -2135,7 +2140,9 @@ test("desktop restart needs an acknowledged draft, idle work and a live connecti
     view: { selected: "id", threads: { id: { id: "id", draft: "Other edit", draftRevision: 5 } } },
   });
   await assert.rejects(restart(), /syncing/);
-  client.remote.dismissRecovered?.("Local changes");
+  client.remote.dismissRecovered?.(
+    localHost.chats.getState().recoveredDrafts!.find((copy) => copy.text === "Local changes")!.id,
+  );
   await restart();
   assert.equal(run.mock.callCount(), 2);
   ws.close();
@@ -3928,7 +3935,7 @@ async function linkedPhone(t: TestContext, pairing = "phone", browserEnded?: () 
   return { api, session, peer, view, target, share, home };
 }
 
-async function openDraftPhone() {
+async function openDraftPhone(pairing = "phone") {
   const owner = createHost("", (): Platform => api);
   const api = platform(
     async () => ({ url: "mock", token: "test" }),
@@ -3945,7 +3952,7 @@ async function openDraftPhone() {
     socket.receive({
       view: {
         selected: "id",
-        remoteAccess: { id: "phone" },
+        remoteAccess: { id: pairing },
         threads: {
           id: {
             id: "id",
@@ -4119,7 +4126,10 @@ for (const submit of [false, true])
       const next = connectPhone(1);
       assert.equal(owner.chats.getState().threads.id?.draft, "");
       assert.equal(next.sent.length, 1);
-      assert.deepEqual(owner.chats.getState().recoveredDrafts, ["review the park"]);
+      assert.deepEqual(
+        owner.chats.getState().recoveredDrafts?.map((copy) => copy.text),
+        ["review the park"],
+      );
       next.onclose?.({ code: 4401 });
       assert.equal(owner.chats.getState().recoveredDrafts, undefined);
     },
@@ -4225,10 +4235,15 @@ for (const phase of ["debounce", "pending", "offline", "after echo"] as const)
     await tick();
     t.mock.timers.tick(500);
     assert.equal(owner.chats.getState().threads.id?.draft, "Shared");
-    assert.deepEqual(owner.chats.getState().recoveredDrafts, ["Local changes"]);
+    assert.deepEqual(
+      owner.chats.getState().recoveredDrafts?.map((copy) => copy.text),
+      ["Local changes"],
+    );
     assert.equal(target.sent.length, count);
     assert.match(sessionStorage.getItem("tuki.unsavedDrafts")!, /Local changes/);
-    api.remote.dismissRecovered?.("Local changes");
+    api.remote.dismissRecovered?.(
+      owner.chats.getState().recoveredDrafts!.find((copy) => copy.text === "Local changes")!.id,
+    );
     assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
     assert.equal(owner.chats.getState().threads.id?.draft, "Shared");
   });
@@ -4273,7 +4288,10 @@ for (const newer of [false, true])
       t.mock.timers.tick(300);
       assert.equal(ws.last, save);
       assert.equal(owner.chats.getState().threads.id?.draft, "Same");
-      assert.deepEqual(owner.chats.getState().recoveredDrafts, newer ? ["Same path"] : []);
+      assert.deepEqual(
+        owner.chats.getState().recoveredDrafts?.map((copy) => copy.text),
+        newer ? ["Same path"] : [],
+      );
       actions.setDraft("id", "Explicit edit");
       t.mock.timers.tick(200);
       assert.deepEqual(ws.last.command?.action, {
@@ -4305,7 +4323,10 @@ for (const offline of [true, false])
     if (offline) ws.close();
     else ws.receive({ id: save.id, value: null });
     assert.equal(await pending, false);
-    assert.deepEqual(owner.chats.getState().recoveredDrafts, ["Intended"]);
+    assert.deepEqual(
+      owner.chats.getState().recoveredDrafts?.map((copy) => copy.text),
+      ["Intended"],
+    );
     assert.equal(owner.chats.getState().threads.id?.draft, "Newer");
     if (!offline) assert.equal(ws.last.command?.action?.draft, "Newer");
     assert.ok(!ws.sent.some((p) => p.command?.action?.type === "submit"));
@@ -4357,16 +4378,20 @@ for (const outcome of ["conflict", "failed save", "saved", "revoked"] as const)
       }
       assert.equal(state.threads.id?.draft, outcome === "conflict" ? "Shared" : "Newer");
       assert.deepEqual(
-        state.recoveredDrafts,
+        state.recoveredDrafts?.map((copy) => copy.text),
         outcome === "conflict" ? ["Newer", "Intended"] : ["Intended"],
       );
       assert.match(sessionStorage.getItem(key)!, /Intended/);
       assert.match(sessionStorage.getItem(key)!, /Newer/);
       assert.equal(api.remote.canReload?.(), false);
-      api.remote.dismissRecovered?.("Intended");
+      api.remote.dismissRecovered?.(
+        owner.chats.getState().recoveredDrafts!.find((copy) => copy.text === "Intended")!.id,
+      );
       assert.equal(api.remote.canReload?.(), false);
       if (outcome === "conflict") {
-        api.remote.dismissRecovered?.("Newer");
+        api.remote.dismissRecovered?.(
+          owner.chats.getState().recoveredDrafts!.find((copy) => copy.text === "Newer")!.id,
+        );
         assert.equal(api.remote.canReload?.(), true);
         assert.equal(sessionStorage.getItem(key), null);
       }
@@ -4531,7 +4556,10 @@ test("a competing edit preserves shared file positions and refuses the waiting d
   const state = owner.chats.getState();
   assert.equal(state.threads.id?.draft, "New route");
   assert.deepEqual(state.threads.id?.draftFiles, [{ id: "map", at: 7 }]);
-  assert.deepEqual(state.recoveredDrafts, [draft]);
+  assert.deepEqual(
+    state.recoveredDrafts?.map((copy) => copy.text),
+    [draft],
+  );
   assert.equal(api.remote.canReload?.(), false);
 });
 
@@ -4652,4 +4680,132 @@ test("only a still-live question keeps local answers across selection and reconn
   next.receive({ view });
   host.lifetime.abort();
   assert.equal(drafts.get("a"), undefined);
+});
+
+test("matching text in different conversations survives reload and stale dismissal", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { api, owner, ws } = await openDraftPhone();
+  const text = "Same note\n  preserve spacing ";
+  const other = { id: "other", title: "Other", draft: "", draftGeneration: 3, draftRevision: 0 };
+  ws.receive({ view: { selected: "id", threads: { other } } });
+  api.remote.setDraft("id", text);
+  api.remote.setDraft("other", text);
+  ws.receive({
+    view: {
+      selected: "other",
+      threads: { id: null, other: { ...other, draft: "Shared", draftRevision: 1 } },
+    },
+  });
+  const copies = owner.chats.getState().recoveredDrafts!;
+  assert.equal(copies.length, 2);
+  assert.deepEqual(
+    copies.map((copy) => [copy.threadId, copy.text]),
+    [
+      ["id", text],
+      ["other", text],
+    ],
+  );
+  const [first, second] = copies;
+  assert.ok(first && second && first.id !== second.id);
+  const reload = await openDraftPhone();
+  assert.deepEqual(reload.owner.chats.getState().recoveredDrafts, copies);
+  reload.api.remote.dismissRecovered?.(first.id);
+  reload.api.remote.dismissRecovered?.(first.id);
+  assert.deepEqual(reload.owner.chats.getState().recoveredDrafts, [second]);
+  reload.api.remote.setDraft("id", text);
+  reload.ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", draft: "Shared", draftGeneration: 3, draftRevision: 1 } },
+    },
+  });
+  reload.api.remote.dismissRecovered?.(first.id);
+  const again = await openDraftPhone();
+  const remaining = again.owner.chats.getState().recoveredDrafts!;
+  assert.deepEqual(
+    remaining.map((copy) => copy.text),
+    [text, text],
+  );
+  assert.deepEqual(remaining[0], second);
+  assert.notEqual(remaining[1]?.id, first.id);
+  t.mock.timers.tick(500);
+  const replacement = await openDraftPhone("different");
+  assert.equal(replacement.owner.chats.getState().recoveredDrafts, undefined);
+  assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
+  for (const socket of [ws, reload.ws, again.ws, replacement.ws])
+    assert.equal(socket.sent.length, 1);
+});
+
+test("old text-only copies remain readable without guessing a source", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  sessionStorage.setItem(
+    "tuki.unsavedDrafts",
+    JSON.stringify({ pairing: "phone", edits: [], recovered: ["Old draft", null, {}, 42] }),
+  );
+  const { owner, api } = await openDraftPhone();
+  const copies = owner.chats.getState().recoveredDrafts!;
+  assert.equal(copies.length, 1);
+  assert.equal(copies[0]?.text, "Old draft");
+  assert.equal(copies[0]?.threadId, undefined);
+  api.remote.dismissRecovered?.(copies[0]!.id);
+  assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
+});
+
+test("the local web reload warning follows the latest edit through reconnect", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const owner = createHost("", (): Platform => api);
+  const api = platform(async () => ({ url: "mock", token: "test" }), undefined, undefined, owner);
+  const tab = Object.assign(new EventTarget(), { tuki: api });
+  setWindow(tab);
+  const before = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", {
+    value: {
+      documentElement: { hasAttribute: (name: string) => name === "data-warn-before-unload" },
+    },
+    configurable: true,
+  });
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, "document", before);
+    else Reflect.deleteProperty(globalThis, "document");
+  });
+  const canLeave = () => tab.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  function open() {
+    const ws = currentSocket();
+    ws.open();
+    ws.receive({
+      view: {
+        selected: "id",
+        threads: { id: { id: "id", draft: "", draftGeneration: 3, draftRevision: 0 } },
+        chat: {},
+        outbox: { queue: [], images: [] },
+      },
+    });
+    return ws;
+  }
+  const start = api.remote.start();
+  await tick();
+  const ws = open();
+  await start;
+  assert.equal(canLeave(), true);
+  api.remote.setDraft("id", "First");
+  assert.equal(canLeave(), false);
+  t.mock.timers.tick(200);
+  const first = ws.last;
+  api.remote.setDraft("id", "Later");
+  ws.receive({ id: first.id, value: null });
+  await tick();
+  assert.equal(canLeave(), false);
+  ws.close();
+  api.remote.setDraft("id", "Offline");
+  assert.equal(canLeave(), false);
+  assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
+  t.mock.timers.tick(500);
+  await tick();
+  const next = open();
+  assert.equal(canLeave(), false);
+  assert.equal(next.sent.length, 1);
+  const copy = owner.chats.getState().recoveredDrafts!.at(-1)!;
+  assert.equal(copy.text, "Offline");
+  api.remote.dismissRecovered?.(copy.id);
+  assert.equal(canLeave(), true);
 });

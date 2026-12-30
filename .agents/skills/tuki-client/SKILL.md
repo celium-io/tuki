@@ -41,6 +41,10 @@ A direct model change once left a rejection above every thread. Use the selected
 
 **Send copy** once bypassed a rejected model change because only the destination composer checked the rejection. Guard both sends when they enter the queue. In [the two-viewer test](../../../apps/server/tests/integration/agents/session-options.test.ts), try sending during selection and after rejection, then verify the draft copy and count prompts at the adapter.
 
+A local web reload once lost edits before the save and a second tap discarded an unopened copy. In [phone reliability](../../../e2e/pairing/phone-reliability.spec.ts), hold outgoing drafts and cancel a real reload. Check that the warning ends on acknowledgement or confirmed dismissal. Key copies by stable ID, resolve their source on the current host and repeat a tap at the same point in landscape. Verify the remaining text after reload and [repeat a stale dismissal](../../../libs/client/src/transport/transport.test.ts) with identical text in two threads.
+
+The reconnect warning and expired-link screen both mention a fresh link. In [browser restart tests](../../../e2e/browser/restart.spec.ts), wait for the expiry heading before checking that the recovered text is read-only. The composer still accepts input during reconnect.
+
 ## Choose the owner
 
 Markdown export once kept prompt images but replaced reply images with file types. Check both standalone media and images grouped by message ID in the [export tests](../../../libs/client/src/chat/exportImages.test.ts). In the [sharing journey](../../../e2e/conversations/export-images.spec.ts), compare distinct image bytes in the saved and downloaded files after reloading. A visible image in chat alone cannot prove that the export kept it.
@@ -90,6 +94,8 @@ Repeated taps on **Find in thread** and **Share conversation** once requested th
 Count in-thread search separately from the screen above it. Opening Threads over search once made the second Back reload the page. In the phone journey, check that the first Back restores the query and the second closes search without replacing the document. Back must respect a dialog's own close action. The [whiteboard journey](../../../e2e/conversations/whiteboard.spec.ts) exercises browser and Android Back separately because Escape only clears a drawing selection.
 
 Code that runs while the phone sleeps cannot trust its timers or its socket. After a long sleep an overdue idle timer fires just as the next request arrives, and a dead connection still looks open. The [watch relay](../../../apps/mobile/watch.ts) asks the server for any answer before it sends something that is never repeated, and its hosts ignore the idle timer while a request is pending. Check a lost connection and a late request in the [relay tests](../../../apps/mobile/watch.test.ts). On a device, lock the phone, wait for two minutes and send from the watch.
+
+A companion once sent a shared `/side` or `/btw` draft and its files to the main agent because the composer skipped command recognition without a side chat callback. Check the destination before enabling Send or Queue. In the [phone journey](../../../e2e/pairing/phone.spec.ts), compare the draft, unchanged suggestion and delivered file at the adapter. Verify the [paired workspace](../../../e2e/pairing/workspace.spec.ts) still opens a separate chat.
 
 Treat layout and available actions separately. A companion can review diffs. A paired browser workspace can also edit supported text files and use Git in the selected project. Terminal access requires a separate grant. Check controls, shortcuts and restored tabs against [platform capabilities](../../../libs/client/src/platform/platform.ts) or a real callback. Compare the [Phone Diff story](../../../libs/client/src/workspace/WorkspacePanel.stories.tsx) with the [paired workspace journey](../../../e2e/pairing/workspace.spec.ts).
 

@@ -107,6 +107,7 @@ test("phone enrollment is owner-only, versioned, single-use and separate from lo
     list,
     invite,
     { type: "phones", action: "pairWorkspace", terminal: true },
+    { type: "newSideChat", parentId: phone.views[0].selected, draft: "", command: null },
     { type: "saveDocument", root: ".", path: "note", expected: "", text: "" },
     {
       type: "codeCheckpoints",

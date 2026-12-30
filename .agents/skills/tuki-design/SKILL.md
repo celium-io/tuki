@@ -13,6 +13,8 @@ Opening a review once focused the first trash button, so a second Enter erased a
 
 In [diff review](../../../e2e/conversations/diff-review.spec.ts), saving rebuilds the line buttons. Check focus on **Review comments** after saving and **Keep comment** when confirming removal. Repeat Enter with two notes on one line, cancel and then remove one. Check the surviving text and marker count.
 
+Project activity opens one dialog from several buttons. Without a registered trigger, closing it left focus on the document and Tab restarted at the app header. Keep the original button through linked tasks and use a board fallback if it disappears. A refresh can remove a focused button or add a picker after the user has moved on. In the [task journeys](../../../e2e/conversations/delegated-tasks.spec.ts), check the next Tab stop, both kinds of refresh and focus in the destination thread.
+
 Automatic focus on a dialog button once opened a tooltip that consumed Escape. In [agent sessions](../../../apps/desktop/tests/agents/sessions.spec.ts), wait past the hint delay before pressing Escape. Reopen and Tab to the next button. That deliberate hint should dismiss first.
 
 ## Brand and typography
