@@ -1,5 +1,5 @@
 use super::*;
-use crate::storage::{AppChange, RecordChange, RecordOperation};
+use crate::storage::{AppChange, AppOperation, AppOperation::*, RecordChange, RecordOperation};
 
 fn definition(name: &str) -> Value {
     json!({"format":1,"name":name,"collections":[{"id":"books","fields":[
@@ -9,20 +9,24 @@ fn definition(name: &str) -> Value {
         "actions":[{"type":"create"},{"type":"edit"},{"type":"delete"},{"type":"purge"}]}]})
 }
 
+fn checked(doc: &Value) -> crate::app_definition::Definition {
+    crate::app_definition::Definition::parse(doc.to_string().as_bytes()).unwrap()
+}
+
 fn draft(db: &mut Sqlite, name: &str) -> Result<String> {
-    let result = db.execute(CreateApp {
-        definition: definition(name).to_string().into_bytes(),
+    let result = db.app_json(CreateApp {
+        definition: checked(&definition(name)),
     })?;
     Ok(field(&result, "id")?.into())
 }
-fn change(app: &str, expected: i64, change: AppChange) -> Operation {
+fn change(app: &str, expected: i64, change: AppChange) -> AppOperation {
     ChangeApp {
         id: app.into(),
         expected,
         change,
     }
 }
-fn record(app: &str, published: i64, operation: RecordOperation) -> Operation {
+fn record(app: &str, published: i64, operation: RecordOperation) -> AppOperation {
     Records {
         app: app.into(),
         published,
@@ -30,7 +34,7 @@ fn record(app: &str, published: i64, operation: RecordOperation) -> Operation {
         operation,
     }
 }
-fn edit(app: &str, version: i64, id: &str, expected: i64, change: RecordChange) -> Operation {
+fn edit(app: &str, version: i64, id: &str, expected: i64, change: RecordChange) -> AppOperation {
     record(
         app,
         version,
@@ -41,19 +45,19 @@ fn edit(app: &str, version: i64, id: &str, expected: i64, change: RecordChange) 
         },
     )
 }
-fn get(app: &str, version: i64, id: &str) -> Operation {
+fn get(app: &str, version: i64, id: &str) -> AppOperation {
     record(app, version, RecordOperation::Read { id: id.into() })
 }
 fn pair(db: &mut Sqlite) -> Result<(String, String, String)> {
     let app = draft(db, "Library")?;
-    db.execute(change(&app, 1, AppChange::Publish))?;
-    let target = db.execute(record(
+    db.app_json(change(&app, 1, AppChange::Publish))?;
+    let target = db.app_json(record(
         &app,
         1,
         RecordOperation::Create(json!({"title":"Orchards"})),
     ))?;
     let target = field(&target, "id")?;
-    let source = db.execute(record(
+    let source = db.app_json(record(
         &app,
         1,
         RecordOperation::Create(json!({"title":"Flowers","related":[target]})),
@@ -70,12 +74,12 @@ fn open_copy(path: &Path, dir: &Fixture) -> Result<Sqlite> {
 fn restored_links_protect_their_targets() -> Result<()> {
     let (dir, mut db, _) = legacy()?;
     let (app, source, target) = pair(&mut db)?;
-    db.execute(SetAppSettings {
+    db.app_json(SetAppSettings {
         app: app.clone(),
         expected: 0,
         policy: crate::storage::app_writes::Policy::FullAuto {},
     })?;
-    db.execute(SaveAppExchange {
+    db.app_json(SaveAppExchange {
         app: app.clone(),
         published: 1,
         exchange: serde_json::from_value(json!({
@@ -89,36 +93,41 @@ fn restored_links_protect_their_targets() -> Result<()> {
     export(&dir.0, &path)?;
     let mut copy = open_copy(&path, &dir)?;
     assert_eq!(
-        copy.execute(AppChatHistory {
-            app: app.clone(),
-            published: 1,
-            before: None
-        })?[0]["answer"],
+        copy.app_json(Chat {
+            target: tuki_protocol::AppTarget {
+                app: app.clone(),
+                published: 1,
+                view: "shelf".into()
+            },
+            before: None,
+            selection: vec![],
+            revision: None,
+        })?["history"][0]["answer"],
         "Two."
     );
     assert_eq!(
-        copy.execute(AppSettings { app: app.clone() })?["policy"]["mode"],
+        copy.app_json(AppSettings { app: app.clone() })?["policy"]["mode"],
         "readOnly"
     );
     assert_eq!(
-        db.execute(AppSettings { app: app.clone() })?["policy"]["mode"],
+        db.app_json(AppSettings { app: app.clone() })?["policy"]["mode"],
         "fullAuto"
     );
     assert_eq!(
-        copy.execute(get(&app, 1, &source))?,
-        db.execute(get(&app, 1, &source))?
+        copy.app_json(get(&app, 1, &source))?,
+        db.app_json(get(&app, 1, &source))?
     );
     let delete = || edit(&app, 1, &target, 1, RecordChange::Delete);
-    let result = copy.execute(delete());
+    let result = copy.app_json(delete());
     assert_eq!(
-        copy.execute(get(&app, 1, &target))?["trashed"],
+        copy.app_json(get(&app, 1, &target))?["trashed"],
         false,
         "lost the restored reference"
     );
     assert!(result.is_err());
-    copy.execute(edit(&app, 1, &source, 1, RecordChange::Delete))?;
-    copy.execute(delete())?;
-    assert_eq!(db.execute(get(&app, 1, &target))?["trashed"], false);
+    copy.app_json(edit(&app, 1, &source, 1, RecordChange::Delete))?;
+    copy.app_json(delete())?;
+    assert_eq!(db.app_json(get(&app, 1, &target))?["trashed"], false);
     Ok(())
 }
 
@@ -137,10 +146,10 @@ fn full_restore_preserves_drafts_history_hidden_fields_and_the_bin() -> Result<(
         .as_array_mut()
         .unwrap()
         .push(json!({"type":"toggle","field":"saved"}));
-    let save = || AppChange::SaveDraft(expanded.to_string().into_bytes());
-    db.execute(change(&app, 2, save()))?;
-    db.execute(change(&app, 3, AppChange::Publish))?;
-    db.execute(edit(
+    let save = || AppChange::SaveDraft(checked(&expanded));
+    db.app_json(change(&app, 2, save()))?;
+    db.app_json(change(&app, 3, AppChange::Publish))?;
+    db.app_json(edit(
         &app,
         2,
         &source,
@@ -150,18 +159,18 @@ fn full_restore_preserves_drafts_history_hidden_fields_and_the_bin() -> Result<(
             value: true,
         },
     ))?;
-    db.execute(change(&app, 4, AppChange::Restore { version: 1 }))?;
-    db.execute(change(&app, 5, save()))?;
-    db.execute(edit(&app, 3, &source, 2, RecordChange::Delete))?;
-    db.execute(edit(&app, 3, &target, 1, RecordChange::Delete))?;
-    let gone = db.execute(record(
+    db.app_json(change(&app, 4, AppChange::Restore { version: 1 }))?;
+    db.app_json(change(&app, 5, save()))?;
+    db.app_json(edit(&app, 3, &source, 2, RecordChange::Delete))?;
+    db.app_json(edit(&app, 3, &target, 1, RecordChange::Delete))?;
+    let gone = db.app_json(record(
         &app,
         3,
         RecordOperation::Create(json!({"title":"Purged title"})),
     ))?;
     let gone = field(&gone, "id")?;
-    db.execute(edit(&app, 3, gone, 1, RecordChange::Delete))?;
-    db.execute(edit(&app, 3, gone, 2, RecordChange::Purge))?;
+    db.app_json(edit(&app, 3, gone, 1, RecordChange::Delete))?;
+    db.app_json(edit(&app, 3, gone, 2, RecordChange::Purge))?;
     let path = dir.0.join("books.tuki");
     let report = export(&dir.0, &path)?;
     assert_eq!(report["threads"], 1);
@@ -172,36 +181,36 @@ fn full_restore_preserves_drafts_history_hidden_fields_and_the_bin() -> Result<(
     assert_eq!(copy.execute(Threads)?[0]["id"], thread);
     for id in [&app, &unpublished] {
         let read_app = || ReadApp { id: id.clone() };
-        assert_eq!(copy.execute(read_app())?, db.execute(read_app())?);
+        assert_eq!(copy.app_json(read_app())?, db.app_json(read_app())?);
     }
     let history = || AppHistory {
         id: app.clone(),
         before: None,
     };
-    assert_eq!(copy.execute(history())?, db.execute(history())?);
+    assert_eq!(copy.app_json(history())?, db.app_json(history())?);
     for version in 1..=3 {
         let old = || ReadAppVersion {
             id: app.clone(),
             version,
         };
-        assert_eq!(copy.execute(old())?, db.execute(old())?);
+        assert_eq!(copy.app_json(old())?, db.app_json(old())?);
     }
     assert_eq!(
-        copy.execute(get(&app, 3, &source))?,
-        db.execute(get(&app, 3, &source))?
+        copy.app_json(get(&app, 3, &source))?,
+        db.app_json(get(&app, 3, &source))?
     );
     assert!(
-        copy.execute(edit(&app, 3, &target, 2, RecordChange::Purge))
+        copy.app_json(edit(&app, 3, &target, 2, RecordChange::Purge))
             .is_err()
     );
     assert!(
-        copy.execute(edit(&app, 3, &source, 3, RecordChange::Restore))
+        copy.app_json(edit(&app, 3, &source, 3, RecordChange::Restore))
             .is_err()
     );
-    copy.execute(edit(&app, 3, &target, 2, RecordChange::Restore))?;
-    copy.execute(edit(&app, 3, &source, 3, RecordChange::Restore))?;
-    copy.execute(change(&app, 6, AppChange::Publish))?;
-    let item = copy.execute(get(&app, 4, &source))?;
+    copy.app_json(edit(&app, 3, &target, 2, RecordChange::Restore))?;
+    copy.app_json(edit(&app, 3, &source, 3, RecordChange::Restore))?;
+    copy.app_json(change(&app, 6, AppChange::Publish))?;
+    let item = copy.app_json(get(&app, 4, &source))?;
     assert_eq!(item["revision"], 4);
     assert_eq!(
         item["fields"],
@@ -228,15 +237,15 @@ fn write_stream(path: &Path, lines: &[Value]) -> Result<String> {
 fn review_and_restore_reject_forged_app_data_even_with_a_new_checksum() -> Result<()> {
     let (dir, mut db, _) = legacy()?;
     let (app, source, target) = pair(&mut db)?;
-    db.execute(change(
+    db.app_json(change(
         &app,
         2,
-        AppChange::SaveDraft(definition("Pending").to_string().into_bytes()),
+        AppChange::SaveDraft(checked(&definition("Pending"))),
     ))?;
-    db.execute(change(
+    db.app_json(change(
         &app,
         3,
-        AppChange::SaveDraft(definition("Revised").to_string().into_bytes()),
+        AppChange::SaveDraft(checked(&definition("Revised"))),
     ))?;
     let path = dir.0.join("invalid.tuki");
     let report = export(&dir.0, &path)?;
@@ -337,8 +346,8 @@ fn old_profiles_export_without_migrating_the_source() -> Result<()> {
     export(&dir.0, &path)?;
     let mut copy = open_copy(&path, &dir)?;
     assert_eq!(
-        copy.execute(ReadApp { id: id.clone() })?,
-        db.execute(ReadApp { id })?
+        copy.app_json(ReadApp { id: id.clone() })?,
+        db.app_json(ReadApp { id })?
     );
     assert!(db.0.prepare("SELECT * FROM app_records").is_err());
     db.0.execute_batch("DELETE FROM apps; DROP TABLE app_versions; DROP TABLE apps;")?;
@@ -352,7 +361,7 @@ fn old_profiles_export_without_migrating_the_source() -> Result<()> {
     assert!(fs::read_to_string(&path)?.starts_with("TUKI-BACKUP 2 "));
     assert!(db.0.prepare("SELECT * FROM apps").is_err());
     assert_eq!(
-        open_copy(&path, &dir)?.execute(Apps { after: None })?,
+        open_copy(&path, &dir)?.app_json(Apps { after: None })?,
         json!([])
     );
     Ok(())
@@ -363,7 +372,7 @@ fn app_text_uses_the_same_credential_and_private_link_checks_as_conversations() 
     let (dir, mut db, _) = legacy()?;
     let (app, _, _) = pair(&mut db)?;
     let value = format!("tuki_secret_{}", Uuid::new_v4());
-    let item = db.execute(record(
+    let item = db.app_json(record(
         &app,
         1,
         RecordOperation::Create(json!({"title":value})),
@@ -372,14 +381,14 @@ fn app_text_uses_the_same_credential_and_private_link_checks_as_conversations() 
     export(&dir.0, &path)?;
     let bytes = fs::read_to_string(&path)?;
     assert!(!bytes.contains(&value));
-    let copy = open_copy(&path, &dir)?.execute(get(&app, 1, field(&item, "id")?))?;
+    let copy = open_copy(&path, &dir)?.app_json(get(&app, 1, field(&item, "id")?))?;
     assert_eq!(copy["fields"]["title"], "[credential hidden]");
     let stamp = crate::backups::identity(&path)?;
     fs::write(
         dir.0.join("running.json"),
         r#"{"clientToken":"private-link-example"}"#,
     )?;
-    db.execute(record(
+    db.app_json(record(
         &app,
         1,
         RecordOperation::Create(json!({"title":"private-link-example"})),
@@ -399,14 +408,14 @@ fn a_late_write_failure_rolls_back_apps_and_conversations_together() -> Result<(
     let (dir, mut db, _) = legacy()?;
     let (app, _, _) = pair(&mut db)?;
     for (revision, title) in [(2, "Earlier"), (3, "Later")] {
-        db.execute(change(
+        db.app_json(change(
             &app,
             revision,
-            AppChange::SaveDraft(definition(title).to_string().into_bytes()),
+            AppChange::SaveDraft(checked(&definition(title))),
         ))?;
     }
     assert_eq!(
-        db.execute(DraftHistory { id: app })?
+        db.app_json(DraftHistory { id: app })?
             .as_array()
             .unwrap()
             .len(),
@@ -456,20 +465,16 @@ fn app_data_does_not_make_an_incomplete_workspace_valid() -> Result<()> {
 fn large_app_streams_all_records_and_versions() -> Result<()> {
     let (dir, mut db, _) = legacy()?;
     let app = draft(&mut db, "Books")?;
-    db.execute(change(&app, 1, AppChange::Publish))?;
+    db.app_json(change(&app, 1, AppChange::Publish))?;
     for n in 1..=50 {
         let doc = definition(&format!("Library {n}"));
-        db.execute(change(
-            &app,
-            2 * n,
-            AppChange::SaveDraft(doc.to_string().into_bytes()),
-        ))?;
-        db.execute(change(&app, 2 * n + 1, AppChange::Publish))?;
+        db.app_json(change(&app, 2 * n, AppChange::SaveDraft(checked(&doc))))?;
+        db.app_json(change(&app, 2 * n + 1, AppChange::Publish))?;
     }
     let mut ids = Vec::new();
     for n in 0..540 {
         let title = format!("{n} {}", "x".repeat(16_000));
-        let row = db.execute(record(
+        let row = db.app_json(record(
             &app,
             51,
             RecordOperation::Create(json!({"title":title})),
@@ -487,8 +492,8 @@ fn large_app_streams_all_records_and_versions() -> Result<()> {
     assert_eq!(total, 540);
     for id in [&ids[0], &ids[539]] {
         assert_eq!(
-            copy.execute(get(&app, 51, id))?,
-            db.execute(get(&app, 51, id))?
+            copy.app_json(get(&app, 51, id))?,
+            db.app_json(get(&app, 51, id))?
         );
     }
     for version in [1, 51] {
@@ -496,7 +501,7 @@ fn large_app_streams_all_records_and_versions() -> Result<()> {
             id: app.clone(),
             version,
         };
-        assert_eq!(copy.execute(read())?, db.execute(read())?);
+        assert_eq!(copy.app_json(read())?, db.app_json(read())?);
     }
     Ok(())
 }
@@ -505,21 +510,21 @@ fn large_app_streams_all_records_and_versions() -> Result<()> {
 fn restored_profile_can_recover_an_unpublished_draft() -> Result<()> {
     let (dir, mut db, _) = legacy()?;
     let app = draft(&mut db, "Earlier")?;
-    db.execute(change(
+    db.app_json(change(
         &app,
         1,
-        AppChange::SaveDraft(definition("Later").to_string().into_bytes()),
+        AppChange::SaveDraft(checked(&definition("Later"))),
     ))?;
     let path = dir.0.join("draft-history.tuki");
     export(&dir.0, &path)?;
     let mut copy = open_copy(&path, &dir)?;
     assert_eq!(
-        copy.execute(DraftHistory { id: app.clone() })?,
+        copy.app_json(DraftHistory { id: app.clone() })?,
         json!([{"revision":1,"name":"Earlier"}])
     );
-    copy.execute(change(&app, 2, AppChange::RecoverDraft { revision: 1 }))?;
+    copy.app_json(change(&app, 2, AppChange::RecoverDraft { revision: 1 }))?;
     assert_eq!(
-        copy.execute(ReadApp { id: app })?["draft"],
+        copy.app_json(ReadApp { id: app })?["draft"],
         definition("Earlier")
     );
     Ok(())

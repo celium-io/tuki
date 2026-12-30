@@ -113,8 +113,8 @@ async fn handle(
             mobile,
         } => {
             // Chromium can hold a resize until a prompt is answered or a
-            // desktop navigation commits. Keep this socket free for answers
-            // and tab switches. The stream measures again after loading.
+            // popup or desktop navigation commits. Keep this socket free for
+            // Stop, answers and tab switches. The stream measures again after loading.
             let mut changes = browser.changes();
             let interrupted = async {
                 loop {

@@ -34,6 +34,19 @@ test("a delayed GitHub comment cannot replace a newer draft or target another pu
 test("typing during output leaves neighbors alone and invalidates stale archive review", () => {
   const id = "workspace-client--application";
   const outcome = {
+    exposed: false,
+    expiredMain: "Review the trail map",
+    expiredSide: "Check the bridge",
+    mainLocked: true,
+    sideLocked: true,
+    expiredAfterRestore: false,
+    previewed: true,
+    cancelled: "",
+    afterEscape: [],
+    composerFocused: true,
+    reopened: true,
+    removed: "",
+    afterRemoval: [],
     draft: "Draft",
     titleReads: 0,
     timestampReads: 0,
@@ -44,6 +57,10 @@ test("typing during output leaves neighbors alone and invalidates stale archive 
   checkStoryOutcome(id, outcome);
   for (const change of [
     { draft: "Dr" },
+    { expiredSide: "Review the trail map" },
+    { mainLocked: false },
+    { afterRemoval: [["switch"]] },
+    ...Object.keys(outcome).map((key) => ({ [key]: undefined })),
     { titleReads: 1 },
     { timestampReads: 1 },
     { parentReads: 1 },

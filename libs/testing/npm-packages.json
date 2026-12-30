@@ -1,0 +1,20 @@
+[
+  { "bin": "./run.js", "expected": "run.js" },
+  { "bin": { "tool": "run.js" }, "expected": "run.js" },
+  { "bin": { "helper": "other.js", "agent": "run.js" }, "expected": "run.js" },
+  { "bin": { "one": "run.js", "two": "run.js" }, "expected": "run.js" },
+  { "bin": { "one": "run.js", "two": "other.js" } },
+  { "bin": { "agent": false, "other": "run.js" } },
+  { "bin": ["run.js"] },
+  { "bin": {} },
+  { "bin": null },
+  { "bin": "" },
+  { "bin": "missing.js" },
+  { "bin": "folder/../run.js" },
+  { "bin": "folder\\..\\run.js" },
+  { "bin": "folder" },
+  { "bin": "../outside.js" },
+  { "bin": "../agent/run.js" },
+  { "bin": "run.js", "name": "@other/agent" },
+  { "bin": "run.js", "version": "1.0.0+other" }
+]

@@ -85,9 +85,31 @@ pub(crate) enum Plan {
     },
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Applied {
+    Records(Vec<super::ProjectedRow>),
+    Draft {
+        #[serde(flatten)]
+        receipt: tuki_protocol::AppReceipt,
+        sample: Value,
+    },
+}
+
+#[derive(Serialize, PartialEq)]
+#[serde(untagged)]
+pub enum Preview {
+    Records {
+        app: String,
+        published: i64,
+        changes: Vec<tuki_protocol::AppReviewChange>,
+    },
+    Draft(Value),
+}
+
 pub struct Submission {
     pub(crate) plan: Plan,
-    pub(crate) reviewed: Option<Value>,
+    pub(crate) reviewed: Option<Preview>,
     pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
     pub(crate) live: std::sync::Weak<()>,
     pub(crate) deadline: std::time::Instant,
