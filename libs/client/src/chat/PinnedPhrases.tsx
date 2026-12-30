@@ -1,5 +1,6 @@
+import { usePhraseDraft } from "../host/UnsavedEdits";
 import { useDiscard } from "../host/editorDrafts";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import type { PhraseContent, PinnedPhrase, WorkspaceCommand } from "@tuki/protocol";
@@ -35,30 +36,41 @@ function PhraseForm({
   onDone: () => void;
 }) {
   const host = useHost();
-  const [content, setContent] = useState<PhraseContent>(
-    phrase?.content ?? {
-      slot: free[0]!,
-      text: draft.trim(),
-      icon: "message-square",
-      color: "default",
-    },
+  const [saved, write] = usePhraseDraft("editor");
+  const [initial] = useState<PhraseContent>(
+    () =>
+      saved?.initial ??
+      phrase?.content ?? {
+        slot: free[0]!,
+        text: draft.trim(),
+        icon: "message-square",
+        color: "default",
+      },
   );
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [initial] = useState(content);
+  const content = saved?.content ?? initial;
+  // Keep errors for unchanged fields local so Cancel can still close immediately.
+  const [attempt, setAttempt] = useState<{ saving?: boolean; error?: string }>({});
+  const { saving = false, error } = saved ?? attempt;
   const shortcutHint = useId();
   const taken = !free.includes(content.slot);
-  // The live conflict replaces a failed save, even after the shortcut becomes free.
-  if (taken && error) setError("");
+  // A live shortcut conflict supersedes a failed save, even if the key becomes free.
+  useEffect(() => {
+    if (!taken || !error) return;
+    if (saved) write({ ...saved, error: undefined }, saved);
+    else setAttempt({});
+  }, [taken, error, saved, write]);
   function change(edit: Partial<PhraseContent>) {
     const next = { ...content, ...edit };
-    setContent(next);
-    onDirty(JSON.stringify(initial) !== JSON.stringify(next));
+    const dirty = JSON.stringify(initial) !== JSON.stringify(next);
+    if (attempt.error) setAttempt({});
+    onDirty(dirty);
+    write(dirty ? { phrase, initial, content: next } : undefined);
   }
   async function save() {
-    if (taken) return;
-    setSaving(true);
-    setError("");
+    if (saving || taken) return;
+    const pending = saved && { phrase, initial, content, saving: true };
+    if (pending) write(pending);
+    else setAttempt({ saving: true });
     const next = { ...content, text: content.text.trim() };
     try {
       await host.platform.remote.request(
@@ -66,10 +78,12 @@ function PhraseForm({
           ? { type: "editPhrase", id: phrase.id, revision: phrase.revision, content: next }
           : { type: "pinPhrase", content: next },
       );
-      onDone();
+      if (pending) write(undefined, pending);
+      else onDone();
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not save this phrase.");
-      setSaving(false);
+      const message = error instanceof Error ? error.message : "Could not save this phrase.";
+      if (pending) write({ phrase, initial, content, error: message }, pending);
+      else setAttempt({ error: message });
     }
   }
   return (
@@ -111,7 +125,6 @@ function PhraseForm({
             aria-invalid={taken || undefined}
             aria-describedby={taken ? shortcutHint : undefined}
             onChange={(event) => {
-              setError("");
               change({ slot: Number(event.target.value) });
             }}
           >
@@ -152,18 +165,20 @@ function PhraseForm({
 function PhraseManager({
   phrases,
   draft,
-  onDirty,
   confirm,
 }: {
   phrases: PinnedPhrase[];
   draft: string;
-  onDirty: (dirty: boolean) => void;
   confirm: (discard: () => void) => void;
 }) {
   const host = useHost();
-  const [editing, setEditing] = useState<PinnedPhrase | "new" | undefined>(
-    phrases.length ? undefined : "new",
+  // Only a pristine form belongs to this popover. The host keeps the original
+  // revision and edits even when navigation replaces the entire composer.
+  const [saved, write] = usePhraseDraft("editor");
+  const [selection, setEditing] = useState<PinnedPhrase | "new" | undefined>(
+    saved || phrases.length ? undefined : "new",
   );
+  const editing = saved ? (saved.phrase ?? "new") : selection;
   const [deleting, setDeleting] = useState<PinnedPhrase>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -208,10 +223,10 @@ function PhraseManager({
           phrase={current}
           draft={draft}
           free={free}
-          onDirty={onDirty}
+          onDirty={(dirty) => setEditing(dirty ? undefined : editing)}
           confirm={confirm}
           onDone={() => {
-            onDirty(false);
+            write(undefined, saved);
             setEditing(undefined);
           }}
         />
@@ -278,9 +293,6 @@ export function PinnedPhrases({
   onUse: (text: string) => void;
 }) {
   const host = useHost();
-  const [open, setOpen] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const guard = useDiscard(dirty);
   const enabled = usePreferences((s) => s.labPinnedPhrases);
   const phrases = usePreferences((s) => s.pinnedPhrases);
   const { editPhrases, browseProject } = host.platform.capabilities;
@@ -347,44 +359,46 @@ export function PinnedPhrases({
           })}
         </div>
       )}
-      {editPhrases && (
-        <Popover.Root
-          open={open}
-          onOpenChange={(next) => {
-            if (next) setOpen(true);
-            else
-              guard.confirm(() => {
-                setDirty(false);
-                setOpen(false);
-              });
-          }}
-        >
-          <Popover.Trigger
-            aria-label={phrases.length ? "Manage pinned phrases" : "Pin a phrase"}
-            title={phrases.length ? "Manage pinned phrases" : "Pin a phrase"}
-          >
-            <Plus aria-hidden />
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              className="popup phrase-manager"
-              aria-label="Pinned phrases"
-              side="top"
-              align="start"
-              sideOffset={8}
-              collisionPadding={10}
-            >
-              {guard.dialog}
-              <PhraseManager
-                phrases={phrases}
-                draft={draft}
-                onDirty={setDirty}
-                confirm={guard.confirm}
-              />
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-      )}
+      {editPhrases && <PhrasePopover phrases={phrases} draft={draft} />}
     </div>
+  );
+}
+
+function PhrasePopover({ phrases, draft }: { phrases: PinnedPhrase[]; draft: string }) {
+  const [open, setOpen] = useState(false);
+  const [saved, write] = usePhraseDraft("editor");
+  const guard = useDiscard(!!saved && !saved.saving, true);
+  return (
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setOpen(true);
+        else
+          guard.confirm(() => {
+            if (!saved?.saving) write(undefined, saved);
+            setOpen(false);
+          });
+      }}
+    >
+      <Popover.Trigger
+        aria-label={phrases.length ? "Manage pinned phrases" : "Pin a phrase"}
+        title={phrases.length ? "Manage pinned phrases" : "Pin a phrase"}
+      >
+        <Plus aria-hidden />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          className="popup phrase-manager"
+          aria-label="Pinned phrases"
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={10}
+        >
+          {guard.dialog}
+          <PhraseManager phrases={phrases} draft={draft} confirm={guard.confirm} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

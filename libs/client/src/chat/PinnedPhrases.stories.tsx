@@ -254,15 +254,25 @@ export const Edit = meta.story({
     await pickIcon(icon, "Star", "Orange");
     await expect(icon).toHaveAccessibleName("Icon: Star");
     await expect(icon.querySelector("svg")).toHaveAttribute("data-color", "orange");
+    let finish!: () => void;
+    request.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
     await userEvent.click(list.getByRole("button", { name: "Save phrase" }));
+    usePreferences.setState({ labPinnedPhrases: false });
+    await waitFor(() => expect(document.querySelector(".phrase-manager")).toBeNull());
+    usePreferences.setState({ labPinnedPhrases: true });
+    await userEvent.click(await canvas.findByRole("button", { name: "Manage pinned phrases" }));
+    const reopened = await manager();
+    await expect(reopened.getByLabelText("Phrase")).toHaveValue(sentence);
+    await expect(reopened.getByLabelText("Phrase").closest("form")).toHaveAttribute("inert");
+    finish();
     await expect(request).toHaveBeenCalledExactlyOnceWith({
       type: "editPhrase",
       id: "phrase-1",
       revision: "revision-1",
       content: { ...phrases[0]!.content, icon: "star", color: "orange" },
     });
-    await userEvent.click(await list.findByRole("button", { name: "Edit " + sentence }));
-    await expect(list.getByRole("button", { name: "Save phrase" })).toBeEnabled();
+    await userEvent.click(await reopened.findByRole("button", { name: "Edit " + sentence }));
+    await expect(reopened.getByRole("button", { name: "Save phrase" })).toBeEnabled();
   },
 });
 

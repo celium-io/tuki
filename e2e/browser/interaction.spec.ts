@@ -193,9 +193,23 @@ for (const mode of ["desktop", "headless"]) {
     await expect(button(d, "Open in external browser")).toBeVisible();
   });
 }
-async function click(d: Page, y: number, x = 20) {
+async function readyCanvas(d: Page) {
+  const canvas = d.locator(".bp-stream canvas");
+  await expect(canvas).toBeVisible();
   await expect(d.locator(".bp-stream-wait")).toHaveCount(0);
-  await d.locator(".bp-stream canvas").click({ position: { x, y }, delay: 80 });
+  // A popup can paint its initial frame before the panel resize. Fixed page
+  // coordinates only match the canvas once the stream fills it.
+  const size = await canvas.evaluate((node) => ({
+    width: Math.round(node.clientWidth * devicePixelRatio),
+    height: Math.round(node.clientHeight * devicePixelRatio),
+  }));
+  await expect(canvas).toHaveJSProperty("width", size.width);
+  await expect(canvas).toHaveJSProperty("height", size.height);
+  return canvas;
+}
+async function click(d: Page, y: number, x = 20) {
+  const canvas = await readyCanvas(d);
+  await canvas.click({ position: { x, y }, delay: 80 });
 }
 for (const change of ["replace", "value"])
   test("streamed page rejects a stale option " + change, async ({ workspace, site }) => {
@@ -256,9 +270,6 @@ for (const kind of [
   test("streamed page handles " + kind, async ({ workspace, site }) => {
     const d = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
     await visit(d, site.url);
-    const canvas = d.locator(".bp-stream canvas");
-    await expect(canvas).toBeVisible();
-    await expect(d.locator(".bp-stream-wait")).toHaveCount(0);
     if (kind === "link") {
       await click(d, 208);
       await expect(button(d, "Child")).toHaveCount(1);
@@ -289,6 +300,7 @@ for (const kind of [
       await d.keyboard.press("Control+c");
       await expect.poll(() => writes.jsonValue()).toEqual(["Dahlia"]);
     } else if (kind === "drag") {
+      const canvas = await readyCanvas(d);
       const r = (await canvas.boundingBox())!;
       for (const [x, y] of [
         [26, 48],
@@ -302,6 +314,7 @@ for (const kind of [
       await expect.poll(() => site.events.some((e) => /^range=[78]\d$/.test(e))).toBe(true);
       await expect.poll(() => site.events).toContain("selected");
     } else if (kind === "double") {
+      const canvas = await readyCanvas(d);
       await canvas.dblclick({ position: { x: 20, y: 268 } });
       await expect.poll(() => site.events).toContain("double");
     } else {

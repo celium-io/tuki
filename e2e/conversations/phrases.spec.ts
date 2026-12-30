@@ -239,6 +239,203 @@ async function enableOff(page: Page) {
   await page.keyboard.press("Escape");
 }
 
+const manage = (page: Page) => button(page, "Manage pinned phrases");
+const unsaved = (page: Page) => button(page, "Unsaved edits");
+
+test("a rejected save of unchanged fields leaves no local edits", async ({ page, workspace }) => {
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  await pin(desktop, "One", "star", "1");
+  await manage(page).click();
+  await button(page, "Edit One").click();
+  await manage(desktop).click();
+  await button(desktop, "Edit One").click();
+  await text(desktop).fill("Replacement");
+  await button(desktop, "Save phrase").click();
+  await expect(button(desktop, "Edit Replacement")).toBeVisible();
+  await button(page, "Save phrase").click();
+  await expect(page.locator(".phrase-manager").getByRole("alert")).toContainText("phrase changed");
+  await expect(unsaved(page)).toHaveCount(0);
+  await button(page, "Cancel").click();
+  await expect(button(page, "Edit Replacement")).toBeVisible();
+});
+
+for (const viewer of ["web", "desktop"]) {
+  test(`a pinned phrase edit survives navigation and a stale save in ${viewer}`, async ({
+    page: web,
+    workspace,
+  }) => {
+    const desktop = await workspace.open(peer);
+    const [page, other] = viewer === "web" ? [web, desktop] : [desktop, web];
+    await enable(other);
+    await pin(other, "One", "star", "1");
+    await pin(other, "Neighbor", "history", "3");
+    await manage(page).click();
+    await button(page, "Edit One").click();
+    const localText = "Review the garden plan";
+    await text(page).fill(localText);
+    await page.getByLabel("Shortcut").selectOption("4");
+    await text(page).press("Escape");
+    await button(page, "Keep editing").click();
+    await expect(text(page)).toHaveValue(localText);
+    await page
+      .getByRole("button", { name: /^New thread in (?!No Project)/ })
+      .first()
+      .click();
+    await expect(text(page)).toHaveCount(0);
+    await expect(unsaved(page)).toBeVisible();
+    await expect(unsaved(other)).toHaveCount(0);
+    // Preview only the published phrase. Cancelling it must leave the local edit alone.
+    await phrase(page, "One").click();
+    const preview = page.getByRole("dialog", { name: "Pinned phrase 1", exact: true });
+    await expect(preview.locator("p")).toHaveText("One");
+    await preview.getByRole("button", { name: "Cancel" }).click();
+    await expect(unsaved(page)).toBeVisible();
+    await expect(message(page)).toHaveValue("");
+    await expect(sent(page, "One")).toHaveCount(0);
+    // Another viewer takes the selected shortcut while this form is unmounted.
+    await pin(other, "Claimed", undefined, "4");
+    await manage(other).click();
+    if (viewer === "web") {
+      await button(other, "Edit One").click();
+      await text(other).fill("Replacement");
+      await button(other, "Save phrase").click();
+      await expect(button(other, "Edit Replacement")).toBeVisible();
+    } else {
+      await button(other, "Delete One").click();
+      await button(other, "Delete").click();
+      await expect(button(other, "Edit One")).toHaveCount(0);
+    }
+    await other.keyboard.press("Escape");
+    await manage(page).click();
+    await expect(text(page)).toHaveValue(localText);
+    await expect(shortcut(page)).toHaveValue("4");
+    await expect(shortcut(page)).toHaveAccessibleDescription(/Choose another shortcut/);
+    await expect(button(page, "Save phrase")).toBeDisabled();
+    await shortcut(page).selectOption("5");
+    await button(page, "Save phrase").click();
+    await expect(page.locator(".phrase-manager").getByRole("alert")).toContainText(
+      "phrase changed",
+    );
+    await expect(text(page)).toHaveValue(localText);
+    await button(page, "Cancel").click();
+    await button(page, "Keep editing").click();
+    await expect(text(page)).toHaveValue(localText);
+    await button(page, "Cancel").click();
+    await button(page, "Discard changes").click();
+    await expect(unsaved(page)).toHaveCount(0);
+    await expect(button(page, "Edit Neighbor")).toBeVisible();
+    await page.keyboard.press("Escape");
+    for (const window of [page, other]) {
+      await expect(phrase(window, localText)).toHaveCount(0);
+      await expect(phrase(window, "One")).toHaveCount(0);
+      await expect(phrase(window, "Replacement")).toHaveCount(viewer === "web" ? 1 : 0);
+      await expect(phrase(window, "Claimed")).toHaveAttribute("aria-keyshortcuts", "Alt+4");
+      await expect(phrase(window, "Neighbor")).toHaveAttribute("aria-keyshortcuts", "Alt+3");
+      await expect(phrase(window, "Neighbor").locator("svg")).toHaveClass(/lucide-history/);
+    }
+  });
+
+  test(`turning off pinned phrases keeps only a local copy in ${viewer}`, async ({
+    page: web,
+    workspace,
+  }) => {
+    const desktop = await workspace.open(peer);
+    const [page, other] = viewer === "web" ? [web, desktop] : [desktop, web];
+    const canUnload = () =>
+      web.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+    await enable(other);
+    await pin(other, "One", "star", "1");
+    await manage(page).click();
+    const creating = viewer === "web";
+    await button(page, creating ? "New phrase" : "Edit One").click();
+    const localText = "Review the garden plan";
+    await text(page).fill(localText);
+    await enableOff(other);
+    await expect(manage(page)).toHaveCount(0);
+    await expect(text(page)).toHaveCount(0);
+    await expect(unsaved(other)).toHaveCount(0);
+    expect(await canUnload()).toBe(page !== web);
+    await unsaved(page).click();
+    const copy = page.getByRole("dialog", { name: "Unsaved edits" });
+    const name = creating ? "New pinned phrase" : "Edit pinned phrase";
+    await expect(copy.getByRole("textbox")).toHaveAccessibleName(name);
+    await expect(copy.getByRole("textbox")).toHaveValue(localText);
+    await button(page, "Discard local copy · Unsaved edits · " + name).click();
+    await expect(page.getByRole("dialog", { name: "Discard changes?" })).toContainText(
+      "Unsaved edits · " + name,
+    );
+    await button(page, "Keep editing").click();
+    await copy.getByRole("button", { name: "Close", exact: true }).click();
+    await enable(other);
+    await expect(phrase(other, "One")).toBeVisible();
+    await expect(phrase(other, localText)).toHaveCount(0);
+    await manage(page).click();
+    await expect(text(page)).toHaveValue(localText);
+    await text(page).fill(creating ? "" : "One");
+    await expect(text(page)).toBeVisible();
+    await expect(unsaved(page)).toHaveCount(0);
+    expect(await canUnload()).toBe(true);
+    await text(page).fill(localText);
+    await button(page, creating ? "Pin phrase" : "Save phrase").click();
+    await expect(button(page, "New phrase")).toBeVisible();
+    await expect(unsaved(page)).toHaveCount(0);
+    expect(await canUnload()).toBe(true);
+    await expect(phrase(other, localText)).toHaveAttribute(
+      "aria-keyshortcuts",
+      creating ? "Alt+2" : "Alt+1",
+    );
+    await expect(phrase(other, "One")).toHaveCount(creating ? 1 : 0);
+  });
+}
+
+test("discarding a new phrase after switching threads keeps the original plan comment", async ({
+  page,
+  workspace,
+}) => {
+  const desktop = await workspace.open("session-options.ts", {
+    TUKI_TEST_PREVIEW: "v2-picker-plans",
+  });
+  await enable(desktop);
+  await message(page).fill("Plan review");
+  await button(page, "Send message").click();
+  await button(page, "Comment on step 2").click();
+  await page.getByRole("dialog").getByLabel("Comment", { exact: true }).fill("Check the trail");
+  await button(page, "Add comment").click();
+  await expect(button(page, "Review comments (1)")).toBeVisible();
+  await button(page, "Pin a phrase").click();
+  await text(page).fill("Check the trail");
+  await page
+    .getByRole("button", { name: /^New thread in (?!No Project)/ })
+    .first()
+    .click();
+  await expect(text(page)).toHaveCount(0);
+  await unsaved(page).click();
+  const copies = page.getByRole("dialog", { name: "Unsaved edits" });
+  await expect(copies.getByRole("textbox")).toHaveCount(2);
+  await expect(
+    copies.getByRole("textbox", { name: "Plan comments · Plan review · Copy 1" }),
+  ).toHaveValue("Plan step 2\n> Update map\nCheck the trail");
+  await expect(copies.getByRole("textbox", { name: "New pinned phrase", exact: true })).toHaveValue(
+    "Check the trail",
+  );
+  await button(page, "Discard local copy · Unsaved edits · New pinned phrase").click();
+  await button(page, "Discard changes").click();
+  await expect(copies.getByRole("textbox")).toHaveAccessibleName("Plan comments · Plan review");
+  await expect(copies.getByRole("textbox")).toHaveValue(
+    "Plan step 2\n> Update map\nCheck the trail",
+  );
+  await button(page, "Close").click();
+  await button(page, "Pin a phrase").click();
+  await expect(text(page)).toHaveValue("");
+  await expect(button(desktop, "Pin a phrase")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await unsaved(page).click();
+  await button(page, "Discard local copy · Unsaved edits · Plan comments · Plan review").click();
+  await button(page, "Discard changes").click();
+  await expect(unsaved(page)).toHaveCount(0);
+});
+
 test("a long list scrolls beside the message box and the icon picker recovers offline", async ({
   page: web,
   workspace,

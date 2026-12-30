@@ -1,5 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { NotebookPen } from "lucide-react";
+import type { PhraseContent, PinnedPhrase } from "@tuki/protocol";
 import { planFeedback, type PlanComment } from "../chat/planComments";
 import { useChats } from "../chat/state";
 import type { RecoveredDraft, State } from "../model/state";
@@ -88,6 +89,13 @@ export const useHomePrompt = editorDrafts<{
   root: string;
   submission?: { requestId: string; text: string; root: string; refused?: boolean };
   pending?: boolean;
+  error?: string;
+}>();
+export const usePhraseDraft = editorDrafts<{
+  phrase?: PinnedPhrase;
+  initial: PhraseContent;
+  content: PhraseContent;
+  saving?: boolean;
   error?: string;
 }>();
 export type QueueEdit = LocalEdit & {
@@ -194,6 +202,7 @@ function Edits({ label }: { label: string }) {
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
+  const phrases = usePhraseDraft.useAll();
   const prompts = useHomePrompt.useAll();
   const project = useProjectLabel("distinct");
   const tasks = useTaskTitleDraft.useAll();
@@ -216,6 +225,13 @@ function Edits({ label }: { label: string }) {
       label: "Home prompt · " + (value.root ? project(value.root) : "No Project"),
       text: value.text,
       discard: value.pending ? undefined : discard,
+    })),
+    ...phrases.map(({ key, value, discard }) => ({
+      key: "phrase" + key,
+      label: value.phrase ? "Edit pinned phrase" : "New pinned phrase",
+      // Pinned phrases belong to the host and can be resumed in any thread.
+      text: value.content.text,
+      discard: value.saving ? undefined : discard,
     })),
     ...queued.map(({ key, value, discard }) => ({
       key: "queue" + key,
@@ -284,6 +300,7 @@ export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
+    usePhraseDraft.useCount() +
     useQueueEdit.useCount() +
     useShareNote.useCount() +
     useUnfinishedComment.useCount();
