@@ -736,21 +736,52 @@ export const CommitConfirmation = meta.story({
 });
 
 export const DraftFix = meta.story({
-  render: ({ root }, context) => (
-    <GitHelp root={root} threadId={context.id} failure="routes.ts line 2" done={fn()} />
+  render: (_, { id }) => (
+    <GitHelp
+      root="D:/projects/East/Orchard"
+      target={{ threadId: id, id: "east" }}
+      threadId={id}
+      failure="routes.ts line 2"
+      done={fn()}
+    />
   ),
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Ask agent to fix" }));
-    await expect(request).toHaveBeenCalledWith(
-      expect.objectContaining({
+  play: async ({ canvas, userEvent, id }) => {
+    const fix = canvas.getByRole("button", { name: "Ask agent to fix" });
+    const { preferences } = localHost;
+    const { trackedRepositories } = preferences.getState();
+    const east = { id: "east", path: "D:/projects/East/Orchard" };
+    try {
+      useChats.setState({ selected: "another" });
+      await userEvent.click(fix);
+      await expect(canvas.getByRole("alert")).toHaveTextContent("Select this thread first");
+      useChats.setState({ selected: id });
+      preferences.setState({ trackedRepositories: { [root]: [{ ...east, id: "replacement" }] } });
+      await userEvent.click(fix);
+      await expect(canvas.getByRole("alert")).toHaveTextContent("Select the repository again");
+      await expect(request).not.toHaveBeenCalled();
+      preferences.setState({ trackedRepositories: { [root]: [east] } });
+      request.mockRejectedValueOnce(new Error("Draft changed"));
+      await userEvent.click(fix);
+      await expect(canvas.getByRole("alert")).toHaveTextContent("Check your current draft");
+      await userEvent.click(fix);
+      await expect(canvas.queryByRole("alert")).toBeNull();
+      await expect(request).toHaveBeenCalledTimes(2);
+      await expect(request).toHaveBeenLastCalledWith({
         type: "thread",
-        action: expect.objectContaining({
+        threadId: id,
+        handoffPosition: undefined,
+        action: {
           type: "appendDiffComments",
+          trackedId: "east",
           draft: "Review this",
-          feedback: expect.stringContaining("routes.ts line 2"),
-        }),
-      }),
-    );
+          feedback: expect.stringMatching(
+            /^Investigate the failed commit in .*"\.\.\/East\/Orchard".*\n> routes.ts line 2$/,
+          ),
+        },
+      });
+    } finally {
+      preferences.setState({ trackedRepositories });
+    }
   },
 });
 export const CommitFailed = meta.story({

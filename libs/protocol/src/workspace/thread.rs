@@ -162,6 +162,8 @@ pub enum ThreadAction {
     AppendDiffComments {
         draft: String,
         feedback: String,
+        #[ts(optional)]
+        tracked_id: Option<String>,
     },
     AppendPlanComments {
         draft: String,

@@ -174,6 +174,13 @@ impl Hub {
         {
             return Err("Enable this agent before resuming.".into());
         }
+        if let AppendDiffComments {
+            tracked_id: Some(tracked),
+            ..
+        } = &action
+        {
+            d.repository_root(&id, Some(tracked))?;
+        }
         let t = d.thread(&id)?;
         t.require_owner(&v.connection)?;
         if matches!(
@@ -399,7 +406,9 @@ impl Hub {
                 v.previous.invalidate_draft(&id);
                 return Ok(());
             }
-            AppendDiffComments { draft, feedback } => {
+            AppendDiffComments {
+                draft, feedback, ..
+            } => {
                 if v.selected != id {
                     return Err("Select this thread first.".into());
                 }

@@ -25,7 +25,7 @@ Open **Repository** on the host. Select a conflicted file to see what happened a
 
 - **Combine edits yourself.** Save the file in your editor, choose **Refresh**, open the file again and choose **Stage resolution**. Check the saved changes before confirming.
 - **Keep one version.** Choose **Keep current version** for the checkout or **Keep incoming version** for the other branch. This replaces the entire file, including any manual edits, and stages it. This also works for binary files. If one side removed the file, choose **Accept deletion** to remove it.
-- **Ask for help.** **Ask agent to resolve** adds instructions to your existing draft. Check the message before sending it.
+- **Ask for help.** **Ask agent to resolve** adds instructions to your existing draft. For a tracked repository, check the path from the conversation folder, such as `../East/Orchard`, before sending. Give the agent access separately in [Session setup](/agents/sessions). If Tuki can't include a safe relative path, open a conversation in that repository.
 
 Review the staged files in **Changes**, then return to **Repository** and choose **Complete merge**. If Git finds conflict markers in staged changes, Tuki names the files. Remove the markers and stage again. Only choose **Review markers → Confirm commit with markers** if the markers belong in the files.
 

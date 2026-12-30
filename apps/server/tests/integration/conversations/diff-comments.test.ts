@@ -294,6 +294,10 @@ test("a paired phone can only append feedback in its selected conversation", asy
     image: { mimeType: "image/png", data: "QQ==" },
   };
   await assert.rejects(thread(phone, id).act(browserFeedback), /unavailable on a paired phone/);
+  await assert.rejects(
+    thread(phone, id).actRaw({ ...action, trackedId: "unavailable" }),
+    /unavailable on a paired phone/,
+  );
   await assert.rejects(thread(desktop, side).act(browserFeedback), /original thread/);
   await assert.rejects(
     thread(phone, side).act({ ...action, draft: "Private note" }),
