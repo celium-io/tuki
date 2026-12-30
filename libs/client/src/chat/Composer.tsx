@@ -40,6 +40,7 @@ import { useChats, busy, type Conversation, useChatActions } from "./store";
 import { PromptQueue, ShareAttachments, shareTargets } from "./PromptQueue";
 import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
 import { Question } from "./Question";
+import { questionDrafts } from "./questionDrafts";
 import { Approval } from "./Approval";
 import { AgentAccount } from "./AgentAccount";
 import { AgentFailure } from "./AgentFailure";
@@ -673,6 +674,7 @@ export function Composer({
   }
   const moreSuggestions = (chat.suggestions?.length ?? 0) > 1;
   const request = chat.permissions[0];
+  const question = request?.type === "question" ? questionDrafts(host).get(id) : undefined;
   const [sending, setSending] = useState(false);
   const [blocked, setBlocked] = useState<string>();
   function send() {
@@ -759,7 +761,12 @@ export function Composer({
         )}
         {account && <AgentAccount thread={thread} close={() => setAccount(false)} />}
         {request?.type === "question" && (
-          <Question key={request.requestId} request={request} id={id} />
+          <Question
+            key={question?.key ?? request.requestId}
+            request={request}
+            id={id}
+            draft={question}
+          />
         )}
         {request?.type === "permission" && (
           <Approval
@@ -976,6 +983,7 @@ export function Composer({
             data-hint={prediction && !touch ? (moreSuggestions ? "more" : "tab") : undefined}
           >
             <textarea
+              key={editor.history.key}
               dir="auto"
               enterKeyHint={phoneInput ? "enter" : undefined}
               id={inputId}
@@ -986,8 +994,8 @@ export function Composer({
                   : "Ask anything…"
               }
               aria-label={secondary ? "Side message" : "Message"}
-              autoFocus={!secondary}
-              ref={secondary ? focusSidePrompt : undefined}
+              autoFocus={editor.history.key === 0 ? !secondary : editor.history.focused}
+              ref={secondary && editor.history.key === 0 ? focusSidePrompt : undefined}
               aria-description={
                 prediction
                   ? touch
@@ -1008,12 +1016,12 @@ export function Composer({
                   suggestions.update(editor.selection(e.currentTarget));
               }}
               onChange={(event) => {
-                if (editor.applying.current) return;
-                if (sendNotice && !event.currentTarget.value) setSendNotice(undefined);
                 const edit = editor.change(
                   event.currentTarget,
                   (event.nativeEvent as InputEvent).inputType,
                 );
+                if (!edit) return;
+                if (sendNotice && !event.currentTarget.value) setSendNotice(undefined);
                 const draft = edit.draft;
                 if ((event.nativeEvent as InputEvent).isComposing) suggestions.dismiss();
                 else suggestions.update(edit);
@@ -1236,6 +1244,7 @@ export function Composer({
               <DictationButton
                 key={JSON.stringify([id, thread.handoffPosition, visible, tools?.hash])}
                 inputId={inputId}
+                inputKey={editor.history.key}
                 threadId={id}
                 addSpeech={editor.addSpeech}
                 disabled={!!speech}

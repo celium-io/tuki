@@ -494,7 +494,7 @@ const Transcript = memo(function Transcript({
 });
 
 function ProjectChoices({ projects }: { projects: string[] }) {
-  const label = useProjectLabel();
+  const label = useProjectLabel(useHost().platform.phone ? "compact" : "name");
   const icon = useProjectIcon();
   const choices = [
     { root: "", name: "No Project" },
@@ -526,7 +526,7 @@ function ProjectHeading({
   const offline = useChats((s) => s.disconnected);
   const reading = useReadingAttachments(thread.id);
   const scratch = useFolder(thread.workspace)?.kind === "scratch";
-  const projectLabel = useProjectLabel();
+  const projectLabel = useProjectLabel(useHost().platform.phone ? "compact" : "name");
   const label = scratch ? "What’s on your mind?" : projectLabel(thread.workspace);
   const current = scratch ? "" : thread.workspace;
   if (
