@@ -50,6 +50,10 @@ test("a template stays a draft until published, and the two viewers see the same
   await expect(desktop.getByRole("dialog").getByRole("alert")).toContainText("Record changed");
   await expect(desktop.getByLabel("Product", { exact: true })).toHaveValue("New mug");
   await button(desktop, "Cancel").click();
+  const discard = desktop.getByRole("dialog", { name: "Discard changes?" });
+  await expect(discard).toContainText("Trail mug");
+  await expect(discard).toContainText("Store Summit North");
+  await expect(discard).toContainText(/Row #.+Revision 1/);
   await button(desktop, "Discard changes").click();
   await expect(desktop.getByRole("dialog")).toHaveCount(0);
   await button(page, "App chat").click();
@@ -621,15 +625,23 @@ test("Open latest keeps edits to hidden fields separate across publication and r
   await expect(latest).toBeVisible();
   await expect(button(desktop, "Save record")).toBeDisabled();
   await latest.click();
-  const retained = desktop.getByText(/Unsaved record.*Trail mug.*Table.*Version 1/);
+  const retained = desktop.locator("summary").filter({ hasText: /Unsaved record.*Trail mug/ });
+  await expect(retained).toContainText("App version 1");
+  await expect(retained).toContainText("Revision 2");
+  await expect(retained).not.toContainText("North");
   await retained.click();
   await expect(desktop.getByRole("textbox", { name: "Store", exact: true })).toHaveValue("West");
+  await button(desktop, "Discard record edits").click();
+  await expect(desktop.getByRole("dialog")).not.toContainText("North");
+  await button(desktop, "Keep editing").click();
   await expect(page.getByText(/Unsaved record/)).toHaveCount(0);
   await button(desktop, "Edit").click();
   await expect(desktop.getByRole("dialog").getByLabel("Store")).toHaveCount(0);
   await product(desktop).fill("Steel mug");
   await button(desktop, "Save record").click();
   await expect(page.getByText("Steel mug")).toBeVisible();
+  await button(desktop, "Edit").click();
+  await desktop.getByLabel("Price (USD)").fill("19.99");
   await button(page, "Edit app").click();
   await button(page, "History").click();
   await button(page, "Review version 1").click();
@@ -637,6 +649,14 @@ test("Open latest keeps edits to hidden fields separate across publication and r
   await expect(page.getByText("Restored as version 3")).toBeVisible();
   await latest.click();
   await expect(desktop.getByText("North", { exact: true })).toBeVisible();
+  await expect(retained).toContainText("Store North");
+  await expect(retained).toContainText("Trail mug");
+  const original = (await retained.innerText()).match(/Row #[\da-f]+/)![0];
+  await expect(desktop.getByRole("row").filter({ hasText: "Steel mug" })).toContainText(original);
+  const second = desktop.locator("summary").filter({ hasText: "App version 2" });
+  await expect(second).toContainText(original);
+  await expect(second).toContainText("Steel mug");
+  await expect(second).not.toContainText("North");
   await button(desktop, "Edit").click();
   await expect(
     desktop.getByRole("dialog").getByRole("textbox", { name: "Store", exact: true }),
@@ -644,8 +664,14 @@ test("Open latest keeps edits to hidden fields separate across publication and r
   await button(desktop, "Cancel").click();
   await retained.click();
   await button(desktop, "Discard record edits").click();
+  await expect(desktop.getByRole("dialog")).toContainText(original);
+  await expect(desktop.getByRole("dialog")).toContainText("App version 1");
   await button(desktop, "Discard changes").click();
   await expect(retained).toHaveCount(0);
+  await second.click();
+  await expect(desktop.getByRole("textbox", { name: "Price (USD)" })).toHaveValue("19.99");
+  await button(desktop, "Discard record edits").click();
+  await button(desktop, "Discard changes").click();
   await workspace.close();
   const reopened = await workspace.open(peer);
   await openKit(reopened);
@@ -685,6 +711,88 @@ test("a stale design remains available to copy without authorizing a stale save"
   await expect(page.getByRole("heading", { name: "Travel kit revised" })).toBeVisible();
 });
 
+test("discard identifies one of several unsaved prices for same-name records", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  await published(desktop, page);
+  const row = (viewer: Page, store: string) => viewer.getByRole("row").filter({ hasText: store });
+  for (const [store, price] of [
+    ["North", "12.90"],
+    ["South", "14.39"],
+  ] as const) {
+    await button(desktop, store === "North" ? "Edit" : "Add record").click();
+    await product(desktop).fill("Trail mug");
+    await desktop.getByRole("textbox", { name: "Store", exact: true }).fill(store);
+    await desktop.getByLabel("Price (USD)").fill(price);
+    await button(desktop, "Save record").click();
+    await expect(row(page, store)).toContainText(price);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [store, price] of [
+    ["North", "19.99"],
+    ["South", "19.99"],
+    ["North", "25.40"],
+  ] as const) {
+    await row(page, store).getByRole("button", { name: "Edit" }).click();
+    await page.getByLabel("Price (USD)").fill(price);
+    await row(desktop, store).getByRole("button", { name: "Favorite" }).click();
+    await expect(button(page, "Save record")).toBeDisabled();
+    await button(page, "Keep edits and close").click();
+  }
+  const copies = page.locator("details").filter({ hasText: "Unsaved record" });
+  await expect(copies).toHaveCount(3);
+  await expect(desktop.getByText(/Unsaved record/)).toHaveCount(0);
+  const north = copies.filter({ hasText: "Store North" });
+  const south = copies.filter({ hasText: "Store South" });
+  await expect(north).toHaveCount(2);
+  const first = north.filter({ hasText: "Revision 2" });
+  const latest = north.filter({ hasText: "Revision 3" });
+  const reference = async (store: string) => {
+    const marker = row(page, store).getByText(/Row #/);
+    await expect(marker).toBeVisible();
+    return (await marker.innerText()).match(/Row #[\da-f]+/)![0];
+  };
+  const northId = await reference("North");
+  const southId = await reference("South");
+  expect(northId).not.toBe(southId);
+  await expect(first.locator("summary")).toContainText(northId);
+  await expect(latest.locator("summary")).toContainText(northId);
+  await expect(south.locator("summary")).toContainText(southId);
+  await first.locator("summary").click();
+  await expect(first.getByRole("textbox")).toHaveValue("19.99");
+  await button(page, "Discard record edits").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Store North");
+  await expect(dialog).toContainText(northId);
+  await expect(dialog).toContainText("Revision 2");
+  await expect(dialog).toContainText("App version 1");
+  await button(page, "Keep editing").click();
+  await expect(copies).toHaveCount(3);
+  await expect(row(desktop, "North")).toContainText("USD 12.90");
+  await expect(row(desktop, "South")).toContainText("USD 14.39");
+  await expect(first.getByRole("textbox")).toHaveValue("19.99");
+  await button(page, "Discard record edits").click();
+  await button(page, "Discard changes").click();
+  await expect(first).toHaveCount(0);
+  await expect(copies).toHaveCount(2);
+  await latest.locator("summary").click();
+  await expect(latest.getByRole("textbox")).toHaveValue("25.40");
+  await south.locator("summary").click();
+  await expect(south.getByRole("textbox")).toHaveValue("19.99");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await button(page, "App chat").click();
+  await expect(south.locator("summary")).toBeVisible();
+  const pane = page.locator(".apps-main");
+  await expect(pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
+  await workspace.close();
+  const reopened = await workspace.open(peer);
+  await openKit(reopened);
+  await expect(row(reopened, "North")).toContainText("USD 12.90");
+  await expect(row(reopened, "South")).toContainText("USD 14.39");
+});
+
 test("a removed record leaves copyable changes and cannot update its replacement", async ({
   workspace,
   page,
@@ -697,7 +805,9 @@ test("a removed record leaves copyable changes and cannot update its replacement
   await button(desktop, "Move to bin").click();
   await expect(button(page, "Save record")).toBeDisabled();
   await button(page, "Keep edits and close").click();
-  const retained = page.getByText(/Unsaved record.*Trail mug/);
+  const retained = page.locator("summary").filter({ hasText: /Unsaved record.*Trail mug/ });
+  await expect(retained).toContainText("Not on this page");
+  const original = (await retained.innerText()).match(/Row #[\da-f]+/)![0];
   await retained.click();
   await expect(page.getByRole("textbox", { name: "Product" })).toHaveValue("Never saved");
   const pane = page.locator(".personal-apps");
@@ -705,6 +815,14 @@ test("a removed record leaves copyable changes and cannot update its replacement
   await button(desktop, "Add record").click();
   await product(desktop).fill("Trail mug");
   await button(desktop, "Save record").click();
+  const mug = page.getByRole("row").filter({ hasText: "Trail mug" });
+  await expect(mug).toBeVisible();
+  await expect(mug).not.toContainText(original);
+  await expect(retained).toContainText("Not on this page");
+  await button(page, "Bin").click();
+  await expect(mug).toContainText(original);
+  await expect(retained).toContainText("In bin");
+  await button(page, "Back to records").click();
   await button(page, "Edit").click();
   await expect(product(page)).toHaveValue("Trail mug");
   await button(page, "Cancel").click();

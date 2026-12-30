@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Trash2, X } from "lucide-react";
 import type { StashedPrompt, ThreadAction } from "@tuki/protocol";
 import type { Thread } from "./history";
@@ -28,12 +28,31 @@ export function PromptTools({
   const host = useHost();
   const { setDraft } = useChatActions();
   const [busy, setBusy] = useState(false);
+  const empty = !draft.trim();
+  // Native disabled drops focus, including when a patch clears the draft before the reply.
+  const pending = busy ? { "aria-disabled": true, "data-disabled": true } : undefined;
   const stashId = useId();
-  const [review, setReview] = useState<{ id: string; mode: "preview" | "delete" }>();
-  const reviewed = useRef<HTMLDivElement>(null);
+  const [selection, setReview] = useState<{ id: string; mode: "preview" | "delete" }>();
+  const review =
+    selection && stash.some((item) => item.id === selection.id) ? selection : undefined;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
+  const neighbors = useRef<Element[] | null>(null);
   const [result, setResult] = useState<{ message: string; link?: string }>();
   const copyRequest = useRef(0);
   const input = () => document.getElementById(inputId) as HTMLTextAreaElement | null;
+
+  // Capture focus before React removes a row, including changes from another viewer.
+  const trackRow = useCallback((row: HTMLDivElement | null) => {
+    if (!row) return;
+    return () => {
+      if (!row.contains(document.activeElement) || !row.parentElement) return;
+      const rows = Array.from(row.parentElement.querySelectorAll(".stash-row"));
+      const index = rows.indexOf(row);
+      neighbors.current = [...rows.slice(index + 1), ...rows.slice(0, index).reverse()];
+    };
+  }, []);
 
   useLayoutEffect(() => {
     if (panel !== "Prompt link") return;
@@ -44,7 +63,35 @@ export function PromptTools({
   }, [panel, draft, draftGeneration]);
 
   useLayoutEffect(() => {
-    reviewed.current?.scrollIntoView({ block: "nearest" });
+    const candidates = neighbors.current;
+    neighbors.current = null;
+    const panel = panelRef.current;
+    if (!candidates || !panel || document.activeElement !== document.body) return;
+    const neighbor = candidates.find((row) => row.isConnected) ?? panel.querySelector(".stash-row");
+    const toggle = neighbor?.querySelector<HTMLButtonElement>(".stash-toggle");
+    (toggle ?? cancel.current ?? panel.querySelector("button"))?.focus();
+  }, [stash]);
+
+  useLayoutEffect(() => {
+    if (!review) return;
+    const panel = panelRef.current;
+    const button = cancel.current;
+    if (!button || !panel) {
+      panel
+        ?.querySelector('.stash-toggle[aria-expanded="true"]')
+        ?.parentElement?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    button.focus();
+    button.scrollIntoView({ block: "nearest" });
+    // A sidebar opening can rewrap the prompt after focus has already moved.
+    const observer = new ResizeObserver(() => {
+      const focused = document.activeElement;
+      if (focused && button.parentElement?.contains(focused))
+        focused.scrollIntoView({ block: "nearest" });
+    });
+    observer.observe(panel);
+    return () => observer.disconnect();
   }, [review]);
 
   function append(text: string) {
@@ -52,15 +99,25 @@ export function PromptTools({
     close();
     input()?.focus();
   }
-  async function edit(action: ThreadAction) {
+  async function edit(button: HTMLButtonElement, action: ThreadAction) {
+    if (busy) return;
+    returnFocus.current = button;
     setBusy(true);
     try {
       await host.platform.remote.request({ type: "thread", threadId: id, handoffPosition, action });
-      setReview(undefined);
-      input()?.focus();
+      // A patch can remove the row before this reply. Never redirect the next Enter.
+      if (
+        action.type !== "deleteStashedPrompt" &&
+        returnFocus.current === button &&
+        button === document.activeElement
+      ) {
+        setReview(undefined);
+        input()?.focus();
+      }
     } catch (error) {
       host.report(error);
     } finally {
+      returnFocus.current = null;
       setBusy(false);
     }
   }
@@ -108,7 +165,15 @@ export function PromptTools({
     );
   }
   return (
-    <div className="prompt-panel" role="region" aria-label={panel}>
+    <div
+      className="prompt-panel"
+      role="region"
+      aria-label={panel}
+      ref={panelRef}
+      onBlur={() => {
+        returnFocus.current = null;
+      }}
+    >
       <div className="row">
         <strong>{panel}</strong>
         <div className="spacer" />
@@ -121,8 +186,10 @@ export function PromptTools({
           <div className="row">
             <button
               className="soft-btn"
-              disabled={busy || !draft.trim()}
-              onClick={() => void edit({ type: "stashPrompt", draft })}
+              disabled={!busy && empty}
+              tabIndex={empty ? -1 : undefined}
+              {...pending}
+              onClick={(event) => void edit(event.currentTarget, { type: "stashPrompt", draft })}
             >
               Stash text
             </button>
@@ -132,22 +199,37 @@ export function PromptTools({
             const mode = review?.id === item.id ? review.mode : undefined;
             const textId = `${stashId}-${item.id}`;
             return (
-              <div className="row stash-row" key={item.id} ref={mode ? reviewed : undefined}>
+              <div className="row stash-row" key={item.id} ref={trackRow}>
                 {mode === "delete" ? (
                   <>
                     <pre id={textId} dir="auto">
                       {item.text}
                     </pre>
-                    <div className="stash-actions">
+                    <div
+                      className="stash-actions"
+                      onKeyDown={(event) => {
+                        if (event.key !== "Escape") return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        cancel.current?.focus();
+                        setReview(undefined);
+                      }}
+                    >
                       <button
                         className="text-action"
                         aria-describedby={textId}
-                        disabled={busy}
-                        onClick={() => void edit({ type: "deleteStashedPrompt", id: item.id })}
+                        {...pending}
+                        onClick={(event) =>
+                          void edit(event.currentTarget, {
+                            type: "deleteStashedPrompt",
+                            id: item.id,
+                          })
+                        }
                       >
                         Delete
                       </button>
                       <button
+                        ref={cancel}
                         className="text-action"
                         aria-describedby={textId}
                         onClick={() => setReview(undefined)}
@@ -161,7 +243,10 @@ export function PromptTools({
                     <button
                       className="stash-toggle"
                       aria-expanded={mode === "preview"}
-                      onClick={() => setReview(mode ? undefined : { id: item.id, mode: "preview" })}
+                      onClick={() => {
+                        returnFocus.current = null;
+                        setReview(mode ? undefined : { id: item.id, mode: "preview" });
+                      }}
                     >
                       {mode ? (
                         "Hide prompt"
@@ -177,19 +262,25 @@ export function PromptTools({
                         className="text-action"
                         aria-label={`Add to draft, prompt ${index + 1}`}
                         aria-describedby={textId}
-                        disabled={busy}
-                        onClick={() =>
-                          void edit({ type: "restoreStashedPrompt", id: item.id, draft })
+                        {...pending}
+                        onClick={(event) =>
+                          void edit(event.currentTarget, {
+                            type: "restoreStashedPrompt",
+                            id: item.id,
+                            draft,
+                          })
                         }
                       >
                         Add to draft
                       </button>
                       <button
                         className="icon"
-                        disabled={busy}
+                        {...pending}
                         aria-label={`Delete stashed prompt ${index + 1}`}
                         aria-describedby={textId}
-                        onClick={() => setReview({ id: item.id, mode: "delete" })}
+                        onClick={() => {
+                          if (!busy) setReview({ id: item.id, mode: "delete" });
+                        }}
                       >
                         <Trash2 />
                       </button>
