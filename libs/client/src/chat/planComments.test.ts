@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planFeedback, samePlan, type Plan } from "./planComments.ts";
+import {
+  planCommentBudget,
+  planCommentError,
+  planReviewSize,
+  planFeedback,
+  samePlan,
+  type Plan,
+} from "./planComments.ts";
 
 const step = { content: "Check\nroutes", priority: "high", status: "pending" };
 const map = { ...step, content: "Update map" };
@@ -48,4 +55,27 @@ test("duplicate step labels keep their own numbers and every original line is qu
     planFeedback({ plan: original, index: 0, comment: "First route" }),
     "Plan step 1\n> Check\n> routes\nFirst route",
   );
+});
+
+test("plan limits count UTF-8, quoted lines, labels and draft separators", () => {
+  const line = { quote: "北\r\n駅\r🚉", index: 11, source: "request" };
+  const prefix = "Plan line 12\n> 北\n> 駅\n> 🚉\n";
+  const budget = 32000 - Buffer.byteLength(prefix);
+  assert.equal(planCommentBudget(line), budget);
+  const comment = "é".repeat(Math.floor(budget / 2)) + "x".repeat(budget % 2);
+  assert.equal(planCommentError(budget, comment), undefined);
+  assert.match(planCommentError(budget, comment + "界")!, /3 bytes/);
+  const note = { ...line, comment };
+  assert.equal(planReviewSize("", [note]).over, false);
+  assert.equal(planReviewSize("x", [note]).over, true);
+  assert.equal(planReviewSize("é", [{ ...note, comment: comment.slice(2) }]).over, false);
+  assert.equal(planReviewSize(prefix + comment, [{ ...note, uncertain: true }]).over, false);
+  const previous = planReviewSize("", [
+    { ...line, comment: "ok" },
+    { ...note, comment: comment + "x" },
+  ]);
+  assert.equal(previous.errors[0], undefined);
+  assert.match(previous.errors[1]!, /1 byte/);
+  const full = { ...line, quote: line.quote + "x".repeat(budget) };
+  assert.match(planCommentError(planCommentBudget(full), "")!, /quote is too long/);
 });
