@@ -184,9 +184,9 @@ function Edits({ label }: { label: string }) {
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
+  const phrases = usePhraseDraft.useAll();
   const prompts = useHomePrompt.useAll();
   const project = useProjectLabel("distinct");
-  const phrases = usePhraseDraft.useAll();
   const queued = useQueueEdit.useAll();
   const edits = [
     // One Home prompt per host. It has a project choice but no thread yet.
