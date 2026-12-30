@@ -528,17 +528,44 @@ export const ReviewStashDeletion = meta.story({
 const link = "https://workshop.example/#prompt=Review%20this";
 export const PromptLinkCopied = meta.story({
   play: async ({ canvas, userEvent }) => {
-    window.tuki.promptOrigin = async () => "https://workshop.example";
-    await userEvent.click(canvas.getByLabelText("Attach"));
-    await userEvent.click(
-      await within(document.body).findByRole("menuitem", { name: "Prompt link" }),
+    const origin = deferred<string>();
+    const write = deferred<void>();
+    window.tuki.promptOrigin = fn(async () => "https://workshop.example").mockReturnValueOnce(
+      origin.promise,
     );
-    const clipboard = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const clipboard = spyOn(navigator.clipboard, "writeText")
+      .mockImplementationOnce(async () => {
+        await write.promise;
+        throw new Error("Denied");
+      })
+      .mockResolvedValue(undefined);
     try {
-      await userEvent.click(canvas.getByText("Copy prompt link"));
+      await userEvent.click(canvas.getByLabelText("Attach"));
+      await userEvent.click(
+        await within(document.body).findByRole("menuitem", { name: "Prompt link" }),
+      );
+      const copy = canvas.getByText("Copy prompt link");
+      const input = canvas.getByRole("textbox", { name: "Message" });
+      await userEvent.click(copy);
+      await userEvent.type(input, " now");
+      origin.resolve("https://workshop.example");
+      await userEvent.click(input);
+      await expect(clipboard).not.toHaveBeenCalled();
+
+      await userEvent.click(copy);
+      await expect(clipboard).toHaveBeenCalledExactlyOnceWith(link + "%20now");
+      await userEvent.clear(input);
+      await expect(copy).toBeDisabled();
+      await userEvent.type(input, "Review this");
+      await expect(clipboard).toHaveBeenCalledTimes(1);
+      await userEvent.click(copy);
       await expect(await canvas.findByRole("status")).toHaveTextContent("Link copied.");
-      await expect(clipboard).toHaveBeenCalledExactlyOnceWith(link);
+      await expect(clipboard).toHaveBeenLastCalledWith(link);
+      write.resolve();
+      await userEvent.unhover(copy);
+      await expect(canvas.getByRole("status")).toHaveTextContent("Link copied.");
       await expect(canvas.queryByLabelText("Prompt URL")).toBeNull();
+      await expect(clipboard).toHaveBeenCalledTimes(2);
       await expect(request).not.toHaveBeenCalled();
     } finally {
       clipboard.mockRestore();
