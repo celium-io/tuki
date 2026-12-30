@@ -4,17 +4,17 @@ import type {
   AppChatAction,
   AppSummary,
   AppExchange,
+  AppPending,
   AppPolicy,
   AppReviewChange,
-  AppRowKey,
   AppValue,
   AppView,
 } from "@tuki/protocol";
 import { useHost } from "../host/host";
 import { usePage, useWrite } from "./requests";
 import { formatAmount } from "./values";
+import { recordLabel, rowNumber, type Picked } from "./recordLabel";
 
-export type Picked = AppRowKey & { label: string; view: string; published: number };
 type Props = {
   openLatest?: (app: AppSummary) => void;
   app: string;
@@ -22,7 +22,7 @@ type Props = {
   views: AppView[];
   view: string;
   picked: Picked[];
-  pick: (rows: Picked[]) => void;
+  pick: (rows: Picked[], reason?: "invalidate") => void;
   close: () => void;
   text: string;
   draft: (value: string, expected?: string) => void;
@@ -138,17 +138,17 @@ function Exchange({ turn }: { turn: AppExchange }) {
 function Change({ change, views }: { change: AppReviewChange; views: AppView[] }) {
   const { before, after } = change;
   const view = views.find((v) => v.id === change.view);
-  const title = view?.fields.find((f) => f.kind.type === "text");
-  const name =
-    title &&
-    Object.hasOwn((before ?? after).fields, title.id) &&
-    (before ?? after).fields[title.id];
+  const name = view && recordLabel(view, before ?? after);
   const kind = after.trashed ? "Move to bin" : before ? "Update" : "Create";
   return (
     <article>
       <strong>
-        {kind} · <bdi>{String(name || before?.id || change.view)}</bdi>
+        {kind} · <bdi>{name || change.view}</bdi>
       </strong>
+      <small title={before?.id}>
+        <bdi>{change.view}</bdi>
+        {before && " · " + rowNumber(before.id) + " · Revision " + before.revision}
+      </small>
       {view?.fields.map(({ id, label, kind }) => {
         const previous = before && Object.hasOwn(before.fields, id) ? before.fields[id] : undefined,
           next = Object.hasOwn(after.fields, id) ? after.fields[id] : undefined;
@@ -203,7 +203,9 @@ export function AppChatPanel({
   const transcript = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const target = { app, published, view };
-  const stale = picked.some((item) => item.published !== published);
+  const [rejected, reject] = useState<Picked[]>();
+  const stale =
+    rejected === picked || picked.some((item) => item.stale || item.published !== published);
 
   const { data, notice } = usePage(
     {
@@ -214,6 +216,31 @@ export function AppChatPanel({
     openLatest,
   );
   const pending = data?.pending;
+  const reviewed = useRef<Extract<AppPending, { type: "review" }> | undefined>(undefined);
+  useLayoutEffect(() => {
+    // A saved review can invalidate a selection while its page is out of view.
+    const previous = reviewed.current;
+    const result =
+      previous && data?.history.find((turn) => turn.id === previous.exchange.id)?.result;
+    if (pending?.type === "review") reviewed.current = pending;
+    else if (result || data?.error) reviewed.current = undefined;
+    const affected = result?.type === "saved" ? previous?.changes : undefined;
+    // A rejected batch doesn't name the changed row. Only a single pick is unambiguous.
+    const single = rejected === picked && picked.length === 1;
+    if (!single && !affected) return;
+    const collection = (id: string) => views.find((v) => v.id === id)?.collection;
+    const next = picked.map((item) => {
+      if (item.stale || item.published !== published) return item;
+      const changed = affected?.some(
+        ({ before, view }) =>
+          before?.id === item.id &&
+          before.revision === item.revision &&
+          collection(view) === collection(item.view),
+      );
+      return single || changed ? { ...item, stale: true } : item;
+    });
+    if (next.some((item, i) => item !== picked[i])) pick(next, "invalidate");
+  }, [pending, data, rejected, picked, pick, published, views]);
   const last = data?.history.at(-1)?.id;
   const latest = pages.length === 0;
   const whole = !picked.length || expanded === picked;
@@ -227,22 +254,37 @@ export function AppChatPanel({
   }, []);
   useLayoutEffect(() => {
     const block = transcript.current;
-    if (pending?.type === "review") {
-      review.current?.scrollIntoView({ block: "nearest" });
-      return;
+    const proposal = review.current;
+    if (block && proposal && pending?.type === "review") {
+      const reveal = () =>
+        proposal.scrollIntoView({
+          block: proposal.offsetHeight > block.clientHeight ? "start" : "nearest",
+        });
+      reveal();
+      const observer = new ResizeObserver(reveal);
+      observer.observe(block);
+      return () => observer.disconnect();
     }
     if (block) block.scrollTop = latest ? block.scrollHeight : 0;
-  }, [last, latest, pending?.type]);
+  }, [last, latest, pending?.type, settings]);
   function run(action: AppChatAction, done?: () => void) {
     void write.run(async () => {
-      await host.platform.remote.request({
-        type: "apps",
-        action: {
-          type: "chat",
-          target: action.type === "send" ? { ...target, view: picked[0]?.view ?? view } : target,
-          action,
-        },
-      });
+      try {
+        await host.platform.remote.request({
+          type: "apps",
+          action: {
+            type: "chat",
+            target: action.type === "send" ? { ...target, view: picked[0]?.view ?? view } : target,
+            action,
+          },
+        });
+      } catch (reason) {
+        if (action.type === "send" && String(reason).includes("Selection changed.")) {
+          reject(picked);
+          return;
+        }
+        throw reason;
+      }
       done?.();
     });
   }
@@ -366,6 +408,14 @@ export function AppChatPanel({
                   <Exchange turn={pending.exchange} />
                   <section ref={review} className="apps-proposal">
                     <h3>Review changes</h3>
+                    <div>
+                      {pending.exchange.scope === "selected"
+                        ? "Changes limited to " +
+                          pending.exchange.selected +
+                          " selected " +
+                          (pending.exchange.selected === 1 ? "record" : "records")
+                        : "Changes allowed across the whole app"}
+                    </div>
                     <small>
                       Nothing saved yet · Expires at{" "}
                       {new Date(pending.expires).toLocaleTimeString()}
@@ -418,23 +468,39 @@ export function AppChatPanel({
                   );
                 }}
               >
+                <strong>Next message</strong>
                 {stale && (
-                  <p role="alert">Remove old selections and select records from this version.</p>
+                  <p role="alert">
+                    Selection changed. Reselect changed records in the list or remove them here.
+                    Removing the last allows changes across the app.
+                  </p>
                 )}
                 {picked.length > 0 && (
                   <div className="apps-chips">
-                    {picked.map((row) => (
-                      <button
-                        type="button"
-                        className="soft-btn"
-                        aria-label={"Remove " + row.label}
-                        key={row.id}
-                        onClick={() => pick(picked.filter((item) => item.id !== row.id))}
-                      >
-                        <span>{row.label}</span>
-                        <X />
-                      </button>
-                    ))}
+                    {picked.map((row) => {
+                      const changed = row.stale || row.published !== published;
+                      const label =
+                        (changed ? "Outdated · " : "") +
+                        (row.published === published && row.label ? row.label + " · " : "") +
+                        row.view +
+                        " · " +
+                        rowNumber(row.id) +
+                        " · Revision " +
+                        row.revision;
+                      return (
+                        <button
+                          type="button"
+                          className="soft-btn"
+                          aria-label={"Remove " + label}
+                          title={row.id}
+                          key={row.id}
+                          onClick={() => pick(picked.filter((item) => item.id !== row.id))}
+                        >
+                          <bdi>{label}</bdi>
+                          <X />
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
                 {agent &&
@@ -442,7 +508,8 @@ export function AppChatPanel({
                     <label className="apps-expand">
                       <input
                         type="checkbox"
-                        checked={whole}
+                        disabled={stale}
+                        checked={whole && !stale}
                         onChange={(event) =>
                           expand(event.currentTarget.checked ? picked : undefined)
                         }

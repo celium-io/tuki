@@ -5,12 +5,13 @@ import { editorDrafts } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 import { AppBuilder } from "./AppBuilder";
 import { NewApp, useAppSetup } from "./NewApp";
-import { AppChatPanel, type Picked } from "./AppChatPanel";
+import { AppChatPanel } from "./AppChatPanel";
+import type { Picked } from "./recordLabel";
 import { Records } from "./Records";
 import { usePage, useWrite } from "./requests";
 import "./apps.css";
 
-const useAppDraft = editorDrafts<{ text: string; picked: Picked[] }>();
+const useAppDraft = editorDrafts<{ text: string; picked: Picked[]; edit: symbol }>();
 
 type Selection = AppReceipt & { draft: boolean; builder?: boolean };
 
@@ -165,12 +166,17 @@ function Workspace({
   const [selected, select] = useState(0);
   const [chat, showChat] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const [draftValue, saveDraft] = useAppDraft(id);
+  const [draftValue, saveDraft, currentDraft] = useAppDraft(id);
   const [rows, setRows] = useState<Picked[]>(() => draftValue?.picked ?? []);
   const picked = draftValue?.picked ?? rows;
-  function pick(next: Picked[]) {
+  function pick(next: Picked[], reason?: "invalidate") {
     setRows(next);
-    if (draftValue) saveDraft({ ...draftValue, picked: next });
+    if (draftValue)
+      saveDraft({
+        ...draftValue,
+        picked: next,
+        edit: reason === "invalidate" ? draftValue.edit : Symbol(),
+      });
   }
   const view = data?.views[selected];
   if (!data || !view) return notice;
@@ -257,7 +263,11 @@ function Workspace({
                 view={view}
                 openLatest={openLatest}
                 unavailable={notice}
-                selection={{ picked, pick }}
+                selection={{
+                  picked,
+                  pick,
+                  collection: data.views.find((v) => v.id === picked[0]?.view)?.collection,
+                }}
               />
             )}
       </div>
@@ -267,9 +277,11 @@ function Workspace({
           text={draftValue?.text ?? ""}
           draft={(text, expected) => {
             if (expected !== undefined) {
-              saveDraft(undefined, draftValue);
+              // An automatic revision warning is still the submitted edit.
+              const current = currentDraft();
+              if (current?.edit === draftValue?.edit) saveDraft(undefined, current);
               // Retain the selection for follow-up questions. A stale row must be reselected.
-            } else saveDraft(text ? { text, picked } : undefined);
+            } else saveDraft(text ? { text, picked, edit: Symbol() } : undefined);
           }}
           app={id}
           published={published}

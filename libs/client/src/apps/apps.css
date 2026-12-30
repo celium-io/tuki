@@ -498,11 +498,18 @@
 }
 .apps-chips button {
   max-width: 100%;
+  height: auto;
+  padding-block: 6px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.apps-chips span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.apps-chat-form > strong {
+  font-size: 13px;
+}
+.apps-chat-form > [role="alert"] {
+  margin: 0;
+  font-size: 13px;
 }
 .apps-chat > p {
   padding-inline: 12px;
@@ -521,7 +528,7 @@
   .apps-chat-form textarea {
     font-size: 16px;
   }
-  .apps-chat-form[data-review="true"] {
+  .apps-chat-form[data-review="true"] :is(textarea, .apps-chat-head, .apps-expand) {
     display: none;
   }
 }

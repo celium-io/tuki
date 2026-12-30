@@ -270,7 +270,9 @@ export const SelectedMessage = meta.story({
   },
   render: () => chatPanel("Mark this as a favorite"),
   play: async ({ canvas, userEvent }) => {
-    await expect(await canvas.findByRole("button", { name: "Remove Enamel mug" })).toBeVisible();
+    await expect(
+      await canvas.findByRole("button", { name: /Remove Enamel mug .*Row #mug/ }),
+    ).toBeVisible();
     await userEvent.selectOptions(canvas.getByLabelText("App model"), "Quick");
     await userEvent.click(canvas.getByRole("button", { name: "Send app message" }));
     await expect(request).toHaveBeenLastCalledWith({
@@ -327,6 +329,9 @@ export const PhoneReview = meta.story({
   render: () => chatPanel(),
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole("article")).toHaveTextContent("FavoriteYes → No");
+    await expect(canvas.getByText("Changes limited to 1 selected record")).toBeVisible();
+    await expect(canvas.getByRole("article")).toHaveTextContent("Gallery · Row #mug · Revision 1");
+    await expect(canvas.getByText("Next message")).toBeVisible();
     await expect(canvas.queryByRole("textbox")).toBeNull();
     await expect(canvas.getByRole("button", { name: "Decline" })).toBeEnabled();
     await expect(canvas.getByRole("button", { name: "Approve changes" })).toBeEnabled();
