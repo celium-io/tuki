@@ -337,6 +337,96 @@ test("project dependencies follow the selected run across desktop and browser", 
   await expect(graph(desktop).getByText(/Blockers cleared/)).toBeVisible();
 });
 
+test("task dialogs return keyboard focus to the board in each viewer", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Plan the route");
+  await input.press("Enter");
+  await expect(web.getByText("Received: Plan the route", { exact: true })).toBeVisible();
+  const button = (page: typeof web, name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const card = (page: typeof web) => page.getByRole("button", { name: /^Publish map/ });
+  for (const page of [desktop, web]) {
+    await page
+      .getByRole("button", { name: /Project activity in / })
+      .first()
+      .click();
+    const add = button(page, "Task");
+    await expect(add).toBeEnabled();
+    await add.focus();
+    await page.keyboard.press("Enter");
+    await expect(button(page, "Close task")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(add).toBeFocused();
+    if (page === desktop) {
+      for (const title of [
+        "Draw route",
+        "List stops",
+        "Review trail",
+        "Publish map",
+        "Check legend",
+      ]) {
+        await page.keyboard.press("Enter");
+        await page.getByLabel("Task title").fill(title);
+        await page.keyboard.press("Enter");
+        await expect(add).toBeFocused();
+        await expect(page.getByRole("button", { name: new RegExp("^" + title) })).toBeVisible();
+      }
+    } else {
+      await web.setViewportSize({ width: 580, height: 430 });
+    }
+    await card(page).focus();
+    await expect(card(page)).toBeInViewport();
+    const board = page.locator(".project-activity");
+    const scroll = await board.evaluate((el) => el.scrollTop);
+    if (page === web) expect(scroll).toBeGreaterThan(0);
+    await page.keyboard.press("Enter");
+    await expect(button(page, "Close task")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(card(page)).toBeFocused();
+    await expect(card(page)).toBeInViewport();
+    expect(await board.evaluate((el) => el.scrollTop)).toBe(scroll);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: /^Check legend/ })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter");
+    await expect(button(page, "Close task")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(card(page)).toBeFocused();
+  }
+
+  await web.keyboard.press("Enter");
+  await button(web, "Edit blockers").press("Enter");
+  const blocker = web.getByRole("button", { name: /Add blocker for Publish map/ });
+  await expect(blocker).toBeFocused();
+  await web.keyboard.press("Enter");
+  await expect(web.getByLabel("Blocked by")).toBeFocused();
+  await web.keyboard.press("Tab");
+  await expect(button(web, "Cancel")).toBeFocused();
+  await web.keyboard.press("Enter");
+  await expect(blocker).toBeFocused();
+  await web.keyboard.press("Enter");
+  await expect(web.getByLabel("Blocked by")).toBeFocused();
+  await web.keyboard.press("Escape");
+  await expect(card(web)).toBeFocused();
+
+  await web.keyboard.press("Enter");
+  await expect(button(web, "Close task")).toBeFocused();
+  await card(desktop).press("Enter");
+  await button(desktop, "Delete").press("Enter");
+  await expect(button(desktop, "Cancel")).toBeFocused();
+  await desktop.keyboard.press("Tab");
+  await expect(button(desktop, "Delete task")).toBeFocused();
+  await desktop.keyboard.press("Enter");
+  for (const page of [desktop, web]) {
+    await expect(page.locator(".pa-node").filter({ hasText: "Publish map" })).toHaveCount(0);
+    await expect(button(page, "Task")).toBeFocused();
+  }
+});
+
 test("project activity shares manual work, status and the timeline across viewers", async ({
   workspace,
   page: web,
@@ -421,8 +511,22 @@ test("a finished thread and its manual tasks stay useful on the board", async ({
   await button("Add").click();
   await expect(page.getByRole("button", { name: /Remove blocker Draft/ })).toBeVisible();
   await button("Close dependencies").click();
+  await expect(button("Edit blockers")).toBeFocused();
+  await button("Depends on Draft").press("Enter");
+  await expect(page.getByRole("dialog", { name: "Draft", exact: true })).toBeVisible();
+  await expect(button("Close task")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(publish).toBeFocused();
+  const impact = board.locator(".pa-impact").getByRole("button", { name: /Draft/ });
+  await impact.press("Enter");
+  await expect(button("Close task")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(impact).toBeFocused();
+  await publish.focus();
+  await page.keyboard.press("Enter");
   await button("Completed").click();
   await expect.soft(publish.locator(".pa-state")).toHaveText("Completed", { timeout: 1500 });
+  await expect(button("Close task")).toBeFocused();
   await expect.soft(publish).toHaveAttribute("data-blocked", "false", { timeout: 1000 });
   await button("Close task").click();
   await draft.click();
@@ -434,8 +538,10 @@ test("a finished thread and its manual tasks stay useful on the board", async ({
   await page.getByLabel("Task title").fill("Draft guide");
   await button("Save title").click();
   await expect(draft).toContainText("Draft guide");
+  await expect(button("Rename")).toBeFocused();
   await button("Create draft").click();
   await expect(input).toHaveValue("Draft guide");
+  await expect(input).toBeFocused();
   await expect(page.locator(".center .message.user")).toHaveCount(0);
   await input.press("Enter");
   await expect(page.getByText("Received: Draft guide", { exact: true })).toBeVisible();

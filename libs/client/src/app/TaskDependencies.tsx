@@ -260,6 +260,7 @@ export function DependencyGraph({
                   <button
                     className="soft-btn"
                     aria-label={"Add blocker for " + names.get(id)}
+                    autoFocus={!!onClose}
                     disabled={disabled || task.blockers.length >= 64}
                     onClick={() => {
                       setChoice("");
@@ -301,6 +302,7 @@ export function DependencyGraph({
                   {options.length ? (
                     <>
                       <select
+                        autoFocus={!!onClose}
                         aria-label="Blocked by"
                         disabled={disabled}
                         value={choice}
@@ -324,7 +326,12 @@ export function DependencyGraph({
                   ) : (
                     <small>No other tasks available.</small>
                   )}
-                  <button className="text-action" disabled={saving} onClick={() => setEditing("")}>
+                  <button
+                    autoFocus={!!onClose && !options.length}
+                    className="text-action"
+                    disabled={saving}
+                    onClick={() => setEditing("")}
+                  >
                     Cancel
                   </button>
                 </div>
