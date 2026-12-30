@@ -57,7 +57,7 @@ export const phones: MutationSuite = {
     {
       spec: phonesClientTest,
       file: "runtime/viewers/phones/devices.rs",
-      from: 'PhoneAction::Revoke { id } => reply["revoked"] = json!(d.revoke(&id)?),',
+      from: "PhoneAction::Revoke { id } => reply.revoked = Some(d.revoke(&id)?),",
       to: "PhoneAction::Revoke { .. } => (),",
       pattern: "^revocation disconnects only the selected phone and persists after restart$",
       messages: ["Revocation removes only the selected phone"],
@@ -233,8 +233,8 @@ export const home: MutationSuite = {
     {
       spec: homeClientTest,
       file: shared.commands,
-      from: /return Ok\(json!\(v\.selected\)\);(?=\s+}\s+Cmd::ContinueThread)/,
-      to: "return Ok(Value::Null);",
+      from: "return Ok(Reply::NewThread(v.selected.clone()));",
+      to: "return Ok(Reply::NewThread(String::new()));",
       pattern: "^a prompt from Home opens as a draft",
       messages: ["The reply identifies this draft"],
     },

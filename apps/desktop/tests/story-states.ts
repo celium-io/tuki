@@ -385,7 +385,12 @@ function onlyCommand(calls: unknown) {
 export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
   switch (id) {
     case "workspace-github--live-checks": {
-      const target = { type: "github", threadId: "thread", repo: "example/project" };
+      const target = {
+        type: "github",
+        threadId: "thread",
+        repo: "example/project",
+        trackedId: undefined,
+      };
       assert.deepEqual(
         result,
         {
