@@ -523,6 +523,156 @@ test("app chat remembers a rejected selection while the changed row is out of vi
   await expect(page.getByText(/2 records, 2 selected, 0 previous turns/)).toBeVisible();
 });
 
+test("pinning a quick toggle keeps a section heading with the other fields", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer);
+  await enable(page);
+  const click = (name: string) => button(page, name).click();
+  await click("New app");
+  await page.getByRole("button", { name: /^Shopping/ }).click();
+  await click("Save draft");
+  await click("Edit app");
+  await click("Gallery");
+  await click("Arrange Favorite in sample 1 · Yes");
+  await click("Move up Favorite");
+  await click("Start section here");
+  await page.getByLabel("Section 1", { exact: true }).fill("Price details");
+  await page.getByLabel("Pin at top right").check();
+  const card = page.locator(".apps-gallery article").first();
+  await expect(card.locator("[data-pinned]")).toHaveText("Favorite");
+  await expect(card.locator("[data-section]")).toContainText("Price detailsPriceUSD");
+  await click("Save draft");
+  await click("Publish app");
+  await click("Add record");
+  await page.getByLabel("Product", { exact: true }).fill("Camp stove");
+  await page.getByLabel("Price (USD)").fill("28.50");
+  await click("Save record");
+  await click("Gallery");
+  await expect(card.locator("[data-section]")).toContainText("Price detailsPriceUSD 28.50");
+  await click("Favorite");
+  await expect(button(page, "Favorite")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("visual edits and a focused suggestion stay local until saved and published", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await enable(page);
+  const click = async (name: string) => button(page, name).click();
+  await click("New app");
+  await click("Describe your app");
+  await page.getByLabel("Message builder").fill("Make a list");
+  await click("Send to builder");
+  await click("Save draft");
+  await click("Edit design");
+  await click("Arrange Artwork in sample 1");
+  await page.getByLabel("New view name").fill("Cards");
+  await click("Duplicate view");
+  await page.getByLabel("View type").selectOption("gallery");
+  await page.getByRole("combobox", { name: "Spacing" }).selectOption("compact");
+  await page.getByRole("combobox", { name: "Alignment" }).selectOption("center");
+  const gallery = page.locator(".apps-sample .apps-gallery");
+  await expect(gallery).toHaveAttribute("data-spacing", "compact");
+  await button(page, "Arrange Artwork in sample 1").dragTo(
+    button(page, "Arrange Item in sample 1 · Item 1"),
+  );
+  await expect(gallery.locator("article").first().getByRole("button").first()).toHaveAccessibleName(
+    "Arrange Item in sample 1 · Item 1",
+  );
+  await click("Undo");
+  await expect(gallery.locator("article").first().getByRole("button").first()).toHaveAccessibleName(
+    "Arrange Artwork in sample 1",
+  );
+  await click("Redo");
+  await click("Arrange Item in sample 1 · Item 1");
+  await click("Start section here");
+  await page.getByLabel("Section 1", { exact: true }).fill("Details");
+  await click("Arrange Artwork in sample 1");
+  await click("Start section here");
+  await page.getByLabel("Section 2", { exact: true }).fill("Photo");
+  await click("Move up section Photo");
+  await expect(gallery.locator(".apps-section").first()).toHaveText("Photo");
+  await click("Save draft");
+  await expect(button(page, "Undo")).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 780 });
+  await click("Arrange Artwork in sample 1");
+  const pane = page.locator(".personal-apps");
+  await expect(pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
+  await click("Ask builder");
+  await expect(page.getByText("Selected · Cards / Artwork")).toBeVisible();
+  await page.getByLabel("Message builder").fill("Enlarge this artwork");
+  await click("All apps");
+  await page.getByRole("button", { name: /Resume builder.*Trail supplies/ }).click();
+  await expect(page.getByLabel("Message builder")).toHaveValue("Enlarge this artwork");
+  await expect(page.getByText("Selected · Cards / Artwork")).toBeVisible();
+  await expect(button(page, "Cards")).toHaveAttribute("aria-pressed", "true");
+  await click("Send to builder");
+  await expect(gallery).toHaveAttribute("data-artwork", "large");
+  await click("Show original");
+  await expect(gallery).toHaveAttribute("data-artwork", "medium");
+  await click("Show changes");
+  await click("Undo");
+  await expect(gallery).toHaveAttribute("data-artwork", "medium");
+  await click("Redo");
+  await click("Save draft");
+  await click("Publish app");
+  await click("Add record");
+  await page.getByLabel("Item", { exact: true }).fill("Lantern");
+  await click("Save record");
+  await click("Cards");
+  const published = pane.locator(".apps-gallery");
+  await expect(published).toHaveAttribute("data-artwork", "large");
+  await expect(published).toHaveAttribute("data-align", "center");
+  await expect(published.locator(".apps-section")).toHaveText(["Photo", "Details"]);
+  await expect(published).toContainText("Lantern");
+});
+
+test("a resumed builder request needs a fresh selection after another viewer edits the design", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await enable(page);
+  await button(page, "New app").click();
+  await button(page, "Describe your app").click();
+  const message = page.getByLabel("Message builder");
+  const send = button(page, "Send to builder");
+  await message.fill("Make a list");
+  await send.click();
+  await button(page, "Save draft").click();
+  await expect(button(page, "Publish app")).toBeVisible();
+  await button(page, "Arrange Artwork in sample 1").click();
+  await message.fill("Enlarge this artwork");
+  await button(page, "All apps").click();
+  await apps(desktop).click();
+  await desktop.getByRole("button", { name: /Trail supplies.*Unpublished draft/ }).click();
+  await button(desktop, "Edit app").click();
+  await desktop.getByLabel("App name").fill("Camping gear");
+  await button(desktop, "Save draft").click();
+  await page.getByRole("button", { name: /Resume builder.*Camping gear/ }).click();
+  await expect(message).toHaveValue("Enlarge this artwork");
+  await expect(page.getByText("Select the field again or clear the selection.")).toBeVisible();
+  await expect(send).toBeDisabled();
+  await message.fill("");
+  await message.fill("Enlarge this artwork");
+  await expect(button(page, "Clear builder selection")).toHaveCount(0);
+  await button(page, "Arrange Artwork in sample 1").click();
+  await button(page, "Clear builder selection").click();
+  await expect(send).toBeEnabled();
+  await expect(button(page, "Clear builder selection")).toHaveCount(0);
+  await button(page, "Arrange Artwork in sample 1").click();
+  await send.click();
+  await expect(page.getByText(/Updated the design after/)).toBeVisible();
+});
+
 test("builder previews, edits, recovers and restores designs separately from records", async ({
   workspace,
   page,
@@ -563,6 +713,16 @@ test("builder previews, edits, recovers and restores designs separately from rec
   await page.getByLabel("Field 3", { exact: true }).fill("Notes");
   await click("Save draft");
   await expect(button(page, "Publish app")).toBeVisible();
+  await page.getByLabel("App name").fill("Overnight kit");
+  await click("Undo");
+  await click("History");
+  await click("Recover");
+  await expect(button(page, "Recover draft")).toBeEnabled();
+  await click("Redo");
+  await expect(button(page, "Recover draft")).toHaveCount(0);
+  await expect(page.getByLabel("App name")).toHaveValue("Overnight kit");
+  await expect(button(page, "History")).toBeDisabled();
+  await click("Undo");
   await click("History");
   await click("Recover");
   await click("Recover draft");

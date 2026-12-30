@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
+import { fieldName } from "./design";
 import * as Dialog from "@radix-ui/react-dialog";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import {
@@ -458,13 +459,36 @@ function RecordLayout({
   toggle?: (field: AppField) => boolean;
   actions?: (row: AppRow) => ReactNode;
 }) {
+  const style = view.appearance;
+  const attributes = {
+    "data-spacing": style?.spacing,
+    "data-align": style?.alignment,
+    "data-artwork": style?.imageSize,
+  };
+  const headings = new Map(style?.sections.map((s) => [s.start, s.title]));
+  // Pin only the toggle. Keep the heading beside the remaining group members.
+  if (style?.corner) {
+    const index = view.fields.findIndex((f) => f.id === style.corner && toggle?.(f));
+    const title = headings.get(index);
+    if (title && index + 1 < view.fields.length && !headings.has(index + 1)) {
+      headings.delete(index);
+      headings.set(index + 1, title);
+    }
+  }
   return view.layout === "table" ? (
-    <div className="apps-scroll" tabIndex={0} role="region" aria-label="Record table">
+    <div
+      className="apps-scroll"
+      tabIndex={0}
+      role="region"
+      aria-label="Record table"
+      {...attributes}
+    >
       <table>
         <thead>
           <tr>
-            {view.fields.map((f) => (
+            {view.fields.map((f, i) => (
               <th key={f.id} scope="col">
+                {headings.has(i) && <strong className="apps-section">{headings.get(i)}</strong>}
                 {f.label}
               </th>
             ))}
@@ -484,16 +508,19 @@ function RecordLayout({
       </table>
     </div>
   ) : (
-    <div className={"apps-" + view.layout}>
+    <div className={"apps-" + view.layout} {...attributes}>
       {items.map((row) => (
         <article key={row.id}>
           {view.fields.map((f, i) => (
             <div
               key={f.id}
+              data-pinned={(style?.corner === f.id && toggle?.(f)) || undefined}
+              data-section={headings.has(i) || undefined}
               className={
                 f.kind.type === "image" ? "apps-picture" : i === 0 ? "apps-title" : "apps-value"
               }
             >
+              {headings.has(i) && <strong className="apps-section">{headings.get(i)}</strong>}
               {i !== 0 && f.kind.type !== "image" && !toggle?.(f) && <small>{f.label}</small>}
               {cell(row, f)}
             </div>
@@ -506,31 +533,84 @@ function RecordLayout({
 }
 
 // No record query or live controls are mounted for simulated designs.
-export function sampleLayout(view: AppView) {
+export type PreviewTools = {
+  selected?: string;
+  pick: (id: string) => void;
+  move: (from: string, to: string) => void;
+};
+
+export function sampleLayout(view: AppView, tools?: PreviewTools) {
   const items = ["Mountain", "Coffee", "Leaf"].map((id, index) => ({
     id,
     revision: index + 1,
     fields: {},
   }));
+  function toggle(f: AppField) {
+    return !!view.appearance && view.actions.some((a) => a.type === "toggle" && a.field === f.id);
+  }
+  function sample(row: AppRow, f: AppField) {
+    switch (f.kind.type) {
+      case "image":
+        return picture(row.id);
+      case "money":
+        return f.kind.currency + " " + formatAmount(1299 * row.revision);
+      case "integer":
+        return row.revision * 3;
+      case "boolean":
+        return toggle(f) ? (
+          <span className="soft-btn apps-flag" data-active={row.revision !== 2}>
+            <Heart fill={row.revision !== 2 ? "currentColor" : "none"} />
+            {f.label}
+          </span>
+        ) : row.revision === 2 ? (
+          "No"
+        ) : (
+          "Yes"
+        );
+      case "references":
+        return "?";
+      case "text":
+        return f.label + " " + row.revision;
+    }
+  }
+  const transfer = "application/x-tuki-preview-field";
   return (
     <RecordLayout
       items={items}
       view={view}
+      toggle={toggle}
       cell={(row, f) => {
-        switch (f.kind.type) {
-          case "image":
-            return picture(row.id);
-          case "money":
-            return f.kind.currency + " " + formatAmount(1299 * row.revision);
-          case "integer":
-            return row.revision * 3;
-          case "boolean":
-            return row.revision === 2 ? "No" : "Yes";
-          case "references":
-            return "?";
-          case "text":
-            return f.label + " " + row.revision;
-        }
+        if (!tools) return sample(row, f);
+        const name = fieldName(f, view.fields);
+        const content = sample(row, f);
+        const value =
+          typeof content === "number" || typeof content === "string" ? " · " + content : "";
+        return (
+          <button
+            type="button"
+            className="apps-element"
+            draggable
+            title={"Arrange " + name}
+            aria-label={"Arrange " + name + " in sample " + row.revision + value}
+            aria-pressed={tools.selected === f.id}
+            onClick={() => tools.pick(f.id)}
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData(transfer, f.id);
+            }}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes(transfer)) e.preventDefault();
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const source = e.dataTransfer.getData(transfer);
+              if (source !== f.id && view.fields.some((field) => field.id === source))
+                tools.move(source, f.id);
+            }}
+          >
+            {content}
+          </button>
+        );
       }}
     />
   );

@@ -34,7 +34,13 @@ export type AgentMessages = "off" | "onRequest" | "automatic";
 
 export type AppAction = { "type": "create", } | { "type": "edit", } | { "type": "toggle", field: string, } | { "type": "delete", } | { "type": "purge", };
 
-export type AppBuilderAction = { "type": "open", target: AppRevision | null, } | { "type": "suggest", target: AppRevision | null, id: string, text: string, history: Array<AppBuilderMessage>, } | { "type": "stop", id: string, } | { "type": "save", target: AppRevision | null, definition: AppDesign, } | { "type": "history", target: AppRevision, before: number | null, } | { "type": "recover", target: AppRevision, checkpoint: number, } | { "type": "discard", target: AppRevision, } | { "type": "restore", target: AppRevision, version: number, } | { "type": "previewVersion", target: AppRevision, version: number, };
+export type AppAlignment = "start" | "center" | "end";
+
+export type AppAppearance = { imageSize: AppImageSize, spacing: AppSpacing, alignment: AppAlignment, corner: string | null, sections: Array<AppSection>, };
+
+export type AppBuilderAction = { "type": "open", target: AppRevision | null, } | { "type": "suggest", target: AppRevision | null, focus?: AppBuilderFocus, id: string, text: string, history: Array<AppBuilderMessage>, } | { "type": "stop", id: string, } | { "type": "save", target: AppRevision | null, definition: AppDesign, } | { "type": "history", target: AppRevision, before: number | null, } | { "type": "recover", target: AppRevision, checkpoint: number, } | { "type": "discard", target: AppRevision, } | { "type": "restore", target: AppRevision, version: number, } | { "type": "previewVersion", target: AppRevision, version: number, };
+
+export type AppBuilderFocus = { view: string, field: string, };
 
 export type AppBuilderMessage = { question: string, answer: string, };
 
@@ -61,6 +67,8 @@ export type AppField = { id: string, label: string, required: boolean, kind: App
 export type AppFieldKind = { "type": "text", } | { "type": "integer", } | { "type": "boolean", } | { "type": "money", currency: string, } | { "type": "image", } | { "type": "references", collection: string, };
 
 export type AppHistory = { drafts: Array<AppCheckpoint>, versions: Array<AppVersion>, };
+
+export type AppImageSize = "small" | "medium" | "large";
 
 export type AppLayout = "table" | "list" | "gallery";
 
@@ -92,6 +100,10 @@ export type AppRule = "deny" | "ask" | "agentDecides" | "automatic";
 
 export type AppScope = "selected" | "wholeApp";
 
+export type AppSection = { start: number, title: string, };
+
+export type AppSpacing = "compact" | "normal" | "relaxed";
+
 export type AppSuggestion = { answer: string, definition: AppDesign | null, };
 
 export type AppSummary = { id: string, name: string, revision: number, published: number | null, hasDraft: boolean, draftName: string | null, fieldLabels: Array<string>, };
@@ -102,9 +114,9 @@ export type AppValue = string | number | boolean | Array<string>;
 
 export type AppVersion = { version: number, created: number, };
 
-export type AppView = { id: string, collection: string, layout: AppLayout, fields: Array<AppField>, actions: Array<AppAction>, };
+export type AppView = { id: string, collection: string, layout: AppLayout, appearance?: AppAppearance, fields: Array<AppField>, actions: Array<AppAction>, };
 
-export type AppViewSpec = { id: string, collection: string, layout: AppLayout, fields: Array<string>, actions: Array<AppAction>, };
+export type AppViewSpec = { id: string, collection: string, layout: AppLayout, appearance?: AppAppearance, fields: Array<string>, actions: Array<AppAction>, };
 
 export type AppWriteSettings = { revision: number, policy: AppPolicy, };
 

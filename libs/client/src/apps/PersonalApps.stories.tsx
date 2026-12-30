@@ -1,4 +1,6 @@
 import { expect, fn, waitFor, within } from "storybook/test";
+import { useState } from "react";
+import { ViewInspector } from "./VisualDesigner";
 import { AppChatPanel } from "./AppChatPanel";
 import { AppBuilder } from "./AppBuilder";
 import type { AppDesign, AppChat, AppCommand, AppView } from "@tuki/protocol";
@@ -9,7 +11,8 @@ import { usePreferences } from "../preferences/store";
 import { App } from "../app/App";
 import PersonalApps from "./PersonalApps";
 import { NewApp } from "./NewApp";
-import { Records } from "./Records";
+import { Records, sampleLayout } from "./Records";
+import { fieldsFor } from "./design";
 
 const view: AppView = {
   id: "Gallery",
@@ -434,11 +437,88 @@ export const EditDesign = meta.story({
   render: builderScreen,
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Add field" }));
-    await userEvent.type(canvas.getByLabelText("Field 4", { exact: true }), "Store");
+    const field = canvas.getByLabelText("Field 4", { exact: true });
+    await userEvent.type(field, "S");
+    useChats.setState({ disconnected: true });
+    await expect(await canvas.findByText("Reconnecting…")).toBeVisible();
+    await userEvent.keyboard("tore");
+    await expect(field).toHaveValue("Store");
+    await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+    useChats.setState({ disconnected: false });
+    await expect(await canvas.findByText("Store 1")).toBeVisible();
     await expect(canvas.getByText("Add Store (text)")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Save draft" })).toBeEnabled();
   },
 });
+export const VisualDesigner = meta.story({
+  beforeEach() {
+    request.mockResolvedValue({ current: design, draft: null, available: false });
+  },
+  render: builderScreen,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Arrange Favorite in sample 1 · Yes" }),
+    );
+    await userEvent.click(canvas.getByLabelText("Pin at top right"));
+    await userEvent.selectOptions(canvas.getByLabelText("Artwork size"), "large");
+    await userEvent.selectOptions(canvas.getByLabelText("Spacing"), "compact");
+    await userEvent.click(canvas.getByRole("button", { name: "Undo" }));
+    await expect(canvas.getByLabelText("Spacing")).toHaveValue("normal");
+    await userEvent.click(canvas.getByRole("button", { name: "Redo" }));
+    await expect(canvas.getByLabelText("Spacing")).toHaveValue("compact");
+    await expect(canvas.getByText("Gallery · Pin Favorite at top right")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Save draft" })).toBeEnabled();
+  },
+});
+function NarrowInspector() {
+  const [app, setApp] = useState(design);
+  const [field, pick] = useState("title");
+  const active = app.views.at(-1)!;
+  return (
+    <div className="personal-apps">
+      <div className="apps-content apps-builder">
+        <div className="apps-main">
+          <h3>{active.id} · Simulated data</h3>
+          {sampleLayout({ ...active, fields: fieldsFor(app, active) })}
+        </div>
+        <div className="apps-inspector">
+          <ViewInspector
+            key={active.id}
+            design={app}
+            view={active}
+            field={field}
+            pick={pick}
+            edit={(next) => setApp(next)}
+            busy={false}
+            ask={fn()}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const PhoneArrange = meta.story({
+  tags: ["phone"],
+  render: () => <NarrowInspector />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Move up Name" }));
+    await expect(canvas.getByRole("button", { name: "Move up Name" })).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Start section here" }));
+    await expect(canvas.getByLabelText("Section 1")).toHaveValue("Section 1");
+    const name = canvas.getByLabelText("New view name");
+    await userEvent.type(name, "Gallery");
+    await expect(canvas.getByRole("button", { name: "New list" })).toBeDisabled();
+    await userEvent.clear(name);
+    await userEvent.type(name, "Packing");
+    await userEvent.click(canvas.getByRole("button", { name: "New list" }));
+    await expect(canvas.getByText("Packing · Simulated data")).toBeVisible();
+    await expect(canvas.getByLabelText("New view name")).toHaveValue("");
+    await expect(canvas.getByLabelText("View type")).toHaveValue("list");
+    await expect(canvas.queryByLabelText("Section 1")).toBeNull();
+  },
+});
+
 export const RecoverDesign = meta.story({
   beforeEach() {
     request

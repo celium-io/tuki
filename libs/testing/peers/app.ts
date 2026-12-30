@@ -72,7 +72,8 @@ for await (const line of createInterface({ input: process.stdin })) {
           " tools",
       );
     } else {
-      const { view, selected, message, history } = JSON.parse(text) as {
+      const { view, selected, message, history, focus } = JSON.parse(text) as {
+        focus?: { view: string; field: string };
         view: string;
         selected: AppRowKey[];
         message: string;
@@ -115,7 +116,20 @@ for await (const line of createInterface({ input: process.stdin })) {
           ],
         };
         if (current) {
-          if (message === "Use a gallery") definition.views[0]!.layout = "gallery";
+          if (message === "Enlarge this artwork") {
+            assert(focus);
+            const target = definition.views.find((v) => v.id === focus.view);
+            assert(target && target.fields.includes(focus.field));
+            assert.equal(focus.field, "art");
+            target.appearance = {
+              alignment: "start",
+              spacing: "normal",
+              corner: null,
+              sections: [],
+              ...target.appearance,
+              imageSize: "large",
+            };
+          } else if (message === "Use a gallery") definition.views[0]!.layout = "gallery";
           else definition.name = message;
         }
         const preview = await call("app_preview_draft", { definition });
