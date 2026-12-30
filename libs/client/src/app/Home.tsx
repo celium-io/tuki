@@ -14,7 +14,7 @@ import { createStore } from "zustand";
 import { ArrowDown, ArrowUp, Eye, EyeOff, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { HomePlacement, HomeSection } from "@tuki/protocol";
 import { primaryRoot } from "../model/projects";
-import { homeSections, homeThreads, moveSection } from "../model/home";
+import { arrangeHome, homeSections, homeThreads, moveSection } from "../model/home";
 import { useChats, useChatActions } from "../chat/store";
 import {
   usePreferences,
@@ -24,22 +24,17 @@ import {
   useViewerPreferences,
 } from "../preferences/store";
 import { hostStore, perHost, useHost } from "../host/host";
+import { useHomePrompt } from "../host/UnsavedEdits";
 import { attentionItems } from "../model/attention";
 import { AttentionList, ThreadList } from "./AttentionList";
 import "./home.css";
 
 const message = (reason: unknown) => String(reason).replace(/^Error: /, "");
 
-// Home can close and reopen while someone is writing or the host is still answering.
-const promptDraft = perHost(() =>
-  createStore<{ text: string; root?: string; pending: boolean; error: string }>(() => ({
-    text: "",
-    pending: false,
-    error: "",
-  })),
-);
-const usePromptDraft = hostStore(promptDraft);
-type LayoutSave = { layout: HomePlacement[]; error?: string };
+// Remember a project chosen before typing without treating it as unsaved text.
+const blankPrompt = perHost(() => createStore<{ root?: string }>(() => ({})));
+const useBlankPrompt = hostStore(blankPrompt);
+type LayoutSave = { expected: HomePlacement[]; layout: HomePlacement[]; error?: string };
 const layoutSave = perHost(() => createStore<{ attempt?: LayoutSave }>(() => ({})));
 const useLayoutSave = hostStore(layoutSave);
 
@@ -47,7 +42,9 @@ function NewPrompt() {
   const host = useHost();
   const { draftThread } = useChatActions();
   const id = useId();
-  const { text, root, pending, error } = usePromptDraft();
+  const [draft, write] = useHomePrompt("home");
+  const { text = "", pending, error } = draft ?? {};
+  const blank = useBlankPrompt();
   const projects = useProjectChoices();
   const current = useChats((s) => s.threads[s.selected]?.workspace);
   const disconnected = useChats((s) => s.disconnected);
@@ -55,18 +52,27 @@ function NewPrompt() {
   const icon = useProjectIcon();
   const sendKey = useViewerPreferences((s) => s.sendKey);
   // A project can be closed on another device after it was chosen here.
-  const chosen = root ?? (current && projects.includes(current) ? current : "");
+  const chosen =
+    draft?.root ?? blank.root ?? (current && projects.includes(current) ? current : "");
   const closed = chosen !== "" && !projects.includes(chosen);
   const ready = !!text.trim() && !pending && !disconnected && !closed;
+  function edit(text: string, root: string) {
+    if (pending) return;
+    if (!text || blank.root !== undefined)
+      blankPrompt(host).setState({ root: text ? undefined : root });
+    write(text ? { text, root } : undefined);
+  }
   async function start() {
-    if (!ready) return;
-    const draft = promptDraft(host);
-    draft.setState({ pending: true, error: "" });
+    if (!ready || !draft) return;
+    const opening = { text, root: chosen, pending: true };
+    write(opening);
     try {
-      await draftThread(chosen || undefined, text);
-      draft.setState({ text: "", root: undefined, pending: false });
+      const thread = await draftThread(chosen || undefined, text);
+      if (typeof thread !== "string" || !thread.trim())
+        throw new Error("Check your threads. Tuki couldn't confirm which thread opened.");
+      write(undefined, opening);
     } catch (reason) {
-      draft.setState({ pending: false, error: message(reason) });
+      write({ text, root: chosen, error: message(reason) }, opening);
     }
   }
   return (
@@ -84,7 +90,7 @@ function NewPrompt() {
         placeholder="What should an agent work on?"
         value={text}
         readOnly={pending}
-        onChange={(event) => promptDraft(host).setState({ text: event.target.value, root: chosen })}
+        onChange={(event) => edit(event.target.value, chosen)}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
           if (sendKey === "mod-enter" && !(event.ctrlKey || event.metaKey)) return;
@@ -97,7 +103,7 @@ function NewPrompt() {
           aria-label="Project"
           disabled={pending}
           value={chosen}
-          onChange={(event) => promptDraft(host).setState({ root: event.target.value, error: "" })}
+          onChange={(event) => edit(text, event.target.value)}
         >
           {closed && (
             <option disabled value={chosen}>
@@ -144,7 +150,9 @@ function Arrange({ saved, close }: { saved: HomePlacement[]; close: () => void }
   const { attempt } = useLayoutSave();
   const disconnected = useChats((s) => s.disconnected);
   const group = useRef<HTMLDivElement>(null);
-  const [layout, setLayout] = useState(attempt?.layout ?? saved);
+  // Keep the exact saved list across updates and retries. Only the editor fills missing rows.
+  const [expected] = useState(attempt?.expected ?? saved);
+  const [layout, setLayout] = useState(() => attempt?.layout ?? arrangeHome(expected));
   const [moved, setMoved] = useState("");
   const saving = !!attempt && attempt.error === undefined;
   // Saving disables the focused button. Keep focus here so Escape cannot leave Home.
@@ -163,13 +171,25 @@ function Arrange({ saved, close }: { saved: HomePlacement[]; close: () => void }
     target?.focus();
   }
   async function save() {
+    const original = arrangeHome(expected);
+    if (
+      layout.every(
+        ({ section, hidden }, i) =>
+          section === original[i]?.section && hidden === original[i]?.hidden,
+      )
+    )
+      return close();
+
     const store = layoutSave(host);
-    store.setState({ attempt: { layout } });
+    store.setState({ attempt: { expected, layout } });
     try {
-      await host.platform.remote.request({ type: "preferences", changes: { homeLayout: layout } });
+      await host.platform.remote.request({
+        type: "preferences",
+        changes: { homeLayout: layout, expectedHomeLayout: expected },
+      });
       close();
     } catch (reason) {
-      store.setState({ attempt: { layout, error: message(reason) } });
+      store.setState({ attempt: { expected, layout, error: message(reason) } });
     }
   }
   function cancel(event: KeyboardEvent) {
@@ -271,7 +291,8 @@ export function Home({ onChat }: { onChat: () => void }) {
     if (opening && (opening.id ? opening.id === selected : opening.from !== selected)) onChat();
   }, [opening, selected, onChat]);
   const threads = useChats((s) => s.threads);
-  const layout = usePreferences((s) => s.homeLayout);
+  const saved = usePreferences((s) => s.homeLayout);
+  const layout = useMemo(() => arrangeHome(saved), [saved]);
   const workflows = useChats((s) => s.workflows);
   const boards = useChats((s) => s.pendingBoards);
   const folders = useChats((s) => s.projectFolders);
@@ -314,7 +335,7 @@ export function Home({ onChat }: { onChat: () => void }) {
     <div className="home">
       {!host.id && (arranging || submitted) ? (
         <Arrange
-          saved={layout}
+          saved={saved}
           close={() => {
             flushSync(() => {
               layoutSave(host).setState({ attempt: undefined });

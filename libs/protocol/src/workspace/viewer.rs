@@ -9,6 +9,7 @@ use ts_rs::TS;
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub enum WorkspaceErrorCode {
+    HomeLayoutChanged,
     WhiteboardChanged,
     DraftChanged,
     PlanChanged,
@@ -25,6 +26,9 @@ pub enum WorkspaceErrorCode {
 impl std::fmt::Display for WorkspaceErrorCode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::HomeLayoutChanged => {
+                "Home changed elsewhere. Review your edits, then choose Cancel and reopen Customize Home to edit the saved layout."
+            }
             Self::WhiteboardChanged => "Whiteboard changed. Read it again before editing.",
             Self::DraftChanged => "The draft changed. Check the shared text before editing again.",
             Self::PlanChanged => "The plan changed. Review the original steps again.",
@@ -348,6 +352,8 @@ pub struct WorkspacePatch<Row> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource_revision: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub git_revisions: Option<std::collections::HashMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub apps_revision: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jobs: Option<Vec<super::ManagedJob>>,
@@ -397,6 +403,7 @@ mod tests {
     fn workspace_failures_keep_the_message_and_omit_absent_codes() {
         use WorkspaceErrorCode::*;
         for (code, wire) in [
+            (HomeLayoutChanged, "homeLayoutChanged"),
             (WhiteboardChanged, "whiteboardChanged"),
             (DraftChanged, "draftChanged"),
             (PlanChanged, "planChanged"),

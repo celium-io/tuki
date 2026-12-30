@@ -4,7 +4,7 @@ import { threadUpdated, type Thread } from "./history";
 
 const title = (thread: Thread) => thread.title.trim() || "Untitled thread";
 
-export function useDestination(threads: Thread[]) {
+export function useDestination(threads: Thread[], onSelect?: () => void) {
   const [choice, choose] = useState<Thread>();
   const [stale, setStale] = useState(false);
   const selected =
@@ -22,6 +22,7 @@ export function useDestination(threads: Thread[]) {
     setStale(true);
   }
   function select(item?: Thread) {
+    onSelect?.();
     choose(item);
     setStale(false);
   }
@@ -38,24 +39,11 @@ export function useDestination(threads: Thread[]) {
   return { threads, selected, stale, select, start };
 }
 
-export function ThreadDestination({
-  destination,
-  disabled,
-  label,
-}: {
-  destination: ReturnType<typeof useDestination>;
-  disabled: boolean;
-  label: string;
-}) {
-  const providerName = useProviderName();
-  const { threads, selected, select, stale } = destination;
-  const sorted = threads.toSorted(
-    (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || threadUpdated(b) - threadUpdated(a),
-  );
+function destinationNames(threads: Thread[]) {
   const names = new Map<string, number>();
   const prefixes = new Set<string>();
   const collisions = new Set<string>();
-  for (const item of sorted) {
+  for (const item of threads) {
     names.set(title(item), (names.get(title(item)) ?? 0) + 1);
     const key = item.id.slice(0, 8);
     if (prefixes.has(key)) collisions.add(key);
@@ -66,6 +54,31 @@ export function ThreadDestination({
     const key = item.id.slice(0, 8);
     return "#" + (collisions.has(key) ? item.id : key);
   }
+  return { duplicate, shortId };
+}
+
+export function destinationName(threads: Thread[], target: Thread) {
+  const { duplicate, shortId } = destinationNames(threads);
+  return duplicate(target) ? title(target) + " · " + shortId(target) : title(target);
+}
+
+export function ThreadDestination({
+  destination,
+  disabled,
+  label,
+  autoFocus,
+}: {
+  destination: ReturnType<typeof useDestination>;
+  disabled: boolean;
+  label: string;
+  autoFocus?: boolean;
+}) {
+  const providerName = useProviderName();
+  const { threads, selected, select, stale } = destination;
+  const sorted = threads.toSorted(
+    (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || threadUpdated(b) - threadUpdated(a),
+  );
+  const { duplicate, shortId } = destinationNames(threads);
   function preview(item: Thread) {
     const text = item.draft.trim() || item.promptPreview;
     return text?.slice(0, 80).replace(/\s+/g, " ");
@@ -87,6 +100,7 @@ export function ThreadDestination({
   return (
     <>
       <select
+        autoFocus={autoFocus}
         aria-label={label}
         value={selected?.id ?? ""}
         disabled={disabled}

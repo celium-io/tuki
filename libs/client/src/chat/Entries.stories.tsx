@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Chat } from "../app/WorkArea";
@@ -7,6 +7,7 @@ import { Composer } from "./Composer";
 import { Message, ToolCall } from "./Message";
 import { threadMarkdown } from "./threadMarkdown";
 import { Approval } from "./Approval";
+import { ExpandedReview } from "./ExpandedReview";
 import { Question } from "./Question";
 import { useChats } from "./store";
 import type { Thread, Entry } from "../model/model";
@@ -317,30 +318,55 @@ export const IncompleteApproval = meta.story({
 });
 export const OptionalChoices = meta.story({
   tags: ["phone"],
-  render: () => (
-    <Question
-      id="demo"
-      request={{
-        type: "question",
-        requestId: "options",
-        message: "Report settings",
-        url: null,
-        schema: JSON.stringify({
-          type: "object",
-          properties: {
-            formats: {
-              type: "array",
-              title: "Format",
-              description: "Which formats should we export?",
-              items: { type: "string", enum: ["CSV", "PDF"] },
+  render: function Options() {
+    const [expanded, setExpanded] = useState(true);
+    const body = useRef<HTMLDivElement>(null);
+    const expand = useRef<HTMLButtonElement>(null);
+    const form = (
+      <Question
+        id="demo"
+        request={{
+          type: "question",
+          requestId: "options",
+          message: "Report settings",
+          url: null,
+          schema: JSON.stringify({
+            type: "object",
+            properties: {
+              formats: {
+                type: "array",
+                title: "Format",
+                description: "Which formats should we export?",
+                items: { type: "string", enum: ["CSV", "PDF"] },
+              },
+              scope: { type: "string", description: "Which rows?", enum: ["All", "Recent"] },
             },
-            scope: { type: "string", description: "Which rows?", enum: ["All", "Recent"] },
-          },
-        }),
-      }}
-    />
-  ),
+          }),
+        }}
+      />
+    );
+    if (!expanded) return form;
+    return (
+      <ExpandedReview
+        title="Answer questions"
+        closeLabel="Close questions"
+        expand={expand}
+        body={body}
+        onOpenChange={setExpanded}
+      >
+        {form}
+      </ExpandedReview>
+    );
+  },
   play: async ({ canvas, userEvent }) => {
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "Answer questions" }),
+    );
+    await expect(dialog.getByText("Which rows?")).toBeVisible();
+    await expect(
+      dialog.getByRole("checkbox", { name: "CSV" }).getBoundingClientRect().width,
+    ).toBeLessThan(44);
+    await userEvent.click(dialog.getByRole("button", { name: "Close questions" }));
     await userEvent.click(canvas.getByText("Send answers"));
     await expect(canvas.getByRole("alert")).toHaveTextContent("Answer at least one question");
     await expect(request).not.toHaveBeenCalled();

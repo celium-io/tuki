@@ -61,33 +61,76 @@ export const chatActions = perHost((host: Host) => {
   }
   function navigating(threadId?: string, created?: Promise<string>) {
     waiting?.abort();
+    cancelHistoryAction();
     for (const listener of navigation) listener(threadId, created);
   }
-  function loadHistory(threadId: string, before: number, all = false) {
-    return host.platform.remote.request({ type: "loadHistory", threadId, before, all });
+  type HistoryAction = (chat: Conversation) => void;
+  const history = new Map<string, { request: Promise<void>; action?: HistoryAction }>();
+  function publishHistoryLoads() {
+    host.chats.setState({ loadingHistory: new Set(history.keys()) });
   }
 
-  // Sharing and search must never operate on a truncated transcript.
-  // A command acknowledgement and the resulting view can arrive in either order.
-  function withHistory(threadId: string, run: (chat: Conversation) => void) {
-    const { selected, chats } = host.chats.getState();
+  // Leaving the menu cancels the action, but the server may already have
+  // advanced the page. Keep the offset reserved until its view catches up.
+  function cancelHistoryAction() {
+    for (const load of history.values()) load.action = undefined;
+  }
+  function loadHistory(threadId: string, before: number, action?: HistoryAction) {
+    const pending = history.get(threadId);
+    if (pending) return pending.request;
+    const { selected } = host.chats.getState();
+    const all = !!action;
+    let acknowledged = false;
+    const request = host.platform.remote
+      .request({ type: "loadHistory", threadId, before, all })
+      .then(
+        () => {
+          acknowledged = true;
+          check();
+        },
+        (error) => {
+          if (history.get(threadId) !== load) return;
+          finish();
+          throw error;
+        },
+      );
+    const load = { request, action };
+    if (all)
+      void request.catch((error) => {
+        if (load.action) report(error);
+      });
+    history.set(threadId, load);
+    const stop = host.chats.subscribe(check);
+    publishHistoryLoads();
+    return request;
+
+    function finish() {
+      stop();
+      history.delete(threadId);
+      publishHistoryLoads();
+    }
+    // Watch from dispatch. A viewer can leave and return before the reply.
+    function check() {
+      if (history.get(threadId) !== load) return;
+      const state = host.chats.getState();
+      const chat = state.chats[threadId];
+      if (state.disconnected || state.selected !== selected || !chat) {
+        finish();
+      } else if (!all && chat.historyStart !== before) {
+        // Timeline can request the next page as soon as the offset advances.
+        finish();
+      } else if (all && acknowledged && !chat.historyStart) {
+        finish();
+        load.action?.(chat);
+      }
+    }
+  }
+  function withHistory(threadId: string, run: HistoryAction) {
+    const { chats, disconnected } = host.chats.getState();
     const current = chats[threadId];
-    if (!current) return;
+    if (!current || history.has(threadId)) return;
     if (!current.historyStart) return run(current);
-    void loadHistory(threadId, current.historyStart, true)
-      .then(() => {
-        const unsubscribe = host.chats.subscribe(check);
-        function check() {
-          const state = host.chats.getState();
-          const chat =
-            state.selected === selected && !state.disconnected ? state.chats[threadId] : undefined;
-          if (chat?.historyStart) return;
-          unsubscribe();
-          if (chat) run(chat);
-        }
-        check();
-      })
-      .catch(report);
+    if (!disconnected) void loadHistory(threadId, current.historyStart, run);
   }
   function dismissExportError(threadId: string) {
     const exportErrors = new Map(host.chats.getState().exportErrors);
@@ -482,8 +525,8 @@ export const chatActions = perHost((host: Host) => {
     action(thread, { type: "deleteSession", ...target });
   const closeListing = (thread: Thread, listingId: string) =>
     action(thread, { type: "closeListing", listingId });
-  const renameThread = (threadId: string, title: string) =>
-    action(threadId, { type: "renameThread", title });
+  const renameThread = (thread: Thread, newTitle: string) =>
+    requestAction(thread, { type: "renameThread", expectedTitle: thread.title, newTitle });
   const disconnect = (threadId: string) => action(threadId, { type: "disconnect" });
   const setBrowserAccess = (threadId: string, enabled: boolean) =>
     action(threadId, { type: "setBrowserAccess", enabled });
@@ -573,6 +616,7 @@ export const chatActions = perHost((host: Host) => {
   return {
     loadHistory,
     withHistory,
+    cancelHistoryAction,
     saveMarkdown,
     dismissExportError,
     addProject,

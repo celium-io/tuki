@@ -73,9 +73,12 @@ export interface Conversation {
   details?: Extract<ServerMessage, { type: "sessionDetails" }>;
   listing?: Extract<ServerMessage, { type: "sessions" }> & { requestId: string };
 }
+export type RecoveredDraft = { id: string; threadId?: string; text: string };
+
 export interface State {
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
+  loadingHistory?: ReadonlySet<string>;
   supportsVisibility?: boolean;
   hostWarning?: string;
   expiredDrafts?: { id: string; title: string; draft: string }[];
@@ -89,13 +92,14 @@ export interface State {
   jobs?: import("@tuki/protocol").ManagedJob[];
   appsRevision?: string;
   resourceRevision?: string;
+  gitRevisions?: Partial<Record<string, string>>;
   taskGraphRevision?: string;
   managedProjects?: string;
   projectFolders?: import("@tuki/protocol").ProjectFolder[];
   automatedWorktrees?: string[];
   unavailableFolders?: ReadonlySet<string>;
   threads: Record<string, Thread>;
-  recoveredDrafts?: string[];
+  recoveredDrafts?: RecoveredDraft[];
   hiddenThreadIds?: ReadonlySet<string>;
   chats: Record<string, Conversation>;
   selected: string;

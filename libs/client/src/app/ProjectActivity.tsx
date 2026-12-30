@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   CircleCheck,
@@ -24,9 +24,20 @@ import { useProjectLabel } from "../preferences/store";
 import { DependencyGraph, stages, taskState, useTaskGraph } from "./TaskDependencies";
 import { ProjectResourcesPanel, ThreadReading, useReadings } from "./ProjectReadings";
 import { ManagedJobs } from "../projects/ManagedJobs";
+import { preserveNewFocus } from "./focusPrompt";
 import "./project-activity.css";
 
 type Scope = { threadId: string; root: string };
+
+function taskTitleError(title: string) {
+  // Match Rust's str::trim and chars().count() without changing the editable text.
+  const trimmed = title.match(/\P{White_Space}(?:.*\P{White_Space})?/su)?.[0] ?? "";
+  if (!trimmed) return "Enter a task title.";
+  if (/\p{Cc}/u.test(trimmed)) return "Remove control characters from the title.";
+  const over = [...trimmed].length - 160;
+  return over > 0 ? `${over} character${over === 1 ? "" : "s"} over the 160-character limit.` : "";
+}
+
 const duration = (ms: number) =>
   ms < 60000
     ? Math.floor(ms / 1000) + "s"
@@ -126,7 +137,26 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const [more, setMore] = useState(false);
   const [mode, setMode] = useState<"rename" | "delete" | "links">();
   const [revision, setRevision] = useState("");
-  function select(id: string) {
+  const origin = useRef<HTMLButtonElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const view = useRef<HTMLButtonElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  const focusBoard = useCallback(() => {
+    (add.current?.disabled ? view.current : add.current)?.focus();
+  }, []);
+  // A later graph refresh can remove the button after the dialog has returned focus.
+  const trackButton = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      return () => {
+        if (document.activeElement === button) focusBoard();
+      };
+    },
+    [focusBoard],
+  );
+  function select(id: string, button?: HTMLButtonElement) {
+    if (button) origin.current = button;
     setSelected(id);
     setMode(undefined);
     state.setError("");
@@ -137,6 +167,28 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const [selected, setSelected] = useState("");
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
+  const titleHint = useId();
+  const titleError = taskTitleError(title);
+  const titleField = (
+    <div>
+      <label>
+        Task title
+        <input
+          autoFocus={mode === "rename"}
+          placeholder="Up to 160 characters"
+          required
+          disabled={saving}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          aria-invalid={!!title && !!titleError}
+          aria-describedby={titleHint}
+        />
+      </label>
+      <div id={titleHint} role="status">
+        {title && titleError}
+      </div>
+    </div>
+  );
   const [now, setNow] = useState(Date.now);
   const samples = useReadings(threadId, root, !!offline || !!threads[threadId]?.archived);
   useEffect(() => {
@@ -204,6 +256,25 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
         .sort((a, b) => b.updated - a.updated);
   const count = (n: number, label: string) => n + " " + label + (n === 1 ? "" : "s");
   const task = byId.get(selected);
+  const previous = useRef({ selected, mode });
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = { selected, mode };
+    const dialog = detail.current;
+    if (!dialog || (!task && !creating)) return;
+    const active = document.activeElement;
+    if (active !== document.body && active !== dialog && !active?.matches(":disabled")) return;
+    // An update can remove the focused action or disable it while the request is in flight.
+    if (saving) {
+      dialog.focus({ preventScroll: true });
+      return;
+    }
+    const action =
+      from.selected === selected && from.mode && !mode
+        ? dialog.querySelector<HTMLButtonElement>(`[data-action="${from.mode}"]`)
+        : null;
+    (action && !action.disabled ? action : close.current)?.focus();
+  });
   const archived = task && threads[task.parentId]?.archived;
   const ownerThread = task && threads[task.childId];
   const linked =
@@ -216,6 +287,8 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const start = items.reduce((a, t) => (t.time ? Math.min(a, t.time) : a), now);
   const end = items.reduce((a, t) => Math.max(a, t.time + (elapsed(t, now) ?? 0)), start + 1000);
   const disabled = !graph || offline || saving;
+  const canCreate = !!owner && !disabled && !titleError;
+  const canSave = !disabled && !stale && (mode !== "rename" || !titleError);
   const name = (id: string) => taskDisplayText(threads[id]?.title ?? "") || "Untitled thread";
   async function restore(id: string, taskButton?: HTMLButtonElement) {
     state.setSaving(true);
@@ -269,6 +342,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           {["Timeline", "Dependencies"].map((v, i) => (
             <button
               key={v}
+              ref={timeline === (i === 0) ? view : undefined}
               aria-pressed={timeline === (i === 0)}
               onClick={() => setTimeline(i === 0)}
             >
@@ -278,11 +352,12 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           ))}
         </div>
         <button
+          ref={add}
           className="soft-btn"
           disabled={disabled || !eligible.length}
-          onClick={() => {
+          onClick={(event) => {
             destination.start(threadId);
-            select("");
+            select("", event.currentTarget);
             setTitle("");
             setCreating(true);
           }}
@@ -303,7 +378,11 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
         <div className="pa-impact">
           <GitFork aria-hidden="true" />
           <div>
-            <button onClick={() => select(impact[0])}>
+            <button
+              key={impact[0]}
+              ref={trackButton}
+              onClick={(event) => select(impact[0], event.currentTarget)}
+            >
               <strong>
                 {name(byId.get(impact[0])!.parentId)} · {taskLabel(impact[0])}
               </strong>
@@ -392,12 +471,13 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                   return (
                     <button
                       key={t.taskId}
+                      ref={trackButton}
                       data-run={t.taskId}
                       data-status={t.stage ?? t.status}
                       data-impact={impact?.[0] === t.taskId}
                       data-blocked={!!blocked}
                       className="pa-node"
-                      onClick={() => select(t.taskId)}
+                      onClick={(event) => select(t.taskId, event.currentTarget)}
                       title={
                         source[t.source ?? "delegation"] + (links ? " · Depends on " + links : "")
                       }
@@ -487,11 +567,24 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
       >
         <Dialog.Portal>
           <Dialog.Overlay className="shade" />
-          <Dialog.Content className="dialog pa-detail" onKeyDown={(e) => e.stopPropagation()}>
+          <Dialog.Content
+            ref={detail}
+            className="dialog pa-detail"
+            onKeyDown={(e) => e.stopPropagation()}
+            onCloseAutoFocus={(event) => {
+              preserveNewFocus(event);
+              if (event.defaultPrevented) return;
+              event.preventDefault();
+              const button = origin.current;
+              origin.current = null;
+              if (button?.isConnected && !button.disabled) button.focus();
+              else focusBoard();
+            }}
+          >
             <div className="row">
               <Dialog.Title>{creating ? "Add task" : task && taskLabel(task.taskId)}</Dialog.Title>
               <span className="spacer" />
-              <Dialog.Close disabled={saving} className="icon" aria-label="Close task">
+              <Dialog.Close ref={close} disabled={saving} className="icon" aria-label="Close task">
                 <X />
               </Dialog.Close>
             </div>
@@ -505,7 +598,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!owner || disabled || !title.trim()) return;
+                  if (!canCreate) return;
                   if (
                     await edit(
                       owner.id,
@@ -526,17 +619,8 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                   Thread
                   <ThreadDestination label="Thread" destination={destination} disabled={saving} />
                 </label>
-                <label>
-                  Task title
-                  <input
-                    maxLength={160}
-                    required
-                    disabled={saving}
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                  />
-                </label>
-                <button className="primary-btn" disabled={disabled || !title.trim() || !owner}>
+                {titleField}
+                <button className="primary-btn" disabled={!canCreate}>
                   Create task
                 </button>
               </form>
@@ -609,7 +693,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       <form
                         onSubmit={async (e) => {
                           e.preventDefault();
-                          if (disabled || stale) return;
+                          if (!canSave) return;
                           if (
                             await edit(
                               task.childId,
@@ -624,17 +708,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                         }}
                       >
                         {mode === "rename" ? (
-                          <label>
-                            Task title
-                            <input
-                              autoFocus
-                              required
-                              maxLength={160}
-                              disabled={saving}
-                              value={title}
-                              onChange={(e) => setTitle(e.target.value)}
-                            />
-                          </label>
+                          titleField
                         ) : (
                           <p>Delete this task? Its thread will stay.</p>
                         )}
@@ -642,13 +716,15 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                           <p role="alert">Tasks changed. Cancel and review the latest task.</p>
                         )}
                         <div className="pa-controls">
-                          <button type="button" disabled={saving} onClick={() => select(selected)}>
+                          <button
+                            autoFocus={mode === "delete"}
+                            type="button"
+                            disabled={saving}
+                            onClick={() => select(selected)}
+                          >
                             Cancel
                           </button>
-                          <button
-                            className="primary-btn"
-                            disabled={disabled || stale || (mode === "rename" && !title.trim())}
-                          >
+                          <button className="primary-btn" disabled={!canSave}>
                             {mode === "delete" ? "Delete task" : "Save title"}
                           </button>
                         </div>
@@ -677,6 +753,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                             </button>
                           )}
                           <button
+                            data-action="rename"
                             disabled={disabled}
                             onClick={() => {
                               setTitle(task.title);
@@ -687,6 +764,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                             Rename
                           </button>
                           <button
+                            data-action="delete"
                             disabled={disabled}
                             onClick={() => {
                               setRevision(graph!.revision);
@@ -724,6 +802,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                     ) : (
                       !mode && (
                         <button
+                          data-action="links"
                           className="text-action"
                           disabled={disabled}
                           onClick={() => setMode("links")}

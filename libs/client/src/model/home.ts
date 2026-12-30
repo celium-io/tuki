@@ -10,14 +10,15 @@ export const homeSections = {
   recent: "Recent work",
 } satisfies Record<HomeSection, string>;
 
-const isSection = (name: string): name is HomeSection => Object.hasOwn(homeSections, name);
+export const isHomeSection = (name: string): name is HomeSection =>
+  Object.hasOwn(homeSections, name);
 
 /** Puts every section in the layout once. New sections follow the saved ones. */
 export function arrangeHome(saved: readonly { section: string; hidden: boolean }[] = []) {
   const layout = new Map<HomeSection, HomePlacement>();
   const all = Object.keys(homeSections).map((section) => ({ section, hidden: false }));
   for (const { section, hidden } of [...saved, ...all])
-    if (isSection(section) && !layout.has(section)) layout.set(section, { section, hidden });
+    if (isHomeSection(section) && !layout.has(section)) layout.set(section, { section, hidden });
   return Array.from(layout.values());
 }
 

@@ -107,6 +107,7 @@ test("phone enrollment is owner-only, versioned, single-use and separate from lo
     list,
     invite,
     { type: "phones", action: "pairWorkspace", terminal: true },
+    { type: "newSideChat", parentId: phone.views[0].selected, draft: "", command: null },
     { type: "saveDocument", root: ".", path: "note", expected: "", text: "" },
     {
       type: "codeCheckpoints",
@@ -126,7 +127,11 @@ test("phone enrollment is owner-only, versioned, single-use and separate from lo
     {
       type: "thread",
       threadId: phone.views[0].selected,
-      action: { type: "renameThread", title: "Denied" },
+      action: {
+        type: "renameThread",
+        expectedTitle: phone.views[0].threads[phone.views[0].selected]!.title,
+        newTitle: "Denied",
+      },
     },
     {
       type: "thread",

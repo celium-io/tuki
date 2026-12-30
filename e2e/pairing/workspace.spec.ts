@@ -186,7 +186,12 @@ test("a revoked workspace's commit draft cannot block Reload after pairing again
       project,
     );
     await pair(desktop, page, false);
+    await button(page, "New thread in No Project").click();
+    await expect(page.locator(".welcome h1").getByRole("button")).toHaveAccessibleName(
+      "What’s on your mind?",
+    );
     await button(page, "New thread in trails").click();
+    await expect(page.locator(".welcome h1")).toHaveAttribute("title", project);
     await button(page, "Changes").click();
     await page.getByLabel("Commit message").fill("Keep this edit");
     await button(page, "Files").click();
@@ -513,6 +518,30 @@ test("workspace terminal requires an explicit grant and disconnecting removes th
         async () => (await window.tuki.managePhones!({ action: "list" })).devices,
       ),
     ).toEqual([]);
+  } finally {
+    await page.close();
+    await close();
+  }
+});
+
+test("a paired workspace can ask a side question without sending it to the parent", async ({
+  workspace,
+  context,
+}) => {
+  const { desktop, close } = await openPairingHost(workspace);
+  const page = await context.newPage();
+  try {
+    await pair(desktop, page, false);
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill("Revise the garden twice");
+    await message.press("Enter");
+    await expect(desktop.getByText("Updated the garden notes.")).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await message.fill("/btw Confirm sunrise");
+    await button(page, "Send message").click();
+    await expect(page.locator(".side-view .message.agent")).toContainText("Confirm sunrise");
+    await expect(desktop.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
+    await expect(desktop.locator(".message.user")).toHaveCount(1);
   } finally {
     await page.close();
     await close();

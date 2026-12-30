@@ -2,10 +2,52 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { NotebookPen } from "lucide-react";
 import { planFeedback, type PlanComment } from "../chat/planComments";
 import { useChats } from "../chat/state";
-import type { State } from "../model/state";
+import type { RecoveredDraft, State } from "../model/state";
+import { useProjectLabel } from "../preferences/store";
 import { diffFeedback, type DiffComment } from "../workspace/diffComments";
 import { editorDrafts, useDiscard } from "./editorDrafts";
 import { perHost, useHost, type Host } from "./host";
+
+function LocalCopy({ copy, position }: { copy: RecoveredDraft; position: string }) {
+  const host = useHost();
+  const currentTitle = (s: State) =>
+    !s.disconnected && copy.threadId ? s.threads[copy.threadId]?.title : undefined;
+  const source = useChats(currentTitle);
+  const current = useChats((s) => s.selected === copy.threadId);
+  const title = source === undefined ? "Source unavailable" : displayLabel(source) || "New thread";
+  const label = "Unsynced text" + position;
+  return (
+    <details className="queued">
+      <summary>
+        {label} · <bdi>{title}</bdi>
+      </summary>
+      <p>
+        {source !== undefined && !current && "This copy is from another conversation. "}
+        Check the conversation before copying this text. It may already have been sent.
+      </p>
+      <pre dir="auto">{copy.text}</pre>
+      <DiscardCopy
+        key={JSON.stringify([source, position])}
+        target={label + " · " + title}
+        discard={() => {
+          if (currentTitle(host.chats.getState()) === source)
+            host.platform.remote.dismissRecovered?.(copy.id);
+        }}
+      />
+    </details>
+  );
+}
+
+export function RecoveredDrafts() {
+  const copies = useChats((s) => s.recoveredDrafts);
+  return copies?.map((copy, index) => (
+    <LocalCopy
+      key={copy.id}
+      copy={copy}
+      position={copies.length > 1 ? " " + (index + 1) + " of " + copies.length : ""}
+    />
+  ));
+}
 
 // Number each local copy once. Removing a neighbour must not renumber the remaining copies.
 const copies = perHost(() => ({ next: 1 }));
@@ -40,6 +82,20 @@ export const useDiffDraft = editorDrafts<
 >();
 export const useCommitDraft = editorDrafts<LocalEdit & { message: string }>();
 export const useUnfinishedComment = editorDrafts<LocalEdit & { text: string }>();
+export const useHomePrompt = editorDrafts<{
+  text: string;
+  root: string;
+  pending?: boolean;
+  error?: string;
+}>();
+export type QueueEdit = LocalEdit & {
+  id: string;
+  revision?: string;
+  text: string;
+  fileOffsets?: number[];
+  saving?: boolean;
+};
+export const useQueueEdit = editorDrafts<QueueEdit>();
 
 // A direction override in a name must not reorder the copy number or offline warning.
 function displayLabel(value: string) {
@@ -53,7 +109,8 @@ function Edit({
   discard,
   multiple,
   heading,
-}: LocalEdit & {
+}: {
+  source?: LocalEdit["source"];
   label: string;
   text: string;
   discard?: () => void;
@@ -62,14 +119,14 @@ function Edit({
 }) {
   const host = useHost();
   const currentTitle = (state: State) =>
-    state.disconnected ? undefined : state.threads[source.threadId]?.title;
+    !source || state.disconnected ? undefined : state.threads[source.threadId]?.title;
   const title = useChats(currentTitle);
   const target = displayLabel(
     [
       label,
-      title || "Saved as “" + source.title + "” (source unavailable)",
-      source.detail,
-      multiple && "Copy " + source.copy,
+      source && (title || "Saved as “" + source.title + "” (source unavailable)"),
+      source?.detail,
+      multiple && source && "Copy " + source.copy,
     ]
       .filter(Boolean)
       .join(" · "),
@@ -99,6 +156,7 @@ function DiscardCopy({ target, discard }: { target: string; discard?: () => void
   return (
     <div className="row">
       <button
+        type="button"
         className="soft-btn"
         aria-label={"Discard local copy · " + target}
         disabled={!discard}
@@ -117,7 +175,24 @@ function Edits({ label }: { label: string }) {
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
+  const prompts = useHomePrompt.useAll();
+  const project = useProjectLabel("distinct");
+  const queued = useQueueEdit.useAll();
   const edits = [
+    // One Home prompt per host. It has a project choice but no thread yet.
+    ...prompts.map(({ key, value, discard }) => ({
+      key,
+      label: "Home prompt · " + (value.root ? project(value.root) : "No Project"),
+      text: value.text,
+      discard: value.pending ? undefined : discard,
+    })),
+    ...queued.map(({ key, value, discard }) => ({
+      key: "queue" + key,
+      label: "Queued message",
+      source: value.source,
+      text: value.text,
+      discard: value.saving ? undefined : discard,
+    })),
     ...unfinished.map(({ key, value, discard }) => ({
       key: "unfinished" + key,
       label: "Unfinished comment",
@@ -167,9 +242,11 @@ function Edits({ label }: { label: string }) {
 
 export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
   const count =
+    useHomePrompt.useCount() +
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
+    useQueueEdit.useCount() +
     useUnfinishedComment.useCount();
   if (!count) return null;
   return (

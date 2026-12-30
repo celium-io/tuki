@@ -1,7 +1,15 @@
 import { startingFirstSend } from "../model/state";
 import { createStore, useStore } from "zustand";
 import { ReplyLost } from "../platform/platform";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ArrowDown, ArrowUp, ArrowUpToLine, ChevronDown, Pencil, X } from "lucide-react";
 import type { AttachmentShare, ThreadAction } from "@tuki/protocol";
 import type { Thread } from "./history";
@@ -11,7 +19,8 @@ import { useEditStart } from "./usePromptEditor";
 import { moveFile } from "./promptText";
 import "./prompt-queue.css";
 import { perHost, useHost } from "../host/host";
-import { ThreadDestination, useDestination } from "./ThreadDestination";
+import { editSource, useQueueEdit, type QueueEdit } from "../host/UnsavedEdits";
+import { destinationName, ThreadDestination, useDestination } from "./ThreadDestination";
 
 type Queued = Conversation["queue"][number];
 
@@ -29,15 +38,16 @@ function useCommand(threadId: string) {
   const handoffPosition = useChats((state) => state.threads[threadId]?.handoffPosition);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  async function run(action: ThreadAction, done?: () => void) {
+  async function run(action: ThreadAction) {
     if (pending) return;
     setPending(true);
     setError("");
     try {
       await host.platform.remote.request({ type: "thread", threadId, handoffPosition, action });
-      done?.();
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       setPending(false);
     }
@@ -77,6 +87,31 @@ function focusQueueEditor(input: HTMLTextAreaElement | null) {
   input.scrollIntoView({ block: "center" });
 }
 
+// A remote handoff remounts both textareas. Restore the selection after the
+// main composer's autofocus only if the outgoing queue editor had focus.
+const selections = new WeakMap<QueueEdit, [number, number]>();
+function useQueueSelection(inputId: string, edit: QueueEdit | undefined) {
+  const currentEdit = useEffectEvent(() => edit);
+  useLayoutEffect(() => {
+    return () => {
+      const draft = currentEdit();
+      const input = document.activeElement;
+      if (draft && input instanceof HTMLTextAreaElement && input.id === inputId)
+        selections.set(draft, [input.selectionStart, input.selectionEnd]);
+    };
+  }, [inputId]);
+  useEffect(() => {
+    const draft = currentEdit();
+    if (!draft) return;
+    const selection = selections.get(draft);
+    if (!selection) return;
+    selections.delete(draft);
+    const input = document.getElementById(inputId) as HTMLTextAreaElement | null;
+    focusQueueEditor(input);
+    input?.setSelectionRange(...selection);
+  }, [inputId]);
+}
+
 export function ResumeQueueButton({
   threadId,
   disabled,
@@ -109,12 +144,18 @@ export function ResumeQueueButton({
 
 export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
   const { messageLinks, resumeQueue } = useChatActions();
-  const [edit, setEdit] = useState<Queued>();
+  const host = useHost();
+  // One editor per thread. Keep only changed text and its original target across remounts.
+  const [opened, setOpened] = useState<QueueEdit>();
+  const [draft, write] = useQueueEdit(id);
+  const edit = draft ?? opened;
   const [review, setReview] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const inputId = useId();
+  useQueueSelection(inputId, draft);
   const replacing = useEditStart(edit && inputId);
-  const { run, pending, error, setError } = useCommand(id);
+  const { run, pending: running, error, setError } = useCommand(id);
+  const pending = running || !!draft?.saving;
   const locked = pending || !!chat.applyingModel;
   const queue = chat.queue;
   const sending = startingFirstSend(chat);
@@ -125,7 +166,8 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
   const order = queue.map((item) => item.id);
   const first = queue[0]?.delegated ? 1 : 0;
   function close() {
-    setEdit(undefined);
+    setOpened(undefined);
+    write(undefined, draft);
     setError("");
   }
   return (
@@ -184,7 +226,13 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
                   disabled={disabled}
                   onClick={() => {
                     setError("");
-                    setEdit(item);
+                    setOpened({
+                      source: editSource(host, id),
+                      id: item.id,
+                      revision: item.revision,
+                      text: item.text,
+                      fileOffsets: item.fileOffsets,
+                    });
                   }}
                 >
                   <Pencil />
@@ -248,7 +296,7 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
           }}
         >
           <textarea
-            ref={focusQueueEditor}
+            ref={opened ? focusQueueEditor : undefined}
             dir="auto"
             id={inputId}
             aria-label="Queued message"
@@ -258,14 +306,20 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
               const text = event.target.value;
               const range = { start: replacing.current, caret: event.target.selectionStart };
               replacing.current = undefined;
-              setEdit({
+              const next = {
                 ...edit,
                 text,
                 fileOffsets: edit.fileOffsets?.map((at) => moveFile(edit.text, text, at, range)),
-              });
+              };
+              const clean =
+                !changed &&
+                current?.text === text &&
+                !next.fileOffsets?.some((at, i) => current.fileOffsets?.[i] !== at);
+              setOpened(clean ? next : undefined);
+              write(clean ? undefined : next, draft);
             }}
           />
-          <QueueFiles images={edit.images} />
+          {!changed && <QueueFiles images={current.images} />}
           {changed && (
             <small role="alert">
               This queued message changed or was sent. Copy your edit before closing.
@@ -274,20 +328,21 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
           <div className="row">
             <button
               className="soft-btn"
-              disabled={locked || changed || (!edit.text.trim() && !edit.images?.length)}
-              onClick={() =>
-                run(
-                  {
-                    type: "editQueued",
-                    id: edit.id,
-                    revision: edit.revision,
-                    text: edit.text,
-                    links: messageLinks(id, edit.text, edit.fileOffsets),
-                    fileOffsets: edit.fileOffsets,
-                  },
-                  close,
-                )
-              }
+              disabled={locked || changed || (!edit.text.trim() && !current?.images?.length)}
+              onClick={async () => {
+                const saving = { ...edit, saving: true };
+                write(saving, draft);
+                const saved = await run({
+                  type: "editQueued",
+                  id: edit.id,
+                  revision: edit.revision,
+                  text: edit.text,
+                  links: messageLinks(id, edit.text, edit.fileOffsets),
+                  fileOffsets: edit.fileOffsets,
+                });
+                if (saved) setOpened(undefined);
+                write(saved ? undefined : draft, saving);
+              }}
             >
               Save edit
             </button>
@@ -323,6 +378,7 @@ export function shareTargets(thread: Thread, threads: Record<string, Thread>) {
 type ShareAction = Extract<ThreadAction, { type: "sendAttachments" }> & { share: AttachmentShare };
 type Attempt = {
   action: ShareAction;
+  destination: string;
   handoffPosition?: number;
   provider: string;
   supportsReceipts: boolean;
@@ -346,12 +402,14 @@ export function ShareAttachments({
   files: string[];
   layout?: Thread["draftFiles"];
   reading: boolean;
-  close: () => void;
+  close: (result?: string, returnFocus?: boolean) => void;
 }) {
+  const panel = useRef<HTMLDivElement>(null);
   const threads = useChats((state) => state.threads);
   const source = threads[thread.id];
   const targets = shareTargets(thread, threads);
-  const destination = useDestination(targets);
+  const [error, setError] = useState("");
+  const destination = useDestination(targets, () => setError(""));
   const target = destination.selected;
   const [message, setMessage] = useState("");
   const host = useHost();
@@ -359,7 +417,6 @@ export function ShareAttachments({
   const attempt = useStore(store, (state) => state[thread.id]);
   const pending = !!attempt?.pending;
   const offline = useChats((state) => state.disconnected);
-  const [error, setError] = useState("");
   const unavailable = !targets.length || !source || source.archived || thread.archived;
   const changed =
     JSON.stringify(layout) !== JSON.stringify(thread.draftFiles) ||
@@ -369,16 +426,20 @@ export function ShareAttachments({
   const mounted = useRef<string | undefined>(undefined);
   useEffect(() => {
     mounted.current = thread.id;
+    if (store.getState()[thread.id]) panel.current?.focus();
     return () => {
       mounted.current = undefined;
     };
-  }, [thread.id]);
-  function clear() {
+  }, [store, thread.id]);
+  function clear(result?: string) {
     store.setState({ [thread.id]: undefined });
-    if (mounted.current === thread.id) close();
+    if (mounted.current === thread.id && panel.current)
+      close(result, !result || panel.current.contains(document.activeElement));
   }
   async function send(next: Attempt) {
     if (store.getState()[thread.id]?.pending) return;
+    // Keep focus in the panel while the request disables its controls.
+    panel.current?.focus();
     setError("");
     store.setState({ [thread.id]: { ...next, pending: true } });
     try {
@@ -397,11 +458,18 @@ export function ShareAttachments({
       if (!lost) setError(e instanceof Error ? e.message : String(e));
       return;
     }
-    clear();
+    const total = next.action.attachmentIds.length;
+    const count = total === 1 ? "1 file" : total + " files";
+    clear(
+      next.action.text === null
+        ? `Copied ${count} to the draft in ${next.destination}.`
+        : `Queued ${count} for ${next.destination}.`,
+    );
   }
   const share = (text: string | null) => {
     if (!source || !target || disabled) return;
     return send({
+      destination: destinationName(targets, target),
       provider: source.provider,
       supportsReceipts: target.lastShare !== undefined,
       handoffPosition: source.handoffPosition,
@@ -419,6 +487,18 @@ export function ShareAttachments({
         text,
       },
     });
+  };
+  const panelProps = {
+    ref: panel,
+    tabIndex: -1,
+    className: "share-panel",
+    role: "group",
+    "aria-label": "Share files",
+    onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+      if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+      event.stopPropagation();
+      if (!pending) close();
+    },
   };
   if (attempt?.recovering) {
     const { action } = attempt;
@@ -451,7 +531,7 @@ export function ShareAttachments({
       JSON.stringify(layout ?? []) === JSON.stringify(action.sourceFiles);
     const copy = action.text === null;
     return (
-      <div className="share-panel" role="group" aria-label="Share files">
+      <div {...panelProps}>
         <small role="status" style={{ overflowWrap: "anywhere" }}>
           <strong>
             {!confirmed && (copy ? "Copy to draft · " : "Send copy · ")}
@@ -490,12 +570,17 @@ export function ShareAttachments({
             </button>
           )}
           {!offline && (
-            <button className="soft-btn" disabled={pending} onClick={clear}>
+            <button className="soft-btn" disabled={pending} onClick={() => clear()}>
               {confirmed ? "Done" : "I checked the destination"}
             </button>
           )}
           {!confirmed && (
-            <button className="icon" aria-label="Close sharing" disabled={pending} onClick={close}>
+            <button
+              className="icon"
+              aria-label="Close sharing"
+              disabled={pending}
+              onClick={() => close()}
+            >
               <X />
             </button>
           )}
@@ -505,8 +590,13 @@ export function ShareAttachments({
     );
   }
   return (
-    <div className="share-panel" role="group" aria-label="Share files">
-      <ThreadDestination label="Destination thread" destination={destination} disabled={pending} />
+    <div {...panelProps}>
+      <ThreadDestination
+        label="Destination thread"
+        destination={destination}
+        disabled={pending}
+        autoFocus={!changed}
+      />
       <input
         dir="auto"
         aria-label="Message with files"
@@ -522,14 +612,20 @@ export function ShareAttachments({
         <button className="soft-btn" disabled={disabled} onClick={() => share(message.trim())}>
           Send copy
         </button>
-        <button className="icon" aria-label="Cancel sharing" disabled={pending} onClick={close}>
+        <button
+          className="icon"
+          aria-label="Cancel sharing"
+          disabled={pending}
+          onClick={() => close()}
+        >
           <X />
         </button>
       </div>
       {changed && (
         <small role="alert">Attachments changed. Reopen sharing to review the files.</small>
       )}
-      {error && <small role="alert">{error}</small>}
+      {pending && <small role="status">Sharing files…</small>}
+      {target && error && <small role="alert">{error}</small>}
     </div>
   );
 }

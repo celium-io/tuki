@@ -34,9 +34,13 @@ export type Problem = "changed" | "failed";
 
 function read(host: Host, id: string) {
   // The stored text also identifies the version a window opened or wrote last.
-  let saved: string | null = null;
+  let saved: string | null;
   try {
     saved = localStorage.getItem(key(host, id));
+  } catch {
+    return;
+  }
+  try {
     const elements: unknown = saved && JSON.parse(saved).elements;
     return { saved, elements: Array.isArray(elements) ? (elements as Elements) : [] };
   } catch {
@@ -44,7 +48,7 @@ function read(host: Host, id: string) {
   }
 }
 
-export const hasSketch = (host: Host, id: string) => !!read(host, id).elements.length;
+export const hasSketch = (host: Host, id: string) => !!read(host, id)?.elements.length;
 
 /** Discard a blank side chat only when both local stores are known to be empty. */
 export function hasBoardRecord(host: Host, id: string) {
@@ -57,18 +61,21 @@ export function hasBoardRecord(host: Host, id: string) {
 
 /** One open board. Edits are saved after a short pause and when the board closes. */
 export function openSketch(host: Host, id: string, report: (problem?: Problem) => void) {
-  let { saved, elements } = read(host, id);
+  let { saved, elements } = read(host, id) ?? { saved: null, elements: [] };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let dirty = false;
 
-  function write(): Problem | undefined {
+  function write(drawing: Elements): Problem | undefined {
     try {
       const name = key(host, id);
       if (localStorage.getItem(name) !== saved) return "changed";
-      const next = elements.length ? JSON.stringify({ updated: Date.now(), elements }) : null;
+      const next = drawing.length
+        ? JSON.stringify({ updated: Date.now(), elements: drawing })
+        : null;
       if (next) localStorage.setItem(name, next);
       else localStorage.removeItem(name);
       saved = next;
+      elements = drawing;
       dirty = false;
     } catch {
       return "failed";
@@ -77,9 +84,13 @@ export function openSketch(host: Host, id: string, report: (problem?: Problem) =
   function flush() {
     clearTimeout(timer);
     if (!dirty || !threadExists(host, id)) return;
-    const problem = write();
+    const problem = write(elements);
     report(problem);
     return problem;
+  }
+  function discard() {
+    clearTimeout(timer);
+    dirty = false;
   }
   return {
     get elements() {
@@ -92,17 +103,29 @@ export function openSketch(host: Host, id: string, report: (problem?: Problem) =
       timer = setTimeout(flush, 300);
     },
     flush,
+    discard,
+    /** A failed copy stays on the shared board. It isn't an edit to the private sketch. */
+    saveCopy(drawing: Elements) {
+      return !dirty && threadExists(host, id) && !write(drawing);
+    },
     /** Replaces the version from the other window. */
     keep() {
-      saved = read(host, id).saved;
+      const current = read(host, id);
+      if (!current) return report("failed");
+      saved = current.saved;
       flush();
     },
     /** Drops these edits and opens the version from the other window. */
     reload() {
-      clearTimeout(timer);
-      ({ saved, elements } = read(host, id));
-      dirty = false;
+      const current = read(host, id);
+      if (!current) {
+        if (dirty) report("failed");
+        return false;
+      }
+      discard();
+      ({ saved, elements } = current);
       report();
+      return true;
     },
   };
 }
