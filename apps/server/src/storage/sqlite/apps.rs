@@ -223,15 +223,24 @@ fn create(db: &Connection, draft: &Definition) -> Result<AppReceipt> {
 }
 
 fn list(db: &Connection, after: Option<String>) -> Result<Vec<CatalogEntry>> {
+    // Optional hints must not make a damaged definition hide the rest of the page.
+    // Keep JSON types until decoding so only string labels reach the library.
     let mut stmt = db.prepare(
-        "SELECT a.id,a.name,a.revision,a.published,json_extract(a.draft,'$.name'),a.created,
-            json_extract(coalesce(v.definition,a.draft),'$.collections[0].fields[0].label'),
-            json_extract(coalesce(v.definition,a.draft),'$.collections[0].fields[1].label')
+        "SELECT a.id,a.name,a.revision,a.published,a.draft IS NOT NULL,a.created,
+            CASE WHEN json_valid(a.draft) THEN a.draft -> '$.name' END,
+            CASE WHEN json_valid(coalesce(v.definition,a.draft))
+                THEN coalesce(v.definition,a.draft) -> '$.collections[0].fields[0].label' END,
+            CASE WHEN json_valid(coalesce(v.definition,a.draft))
+                THEN coalesce(v.definition,a.draft) -> '$.collections[0].fields[1].label' END
         FROM apps a LEFT JOIN app_versions v ON v.app=a.id AND v.version=a.published
         WHERE a.id > ? ORDER BY a.id LIMIT 50",
     )?;
     let rows = stmt.query_map([after.unwrap_or_default()], |r| {
-        let draft_name: Option<String> = r.get(4)?;
+        let label = |index: usize| -> rusqlite::Result<Option<String>> {
+            Ok(r.get::<_, Option<String>>(index)?
+                .and_then(|raw| serde_json::from_str::<String>(&raw).ok())
+                .filter(|text| crate::app_definition::label(text)))
+        };
         Ok(CatalogEntry {
             created: r.get(5)?,
             summary: AppSummary {
@@ -239,12 +248,9 @@ fn list(db: &Connection, after: Option<String>) -> Result<Vec<CatalogEntry>> {
                 name: r.get(1)?,
                 revision: r.get(2)?,
                 published: r.get(3)?,
-                has_draft: draft_name.is_some(),
-                draft_name,
-                field_labels: [r.get::<_, Option<String>>(6)?, r.get(7)?]
-                    .into_iter()
-                    .flatten()
-                    .collect(),
+                has_draft: r.get(4)?,
+                draft_name: label(6)?,
+                field_labels: [label(7)?, label(8)?].into_iter().flatten().collect(),
             },
         })
     })?;

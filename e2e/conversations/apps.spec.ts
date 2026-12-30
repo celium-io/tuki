@@ -489,3 +489,31 @@ test("same-name apps keep published, draft and viewer-only designs distinct", as
   await expect(page.getByText(/Shelf/)).toHaveCount(0);
   await expect(pane.locator(".apps-schema:visible").getByText("Product")).toBeVisible();
 });
+
+test("All apps returns to the page with the unfinished design", async ({ workspace, page }) => {
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  await desktop.evaluate(async () => {
+    for (let index = 0; index < 51; index++) {
+      await window.tuki.remote.request({
+        type: "apps",
+        action: {
+          type: "createDraft",
+          name: "Collection " + index,
+          layout: "list",
+          fields: [{ id: "title", label: "Title", required: true, kind: { type: "text" } }],
+        },
+      });
+    }
+  });
+  await apps(page).click();
+  await button(page, "Next apps").click();
+  await expect(button(page, "Previous apps")).toBeVisible();
+  await page.getByRole("button", { name: /^Collection .*Unpublished draft/ }).click();
+  await button(page, "Edit app").click();
+  await page.getByLabel("App name").fill("Last collection");
+  await button(page, "All apps").click();
+  await expect(button(page, "Previous apps")).toBeVisible();
+  await page.getByRole("button", { name: /Resume design.*Last collection/ }).press("Enter");
+  await expect(page.getByLabel("App name")).toHaveValue("Last collection");
+});

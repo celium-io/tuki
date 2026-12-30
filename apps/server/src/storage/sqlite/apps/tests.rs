@@ -141,6 +141,37 @@ fn ignored_create_never_acknowledges_a_missing_app() -> Result<()> {
 }
 
 #[test]
+fn damaged_design_metadata_does_not_hide_neighboring_apps() -> Result<()> {
+    let mut db = Sqlite::open(Path::new(":memory:"))?;
+    let row = db.app_json(create_app(&sample("Orchard")))?;
+    let id = field(&row, "id")?;
+    db.app_json(edit(id, 1, Publish))?;
+    db.app_json(create_app(&sample("Nursery")))?;
+    for draft in [
+        "{",
+        r#"{"name":42,"collections":[{"fields":[{"label":{}}]}]}"#,
+    ] {
+        db.0.execute(
+            "UPDATE app_versions SET definition=? WHERE app=?",
+            params![draft, id],
+        )?;
+        db.0.execute("UPDATE apps SET draft=? WHERE id=?", params![draft, id])?;
+        let list = db.app_json(Apps { after: None })?;
+        let rows = list.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let bad = rows.iter().find(|row| row["id"] == id).unwrap();
+        assert_eq!(bad["hasDraft"], true);
+        assert_eq!(bad["draftName"], Value::Null);
+        assert_eq!(bad["fieldLabels"], json!([]));
+        let other = rows.iter().find(|row| row["id"] != id).unwrap();
+        assert_eq!(other["draftName"], "Nursery");
+        assert_eq!(other["fieldLabels"], json!(["Species"]));
+        assert!(db.app_json(read_app(id)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn stored_definitions_are_checked_again_before_publication() -> Result<()> {
     let mut db = Sqlite::open(Path::new(":memory:"))?;
     let row = db.app_json(create_app(&sample("Orchard")))?;

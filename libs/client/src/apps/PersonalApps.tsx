@@ -17,6 +17,7 @@ type Selection = AppReceipt & { draft: boolean; builder?: boolean };
 export default function PersonalApps() {
   const host = useHost();
   const [screen, setScreen] = useState<"library" | "new" | "describe" | Selection>("library");
+  const [pages, setPages] = useState<string[]>([]);
   const write = useWrite();
   const [setup, setSetup] = useAppSetup("new");
   function save(action: Extract<AppCommand, { type: "createDraft" | "publish" }>) {
@@ -60,7 +61,7 @@ export default function PersonalApps() {
         )}
         {write.error && <p role="alert">{write.error}</p>}
         {screen === "library" ? (
-          <Library open={setScreen} />
+          <Library open={setScreen} pages={pages} setPages={setPages} />
         ) : screen === "new" ? (
           <NewApp describe={() => setScreen("describe")} save={save} busy={write.busy} />
         ) : (
@@ -163,10 +164,17 @@ function LibraryRow({
   );
 }
 
-function Library({ open }: { open: (choice: Selection | "new" | "describe") => void }) {
+function Library({
+  open,
+  pages,
+  setPages,
+}: {
+  open: (choice: Selection | "new" | "describe") => void;
+  pages: string[];
+  setPages: (pages: string[]) => void;
+}) {
   const resume = useResumeBuilder("new", () => open("describe"));
   const [setup] = useAppSetup("new");
-  const [pages, setPages] = useState<string[]>([]);
   const { data, notice } = usePage({ type: "list", after: pages.at(-1) ?? null });
   return (
     <>
