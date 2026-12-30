@@ -35,6 +35,7 @@ interface AskField {
   name: string;
   title: string;
   optional: boolean;
+  custom?: { name: string; title: string };
   options?: { value: string; title: string }[];
 }
 
@@ -91,16 +92,59 @@ const viewLimit = 40 * 1024;
 const quiet = 45000;
 const patience = 15000;
 
-// A watch shows and speaks plain text.
-export function plain(text: string) {
+function prose(text: string) {
   return text
-    .replace(/^```.*$/gm, "")
     .replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1")
     .replace(/^#{1,6} +/gm, "")
-    .replace(/\*\*([^*\n]+)\*\*|`([^`\n]+)`/g, (_, bold, code) => bold ?? code)
-    .replace(/^(\s*)[*-] +/gm, "$1• ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/^([ \t]*)[*-] +/gm, "$1• ");
+}
+
+// Keep code literal while stripping the surrounding markup. Every backtick run
+// becomes one placeholder, including unmatched runs, so none can collide with text.
+function inline(line: string) {
+  if (!line.includes("`")) return prose(line);
+  const parts = line.split(/(`+)/);
+  const code: string[] = [];
+  let words = parts[0]!;
+  for (let i = 1; i < parts.length; i += 2) {
+    const ticks = parts[i]!;
+    const end = parts.indexOf(ticks, i + 1);
+    if (end < 0) code.push(ticks);
+    else {
+      code.push(
+        parts
+          .slice(i + 1, end)
+          .join("")
+          .replace(/^ (.*) $/, "$1"),
+      );
+      i = end;
+    }
+    words += "`" + (code.length - 1) + "`" + parts[i + 1];
+  }
+  return prose(words).replace(/`(\d+)`/g, (_, index) => code[index]!);
+}
+
+// A watch shows and speaks the same plain text.
+export function plain(text: string) {
+  let fence = 0;
+  const words = !text.includes("`")
+    ? prose(text)
+    : text
+        .split(/\r?\n/)
+        .map((line) => {
+          const marker = /^ {0,3}(`{3,})([^`]*)$/.exec(line);
+          if (fence) {
+            if (!marker || marker[1]!.length < fence || marker[2]!.trim()) return line;
+            fence = 0;
+            return "";
+          }
+          if (!marker) return inline(line);
+          fence = marker[1]!.length;
+          return "";
+        })
+        .join("\n");
+  return words.replace(/\n{3,}/g, "\n\n").trim();
 }
 
 interface Field {
@@ -111,8 +155,15 @@ interface Field {
   enumNames?: string[];
   oneOf?: { const: string; title?: string }[];
   anyOf?: { const: string; title?: string }[];
+  format?: string;
+  default?: boolean | string;
   minLength?: number;
   maxLength?: number;
+}
+
+// Swift dictionaries and ForEach compare canonically equivalent strings as equal.
+function distinct(values: string[]) {
+  return new Set(values.map((value) => value.normalize())).size === values.length;
 }
 
 function form(schema: string | null) {
@@ -121,7 +172,20 @@ function form(schema: string | null) {
       properties: Record<string, Field>;
       required?: string[];
     };
-    const fields = Object.entries(properties).map(([name, f]) => {
+    const names = Object.keys(properties);
+    if (
+      names.length > 12 ||
+      !distinct(names) ||
+      required?.some((name) => !Object.hasOwn(properties, name))
+    )
+      return;
+    const fields: AskField[] = [];
+    for (const [name, f] of Object.entries(properties)) {
+      // The watch has no editor for formatted strings or free-text defaults.
+      if (f.format || (f.type !== "string" && f.type !== "boolean")) return;
+      const title = f.title ?? name;
+      if (!visible(title) || f.maxLength === 0 || (f.minLength ?? 0) > (f.maxLength ?? Infinity))
+        return;
       const options =
         f.type === "boolean"
           ? [
@@ -130,19 +194,48 @@ function form(schema: string | null) {
             ]
           : ((f.oneOf ?? f.anyOf)?.map((o) => ({ value: o.const, title: o.title ?? o.const })) ??
             f.enum?.map((value, i) => ({ value, title: f.enumNames?.[i] ?? value })));
-      if (f.type !== "string" && f.type !== "boolean") throw new Error("Unsupported field");
-      if (options && (!options.length || options.length > 12)) throw new Error("Too many options");
-      const title = f.title ?? name;
-      return {
+      if (options) {
+        if (!options.length || options.length > 12) return;
+        for (const option of options) {
+          if (!option.value.trim() || !visible(option.title)) return;
+          if (f.default !== undefined && option.value === String(f.default))
+            option.title += " (default)";
+        }
+        if (!distinct(options.map((o) => o.value))) return;
+      }
+      if (f.default !== undefined && !options?.some((o) => o.value === String(f.default))) return;
+      fields.push({
         name,
         title: f.description ? title + "\n" + f.description : title,
         optional: !required?.includes(name),
         options,
-      };
-    });
-    const shown = JSON.stringify(fields).length;
-    return fields.length && fields.length <= 6 && shown <= askLimit
-      ? { fields, properties }
+      });
+    }
+    // A required choice still needs its own answer. Only an optional pair is interchangeable.
+    for (const field of fields) {
+      if (
+        !field.optional ||
+        !field.options ||
+        !/^question_\d+$/.test(field.name) ||
+        properties[field.name]?.type !== "string"
+      )
+        continue;
+      const other = fields.find((f) => f.name === field.name + "_custom");
+      if (other?.optional && !other.options)
+        field.custom = { name: other.name, title: other.title };
+    }
+    const grouped = fields.filter((f) => !fields.some((parent) => parent.custom?.name === f.name));
+    for (const field of grouped) {
+      if (!field.options) continue;
+      const buttons = field.options.map((o) => o.title);
+      if (field.custom) buttons.push(field.custom.title);
+      if (field.optional) buttons.push("Skip");
+      buttons.push("Decline");
+      if (!distinct(buttons.map((label) => label.trim()))) return;
+    }
+    const shown = JSON.stringify(grouped).length;
+    return grouped.length && grouped.length <= 6 && shown <= askLimit
+      ? { fields: grouped, properties }
       : undefined;
   } catch {
     // The phone and the computer show every other kind of form.
@@ -184,15 +277,19 @@ function utf8Bytes(json: string) {
   return bytes;
 }
 
+function questionForm(request: Question) {
+  if (!request.url && request.message.length <= 500) return form(request.schema);
+}
+
 function ask(request: Permission | Question): WatchAsk {
   const base = { id: request.requestId, type: request.type };
   if (request.type === "question") {
-    const questions = request.url ? undefined : form(request.schema);
+    const questions = questionForm(request);
     return {
       ...base,
       title: cut(request.message, 500),
       detail: "",
-      canAllow: !!questions && request.message.length <= 500,
+      canAllow: !!questions,
       fields: questions?.fields ?? [],
     };
   }
@@ -562,7 +659,8 @@ export function watchRelay(
       case "respond":
       case "answer": {
         const request = chat?.permissions.find(({ requestId }) => requestId === event.ask);
-        if (!request) throw new Rejected("This request was already answered.");
+        if (!request || (request.type === "permission" ? "respond" : "answer") !== event.action)
+          throw new Rejected("This request was already answered.");
         return act(target, respond(request, event));
       }
     }
@@ -643,21 +741,32 @@ function respond(request: Permission | Question, event: WatchRequest): ThreadAct
     return { type: "respond", requestId, optionId: option?.id ?? null };
   }
   if (!event.values) return { type: "answer", requestId, action: "decline", content: null };
-  const schema = ask(request).canAllow ? form(request.schema) : undefined;
+  const schema = questionForm(request);
   if (!schema) throw new Rejected("Open this question on your phone.");
-  const content: Record<string, string | boolean> = {};
-  for (const { name, options, optional } of schema.fields) {
-    const value = event.values[name]?.trim();
-    const { type, minLength = 0, maxLength = Infinity } = schema.properties[name]!;
-    if (!value) {
-      if (!optional) throw new Rejected("Answer every question first.");
+  const content: Record<string, string | boolean> = Object.create(null);
+  const values = event.values;
+  for (const field of schema.fields) {
+    const custom =
+      field.custom && Object.hasOwn(values, field.custom.name) ? field.custom : undefined;
+    const name = custom?.name ?? field.name;
+    const options = custom ? undefined : field.options;
+    if (!Object.hasOwn(values, name)) {
+      if (!field.optional) throw new Rejected("Answer every question first.");
       continue;
     }
-    if (options ? !options.some((o) => o.value === value) : value.length < minLength)
+    const raw = values[name];
+    if (typeof raw !== "string") throw new Rejected("Enter an answer.");
+    const value = options ? raw : raw.trim();
+    if (!value) throw new Rejected("Enter an answer or skip this question.");
+    if (options && !options.some((o) => o.value === value))
       throw new Rejected("Choose one of the answers.");
-    if (!options && value.length > maxLength) throw new Rejected("Use a shorter answer.");
+    const { type, minLength = 0, maxLength = Infinity } = schema.properties[name]!;
+    const length = Array.from(value).length;
+    if (length < minLength) throw new Rejected(`Use at least ${minLength} characters.`);
+    if (length > maxLength) throw new Rejected("Use a shorter answer.");
     content[name] = type === "boolean" ? value === "true" : value;
   }
-  if (!Object.keys(content).length) throw new Rejected("Answer at least one question.");
+  if (Object.keys(content).length !== Object.keys(values).length)
+    throw new Rejected("Review this question on your phone.");
   return { type: "answer", requestId, action: "accept", content: JSON.stringify(content) };
 }

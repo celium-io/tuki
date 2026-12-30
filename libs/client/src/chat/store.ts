@@ -244,8 +244,8 @@ export const chatActions = perHost((host: Host) => {
   function watchThread(threadId: string | null) {
     return host.platform.remote.request({ type: "watchThread", threadId }).catch(report);
   }
-  function closeSideChat(threadId: string) {
-    return host.platform.remote.request({ type: "closeSideChat", threadId }).catch(report);
+  function discardUnusedSideChat(threadId: string) {
+    return host.platform.remote.request({ type: "discardUnusedSideChat", threadId }).catch(report);
   }
   function subthread(parent: Thread, draft = "") {
     newThread(parent.workspace, parent.provider, draft, parent.id);
@@ -548,7 +548,7 @@ export const chatActions = perHost((host: Host) => {
     continueThread,
     newSideChat,
     watchThread,
-    closeSideChat,
+    discardUnusedSideChat,
     subthread,
     forkThread,
     get pendingSelection() {

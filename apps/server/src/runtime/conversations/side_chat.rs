@@ -51,6 +51,9 @@ impl Hub {
         let extra = json!({"sideChat":true, "parentId":parent_id, "sideContext":parent.continuation_context(),
             "setup":parent.meta.fields["setup"], "draft":draft});
         let mut child = d.new_thread(root, provider, extra)?;
+        if draft.is_empty() {
+            child.unused_side_chat_owner = Arc::downgrade(&viewer.connection);
+        }
         let submit = command.is_some() && !draft.is_empty();
         if submit {
             child
@@ -90,7 +93,7 @@ impl Hub {
         Ok(id)
     }
 
-    pub(in crate::runtime) async fn close_unused_side_chat(
+    pub(in crate::runtime) async fn discard_unused_side_chat(
         &self,
         viewer: &mut Viewer,
         id: &str,
@@ -98,10 +101,16 @@ impl Hub {
         let mut d = self.data.lock().await;
         viewer.check_connected()?;
         let t = d.thread(id)?;
-        if t.meta.fields["sideChat"] != true
+        if t.unused_side_chat_owner.as_ptr() != Arc::as_ptr(&viewer.connection)
+            || t.meta.fields["sideChat"] != true
+            || t.meta.fields["archived"] == true
+            || t.meta.fields["pinned"] == true
+            || t.meta.fields["title"] != "New thread"
             || t.busy()
             || !t.entries.is_empty()
             || !t.meta.draft.is_empty()
+            || !t.meta.draft_files.is_empty()
+            || t.outbox.pending.is_some()
             || !t.outbox.queue.is_empty()
             || !t.outbox.images.is_empty()
             || !t.outbox.stash.is_empty()
