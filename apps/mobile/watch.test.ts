@@ -733,6 +733,13 @@ test("a form the watch cannot show goes to the phone", async (t) => {
     question({ text: { type: "string", format: "email" } }),
     question({ text: { type: "string", enum: [" ", "a"] } }),
     question({ text: { type: "string", enum: ["a", " a "] } }),
+    question({ text: { type: "string", enum: ["Skip", "Go"] } }),
+    question({ text: { type: "string", enum: ["Decline", "Go"] } }),
+    question({
+      question_0: { type: "string", enum: ["Lake", "Other"] },
+      question_0_custom: { type: "string", title: "Other" },
+    }),
+    question({ é: { type: "string" }, "e\u0301": { type: "string" } }),
     question({ text: { type: "string", enum: ["a"], default: "b" } }),
     question({ text: { type: "string", maxLength: 0 } }),
     question({ many: { type: "array", items: { enum: ["a"] } } }),

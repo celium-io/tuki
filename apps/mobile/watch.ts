@@ -161,14 +161,21 @@ interface Field {
   maxLength?: number;
 }
 
+// Swift dictionaries and ForEach compare canonically equivalent strings as equal.
+function distinct(values: string[]) {
+  return new Set(values.map((value) => value.normalize())).size === values.length;
+}
+
 function form(schema: string | null) {
   try {
     const { properties, required } = JSON.parse(schema ?? "") as {
       properties: Record<string, Field>;
       required?: string[];
     };
+    const names = Object.keys(properties);
     if (
-      Object.keys(properties).length > 12 ||
+      names.length > 12 ||
+      !distinct(names) ||
       required?.some((name) => !Object.hasOwn(properties, name))
     )
       return;
@@ -194,11 +201,7 @@ function form(schema: string | null) {
           if (f.default !== undefined && option.value === String(f.default))
             option.title += " (default)";
         }
-        if (
-          new Set(options.map((o) => o.title.trim().normalize())).size !== options.length ||
-          new Set(options.map((o) => o.value.normalize())).size !== options.length
-        )
-          return;
+        if (!distinct(options.map((o) => o.value))) return;
       }
       if (f.default !== undefined && !options?.some((o) => o.value === String(f.default))) return;
       fields.push({
@@ -222,6 +225,14 @@ function form(schema: string | null) {
         field.custom = { name: other.name, title: other.title };
     }
     const grouped = fields.filter((f) => !fields.some((parent) => parent.custom?.name === f.name));
+    for (const field of grouped) {
+      if (!field.options) continue;
+      const buttons = field.options.map((o) => o.title);
+      if (field.custom) buttons.push(field.custom.title);
+      if (field.optional) buttons.push("Skip");
+      buttons.push("Decline");
+      if (!distinct(buttons.map((label) => label.trim()))) return;
+    }
     const shown = JSON.stringify(grouped).length;
     return grouped.length && grouped.length <= 6 && shown <= askLimit
       ? { fields: grouped, properties }

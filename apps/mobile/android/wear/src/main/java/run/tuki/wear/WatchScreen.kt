@@ -73,9 +73,9 @@ private fun Heading(text: String) = Text(text, Modifier.fillMaxWidth().padding(h
     style = MaterialTheme.typography.titleSmall)
 
 @Composable
-private fun Action(title: String, enabled: Boolean = true, onClick: () -> Unit) =
+private fun Action(title: String, enabled: Boolean = true, maxLines: Int = 3, onClick: () -> Unit) =
     FilledTonalButton(onClick, Modifier.fillMaxWidth(), enabled = enabled) {
-        Text(title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 3)
+        Text(title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = maxLines)
     }
 
 @Composable
@@ -239,9 +239,11 @@ private fun Asked(prompt: Prompt, ask: Ask, state: WatchState, mark: Modifier, o
     }
     if (field != null) {
         Text(field.title, color = cream, style = MaterialTheme.typography.bodyMedium)
-        for (choice in field.options) Action(choice.title, !state.busy) { on.choose(prompt, field.name, choice.value) }
+        for (choice in field.options) Action(choice.title, !state.busy, maxLines = Int.MAX_VALUE) {
+            on.choose(prompt, field.name, choice.value)
+        }
         if (field.options.isEmpty()) Primary("Answer", !state.busy) { on.dictate(prompt, field.name) }
-        field.custom?.let { Action(it.title, !state.busy) { on.dictate(prompt, it.name) } }
+        field.custom?.let { Action(it.title, !state.busy, maxLines = Int.MAX_VALUE) { on.dictate(prompt, it.name) } }
         if (field.optional) Action("Skip", !state.busy) { on.choose(prompt, field.name, null) }
     }
     Action("Decline", !state.busy) { on.respond(prompt, null) }

@@ -257,6 +257,7 @@ private struct Conversation: View {
                     if let options = field.options {
                         ForEach(options, id: \.value) { option in
                             Button(option.title) { link.update { $0.answer(option.value, to: prompt, field: field.name) } }
+                                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                         }
                     } else {
                         TextFieldLink("Answer", prompt: Text("Answer")) { text in
@@ -267,6 +268,7 @@ private struct Conversation: View {
                         TextFieldLink(custom.title, prompt: Text(field.title)) { text in
                             link.update { $0.answer(text, to: prompt, field: custom.name) }
                         }
+                        .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     }
                     if field.optional { Button("Skip") { link.update { $0.answer(nil, to: prompt, field: field.name) } } }
                 }
