@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useChats, useChatActions } from "../chat/store";
 import { useHost } from "../host/host";
+import { RecoveredDrafts } from "../host/UnsavedEdits";
 import { ViewerEdits } from "../host/HostSwitcher";
 import { ExpiryWarning } from "../phone/Expiry";
 import { AgentChanges } from "./AgentChanges";
@@ -21,6 +22,7 @@ export function WorkspaceAccess({ children }: { children: ReactNode }) {
       <div className="shortcuts">
         <ViewerEdits />
       </div>
+      <RecoveredDrafts />
       {drafts.map((t) => (
         <label key={t.id}>
           {t.title}

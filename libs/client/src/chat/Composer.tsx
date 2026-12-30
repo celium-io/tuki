@@ -37,6 +37,7 @@ import { preparing } from "../model/state";
 import { useViewerPreferences } from "../preferences/store";
 import { type Thread, type UserPrompt, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
+import { RecoveredDrafts } from "../host/UnsavedEdits";
 import { PromptQueue, ShareAttachments, shareTargets } from "./PromptQueue";
 import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
 import { Question } from "./Question";
@@ -587,7 +588,6 @@ export function Composer({
   const ticket = chat.uncertainPrompt;
   const agents = useAgents((state) => state.all);
   const hasProvider = agents.some((agent) => agent.enabled && agent.id === thread.provider);
-  const recovered = useChats((s) => s.recoveredDrafts);
   const offline = useChats((s) => s.disconnected);
   const [choice, setChoice] = useState<{
     thread: string;
@@ -827,20 +827,7 @@ export function Composer({
             )}
           </div>
         )}
-        {!secondary &&
-          recovered?.map((text, index) => (
-            <details className="queued" key={index}>
-              <summary>Unsynced text from a changed conversation</summary>
-              <p>Check the conversation before copying this text. It may already have been sent.</p>
-              <pre dir="auto">{text}</pre>
-              <button
-                className="soft-btn"
-                onClick={() => host.platform.remote.dismissRecovered?.(text)}
-              >
-                Discard local copy
-              </button>
-            </details>
-          ))}
+        {!secondary && <RecoveredDrafts />}
         <PromptQueue key={id} id={id} chat={chat} />
         {speech && (
           <div className="queued speech-review">

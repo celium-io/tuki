@@ -41,6 +41,10 @@ A direct model change once left a rejection above every thread. Use the selected
 
 **Send copy** once bypassed a rejected model change because only the destination composer checked the rejection. Guard both sends when they enter the queue. In [the two-viewer test](../../../apps/server/tests/integration/agents/session-options.test.ts), try sending during selection and after rejection, then verify the draft copy and count prompts at the adapter.
 
+A local web reload once lost edits before the save and a second tap discarded an unopened copy. In [phone reliability](../../../e2e/pairing/phone-reliability.spec.ts), hold outgoing drafts and cancel a real reload. Check that the warning ends on acknowledgement or confirmed dismissal. Key copies by stable ID, resolve their source on the current host and repeat a tap at the same point in landscape. Verify the remaining text after reload and [repeat a stale dismissal](../../../libs/client/src/transport/transport.test.ts) with identical text in two threads.
+
+The reconnect warning and expired-link screen both mention a fresh link. In [browser restart tests](../../../e2e/browser/restart.spec.ts), wait for the expiry heading before checking that the recovered text is read-only. The composer still accepts input during reconnect.
+
 ## Choose the owner
 
 Markdown export once kept prompt images but replaced reply images with file types. Check both standalone media and images grouped by message ID in the [export tests](../../../libs/client/src/chat/exportImages.test.ts). In the [sharing journey](../../../e2e/conversations/export-images.spec.ts), compare distinct image bytes in the saved and downloaded files after reloading. A visible image in chat alone cannot prove that the export kept it.
