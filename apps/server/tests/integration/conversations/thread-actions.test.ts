@@ -332,7 +332,20 @@ test("returning a child answer replaces the parent's suggested prompt layout", a
     },
     { timeout: 15000 },
   );
-  await act({ type: "returnToParent", childId: child });
+  const { threads } = (await connect(parent)).views[0];
+  const target = threads[parent]!;
+  await act({
+    type: "returnToParent",
+    childId: child,
+    answerRevision: threads[child]!.answerRevision!,
+    draftRevision: target.draftRevision!,
+    reviewed: {
+      draft: target.draft,
+      provider: target.provider,
+      files: [],
+      attachmentIds: [],
+    },
+  });
   const snapshot = (await connect(parent)).views[0];
   const { draft } = snapshot.threads[parent]!;
   assert.match(draft, /^Suggested next step\n\nFrom .+\nReceived: Child result$/);

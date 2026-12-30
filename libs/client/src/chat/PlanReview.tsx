@@ -5,6 +5,7 @@ import { MessagesSquare, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { hasWorkspaceCode, useHost } from "../host/host";
 import { editSource, usePlanDraft, type PlanReviewDraft } from "../host/UnsavedEdits";
+import { shorten } from "../model/activity";
 import { CommentForm, useCommentForm } from "./CommentForm";
 import { inCurrentSession, type Entry, type Thread } from "./history";
 import {
@@ -21,7 +22,13 @@ import {
 import { useChats } from "./state";
 
 const empty: PlanReviewDraft = { notes: [] };
+const descriptionLimit = 160;
 type Note = PlanReviewDraft["notes"][number];
+
+function removeLabel(note: Step, index: number) {
+  const target = "quote" in note ? "plan line" : "step";
+  return `Remove comment ${index + 1} on ${target} ${note.index + 1}`;
+}
 
 function currentStep(thread: Thread, entries: Entry[], note: PlanComment, requestId?: string) {
   if ("quote" in note) {
@@ -53,6 +60,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
   const editing = open && open !== "review" && "comment" in open ? open : undefined;
   const budget = open && open !== "review" ? planCommentBudget(open) : 0;
   const [accepted, accept] = useState<string[]>([]);
+  const [removal, setRemoval] = useState<{ note: Note; trigger: HTMLButtonElement }>();
   const origin = useRef<HTMLElement | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const selected = useChats((s) => s.selected === id);
@@ -61,6 +69,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
   const stale = reviewing
     ? notes.filter((note) => !currentStep(thread, entries, note, requestId))
     : [];
+  const removalIndex = removal ? notes.indexOf(removal.note) : -1;
   const confirmed = stale.every((note) => accepted.includes(note.id));
   // The draft patch can arrive before the reply for this batch.
   const size = reviewing && !saving ? planReviewSize(thread.draft, notes) : undefined;
@@ -87,6 +96,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
 
   function close() {
     setOpen(undefined);
+    setRemoval(undefined);
     accept([]);
   }
 
@@ -185,7 +195,8 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
         <Dialog.Root
           open={!!open && (!reviewing || !!notes.length)}
           onOpenChange={() => {
-            if (!saving) discard.confirm(editing ? () => setOpen("review") : close);
+            if (removal) setRemoval(undefined);
+            else if (!saving) discard.confirm(editing ? () => setOpen("review") : close);
           }}
         >
           {open && (
@@ -193,9 +204,13 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
               <Dialog.Overlay className="shade" />
               <Dialog.Content
                 className="dialog ws-confirm ws-review plan-review"
-                onOpenAutoFocus={() => {
+                onOpenAutoFocus={(event) => {
                   origin.current =
                     document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                  if (reviewing) {
+                    event.preventDefault();
+                    title.current?.focus();
+                  }
                 }}
                 onCloseAutoFocus={(event) => {
                   event.preventDefault();
@@ -227,15 +242,12 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                         <button
                           className="ws-action"
                           disabled={saving}
-                          aria-label={
-                            "Remove comment on " +
-                            ("quote" in note ? "plan line " : "step ") +
-                            (note.index + 1)
+                          aria-label={removeLabel(note, index)}
+                          aria-describedby={
+                            note.comment.length > descriptionLimit ? note.id + "-excerpt" : note.id
                           }
-                          onClick={() => {
-                            update({ notes: notes.filter((item) => item !== note) });
-                            if (notes.length === 1) close();
-                          }}
+                          aria-haspopup="dialog"
+                          onClick={(event) => setRemoval({ note, trigger: event.currentTarget })}
                         >
                           <Trash2 size={15} />
                         </button>
@@ -257,12 +269,51 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                               Edit
                             </button>
                           )}
-                        <div className="plan-comment-text" dir="auto">
+                        {note.comment.length > descriptionLimit && (
+                          <span hidden id={note.id + "-excerpt"}>
+                            {shorten(note.comment, descriptionLimit)}
+                          </span>
+                        )}
+                        <div id={note.id} className="plan-comment-text" dir="auto">
                           {note.comment}
                         </div>
                         {stale.includes(note) && <p>This plan changed or is no longer visible.</p>}
                       </div>
                     ))}
+                    {removal && removalIndex >= 0 && (
+                      <Dialog.Root open onOpenChange={() => setRemoval(undefined)}>
+                        <Dialog.Portal>
+                          <Dialog.Overlay className="shade discard-shade" />
+                          <Dialog.Content
+                            className="dialog ws-confirm ws-review discard-changes"
+                            onCloseAutoFocus={(event) => {
+                              event.preventDefault();
+                              if (removal.trigger.isConnected) removal.trigger.focus();
+                              else title.current?.focus();
+                            }}
+                          >
+                            <Dialog.Title>{removeLabel(removal.note, removalIndex)}?</Dialog.Title>
+                            <Dialog.Description hidden>
+                              {shorten(removal.note.comment, descriptionLimit)}
+                            </Dialog.Description>
+                            <code dir="auto">{removal.note.comment}</code>
+                            <div className="row">
+                              <Dialog.Close className="soft-btn">Keep comment</Dialog.Close>
+                              <Dialog.Close
+                                className="primary-btn"
+                                disabled={saving}
+                                onClick={() => {
+                                  update({ notes: notes.filter((item) => item !== removal.note) });
+                                  if (notes.length === 1) close();
+                                }}
+                              >
+                                Remove comment
+                              </Dialog.Close>
+                            </div>
+                          </Dialog.Content>
+                        </Dialog.Portal>
+                      </Dialog.Root>
+                    )}
                     {!!stale.length && (
                       <label>
                         <input

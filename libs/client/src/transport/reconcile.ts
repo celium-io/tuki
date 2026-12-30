@@ -148,7 +148,7 @@ export function reconcileViews(
     const error = view.error ?? unsaved;
     if (initial || error || (view.hiddenThreadIds && state.error === hiddenDraft)) {
       changes.error = error;
-      changes.folderError = undefined;
+      changes.errorSource = undefined;
     }
     const chats: typeof state.chats = {};
     for (const part of [view, view.side]) {

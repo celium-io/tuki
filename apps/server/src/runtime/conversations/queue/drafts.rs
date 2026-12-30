@@ -100,23 +100,70 @@ impl Thread {
         Ok(())
     }
 
+    fn matches_draft(&self, expected: &tuki_protocol::ReviewedDraft) -> bool {
+        self.meta.fields["archived"] != true
+            && expected.provider == self.meta.provider
+            && expected.draft == self.meta.draft
+            && expected.files == self.meta.draft_files
+            && self
+                .outbox
+                .images
+                .iter()
+                .map(|a| &a.id)
+                .eq(&expected.attachment_ids)
+    }
+
+    pub(in crate::runtime) async fn append_answer(
+        &mut self,
+        store: &Store,
+        expected: tuki_protocol::ReviewedDraft,
+        revision: u32,
+        mention_at: Option<u32>,
+        answer: &str,
+    ) -> Result<()> {
+        if self.meta.draft_revision != revision || !self.matches_draft(&expected) {
+            return Err("The parent draft changed. Review the main draft and try again.".into());
+        }
+        let mut draft = expected.draft;
+        let mut files = expected.files;
+        // Remove only the selected @ token, in plain UTF-16 coordinates.
+        if let Some(at) = mention_at {
+            let start = file_position(&draft, at).ok_or("Invalid mention position.")?;
+            let limit = match files.iter().find(|file| file.at > at) {
+                Some(file) => {
+                    file_position(&draft, file.at).ok_or("Invalid attachment position.")?
+                }
+                None => draft.len(),
+            };
+            let token = draft[start..limit]
+                .strip_prefix('@')
+                .ok_or("Review the mention and try again.")?;
+            let length = token
+                .find(|c: char| c.is_whitespace() || matches!(c, '@' | '"'))
+                .unwrap_or(token.len());
+            let end = start + 1 + length;
+            let removed = draft[start..end].encode_utf16().count() as u32;
+            draft.replace_range(start..end, "");
+            for file in &mut files {
+                if file.at > at {
+                    file.at -= removed;
+                }
+            }
+        }
+        if !draft.is_empty() {
+            draft.push_str("\n\n");
+        }
+        draft.push_str(answer);
+        self.replace_draft(store, draft, Some(files)).await
+    }
+
     pub(in crate::runtime) async fn reuse_text(
         &mut self,
         store: &Store,
         expected: tuki_protocol::ReviewedDraft,
         draft: String,
     ) -> Result<()> {
-        if self.meta.fields["archived"] == true
-            || expected.provider != self.meta.provider
-            || expected.draft != self.meta.draft
-            || expected.files != self.meta.draft_files
-            || !self
-                .outbox
-                .images
-                .iter()
-                .map(|a| &a.id)
-                .eq(&expected.attachment_ids)
-        {
+        if !self.matches_draft(&expected) {
             return Err("The draft changed. Review the conversation before reusing text.".into());
         }
         self.save_edit(

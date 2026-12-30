@@ -703,9 +703,13 @@ export function Composer({
       setSending(false);
     });
   }
-  function sendPhrase(text: string) {
+  function phraseAction(text: string) {
     // Never replace work in progress. A side chat command also needs a draft to review.
-    if (!ready || draft.trim() || images.length || /^\/(?:side|btw)(?:\s|$)/.test(text)) {
+    if (!ready || hasDraft || /^\/(?:side|btw)(?:\s|$)/.test(text)) return "Insert";
+    return queueing ? "Queue" : "Send";
+  }
+  function sendPhrase(text: string) {
+    if (phraseAction(text) === "Insert") {
       insertText(inputId, text);
       return;
     }
@@ -871,7 +875,12 @@ export function Composer({
           </div>
         )}
         {suggestions.popup}
-        <PinnedPhrases key={"phrases-" + id} draft={draft} onUse={sendPhrase} />
+        <PinnedPhrases
+          key={"phrases-" + id}
+          draft={draft}
+          action={phraseAction}
+          onUse={sendPhrase}
+        />
       </div>
       <div className="composer-frame">
         {welcome && <PromptGrass id={id} />}

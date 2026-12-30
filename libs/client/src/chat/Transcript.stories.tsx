@@ -5,7 +5,7 @@ import { browser } from "../browser/client";
 import { Composer } from "./Composer";
 import { useThreadSearch } from "./FindInThread";
 import { Message, InlineVisual } from "./Message";
-import { threadMarkdown } from "./history";
+import { threadMarkdown } from "./threadMarkdown";
 import Answer from "./Answer";
 import { LinkMenu, WebLink } from "../WebLink";
 import { useChats } from "./store";
