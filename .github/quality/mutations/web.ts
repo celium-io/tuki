@@ -18,6 +18,13 @@ export const webHost: MutationSuite = {
     },
     {
       ...webHostFiles,
+      name: "a paired listener keeps its configured port when it matches the saved local port",
+      from: "phoneUnavailable: current.phoneUnavailable,",
+      to: "phoneUnavailable: false,",
+      message: "reuse must preserve the phone outage",
+    },
+    {
+      ...webHostFiles,
       name: "the local web port survives restarts and a temporary conflict",
       from: "if (!preferred) {",
       to: "{",

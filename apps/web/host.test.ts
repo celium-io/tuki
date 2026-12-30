@@ -4,6 +4,7 @@ import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises"
 import { createServer, request, type OutgoingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { gzipSync, brotliCompressSync } from "node:zlib";
 import { serve } from "./host.ts";
@@ -18,7 +19,7 @@ test("a competing command cannot claim an address while the launcher is starting
   await writeFile(
     join(path, "running.json"),
     JSON.stringify({
-      pid: process.pid,
+      pid: process.ppid,
       launcherPid: process.ppid,
       port: 4321,
       clientToken: crypto.randomUUID(),
@@ -34,7 +35,12 @@ test("a competing command cannot claim an address while the launcher is starting
 test("concurrent callers attaching to an independent API replace a stale address only once", async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "site-attach-"));
   const { path } = dir;
-  const api = { pid: process.pid, port: 4321, clientToken: crypto.randomUUID() };
+  const api = {
+    pid: process.ppid,
+    launcherPid: null,
+    port: 4321,
+    clientToken: crypto.randomUUID(),
+  };
   const address = join(path, "web.json");
   await writeFile(join(path, "running.json"), JSON.stringify(api));
   await writeFile(join(path, "index.html"), "<title>Example</title>");
@@ -60,10 +66,60 @@ test("concurrent callers attaching to an independent API replace a stale address
   }
 });
 
+for (const status of [200, 503]) {
+  test(
+    "an API replacement during a host probe prevents " + (status === 200 ? "reuse" : "takeover"),
+    async () => {
+      await using dir = await mkdtempDisposable(join(tmpdir(), "site-replaced-"));
+      const { path } = dir;
+      const api = {
+        pid: process.ppid,
+        launcherPid: null,
+        port: 4321,
+        clientToken: crypto.randomUUID(),
+      };
+      const running = join(path, "running.json");
+      await writeFile(running, JSON.stringify(api));
+      await writeFile(join(path, "index.html"), "Example");
+      using lock = new DatabaseSync(join(path, "web.lock"));
+      lock.exec("BEGIN IMMEDIATE");
+      await using listener = createServer(async (_, res) => {
+        await writeFile(running, JSON.stringify({ ...api, clientToken: crypto.randomUUID() }));
+        lock.exec("ROLLBACK");
+        res.writeHead(status, { "X-Tuki-Host": String(process.pid) }).end();
+      });
+      listener.listen(0, "127.0.0.1");
+      await once(listener, "listening");
+      const address = listener.address();
+      assert.ok(address && typeof address !== "string");
+      await writeFile(
+        join(path, "web.json"),
+        JSON.stringify({
+          pid: process.pid,
+          launcherPid: null,
+          serverPid: api.pid,
+          apiPort: api.port,
+          port: address.port,
+          phoneUnavailable: false,
+        }),
+      );
+      await assert.rejects(async () => {
+        const site = await serve(path, path, api.port);
+        await site.close?.();
+      }, /server changed/);
+    },
+  );
+}
+
 test("the local web port survives restarts and a temporary conflict", async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "site-restart-"));
   const { path } = dir;
-  const api = { pid: process.pid, port: 4321, clientToken: crypto.randomUUID() };
+  const api = {
+    pid: process.ppid,
+    launcherPid: null,
+    port: 4321,
+    clientToken: crypto.randomUUID(),
+  };
   await writeFile(join(path, "running.json"), JSON.stringify(api));
   await writeFile(join(path, "index.html"), '<html lang="en"><title>Example</title></html>');
   const start = () => serve(path, path, api.port);
@@ -122,7 +178,8 @@ test("a paired listener keeps its configured port when it matches the saved loca
   await writeFile(
     join(path, "running.json"),
     JSON.stringify({
-      pid: process.pid,
+      pid: process.ppid,
+      launcherPid: null,
       port: 4321,
       remotePort: 4322,
       clientToken: crypto.randomUUID(),
@@ -130,6 +187,16 @@ test("a paired listener keeps its configured port when it matches the saved loca
   );
   try {
     await assert.rejects(serve(path, path, 4321), { code: "EADDRINUSE" });
+    const owner = await serve(path, path, 4321, true);
+    try {
+      assert.equal(owner.phoneUnavailable, true);
+      const reused = await serve(path, path, 4321, true);
+      assert.equal(reused.close, undefined);
+      assert.equal(reused.port, owner.port);
+      assert.equal(reused.phoneUnavailable, true, "reuse must preserve the phone outage");
+    } finally {
+      await owner.close?.();
+    }
   } finally {
     reserve.close();
     await once(reserve, "close");
@@ -183,7 +250,8 @@ async function site(t: TestContext) {
   await writeFile(
     join(path, "running.json"),
     JSON.stringify({
-      pid: process.pid,
+      pid: process.ppid,
+      launcherPid: null,
       port: api.port,
       remotePort: phone.port,
       clientToken: crypto.randomUUID(),
