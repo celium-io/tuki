@@ -39,7 +39,7 @@ export const InlineReferences = meta.story({
   ),
   play: async ({ canvas, canvasElement, userEvent }) => {
     await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue(
-      '/review $notes @"team notes.md" and [outline.txt · text/plain · 2 bytes ×] together',
+      '/review $notes @"team notes.md" and [1. outline.txt · text/plain · 2 bytes ×] together',
     );
     await expect(canvasElement.querySelectorAll(".prompt-decoration mark")).toHaveLength(4);
     await userEvent.click(

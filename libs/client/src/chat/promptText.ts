@@ -34,9 +34,9 @@ export function promptText(
     const labelStart = value.length;
     const position = labels.length + 1;
     const size = picture ? "" : attachmentSize(image.data);
-    const prefix = files && files.length > 1 ? position + ". " : "";
+    // Removing a later file must not shorten a label before the caret.
     const type = image.name ? image.mimeType + " · " : "";
-    const caption = picture ? name : `${prefix}${name} · ${type}${size}`;
+    const caption = picture ? name : `${position}. ${name} · ${type}${size}`;
     const remove = picture
       ? "Remove image, " + name
       : `Remove attachment, ${name}, inline ${position}, ${size}`;

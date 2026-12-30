@@ -193,7 +193,7 @@ export const PromptAttachments = memo(function PromptAttachments({
               aria-label={`Review attachment ${position} ${name} ${details}`}
               onClick={() => setReview(open ? undefined : image.id)}
             >
-              {images.length > 1 ? <span>{position}</span> : <FileText />}
+              {images.length > 1 ? <span>{position} </span> : <FileText />}
               <bdi>
                 {tail ? (
                   <>
@@ -204,7 +204,7 @@ export const PromptAttachments = memo(function PromptAttachments({
                   name
                 )}
               </bdi>
-              {open && <small>{details}</small>}
+              {open && <small> {details}</small>}
             </button>
             <button type="button" aria-label={label} title={label} onClick={remove}>
               <X />
