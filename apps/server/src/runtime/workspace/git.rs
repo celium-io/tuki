@@ -113,13 +113,21 @@ pub(super) async fn check_index(root: &Path) -> Result<()> {
     }
 }
 
-pub(super) async fn ls_files(
+pub(super) async fn ls_files(root: &Path, args: &[&str], visit: impl FnMut(&[u8])) -> Result<bool> {
+    ls_files_in(root, args, None, visit).await
+}
+
+pub(super) async fn ls_files_in(
     root: &Path,
     args: &[&str],
+    index: Option<&Path>,
     mut visit: impl FnMut(&[u8]),
 ) -> Result<bool> {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let mut cmd = command(root, args, false);
+    if let Some(index) = index {
+        cmd.env("GIT_INDEX_FILE", index);
+    }
     // Settlement must stay local. Older Git versions reject --no-lazy-fetch.
     cmd.env("GIT_NO_LAZY_FETCH", "1");
     #[cfg(windows)]
@@ -186,10 +194,15 @@ pub(super) async fn bytes(
     run(command(root, args, input.is_some()), args, input, details).await
 }
 
-pub(super) async fn update_index(root: &Path, index: &Path, args: &[&str]) -> Result<()> {
-    let mut cmd = command(root, args, false);
+pub(super) async fn write_index(
+    root: &Path,
+    index: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+) -> Result<()> {
+    let mut cmd = command(root, args, input.is_some());
     cmd.env("GIT_INDEX_FILE", index);
-    run(cmd, args, None, false).await?;
+    run(cmd, args, input, false).await?;
     Ok(())
 }
 

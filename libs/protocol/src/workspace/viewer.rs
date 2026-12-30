@@ -344,6 +344,8 @@ pub struct WorkspacePatch<Row> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource_revision: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub git_revisions: Option<std::collections::HashMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub apps_revision: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jobs: Option<Vec<super::ManagedJob>>,

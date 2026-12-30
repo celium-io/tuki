@@ -7,6 +7,51 @@ import { peer } from "@tuki/testing/paths";
 
 for (const client of ["web", "desktop"]) {
   test(
+    client + " stages only the version displayed in Changes",
+    async ({ workspace, page: web }) => {
+      const root = workspace.dir;
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: root, windowsHide: true, encoding: "utf8" });
+      git("init", "-q", "-b", "main");
+      await writeFile(join(root, ".git", "info", "exclude"), "profile/\n");
+      await writeFile(join(root, "route.txt"), "Original");
+      git("add", "route.txt");
+      git(
+        "-c",
+        "user.name=Example",
+        "-c",
+        "user.email=author@example.org",
+        "commit",
+        "-qm",
+        "Start",
+      );
+      const desktop = await workspace.open(peer);
+      const page = client === "web" ? web : desktop;
+      await page.keyboard.press("Control+Shift+g");
+      const panel = page.getByRole("region", { name: "Git changes" });
+      const button = (name: string) => panel.getByRole("button", { name, exact: true });
+      for (const path of ["route.txt", "map.txt"]) {
+        const file = join(root, path);
+        await writeFile(file, "North trail");
+        await button("Refresh").click();
+        await panel.getByTitle(path, { exact: true }).click();
+        await expect(panel.getByLabel("File contents", { exact: true })).toContainText(
+          "North trail",
+        );
+        await writeFile(file, "South trail");
+        await button("Stage " + path).click();
+        await expect(panel.getByRole("alert")).toContainText(/review/i);
+        expect(git("diff", "--cached", "--name-only")).not.toContain(path);
+        await expect(panel.getByLabel("File contents", { exact: true })).toContainText(
+          "South trail",
+        );
+        await button("Stage " + path).click();
+        await expect(button("Unstage " + path)).toBeVisible();
+        expect(git("show", ":" + path)).toBe("South trail");
+      }
+    },
+  );
+  test(
     client + " refreshes after tools, turns and focus without replacing unsaved edits",
     async ({ workspace, page: web }) => {
       const root = workspace.dir;

@@ -1,4 +1,8 @@
-use super::super::{LIMIT, files, git, project_context, uuid};
+use super::super::{
+    LIMIT, files, git, project_context,
+    staging::{self, Index},
+    uuid,
+};
 use super::{Digest, Path, PathBuf, Result, Sha256};
 use std::{
     fs,
@@ -94,13 +98,7 @@ impl Review {
             let Some(bytes) = &working else {
                 return Result::Ok(String::new());
             };
-            git::execute(
-                root,
-                &["hash-object", "--stdin", &format!("--path={path}")],
-                Some(bytes),
-                false,
-            )
-            .await
+            staging::blob(root, path, bytes).await
         };
         let (current, incoming, oid) = tokio::try_join!(side(ours, a), side(theirs, b), clean)?;
         hash.update(&oid);
@@ -116,7 +114,7 @@ impl Review {
             hash.update(bytes);
         }
         Ok(Self {
-            oid: oid.trim_end().to_owned(),
+            oid,
             working,
             current,
             incoming,
@@ -160,48 +158,6 @@ pub(super) async fn preview(root: &Path, path: String) -> Result<ConflictPreview
         incoming: display(incoming)?,
         working: display(review.working)?,
     })
-}
-
-// Keep the real index locked from inspection through publication. Git writes
-// only to the candidate. Rename it once, after checking the saved file again.
-pub(super) struct Index {
-    path: PathBuf,
-    lock: PathBuf,
-    published: bool,
-}
-
-impl Drop for Index {
-    fn drop(&mut self) {
-        if !self.published {
-            let _ = fs::remove_file(&self.lock);
-        }
-    }
-}
-
-impl Index {
-    pub(super) async fn lock(root: &Path) -> Result<Self> {
-        let path = git(
-            root,
-            &["rev-parse", "--path-format=absolute", "--git-path", "index"],
-        )
-        .await?;
-        let path = PathBuf::from(path.trim_end_matches(['\r', '\n']));
-        let lock = path.with_extension("lock");
-        fs::File::create_new(&lock).map_err(
-            |_| "The Git index is locked. Wait for other Git operations to finish and refresh.",
-        )?;
-        Ok(Self {
-            path,
-            lock,
-            published: false,
-        })
-    }
-
-    fn publish(mut self) -> Result<()> {
-        fs::rename(&self.lock, &self.path)?;
-        self.published = true;
-        Ok(())
-    }
 }
 
 struct Temporary(PathBuf);
@@ -357,29 +313,25 @@ pub(super) async fn prepare(
             }
         }
     };
-    tokio::fs::copy(&index.path, &index.lock).await?;
-    if let Some(entry) = &selected {
-        git::update_index(
-            root,
-            &index.lock,
-            &[
-                "update-index",
-                "--add",
-                "--cacheinfo",
-                &entry.mode,
-                &entry.oid,
-                path,
-            ],
-        )
-        .await?;
+    let index = if let Some(entry) = &selected {
+        index
+            .update(
+                root,
+                &[
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    &entry.mode,
+                    &entry.oid,
+                    path,
+                ],
+            )
+            .await?
     } else {
-        git::update_index(
-            root,
-            &index.lock,
-            &["update-index", "--force-remove", "--", path],
-        )
-        .await?;
-    }
+        index
+            .update(root, &["update-index", "--force-remove", "--", path])
+            .await?
+    };
     Ok(Resolution {
         index,
         expected: review.working,
@@ -401,11 +353,7 @@ mod tests {
             if let Some(text) = original {
                 fs::write(&file, text).unwrap();
             }
-            let index = Index {
-                path: dir.join("index"),
-                lock: dir.join("missing"),
-                published: false,
-            };
+            let index = Index::reserve(dir.join("index")).unwrap();
             assert!(
                 install(
                     index,

@@ -242,7 +242,7 @@ async fn update(
     root: &Path,
     info: &RepositoryInfo,
     operation: GitOperation,
-    index: Option<resolution::Index>,
+    index: Option<super::staging::Index>,
 ) -> Result<()> {
     use GitOperation::*;
     let remote = |name: &str| {
@@ -711,7 +711,7 @@ pub(in crate::runtime) async fn repository(
                 let local = relative(path).map_err(|_| "Select a conflict in this checkout.")?;
                 Some((
                     lock_path(root.join(local)).await,
-                    resolution::Index::lock(root).await?,
+                    super::staging::Index::lock(root).await?,
                 ))
             } else {
                 None

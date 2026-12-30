@@ -94,7 +94,6 @@ fn thread_control_requires_a_current_view_and_host_admin_is_always_denied() {
         json!({"type":"phones","action":"revoke","id":"other"}),
         json!({"type":"browser"}),
         json!({"type":"terminal","command":{"type":"open","id":uuid(),"root":"project","cols":80,"rows":24}}),
-        json!({"type":"git","root":"project","action":{"type":"stage","path":"example.txt"}}),
         json!({"type":"draftIssue","draft":{"threadId":"current","root":"project","repo":"example/project","id":"7","revision":"reviewed","title":"Search","description":""}}),
         json!({"type":"newThread","root":"project","draft":"","parentId":"parent"}),
         json!({"type":"setWorkspaceTools","threadId":"current","revision":"rev","enabled":true}),
@@ -115,6 +114,29 @@ fn thread_control_requires_a_current_view_and_host_admin_is_always_denied() {
             ),
             allowed
         );
+    }
+}
+
+#[test]
+fn paired_workspaces_can_stage_one_file_but_bulk_staging_stays_on_the_host() {
+    let git = |action| Cmd::Git {
+        target: None,
+        root: "project".into(),
+        action,
+    };
+    let stage = git(GitAction::Stage {
+        path: "example.txt".into(),
+        version: "reviewed".into(),
+    });
+    let batch = git(GitAction::StageAll {
+        paths: vec!["example.txt".into()],
+        versions: vec!["reviewed".into()],
+    });
+    assert!(!allowed("current", None, &stage));
+    assert!(!allowed("current", None, &batch));
+    for terminal in [false, true] {
+        assert!(workspace_allowed("current", None, terminal, &stage));
+        assert!(!workspace_allowed("current", None, terminal, &batch));
     }
 }
 

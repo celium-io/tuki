@@ -1145,7 +1145,18 @@ test("workspace edits and commits stay on the linked computer", async (t) => {
   await assert.rejects(viewer.request({ ...save, text: "late" }), /changed/);
   const read = { type: "query", root, query: { type: "document", path: save.path } } as const;
   assert.deepEqual(await studio.owner.request(read), { ...read.query, text: save.text });
-  await viewer.request({ type: "git", root, action: { type: "stage", path: save.path } });
+  const list = await viewer.request({
+    type: "query",
+    root,
+    query: { type: "changes", staging: true },
+  });
+  const version = list.changes.find((row) => row.path === save.path)?.version;
+  assert.ok(version);
+  await viewer.request({
+    type: "git",
+    root,
+    action: { type: "stage", path: save.path, version },
+  });
   const { snapshot } = await viewer.request({
     type: "query",
     root,

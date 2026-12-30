@@ -8,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   unlinkSync,
   rmdirSync,
   symlinkSync,
@@ -333,12 +334,35 @@ test("Git handles unborn HEAD, staged and unstaged edits, deletions, and nested 
   );
 });
 
+async function stageVersion(root: string, path: string) {
+  const page = await readWorkspace(root, { type: "changes", staging: true });
+  return page.changes.find((row) => row.path === path && row.revision !== "staged")?.version ?? "";
+}
+
+async function stageFile(root: string, path: string) {
+  return applyGitAction(root, {
+    type: "stage",
+    path,
+    version: await stageVersion(root, path),
+  });
+}
+
+async function stageAll(root: string, paths: string[]) {
+  const page = await readWorkspace(root, { type: "changes", staging: true });
+  return applyGitAction(root, {
+    type: "stageAll",
+    paths,
+    versions: page.changes.flatMap((row) => (row.version ? [row.version] : [])),
+  });
+}
+
 test("stage and unstage use one literal path, leaving the working tree intact on unborn and existing HEAD", async (t) => {
   const root = fixture(t);
   const git = createRepository(root);
   const path = "-file [1].txt";
   const file = join(root, path);
-  const run = (type: "stage" | "unstage") => applyGitAction(root, { type, path });
+  const run = (type: "stage" | "unstage") =>
+    type === "stage" ? stageFile(root, path) : applyGitAction(root, { type, path });
   const status = (): Promise<Extract<WorkspacePage, { type: "changes" }>> =>
     readWorkspace(root, { type: "changes" });
   writeFileSync(file, "first\n");
@@ -353,7 +377,7 @@ test("stage and unstage use one literal path, leaving the working tree intact on
   const { snapshot } = await status();
   assert.ok(snapshot);
   for (const action of [
-    { type: "stage", path: "" },
+    { type: "stage", path: "", version: "" },
     { type: "commit", message: "  ", snapshot },
     { type: "commit", message: "x\0y", snapshot },
     { type: "commit", message: "safe", snapshot: "" },
@@ -393,7 +417,7 @@ test("commits reject hidden staged paths, changed staged blobs, and changed bran
   const commit = (snapshot: string) =>
     applyGitAction(project, { type: "commit", snapshot, message: "Reviewed" });
   writeFileSync(join(project, path), "A");
-  await applyGitAction(project, { type: "stage", path });
+  await stageFile(project, path);
   const first = await status();
   assert.ok(first.snapshot);
   assert.match(first.snapshot, /^[a-f0-9]{64}$/);
@@ -423,7 +447,7 @@ test("staging refuses folders and stale rows, and Git lock failures are actionab
   const git = createRepository(root);
   mkdirSync(join(root, "src"));
   writeFileSync(join(root, "src/a.txt"), "a");
-  const stage = (path: string) => applyGitAction(root, { type: "stage", path });
+  const stage = (path: string) => stageFile(root, path);
   await assert.rejects(stage("."), /Refresh/);
   await assert.rejects(stage("src"), /contains changed files/);
   await assert.rejects(stage("src/missing"), /Refresh/);
@@ -458,7 +482,10 @@ test("unresolved entries retain all index stages and cannot be committed from th
   assert.match(page.blocked ?? "", /Review conflicts in Repository/);
   assert.equal(page.snapshot, undefined);
   for (const type of ["stage", "unstage"] as const) {
-    await assert.rejects(applyGitAction(root, { type, path }), /Review this conflict/);
+    await assert.rejects(
+      type === "stage" ? stageFile(root, path) : applyGitAction(root, { type, path }),
+      /Review this conflict/,
+    );
   }
   assert.equal(git("ls-files", "-u"), before);
 });
@@ -884,7 +911,10 @@ test("Git and document paths use host filename rules", async (t) => {
   if (process.platform === "win32") {
     await assert.rejects(read("a:stream"), /a:stream/);
     for (const path of ["C:drive", "a:stream", "a\\b", "\\\\server\\file"]) {
-      await assert.rejects(applyGitAction(root, { type: "stage", path }), /inside the project/);
+      await assert.rejects(
+        applyGitAction(root, { type: "stage", path, version: "" }),
+        /inside the project/,
+      );
     }
     return;
   }
@@ -897,21 +927,127 @@ test("Git and document paths use host filename rules", async (t) => {
       assert.equal(doc.text, path);
     }
   }
-  await applyGitAction(root, { type: "stage", path: paths[0]! });
+  await stageFile(root, paths[0]!);
   assert.equal(git("ls-files", "-z"), paths[0] + "\0");
-  await applyGitAction(root, { type: "stageAll", paths: paths.slice(1) });
+  await stageAll(root, paths.slice(1));
   assert.equal(git("ls-files", "-z"), paths.join("\0") + "\0");
   await applyGitAction(root, { type: "unstageAll", paths });
   assert.equal(git("ls-files"), "");
 });
+test("staging checks the actual index blobs before publishing any of a reviewed batch", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  const write = (path: string, value: string) => writeFileSync(join(root, path), value);
+  write("tracked", "original");
+  write("neighbor", "first");
+  git("add", "tracked", "neighbor");
+  git("commit", "-qm", "Original");
+  write("neighbor", "keep staged");
+  git("add", "neighbor");
+  write("tracked", "version A");
+  write("new", "version A");
+  const before = git("ls-files", "--stage");
+  const review = async () => {
+    const page = await readWorkspace(root, { type: "changes", staging: true });
+    const rows = page.changes.filter((row) => row.revision !== "staged");
+    return {
+      type: "stageAll" as const,
+      paths: rows.map((row) => row.path),
+      versions: rows.map((row) => row.version!),
+    };
+  };
+  const batch = await review();
+  assert.deepEqual(batch.paths, ["tracked", "new"]);
+  for (const path of batch.paths) {
+    const version = batch.versions[batch.paths.indexOf(path)]!;
+    write(path, "version B");
+    await assert.rejects(applyGitAction(root, { type: "stage", path, version }), /review/i);
+    await assert.rejects(applyGitAction(root, batch), /review/i);
+    assert.equal(git("ls-files", "--stage"), before);
+    assert.equal(readFileSync(join(root, path), "utf8"), "version B");
+    write(path, "version A");
+  }
+  await assert.rejects(
+    applyGitAction(root, { ...batch, versions: batch.versions.slice(1) }),
+    /review/i,
+  );
+  await assert.rejects(
+    primary.requestRaw({
+      type: "git",
+      root,
+      action: { type: "stage", path: "new" },
+    }),
+    /Invalid/,
+  );
+  assert.equal(git("ls-files", "--stage"), before);
+  // A clean filter can produce a different blob during add even with identical paths and bytes.
+  mkdirSync(join(root, ".git", "info"), { recursive: true });
+  write(".git/info/attributes", "new filter=review\n");
+  git(
+    "config",
+    "filter.review.clean",
+    'case "$GIT_INDEX_FILE" in *tuki-index-*) echo unexpected ;; *) cat ;; esac',
+  );
+  git("config", "filter.review.required", "true");
+  await assert.rejects(
+    applyGitAction(root, batch),
+    /review/i,
+    "Reject a different blob produced while staging",
+  );
+  assert.equal(git("ls-files", "--stage"), before);
+  assert.equal(existsSync(join(root, ".git", "index.lock")), false);
+  git("config", "filter.review.clean", "cat");
+  write("new", "version B");
+  await applyGitAction(root, await review());
+  const { snapshot } = await readWorkspace(root, { type: "changes" });
+  assert.ok(snapshot);
+  write("new", "version C");
+  await applyGitAction(root, {
+    type: "commit",
+    message: "Reviewed files",
+    snapshot,
+  });
+  assert.equal(git("show", "HEAD:new"), "version B");
+  assert.equal(git("show", "HEAD:tracked"), "version A");
+  assert.equal(git("show", "HEAD:neighbor"), "keep staged");
+  assert.equal(readFileSync(join(root, "new"), "utf8"), "version C");
+});
+
+test("a deletion cannot remove an index entry replaced after review", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  const path = "route.txt";
+  const file = join(root, path);
+  writeFileSync(file, "old");
+  git("add", path);
+  git("commit", "-qm", "Start");
+  unlinkSync(file);
+  const doc = await readWorkspace(root, {
+    type: "document",
+    path,
+    revision: "working",
+  });
+  assert.ok(doc.stageVersion);
+  writeFileSync(file, "another edit");
+  git("add", path);
+  unlinkSync(file);
+  await assert.rejects(
+    applyGitAction(root, { type: "stage", path, version: doc.stageVersion }),
+    /review/i,
+  );
+  assert.equal(git("show", ":" + path), "another edit");
+  await stageFile(root, path);
+  assert.equal(git("ls-files"), "");
+});
+
 test("bulk index actions refuse changed lists and keep working files", async (t) => {
   const root = fixture(t),
     git = createRepository(root);
   const paths = ["a", "b"];
   for (const path of paths) writeFileSync(join(root, path), path);
-  await assert.rejects(applyGitAction(root, { type: "stageAll", paths: ["a"] }), /changed/);
+  await assert.rejects(stageAll(root, ["a"]), /changed/);
   assert.equal(git("ls-files"), "");
-  await applyGitAction(root, { type: "stageAll", paths });
+  await stageAll(root, paths);
   assert.equal(git("ls-files"), "a\nb\n");
   await applyGitAction(root, { type: "unstageAll", paths });
   assert.equal(git("ls-files"), "");
@@ -1297,6 +1433,20 @@ test("conflict preview refuses unavailable text and preserves edits made by a Gi
   assert.equal(readFileSync(file, "utf8"), "Later edit");
   assert.equal(git("ls-files", "--stage"), stages);
   assert.equal(existsSync(join(root, ".git", "index.lock")), false);
+  git(
+    "config",
+    "filter.review.smudge",
+    "if test -f .git/index.lock; then mv .git/index .git/aside 2>/dev/null; fi; cat",
+  );
+  const index = join(root, ".git", "index");
+  const beforeMove = await repo.preview(path);
+  await assert.rejects(
+    repo.update({ type: "resolveConflict", path, choice: "incoming", review: beforeMove.review }),
+  );
+  assert.equal(existsSync(index), false, "Never recreate a missing conflict index");
+  assert.equal(readFileSync(file, "utf8"), "Later edit");
+  renameSync(join(root, ".git", "aside"), index);
+  assert.equal(git("ls-files", "--stage"), stages);
   git("config", "filter.review.smudge", "cat");
   const beforeFilter = await repo.preview(path);
   git("config", "filter.review.smudge", "printf 'Different output'; cat");
