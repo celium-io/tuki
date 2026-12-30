@@ -204,10 +204,13 @@ test("an unstaged commit message can be recovered after another viewer deletes i
   await expect(row).toHaveCount(0);
   await button(page, "Unsaved edits").click();
   await expect(recovered).toHaveValue("Describe the route");
-  await button(page, "Discard local copy").click();
+  const discard = page.getByRole("button", {
+    name: /Discard local copy.*Commit message.*Saved as .*Trail map.*source unavailable/,
+  });
+  await discard.click();
   await keep(page);
   await expect(recovered).toHaveValue("Describe the route");
-  await button(page, "Discard local copy").click();
+  await discard.click();
   await button(page, "Discard changes").click();
   await expect(button(page, "Unsaved edits")).toHaveCount(0);
   expect(await canLeave()).toBe(true);
