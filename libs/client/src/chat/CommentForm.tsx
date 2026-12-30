@@ -84,7 +84,7 @@ export function CommentForm({
           }
         }}
         aria-label="Comment"
-        autoFocus={initial !== undefined && !!validate}
+        autoFocus={initial !== undefined}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         placeholder="What should change?"

@@ -1,4 +1,4 @@
-import { useMemo, useEffect, useRef, useState } from "react";
+import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Decoration, WidgetType, EditorView, lineNumbers } from "@codemirror/view";
 import type { Text } from "@codemirror/state";
@@ -16,6 +16,7 @@ import {
 import { useHost } from "../host/host";
 import { editSource, useDiffDraft } from "../host/UnsavedEdits";
 import { CommentForm, useCommentForm } from "../chat/CommentForm";
+import { shorten } from "../model/activity";
 
 type Comments = { open: (line: ChangedLine) => void; notes: Map<string, DiffComment[]> };
 const address = (line: ChangedLine) => line.text[0]! + line.number;
@@ -67,6 +68,10 @@ export function patchView(doc: Text, open?: Comments) {
 
 const empty: DiffComment[] = [];
 
+function commentTarget(note: DiffComment, index: number) {
+  return `comment ${index + 1} on ${note.path} ${lineLabel(note)}`;
+}
+
 export function useDiffReview(
   threadId: string,
   root: string,
@@ -99,6 +104,20 @@ export function useDiffReview(
   const checking = draft?.saving;
   const mounted = useRef(false);
   const origin = useRef<HTMLElement | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const [editIndex, setEditIndex] = useState<number>();
+  const [removal, setRemoval] = useState<{ note: DiffComment; trigger: HTMLButtonElement }>();
+  const removalIndex = removal ? notes.indexOf(removal.note) : -1;
+  useLayoutEffect(() => {
+    if (
+      checking &&
+      (document.activeElement === document.body || document.activeElement?.matches(":disabled"))
+    )
+      heading.current?.focus();
+  }, [checking]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -204,11 +223,20 @@ export function useDiffReview(
 
   const review = open === "review";
   return {
+    panel,
     comment,
     controls: (
       <>
         {!!notes.length && (
-          <button className="ws-review-count" disabled={checking} onClick={() => setOpen("review")}>
+          <button
+            ref={reviewButton}
+            className="ws-review-count"
+            disabled={checking}
+            onClick={() => {
+              setEditIndex(undefined);
+              setOpen("review");
+            }}
+          >
             <MessagesSquare size={15} /> Review comments ({notes.length})
           </button>
         )}
@@ -228,18 +256,30 @@ export function useDiffReview(
               <Dialog.Overlay className="shade" />
               <Dialog.Content
                 className="dialog ws-confirm ws-review"
-                onOpenAutoFocus={() => {
+                onEscapeKeyDown={(event) => {
+                  if (removal) {
+                    event.preventDefault();
+                    setRemoval(undefined);
+                  }
+                }}
+                onOpenAutoFocus={(event) => {
                   origin.current =
                     document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                  if (review) {
+                    event.preventDefault();
+                    heading.current?.focus();
+                  }
                 }}
                 onCloseAutoFocus={(event) => {
                   event.preventDefault();
-                  origin.current?.focus();
+                  // Saving rebuilds the diff widgets. The last removal also drops Review.
+                  if (origin.current?.isConnected) origin.current.focus();
+                  else (reviewButton.current ?? panel.current)?.focus();
                 }}
                 onKeyDown={(event) => event.stopPropagation()}
                 onInteractOutside={(event) => event.preventDefault()}
               >
-                <Dialog.Title>
+                <Dialog.Title ref={heading} tabIndex={-1}>
                   {review ? "Review comments" : editing ? "Edit comment" : "Add a comment"}
                 </Dialog.Title>
                 <Dialog.Description>
@@ -254,16 +294,23 @@ export function useDiffReview(
                         <button
                           className="ws-action"
                           disabled={checking}
-                          aria-label={`Remove comment on ${note.path} ${lineLabel(note)}`}
-                          onClick={() => update(notes.filter((other) => other !== note))}
+                          aria-label={"Remove " + commentTarget(note, index)}
+                          aria-description={shorten(note.comment, 160)}
+                          aria-haspopup="dialog"
+                          onClick={(event) => setRemoval({ note, trigger: event.currentTarget })}
                         >
                           <Trash2 size={15} />
                         </button>
                         <button
                           className="ws-action"
                           disabled={checking}
-                          aria-label={`Edit comment on ${note.path} ${lineLabel(note)}`}
-                          onClick={() => setOpen(note)}
+                          aria-label={"Edit " + commentTarget(note, index)}
+                          aria-description={shorten(note.comment, 160)}
+                          autoFocus={editIndex === index}
+                          onClick={() => {
+                            setEditIndex(index);
+                            setOpen(note);
+                          }}
                         >
                           <Pencil size={15} />
                         </button>
@@ -280,6 +327,49 @@ export function useDiffReview(
                         )}
                       </div>
                     ))}
+                    {removal && removalIndex >= 0 && (
+                      <Dialog.Root open onOpenChange={() => setRemoval(undefined)}>
+                        <Dialog.Portal>
+                          <Dialog.Overlay className="shade discard-shade" />
+                          <Dialog.Content
+                            className="dialog ws-confirm ws-review discard-changes"
+                            onOpenAutoFocus={(event) => {
+                              event.preventDefault();
+                              keep.current?.focus();
+                            }}
+                            onCloseAutoFocus={(event) => {
+                              event.preventDefault();
+                              if (current()?.notes.includes(removal.note)) removal.trigger.focus();
+                              else heading.current?.focus();
+                            }}
+                          >
+                            <Dialog.Title>
+                              Remove {commentTarget(removal.note, removalIndex)}?
+                            </Dialog.Title>
+                            <Dialog.Description hidden>
+                              {shorten(removal.note.comment, 160)}
+                            </Dialog.Description>
+                            <code dir="auto" tabIndex={0}>
+                              {removal.note.comment}
+                            </code>
+                            <div className="row">
+                              <Dialog.Close className="soft-btn" ref={keep}>
+                                Keep comment
+                              </Dialog.Close>
+                              <Dialog.Close
+                                className="primary-btn"
+                                disabled={checking}
+                                onClick={() =>
+                                  update(notes.filter((note) => note !== removal.note))
+                                }
+                              >
+                                Remove comment
+                              </Dialog.Close>
+                            </div>
+                          </Dialog.Content>
+                        </Dialog.Portal>
+                      </Dialog.Root>
+                    )}
                     {error && <p role="alert">{error}</p>}
                     <div className="row">
                       <Dialog.Close className="soft-btn" disabled={checking}>

@@ -9,6 +9,8 @@ Start with the nearest existing control and its [Storybook story](../../../DEVEL
 
 ## Dialog focus
 
+Opening diff review once focused the first bin, so a second Enter deleted a note. Focus the review heading and confirm removal with **Keep comment** focused. In the [keyboard journey](../../../e2e/conversations/diff-review.spec.ts), repeat Enter with two notes on one line, cancel and then remove one. Check the surviving text and marker count. Saving rebuilds the line buttons, so check focus on **Review comments** too.
+
 Automatic focus on a dialog button once opened a tooltip that consumed Escape. In [agent sessions](../../../apps/desktop/tests/agents/sessions.spec.ts), wait past the hint delay before pressing Escape. Reopen and Tab to the next button. That deliberate hint should dismiss first.
 
 ## Brand and typography

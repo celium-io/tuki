@@ -243,8 +243,26 @@ export const AddDiffComment = meta.story({
 export const ReviewDiffComments = meta.story({
   play: async ({ userEvent }) => {
     await reviewGarden(userEvent);
+    await expect(body().getByRole("heading", { name: "Review comments" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
     await expect(body().getByText("Keep the old route as an alias.")).toBeVisible();
     await expect(body().getByRole("button", { name: "Add to draft" })).toBeEnabled();
+    await expect(writeDraft).not.toHaveBeenCalled();
+  },
+});
+
+export const RemoveDiffComment = meta.story({
+  tags: ["phone"],
+  play: async ({ userEvent }) => {
+    await reviewGarden(userEvent);
+    await userEvent.click(
+      body().getByRole("button", { name: "Remove comment 1 on routes.txt added line 9" }),
+    );
+    const dialog = await body().findByRole("dialog", {
+      name: "Remove comment 1 on routes.txt added line 9?",
+    });
+    await expect(dialog).toHaveTextContent("Keep the old route as an alias.");
+    await expect(within(dialog).getByRole("button", { name: "Keep comment" })).toHaveFocus();
     await expect(writeDraft).not.toHaveBeenCalled();
   },
 });
@@ -262,7 +280,8 @@ export const EditDiffComment = meta.story({
       await body().findByRole("button", { name: "Comment on added line 9" }),
     ).toHaveAttribute("aria-description", "1 comment");
     await userEvent.click(body().getByRole("button", { name: "Review comments (1)" }));
-    await userEvent.click(body().getByRole("button", { name: /Edit comment on/ }));
+    await userEvent.click(body().getByRole("button", { name: /Edit comment 1 on/ }));
+    await expect(body().getByLabelText("Comment")).toHaveFocus();
     await userEvent.clear(body().getByLabelText("Comment"));
     await userEvent.type(body().getByLabelText("Comment"), "Keep both routes.");
     await userEvent.click(body().getByRole("button", { name: "Save comment" }));

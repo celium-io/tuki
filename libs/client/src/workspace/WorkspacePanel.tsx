@@ -690,7 +690,7 @@ function Changes(
 
   const doc = useDocument(workspace, props, undefined, review.comment);
   return (
-    <section className="ws-panel" aria-label="Git changes">
+    <section className="ws-panel" aria-label="Git changes" ref={review.panel} tabIndex={-1}>
       {picker}
       {doc.preview}
       {dialog}
