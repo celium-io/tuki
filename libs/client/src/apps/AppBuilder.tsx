@@ -22,7 +22,11 @@ type Props = {
   setup: () => void;
   open: (screen: AppReceipt & { draft: boolean }) => void;
 };
-const useLocal = editorDrafts<{ revision: number | null; design: AppDesign }>();
+const useLocal = editorDrafts<{
+  revision: number | null;
+  design: AppDesign;
+  base: AppDesign | null;
+}>();
 const usePrompt = editorDrafts<string>();
 type DesignWrite = Extract<AppBuilderAction, { type: "save" | "recover" | "restore" | "discard" }>;
 function builder<A extends AppBuilderAction>(action: A) {
@@ -41,8 +45,14 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   const [viewId, select] = useState("");
   const [working, setWorking] = useState("");
   const [hint, setHint] = useState("");
-  const { data, notice } = usePage(builder({ type: "open", target }));
   const write = useWrite();
+  const { data, notice } = usePage(builder({ type: "open", target }), (app) => {
+    write.clear();
+    setHint("");
+    setReceipt(app);
+    select("");
+    show("edit");
+  });
   const guard = useDiscard(!!local, true);
   const transcript = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -63,8 +73,8 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     [remote],
   );
   const base = data?.draft ?? data?.current ?? null;
-  const design = local?.design ?? base;
   const stale = !!local && local.revision !== (target?.revision ?? null);
+  const design = stale ? base : (local?.design ?? base);
   const dirty = !!local;
   const busy = write.busy || !!notice || stale;
   const view = design?.views.find((v) => v.id === viewId) ?? design?.views[0];
@@ -73,7 +83,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     saveLocal(
       JSON.stringify(next) === JSON.stringify(base)
         ? undefined
-        : { revision: target?.revision ?? null, design: next },
+        : { revision: target?.revision ?? null, design: next, base },
     );
   }
   function ask() {
@@ -141,7 +151,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
       open({ ...result, draft: false });
     });
   }
-  const diff = design ? changes(dirty ? base : (data?.current ?? null), design) : [];
+  const diff = design && data && !stale ? changes(dirty ? base : data.current, design) : [];
   return (
     <>
       {guard.dialog}
@@ -161,15 +171,17 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
         )}
       </div>
       <div className="apps-bar">
-        <h2 dir="auto">{design?.name || "Describe your app"}</h2>
+        <h2 dir="auto">{design?.name || (receipt ? "App design" : "Describe your app")}</h2>
         <span className="apps-label">
           {dirty
             ? "Unsaved changes"
             : data?.draft
               ? "Draft"
-              : receipt
-                ? "Version " + receipt.published
-                : "New app"}
+              : !receipt
+                ? "New app"
+                : receipt.published === null
+                  ? "Draft"
+                  : "Version " + receipt.published}
         </span>
         <div className="apps-buttons">
           {local && (
@@ -178,7 +190,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
               disabled={write.busy}
               onClick={() =>
                 guard.confirm(() => {
-                  saveLocal(undefined);
+                  saveLocal(undefined, local);
                   write.clear();
                   select("");
                 })
@@ -215,8 +227,24 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
       </div>
       {notice}
       {write.error && <p role="alert">{write.error}</p>}
-      {stale && (
-        <p role="alert">Another window changed this app. Copy your edits before resetting them.</p>
+      {local && (stale || !data) && (
+        <div className="apps-form">
+          <label>
+            Unsaved design changes
+            <textarea readOnly rows={3} value={changes(local.base, local.design).join("\n")} />
+          </label>
+          <p>
+            {stale && data && "The preview shows the latest design. "}Copy your edits before
+            resetting them.
+          </p>
+          <details className="apps-diff">
+            <summary>Full unsaved design</summary>
+            <label>
+              Design JSON
+              <textarea readOnly rows={6} value={JSON.stringify(local.design, null, 2)} />
+            </label>
+          </details>
+        </div>
       )}
       {hint && <p role="status">{hint}</p>}
       <div className="apps-bar apps-views">
@@ -375,7 +403,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
             select={select}
           />
         )}
-        {panel === "history" && receipt && target && (
+        {panel === "history" && data && receipt && target && (
           <HistoryPanel
             receipt={receipt}
             target={target}

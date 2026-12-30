@@ -566,6 +566,28 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
+    if (text === "pick a marker") {
+      pending = id;
+      send({
+        id: "report",
+        method: "elicitation/create",
+        params: {
+          sessionId,
+          mode: "form",
+          message: "Mark the trail",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              icon: { type: "string", title: "Icon", minLength: 1, maxLength: 1 },
+              color: { type: "string", title: "Color", enum: [" red ", "blue"], default: " red " },
+              note: { type: "string", title: "Note", minLength: 3 },
+            },
+            required: ["icon", "color"],
+          },
+        },
+      });
+      continue;
+    }
     if (text === "pick a report") {
       pending = id;
       send({
