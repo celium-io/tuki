@@ -43,6 +43,8 @@ type Draft = {
   changes: Map<string, { label: string; value: string | boolean }>;
 };
 const useRecordDraft = editorDrafts<Draft>();
+// A form can reopen while its original request still owns the save.
+const usePendingSave = editorDrafts<true>();
 
 function initial(field: AppField, row?: AppRow) {
   const value = row && Object.hasOwn(row.fields, field.id) ? row.fields[field.id] : undefined;
@@ -120,7 +122,7 @@ export function Records({ app, published, view, unavailable, selection, openLate
   const can = (type: AppView["actions"][number]["type"]) =>
     view.actions.some((a) => a.type === type);
   function change(input: AppRecords | (() => AppRecords), saved?: () => void) {
-    void write.run(async () => {
+    return write.run(async () => {
       const action = typeof input === "function" ? input() : input;
       await host.platform.remote.request({
         type: "apps",
@@ -438,10 +440,11 @@ function Editor({
   error: string;
   blocked: ReactNode;
   close: () => void;
-  save: (change: () => AppRecords, saved: () => void) => void;
+  save: (change: () => AppRecords, saved: () => void) => Promise<void>;
 }) {
   const draftKey = JSON.stringify([app, published, view.id, row && key(row)]);
   const [draft, retain] = useRecordDraft(draftKey);
+  const [pending, markPending] = usePendingSave(draftKey);
   const guard = useDiscard(!!draft, true);
   function remember(field: AppField, value: string | boolean) {
     const changes = new Map(draft?.changes);
@@ -475,12 +478,13 @@ function Editor({
             className="apps-form"
             onSubmit={(e) => {
               e.preventDefault();
-              if (blocked) return;
+              if (blocked || pending) return;
               const data = new FormData(e.currentTarget);
-              save(
+              markPending(true);
+              void save(
                 () => edit(view.fields, data, row),
                 () => retain(undefined, draft),
-              );
+              ).finally(() => markPending(undefined));
             }}
           >
             <Dialog.Title>{row ? "Edit record" : "Add record"}</Dialog.Title>
@@ -505,7 +509,7 @@ function Editor({
                 <button className="soft-btn" type="button" onClick={dismiss}>
                   Cancel
                 </button>
-                <button className="primary-btn" disabled={!!blocked}>
+                <button className="primary-btn" disabled={!!blocked || pending}>
                   Save record
                 </button>
               </div>

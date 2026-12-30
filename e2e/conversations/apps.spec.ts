@@ -567,8 +567,12 @@ test("a delayed create reply cannot clear newer input or replay the record", asy
   await expect(desktop.getByText("First flask")).toBeVisible();
   await cycle(desktop, page);
   await button(page, "Add record").click();
+  await expect(product(page)).toHaveValue("First flask");
+  await expect(button(page, "Save record")).toBeDisabled();
   await product(page).fill("Second flask");
+  await expect(button(page, "Save record")).toBeDisabled();
   await held.evaluate((g) => g.resume());
+  await expect(button(page, "Save record")).toBeEnabled();
   await cycle(desktop, page);
   await button(page, "Add record").click();
   await expect(product(page)).toHaveValue("Second flask");
