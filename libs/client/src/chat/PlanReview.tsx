@@ -4,7 +4,7 @@ import type { PlanComment as SavedComment } from "@tuki/protocol";
 import { MessagesSquare, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { hasWorkspaceCode, useHost } from "../host/host";
-import { usePlanDraft, type PlanReviewDraft } from "../host/UnsavedEdits";
+import { editSource, usePlanDraft, type PlanReviewDraft } from "../host/UnsavedEdits";
 import { shorten } from "../model/activity";
 import { CommentForm, useCommentForm } from "./CommentForm";
 import { inCurrentSession, type Entry, type Thread } from "./history";
@@ -88,7 +88,10 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
   if (!selected || secondary) return {};
 
   function update(next: PlanReviewDraft, expected = review) {
-    write(next.notes.length ? { ...next, title: thread.title } : undefined, expected);
+    write(
+      next.notes.length ? { ...next, source: expected?.source ?? editSource(host, id) } : undefined,
+      expected,
+    );
   }
 
   function close() {
@@ -116,7 +119,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
         feedback: planFeedback(note),
       };
     });
-    const pending = { notes, title: thread.title, saving: true };
+    const pending = { notes, source: review.source, saving: true };
     write(pending, review);
     function finish(next: PlanReviewDraft) {
       update(next, pending);
@@ -342,7 +345,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                   <CommentForm
                     form={discard.form}
                     threadId={id}
-                    title={thread.title + " · " + planLabel(open)}
+                    detail={planLabel(open)}
                     quote={planQuote(open)}
                     initial={editing?.comment}
                     validate={(comment) => planCommentError(budget, comment)}

@@ -666,6 +666,13 @@ const fixtures: Record<string, Fixture> = {
     padding: "10px 0 0",
     keepFocus: true,
   },
+  "queue-review": {
+    story: "workspace-client--review-queue",
+    crop: ".prompt-queue",
+    width: 560,
+    margin: 19,
+    padding: "20px",
+  },
   queue: {
     story: "workspace-client--edit-queue",
     crop: ".prompt-queue",

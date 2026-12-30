@@ -2,8 +2,8 @@ import { expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { peer } from "@tuki/testing/paths";
-import { openPhone } from "../fixtures/phone-browser.ts";
 import { test } from "../fixtures/scripted-workspace.ts";
+import { openPhone } from "../fixtures/phone-browser.ts";
 
 const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -71,9 +71,15 @@ test("keyboard review keeps private notes until the chosen comment is removed", 
   await expect(review).toBeFocused();
   await expect(message(desktop)).toHaveValue("");
   expect(await canLeave(page)).toBe(false);
+  const kept = "Plan step 1\n> Test routes\nMap the ferry.";
+  await button(page, "Unsaved edits").press("Enter");
+  const copy = dialog.getByRole("textbox");
+  await expect(copy).toHaveAccessibleName("Plan comments · Plan review");
+  await expect(copy).toHaveValue(kept);
+  await button(page, "Close").press("Enter");
   await review.press("Enter");
   await button(page, "Add to draft").press("Enter");
-  await expect(message(desktop)).toHaveValue("Plan step 1\n> Test routes\nMap the ferry.");
+  await expect(message(desktop)).toHaveValue(kept);
   await expect(message(page)).toBeFocused();
   expect(await canLeave(page)).toBe(true);
   expect(await prompts(workspace.dir)).toHaveLength(1);
@@ -121,6 +127,149 @@ test.describe("paired review", () => {
   });
 });
 
+test("unsaved comments follow the thread through matching names and a rename during discard", async ({
+  workspace,
+  page: web,
+  browser,
+}) => {
+  const phone = await browser.newPage({
+    ignoreHTTPSErrors: true,
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  const { desktop, close } = await openPhone(
+    {
+      open: (_, options) =>
+        workspace.open("session-options.ts", { ...options, TUKI_TEST_PREVIEW: "v2-picker-plans" }),
+    },
+    phone,
+  );
+  const pine = "Pine Bridge routes";
+  const plan = "Plan review";
+  const viewers = [desktop, phone];
+  const row = (p: Page, title: string) =>
+    p
+      .getByRole("navigation", { name: p === phone ? "Threads" : "Projects" })
+      .getByText(title, { exact: true });
+  async function send() {
+    await message(web).fill(plan);
+    await button(web, "Send message").click();
+    await expect(button(web, "Comment on step 2")).toBeVisible();
+    await expect(message(web)).toHaveValue("");
+  }
+  async function rename(title: string) {
+    await button(web, "Thread menu").click();
+    await web.getByRole("menuitem", { name: "Rename thread", exact: true }).click();
+    const field = web.getByLabel("Thread title", { exact: true });
+    await field.fill(title);
+    await field.press("Enter");
+    await expect(web.locator(".center .crumb strong")).toHaveText(title);
+  }
+  const dialog = (p: Page) => p.getByRole("dialog", { name: "Unsaved edits" });
+  const confirm = (p: Page) => p.getByRole("dialog", { name: "Discard changes?" });
+  const note = "Plan step 2\n> Update map\nCheck the bus";
+  try {
+    await send();
+    await rename(pine);
+    for (const title of [pine, plan]) {
+      if (title === plan) {
+        await web
+          .getByRole("button", { name: /^New thread in (?!No Project)/ })
+          .first()
+          .click();
+        await expect(web.locator(".center .crumb strong")).toHaveText("New thread");
+        await send();
+      }
+      for (const p of viewers) {
+        if (p === phone) await button(p, "Threads").click();
+        await row(p, title).click();
+        await button(p, "Comment on step 2").click();
+        await p.getByRole("dialog").getByLabel("Comment", { exact: true }).fill("Check the bus");
+        await button(p, "Add comment").click();
+        await expect(button(p, "Review comments (1)")).toBeVisible();
+      }
+    }
+    await rename("Bridge");
+    await row(web, pine).click();
+    await rename(plan);
+    await row(web, "Bridge").click();
+    await rename(pine);
+    await button(phone, "Threads").click();
+    for (const p of viewers) {
+      await expect(row(p, pine)).toBeVisible();
+      await button(p, "Unsaved edits").click();
+      const boxes = dialog(p).getByRole("textbox");
+      await expect(boxes).toHaveCount(2);
+      const discard = dialog(p).getByRole("button", {
+        name: /Discard local copy.*Pine Bridge routes · Copy 2/,
+      });
+      await discard.click();
+      await expect(confirm(p)).toContainText("Plan comments · Pine Bridge routes · Copy 2");
+      await button(p, "Keep editing").click();
+      await expect(boxes.first()).toHaveAccessibleName(/Plan comments · Plan review/);
+      await expect(boxes.last()).toHaveAccessibleName(/Plan comments · Pine Bridge routes/);
+      await expect(boxes.first()).toHaveValue(note);
+      await expect(boxes.last()).toHaveValue(note);
+      await discard.click();
+      await expect(confirm(p)).toContainText(pine);
+    }
+    await rename(plan);
+    for (const p of viewers) {
+      await expect(confirm(p)).toHaveCount(0);
+      const boxes = dialog(p).getByRole("textbox");
+      await expect(boxes).toHaveCount(2);
+      await button(p, "Close").click();
+      await button(p, "Unsaved edits").click();
+      for (const number of [1, 2]) {
+        const name = "Plan comments · Plan review · Copy " + number;
+        await expect(dialog(p).getByRole("textbox", { name, exact: true })).toHaveValue(note);
+        await expect(button(p, "Discard local copy · Unsaved edits · " + name)).toBeEnabled();
+      }
+    }
+    await rename("Bridge\u202e");
+    const bridge = "Plan comments · Bridge · Copy 2";
+    await expect(dialog(phone).getByRole("textbox", { name: bridge, exact: true })).toHaveValue(
+      note,
+    );
+    await button(phone, "Discard local copy · Unsaved edits · " + bridge).tap();
+    await expect(confirm(phone)).toContainText(bridge);
+    await rename("Bridge");
+    await expect(confirm(phone)).toHaveCount(0);
+    await phone.setViewportSize({ width: 320, height: 640 });
+    const longTitle = "Bridge".repeat(20);
+    await rename(longTitle);
+    await dialog(phone)
+      .getByRole("button", { name: /Discard local copy.*BridgeBridge/ })
+      .tap();
+    await expect(confirm(phone)).toContainText(longTitle);
+    expect(await confirm(phone).evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(
+      true,
+    );
+    await button(phone, "Keep editing").tap();
+    await rename(pine);
+    for (const p of viewers) {
+      await dialog(p)
+        .getByRole("button", { name: /Discard local copy.*Pine Bridge routes/ })
+        .click();
+      await expect(confirm(p)).toContainText("Pine Bridge routes · Copy 2");
+      await button(p, "Discard changes").click();
+      const kept = dialog(p).getByRole("textbox");
+      await expect(kept).toHaveAccessibleName(/Plan comments · Plan review/);
+      await expect(kept).toHaveValue(note);
+      await button(p, "Close").click();
+      if (p === phone) await button(p, "Back to chat").click();
+      await expect(button(p, "Review comments (1)")).toHaveCount(0);
+      if (p === phone) await button(p, "Threads").click();
+      await row(p, plan).click();
+      await button(p, "Review comments (1)").click();
+      await expect(p.getByRole("dialog")).toContainText("Check the bus");
+    }
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
+
 test("plan feedback leaves a live approval and queue untouched in a narrow pane", async ({
   workspace,
   page,
@@ -151,7 +300,7 @@ test("plan feedback leaves a live approval and queue untouched in a narrow pane"
   for (const viewer of [desktop, page]) {
     await expect(message(viewer)).toHaveValue("Plan step 2\n> Notify team\nWait for the report.");
     await expect(button(viewer, "Allow once")).toBeEnabled();
-    await expect(button(viewer, "Edit queued prompt")).toHaveCount(0);
+    await expect(viewer.getByRole("region", { name: "Queued messages" })).toHaveCount(0);
     await expect(viewer.locator(".message.user")).toHaveCount(1);
   }
   await button(desktop, "Deny").click();
@@ -222,6 +371,14 @@ test("a lost plan feedback reply cannot replay a saved note after another viewer
   await expect(web.getByRole("dialog").getByRole("alert")).toContainText("Check your draft");
   expect(await canLeave(web)).toBe(false);
   expect(attempts).toBe(1);
+  await button(web, "Back").click();
+  await button(web, "Unsaved edits").click();
+  const recovery = web.getByRole("dialog", { name: "Unsaved edits" });
+  await expect(
+    recovery.getByRole("textbox", { name: "Plan comments · Plan review", exact: true }),
+  ).toHaveValue(note);
+  await recovery.getByRole("button", { name: "Close", exact: true }).click();
+  await button(web, "Review comments (1)").click();
   await button(web, "Add to draft").click();
   await expect(web.getByRole("dialog")).toHaveCount(0);
   expect(await canLeave(web)).toBe(true);
