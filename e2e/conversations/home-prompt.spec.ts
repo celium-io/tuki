@@ -81,7 +81,9 @@ test("a hidden or disabled Home leaves a private copy until confirmed discard", 
   page.on("websocket", (socket) => {
     socket.on("framesent", ({ payload }) => {
       frames++;
-      if (/morning crossings|"newThread"|"newScratch"|"submit"/.test(String(payload)))
+      if (
+        /morning crossings|"openHomeDraft"|"newThread"|"newScratch"|"submit"/.test(String(payload))
+      )
         unexpected.push("sent");
     });
   });
@@ -140,7 +142,7 @@ test("a pending or rejected open keeps the Home copy", async ({ workspace, page 
     const server = socket.connectToServer();
     socket.onMessage((frame) => {
       const { command, id } = JSON.parse(String(frame));
-      if (command?.type !== "newThread") return server.send(frame);
+      if (command?.type !== "openHomeDraft") return server.send(frame);
       if (++attempts === 1)
         reject.resolve(() => socket.send(JSON.stringify({ id, error: "Project closed." })));
       else socket.send(JSON.stringify({ id, value: null }));
@@ -171,7 +173,8 @@ test("a pending or rejected open keeps the Home copy", async ({ workspace, page 
   await cancelReload(page);
   await expect(prompt(page)).toHaveValue(text);
   await button(page, "Open thread").click();
-  await expect(page.getByRole("alert")).toContainText("couldn't confirm");
+  await expect(page.getByRole("alert")).toContainText("couldn’t confirm");
+  await expect(button(page, "Retry opening")).toBeEnabled();
   await expect(prompt(page)).toHaveValue(text);
   expect(await canLeave(page)).toBe(false);
   expect(attempts).toBe(2);

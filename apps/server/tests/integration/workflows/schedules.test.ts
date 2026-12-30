@@ -108,7 +108,14 @@ test("a scheduled adapter survives its foreground reply until an uncancellable c
     /still active/,
   );
   await assert.rejects(
-    viewer.request({ type: "thread", threadId, action: { type: "deleteThread" } }),
+    viewer.request({
+      type: "thread",
+      threadId,
+      action: {
+        type: "deleteThread",
+        review: (await viewer.request({ type: "threadImpact", threadId })).review,
+      },
+    }),
     /before archiving/,
   );
   await t.waitFor(

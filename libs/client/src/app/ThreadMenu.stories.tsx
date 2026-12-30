@@ -414,7 +414,14 @@ export const RenameThread = meta.story({
     );
   },
 });
-const emptyImpact = { tasks: 0, unfinished: 0, remoteTasks: 0, subthreads: 0, checkout: null };
+const emptyImpact = {
+  review: "original",
+  tasks: 0,
+  unfinished: 0,
+  remoteTasks: 0,
+  subthreads: 0,
+  checkout: null,
+};
 
 const settlement = {
   ...emptyImpact,
@@ -431,24 +438,33 @@ const settlement = {
 };
 
 export const DeleteThread = meta.story({
-  beforeEach() {
-    request.mockResolvedValueOnce({ ...emptyImpact, remoteTasks: 1 });
-  },
   render: () => <ThreadDialog selection={{ thread, type: "delete" }} close={noop} />,
-  play: async ({ userEvent }) => {
+  play: async ({ mount, userEvent }) => {
     const ui = within(document.body);
+    const open = (key: string) =>
+      mount(<ThreadDialog key={key} selection={{ thread, type: "delete" }} close={noop} />);
+    request.mockResolvedValueOnce({ ...emptyImpact, remoteTasks: 1 });
+    await open("busy");
     await expect(await ui.findByRole("dialog")).toHaveTextContent(thread.title);
     await expect(await ui.findByText(/Wait for remote work/)).toBeVisible();
-    await expect(ui.queryByText(/unfinished/)).toBeNull();
-    const remove = ui.getByRole("button", { name: "Delete" });
-    await expect(remove).toBeDisabled();
-    request.mockResolvedValueOnce(emptyImpact);
-    useChats.setState({ taskGraphRevision: "remote-finished" });
-    await waitFor(() => expect(remove).toBeEnabled());
+    const remove = () => ui.getByRole("button", { name: "Delete" });
+    await expect(remove()).toBeDisabled();
+    request.mockResolvedValueOnce({ ...emptyImpact, review: "finished" });
+    useChats.setState({ taskGraphRevision: "finished" });
+    await ui.findByText(/Close and review/);
+    await expect(remove()).toBeDisabled();
     await userEvent.click(ui.getByRole("button", { name: "Cancel" }));
-    await expect(request).not.toHaveBeenCalledWith(threadCommand({ type: "deleteThread" }));
-    await userEvent.click(ui.getByRole("button", { name: "Delete" }));
-    await expect(request).toHaveBeenCalledWith(threadCommand({ type: "deleteThread" }));
+    request.mockResolvedValueOnce(emptyImpact);
+    await open("fresh");
+    await waitFor(() => expect(remove()).toBeEnabled());
+    const command = threadCommand({ type: "deleteThread", review: "original" });
+    await expect(request).not.toHaveBeenCalledWith(command);
+    await userEvent.click(remove());
+    await expect(request).toHaveBeenCalledWith(command);
+    request.mockResolvedValueOnce(emptyImpact);
+    await open("another");
+    await waitFor(() => expect(remove()).toBeEnabled());
+    remove().focus();
   },
 });
 
@@ -499,18 +515,24 @@ export const KeepCheckout = meta.story({
   },
 });
 export const ArchiveTasks = meta.story({
-  beforeEach() {
-    request.mockResolvedValueOnce({ ...emptyImpact, remoteTasks: 1 });
-  },
   render: () => <ThreadDialog selection={{ thread, type: "archive" }} close={noop} />,
-  play: async () => {
-    const dialog = await within(document.body).findByRole("dialog");
-    await within(dialog).findByText(/Archiving leaves remote work running/);
-    await expect(dialog).not.toHaveTextContent(/board/);
-    await expect(within(dialog).getByRole("button", { name: "Archive" })).toBeEnabled();
-    request.mockResolvedValueOnce({ ...emptyImpact, tasks: 3, unfinished: 1 });
+  play: async ({ mount }) => {
+    const open = (key: string) =>
+      mount(<ThreadDialog key={key} selection={{ thread, type: "archive" }} close={noop} />);
+    request.mockResolvedValueOnce({ ...emptyImpact, remoteTasks: 1 });
+    await open("remote");
+    const ui = within(document.body);
+    await ui.findByText(/Archiving leaves remote work running/);
+    const archive = () => ui.getByRole("button", { name: "Archive" });
+    await expect(archive()).toBeEnabled();
+    const changed = { ...emptyImpact, tasks: 3, unfinished: 1, review: "changed" };
+    request.mockResolvedValueOnce(changed);
     useChats.setState({ taskGraphRevision: "local-tasks" });
-    await within(dialog).findByText(/Unfinished tasks stay/);
-    await expect(within(dialog).getByRole("button", { name: "Archive" })).toBeEnabled();
+    await ui.findByText(/Close and review/);
+    await expect(archive()).toBeDisabled();
+    request.mockResolvedValueOnce(changed);
+    await open("fresh");
+    await ui.findByText(/Unfinished tasks stay/);
+    await expect(archive()).toBeEnabled();
   },
 });

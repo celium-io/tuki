@@ -179,14 +179,22 @@ function PhraseManager({
     saved || phrases.length ? undefined : "new",
   );
   const editing = saved ? (saved.phrase ?? "new") : selection;
-  const [deleting, setDeleting] = useState<string>();
+  const [deleting, setDeleting] = useState<PinnedPhrase>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  if (
+    deleting &&
+    !phrases.some(({ id, revision }) => id === deleting.id && revision === deleting.revision)
+  ) {
+    setDeleting(undefined);
+    setError("Deletion canceled. The phrase changed or was removed.");
+  }
   const current = editing === "new" ? undefined : editing;
   const free = slots.filter(
     (slot) => !phrases.some((phrase) => phrase.id !== current?.id && phrase.content.slot === slot),
   );
   async function unpin({ id, revision }: PinnedPhrase) {
+    setDeleting(undefined);
     setBusy(true);
     setError("");
     try {
@@ -195,7 +203,6 @@ function PhraseManager({
         id,
         revision,
       } satisfies WorkspaceCommand);
-      setDeleting(undefined);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not delete this phrase.");
     } finally {
@@ -231,9 +238,9 @@ function PhraseManager({
               <span className="phrase-title" title={phrase.content.text} dir="auto">
                 {title(phrase.content)}
               </span>
-              {deleting === phrase.id ? (
+              {deleting?.id === phrase.id ? (
                 <>
-                  <button className="text-action" disabled={busy} onClick={() => unpin(phrase)}>
+                  <button className="text-action" onClick={() => unpin(deleting)}>
                     Delete
                   </button>
                   <button className="text-action" onClick={() => setDeleting(undefined)}>
@@ -253,7 +260,11 @@ function PhraseManager({
                   <button
                     className="icon"
                     aria-label={"Delete " + title(phrase.content)}
-                    onClick={() => setDeleting(phrase.id)}
+                    disabled={busy}
+                    onClick={() => {
+                      setError("");
+                      setDeleting(phrase);
+                    }}
                   >
                     <Trash2 />
                   </button>

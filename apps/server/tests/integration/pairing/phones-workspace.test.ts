@@ -22,6 +22,54 @@ import { createThread, exchange, freePort, nativeSocket } from "@tuki/testing/ph
 
 useServer();
 
+test("a paired workspace sees the draft preserved by stale Delete and Archive", async (t) => {
+  const profile = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, noAdapters: true, dataDir: profile.path });
+  const { viewer } = await browser(port, false);
+  const threadId = viewer.views[0].selected;
+  const web = await connect(threadId, true);
+  const deletion = await web.request({ type: "threadImpact", threadId });
+  const archive = await viewer.request({
+    type: "threadImpact",
+    threadId,
+    archive: true,
+  });
+  const draft = "Keep the new route";
+  await thread(primary, threadId).act({ type: "setDraft", draft });
+  await t.waitFor(() =>
+    assert.ok(viewer.views.some((v) => v.threads?.[threadId]?.draft === draft)),
+  );
+  await assert.rejects(
+    web.request({
+      type: "thread",
+      threadId,
+      action: { type: "deleteThread", review: deletion.review },
+    }),
+    /review/i,
+  );
+  await assert.rejects(
+    viewer.request({
+      type: "thread",
+      threadId,
+      action: { type: "setArchived", archived: true, review: archive.review },
+    }),
+    /review/i,
+  );
+  const current = (await connect(threadId)).views[0].threads[threadId]!;
+  assert.equal(current.draft, draft);
+  assert.ok(!current.archived);
+  await thread(viewer, threadId).act({ type: "setArchived", archived: true });
+  assert.equal((await connect()).views[0].threads[threadId]?.archived, true);
+  await thread(viewer, threadId).act({ type: "setArchived", archived: false });
+  assert.equal((await connect(threadId)).views[0].threads[threadId]?.draft, draft);
+  await viewer.close();
+});
+
 test("file approvals show removed lines only to viewers with project access", async (t) => {
   const profile = createRpcProfile();
   t.after(async () => {
@@ -335,6 +383,17 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   assert.deepEqual(review.settlement.repositories, []);
   assert.equal(review.tasks, 0);
   assert.equal(review.unfinished, 0);
+  const archive = await viewer.request({
+    type: "threadImpact",
+    threadId,
+    archive: true,
+  });
+  assert.ok(archive.review);
+  assert.equal(archive.tasks, 0);
+  assert.equal(archive.unfinished, 0);
+  assert.equal(archive.remoteTasks, 0);
+  assert.equal(archive.checkout, null);
+  assert.equal(archive.boardReaders, undefined);
   await assert.rejects(viewer.request({ type: "threadImpact", threadId }), /unavailable/);
   assert.equal(viewer.views[0].threads[viewer.views[0].selected]?.lastShare, undefined);
   for (const forbidden of [
@@ -668,6 +727,7 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
     { type: "git", root, action: { type: "reviewDiscard", path: save.path } },
     { type: "file", root, action: { type: "delete", path: save.path, version: "stale" } },
     { type: "repository", root, action: { type: "initialize" } },
+    { type: "repository", root, action: { type: "conflictPreview", path: save.path } },
     {
       type: "repository",
       root,

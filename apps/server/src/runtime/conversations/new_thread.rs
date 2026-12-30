@@ -3,6 +3,121 @@ use serde_json::json;
 use std::sync::Arc;
 
 impl Hub {
+    pub(in crate::runtime) async fn open_home_draft(
+        self: &Arc<Self>,
+        v: &mut Viewer,
+        request_id: String,
+        root: Option<String>,
+        draft: String,
+    ) -> Result<()> {
+        use crate::runtime::{CreateHomeDraft, HomeDraft, LabFeature};
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        use sha2::{Digest, Sha256};
+
+        let key = uuid::Uuid::parse_str(&request_id).map_err(|_| "Invalid draft request.")?;
+        if key.get_version_num() != 4 || key.to_string() != request_id || draft.trim().is_empty() {
+            return Err("Invalid draft request.".into());
+        }
+        self.data.lock().await.require_lab(LabFeature::Home)?;
+        if let Some(path) = &root {
+            self.require_folder(path).await?;
+        }
+        // Bind the original intent to this profile or pairing, without keeping a
+        // second copy of the prompt or exposing a retry key in thread summaries.
+        let pairing = v.role.phone().map(|grant| grant.access().id);
+        let request = URL_SAFE_NO_PAD.encode(Sha256::digest(key.as_bytes()));
+        let fingerprint = URL_SAFE_NO_PAD.encode(Sha256::digest(serde_json::to_vec(&(
+            request_id, pairing, &root, &draft,
+        ))?));
+        // Serialize lookup through publication, including scratch allocation.
+        // Other workspace commands can still run while the filesystem is busy.
+        let _opening = self.home_drafts.lock().await;
+        v.check_connected()?;
+        let receipt = self
+            .store
+            .run(HomeDraft {
+                request: request.clone(),
+                fingerprint: fingerprint.clone(),
+            })
+            .await?;
+        if let Some(id) = receipt.as_str() {
+            let d = self.data.lock().await;
+            v.check_connected()?;
+            d.require_lab(LabFeature::Home)?;
+            let t = d
+                .threads
+                .get(id)
+                .ok_or("The original thread is unavailable.")?;
+            d.check(&t.meta.workspace)?;
+            if t.meta.fields["archived"] == true {
+                return Err("Restore the original thread before retrying.".into());
+            }
+            let same_project = match root {
+                Some(path) => path == t.meta.workspace && !d.is_scratch(&path),
+                None => d.is_scratch(&t.meta.workspace),
+            };
+            if !same_project {
+                return Err("The original thread moved. Open it from Recent work.".into());
+            }
+            // Selection alone preserves later edits and access changes.
+            v.selected = id.to_owned();
+            return Ok(());
+        }
+        let folder = if root.is_none() {
+            Some(projects::scratch_folder().await?)
+        } else {
+            None
+        };
+        let mut d = self.data.lock().await;
+        let connected = v.check_connected();
+        let create: Result<_> = async {
+            connected?;
+            d.require_lab(LabFeature::Home)?;
+            let path = match &folder {
+                Some(folder) => {
+                    d.check_removal(&folder.root)?;
+                    folder.root.clone()
+                }
+                None => {
+                    let path = root.ok_or("Choose a project.")?;
+                    d.check(&path)?;
+                    if d.is_scratch(&path) {
+                        return Err("Start a new No Project conversation in its own folder.".into());
+                    }
+                    path
+                }
+            };
+            let t = d.compose_thread(path, None, json!({"draft":draft}))?;
+            self.store
+                .run(CreateHomeDraft {
+                    request,
+                    fingerprint,
+                    thread: json!(t.meta),
+                    folder: folder.clone(),
+                })
+                .await?;
+            Ok(t)
+        }
+        .await;
+        let t = match create {
+            Ok(t) => t,
+            Err(error) => {
+                drop(d);
+                if let Some(folder) = folder {
+                    let _ = tokio::fs::remove_dir(folder.root).await;
+                }
+                return Err(error);
+            }
+        };
+        v.selected = t.id();
+        if let Some(folder) = folder {
+            d.publish_folder(folder, Some(t));
+        } else {
+            d.threads.insert(t.id(), t);
+        }
+        self.prepare_selection(&mut d, v, true)
+    }
+
     pub(in crate::runtime) async fn open_scratch(
         self: &Arc<Self>,
         v: &mut Viewer,

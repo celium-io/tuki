@@ -713,3 +713,84 @@ test.describe("touch review", () => {
     }
   });
 });
+
+test("deleting a pinned phrase requires the revision reviewed in this viewer", async ({
+  page: web,
+  context,
+  workspace,
+}) => {
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 320, height: 700 });
+  const { desktop, close } = await openPhone(workspace, phone);
+  const row = (page: Page, text: string) =>
+    manager(page)
+      .locator(".row")
+      .filter({ has: page.getByTitle(text, { exact: true }) });
+  const confirm = (page: Page) =>
+    manager(page).getByRole("button", { name: "Delete", exact: true });
+  const arm = async (page: Page, text: string) => {
+    await row(page, text)
+      .getByRole("button", { name: /^Delete / })
+      .click();
+    await expect(confirm(page)).toBeVisible();
+    await expect(manager(page).getByRole("alert")).toHaveCount(0);
+  };
+  const cancelled = async (page: Page) => {
+    await expect(confirm(page)).toHaveCount(0);
+    await expect(manager(page).getByRole("alert")).toContainText("Deletion canceled");
+  };
+  const prefix = "Review the route and check all the trail markers. ".repeat(3);
+  const north = prefix + "north";
+  const west = prefix + "west";
+  const south = prefix + "south";
+  const checkPhone = async (slot: number) => {
+    await phone.reload();
+    await expect(phone.locator("[data-phrase]")).toHaveText([String(slot), "8"]);
+    await expect(button(phone, "Pinned phrase " + slot + ", " + west)).toBeVisible();
+    await expect(button(phone, "Pinned phrase 8, " + south)).toBeVisible();
+  };
+  try {
+    await enable(desktop);
+    await pin(desktop, north, undefined, "7");
+    await pin(desktop, south, undefined, "8");
+    for (const page of [web, desktop]) await button(page, "Manage pinned phrases").click();
+
+    await arm(web, north);
+    await row(desktop, north)
+      .getByRole("button", { name: /^Edit / })
+      .click();
+    await text(desktop).fill(west);
+    await button(desktop, "Save phrase").click();
+    await expect(row(web, west)).toBeVisible();
+    await cancelled(web);
+    await checkPhone(7);
+
+    // Reverse the roles and move the same phrase without changing its text.
+    await arm(desktop, west);
+    await row(web, west)
+      .getByRole("button", { name: /^Edit / })
+      .click();
+    await shortcut(web).selectOption("6");
+    await button(web, "Save phrase").click();
+    await cancelled(desktop);
+    await expect(desktop.locator("[data-phrase='6']")).toBeVisible();
+
+    await arm(web, west);
+    await arm(desktop, west);
+    await confirm(desktop).click();
+    await cancelled(web);
+    await expect(row(desktop, west)).toHaveCount(0);
+    await expect(manager(desktop).getByRole("alert")).toHaveCount(0);
+    await desktop.keyboard.press("Escape");
+    await pin(desktop, west, undefined, "6");
+    await expect(row(web, west)).toBeVisible();
+    await cancelled(web);
+    await arm(web, west);
+    await button(web, "Cancel").click();
+    await expect(confirm(web)).toHaveCount(0);
+    await checkPhone(6);
+  } finally {
+    await phone.close();
+    await close();
+  }
+});

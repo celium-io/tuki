@@ -325,7 +325,7 @@ test("a live workspace exports a reviewed, isolated copy for desktop and web", a
     thread(isolated, child.id).act({ type: "submit", text: draft.draft }),
     /worktree/i,
   );
-  await thread(primary, id).act({ type: "resumeQueue" });
+  await thread(primary, id).act({ type: "resumeQueue", revision: source.outbox.queueRevision! });
   await t.waitFor(
     () =>
       assert.ok(

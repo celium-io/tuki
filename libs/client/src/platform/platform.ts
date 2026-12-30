@@ -199,7 +199,7 @@ export interface Platform {
     start(): Promise<void>;
     resume?(): void;
     canReload?(): boolean;
-    dismissRecovered?(value: string): void;
+    dismissRecovered?(copyId: string): void;
     setDraft(threadId: string, draft: string, files?: import("@tuki/protocol").DraftFile[]): void;
     syncDraft(threadId: string): Promise<void>;
     request<C extends WorkspaceCommand>(command: C): Promise<Reply<C>>;

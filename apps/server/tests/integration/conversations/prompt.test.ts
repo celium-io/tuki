@@ -359,7 +359,8 @@ for (const edit of ["draft", "undo", "queue", "none"]) {
         text: "Changed after queuing",
         links: [],
       });
-    await w.request({ type: "resumeQueue" });
+    if (edit === "queue") await w.wait((c) => c.queue[0]?.revision);
+    await w.resume();
     await t.waitFor(
       () => assert.ok(w.requests().length === 2 || w.entries().some((e) => e.type === "notice")),
       { timeout: 15000 },
@@ -858,7 +859,11 @@ test("an interrupted subthread stays available for recovery when its parent move
     state: { type: "settled" },
     revision: before.initial.threads[parent]!.organizationRevision!,
   });
-  await w.request({ type: "setArchived", archived: true });
+  await w.request({
+    type: "setArchived",
+    archived: true,
+    review: (await w.command({ type: "threadImpact", threadId: parent, archive: true })).review,
+  });
   const after = await w.otherViewer(child);
   after.close();
   const rows = after.initial.threads;

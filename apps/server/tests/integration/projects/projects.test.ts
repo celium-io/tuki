@@ -263,7 +263,7 @@ test("a moved project pauses messages queued in a live session", async (t) => {
   );
   assert.ok(!saw("agent", "Received: Check the map"));
   renameSync(root + "-moved", root);
-  await act({ type: "resumeQueue" });
+  await act({ type: "resumeQueue", revision: saved.outbox.queueRevision! });
   await t.waitFor(() => assert.ok(saw("agent", "Received: Check the map")), {
     timeout: 15000,
   });
