@@ -507,15 +507,19 @@ export const DisconnectWorkspaceFailed = meta.story({
   },
   render: () => <App />,
   play: async ({ canvas, userEvent }) => {
-    const held = Promise.withResolvers<void>();
-    pairedHost.forget.mockReturnValueOnce(held.promise);
+    let reject!: (error: Error) => void;
+    pairedHost.forget.mockReturnValueOnce(
+      new Promise<void>((_, fail) => {
+        reject = fail;
+      }),
+    );
     await userEvent.click(await canvas.findByRole("button", { name: "Disconnect this device" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
     await userEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
     await userEvent.keyboard("{Escape}");
     await expect(dialog.getByRole("button", { name: "Disconnecting…" })).toBeDisabled();
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
-    held.reject(new Error("Private network details"));
+    reject(new Error("Private network details"));
     const alert = await dialog.findByRole("alert");
     await expect(alert).toHaveTextContent("Check Phone access on your computer.");
     await expect(dialog.getByRole("button", { name: "Try again" })).toBeEnabled();
