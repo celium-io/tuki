@@ -6,6 +6,7 @@ import {
   type Locator,
 } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -23,6 +24,7 @@ import { platform } from "../../src/main/registry.ts";
 import { workspaceWindow } from "../../../../e2e/fixtures/desktop-window.ts";
 import { desktopOptions } from "../../../../e2e/fixtures/scripted-workspace.ts";
 import { peer } from "@tuki/testing/paths";
+import type { RunningWebHost } from "@tuki/protocol";
 
 async function reviewAfter(app: ElectronApplication, button: Locator) {
   const [review] = await Promise.all([app.waitForEvent("window"), button.click()]);
@@ -94,16 +96,27 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
     const page = await workspaceWindow(app);
     let reviews = 0;
     app.on("window", () => reviews++);
-    const review = await app.evaluateHandle(() => {
-      const state = { network: 0, finish: () => {} };
-      globalThis.fetch = async (url) => {
-        if (url === "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json")
-          return Response.json({ agents: [] });
-        state.network++;
-        throw new Error("Unexpected network access");
-      };
-      return state;
-    });
+    const descriptor = join(profile, "web.json");
+    const host: RunningWebHost | undefined = existsSync(descriptor)
+      ? JSON.parse(await readFile(descriptor, "utf8"))
+      : undefined;
+    const review = await app.evaluateHandle(
+      (_electron, probe) => {
+        const state = { network: 0, finish: () => {} };
+        const request = globalThis.fetch;
+        globalThis.fetch = async (url, init) => {
+          // Reloads revalidate the fixture's browser host independently of agent setup.
+          if (url === probe && init?.method === "HEAD" && init.redirect === "error")
+            return request(url, init);
+          if (url === "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json")
+            return Response.json({ agents: [] });
+          state.network++;
+          throw new Error("Unexpected network access");
+        };
+        return state;
+      },
+      host ? `http://127.0.0.1:${host.port}/` : null,
+    );
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const records = () => page.evaluate(() => window.tuki.agents.list());
     const cards = page.getByRole("region", { name: "Codex", exact: true });
@@ -269,7 +282,8 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
     await review.evaluate(
       (s, { platform, archive, payload, sha256 }) => {
         let failed = false;
-        globalThis.fetch = async (url) => {
+        const beforeInstall = globalThis.fetch;
+        globalThis.fetch = async (url, init) => {
           if (url === "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json")
             return Response.json({
               agents: [
@@ -281,7 +295,7 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
                 },
               ],
             });
-          if (url !== archive) throw new Error("Unexpected request");
+          if (url !== archive) return beforeInstall(url, init);
           s.network++;
           if (!failed) {
             failed = true;

@@ -6,7 +6,14 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
-import type { LaunchEvent, RunningServer, StartupFailure, PhoneFailure } from "@tuki/protocol";
+import type {
+  LaunchEvent,
+  RunningServer,
+  RunningWebHost,
+  WebHostReady,
+  StartupFailure,
+  PhoneFailure,
+} from "@tuki/protocol";
 import { PROTOCOL_VERSION } from "@tuki/protocol/constants";
 
 export function sourceRuntime(repo: string) {
@@ -221,6 +228,7 @@ export async function launchServer(
   });
   if (port === undefined) return;
   console.info("[tuki] server listening on loopback port", port);
+  const api = { port, pid: child.pid!, launcherPid: hasWeb ? process.pid : null };
   if (hasWeb) {
     // Keep retries and the in-flight child owned by this server, including
     // when Quit races readiness or the delay between two attempts.
@@ -245,7 +253,7 @@ export async function launchServer(
     };
     const launch = async () => {
       if (closing || stopping) return;
-      active = startWeb(node, service, dataDir, port, packaged);
+      active = startWeb(node, service, dataDir, api, packaged);
       try {
         const host = await active;
         if (closing || stopping) return;
@@ -266,7 +274,7 @@ export async function launchServer(
     }
   } else warn(phoneError);
   return {
-    ...connectionInfo(dataDir, port, token, child.pid),
+    ...connectionInfo(dataDir, api, token),
     stop,
     exited,
     warning: () => warning,
@@ -290,10 +298,10 @@ async function startWeb(
   node: string,
   service: string,
   dataDir: string,
-  port: number,
+  api: ApiIdentity,
   packaged: boolean,
 ) {
-  const processHost = spawn(node, [service, String(port), "--optional-phone"], {
+  const processHost = spawn(node, [service, String(api.port), "--optional-phone"], {
     env: {
       ...process.env,
       TUKI_DATA_DIR: dataDir,
@@ -309,14 +317,13 @@ async function startWeb(
     await closed;
     clearTimeout(timer);
   };
-  const ready = new Promise<boolean>((resolve, reject) => {
+  const ready = new Promise<WebHostReady>((resolve, reject) => {
     processHost.once("error", reject);
     processHost.once("close", () => reject(new Error("Browser host failed to start.")));
     createInterface({ input: processHost.stdout }).once("line", (line) => {
       try {
-        const { port, phoneUnavailable } = JSON.parse(line);
-        if (Number.isInteger(port) && port > 0 && port <= 65535)
-          return resolve(phoneUnavailable === true);
+        const event: WebHostReady = JSON.parse(line);
+        if (typeof event.phoneUnavailable === "boolean") return resolve(event);
       } catch {
         /* Fail closed on malformed startup output. */
       }
@@ -325,7 +332,16 @@ async function startWeb(
   });
   const timer = setTimeout(() => processHost.kill(), 10000);
   try {
-    return { phoneUnavailable: await ready, closed, stop };
+    const event = await ready;
+    const host = await browserHost(dataDir, api);
+    if (
+      !host ||
+      host.pid !== processHost.pid ||
+      host.port !== event.port ||
+      host.phoneUnavailable !== event.phoneUnavailable
+    )
+      throw new Error("Browser host identity changed.");
+    return { phoneUnavailable: event.phoneUnavailable, closed, stop };
   } catch (error) {
     await stop();
     throw error;
@@ -334,49 +350,66 @@ async function startWeb(
   }
 }
 
-// The browser can start or exit independently while the desktop keeps the same API socket.
-async function browserOrigin(dataDir: string, apiPort: number, serverPid: number | undefined) {
+type ApiIdentity = Pick<RunningServer, "port" | "pid" | "launcherPid">;
+
+// An independent browser can start or exit while desktop keeps the same API socket.
+async function browserHost(dataDir: string, api: ApiIdentity) {
   try {
-    const info = JSON.parse(await readFile(join(dataDir, "web.json"), "utf8"));
+    const host: RunningWebHost = JSON.parse(await readFile(join(dataDir, "web.json"), "utf8"));
     if (
-      !serverPid ||
-      info.serverPid !== serverPid ||
-      info.apiPort !== apiPort ||
-      !Number.isInteger(info.port) ||
-      info.port <= 0 ||
-      info.port > 65535 ||
-      info.port === apiPort ||
-      !Number.isInteger(info.pid) ||
-      info.pid <= 0 ||
-      info.pid === serverPid
+      host.serverPid !== api.pid ||
+      host.apiPort !== api.port ||
+      (host.launcherPid ?? null) !== (api.launcherPid ?? null) ||
+      !Number.isInteger(host.port) ||
+      host.port <= 0 ||
+      host.port > 65535 ||
+      host.port === api.port ||
+      host.pid === api.pid ||
+      typeof host.phoneUnavailable !== "boolean" ||
+      (host.instanceId != null && !host.instanceId)
     )
       return;
-    process.kill(serverPid, 0);
-    process.kill(info.pid, 0);
-    return "http://127.0.0.1:" + info.port;
+    const processes = [api.pid, host.pid];
+    if (api.launcherPid != null) processes.push(api.launcherPid);
+    for (const pid of processes) {
+      if (!Number.isInteger(pid) || pid <= 0) return;
+      process.kill(pid, 0);
+    }
+    const origin = "http://127.0.0.1:" + host.port;
+    const response = await fetch(origin + "/", {
+      method: "HEAD",
+      redirect: "error",
+      signal: AbortSignal.timeout(1500),
+    });
+    if (
+      response.ok &&
+      response.headers.get("x-tuki-host") === String(host.pid) &&
+      response.headers.get("x-tuki-instance") === (host.instanceId ?? null)
+    )
+      return { ...host, origin };
   } catch {
     // A missing, incomplete or stale browser descriptor does not affect API access.
     return;
   }
 }
 
-function connectionInfo(dataDir: string, port: number, token: string, pid: number | undefined) {
+function connectionInfo(dataDir: string, api: ApiIdentity, token: string) {
   return {
     endpoint: async () => ({
-      url: "ws://127.0.0.1:" + port + "/client",
+      url: "ws://127.0.0.1:" + api.port + "/client",
       token,
-      browserOrigin: await browserOrigin(dataDir, port, pid),
+      browserOrigin: (await browserHost(dataDir, api))?.origin,
     }),
     /** Where this app relays CDP for the native tabs it hosts. */
-    hostUrl: "ws://127.0.0.1:" + port + "/browser/host?token=" + token,
+    hostUrl: "ws://127.0.0.1:" + api.port + "/browser/host?token=" + token,
   };
 }
 export async function existingServer(dataDir: string, packagedVersion?: string) {
   try {
-    const { port, token, pid, serverVersion, protocolVersion }: RunningServer = JSON.parse(
-      await readFile(join(dataDir, "running.json"), "utf8"),
-    );
-    if (!Number.isInteger(port) || !Number.isInteger(pid) || pid <= 0) return;
+    const api: RunningServer = JSON.parse(await readFile(join(dataDir, "running.json"), "utf8"));
+    const { port, token, pid, serverVersion, protocolVersion } = api;
+    if (!Number.isInteger(port) || port <= 0 || port > 65535 || !Number.isInteger(pid) || pid <= 0)
+      return;
     process.kill(pid, 0);
     const response = await fetch("http://127.0.0.1:" + port + "/health", {
       signal: AbortSignal.timeout(1500),
@@ -389,7 +422,7 @@ export async function existingServer(dataDir: string, packagedVersion?: string) 
       (packagedVersion === undefined ||
         (serverVersion === packagedVersion && protocolVersion === PROTOCOL_VERSION))
     ) {
-      return { ...connectionInfo(dataDir, port, token, pid), pid };
+      return { ...connectionInfo(dataDir, api, token), pid };
     }
   } catch {
     /* There is no active server for this profile. */

@@ -43,6 +43,7 @@ fileGroups:
     - "/.gitignore"
     - ".prettierrc.json"
   adapters:
+    - "/libs/testing/web-host.ts"
     - "/libs/testing/package.json"
     - "/libs/testing/paths.ts"
     - "/libs/testing/peers/agent.ts"

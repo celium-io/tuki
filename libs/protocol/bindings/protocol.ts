@@ -642,6 +642,11 @@ export type ReviewedDraft = { draft: string, files: Array<DraftFile>, attachment
  */
 export type RunningServer = { pid: number, port: number, remotePort: number | null, launcherPid: number | null, token: string, clientToken: string, serverVersion: string, protocolVersion: number, };
 
+/**
+ * The local listener in web.json. A standalone launcher can itself be the host.
+ */
+export type RunningWebHost = { pid: number, serverPid: number, launcherPid: number | null, apiPort: number, instanceId?: string | null, port: number, phoneUnavailable: boolean, };
+
 export type ScheduleCreator = { threadId: string, provider: string, pending: boolean, };
 
 export type ScheduleSpec = { model?: string, name: string, root: string, provider: string, prompt: string, timing: Timing, };
@@ -749,6 +754,11 @@ export type VerificationTarget = { linkRevision: string, scope: VerificationScop
 export type ViewerHandshake = { token: string, target?: HostTarget | null, selected?: string | null, watching?: string | null, lastSaved?: string | null, } | { version: number, device: string, target?: HostTarget | null, selected?: string | null, watching?: string | null, lastSaved?: string | null, } | { version: number, cookie: true, target?: HostTarget | null, selected?: string | null, watching?: string | null, lastSaved?: string | null, } | PhonePairing;
 
 export type ViewerSelection = { target?: HostTarget | null, selected?: string | null, watching?: string | null, lastSaved?: string | null, };
+
+/**
+ * First line on the web child's stdout.
+ */
+export type WebHostReady = { port: number, phoneUnavailable: boolean, };
 
 export type WorkEdit = { "action": "create", title: string, } | { "action": "rename", taskId: string, title: string, } | { "action": "delete", taskId: string, } | { "action": "update", taskId: string, status: WorkStatus, };
 
