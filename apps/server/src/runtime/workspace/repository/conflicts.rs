@@ -1,6 +1,6 @@
 use super::super::files;
 use super::{Digest, Hub, Path, Result, Sha256, git};
-use tuki_protocol::{ConflictChoice, ConflictFile, GitProgress, MergeState};
+use tuki_protocol::{ConflictFile, GitProgress, MergeState};
 
 pub(in crate::runtime::workspace) async fn operation(root: &Path) -> Result<Option<GitProgress>> {
     let dir = git(root, &["rev-parse", "--absolute-git-dir"]).await?;
@@ -195,35 +195,4 @@ pub(super) async fn pending(
         can_abort,
         ready,
     }))
-}
-
-pub(super) async fn resolve(
-    root: &Path,
-    state: &MergeState,
-    path: &str,
-    choice: ConflictChoice,
-) -> Result<()> {
-    let file = state
-        .conflicts
-        .iter()
-        .find(|f| f.path == path && f.supported)
-        .ok_or("Review this conflict again before resolving it.")?;
-    let side = match choice {
-        ConflictChoice::Working => None,
-        ConflictChoice::Current => {
-            Some(("--ours", file.code.starts_with('D') || file.code == "UA"))
-        }
-        ConflictChoice::Incoming => {
-            Some(("--theirs", file.code.ends_with('D') || file.code == "AU"))
-        }
-    };
-    if let Some((option, deleted)) = side {
-        if deleted {
-            git(root, &["rm", "-f", "--", path]).await?;
-            return Ok(());
-        }
-        git(root, &["checkout", option, "--", path]).await?;
-    }
-    git(root, &["add", "--", path]).await?;
-    Ok(())
 }

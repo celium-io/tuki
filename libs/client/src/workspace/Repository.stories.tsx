@@ -1,7 +1,7 @@
 import { Conflicts } from "./Conflicts";
 import { expect, fn, waitFor, within } from "storybook/test";
 import { HostContext, localHost } from "../host/host";
-import type { RepositoryInfo, WorkspaceCommand } from "@tuki/protocol";
+import type { ConflictPreview, RepositoryInfo, WorkspaceCommand } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { BranchHistory } from "./BranchHistory";
 import { Repository } from "./Repository";
@@ -21,6 +21,17 @@ const info: RepositoryInfo = {
 const request = fn(async (command: WorkspaceCommand) => {
   if (command.type !== "repository") return;
   if (command.action.type === "inspect") return info;
+  if (command.action.type === "conflictPreview") {
+    const preview: ConflictPreview = {
+      path: command.action.path,
+      review: "binary-review",
+      current: "00 01",
+      incoming: "00 02",
+      working: "00 01",
+      binary: true,
+    };
+    return preview;
+  }
   if (command.action.type === "history")
     return {
       commits: [
@@ -279,6 +290,41 @@ export const Conflict = meta.story({
     await expect(await dialog.findByText("routes.txt")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Abort merge" })).toBeEnabled();
     await expect(dialog.getByRole("button", { name: "Complete merge" })).toBeDisabled();
+    const file = dialog.getByRole("button", { name: /routes.txt/ });
+    let finish!: () => void;
+    request.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve(undefined);
+      }),
+    );
+    await userEvent.click(file);
+    await expect(dialog.getByRole("status")).toHaveTextContent("Reading changes");
+    await expect(dialog.queryByRole("button", { name: "Stage resolution" })).toBeNull();
+    finish();
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("external merge tool");
+    await expect(dialog.queryByRole("button", { name: /Keep .* version/ })).toBeNull();
+    await userEvent.click(file);
+    request.mockResolvedValueOnce({
+      path: "routes.txt",
+      review: "reviewed-saved-copy",
+      current: "Park",
+      incoming: "Lake",
+      working: "Trail",
+      binary: false,
+    });
+    await userEvent.click(file);
+    await expect(
+      await dialog.findByRole("region", { name: "Conflict in routes.txt" }),
+    ).toHaveTextContent("Trail");
+    await userEvent.click(dialog.getByText("Compare with incoming version"));
+    await expect(dialog.getByRole("region", { name: "incoming version" })).toHaveTextContent(
+      "Lake",
+    );
+    await userEvent.click(dialog.getByRole("button", { name: "Stage resolution" }));
+    await expect(dialog.getByRole("button", { name: "Confirm stage resolution" })).toBeEnabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Back" }));
+    await userEvent.click(file);
+    file.blur();
   },
 });
 export const FastForward = meta.story({
@@ -318,7 +364,11 @@ export const PhoneRebase = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Repository" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
     await userEvent.click(await dialog.findByRole("button", { name: /map.bin/ }));
-    await expect(dialog.getByRole("button", { name: "Keep replayed commit" })).toBeEnabled();
+    await expect(await dialog.findByRole("button", { name: "Keep replayed commit" })).toBeEnabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Keep replayed commit" }));
+    await expect(dialog.getByText(/Compare bytes in hexadecimal/)).toHaveTextContent("00 02");
+    await userEvent.click(dialog.getByRole("button", { name: "Back" }));
+    dialog.getByRole("button", { name: /map.bin/ }).focus();
     await expect(dialog.getByText("git rebase --continue")).toBeVisible();
     await expect(dialog.queryByRole("button", { name: "Abort merge" })).toBeNull();
   },
@@ -363,6 +413,16 @@ export const CommitFiles = meta.story({
 });
 
 export const DeletedOnOneSide = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce({
+      path: "map.bin",
+      review: "deleted-review",
+      current: "00 01",
+      incoming: null,
+      working: "00 01",
+      binary: true,
+    });
+  },
   render: () => (
     <div className="ws-repo" style={{ width: "min(520px,100%)" }}>
       <Conflicts
@@ -385,7 +445,7 @@ export const DeletedOnOneSide = meta.story({
   ),
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: /map.bin/ }));
-    await expect(canvas.getByRole("button", { name: "Accept deletion" })).toBeEnabled();
+    await expect(await canvas.findByRole("button", { name: "Accept deletion" })).toBeEnabled();
     await expect(canvas.getByRole("button", { name: "Keep current version" })).toBeEnabled();
     await expect(canvas.queryByRole("button", { name: "Keep incoming version" })).toBeNull();
   },

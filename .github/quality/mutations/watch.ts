@@ -48,7 +48,7 @@ export const watch: MutationSuite = {
     {
       ...watchFiles,
       name: "a watch reply stays with the provider and handoff it was written for",
-      from: "event.destination !== current.destination",
+      from: 'event.destination?.split("\\n", 1)[0] !== current.destination.split("\\n", 1)[0]',
       to: "false",
       message: "a stale reply must never reach another session",
     },

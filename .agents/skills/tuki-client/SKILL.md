@@ -7,6 +7,8 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+Closing Attach once skipped the file destination, and changing threads in the picker left the previous limit error visible. In the [file sharing journey](../../../e2e/conversations/file-destinations.spec.ts), follow focus by keyboard through rejection and cancellation. Hold the reply while typing elsewhere and verify the confirmed destination and file count against a second viewer. A saved queue entry confirms queuing only.
+
 A lost share reply once left both actions available and a second click duplicated the prompt or files. Preserve the original request through reconnect and panel dismissal. In [file delivery](../../../e2e/conversations/share-delivery.spec.ts), drop the request and the reply separately, then check the destination and count the exact agent blocks. In [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts), race viewers and retry after a later share and restart.
 
 Home kept text across navigation but lost it silently on reload because its private store bypassed unsaved edits. Keep local text with the host's editor drafts even while its section is hidden. In the [Home prompt journey](../../../e2e/conversations/home-prompt.spec.ts), type after a real click or tap, dismiss the browser's reload warning and check the text and project. Check that an empty prompt, confirmed handoff, discard and revocation release the warning.
@@ -29,17 +31,25 @@ Clipped queue summaries and file counts once hid the difference between messages
 
 A delayed viewer once sent a draft to a different model. Submit the model ID from the rendered conversation and verify it in Rust. Hold the viewer’s updates through **Done** and **Enter**, then change the model from a second viewer. In [session options](../../../e2e/conversations/session-options.spec.ts), check the draft and count prompts at the adapter before and after an explicit retry. Keep queued changes independent.
 
+A delayed **Resume queue** once sent edited or reordered messages the viewer had never seen. Carry the displayed queue revision with its outbox, including through the watch relay. Check it in Rust before unpausing. Renew item revisions when changing agents because a switch before the first delivery has no handoff entry. Verify both cases in the [agent failure tests](../../../apps/server/tests/integration/conversations/failures.test.ts). In the [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts), swap identical messages and change membership. In the [delayed viewer journey](../../../e2e/conversations/resume-queue.spec.ts), hold incoming frames through Resume and verify that only a fresh click sends the reviewed messages in order. For a successful Resume, wait for the edited row on the viewer that will press it. Another viewer can receive the change first.
+
 After Stop, a paused queue can have a ready session. Checking only idle sessions hid the handoff warning. Use the host’s pending history decision at **Resume queue** because a phone may lack earlier messages. In the [queue handoff journey](../../../e2e/conversations/queue-handoff.spec.ts), reload the phone, check the destination and confirm only the first prompt carries history. Pause again to check that the warning clears.
 
 The Tab hint once covered the end of a suggested prompt. In the [paired phone journey](../../../e2e/pairing/phone.spec.ts), check the text and tap target at 320, 390 and 430 CSS pixels. Verify that tapping inserts a shared draft without sending.
 
 Two saved prompts once looked identical on touch because only a hover title exposed their endings. In the [Stash journey](../../../e2e/conversations/stash.spec.ts), check the full text by touch and keyboard without editing the draft. Insert a new row from another viewer during deletion and verify the reviewed prompt disappears and its neighbor survives reopening.
 
+Stash once left a rejected save above unrelated threads. Keep feedback in the open review and leave other errors intact. In the [Stash feedback tests](../../../e2e/conversations/stash-feedback.spec.ts), lose the request and the reply separately. Check the draft in both viewers before an explicit repeat. A reusable prompt can legitimately appear twice. Stash can work before the scripted agent starts. Wait for its model to appear before testing that nothing reaches the agent.
+
 A late Stash reply once moved focus to Message, so Enter sent the draft instead of opening a preview. Hold the reply while forwarding live patches. Check the next key and the scripted agent's receipts. Remove the focused row from another viewer and check its successor. For a prompt taller than the panel, verify that Cancel is both focused and visible.
 
 A direct model change once left a rejection above every thread. Use the selected conversation’s pending state, keep the draft and allow queued changes to run separately. Check [a held selection](../../../e2e/conversations/session-options.spec.ts) and [a late rejection](../../../libs/client/src/transport/transport.test.ts) after switching threads.
 
 **Send copy** once bypassed a rejected model change because only the destination composer checked the rejection. Guard both sends when they enter the queue. In [the two-viewer test](../../../apps/server/tests/integration/agents/session-options.test.ts), try sending during selection and after rejection, then verify the draft copy and count prompts at the adapter.
+
+A local web reload once lost edits before the save and a second tap discarded an unopened copy. In [phone reliability](../../../e2e/pairing/phone-reliability.spec.ts), hold outgoing drafts and cancel a real reload. Check that the warning ends on acknowledgement or confirmed dismissal. Key copies by stable ID, resolve their source on the current host and repeat a tap at the same point in landscape. Verify the remaining text after reload and [repeat a stale dismissal](../../../libs/client/src/transport/transport.test.ts) with identical text in two threads.
+
+The reconnect warning and expired-link screen both mention a fresh link. In [browser restart tests](../../../e2e/browser/restart.spec.ts), wait for the expiry heading before checking that the recovered text is read-only. The composer still accepts input during reconnect.
 
 ## Choose the owner
 
@@ -90,6 +100,8 @@ Repeated taps on **Find in thread** and **Share conversation** once requested th
 Count in-thread search separately from the screen above it. Opening Threads over search once made the second Back reload the page. In the phone journey, check that the first Back restores the query and the second closes search without replacing the document. Back must respect a dialog's own close action. The [whiteboard journey](../../../e2e/conversations/whiteboard.spec.ts) exercises browser and Android Back separately because Escape only clears a drawing selection.
 
 Code that runs while the phone sleeps cannot trust its timers or its socket. After a long sleep an overdue idle timer fires just as the next request arrives, and a dead connection still looks open. The [watch relay](../../../apps/mobile/watch.ts) asks the server for any answer before it sends something that is never repeated, and its hosts ignore the idle timer while a request is pending. Check a lost connection and a late request in the [relay tests](../../../apps/mobile/watch.test.ts). On a device, lock the phone, wait for two minutes and send from the watch.
+
+A companion once sent a shared `/side` or `/btw` draft and its files to the main agent because the composer skipped command recognition without a side chat callback. Check the destination before enabling Send or Queue. In the [phone journey](../../../e2e/pairing/phone.spec.ts), compare the draft, unchanged suggestion and delivered file at the adapter. Verify the [paired workspace](../../../e2e/pairing/workspace.spec.ts) still opens a separate chat.
 
 Treat layout and available actions separately. A companion can review diffs. A paired browser workspace can also edit supported text files and use Git in the selected project. Terminal access requires a separate grant. Check controls, shortcuts and restored tabs against [platform capabilities](../../../libs/client/src/platform/platform.ts) or a real callback. Compare the [Phone Diff story](../../../libs/client/src/workspace/WorkspacePanel.stories.tsx) with the [paired workspace journey](../../../e2e/pairing/workspace.spec.ts).
 

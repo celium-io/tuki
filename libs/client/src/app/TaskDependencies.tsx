@@ -124,6 +124,11 @@ function GraphDialog(scope: Scope) {
   );
 }
 
+// A remote edit can also mount a picker control. Keep focus if the user has moved on.
+function focusReplacement(control: HTMLElement | null) {
+  if (document.activeElement === document.body) control?.focus();
+}
+
 export function DependencyGraph({
   threadId,
   root,
@@ -280,6 +285,7 @@ export function DependencyGraph({
                   <button
                     className="soft-btn"
                     aria-label={"Add blocker for " + name(task)}
+                    ref={onClose && focusReplacement}
                     disabled={disabled || task.blockers.length >= 64}
                     onClick={() => {
                       setChoice(undefined);
@@ -330,6 +336,7 @@ export function DependencyGraph({
                   {options.length ? (
                     <>
                       <select
+                        ref={onClose && focusReplacement}
                         aria-label="Blocked by"
                         disabled={disabled}
                         value={selected?.taskId ?? ""}
@@ -367,6 +374,7 @@ export function DependencyGraph({
                     <small>No other tasks available.</small>
                   )}
                   <button
+                    ref={onClose && !options.length ? focusReplacement : undefined}
                     className="text-action"
                     disabled={saving}
                     onClick={() => {

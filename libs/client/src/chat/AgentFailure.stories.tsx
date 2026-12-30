@@ -41,6 +41,7 @@ const waiting = {
   ...chat,
   status: "idle",
   paused: true,
+  queueRevision: "reviewed",
   queue,
   options: [],
   canHandoff: true,

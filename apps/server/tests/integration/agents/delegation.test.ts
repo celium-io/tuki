@@ -1719,7 +1719,7 @@ test("stopping the parent discards its wake and preserves a paused user queue", 
     before.outbox.queue.map((q) => q.text),
     ["hold this"],
   );
-  await p.act({ type: "resumeQueue" });
+  await p.act({ type: "resumeQueue", revision: before.outbox.queueRevision! });
   await t.waitFor(() =>
     assert.ok(
       p.client.views.some((v) =>

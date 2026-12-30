@@ -15,6 +15,14 @@ export const queue: MutationSuite = {
     },
     {
       spec: queueClientTest,
+      file: shared.queue,
+      from: "self.queue_revision().as_deref() != Some(revision)",
+      to: "revision.is_empty()",
+      pattern: "^resume requires the reviewed queue in order$",
+      messages: ["Reject resume before releasing a changed queue"],
+    },
+    {
+      spec: queueClientTest,
       file: shared.threadCommands,
       from: /\bgeneration != t\.meta\.draft_generation(?=\s+\|\|)/,
       to: "false",
