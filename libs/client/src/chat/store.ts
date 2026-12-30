@@ -88,6 +88,21 @@ export const chatActions = perHost((host: Host) => {
       })
       .catch(report);
   }
+  function dismissExportError(threadId: string) {
+    const exportErrors = new Map(host.chats.getState().exportErrors);
+    exportErrors.delete(threadId);
+    host.chats.setState({ exportErrors });
+  }
+  async function saveMarkdown(threadId: string, content: string) {
+    const previous = host.chats.getState().exportErrors?.get(threadId);
+    const result = await host.platform.exportThread(content).catch(() => "failed");
+    const { exportErrors } = host.chats.getState();
+    if (result === "failed") {
+      host.chats.setState({ exportErrors: new Map(exportErrors).set(threadId, Symbol()) });
+    } else if (result === "saved" && previous && exportErrors?.get(threadId) === previous) {
+      dismissExportError(threadId);
+    }
+  }
   async function addProject(root: string) {
     navigating();
     await host.platform.remote.request({ type: "addRoot", root });
@@ -552,6 +567,8 @@ export const chatActions = perHost((host: Host) => {
   return {
     loadHistory,
     withHistory,
+    saveMarkdown,
+    dismissExportError,
     addProject,
     chooseProject,
     pendingPaste,

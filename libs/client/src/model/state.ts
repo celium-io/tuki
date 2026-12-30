@@ -100,6 +100,7 @@ export interface State {
   selected: string;
   error?: string;
   errorSource?: { type: "folder" } | { type: "answer"; parentId: string; childId: string };
+  exportErrors?: ReadonlyMap<string, symbol>;
 }
 
 export const isCodex = (t: Thread) => localAgent(t.provider) === "codex";
