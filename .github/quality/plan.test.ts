@@ -1153,6 +1153,7 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   for (const path of [
     "apps/server/src/runtime/workspace/repository.rs",
     "apps/server/src/runtime/workspace/repository/conflicts.rs",
+    "apps/server/src/runtime/workspace/repository/resolution.rs",
     "apps/server/src/runtime/workspace/staging.rs",
     "apps/server/tests/integration/workspace/workspace.test.ts",
   ])

@@ -70,6 +70,71 @@ const waitForAnswer = (t: TestContext, client: RpcClient, answer: string) =>
     { timeout: 15000 },
   );
 
+test("resume requires the reviewed queue in order", async (t) => {
+  const { act, client, threadId } = await conversation(t);
+  await act({ type: "submit", text: "approval" });
+  await t.waitFor(() => assert.ok(latestChat(client, threadId)?.permissions.length));
+  for (const text of ["Check route", "Check route"]) await act({ type: "submit", text });
+  await act({ type: "stop" });
+  await t.waitFor(() => {
+    const chat = latestChat(client, threadId);
+    assert.equal(chat?.status, "ready");
+    assert.equal(chat.paused, true);
+  });
+  const viewer = thread(await connect(threadId), threadId);
+  t.after(() => viewer.client.close());
+  let reviewed = viewer.client.views[0].outbox;
+  const [first, second] = reviewed.queue;
+  assert.ok(first && second && first.id !== second.id);
+  async function change(action: ThreadAction) {
+    const revision = reviewed.queueRevision!;
+    await act(action);
+    const changed = (await snapshot(threadId)).outbox;
+    await assert.rejects(
+      viewer.act({ type: "resumeQueue", revision }),
+      /The queue changed/,
+      "Reject resume before releasing a changed queue",
+    );
+    const after = await snapshot(threadId);
+    assert.equal(after.chat.paused, true);
+    assert.deepEqual(after.outbox, changed);
+    assert.ok(
+      !after.entries.changed.some(([, e]) => e.type === "agent" && e.text.startsWith("Received:")),
+    );
+    reviewed = changed;
+  }
+  await change({
+    type: "moveQueued",
+    id: second.id,
+    order: [first.id, second.id],
+    beforeId: first.id,
+  });
+  await change({ type: "editQueued", id: first.id, text: "Report route", links: [] });
+  await change({
+    type: "editQueued",
+    id: first.id,
+    revision: reviewed.queue[1]!.revision,
+    text: "Report route",
+    links: ["file:///trail.md"],
+  });
+  await change({ type: "submit", text: "Check route" });
+  await change({ type: "removeQueued", id: second.id });
+  await assert.rejects(viewer.actRaw({ type: "resumeQueue" }), /Invalid workspace command/);
+  await act({ type: "setDraft", draft: "Keep this draft" });
+  const revision = reviewed.queueRevision!;
+  await viewer.act({ type: "resumeQueue", revision });
+  await waitForAnswer(t, client, "Received: Check route");
+  const done = await snapshot(threadId);
+  assert.deepEqual(done.outbox.queue, []);
+  assert.equal(done.threads[threadId]?.draft, "Keep this draft");
+  assert.deepEqual(
+    done.entries.changed.flatMap(([, e]) =>
+      e.type === "agent" && e.text.startsWith("Received:") ? [e.text] : [],
+    ),
+    ["Received: Report route", "Received: Check route"],
+  );
+});
+
 test("two viewers edit and move queued prompts without losing files, approval or draft", async (t) => {
   const { act, client, threadId } = await conversation(t);
   const other = thread(await connect(threadId), threadId);
@@ -341,10 +406,14 @@ test("renaming one of two matching destinations invalidates reviewed files and t
   const to = await conversation(t, "Keep this draft");
   const other = await conversation(t, "Another draft");
   for (const destination of [to, other])
-    await destination.act({ type: "renameThread", title: "Review" });
+    await destination.act({
+      type: "renameThread",
+      expectedTitle: "New thread",
+      newTitle: "Review",
+    });
   await from.act({ type: "attachImages", images: [image] });
   const original = (await snapshot(from.threadId)).outbox;
-  await to.act({ type: "renameThread", title: "Revised" });
+  await to.act({ type: "renameThread", expectedTitle: "Review", newTitle: "Revised" });
   const scope = { threadId: from.threadId, root: from.root };
   const graph = () => from.client.request({ type: "taskGraph", ...scope });
   const before = await graph();

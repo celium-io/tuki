@@ -2,12 +2,22 @@ import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Trash2, X } from "lucide-react";
 import type { StashedPrompt, ThreadAction } from "@tuki/protocol";
 import type { Thread } from "./history";
-import { useChatActions } from "./store";
+import { useChatActions, useChats } from "./store";
 import { promptLink, readPrompt } from "./promptLink";
 import "./prompt-tools.css";
 import { useHost } from "../host/host";
 
 export type PromptPanel = "Stash" | "Prompt link";
+type StashAction = Extract<
+  ThreadAction,
+  { type: "stashPrompt" | "restoreStashedPrompt" | "deleteStashedPrompt" }
+>;
+const interrupted = {
+  stashPrompt: "Connection interrupted. Check Stash and the draft before saving again.",
+  restoreStashedPrompt: "Connection interrupted. Check the draft before adding this prompt again.",
+  deleteStashedPrompt: "Connection interrupted. Check Stash before deleting again.",
+};
+
 interface Props {
   panel?: PromptPanel;
   thread: Thread;
@@ -18,7 +28,7 @@ interface Props {
 }
 
 export function PromptTools({
-  thread: { id, draft, handoffPosition },
+  thread: { id, draft, draftGeneration, handoffPosition },
   inputId,
   stash,
   panel,
@@ -27,7 +37,12 @@ export function PromptTools({
 }: Props) {
   const host = useHost();
   const { setDraft } = useChatActions();
-  const [busy, setBusy] = useState(false);
+  const offline = useChats((state) => state.disconnected);
+  const [saving, setSaving] = useState(false);
+  const busy = saving || offline;
+  const attempt = useRef<StashAction | undefined>(undefined);
+  const [failure, setFailure] = useState("");
+  const alert = useRef<HTMLDivElement>(null);
   const empty = !draft.trim();
   // Native disabled drops focus, including when a patch clears the draft before the reply.
   const pending = busy ? { "aria-disabled": true, "data-disabled": true } : undefined;
@@ -39,8 +54,8 @@ export function PromptTools({
   const cancel = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
   const neighbors = useRef<Element[] | null>(null);
-  const [message, setMessage] = useState("");
-  const [link, setLink] = useState("");
+  const [result, setResult] = useState<{ message: string; link?: string }>();
+  const copyRequest = useRef(0);
   const input = () => document.getElementById(inputId) as HTMLTextAreaElement | null;
 
   // Capture focus before React removes a row, including changes from another viewer.
@@ -53,6 +68,25 @@ export function PromptTools({
       neighbors.current = [...rows.slice(index + 1), ...rows.slice(0, index).reverse()];
     };
   }, []);
+
+  useLayoutEffect(() => {
+    setFailure("");
+    return () => {
+      attempt.current = undefined;
+    };
+  }, [review, handoffPosition]);
+
+  useLayoutEffect(() => {
+    alert.current?.scrollIntoView({ block: "nearest" });
+  }, [failure]);
+
+  useLayoutEffect(() => {
+    if (panel !== "Prompt link") return;
+    setResult(undefined);
+    return () => {
+      copyRequest.current++;
+    };
+  }, [panel, draft, draftGeneration]);
 
   useLayoutEffect(() => {
     const candidates = neighbors.current;
@@ -91,12 +125,15 @@ export function PromptTools({
     close();
     input()?.focus();
   }
-  async function edit(button: HTMLButtonElement, action: ThreadAction) {
+  async function edit(button: HTMLButtonElement, action: StashAction) {
     if (busy) return;
+    attempt.current = action;
     returnFocus.current = button;
-    setBusy(true);
+    setSaving(true);
+    setFailure("");
     try {
       await host.platform.remote.request({ type: "thread", threadId: id, handoffPosition, action });
+      if (attempt.current !== action) return;
       // A patch can remove the row before this reply. Never redirect the next Enter.
       if (
         action.type !== "deleteStashedPrompt" &&
@@ -107,26 +144,38 @@ export function PromptTools({
         input()?.focus();
       }
     } catch (error) {
-      host.report(error);
+      if (attempt.current !== action) return;
+      setFailure(
+        host.chats.getState().disconnected
+          ? interrupted[action.type]
+          : error instanceof Error
+            ? error.message
+            : String(error),
+      );
     } finally {
+      attempt.current = undefined;
       returnFocus.current = null;
-      setBusy(false);
+      setSaving(false);
     }
   }
   async function copyLink() {
-    setMessage("");
-    setLink("");
+    const request = ++copyRequest.current;
+    setResult(undefined);
+    function show(message: string, link?: string) {
+      if (request === copyRequest.current) setResult({ message, link });
+    }
     try {
-      const url = promptLink(await host.platform.promptOrigin(), draft);
+      const origin = await host.platform.promptOrigin();
+      if (request !== copyRequest.current) return;
+      const url = promptLink(origin, draft);
       try {
         await navigator.clipboard.writeText(url);
-        setMessage("Link copied. Open it in Tuki on the web or paste into a message.");
+        show("Link copied. Open it in Tuki on the web or paste into a message.");
       } catch {
-        setMessage("Copy the link below.");
-        setLink(url);
+        show("Copy the link below.", url);
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not create a prompt link.");
+      show(error instanceof Error ? error.message : "Could not create a prompt link.");
     }
   }
   if (hash) {
@@ -183,6 +232,11 @@ export function PromptTools({
             </button>
             <small>Saved in this thread. Attachments stay in the draft.</small>
           </div>
+          {failure && (
+            <div className="stash-error" ref={alert} role="alert">
+              {failure}
+            </div>
+          )}
           {stash.map((item, index) => {
             const mode = review?.id === item.id ? review.mode : undefined;
             const textId = `${stashId}-${item.id}`;
@@ -293,17 +347,17 @@ export function PromptTools({
           <button className="soft-btn" disabled={!draft.trim()} onClick={() => void copyLink()}>
             Copy prompt link
           </button>
-          {link && (
+          {result?.link && (
             <input
               aria-label="Prompt URL"
               readOnly
-              value={link}
+              value={result.link}
               onFocus={(event) => event.currentTarget.select()}
             />
           )}
         </>
       )}
-      {message && <small role="status">{message}</small>}
+      {result && <small role="status">{result.message}</small>}
     </div>
   );
 }

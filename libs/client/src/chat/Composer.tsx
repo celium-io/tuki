@@ -37,7 +37,9 @@ import { preparing } from "../model/state";
 import { useViewerPreferences } from "../preferences/store";
 import { type Thread, type UserPrompt, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
+import { RecoveredDrafts } from "../host/UnsavedEdits";
 import { PromptQueue, ShareAttachments, shareTargets } from "./PromptQueue";
+import { preserveNewFocus } from "../app/focusPrompt";
 import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
 import { Question } from "./Question";
 import { questionDrafts } from "./questionDrafts";
@@ -53,6 +55,8 @@ import { pastedPromptHash, promptPrefix } from "./promptLink";
 import { useHost } from "../host/host";
 import { Whiteboard } from "../whiteboard/Whiteboard";
 import { hasSketch } from "../whiteboard/sketches";
+
+const sideCommand = /^\/(?:side|btw)(?:\s+|$)/;
 
 function WhiteboardItem({ id, open }: { id: string; open: () => void }) {
   const host = useHost();
@@ -532,7 +536,14 @@ export function Composer({
   }, [speech, visible, inputId]);
   const localPicker = useState(false);
   const pickerVisibility = modelPicker ?? localPicker;
-  const [sharing, setSharing] = useState<{ ids: string[]; layout: Thread["draftFiles"] }>();
+  const [share, setShare] = useState<{
+    source: string;
+    ids: string[];
+    layout: Thread["draftFiles"];
+  }>();
+  const sharing = share?.source === id ? share : undefined;
+  const [shareResult, setShareResult] = useState<string>();
+  useEffect(() => setShareResult(undefined), [id, thread.draftGeneration]);
   const canShare = useChats(
     (s) => !!images.length && !thread.archived && !!shareTargets(thread, s.threads).length,
   );
@@ -549,7 +560,7 @@ export function Composer({
   const attachMenu = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setTools((previous) => (previous?.id === id ? previous : undefined));
-    setSharing(undefined);
+    setShare(undefined);
     reviewReuse(undefined);
     setBoard((previous) => (previous?.id === id ? previous : undefined));
     if (secondary) return;
@@ -563,13 +574,14 @@ export function Composer({
     window.addEventListener("hashchange", reviewLink);
     return () => window.removeEventListener("hashchange", reviewLink);
   }, [id, secondary]);
-  const commands = onSideChat
-    ? [
-        ...chat.commands.filter((c) => !["/side", "/btw"].includes(commandText(c.name))),
-        { name: "side", description: "Ask in a side chat", hint: "" },
-        { name: "btw", description: "Ask in a side chat", hint: "" },
-      ]
-    : chat.commands;
+  const commands = chat.commands.filter(
+    (c) => thread.sideChat || !sideCommand.test(commandText(c.name)),
+  );
+  if (onSideChat)
+    commands.push(
+      { name: "side", description: "Ask in a side chat", hint: "" },
+      { name: "btw", description: "Ask in a side chat", hint: "" },
+    );
   const suggestions = usePromptSuggestions(thread, commands, inputId, !!onSideChat, editor);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -584,7 +596,6 @@ export function Composer({
   const ticket = chat.uncertainPrompt;
   const agents = useAgents((state) => state.all);
   const hasProvider = agents.some((agent) => agent.enabled && agent.id === thread.provider);
-  const recovered = useChats((s) => s.recoveredDrafts);
   const offline = useChats((s) => s.disconnected);
   const [choice, setChoice] = useState<{
     thread: string;
@@ -654,7 +665,17 @@ export function Composer({
     !thread.worktreeProposal &&
     !reading.length &&
     !recovery.length;
-  const canSend = ready && hasDraft;
+  // A shared main draft keeps its destination even in a viewer without side chats.
+  const side = !thread.sideChat && !chat.suggestedDraftId && sideCommand.exec(draft.trim());
+  const sideBlocked = side && !onSideChat;
+  const sendStatus = !sideBlocked
+    ? status
+    : secondary
+      ? "Open this thread in the main view to start a side chat."
+      : images.length
+        ? "Open a side chat on your computer and attach the files there."
+        : "Start a side chat on your computer. Remove " + side[0].trim() + " to send here.";
+  const canSend = ready && hasDraft && !sideBlocked;
   const queueing = !!chat.applyingModel || (working && !preparing(chat)) || chat.paused || !!ticket;
   const canSuggest = ready && !draft && !images.length && !queueing && !chat.queue.length;
   const [dismissed, setDismissed] = useState<string>();
@@ -686,8 +707,6 @@ export function Composer({
     setBlocked(undefined);
     setSending(true);
     suggestions.dismiss();
-    const side =
-      !chat.suggestedDraftId && onSideChat && /^\/(?:side|btw)(?:\s+|$)/.exec(draft.trim());
     const sendingPrompt =
       side && onSideChat
         ? onSideChat(draft.trim().slice(side[0].length), draft)
@@ -705,7 +724,7 @@ export function Composer({
   }
   function phraseAction(text: string) {
     // Never replace work in progress. A side chat command also needs a draft to review.
-    if (!ready || hasDraft || /^\/(?:side|btw)(?:\s|$)/.test(text)) return "Insert";
+    if (!ready || hasDraft || sideCommand.test(text.trimStart())) return "Insert";
     return queueing ? "Queue" : "Send";
   }
   function sendPhrase(text: string) {
@@ -816,20 +835,7 @@ export function Composer({
             )}
           </div>
         )}
-        {!secondary &&
-          recovered?.map((text, index) => (
-            <details className="queued" key={index}>
-              <summary>Unsynced text from a changed conversation</summary>
-              <p>Check the conversation before copying this text. It may already have been sent.</p>
-              <pre dir="auto">{text}</pre>
-              <button
-                className="soft-btn"
-                onClick={() => host.platform.remote.dismissRecovered?.(text)}
-              >
-                Discard local copy
-              </button>
-            </details>
-          ))}
+        {!secondary && <RecoveredDrafts />}
         <PromptQueue key={id} id={id} chat={chat} />
         {speech && (
           <div className="queued speech-review">
@@ -957,6 +963,11 @@ export function Composer({
               </Dialog.Portal>
             </Dialog.Root>
           )}
+          {(sharing || shareResult) && (
+            <small role="status" aria-atomic="true" className="share-result">
+              {shareResult}
+            </small>
+          )}
           {sharing && (
             <ShareAttachments
               thread={thread}
@@ -964,7 +975,11 @@ export function Composer({
               files={sharing.ids}
               layout={sharing.layout}
               reading={!!reading.length}
-              close={() => setSharing(undefined)}
+              close={(result, returnFocus = true) => {
+                setShare(undefined);
+                setShareResult(result);
+                if (returnFocus) attachMenu.current?.focus();
+              }}
             />
           )}
           {open && (
@@ -1140,9 +1155,9 @@ export function Composer({
               {configureAgents ? modelError : "Choose a model on your computer before sending."}
             </div>
           )}
-          {!pickerVisibility[0] && !modelError && status && (
+          {!pickerVisibility[0] && !modelError && sendStatus && (
             <div role="status" className="model-notice">
-              {status}
+              {sendStatus}
             </div>
           )}
           <div className="compose-tools row">
@@ -1162,7 +1177,12 @@ export function Composer({
                 <Paperclip />
               </Menu.Trigger>
               <Menu.Portal>
-                <Menu.Content className="popup" align="start" sideOffset={8}>
+                <Menu.Content
+                  className="popup"
+                  align="start"
+                  sideOffset={8}
+                  onCloseAutoFocus={preserveNewFocus}
+                >
                   <Menu.Label>Prompt shortcuts</Menu.Label>
                   <div className="prompt-hints">
                     / commands · $ skills{capabilities.browseProject && " · @ files and chats"}
@@ -1177,12 +1197,14 @@ export function Composer({
                   {capabilities.shareAttachments && !!images.length && !sharing && (
                     <Menu.Item
                       disabled={!canShare || !!reading.length}
-                      onSelect={() =>
-                        setSharing({
+                      onSelect={() => {
+                        setShareResult(undefined);
+                        setShare({
+                          source: id,
                           ids: images.map((file) => file.id),
                           layout: thread.draftFiles,
-                        })
-                      }
+                        });
+                      }}
                     >
                       <Forward />
                       Share files

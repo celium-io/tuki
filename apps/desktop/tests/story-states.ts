@@ -217,6 +217,7 @@ const required = new Set([
   "workspace-home--paused-automation",
   "workspace-home--projects",
   "workspace-home--prompt-in-project",
+  "workspace-home--recover-prompt",
   "workspace-home--saved-layout",
   "workspace-home--turned-off",
   "workspace-icon-picker--keyboard",
@@ -428,6 +429,9 @@ export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
       assert.deepEqual(
         result,
         {
+          discardedCopies: [["map"]],
+          neighborOpen: false,
+          expiredCopy: "Check the crossing",
           exposed: false,
           expiredMain: "Review the trail map",
           expiredSide: "Check the bridge",
@@ -722,6 +726,13 @@ export async function checkStoryResult(page: Page, id: string) {
   const confirm = confirmations.get(id);
   if (confirm) return expect(button(confirm)).toBeEnabled();
   switch (id) {
+    case "workspace-home--recover-prompt":
+      await expect(page.getByRole("textbox", { name: "Home prompt · trails" })).toHaveValue(
+        "Check tides\nand wind",
+      );
+      return expect(
+        button("Discard local copy · Unsaved edits · Home prompt · trails"),
+      ).toBeEnabled();
     case "workspace-personal-apps--builder-unavailable":
       await expect(page.getByText(/No verified builder agent/)).toBeVisible();
       await expect(page.getByLabel("Message builder")).toHaveCount(0);

@@ -38,6 +38,22 @@ impl Entry {
 }
 
 impl Thread {
+    // Every edit replaces the item's revision. Hash only the ordered identities
+    // so a review fits on a watch and never copies prompt or attachment bytes.
+    pub(in crate::runtime) fn queue_revision(&self) -> Option<String> {
+        if self.outbox.queue.is_empty() {
+            return None;
+        }
+        let ordered: Vec<_> = self
+            .outbox
+            .queue
+            .iter()
+            .map(|item| (&item.id, &item.revision, &item.next_model))
+            .collect();
+        let bytes = serde_json::to_vec(&ordered).ok()?;
+        Some(URL_SAFE_NO_PAD.encode(Sha256::digest(bytes)))
+    }
+
     pub(in crate::runtime) async fn append_plan_comments(
         &mut self,
         store: &Store,

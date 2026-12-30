@@ -46,6 +46,7 @@ export interface Conversation {
   commands: SlashCommand[];
   contextRevision?: string;
   nextModel?: import("@tuki/protocol").NextModel;
+  queueRevision?: string;
   queue: (Prompt & {
     id: string;
     revision?: string;
@@ -73,9 +74,12 @@ export interface Conversation {
   details?: Extract<ServerMessage, { type: "sessionDetails" }>;
   listing?: Extract<ServerMessage, { type: "sessions" }> & { requestId: string };
 }
+export type RecoveredDraft = { id: string; threadId?: string; text: string };
+
 export interface State {
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
+  loadingHistory?: ReadonlySet<string>;
   supportsVisibility?: boolean;
   hostWarning?: string;
   expiredDrafts?: { id: string; title: string; draft: string }[];
@@ -96,7 +100,7 @@ export interface State {
   automatedWorktrees?: string[];
   unavailableFolders?: ReadonlySet<string>;
   threads: Record<string, Thread>;
-  recoveredDrafts?: string[];
+  recoveredDrafts?: RecoveredDraft[];
   hiddenThreadIds?: ReadonlySet<string>;
   chats: Record<string, Conversation>;
   selected: string;

@@ -205,7 +205,9 @@ export const DelegatedQueue = meta.story({
 });
 const queued = { id: "next", text: "Check the trail", revision: "first" };
 function pausedQueue() {
-  useChats.setState({ chats: { demo: { ...chat, paused: true, queue: [queued] } } });
+  useChats.setState({
+    chats: { demo: { ...chat, paused: true, queue: [queued], queueRevision: "reviewed" } },
+  });
 }
 export const PausedQueue = meta.story({
   beforeEach: pausedQueue,
@@ -214,7 +216,9 @@ export const PausedQueue = meta.story({
     await expect(canvas.getByText(queued.text)).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Queue message" })).toBeDisabled();
     await userEvent.click(canvas.getByText("Resume queue"));
-    await expect(request).toHaveBeenCalledExactlyOnceWith(threadCommand({ type: "resumeQueue" }));
+    await expect(request).toHaveBeenCalledExactlyOnceWith(
+      threadCommand({ type: "resumeQueue", revision: "reviewed" }),
+    );
   },
 });
 export const PhoneHandoffResume = meta.story({

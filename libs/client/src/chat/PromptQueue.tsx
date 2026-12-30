@@ -1,7 +1,15 @@
 import { startingFirstSend } from "../model/state";
 import { createStore, useStore } from "zustand";
 import { ReplyLost } from "../platform/platform";
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ArrowDown, ArrowUp, ArrowUpToLine, ChevronDown, Pencil, X } from "lucide-react";
 import type { AttachmentShare, ThreadAction } from "@tuki/protocol";
 import type { Thread } from "./history";
@@ -12,7 +20,7 @@ import { moveFile } from "./promptText";
 import "./prompt-queue.css";
 import { perHost, useHost } from "../host/host";
 import { editSource, useQueueEdit, type QueueEdit } from "../host/UnsavedEdits";
-import { ThreadDestination, useDestination } from "./ThreadDestination";
+import { destinationName, ThreadDestination, useDestination } from "./ThreadDestination";
 
 type Queued = Conversation["queue"][number];
 
@@ -135,7 +143,7 @@ export function ResumeQueueButton({
 }
 
 export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
-  const { messageLinks, resumeQueue } = useChatActions();
+  const { messageLinks } = useChatActions();
   const host = useHost();
   // One editor per thread. Keep only changed text and its original target across remounts.
   const [opened, setOpened] = useState<QueueEdit>();
@@ -151,7 +159,15 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
   const locked = pending || !!chat.applyingModel;
   const queue = chat.queue;
   const sending = startingFirstSend(chat);
-  if (!queue.length && !edit) return null;
+  if (!queue.length && !edit)
+    return error ? (
+      <div className="queued" role="alert">
+        {error}
+        <button className="soft-btn" onClick={() => setError("")}>
+          Dismiss
+        </button>
+      </div>
+    ) : null;
   const current = edit && queue.find((item) => item.id === edit.id);
   const changed = !current || current.revision !== edit?.revision;
   const collapsed = queue.length > 3 && !expanded && !edit;
@@ -349,7 +365,13 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
         <ResumeQueueButton
           threadId={id}
           disabled={pending || !!edit}
-          onClick={() => resumeQueue(id)}
+          onClick={() => {
+            if (!chat.queueRevision) {
+              setError("Update Tuki on your computer before resuming the queue.");
+              return;
+            }
+            void run({ type: "resumeQueue", revision: chat.queueRevision });
+          }}
         />
       )}
     </section>
@@ -370,6 +392,7 @@ export function shareTargets(thread: Thread, threads: Record<string, Thread>) {
 type ShareAction = Extract<ThreadAction, { type: "sendAttachments" }> & { share: AttachmentShare };
 type Attempt = {
   action: ShareAction;
+  destination: string;
   handoffPosition?: number;
   provider: string;
   supportsReceipts: boolean;
@@ -393,12 +416,14 @@ export function ShareAttachments({
   files: string[];
   layout?: Thread["draftFiles"];
   reading: boolean;
-  close: () => void;
+  close: (result?: string, returnFocus?: boolean) => void;
 }) {
+  const panel = useRef<HTMLDivElement>(null);
   const threads = useChats((state) => state.threads);
   const source = threads[thread.id];
   const targets = shareTargets(thread, threads);
-  const destination = useDestination(targets);
+  const [error, setError] = useState("");
+  const destination = useDestination(targets, () => setError(""));
   const target = destination.selected;
   const [message, setMessage] = useState("");
   const host = useHost();
@@ -406,7 +431,6 @@ export function ShareAttachments({
   const attempt = useStore(store, (state) => state[thread.id]);
   const pending = !!attempt?.pending;
   const offline = useChats((state) => state.disconnected);
-  const [error, setError] = useState("");
   const unavailable = !targets.length || !source || source.archived || thread.archived;
   const changed =
     JSON.stringify(layout) !== JSON.stringify(thread.draftFiles) ||
@@ -416,16 +440,20 @@ export function ShareAttachments({
   const mounted = useRef<string | undefined>(undefined);
   useEffect(() => {
     mounted.current = thread.id;
+    if (store.getState()[thread.id]) panel.current?.focus();
     return () => {
       mounted.current = undefined;
     };
-  }, [thread.id]);
-  function clear() {
+  }, [store, thread.id]);
+  function clear(result?: string) {
     store.setState({ [thread.id]: undefined });
-    if (mounted.current === thread.id) close();
+    if (mounted.current === thread.id && panel.current)
+      close(result, !result || panel.current.contains(document.activeElement));
   }
   async function send(next: Attempt) {
     if (store.getState()[thread.id]?.pending) return;
+    // Keep focus in the panel while the request disables its controls.
+    panel.current?.focus();
     setError("");
     store.setState({ [thread.id]: { ...next, pending: true } });
     try {
@@ -444,11 +472,18 @@ export function ShareAttachments({
       if (!lost) setError(e instanceof Error ? e.message : String(e));
       return;
     }
-    clear();
+    const total = next.action.attachmentIds.length;
+    const count = total === 1 ? "1 file" : total + " files";
+    clear(
+      next.action.text === null
+        ? `Copied ${count} to the draft in ${next.destination}.`
+        : `Queued ${count} for ${next.destination}.`,
+    );
   }
   const share = (text: string | null) => {
     if (!source || !target || disabled) return;
     return send({
+      destination: destinationName(targets, target),
       provider: source.provider,
       supportsReceipts: target.lastShare !== undefined,
       handoffPosition: source.handoffPosition,
@@ -466,6 +501,18 @@ export function ShareAttachments({
         text,
       },
     });
+  };
+  const panelProps = {
+    ref: panel,
+    tabIndex: -1,
+    className: "share-panel",
+    role: "group",
+    "aria-label": "Share files",
+    onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+      if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+      event.stopPropagation();
+      if (!pending) close();
+    },
   };
   if (attempt?.recovering) {
     const { action } = attempt;
@@ -498,7 +545,7 @@ export function ShareAttachments({
       JSON.stringify(layout ?? []) === JSON.stringify(action.sourceFiles);
     const copy = action.text === null;
     return (
-      <div className="share-panel" role="group" aria-label="Share files">
+      <div {...panelProps}>
         <small role="status" style={{ overflowWrap: "anywhere" }}>
           <strong>
             {!confirmed && (copy ? "Copy to draft · " : "Send copy · ")}
@@ -537,12 +584,17 @@ export function ShareAttachments({
             </button>
           )}
           {!offline && (
-            <button className="soft-btn" disabled={pending} onClick={clear}>
+            <button className="soft-btn" disabled={pending} onClick={() => clear()}>
               {confirmed ? "Done" : "I checked the destination"}
             </button>
           )}
           {!confirmed && (
-            <button className="icon" aria-label="Close sharing" disabled={pending} onClick={close}>
+            <button
+              className="icon"
+              aria-label="Close sharing"
+              disabled={pending}
+              onClick={() => close()}
+            >
               <X />
             </button>
           )}
@@ -552,8 +604,13 @@ export function ShareAttachments({
     );
   }
   return (
-    <div className="share-panel" role="group" aria-label="Share files">
-      <ThreadDestination label="Destination thread" destination={destination} disabled={pending} />
+    <div {...panelProps}>
+      <ThreadDestination
+        label="Destination thread"
+        destination={destination}
+        disabled={pending}
+        autoFocus={!changed}
+      />
       <input
         dir="auto"
         aria-label="Message with files"
@@ -569,14 +626,20 @@ export function ShareAttachments({
         <button className="soft-btn" disabled={disabled} onClick={() => share(message.trim())}>
           Send copy
         </button>
-        <button className="icon" aria-label="Cancel sharing" disabled={pending} onClick={close}>
+        <button
+          className="icon"
+          aria-label="Cancel sharing"
+          disabled={pending}
+          onClick={() => close()}
+        >
           <X />
         </button>
       </div>
       {changed && (
         <small role="alert">Attachments changed. Reopen sharing to review the files.</small>
       )}
-      {error && <small role="alert">{error}</small>}
+      {pending && <small role="status">Sharing files…</small>}
+      {target && error && <small role="alert">{error}</small>}
     </div>
   );
 }

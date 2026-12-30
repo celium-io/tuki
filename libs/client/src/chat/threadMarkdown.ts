@@ -4,8 +4,15 @@ import type { PromptImage } from "@tuki/protocol";
 import { providerName } from "../agents/agents.ts";
 import { delegationNotice, type Thread, type Entry } from "../model/model.ts";
 import type { InstalledAgent } from "../platform/session";
-import { documentMarkdown } from "./documentMarkdown.ts";
-import { childMessages, promptParts, type UserPrompt, wakeLabel } from "./history.ts";
+import { attachmentName, documentMarkdown } from "./documentMarkdown.ts";
+import {
+  childMessages,
+  imageUrl,
+  isTranscriptImage,
+  promptParts,
+  type UserPrompt,
+  wakeLabel,
+} from "./history.ts";
 
 const markdown = unified().use(remarkParse);
 
@@ -31,9 +38,19 @@ function messageMarkdown(text: string) {
 }
 
 function attachment(file: PromptImage) {
-  return file.mimeType.startsWith("image/")
-    ? "![Attachment](data:" + singleLine(file.mimeType) + ";base64," + file.data + ")"
-    : documentMarkdown(file);
+  if (!isTranscriptImage(file.mimeType) || !file.data) return documentMarkdown(file);
+  // Like the viewer, accept wrapped or unpadded base64. Keep Markdown delimiters
+  // out of the destination without decoding a second copy of the image.
+  const data = file.data.replace(/[ \t\n\f\r]/g, "");
+  const remainder = data.length % 4;
+  if (remainder === 1 || (remainder && data.endsWith("=")) || !/^[A-Za-z0-9+/]+={0,2}$/.test(data))
+    return documentMarkdown(file);
+  const url = imageUrl({ mimeType: file.mimeType, data });
+  return "![" + (attachmentName(file) ?? "Attachment") + "](" + url + ")";
+}
+
+function afterText(files?: PromptImage[]) {
+  return files?.length ? "\n\n" + files.map(attachment).join("\n\n") : "";
 }
 
 function promptMarkdown(entry: UserPrompt) {
@@ -43,13 +60,11 @@ function promptMarkdown(entry: UserPrompt) {
   }
   const parts = promptParts(entry, entry.text.length);
   // Preserve inline placement without feeding image bytes to the parser.
-  const probe = parts
-    .map((part) => (typeof part === "string" ? part : attachment({ ...part, data: "" })))
+  const rendered = parts.map((part) => (typeof part === "string" ? part : attachment(part)));
+  const probe = rendered
+    .map((text, i) => (typeof parts[i] !== "string" && text.startsWith("![") ? "![]()" : text))
     .join("");
-  return (
-    parts.map((part) => (typeof part === "string" ? part : attachment(part))).join("") +
-    closingFence(probe)
-  );
+  return rendered.join("") + closingFence(probe);
 }
 
 function literalBlock(text: string, language = "") {
@@ -66,7 +81,7 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
       case "delegation":
         return "Subthread: " + singleLine(entry.title);
       case "thought":
-        return "### Reasoning\n\n" + messageMarkdown(entry.text);
+        return "### Reasoning\n\n" + messageMarkdown(entry.text) + afterText(entry.images);
       case "extension":
         return singleLine("Agent extension / " + entry.name + " / " + entry.owner);
       case "work":
@@ -76,7 +91,7 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
           entry.type === "work" && entry.text
             ? literalBlock(entry.text)
             : messageMarkdown(entry.text),
-          ...(entry.attachments ?? []).map((file) => "[" + singleLine(file.mimeType) + "]"),
+          ...(entry.attachments ?? []).map(attachment),
         ]
           .filter(Boolean)
           .join("\n\n");
@@ -85,12 +100,9 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
           "### " + singleLine(entry.title ?? "Subagent"),
           entry.description && messageMarkdown(entry.description),
           entry.transcript && messageMarkdown(entry.transcript),
+          ...(entry.attachments ?? []).map(attachment),
           ...childMessages(entry).map(({ label, text, attachments }) =>
-            [
-              label && "**" + label + "**",
-              messageMarkdown(text),
-              ...attachments.map((file) => "[" + singleLine(file.mimeType) + "]"),
-            ]
+            [label && "**" + label + "**", messageMarkdown(text), ...attachments.map(attachment)]
               .filter(Boolean)
               .join("\n\n"),
           ),
@@ -98,7 +110,7 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
           .filter(Boolean)
           .join("\n\n");
       case "media":
-        return "[" + singleLine(entry.mimeType) + "]";
+        return attachment(entry);
       case "handoff":
         provider = entry.to;
         return singleLine(
@@ -106,7 +118,11 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
         );
       case "agent":
         return (
-          "## " + singleLine(providerName(provider, agents)) + "\n\n" + messageMarkdown(entry.text)
+          "## " +
+          singleLine(providerName(provider, agents)) +
+          afterText(entry.images) +
+          "\n\n" +
+          messageMarkdown(entry.text)
         );
       case "user":
         if (delegationNotice(entry)) return "> " + wakeLabel(entry);
@@ -123,7 +139,8 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
         return (
           singleLine("**" + entry.title + "** (" + entry.status + ")") +
           "\n\n" +
-          literalBlock(entry.detail)
+          literalBlock(entry.detail) +
+          afterText(entry.attachments)
         );
       case "notice":
         return messageMarkdown("> " + entry.text);

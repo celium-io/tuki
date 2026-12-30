@@ -227,7 +227,8 @@ pub enum ThreadAction {
         setup: SessionSetup,
     },
     RenameThread {
-        title: String,
+        expected_title: String,
+        new_title: String,
     },
     SelectModel {
         from: String,
@@ -345,7 +346,9 @@ pub enum ThreadAction {
         turn_id: String,
         text: String,
     },
-    ResumeQueue,
+    ResumeQueue {
+        revision: String,
+    },
     EditQueued {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

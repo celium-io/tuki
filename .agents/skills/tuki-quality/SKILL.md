@@ -160,6 +160,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
+- A collapsed conflict list once authorized replacing a different edit from the one previewed. In the [merge journey](../../../e2e/conversations/merge-conflicts.spec.ts), save a second version before expanding and restore the first before confirming. Check disk and index bytes, then refresh and retry. In the [socket tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), reject the stale preview for every choice, including deletion. Run the merge mutation.
 - In the [paired commit draft test](../../../e2e/pairing/workspace.spec.ts), start in **No Project**, then wait for the intended project path before opening **Changes**. Pairing can already show that path. A late switch can close the panel before the test enters a commit message.
 - A path-only Stage fixture failed to parse before the phone access check ran. Build [permission cases](../../../apps/server/src/runtime/viewers/phones/tests.rs) with typed actions so new required fields break the build. Test malformed requests separately over the socket and run the server unit tests as well as the paired workspace journey.
 - Stage once accepted a newer file at the same path. In the [index tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), change a reviewed blob, its staged base and the clean filter output. Compare the whole index and committed files. In [paired review](../../../e2e/conversations/work-summary.spec.ts), stage and unstage from another viewer with a diff open and check the count through zero. A partially staged file offers both actions. Wait for the staged row to disappear and check the index before staging again.
@@ -176,6 +177,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 - Run `moon run cli:test-startup desktop:test-startup`. Require zero projects then one after adding a folder in the [CLI journey](../../../apps/cli/tests/journey.ts). Filtering scratch folders there must preserve them at first launch and offline reopen in [desktop startup tests](../../../apps/desktop/tests/packaged-startup.test.ts).
 
 ### Browser controls and feedback
+
+- Native `maxLength` cut off task titles before validation and counted supplementary characters twice. In the [task journey](../../../e2e/conversations/delegated-tasks.spec.ts), insert text through the keyboard, check both editors against the server’s character limit and compare the corrected unsent draft on another viewer. Exercise paste and correction in the [activity story](../../../libs/client/src/app/DelegatedTasks.stories.tsx).
 
 - In [launch tests](../../../apps/server/src/browser/chromium.rs), distinguish early browser exit from timeout. Inject private loader text and show only known libraries and install steps. Check download status only on cold install.
 - In the [comparison journey](../../../e2e/browser/comparison.spec.ts), wait for canvas pixels to match the restored viewport before navigating. The button updates before the frame.

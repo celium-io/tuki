@@ -517,28 +517,86 @@ export const ReviewStashDeletion = meta.story({
     await review();
     await userEvent.click(canvas.getByText("Cancel"));
     await expect(canvas.getByText("Add to draft")).toBeEnabled();
+    await expect(request).not.toHaveBeenCalled();
+    useChats.setState({ error: "Another task failed." });
+    for (const rejected of [true, false]) {
+      const held = deferred<void>();
+      request.mockImplementationOnce(async () => {
+        await held.promise;
+        if (rejected) throw new Error("Old review failed.");
+      });
+      await review();
+      await userEvent.click(canvas.getByText("Delete"));
+      await expect(canvas.getByText("Delete")).toHaveAttribute("aria-disabled", "true");
+      await userEvent.click(canvas.getByText("Cancel"));
+      const preview = canvas.getByRole("button", { name: "List the open issues" });
+      await userEvent.click(preview);
+      held.resolve();
+      await waitFor(() =>
+        expect(canvas.getByText("Add to draft")).not.toHaveAttribute("aria-disabled"),
+      );
+      await expect(preview).toHaveAttribute("aria-expanded", "true");
+      await expect(canvas.queryByRole("alert")).toBeNull();
+      await userEvent.click(preview);
+    }
+    request.mockRejectedValueOnce(new Error("Could not delete the prompt."));
+    await review();
+    await userEvent.click(canvas.getByText("Delete"));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Could not delete the prompt.",
+    );
+    await userEvent.click(canvas.getByText("Cancel"));
+    await expect(canvas.queryByRole("alert")).toBeNull();
+    await expect(useChats.getState().error).toBe("Another task failed.");
     await review();
     await expect(canvas.getByText("List the open issues")).toBeVisible();
     await expect(canvas.getByText("Delete")).toBeEnabled();
     await expect(canvas.getByText("Cancel")).toBeEnabled();
-    await expect(request).not.toHaveBeenCalled();
+    await expect(request).toHaveBeenCalledTimes(3);
   },
 });
 
 const link = "https://workshop.example/#prompt=Review%20this";
 export const PromptLinkCopied = meta.story({
   play: async ({ canvas, userEvent }) => {
-    window.tuki.promptOrigin = async () => "https://workshop.example";
-    await userEvent.click(canvas.getByLabelText("Attach"));
-    await userEvent.click(
-      await within(document.body).findByRole("menuitem", { name: "Prompt link" }),
+    const origin = deferred<string>();
+    const write = deferred<void>();
+    window.tuki.promptOrigin = fn(async () => "https://workshop.example").mockReturnValueOnce(
+      origin.promise,
     );
-    const clipboard = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const clipboard = spyOn(navigator.clipboard, "writeText")
+      .mockImplementationOnce(async () => {
+        await write.promise;
+        throw new Error("Denied");
+      })
+      .mockResolvedValue(undefined);
     try {
-      await userEvent.click(canvas.getByText("Copy prompt link"));
+      await userEvent.click(canvas.getByLabelText("Attach"));
+      await userEvent.click(
+        await within(document.body).findByRole("menuitem", { name: "Prompt link" }),
+      );
+      const copy = canvas.getByText("Copy prompt link");
+      const input = canvas.getByRole("textbox", { name: "Message" });
+      await userEvent.click(copy);
+      await userEvent.type(input, " now");
+      origin.resolve("https://workshop.example");
+      await userEvent.click(input);
+      await expect(clipboard).not.toHaveBeenCalled();
+
+      await userEvent.click(copy);
+      await expect(clipboard).toHaveBeenCalledExactlyOnceWith(link + "%20now");
+      await userEvent.clear(input);
+      await expect(copy).toBeDisabled();
+      await userEvent.type(input, "Review this");
+      await expect(clipboard).toHaveBeenCalledTimes(1);
+      await userEvent.click(copy);
       await expect(await canvas.findByRole("status")).toHaveTextContent("Link copied.");
-      await expect(clipboard).toHaveBeenCalledExactlyOnceWith(link);
+      await expect(clipboard).toHaveBeenLastCalledWith(link);
+      write.resolve();
+      await userEvent.unhover(copy);
+      await expect(canvas.getByRole("status")).toHaveTextContent("Link copied.");
       await expect(canvas.queryByLabelText("Prompt URL")).toBeNull();
+      await expect(clipboard).toHaveBeenCalledTimes(2);
       await expect(request).not.toHaveBeenCalled();
     } finally {
       clipboard.mockRestore();
