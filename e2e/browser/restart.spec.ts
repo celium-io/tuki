@@ -31,7 +31,9 @@ test("an old web viewer keeps the unfinished comment when the link expires", asy
   await expect(old.getByRole("alert")).toContainText("fresh link");
   await expect(page.getByRole("button", { name: "Unsaved edits" })).toHaveCount(0);
   await old.getByRole("button", { name: "Unsaved edits" }).click();
-  await expect(old.getByRole("dialog").getByRole("textbox")).toHaveValue(text);
+  const copy = old.getByRole("dialog").getByRole("textbox");
+  await expect(copy).toHaveAccessibleName(/Unfinished comment.*source unavailable.*Plan step 2/);
+  await expect(copy).toHaveValue(text);
   const canLeave = () =>
     old.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
   expect(await canLeave()).toBe(false);

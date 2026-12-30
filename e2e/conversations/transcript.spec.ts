@@ -450,6 +450,61 @@ test("A resize that clamps the end keeps following unless the reader scrolls", a
   await expect(jump).toBeVisible();
 });
 
+test("A shorter measured row preserves follow across attachments and appends", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  const id = await seed(page, workspace.dir);
+  await page.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
+    id,
+  );
+  const latest = page.getByText("Field log 9999");
+  await expect(latest).toBeInViewport();
+  const scroll = page.locator(".transcript-scroll");
+  const jump = button(page, "Jump to latest");
+  for (const change of ["attachment", "append", "scroll up"] as const) {
+    const { correction, gap } = await scroll.evaluate(async (el, change) => {
+      const box = el.parentElement!;
+      const list = el.querySelector<HTMLElement>(".transcript")!;
+      const message = el.querySelector<HTMLElement>('[data-position="9999"]')!;
+      const settle = async () => {
+        for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+      };
+      box.style.paddingBottom = "";
+      message.style.paddingBottom = "36px";
+      await settle();
+      const previous = el.scrollTop;
+      let correction = 0;
+      // Before the scroll reaches the chat, an attachment can shrink the
+      // viewport or two new estimated rows can grow the list.
+      el.addEventListener(
+        "scroll",
+        () => {
+          correction = previous - el.scrollTop;
+          if (change === "attachment") box.style.paddingBottom = "36px";
+          else list.style.height = list.offsetHeight + 192 + "px";
+          if (change === "scroll up") el.scrollBy(0, -600);
+        },
+        { capture: true, once: true },
+      );
+      message.style.paddingBottom = "";
+      await settle();
+      return { correction, gap: el.scrollHeight - el.clientHeight - el.scrollTop };
+    }, change);
+    expect(correction).toBeGreaterThan(30);
+    if (change === "scroll up") {
+      expect(gap).toBeGreaterThan(300);
+      await expect(jump).toBeVisible();
+    } else {
+      expect(gap).toBeLessThan(2);
+      await expect(latest).toBeInViewport();
+      await expect(jump).toHaveCount(0);
+    }
+  }
+});
+
 test("Sending from a search result follows the delayed reply", async ({ workspace }) => {
   const page = await workspace.open(peer);
   const id = await seed(page, workspace.dir);
