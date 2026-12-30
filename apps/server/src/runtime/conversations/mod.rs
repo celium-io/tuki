@@ -271,6 +271,8 @@ pub(super) struct QueuedPrompt {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Outbox {
+    #[serde(skip_serializing)]
+    pub last_share: Option<tuki_protocol::AttachmentShare>,
     // Private receipts are persisted with the draft, never published to viewers.
     #[serde(skip_serializing)]
     plan_receipts: VecDeque<(String, String)>,
@@ -472,6 +474,7 @@ impl Thread {
         json!({
             "id": self.meta.id,
             "plan_receipts": self.outbox.plan_receipts,
+            "last_share": self.outbox.last_share,
             "plan_revision": self.outbox.plan_revision,
             "queue": self.outbox.queue,
             "images": self.outbox.images,
@@ -486,9 +489,16 @@ impl Thread {
                 title: title.clone(),
             })?;
         }
-        self.meta.fields["title"] = json!(title);
+        self.update_title(&title);
         self.meta.fields["customTitle"] = json!(true);
         Ok(())
+    }
+
+    fn update_title(&mut self, title: &str) {
+        if self.meta.fields["title"] != title {
+            self.meta.fields["title"] = json!(title);
+            self.organization_revision = uuid();
+        }
     }
 
     pub(in crate::runtime) async fn change_provider(

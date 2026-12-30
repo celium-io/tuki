@@ -7,11 +7,15 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+A lost share reply once left both actions available and a second click duplicated the prompt or files. Preserve the original request through reconnect and panel dismissal. In [file delivery](../../../e2e/conversations/share-delivery.spec.ts), drop the request and the reply separately, then check the destination and count the exact agent blocks. In [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts), race viewers and retry after a later share and restart.
+
 Disconnect once erased private sketches without warning and left both buttons disabled when the reply stalled. Explain local loss before confirmation, bound the wait and never retry automatically. In the [phone whiteboard tests](../../../e2e/conversations/whiteboard.spec.ts), hold the request through Back and separately drop the reply after delivery. Check local storage, the synced draft and the other device’s access. Revocation and expiry must still clear local work.
 
 Resizing the sidebar or switching hosts once lost a pending disconnect. Keep it with the paired device. In the [workspace test](../../../e2e/pairing/workspace.spec.ts), check keyboard focus while both buttons are disabled and reach retry in a short window. Return from a [linked host](../../../e2e/pairing/hosts.spec.ts) before rejecting the request.
 
 A browser once asked for a fresh link after a proxy outage and kept that warning after the link changed. In the [pairing feedback tests](../../../e2e/pairing/pair-feedback.spec.ts), reject a superseded link, check the alert after editing and retry the same invitation after a temporary failure. Keep session expiry and revocation separate from attempt errors.
+
+A delayed clipboard write once confirmed a replacement pairing code. Keep copy feedback separate from device errors and ignore late results after retry, refresh or expiry. In the [phone link journey](../../../e2e/pairing/phone-link.spec.ts), hold the first write in memory, replace the code and verify that only the new link pairs once. Keep test links out of traces and the system clipboard.
 
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
 
@@ -19,9 +23,13 @@ Clipped queue summaries and file counts once hid the difference between messages
 
 A delayed viewer once sent a draft to a different model. Submit the model ID from the rendered conversation and verify it in Rust. Hold the viewer’s updates through **Done** and **Enter**, then change the model from a second viewer. In [session options](../../../e2e/conversations/session-options.spec.ts), check the draft and count prompts at the adapter before and after an explicit retry. Keep queued changes independent.
 
+After Stop, a paused queue can have a ready session. Checking only idle sessions hid the handoff warning. Use the host’s pending history decision at **Resume queue** because a phone may lack earlier messages. In the [queue handoff journey](../../../e2e/conversations/queue-handoff.spec.ts), reload the phone, check the destination and confirm only the first prompt carries history. Pause again to check that the warning clears.
+
 The Tab hint once covered the end of a suggested prompt. In the [paired phone journey](../../../e2e/pairing/phone.spec.ts), check the text and tap target at 320, 390 and 430 CSS pixels. Verify that tapping inserts a shared draft without sending.
 
 Two saved prompts once looked identical on touch because only a hover title exposed their endings. In the [Stash journey](../../../e2e/conversations/stash.spec.ts), check the full text by touch and keyboard without editing the draft. Insert a new row from another viewer during deletion and verify the reviewed prompt disappears and its neighbor survives reopening.
+
+A late Stash reply once moved focus to Message, so Enter sent the draft instead of opening a preview. Hold the reply while forwarding live patches. Check the next key and the scripted agent's receipts. Remove the focused row from another viewer and check its successor. For a prompt taller than the panel, verify that Cancel is both focused and visible.
 
 A direct model change once left a rejection above every thread. Use the selected conversation’s pending state, keep the draft and allow queued changes to run separately. Check [a held selection](../../../e2e/conversations/session-options.spec.ts) and [a late rejection](../../../libs/client/src/transport/transport.test.ts) after switching threads.
 
@@ -40,6 +48,8 @@ Switching hosts remounts the workspace. Mounting the terminal portal inside that
 Reconnecting preserves a host. Pairing again needs a fresh host and connection because a delayed file read once followed the global platform to the replacement server. An offline start also left a saved selection and pending notification for the next pairing. In the [transport tests](../../../libs/client/src/transport/transport.test.ts), give both hosts the same thread ID and check the first handshake, selection commands and which socket receives the bytes.
 
 Use `host.report` in UI callbacks. A rejected side chat used to overwrite the signed-in host's error. Give each host a separate request spy in the [thread details story](../../../libs/client/src/app/SidePanel.stories.tsx) and verify the recipient and both errors. Scope whole saved records by host too. Disabling the profiler once erased other hosts' timelines during cleanup. Clear saved panel tabs on fresh pairing because restoring a side chat also subscribes to it.
+
+An idle picker once showed models cached by an earlier story in the same window. Reset the session cache before each [agent failure story](../../../libs/client/src/chat/AgentFailure.stories.tsx). Compare the picker in both full Storybook runs because parallel windows can run the stories in different orders.
 
 Storybook configures agents on the local host only. A second host with no configured agents lost the Agent row, and clicking New side chat moved focus in the empty details screenshot. Configure the story host with `setInstalled`, assert the displayed agent and return to the details tab before comparing the original screenshot.
 
@@ -92,6 +102,8 @@ For the project board, keep creation order separate from elapsed time. Starting 
 An agent once changed a shared shortcut and created recurring work without a visible source. In [agent changes](../../../e2e/conversations/agent-changes.spec.ts), undo one setting from the second viewer, pause the schedule and reload. Check the server’s [workspace tool tests](../../../apps/server/tests/integration/agents/agent-tools.test.ts) for intervening edits and durable attribution. Derive the creator’s title from visible threads so a deleted thread never exposes its old title.
 
 ## Protect unfinished edits
+
+My apps once listed only saved names, hiding local designs and making duplicate names indistinguishable. Keep the published app, saved draft and viewer-only builder work separate. In the [Apps journey](../../../e2e/conversations/apps.spec.ts), return to the same library page, resume by app ID alongside template setup, check the unsent follow-up after saving and open same-name drafts by keyboard. Check the other viewer sees only saved work and the [catalog reply](../../../apps/server/tests/integration/workspace/apps.test.ts) contains no records.
 
 Identical titles once hid which thread would receive a file. In [file destinations](../../../e2e/conversations/file-destinations.spec.ts), choose by context, confirm the receiving viewer’s draft and check a second viewer invalidating the task owner. Keep the selected ID through reorderings. A prompt once silently retained unrelated files. Review both lists and release dialog focus before replacing text. A second viewer can show the replacement first. Wait for it in the editor receiving Undo, then check the restored draft in both viewers. A rejected save once left the replacement in memory. [Refuse the write](../../../apps/server/tests/integration/conversations/queue.test.ts) and verify the original text and file positions in a fresh viewer. Find once searched the raw prompt and export used only the file type. Check highlighted filenames in display order and verify the exported names without document bytes.
 

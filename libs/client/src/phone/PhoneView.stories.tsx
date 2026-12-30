@@ -1142,7 +1142,11 @@ export const Conversation = meta.story({
     await userEvent.click(button("Thread options"));
     await expect(canvas.queryByRole("button", { name: "Timeline" })).toBeNull();
     await userEvent.click(button("Share conversation"));
-    await expect(share).toHaveBeenCalledWith(expect.stringContaining("All route checks passed."));
+    await waitFor(() =>
+      expect(share).toHaveBeenCalledExactlyOnceWith(
+        "# Trail map\n\n## You\n\nCheck the new route.\n\n## Codex\n\nThe **river trail** now connects both picnic areas. All route checks passed.",
+      ),
+    );
     await userEvent.click(button("Disconnect this device"));
     await userEvent.click(button("Cancel"));
     await expect(forget).not.toHaveBeenCalled();
