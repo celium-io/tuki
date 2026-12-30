@@ -77,7 +77,8 @@
   background: var(--accent);
 }
 .phone .topbar {
-  height: 52px;
+  min-height: 52px;
+  height: auto;
   padding: 0 8px;
 }
 .phone .icon {
@@ -87,6 +88,12 @@
 .phone-project {
   display: flex;
   align-items: center;
+}
+.phone-title .phone-project small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-height: 4lh;
+  overflow: auto;
 }
 .phone-project .thread-account {
   max-width: 60%;
@@ -150,6 +157,10 @@
 .phone-list button[aria-current="true"] {
   color: var(--accent);
 }
+.phone-list .attention-list small,
+.phone-list .linked-projects summary bdi,
+.phone-list .linked-projects .linked-thread bdi,
+.phone-list .linked-thread bdi small,
 .phone-list .thread-info {
   white-space: normal;
   overflow-wrap: anywhere;

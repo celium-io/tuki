@@ -26,7 +26,7 @@ export interface Host {
     close(): void;
   };
   readonly platform: Platform;
-  readonly report: (error: unknown, folderError?: symbol) => void;
+  readonly report: (error: unknown, source?: State["errorSource"]) => void;
   readonly chats: StoreApi<State>;
   readonly preferences: StoreApi<PreferenceState>;
   readonly agents: StoreApi<AgentState>;
@@ -35,10 +35,10 @@ export interface Host {
 }
 
 export function createHost(id: string, platform: () => Platform, pairing?: string): Host {
-  function report(error: unknown, folderError?: symbol) {
+  function report(error: unknown, source?: State["errorSource"]) {
     // Keep the reconnect warning until dismissed, then show new offline failures.
     const state = host.chats.getState();
-    if (!state.disconnected || !state.error) reportTo(host, error, folderError);
+    if (!state.disconnected || !state.error) reportTo(host, error, source);
   }
   const host: Host = {
     id,
@@ -92,6 +92,7 @@ export const useHost = () => useContext(HostContext) ?? localHost;
 
 // Older hosts only sent display text. Never reinterpret an unfamiliar code as a known failure.
 const legacyErrors: Record<WorkspaceErrorCode, (message: string) => boolean> = {
+  homeLayoutChanged: () => false,
   whiteboardChanged: (message) => message.startsWith("Whiteboard changed"),
   draftChanged: () => false, // Older hosts did not check edit revisions.
   planChanged: (message) => message.startsWith("The plan changed."),
@@ -109,8 +110,8 @@ export function hasWorkspaceCode(error: unknown, code: WorkspaceErrorCode) {
   return "code" in error ? error.code === code : legacyErrors[code](error.message);
 }
 
-export function reportTo(host: Host, error?: unknown, folderError?: symbol) {
-  host.chats.setState({ error: error === undefined ? undefined : String(error), folderError });
+export function reportTo(host: Host, error?: unknown, errorSource?: State["errorSource"]) {
+  host.chats.setState({ error: error === undefined ? undefined : String(error), errorSource });
 }
 /** For errors from the signed-in shell. Views use their own host reporter. */
 export function report(error?: unknown) {

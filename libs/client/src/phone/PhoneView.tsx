@@ -30,7 +30,7 @@ import { ThreadAccount } from "../agents/ThreadAccount";
 import { WorkspacePanel } from "../workspace";
 import { activity, activityTitle } from "../model/activity";
 import { useChats, useChatActions } from "../chat/store";
-import { basename, threadMarkdown } from "../chat/history";
+import { basename, exportMarkdown } from "../chat/history";
 import { useAppearance } from "../preferences/appearance";
 import {
   usePreferences,
@@ -397,7 +397,7 @@ function PhoneWorkspace({
   const error = useChats((s) => s.error);
   const disconnected = useChats((s) => s.disconnected);
   const folder = projectFolders?.find((f) => f.root === thread?.workspace);
-  const label = useProjectLabel();
+  const label = useProjectLabel("compact");
   const icon = useProjectIcon();
   const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
   useEffect(() => {
@@ -521,10 +521,7 @@ function PhoneWorkspace({
             onClick={() =>
               withHistory(
                 selected,
-                (c) =>
-                  void host.platform
-                    .exportThread(threadMarkdown(thread, c.entries, host.agents.getState().all))
-                    .catch(host.report),
+                (c) => void exportMarkdown(host, thread, c.entries).catch(host.report),
               )
             }
           >
@@ -603,7 +600,7 @@ const ThreadList = memo(function ThreadList({
   const requests = useInbox(threads);
   const [search, setSearch] = useState("");
   const [inbox, setInbox] = useState(false);
-  const label = useProjectLabel();
+  const label = useProjectLabel("compact");
   const icon = useProjectIcon();
   const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
   const waiting = requests.items;

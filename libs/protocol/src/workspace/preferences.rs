@@ -55,6 +55,10 @@ pub struct PreferencePatch {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub home_layout: Option<Vec<HomePlacement>>,
+    // Required with home_layout. Compare the saved list before filling missing sections.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_home_layout: Option<Vec<HomePlacement>>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_resume: Option<bool>,

@@ -631,6 +631,12 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await page.getByRole("menuitem", { name: "New side chat" }).click();
       await expect.poll(() => watches.at(-1)).toEqual(expect.any(String));
       await button(phone, "Threads").click();
+      await button(phone, "Inbox 1").click();
+      const waiting = phone.getByRole("region", { name: "Needs attention" });
+      await expect(waiting.getByRole("button", { name: /approval.*studio/i })).toContainText(
+        basename(workspace.dir),
+      );
+      await button(phone, "Inbox 1").click();
       for (const client of [desktop, page, phone]) {
         const list = client.getByRole("region", { name: "studio · Control" });
         await list.getByRole("button", { name: /approval/i }).click();

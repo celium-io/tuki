@@ -40,6 +40,14 @@ export const useDiffDraft = editorDrafts<
 >();
 export const useCommitDraft = editorDrafts<LocalEdit & { message: string }>();
 export const useUnfinishedComment = editorDrafts<LocalEdit & { text: string }>();
+export type QueueEdit = LocalEdit & {
+  id: string;
+  revision?: string;
+  text: string;
+  fileOffsets?: number[];
+  saving?: boolean;
+};
+export const useQueueEdit = editorDrafts<QueueEdit>();
 type Destination = { id: string; title: string };
 export const useShareNote = editorDrafts<LocalEdit & { text: string; destination: Destination }>();
 
@@ -130,8 +138,16 @@ function Edits({ label }: { label: string }) {
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
+  const queued = useQueueEdit.useAll();
   const shares = useShareNote.useAll();
   const edits = [
+    ...queued.map(({ key, value, discard }) => ({
+      key: "queue" + key,
+      label: "Queued message",
+      source: value.source,
+      text: value.text,
+      discard: value.saving ? undefined : discard,
+    })),
     ...shares.map(({ key, value, discard }) => ({
       key: "share" + key,
       label: "Message with files",
@@ -190,6 +206,7 @@ export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
+    useQueueEdit.useCount() +
     useShareNote.useCount() +
     useUnfinishedComment.useCount();
   if (!count) return null;

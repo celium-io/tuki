@@ -23,7 +23,10 @@ export function useWorkspacePage(
   const [page, setPage] = useState<WorkspacePage>();
   const [error, setError] = useState("");
   const [working, setBusy] = useState(false);
-  const [refresh, reload] = useWorkspaceRefresh(root);
+  const [refresh, reload] = useWorkspaceRefresh(
+    root,
+    requested.type === "changes" || (requested.type === "document" && !!requested.revision),
+  );
   const readId = useRef(0);
   const [notice, setNotice] = useState<{
     text: string;
