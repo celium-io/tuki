@@ -99,6 +99,16 @@ export function useNavigation(selected: string, manageHost: boolean) {
       stop();
     };
   }, [onNavigate]);
+  const openActivity = useCallback(
+    (id: string) => {
+      setShowProjects(false);
+      setView(undefined);
+      // A previous switch can still arrive while this row looks selected.
+      void selectThread(id);
+      setActivity(id);
+    },
+    [selectThread],
+  );
   return {
     page,
     setPage,
@@ -110,13 +120,7 @@ export function useNavigation(selected: string, manageHost: boolean) {
     setShowProjects,
     showChat,
     navigate,
-    openActivity: (id: string) => {
-      setShowProjects(false);
-      setView(undefined);
-      // A previous switch can still arrive while this row looks selected.
-      void selectThread(id);
-      setActivity(id);
-    },
+    openActivity,
   };
 }
 

@@ -17,6 +17,7 @@ Run these from the repository root.
 | `moon run website:dev` | Preview the site on port 4321 or the port set in `PORT`. |
 | `moon run website:check` | Check the Astro templates and TypeScript. |
 | `moon run website:build` | Generate static files in `apps/website/dist`. |
+| `moon run website:preview-check` | Build the site and run the [browser checks](tests/preview.ts) without Lighthouse. |
 | `moon run root:capture-website` | Build the page and capture its social and README images in a temporary folder. |
 
 Refresh the [panel images](../../.agents/skills/tuki-docs/SKILL.md#refresh-the-website-images) from Storybook before capturing the finished page.
@@ -60,9 +61,9 @@ pyftsubset site.ttf --layout-features=kern --no-hinting --flavor=woff2 --output-
 
 Run the [Website workflow](../../.github/workflows/website.yml) manually on
 `main` to publish. To also publish pushes that change `apps/website/`, set the
-repository variable `WEBSITE_AUTO_DEPLOY` to `true`. Docs-only changes and shared
-lockfile updates never trigger a website deployment. Pull requests are only
-checked. The workflow serves static files only and needs two repository
+repository variable `WEBSITE_AUTO_DEPLOY` to `true`. Changes limited to preview
+tests, the docs or the shared lockfile never trigger a website deployment.
+Pull requests are only checked. The workflow serves static files only and needs two repository
 secrets: `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` made from
 Cloudflare's **Edit Cloudflare Workers** template, limited to that account and
 the `tuki.run` zone. The docs use the same secrets. Keep credentials out of the

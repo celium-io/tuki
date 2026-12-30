@@ -19,7 +19,7 @@ mod files;
 pub(super) use document::save_document;
 pub(super) use files::file_action;
 mod repository;
-pub(super) use repository::{GIT_JOB_PENDING, GitBusy, git_lock, merging, repository};
+pub(super) use repository::{GIT_JOB_PENDING, GitBusy, git_lock, repository};
 
 const LIMIT: usize = 2 * 1024 * 1024;
 fn relative(path: &str) -> Result<&Path> {
@@ -58,12 +58,13 @@ mod git;
 pub(super) use git::git;
 
 // Read the whole checkout even when the project starts in a subdirectory.
-// With -v, lowercase tags and S can hide local edits from git status.
+pub(super) async fn checkout_root(path: &Path) -> Result<PathBuf> {
+    let top = git(path, &["--no-lazy-fetch", "rev-parse", "--show-toplevel"]).await?;
+    Ok(PathBuf::from(top.trim_end_matches(['\r', '\n'])))
+}
+
 pub(super) async fn tracked_index(path: &Path) -> Option<(PathBuf, String)> {
-    let top = git(path, &["--no-lazy-fetch", "rev-parse", "--show-toplevel"])
-        .await
-        .ok()?;
-    let root = PathBuf::from(top.trim_end_matches(['\r', '\n']));
+    let root = checkout_root(path).await.ok()?;
     let files = git(
         &root,
         &["--no-lazy-fetch", "ls-files", "-z", "-v", "--cached"],
@@ -71,6 +72,32 @@ pub(super) async fn tracked_index(path: &Path) -> Option<(PathBuf, String)> {
     .await
     .ok()?;
     Some((root, files))
+}
+
+#[derive(serde::Serialize)]
+pub(super) enum CheckoutChanges {
+    Clean,
+    Files,
+    Operation(GitProgress),
+}
+
+impl CheckoutChanges {
+    pub(super) fn dirty(&self) -> bool {
+        !matches!(self, Self::Clean)
+    }
+}
+
+// Callers decide whether ignored files matter. Even an empty status can hide
+// edits or a merge resolved entirely with the local version.
+pub(super) async fn checkout_changes(root: &Path, changed: bool) -> Result<CheckoutChanges> {
+    if let Some(operation) = repository::conflicts::operation(root).await? {
+        return Ok(CheckoutChanges::Operation(operation));
+    }
+    if changed {
+        return Ok(CheckoutChanges::Files);
+    }
+    git::check_index(root).await?;
+    Ok(CheckoutChanges::Clean)
 }
 
 async fn changes(root: &Path) -> Result<WorkspaceChanges> {

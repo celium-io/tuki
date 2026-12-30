@@ -148,6 +148,10 @@ test("nightlies compare the entire package against the last published preview", 
   const quality = change(".agents/skills/tuki-quality/SKILL.md");
   assert.equal(build(moon, quality), false, "shared quality guidance");
   for (const path of [
+    "apps/docs/tests/preview.ts",
+    "apps/docs/tests/visuals.ts",
+    "apps/website/tests/preview.ts",
+    ".github/quality/site-preview.ts",
     "apps/website/src/pages/index.astro",
     ".agents/skills/tuki-client/SKILL.md",
     "apps/mobile/README.md",
@@ -176,6 +180,8 @@ test("nightlies compare the entire package against the last published preview", 
     ".github/quality/plan.test.ts",
     ".github/quality/repository/moon.test.ts",
     ".github/quality/repository/config.ts",
+    "apps/cli/src/agents/tests.rs",
+    "libs/testing/npm-packages.json",
     "apps/cli/src/service/tests.rs",
     "apps/cli/src/update/tests.rs",
     "apps/cli/tests/arguments.rs",
@@ -258,7 +264,7 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
     return result;
   }
   const scripts = ".agents/skills/tuki-docs/scripts/";
-  const preview = scripts + "check-preview.ts";
+  const preview = ".github/quality/site-preview.ts";
   const capture = scripts + "capture.ts";
   const staticOnly = {
     groups: [{ name: "verify-static", targets: "root:format root:lint root:typecheck" }],
@@ -272,7 +278,13 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
   for (const name of ["capture", "capture-workspace", "compose-workspace"])
     assert.deepEqual(change(scripts + name + ".ts"), staticOnly);
   const sites = ["docs", "website"];
-  assert.deepEqual(change(preview), { ...staticOnly, sites });
+  for (const site of sites)
+    assert.deepEqual(change("apps/" + site + "/tests/preview.ts"), {
+      ...staticOnly,
+      sites: [site],
+    });
+  assert.deepEqual(change("apps/docs/tests/visuals.ts"), { ...staticOnly, sites: ["docs"] });
+  assert.deepEqual(change(preview), { ...staticOnly, sites, coverage: "server" });
   for (const path of [
     "AGENTS.md",
     "CLAUDE.md",
@@ -302,12 +314,20 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
       mutations: ["stories"],
     },
   );
-  for (const path of [scripts + "unknown.ts", "OTHER.md", "tsconfig.base.json"])
+  for (const path of [
+    scripts + "unknown.ts",
+    "apps/docs/tests/unknown.ts",
+    "OTHER.md",
+    "tsconfig.base.json",
+  ])
     assert.deepEqual(change(capture, path), plan());
   const config = file("apps/website/moon.yml");
   writeFileSync(config, readFileSync(config, "utf8").replace("/" + preview, "/missing.ts"));
   base = commit();
   assert.deepEqual(change(preview), plan());
+  writeFileSync(config, readFileSync(config, "utf8").replace("tests/**/*.ts", "missing.ts"));
+  base = commit();
+  assert.deepEqual(change("apps/website/tests/preview.ts"), plan());
   const root = file("moon.yml");
   writeFileSync(
     root,
@@ -942,6 +962,13 @@ test("Moon selects the required checks from the actual PR diff", () => {
   }
   for (const file of [
     "runtime/conversations/queue.rs",
+    "runtime/conversations/queue/attachments.rs",
+    "runtime/conversations/queue/dispatch.rs",
+    "runtime/conversations/queue/drafts.rs",
+    "runtime/conversations/queue/recovery.rs",
+    "runtime/conversations/queue/review.rs",
+    "runtime/conversations/queue/submit.rs",
+    "runtime/conversations/queue/suggestions.rs",
     "runtime/conversations/mod.rs",
     "runtime/conversations/events.rs",
     "runtime/agents/agent_tools.rs",
@@ -1270,6 +1297,7 @@ test("integration selection separates binary prerequisites from the affected are
   assert.deepEqual(selected(devices), [mobile, pairing, workspaceTests, web]);
   assert.deepEqual(selected(run, "apps/web/phone.ts"), [agents, workflows, workspaceTests, web]);
   assert.deepEqual(selected(queue), all);
+  assert.deepEqual(selected("apps/server/src/runtime/conversations/queue/submit.rs"), all);
   assert.deepEqual(selected(run), [agents, workflows, workspaceTests]);
   assert.deepEqual(
     selected(devices, run, "apps/server/tests/integration/projects/github.test.ts"),

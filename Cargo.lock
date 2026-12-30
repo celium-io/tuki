@@ -3713,6 +3713,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sysinfo",
  "tokio",
  "tuki-protocol",
  "uuid",
