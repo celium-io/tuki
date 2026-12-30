@@ -23,7 +23,7 @@ import { useWorkspaceOperation } from "./useWorkspaceOperation";
 import { useWorkspacePage, type Workspace, errorText } from "./useWorkspacePage";
 import { useDocument, htmlFile } from "./useDocument";
 import { useChats } from "../chat/store";
-import { gitEditTitle, useCommitDraft } from "../host/UnsavedEdits";
+import { editSource, useCommitDraft } from "../host/UnsavedEdits";
 import type { Change, GitAction, WorkspaceQuery } from "../platform/workspace";
 import { Commit, StageButton } from "./SourceControl";
 import { CodeCheckpoints } from "./CodeCheckpoints";
@@ -482,7 +482,11 @@ function Changes(
   const [commit, writeMessage] = useCommitDraft(commitKey);
   const message = commit?.message ?? "";
   function setMessage(text: string) {
-    writeMessage(text ? { title: gitEditTitle(host, threadId, root), message: text } : undefined);
+    writeMessage(
+      text
+        ? { source: commit?.source ?? editSource(host, threadId, root), message: text }
+        : undefined,
+    );
   }
   const list = useRef<HTMLDivElement>(null);
   const focusRow = useRef<{ top: number; index: number } | undefined>(undefined);
