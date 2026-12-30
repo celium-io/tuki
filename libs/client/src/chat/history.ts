@@ -82,6 +82,10 @@ export function promptSearchText(entry: UserPrompt) {
     .join("");
 }
 
+export function isTranscriptImage(mimeType: string) {
+  return /^image\/(png|jpeg|gif|webp)$/.test(mimeType);
+}
+
 export async function exportMarkdown(host: Host, thread: Thread, entries: Entry[]) {
   const agents = host.agents.getState().all;
   const { threadMarkdown } = await import("./threadMarkdown.ts");

@@ -3,11 +3,10 @@ import type { PreferencePatch } from "@tuki/protocol";
 import type { Platform } from "../platform/platform";
 import { schema, type Preferences } from "../platform/preferences.ts";
 
+type Setting = Exclude<keyof PreferencePatch, "homeLayout" | "expectedHomeLayout">;
+
 export type PreferenceState = Preferences & {
-  update: (
-    changes: Partial<Pick<Preferences, keyof PreferencePatch>>,
-    onError?: (error: Error) => void,
-  ) => void;
+  update: (changes: Partial<Pick<Preferences, Setting>>, onError?: (error: Error) => void) => void;
   setProjectProvider: (root: string, provider: string | null) => void;
   reset: (onError?: (error: Error) => void) => void;
 };

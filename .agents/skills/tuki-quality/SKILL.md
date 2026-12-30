@@ -136,6 +136,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Delegation and linked hosts
 
+- An untouched Home editor once replaced another viewer’s arrangement. In [Home](../../../e2e/conversations/home.spec.ts), count writes after undoing edits and delay incoming updates through **Done**. The [Home mutation](../../../.github/quality/mutations/pairing.ts) removes the server comparison. Check that the [workspace test](../../../apps/server/tests/integration/workspace/home.test.ts) rejects the whole stale patch, including unrelated settings.
+
 - A board update once forced a rename to restart with the saved title. In [Project activity](../../../e2e/conversations/delegated-tasks.spec.ts), change a neighbor, hold a rename until the server rejects it, then change the same title from another viewer. Follow a blocker during a second save. Keep late errors off the blocker and compare the exact local text on return. Check that stale deletion stays disabled. After removal, discard one of two identical titles in **Unsaved edits** and reopen the surviving task.
 - A draft once rejected 16,001 Hebrew letters by counting UTF-8 bytes. In the [delegation tests](../../../apps/server/tests/integration/agents/delegation.test.ts), send multibyte text through MCP as a draft and an immediate task. Count code points before trimming. Check the saved draft, full child reply and byte-limited result at the parent.
 - In [partial group waits](../../../apps/server/tests/integration/agents/delegation.test.ts), observe permissions and sibling completion concurrently by ID with the agent startup budget. Hold the first reply for the second approval and check only the unread result wakes the parent.
@@ -175,6 +177,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 - Run `moon run cli:test-startup desktop:test-startup`. Require zero projects then one after adding a folder in the [CLI journey](../../../apps/cli/tests/journey.ts). Filtering scratch folders there must preserve them at first launch and offline reopen in [desktop startup tests](../../../apps/desktop/tests/packaged-startup.test.ts).
 
 ### Browser controls and feedback
+
+- Native `maxLength` cut off task titles before validation and counted supplementary characters twice. In the [task journey](../../../e2e/conversations/delegated-tasks.spec.ts), insert text through the keyboard, check both editors against the server’s character limit and compare the corrected unsent draft on another viewer. Exercise paste and correction in the [activity story](../../../libs/client/src/app/DelegatedTasks.stories.tsx).
 
 - In [launch tests](../../../apps/server/src/browser/chromium.rs), distinguish early browser exit from timeout. Inject private loader text and show only known libraries and install steps. Check download status only on cold install.
 - In the [comparison journey](../../../e2e/browser/comparison.spec.ts), wait for canvas pixels to match the restored viewport before navigating. The button updates before the frame.
