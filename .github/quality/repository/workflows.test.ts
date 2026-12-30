@@ -188,15 +188,18 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.equal(reports.with.name, "lighthouse");
   const { tasks } = await readYaml("moon.yml");
   assert.match(tasks["test-quality"]!.command, /site-performance\.test\.ts/);
+  assert.match(tasks["test-quality"]!.command, /site-preview\.test\.ts/);
   assert.equal(tasks["install-site-browser"]!.options.runInCI, "only");
   assert.match(tasks["install-site-browser"]!.command, /cli\.js install --with-deps chromium/);
   for (const site of ["docs", "website"]) {
-    const task = (await readYaml("apps/" + site + "/moon.yml")).tasks.performance;
+    const checks = (await readYaml("apps/" + site + "/moon.yml")).tasks;
+    const preview = checks["preview-check"]!;
+    const task = checks.performance;
     assert.ok(task);
-    assert.equal(
-      task.command,
-      "node .agents/skills/tuki-docs/scripts/check-preview.ts --built " + site + " --lighthouse",
-    );
+    const command = "node apps/" + site + "/tests/preview.ts" + (site === "docs" ? " --built" : "");
+    assert.equal(preview.command, command);
+    assert.equal(task.command, command + " --lighthouse");
+    assert.deepEqual(preview.inputs, task.inputs);
     assert.deepEqual(
       task.deps,
       site === "docs"
@@ -204,7 +207,8 @@ test("quality jobs own their checks and install only the tools they use", async 
         : ["~:check", "~:build", "root:install-site-browser"],
     );
     assert.ok(task.inputs.includes("/.github/quality/site-performance.ts"));
-    assert.ok(task.inputs.includes("/.agents/skills/tuki-docs/scripts/check-preview.ts"));
+    assert.ok(task.inputs.includes("/.github/quality/site-preview.ts"));
+    assert.ok(task.inputs.includes("tests/**/*.ts"));
   }
   for (const [job, command, scope] of [
     [groups, "moon run ${{ matrix.targets }}"],
@@ -619,7 +623,10 @@ for (const [site, flag] of [
       assert.ok(check >= 0 && check < deploy.steps.length - 1, "Type-check before deploying");
 
       // Other apps, lockfile and workflow edits must never publish this site.
-      assert.deepEqual(workflow.on.push.paths, ["apps/" + site + "/**"]);
+      assert.deepEqual(workflow.on.push.paths, [
+        "apps/" + site + "/**",
+        "!apps/" + site + "/tests/**",
+      ]);
       const { fileGroups, tasks } = await readYaml("apps/" + site + "/moon.yml");
       assert.deepEqual(tasks.deploy!.deps, ["~:build"]);
       assert.ok(fileGroups.sources.includes("src/**/*"));
