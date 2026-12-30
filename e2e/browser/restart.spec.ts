@@ -28,6 +28,7 @@ test("an old web viewer keeps the unfinished comment when the link expires", asy
   await comment.fill(text);
   await workspace.close();
   await workspace.open(peer);
+  await expect(old.getByRole("heading", { name: "This link has expired" })).toBeVisible();
   await expect(old.getByRole("alert")).toContainText("fresh link");
   await expect(page.getByRole("button", { name: "Unsaved edits" })).toHaveCount(0);
   await old.getByRole("button", { name: "Unsaved edits" }).click();
@@ -48,6 +49,14 @@ test("an old web viewer offers recovery while a fresh link opens the restarted h
   page,
 }) => {
   await workspace.open(peer);
+  // Keep the last composer edit unacknowledged even on a slow shutdown.
+  await page.context().routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const action = JSON.parse(String(message)).command?.action;
+      if (action?.type !== "setDraft" || action.draft !== "Keep these notes") server.send(message);
+    });
+  });
   // A same-origin popup inherits this tab's session storage. Leave it open while
   // the fixture navigates the original tab away and stops the desktop host.
   const popup = page.waitForEvent("popup");
@@ -78,6 +87,7 @@ test("an old web viewer offers recovery while a fresh link opens the restarted h
   await message.fill("Keep these notes");
   await workspace.close();
   await workspace.open(peer);
+  await expect(old.getByRole("heading", { name: "This link has expired" })).toBeVisible();
   await expect(old.getByRole("alert")).toContainText("fresh link");
   await expect(message).toHaveValue("Keep these notes");
   await expect(message).not.toBeEditable();
@@ -95,6 +105,6 @@ test("an old web viewer offers recovery while a fresh link opens the restarted h
   await expect(side).toHaveValue("Other notes");
   expect(
     await old.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))),
-  ).toBe(true);
+  ).toBe(false);
   await old.close();
 });

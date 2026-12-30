@@ -429,6 +429,9 @@ export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
       assert.deepEqual(
         result,
         {
+          discardedCopies: [["map"]],
+          neighborOpen: false,
+          expiredCopy: "Check the crossing",
           exposed: false,
           expiredMain: "Review the trail map",
           expiredSide: "Check the bridge",

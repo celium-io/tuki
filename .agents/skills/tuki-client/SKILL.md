@@ -7,6 +7,8 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+Closing Attach once skipped the file destination, and changing threads in the picker left the previous limit error visible. In the [file sharing journey](../../../e2e/conversations/file-destinations.spec.ts), follow focus by keyboard through rejection and cancellation. Hold the reply while typing elsewhere and verify the confirmed destination and file count against a second viewer. A saved queue entry confirms queuing only.
+
 A lost share reply once left both actions available and a second click duplicated the prompt or files. Preserve the original request through reconnect and panel dismissal. In [file delivery](../../../e2e/conversations/share-delivery.spec.ts), drop the request and the reply separately, then check the destination and count the exact agent blocks. In [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts), race viewers and retry after a later share and restart.
 
 Home kept text across navigation but lost it silently on reload because its private store bypassed unsaved edits. Keep local text with the host's editor drafts even while its section is hidden. In the [Home prompt journey](../../../e2e/conversations/home-prompt.spec.ts), type after a real click or tap, dismiss the browser's reload warning and check the text and project. Check that an empty prompt, confirmed handoff, discard and revocation release the warning.
@@ -40,6 +42,10 @@ A late Stash reply once moved focus to Message, so Enter sent the draft instead 
 A direct model change once left a rejection above every thread. Use the selected conversation’s pending state, keep the draft and allow queued changes to run separately. Check [a held selection](../../../e2e/conversations/session-options.spec.ts) and [a late rejection](../../../libs/client/src/transport/transport.test.ts) after switching threads.
 
 **Send copy** once bypassed a rejected model change because only the destination composer checked the rejection. Guard both sends when they enter the queue. In [the two-viewer test](../../../apps/server/tests/integration/agents/session-options.test.ts), try sending during selection and after rejection, then verify the draft copy and count prompts at the adapter.
+
+A local web reload once lost edits before the save and a second tap discarded an unopened copy. In [phone reliability](../../../e2e/pairing/phone-reliability.spec.ts), hold outgoing drafts and cancel a real reload. Check that the warning ends on acknowledgement or confirmed dismissal. Key copies by stable ID, resolve their source on the current host and repeat a tap at the same point in landscape. Verify the remaining text after reload and [repeat a stale dismissal](../../../libs/client/src/transport/transport.test.ts) with identical text in two threads.
+
+The reconnect warning and expired-link screen both mention a fresh link. In [browser restart tests](../../../e2e/browser/restart.spec.ts), wait for the expiry heading before checking that the recovered text is read-only. The composer still accepts input during reconnect.
 
 ## Choose the owner
 

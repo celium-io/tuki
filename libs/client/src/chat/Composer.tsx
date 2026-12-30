@@ -37,7 +37,9 @@ import { preparing } from "../model/state";
 import { useViewerPreferences } from "../preferences/store";
 import { type Thread, type UserPrompt, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
+import { RecoveredDrafts } from "../host/UnsavedEdits";
 import { PromptQueue, ShareAttachments, shareTargets } from "./PromptQueue";
+import { preserveNewFocus } from "../app/focusPrompt";
 import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
 import { Question } from "./Question";
 import { questionDrafts } from "./questionDrafts";
@@ -534,7 +536,14 @@ export function Composer({
   }, [speech, visible, inputId]);
   const localPicker = useState(false);
   const pickerVisibility = modelPicker ?? localPicker;
-  const [sharing, setSharing] = useState<{ ids: string[]; layout: Thread["draftFiles"] }>();
+  const [share, setShare] = useState<{
+    source: string;
+    ids: string[];
+    layout: Thread["draftFiles"];
+  }>();
+  const sharing = share?.source === id ? share : undefined;
+  const [shareResult, setShareResult] = useState<string>();
+  useEffect(() => setShareResult(undefined), [id, thread.draftGeneration]);
   const canShare = useChats(
     (s) => !!images.length && !thread.archived && !!shareTargets(thread, s.threads).length,
   );
@@ -551,7 +560,7 @@ export function Composer({
   const attachMenu = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setTools((previous) => (previous?.id === id ? previous : undefined));
-    setSharing(undefined);
+    setShare(undefined);
     reviewReuse(undefined);
     setBoard((previous) => (previous?.id === id ? previous : undefined));
     if (secondary) return;
@@ -587,7 +596,6 @@ export function Composer({
   const ticket = chat.uncertainPrompt;
   const agents = useAgents((state) => state.all);
   const hasProvider = agents.some((agent) => agent.enabled && agent.id === thread.provider);
-  const recovered = useChats((s) => s.recoveredDrafts);
   const offline = useChats((s) => s.disconnected);
   const [choice, setChoice] = useState<{
     thread: string;
@@ -827,20 +835,7 @@ export function Composer({
             )}
           </div>
         )}
-        {!secondary &&
-          recovered?.map((text, index) => (
-            <details className="queued" key={index}>
-              <summary>Unsynced text from a changed conversation</summary>
-              <p>Check the conversation before copying this text. It may already have been sent.</p>
-              <pre dir="auto">{text}</pre>
-              <button
-                className="soft-btn"
-                onClick={() => host.platform.remote.dismissRecovered?.(text)}
-              >
-                Discard local copy
-              </button>
-            </details>
-          ))}
+        {!secondary && <RecoveredDrafts />}
         <PromptQueue key={id} id={id} chat={chat} />
         {speech && (
           <div className="queued speech-review">
@@ -968,6 +963,11 @@ export function Composer({
               </Dialog.Portal>
             </Dialog.Root>
           )}
+          {(sharing || shareResult) && (
+            <small role="status" aria-atomic="true" className="share-result">
+              {shareResult}
+            </small>
+          )}
           {sharing && (
             <ShareAttachments
               thread={thread}
@@ -975,7 +975,11 @@ export function Composer({
               files={sharing.ids}
               layout={sharing.layout}
               reading={!!reading.length}
-              close={() => setSharing(undefined)}
+              close={(result, returnFocus = true) => {
+                setShare(undefined);
+                setShareResult(result);
+                if (returnFocus) attachMenu.current?.focus();
+              }}
             />
           )}
           {open && (
@@ -1173,7 +1177,12 @@ export function Composer({
                 <Paperclip />
               </Menu.Trigger>
               <Menu.Portal>
-                <Menu.Content className="popup" align="start" sideOffset={8}>
+                <Menu.Content
+                  className="popup"
+                  align="start"
+                  sideOffset={8}
+                  onCloseAutoFocus={preserveNewFocus}
+                >
                   <Menu.Label>Prompt shortcuts</Menu.Label>
                   <div className="prompt-hints">
                     / commands · $ skills{capabilities.browseProject && " · @ files and chats"}
@@ -1188,12 +1197,14 @@ export function Composer({
                   {capabilities.shareAttachments && !!images.length && !sharing && (
                     <Menu.Item
                       disabled={!canShare || !!reading.length}
-                      onSelect={() =>
-                        setSharing({
+                      onSelect={() => {
+                        setShareResult(undefined);
+                        setShare({
+                          source: id,
                           ids: images.map((file) => file.id),
                           layout: thread.draftFiles,
-                        })
-                      }
+                        });
+                      }}
                     >
                       <Forward />
                       Share files

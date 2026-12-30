@@ -4,6 +4,8 @@ import { button, openPhone } from "../fixtures/phone-browser.ts";
 
 test.use({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 390, height: 844 } });
 const box = (p: Page) => p.getByRole("textbox", { name: "Message", exact: true });
+const discardCopy = (p: Page) =>
+  p.getByRole("button", { name: /^Discard local copy · Unsynced text/ });
 async function send(p: Page, text: string) {
   await box(p).fill(text);
   await button(p, "Send message").click();
@@ -17,7 +19,7 @@ async function network(page: Page) {
     offline: false,
     connections: 0,
     actions: [] as string[],
-    close: () => {},
+    close: (_code?: number) => {},
     resume: () => {},
   };
   const delayed: Array<() => void> = [];
@@ -25,7 +27,7 @@ async function network(page: Page) {
     if (state.offline) return void ws.close();
     state.connections++;
     const host = ws.connectToServer();
-    state.close = () => void ws.close();
+    state.close = (code) => void ws.close({ code });
     state.resume = () => {
       state.holdReplies = state.holdViews = false;
       for (const deliver of delayed.splice(0)) deliver();
@@ -118,7 +120,9 @@ test("a second viewer cannot consume an already sent shared draft", async ({ pag
       page.getByRole("alert").filter({ hasText: /draft.*changed|already sent/i }),
     ).toBeVisible();
     await expect(box(page)).toHaveValue("");
-    await expect(page.getByText("Unsynced text from a changed conversation")).toHaveCount(0);
+    await expect(
+      page.locator("details.queued summary").filter({ hasText: "Unsynced text" }),
+    ).toHaveCount(0);
     await expect(desktop.getByText("Received: same draft")).toHaveCount(1);
   } finally {
     await close();
@@ -141,14 +145,15 @@ test("a lost save and a send elsewhere keep a separate local copy until dismisse
     await expect(desktop.getByText("Received: shared edit")).toBeVisible();
     net.close();
     net.holdReplies = false;
-    const recovery = page.getByText("Unsynced text from a changed conversation");
+    const recovery = page.locator("details.queued summary").filter({ hasText: "Unsynced text" });
     await expect(recovery).toBeVisible();
     await page.reload();
     await recovery.click();
     await expect(page.locator("details.queued pre")).toHaveText("shared edit");
     await expect(box(page)).toHaveValue("");
     await expect(box(desktop)).toHaveValue("");
-    await button(page, "Discard local copy").click();
+    await discardCopy(page).click();
+    await button(page, "Discard changes").click();
     await expect(recovery).toHaveCount(0);
     expect(await page.evaluate(() => sessionStorage.getItem("tuki.unsavedDrafts"))).toBeNull();
   } finally {
@@ -353,21 +358,212 @@ test("a conflicting phone edit stays available for review beside the shared draf
   try {
     await box(desktop).fill("Route");
     await expect(box(page)).toHaveValue("Route");
-    net.holdReplies = true;
-    await box(desktop).fill("Follow the river");
-    await expect.poll(() => net.heldDraft).toBe("Follow the river");
-    await box(page).fill("Check the bridge");
-    await expect.poll(() => net.actions.includes("setDraft")).toBe(true);
-    net.resume();
-    const copy = page.getByText("Unsynced text from a changed conversation");
+    await conflict(page, desktop, net, "Follow the river", "Check the bridge");
+    const copy = page.locator("details.queued summary").filter({ hasText: "Unsynced text" });
     await expect(copy).toBeVisible();
     await copy.tap();
     await expect(page.getByText("Check the bridge", { exact: true })).toBeVisible();
     for (const viewer of [page, desktop]) await expect(box(viewer)).toHaveValue("Follow the river");
-    await button(page, "Discard local copy").tap();
+    await discardCopy(page).tap();
+    await button(page, "Discard changes").tap();
     await expect(copy).toHaveCount(0);
     await box(page).fill("Follow the river and check the bridge");
     await expect(box(desktop)).toHaveValue("Follow the river and check the bridge");
+    expect(net.actions).not.toContain("submit");
+  } finally {
+    await close();
+  }
+});
+
+async function conflict(
+  page: Page,
+  desktop: Page,
+  net: Awaited<ReturnType<typeof network>>,
+  shared: string,
+  local: string,
+) {
+  const saves = () => net.actions.filter((a) => a === "setDraft").length;
+  const before = saves();
+  net.holdReplies = true;
+  await box(desktop).fill(shared);
+  await expect.poll(() => net.heldDraft).toBe(shared);
+  await box(page).fill(local);
+  await expect.poll(saves).toBeGreaterThan(before);
+  net.resume();
+  for (const viewer of [page, desktop]) await expect(box(viewer)).toHaveValue(shared);
+}
+
+test("repeated taps on one phone copy leave the next one closed and intact", async ({
+  page,
+  workspace,
+}) => {
+  const net = await network(page);
+  const { desktop, close } = await openPhone(workspace, page);
+  try {
+    await send(desktop, "Route notes");
+    await expect(page.getByText("Received: Route notes")).toBeVisible();
+    await conflict(page, desktop, net, "Follow the river", "First copy");
+    const latest = "Second copy\n  keep this spacing ";
+    await conflict(page, desktop, net, "Follow the trail", latest);
+    const copies = page.locator("details.queued");
+    await expect(copies).toHaveCount(2);
+    await expect(copies.locator("summary")).toHaveText([
+      /1 of 2.*Route notes/,
+      /2 of 2.*Route notes/,
+    ]);
+    await page.setViewportSize({ width: 568, height: 320 });
+    await copies.first().locator("summary").tap();
+    const discard = discardCopy(page);
+    await discard.scrollIntoViewIfNeeded();
+    const rect = (await discard.boundingBox())!;
+    const tap = () => page.touchscreen.tap(rect.x + 12, rect.y + rect.height / 2);
+    await tap();
+    await expect(copies).toHaveCount(2);
+    const dialog = page.getByRole("dialog", { name: "Discard changes?" });
+    await expect(dialog).toContainText("Unsynced text 1 of 2 · Route notes");
+    await button(desktop, "Thread menu").click();
+    await desktop.getByRole("menuitem", { name: "Rename thread", exact: true }).click();
+    const field = desktop.getByLabel("Thread title", { exact: true });
+    await field.fill("Trail notes");
+    await field.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(copies.first()).toHaveJSProperty("open", true);
+    await expect(copies.last()).toHaveJSProperty("open", false);
+    await tap();
+    await expect(dialog).toContainText("Unsynced text 1 of 2 · Trail notes");
+    await button(page, "Discard changes").tap();
+    await expect(copies).toHaveCount(1);
+    await expect(copies).toHaveJSProperty("open", false);
+    await tap();
+    await expect(copies).toHaveCount(1);
+    await page.reload();
+    await expect(box(page)).toHaveValue("Follow the trail");
+    await copies.locator("summary").tap();
+    expect(await copies.locator("pre").textContent()).toBe(latest);
+    await discardCopy(page).tap();
+    await expect(dialog).toContainText("Unsynced text · Trail notes");
+    await button(page, "Discard changes").tap();
+    await page.reload();
+    await expect(box(page)).toHaveValue("Follow the trail");
+    await expect(copies).toHaveCount(0);
+    expect(net.actions).not.toContain("submit");
+  } finally {
+    await close();
+  }
+});
+
+test("local web protects typing and conflict copies until saved or dismissed", async ({
+  page,
+  workspace,
+}) => {
+  await page.setViewportSize({ width: 1160, height: 800 });
+  const net = await network(page);
+  const phone = await page.context().newPage();
+  const { desktop, close } = await openPhone(workspace, phone);
+  const canLeave = () =>
+    page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  async function cancelReload() {
+    const warning = page.waitForEvent("dialog", { timeout: 3500 }).then(async (d) => {
+      await d.dismiss();
+      return d.type();
+    });
+    void page.reload().catch(() => {});
+    expect(await warning).toBe("beforeunload");
+  }
+  try {
+    await send(desktop, "Route notes");
+    await expect(page.getByText("Received: Route notes")).toBeVisible();
+    await box(desktop).fill("Start");
+    await expect(box(page)).toHaveValue("Start");
+    await box(page).click();
+    net.drop = true;
+    await box(page).fill("First edit");
+    await cancelReload();
+    await box(page).fill("Last paragraph");
+    await expect.poll(() => net.actions.includes("setDraft")).toBe(true);
+    await expect(box(desktop)).toHaveValue("Start");
+    await cancelReload();
+    await expect(box(page)).toHaveValue("Last paragraph");
+    expect(await page.evaluate(() => sessionStorage.getItem("tuki.unsavedDrafts"))).toBeNull();
+    net.drop = false;
+    net.close();
+    await expect(box(desktop)).toHaveValue("Last paragraph");
+    await expect.poll(canLeave).toBe(true);
+    await page.reload();
+    await expect(box(page)).toHaveValue("Last paragraph");
+    await conflict(page, desktop, net, "New route", "Keep the map");
+    const copy = page.locator("details.queued");
+    await copy.locator("summary").click();
+    await expect(copy.locator("pre")).toHaveText("Keep the map");
+    await cancelReload();
+    await expect(box(page)).toHaveValue("New route");
+    await button(page, "Files").click();
+    await expect(copy.locator("summary")).toBeInViewport();
+    await button(page, "Close panel").click();
+    await page
+      .getByRole("button", { name: /^New thread in (?!No Project)/ })
+      .first()
+      .click();
+    await expect(box(page)).toHaveValue("");
+    await expect(copy.locator("summary")).toContainText("Route notes");
+    if (!(await copy.evaluate((e) => e.hasAttribute("open"))))
+      await copy.locator("summary").click();
+    await expect(copy).toContainText("another conversation");
+    await expect(copy.locator("pre")).toHaveText("Keep the map");
+    await discardCopy(page).click();
+    await expect(page.getByRole("dialog")).toContainText("Unsynced text · Route notes");
+    await button(page, "Keep editing").click();
+    expect(await canLeave()).toBe(false);
+    await discardCopy(page).click();
+    await button(page, "Discard changes").click();
+    await expect(copy).toHaveCount(0);
+    expect(await canLeave()).toBe(true);
+    await expect(box(desktop)).toHaveValue("New route");
+    await expect(box(phone)).toHaveValue("New route");
+    await page.locator(".thread-name").filter({ hasText: "Route notes" }).click();
+    await expect(box(page)).toHaveValue("New route");
+    await conflict(page, desktop, net, "Updated route", "Another copy");
+    net.close(4401);
+    await expect(page.getByRole("heading", { name: "This link has expired" })).toBeVisible();
+    await copy.locator("summary").click();
+    await expect(copy.locator("pre")).toHaveText("Another copy");
+    expect(await canLeave()).toBe(false);
+    await discardCopy(page).click();
+    await button(page, "Discard changes").click();
+    expect(await canLeave()).toBe(true);
+    expect(net.actions).not.toContain("submit");
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
+
+test("a phone with full storage warns until its draft reaches the host", async ({
+  page,
+  workspace,
+}) => {
+  const net = await network(page);
+  const { desktop, close } = await openPhone(workspace, page);
+  try {
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "tuki.unsavedDrafts") throw new DOMException("Full", "QuotaExceededError");
+        set.call(this, key, value);
+      };
+    });
+    net.holdReplies = true;
+    await box(page).fill("Keep the map");
+    await expect(page.getByText(/could not save unsynced text/)).toBeVisible();
+    await expect(box(desktop)).toHaveValue("Keep the map");
+    const canLeave = () =>
+      page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+    expect(await canLeave()).toBe(false);
+    net.resume();
+    await expect.poll(canLeave).toBe(true);
+    await expect(page.getByText(/could not save unsynced text/)).toHaveCount(0);
+    await page.reload();
+    await expect(box(page)).toHaveValue("Keep the map");
     expect(net.actions).not.toContain("submit");
   } finally {
     await close();
