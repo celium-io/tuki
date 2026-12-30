@@ -214,15 +214,14 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
       replacing.current = undefined;
       if (edited.current) {
         edited.current = false;
-        const focused = input === document.activeElement;
         // Send can finish while the next draft already occupies the field.
-        if (focused && sameThread && input.value === editor.value)
+        if (sameThread && input.value === editor.value)
           restoreSelection.current = [
             input.selectionStart,
             input.selectionEnd,
             input.selectionDirection,
           ];
-        setHistory({ key: history.key + 1, focused });
+        setHistory({ key: history.key + 1, focused: input === document.activeElement });
         return;
       }
       input.value = editor.value;

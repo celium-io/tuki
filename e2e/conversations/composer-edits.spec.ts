@@ -118,39 +118,42 @@ test("Undo cannot restore a discarded composition after Send", async ({ workspac
   await expect(prompt(desktop)).toHaveValue("");
 });
 
-test("a delayed Send keeps the next draft and its selection but retires the sent text", async ({
-  workspace,
-  page: web,
-}) => {
-  let paused = false;
-  const held: (() => void)[] = [];
-  await web.routeWebSocket("**/client", (socket) => {
-    const server = socket.connectToServer();
-    server.onMessage((frame) => {
-      if (paused) held.push(() => socket.send(frame));
-      else socket.send(frame);
-    });
-  });
-  const desktop = await workspace.open(peer);
-  const input = prompt(web);
-  await input.fill("First message");
-  await expect(prompt(desktop)).toHaveValue("First message");
-  paused = true;
-  await input.press("Enter");
-  await expect(desktop.getByText("Received: First message")).toBeVisible();
-  await input.press("ControlOrMeta+a");
-  await web.keyboard.insertText("Next draft");
-  await input.press("Shift+ArrowLeft");
-  paused = false;
-  for (const deliver of held) deliver();
-  await expect(web.getByText("Received: First message")).toBeVisible();
-  await expect(prompt(desktop)).toHaveValue("Next draft");
-  await expect(input).toBeFocused();
-  await web.keyboard.press("ControlOrMeta+z");
-  expect(await input.inputValue()).toBe("Next draft");
-  await web.keyboard.type("t!");
-  await expect(prompt(desktop)).toHaveValue("Next draft!");
-});
+for (const focus of ["Message", "Attach"])
+  test(
+    "a delayed Send keeps the next draft and selection with focus on " + focus,
+    async ({ workspace, page: web }) => {
+      let paused = false;
+      const held: (() => void)[] = [];
+      await web.routeWebSocket("**/client", (socket) => {
+        const server = socket.connectToServer();
+        server.onMessage((frame) => {
+          if (paused) held.push(() => socket.send(frame));
+          else socket.send(frame);
+        });
+      });
+      const desktop = await workspace.open(peer);
+      const input = prompt(web);
+      await input.fill("First message");
+      await expect(prompt(desktop)).toHaveValue("First message");
+      paused = true;
+      await input.press("Enter");
+      await expect(desktop.getByText("Received: First message")).toBeVisible();
+      await input.press("ControlOrMeta+a");
+      await web.keyboard.insertText("Next draft");
+      await input.press("Shift+ArrowLeft");
+      if (focus === "Attach") await button(web, "Attach").focus();
+      paused = false;
+      for (const deliver of held) deliver();
+      await expect(web.getByText("Received: First message")).toBeVisible();
+      await expect(prompt(desktop)).toHaveValue("Next draft");
+      await expect(focus === "Attach" ? button(web, "Attach") : input).toBeFocused();
+      if (focus === "Attach") await input.focus();
+      await web.keyboard.press("ControlOrMeta+z");
+      expect(await input.inputValue()).toBe("Next draft");
+      await web.keyboard.type("t!");
+      await expect(prompt(desktop)).toHaveValue("Next draft!");
+    },
+  );
 
 test("Undo stays in the current thread", async ({ workspace, page: web }) => {
   const desktop = await workspace.open(peer);
