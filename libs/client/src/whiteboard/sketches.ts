@@ -46,6 +46,15 @@ function read(host: Host, id: string) {
 
 export const hasSketch = (host: Host, id: string) => !!read(host, id).elements.length;
 
+/** Discard a blank side chat only when both local stores are known to be empty. */
+export function hasBoardRecord(host: Host, id: string) {
+  try {
+    return prefixes.some((prefix) => localStorage.getItem(scope(host, prefix) + id) !== null);
+  } catch {
+    return true;
+  }
+}
+
 /** One open board. Edits are saved after a short pause and when the board closes. */
 export function openSketch(host: Host, id: string, report: (problem?: Problem) => void) {
   let { saved, elements } = read(host, id);

@@ -38,6 +38,7 @@ import {
 import { ariaKeys, menuKeys } from "../platform/keys";
 import { ShortcutLabel } from "../ShortcutLabel";
 import { IconButton } from "./IconButton";
+import { preserveNewFocus } from "./focusPrompt";
 import { TaskDependencies, taskLabels } from "./TaskDependencies";
 import { Activity } from "../chat/Timeline";
 import { useAgents } from "../agents/agents";
@@ -48,6 +49,8 @@ import { Github } from "../workspace/Github";
 import { busy, useChats, type Conversation, useChatActions } from "../chat/store";
 import "./side-panel.css";
 import { hostKey, useHost, type Host } from "../host/host";
+import { hasWork } from "../model/model";
+import { hasBoardRecord } from "../whiteboard/sketches";
 
 const tools = {
   details: "Thread details",
@@ -127,7 +130,7 @@ function withoutTimelines(layouts: Record<string, Layout>) {
 
 export function useSidePanel(selected: string, startInChat = false) {
   const host = useHost();
-  const { closeSideChat, newSideChat, watchThread } = useChatActions();
+  const { discardUnusedSideChat, newSideChat, watchThread } = useChatActions();
   const threads = useChats((s) => s.threads);
   const scratch = useFolder(threads[selected]?.workspace)?.kind === "scratch";
   const profiler = usePreferences((s) => s.labThreadProfiler);
@@ -221,7 +224,9 @@ export function useSidePanel(selected: string, startInChat = false) {
       ...all,
       [selected]: { tabs: next, active: target },
     }));
-    if (threads[id]?.sideChat) void closeSideChat(id);
+    const thread = threads[id];
+    if (thread?.sideChat && !hasWork(thread) && !hasBoardRecord(host, id))
+      void discardUnusedSideChat(id);
     return target;
   }
   const saved = Object.values(threads)
@@ -569,10 +574,7 @@ export function SideMenu({
           className="popup side-menu"
           sideOffset={6}
           align="end"
-          onCloseAutoFocus={(event) => {
-            // The menu can finish closing after an arrow key already moved focus.
-            if (document.activeElement?.matches(".panel-tab")) event.preventDefault();
-          }}
+          onCloseAutoFocus={preserveNewFocus}
         >
           <Menu.Item
             aria-keyshortcuts={ariaKeys("Ctrl+Shift+N")}

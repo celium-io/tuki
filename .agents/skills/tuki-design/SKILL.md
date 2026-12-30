@@ -66,9 +66,11 @@ Follow the [Storybook procedure](../../../DEVELOPMENT.md#storybook) for every sh
 
 Check the shared client in desktop and web layouts, including a 320 CSS pixel viewport. Try long names, keyboard navigation and touch. Check that focus stays in view, footer controls remain reachable and the page does not scroll horizontally.
 
-A closing menu can restore focus to its trigger after the user has moved to a tab. In the [right panel keyboard test](../../../e2e/conversations/side-tabs.spec.ts), press ArrowLeft before the menu finishes closing. Check that the selected tab still receives the next key and that Escape from the menu still returns focus to the trigger.
+A closing menu can restore focus to its trigger after the user has moved to a tab or closed it. In the [right panel keyboard tests](../../../e2e/conversations/side-tabs.spec.ts), press ArrowLeft or Delete before the menu finishes closing. Check that the selected tab or sidebar opener still receives the next key and that Escape from the menu still returns focus to the trigger.
 
-Closing the final tab left focus on the document because there was no neighbor. Restore the opener after a local dismissal, once compact layouts reveal it. In the [side tab tests](../../../e2e/conversations/side-tabs.spec.ts), check the next Tab and keep another viewer’s focus unchanged. Reopen same-title chats in reverse order and match each tab, menu choice and close button to its draft without putting draft text in the label. A visible prefix broke typeahead. Give each menu item a unique search value starting with its title and press the first letter twice to reach both chats.
+Closing the final tab left focus on the document because there was no neighbor. Restore the opener after a local dismissal, once compact layouts reveal it. In the [side tab tests](../../../e2e/conversations/side-tabs.spec.ts), check the next Tab. Closing a shared chat leaves it open in another window. Archive it separately and check that the tab disappears without moving that window’s focus.
+
+Reopen same-title chats in reverse order and match each tab, menu choice and close button to its draft without putting draft text in the label. A visible prefix broke typeahead. Give each menu item a unique search value starting with its title and press the first letter twice to reach both chats.
 
 Use `moon run desktop:test-storybook` to check interactions, accessibility and screenshots. Review visual diffs and inspect the control in light and dark themes. For shared settings, verify the confirmed value in a second viewer and check what happens on cancellation or rejection.
 

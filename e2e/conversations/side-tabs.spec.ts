@@ -47,6 +47,49 @@ test("active tabs stay inside the strip when the panel narrows", async ({ worksp
   await insideStrip();
 });
 
+test("closing the creator's tab keeps another viewer's pending side draft", async ({
+  page: web,
+  workspace,
+}) => {
+  const edit = Promise.withResolvers<() => void>();
+  await web.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((frame) => {
+      const { command } = JSON.parse(String(frame));
+      if (command?.action?.type === "setDraft" && command.action.draft === "Crossing")
+        edit.resolve(() => server.send(frame));
+      else server.send(frame);
+    });
+  });
+  const desktop = await workspace.open(peer);
+  const main = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await main.fill("Route plan");
+  await main.press("Enter");
+  await expect(web.locator(".message.agent")).toContainText("Route plan");
+  await desktop.getByRole("button", { name: "Side chats" }).click();
+  await desktop.getByRole("menuitem", { name: "New side chat" }).click();
+  const side = web.getByRole("textbox", { name: "Side message" });
+  const menu = desktop.getByRole("button", { name: "Side chats" });
+  await web.getByRole("button", { name: "Side chats" }).click();
+  await web.getByRole("menuitem", { name: "Side chat", exact: true }).click();
+  await expect(side).toBeVisible();
+  // Hold the edit until the creator's later main draft reaches this viewer.
+  await side.fill("Crossing");
+  const release = await edit.promise;
+  await desktop.getByRole("button", { name: "Close Side chat tab" }).click();
+  await main.fill("Keep the map");
+  await expect(web.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
+    "Keep the map",
+  );
+  release();
+  await expect(side).toHaveValue("Crossing");
+  await menu.click();
+  await desktop.getByRole("menuitem", { name: "Side chat", exact: true }).click();
+  await expect(desktop.getByRole("textbox", { name: "Side message" })).toHaveValue("Crossing");
+  await web.reload();
+  await expect(side).toHaveValue("Crossing");
+});
+
 test("an edit in the main chat preserves focus on a side answer link", async ({
   page: web,
   workspace,
@@ -214,12 +257,21 @@ test("closing the last tab restores the sidebar button only for the viewer who c
     const saved = page.getByRole("tab", { name: "Route options" });
     if (page === desktop) {
       await button("Side chats").click();
+      // Delete the reopened tab before the menu can restore focus to its trigger.
+      await page.clock.install();
+      await page.clock.pauseAt(new Date(Date.now() + 1000));
       await page.getByRole("menuitem", { name: "Route options" }).click();
     }
     await saved.press("Delete");
+    if (page === desktop) {
+      await page.clock.runFor(1);
+      await page.clock.resume();
+    }
     await expect(opener).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(page.locator(".center .message :focus")).toHaveAccessibleName("Copy");
+    await expect(
+      page.locator(".center .message").first().getByRole("button", { name: "Copy", exact: true }),
+    ).toBeFocused();
     await page.keyboard.press("Control+Shift+e");
     await page.getByRole("tab", { name: "Files" }).press("Delete");
     await expect(opener).toBeFocused();
@@ -231,9 +283,28 @@ test("closing the last tab restores the sidebar button only for the viewer who c
   await web.getByRole("button", { name: "Side chats", exact: true }).click();
   await web.getByRole("menuitem", { name: "Side chat", exact: true }).click();
   await web.getByRole("textbox", { name: "Side message" }).waitFor();
+  const sideId = await desktop.evaluate(
+    () =>
+      JSON.parse(sessionStorage.getItem("panelTabs")!)[sessionStorage.getItem("lastThread")!]
+        .active as string,
+  );
   await main.focus();
   await desktop.getByRole("button", { name: "Close Side chat tab" }).press("Enter");
   await expect(desktop.getByRole("button", { name: "Open thread sidebar" })).toBeFocused();
+  await desktop.getByRole("textbox", { name: "Message", exact: true }).fill("Keep the map");
+  await expect(main).toHaveValue("Keep the map");
+  await expect(web.getByRole("textbox", { name: "Side message" })).toBeVisible();
+  await expect(main).toBeFocused();
+  // A local close keeps a shared chat. Archiving it removes the other viewer's tab.
+  await desktop.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({
+        type: "thread",
+        threadId,
+        action: { type: "setArchived", archived: true },
+      }),
+    sideId,
+  );
   await expect(web.getByRole("tablist", { name: "Right panel" })).toHaveCount(0);
   await expect(main).toBeFocused();
 });
