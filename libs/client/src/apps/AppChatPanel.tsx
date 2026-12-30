@@ -23,6 +23,8 @@ type Props = {
   view: string;
   picked: Picked[];
   pick: (rows: Picked[], reason?: "invalidate") => void;
+  rejected: boolean;
+  rejectSelection: () => void;
   close: () => void;
   text: string;
   draft: (value: string, expected?: string) => void;
@@ -188,6 +190,8 @@ export function AppChatPanel({
   view,
   picked,
   pick,
+  rejected,
+  rejectSelection,
   close,
   text,
   draft,
@@ -203,9 +207,7 @@ export function AppChatPanel({
   const transcript = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const target = { app, published, view };
-  const [rejected, reject] = useState<Picked[]>();
-  const stale =
-    rejected === picked || picked.some((item) => item.stale || item.published !== published);
+  const stale = rejected || picked.some((item) => item.stale || item.published !== published);
 
   const { data, notice } = usePage(
     {
@@ -226,7 +228,7 @@ export function AppChatPanel({
     else if (result || data?.error) reviewed.current = undefined;
     const affected = result?.type === "saved" ? previous?.changes : undefined;
     // A rejected batch doesn't name the changed row. Only a single pick is unambiguous.
-    const single = rejected === picked && picked.length === 1;
+    const single = rejected && picked.length === 1;
     if (!single && !affected) return;
     const collection = (id: string) => views.find((v) => v.id === id)?.collection;
     const next = picked.map((item) => {
@@ -280,7 +282,7 @@ export function AppChatPanel({
         });
       } catch (reason) {
         if (action.type === "send" && String(reason).includes("Selection changed.")) {
-          reject(picked);
+          rejectSelection();
           return;
         }
         throw reason;

@@ -11,7 +11,8 @@ import { Records } from "./Records";
 import { usePage, useWrite } from "./requests";
 import "./apps.css";
 
-const useAppDraft = editorDrafts<{ text: string; picked: Picked[]; edit: symbol }>();
+type ChatSelection = { picked: Picked[]; rejected?: boolean };
+const useAppDraft = editorDrafts<{ text: string; selection: ChatSelection; edit: symbol }>();
 
 type Selection = AppReceipt & { draft: boolean; builder?: boolean };
 
@@ -248,14 +249,23 @@ function Workspace({
   const button = useRef<HTMLButtonElement>(null);
   const resume = useResumeBuilder(id, edit, undefined, busy || !!notice);
   const [draftValue, saveDraft, currentDraft] = useAppDraft(id);
-  const [rows, setRows] = useState<Picked[]>(() => draftValue?.picked ?? []);
-  const picked = draftValue?.picked ?? rows;
+  const [rows, setRows] = useState<ChatSelection>(() => draftValue?.selection ?? { picked: [] });
+  const picks = draftValue?.selection ?? rows;
+  const { picked } = picks;
+  function rejectSelection() {
+    // A refusal belongs to the submitted set, even if chat closed or typing continued.
+    const refused = { picked, rejected: true };
+    setRows((previous) => (previous === picks ? refused : previous));
+    const current = currentDraft();
+    if (current?.selection === picks) saveDraft({ ...current, selection: refused }, current);
+  }
   function pick(next: Picked[], reason?: "invalidate") {
-    setRows(next);
+    const updated = { picked: next };
+    setRows(updated);
     if (draftValue)
       saveDraft({
         ...draftValue,
-        picked: next,
+        selection: updated,
         edit: reason === "invalidate" ? draftValue.edit : Symbol(),
       });
   }
@@ -364,7 +374,7 @@ function Workspace({
               const current = currentDraft();
               if (current?.edit === draftValue?.edit) saveDraft(undefined, current);
               // Retain the selection for follow-up questions. A stale row must be reselected.
-            } else saveDraft(text ? { text, picked, edit: Symbol() } : undefined);
+            } else saveDraft(text ? { text, selection: picks, edit: Symbol() } : undefined);
           }}
           app={id}
           published={published}
@@ -372,6 +382,8 @@ function Workspace({
           view={view.id}
           picked={picked}
           pick={pick}
+          rejected={!!picks.rejected}
+          rejectSelection={rejectSelection}
           close={() => {
             showChat(false);
             requestAnimationFrame(() => button.current?.focus());

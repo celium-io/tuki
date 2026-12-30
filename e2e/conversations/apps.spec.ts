@@ -474,6 +474,51 @@ test("app chat recovers when the server rejects a selection before records refre
   await expect(send).toBeEnabled();
 });
 
+test("app chat remembers a rejected selection while the changed row is out of view", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await published(desktop, page);
+  await button(desktop, "Add record").click();
+  await product(desktop).fill("Lantern");
+  await button(desktop, "Save record").click();
+  const row = (p: Page, name: string) => p.getByRole("row").filter({ hasText: name });
+  await row(page, "Trail mug").locator(".apps-pick").click();
+  await row(page, "Lantern").locator(".apps-pick").click();
+  await button(page, "Bin").click();
+  await expect(page.getByText("The bin is empty")).toBeVisible();
+  await row(desktop, "Trail mug").getByRole("button", { name: "Edit", exact: true }).click();
+  await product(desktop).fill("Bottle");
+  await button(desktop, "Save record").click();
+  await expect(desktop.getByText("Bottle")).toBeVisible();
+  await button(page, "App chat").click();
+  const message = page.getByLabel("Message app agent");
+  const send = button(page, "Send app message");
+  await message.fill("Count");
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("Selection changed");
+  await button(page, "Close app chat").click();
+  await button(page, "App chat").click();
+  await expect(message).toHaveValue("Count");
+  await expect(send).toBeDisabled();
+  await expect(page.getByRole("alert")).toContainText("Selection changed");
+  await message.clear();
+  await message.fill("Count");
+  await expect(send).toBeDisabled();
+  await button(page, "Back to records").click();
+  await expect(row(page, "Lantern").locator(".apps-pick")).toHaveAttribute("aria-pressed", "true");
+  await row(page, "Bottle")
+    .getByRole("button", { name: /^Reselect/ })
+    .click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await send.click();
+  await expect(page.getByText(/2 records, 2 selected, 0 previous turns/)).toBeVisible();
+});
+
 test("builder previews, edits, recovers and restores designs separately from records", async ({
   workspace,
   page,
