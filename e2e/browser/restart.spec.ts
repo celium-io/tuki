@@ -28,10 +28,13 @@ test("an old web viewer keeps the unfinished comment when the link expires", asy
   await comment.fill(text);
   await workspace.close();
   await workspace.open(peer);
+  await expect(old.getByRole("heading", { name: "This link has expired" })).toBeVisible();
   await expect(old.getByRole("alert")).toContainText("fresh link");
   await expect(page.getByRole("button", { name: "Unsaved edits" })).toHaveCount(0);
   await old.getByRole("button", { name: "Unsaved edits" }).click();
-  await expect(old.getByRole("dialog").getByRole("textbox")).toHaveValue(text);
+  const copy = old.getByRole("dialog").getByRole("textbox");
+  await expect(copy).toHaveAccessibleName(/Unfinished comment.*source unavailable.*Plan step 2/);
+  await expect(copy).toHaveValue(text);
   const canLeave = () =>
     old.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
   expect(await canLeave()).toBe(false);
@@ -84,6 +87,7 @@ test("an old web viewer offers recovery while a fresh link opens the restarted h
   await message.fill("Keep these notes");
   await workspace.close();
   await workspace.open(peer);
+  await expect(old.getByRole("heading", { name: "This link has expired" })).toBeVisible();
   await expect(old.getByRole("alert")).toContainText("fresh link");
   await expect(message).toHaveValue("Keep these notes");
   await expect(message).not.toBeEditable();

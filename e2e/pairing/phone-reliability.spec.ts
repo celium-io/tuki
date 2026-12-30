@@ -4,6 +4,8 @@ import { button, openPhone } from "../fixtures/phone-browser.ts";
 
 test.use({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 390, height: 844 } });
 const box = (p: Page) => p.getByRole("textbox", { name: "Message", exact: true });
+const discardCopy = (p: Page) =>
+  p.getByRole("button", { name: /^Discard local copy · Unsynced text/ });
 async function send(p: Page, text: string) {
   await box(p).fill(text);
   await button(p, "Send message").click();
@@ -150,7 +152,7 @@ test("a lost save and a send elsewhere keep a separate local copy until dismisse
     await expect(page.locator("details.queued pre")).toHaveText("shared edit");
     await expect(box(page)).toHaveValue("");
     await expect(box(desktop)).toHaveValue("");
-    await button(page, "Discard local copy").click();
+    await discardCopy(page).click();
     await button(page, "Discard changes").click();
     await expect(recovery).toHaveCount(0);
     expect(await page.evaluate(() => sessionStorage.getItem("tuki.unsavedDrafts"))).toBeNull();
@@ -362,7 +364,7 @@ test("a conflicting phone edit stays available for review beside the shared draf
     await copy.tap();
     await expect(page.getByText("Check the bridge", { exact: true })).toBeVisible();
     for (const viewer of [page, desktop]) await expect(box(viewer)).toHaveValue("Follow the river");
-    await button(page, "Discard local copy").tap();
+    await discardCopy(page).tap();
     await button(page, "Discard changes").tap();
     await expect(copy).toHaveCount(0);
     await box(page).fill("Follow the river and check the bridge");
@@ -411,12 +413,24 @@ test("repeated taps on one phone copy leave the next one closed and intact", asy
     ]);
     await page.setViewportSize({ width: 568, height: 320 });
     await copies.first().locator("summary").tap();
-    const discard = button(page, "Discard local copy");
+    const discard = discardCopy(page);
     await discard.scrollIntoViewIfNeeded();
     const rect = (await discard.boundingBox())!;
     const tap = () => page.touchscreen.tap(rect.x + 12, rect.y + rect.height / 2);
     await tap();
     await expect(copies).toHaveCount(2);
+    const dialog = page.getByRole("dialog", { name: "Discard changes?" });
+    await expect(dialog).toContainText("Unsynced text 1 of 2 · Route notes");
+    await button(desktop, "Thread menu").click();
+    await desktop.getByRole("menuitem", { name: "Rename thread", exact: true }).click();
+    const field = desktop.getByLabel("Thread title", { exact: true });
+    await field.fill("Trail notes");
+    await field.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(copies.first()).toHaveJSProperty("open", true);
+    await expect(copies.last()).toHaveJSProperty("open", false);
+    await tap();
+    await expect(dialog).toContainText("Unsynced text 1 of 2 · Trail notes");
     await button(page, "Discard changes").tap();
     await expect(copies).toHaveCount(1);
     await expect(copies).toHaveJSProperty("open", false);
@@ -426,7 +440,8 @@ test("repeated taps on one phone copy leave the next one closed and intact", asy
     await expect(box(page)).toHaveValue("Follow the trail");
     await copies.locator("summary").tap();
     expect(await copies.locator("pre").textContent()).toBe(latest);
-    await button(page, "Discard local copy").tap();
+    await discardCopy(page).tap();
+    await expect(dialog).toContainText("Unsynced text · Trail notes");
     await button(page, "Discard changes").tap();
     await page.reload();
     await expect(box(page)).toHaveValue("Follow the trail");
@@ -495,10 +510,11 @@ test("local web protects typing and conflict copies until saved or dismissed", a
       await copy.locator("summary").click();
     await expect(copy).toContainText("another conversation");
     await expect(copy.locator("pre")).toHaveText("Keep the map");
-    await button(page, "Discard local copy").click();
+    await discardCopy(page).click();
+    await expect(page.getByRole("dialog")).toContainText("Unsynced text · Route notes");
     await button(page, "Keep editing").click();
     expect(await canLeave()).toBe(false);
-    await button(page, "Discard local copy").click();
+    await discardCopy(page).click();
     await button(page, "Discard changes").click();
     await expect(copy).toHaveCount(0);
     expect(await canLeave()).toBe(true);
@@ -512,7 +528,7 @@ test("local web protects typing and conflict copies until saved or dismissed", a
     await copy.locator("summary").click();
     await expect(copy.locator("pre")).toHaveText("Another copy");
     expect(await canLeave()).toBe(false);
-    await button(page, "Discard local copy").click();
+    await discardCopy(page).click();
     await button(page, "Discard changes").click();
     expect(await canLeave()).toBe(true);
     expect(net.actions).not.toContain("submit");

@@ -1,36 +1,38 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { NotebookPen } from "lucide-react";
 import { planFeedback, type PlanComment } from "../chat/planComments";
+import { useChats } from "../chat/state";
+import type { RecoveredDraft, State } from "../model/state";
 import { diffFeedback, type DiffComment } from "../workspace/diffComments";
 import { editorDrafts, useDiscard } from "./editorDrafts";
-import { useChats } from "../chat/state";
-import type { RecoveredDraft } from "../model/state";
-import { useHost, type Host } from "./host";
+import { perHost, useHost, type Host } from "./host";
 
 function LocalCopy({ copy, position }: { copy: RecoveredDraft; position: string }) {
   const host = useHost();
-  const source = useChats((s) => (copy.threadId ? s.threads[copy.threadId]?.title : undefined));
+  const currentTitle = (s: State) =>
+    !s.disconnected && copy.threadId ? s.threads[copy.threadId]?.title : undefined;
+  const source = useChats(currentTitle);
   const current = useChats((s) => s.selected === copy.threadId);
-  const guard = useDiscard(true, true);
+  const title = source === undefined ? "Source unavailable" : displayLabel(source) || "New thread";
+  const label = "Unsynced text" + position;
   return (
     <details className="queued">
       <summary>
-        Unsynced text{position} ·{" "}
-        {source !== undefined ? <bdi>{source || "New thread"}</bdi> : "Source unavailable"}
+        {label} · <bdi>{title}</bdi>
       </summary>
       <p>
         {source !== undefined && !current && "This copy is from another conversation. "}
         Check the conversation before copying this text. It may already have been sent.
       </p>
       <pre dir="auto">{copy.text}</pre>
-      <button
-        type="button"
-        className="soft-btn"
-        onClick={() => guard.confirm(() => host.platform.remote.dismissRecovered?.(copy.id))}
-      >
-        Discard local copy
-      </button>
-      {guard.dialog}
+      <DiscardCopy
+        key={JSON.stringify([source, position])}
+        target={label + " · " + title}
+        discard={() => {
+          if (currentTitle(host.chats.getState()) === source)
+            host.platform.remote.dismissRecovered?.(copy.id);
+        }}
+      />
     </details>
   );
 }
@@ -46,11 +48,23 @@ export function RecoveredDrafts() {
   ));
 }
 
-export function gitEditTitle(host: Host, threadId: string, root: string) {
-  const title = host.chats.getState().threads[threadId]?.title;
-  return title ? title + " · " + root : root;
+// Number each local copy once. Removing a neighbour must not renumber the remaining copies.
+const copies = perHost(() => ({ next: 1 }));
+export function editSource(
+  host: Host,
+  threadId: string,
+  detail?: string,
+  title = host.chats.getState().threads[threadId]?.title,
+) {
+  return {
+    threadId,
+    title: title || "Untitled thread",
+    detail,
+    copy: copies(host).next++,
+  };
 }
 
+type LocalEdit = { source: ReturnType<typeof editSource> };
 type Note = PlanComment & { id: string; revision: number; uncertain?: boolean };
 export type PlanReviewDraft = {
   notes: Note[];
@@ -58,14 +72,86 @@ export type PlanReviewDraft = {
   error?: string;
   draftLimit?: boolean;
 };
-export const usePlanDraft = editorDrafts<PlanReviewDraft & { title: string }>();
-export const useDiffDraft = editorDrafts<{
-  title: string;
-  notes: DiffComment[];
-  saving?: boolean;
-}>();
-export const useCommitDraft = editorDrafts<{ title: string; message: string }>();
-export const useUnfinishedComment = editorDrafts<{ title: string; text: string }>();
+export const usePlanDraft = editorDrafts<PlanReviewDraft & LocalEdit>();
+export const useDiffDraft = editorDrafts<
+  LocalEdit & {
+    notes: DiffComment[];
+    saving?: boolean;
+  }
+>();
+export const useCommitDraft = editorDrafts<LocalEdit & { message: string }>();
+export const useUnfinishedComment = editorDrafts<LocalEdit & { text: string }>();
+
+// A direction override in a name must not reorder the copy number or offline warning.
+function displayLabel(value: string) {
+  return value.replace(/\p{Bidi_Control}/gu, "");
+}
+
+function Edit({
+  source,
+  label,
+  text,
+  discard,
+  multiple,
+  heading,
+}: LocalEdit & {
+  label: string;
+  text: string;
+  discard?: () => void;
+  multiple: boolean;
+  heading: string;
+}) {
+  const host = useHost();
+  const currentTitle = (state: State) =>
+    state.disconnected ? undefined : state.threads[source.threadId]?.title;
+  const title = useChats(currentTitle);
+  const target = displayLabel(
+    [
+      label,
+      title || "Saved as “" + source.title + "” (source unavailable)",
+      source.detail,
+      multiple && "Copy " + source.copy,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
+  return (
+    <div className="ws-review-note">
+      <label>
+        <bdi>{target}</bdi>
+        <textarea readOnly dir="auto" rows={4} value={text} />
+      </label>
+      <DiscardCopy
+        key={JSON.stringify([heading, title, target])}
+        target={displayLabel(heading) + " · " + target}
+        discard={
+          discard &&
+          (() => {
+            if (currentTitle(host.chats.getState()) === title) discard();
+          })
+        }
+      />
+    </div>
+  );
+}
+
+function DiscardCopy({ target, discard }: { target: string; discard?: () => void }) {
+  const guard = useDiscard(false);
+  return (
+    <div className="row">
+      <button
+        type="button"
+        className="soft-btn"
+        aria-label={"Discard local copy · " + target}
+        disabled={!discard}
+        onClick={() => discard && guard.confirm(discard, true, target)}
+      >
+        Discard local copy
+      </button>
+      {guard.dialog}
+    </div>
+  );
+}
 
 // Keep recovery independent of the live thread list and the current Git index.
 function Edits({ label }: { label: string }) {
@@ -73,7 +159,6 @@ function Edits({ label }: { label: string }) {
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
-  const guard = useDiscard(false);
   const edits = [
     ...unfinished.map(({ key, value, discard }) => ({
       key: "unfinished" + key,
@@ -84,21 +169,21 @@ function Edits({ label }: { label: string }) {
     ...commits.map(({ key, value, discard }) => ({
       key: "commit" + key,
       label: "Commit message",
-      title: value.title,
+      source: value.source,
       text: value.message,
       discard,
     })),
     ...plans.map(({ key, value, discard }) => ({
       key: "plan" + key,
       label: "Plan comments",
-      title: value.title,
+      source: value.source,
       text: value.notes.map(planFeedback).join("\n\n"),
       discard: value.saving ? undefined : discard,
     })),
     ...diffs.map(({ key, value, discard }) => ({
       key: "diff" + key,
       label: "Diff comments",
-      title: value.title,
+      source: value.source,
       text: diffFeedback(value.notes),
       discard: value.saving ? undefined : discard,
     })),
@@ -112,27 +197,12 @@ function Edits({ label }: { label: string }) {
       <Dialog.Description>
         These edits are only in this window. Copy any text you want to keep before discarding it.
       </Dialog.Description>
-      {edits.map(({ key, label, title, text, discard }) => (
-        <div className="ws-review-note" key={key}>
-          <label>
-            {label} · <bdi>{title}</bdi>
-            <textarea readOnly dir="auto" rows={4} value={text} />
-          </label>
-          <div className="row">
-            <button
-              className="soft-btn"
-              disabled={!discard}
-              onClick={() => discard && guard.confirm(discard, true)}
-            >
-              Discard local copy
-            </button>
-          </div>
-        </div>
+      {edits.map(({ key, ...edit }) => (
+        <Edit key={key} {...edit} multiple={edits.length > 1} heading={label} />
       ))}
       <div className="row">
         <Dialog.Close className="primary-btn">Close</Dialog.Close>
       </div>
-      {guard.dialog}
     </Dialog.Content>
   );
 }
