@@ -1,5 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { NotebookPen } from "lucide-react";
+import type { PhraseContent, PinnedPhrase } from "@tuki/protocol";
 import { planFeedback, type PlanComment } from "../chat/planComments";
 import { diffFeedback, type DiffComment } from "../workspace/diffComments";
 import { editorDrafts, useDiscard } from "./editorDrafts";
@@ -20,6 +21,13 @@ export const useDiffDraft = editorDrafts<{
 }>();
 export const useCommitDraft = editorDrafts<{ title: string; message: string }>();
 export const useUnfinishedComment = editorDrafts<{ title: string; text: string }>();
+export const usePhraseDraft = editorDrafts<{
+  phrase?: PinnedPhrase;
+  initial: PhraseContent;
+  content: PhraseContent;
+  saving?: boolean;
+  error?: string;
+}>();
 
 // Keep recovery independent of the live thread list and the current Git index.
 function Edits({ label }: { label: string }) {
@@ -27,8 +35,16 @@ function Edits({ label }: { label: string }) {
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
+  const phrases = usePhraseDraft.useAll();
   const guard = useDiscard(false);
   const edits = [
+    ...phrases.map(({ key, value, discard }) => ({
+      key: "phrase" + key,
+      label: "Pinned phrase",
+      title: value.phrase ? "Edit phrase" : "New phrase",
+      text: value.content.text,
+      discard: value.saving ? undefined : discard,
+    })),
     ...unfinished.map(({ key, value, discard }) => ({
       key: "unfinished" + key,
       label: "Unfinished comment",
@@ -96,6 +112,7 @@ export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
+    usePhraseDraft.useCount() +
     useUnfinishedComment.useCount();
   if (!count) return null;
   return (
