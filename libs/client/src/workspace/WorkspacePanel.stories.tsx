@@ -1,5 +1,5 @@
-import { expect, fn, within, waitFor, type userEvent } from "storybook/test";
-import preview from "../../.storybook/preview";
+import { expect, fn, mocked, within, waitFor, type userEvent } from "storybook/test";
+import preview, { checked } from "../../.storybook/preview";
 import { localCapabilities, workspaceCapabilities } from "../platform/platform";
 import type { GitAction, WorkspacePage, WorkspaceQuery } from "../platform/workspace";
 import { FilePicker } from "../FilePicker";
@@ -428,7 +428,10 @@ export const HtmlLink = meta.story({
     await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(html);
     await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
     await userEvent.click(body().getByRole("button", { name: /^Run project/ }));
-    await expect(args.onRunProject).toHaveBeenCalledOnce();
+    await checked(expect(args.onRunProject).toHaveBeenCalledOnce(), {
+      launches: mocked(args.onRunProject!).mock.calls.length,
+      previews: mocked(args.onPreview!).mock.calls.length,
+    });
     await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
     await expect(await body().findByRole("dialog", { name: "Open HTML" })).toBeVisible();
   },
@@ -487,7 +490,8 @@ export const PreviewFile = meta.story({
     await expect(await canvas.findByRole("button", { name: "index.html" })).toBeVisible();
     reviewed();
     await waitFor(() => expect(canvas.getByRole("button", { name: "New file" })).toBeEnabled());
-    await expect(body().queryByRole("dialog")).toBeNull();
+    const dialog = body().queryByRole("dialog");
+    await checked(expect(dialog).toBeNull(), { staleDialog: !!dialog });
     await userEvent.click(canvas.getByRole("button", { name: "File tab index.html" }));
     await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(html);
     let reject!: (reason: Error) => void;
@@ -497,32 +501,49 @@ export const PreviewFile = meta.story({
       }),
     );
     await userEvent.click(canvas.getByRole("button", { name: "Refresh" }));
-    await expect(query).toHaveBeenLastCalledWith(
-      root,
-      { type: "document", path: "index.html" },
-      undefined,
+    await checked(
+      expect(query).toHaveBeenLastCalledWith(
+        root,
+        { type: "document", path: "index.html" },
+        undefined,
+      ),
+      { refresh: query.mock.lastCall },
     );
     await userEvent.click(canvas.getByRole("button", { name: "Switch workspace" }));
-    await expect(await canvas.findByLabelText("File contents")).toHaveTextContent("Linked garden");
+    const linked = await canvas.findByLabelText("File contents");
+    await checked(expect(linked).toHaveTextContent("Linked garden"), {
+      linked: linked.textContent?.includes("Linked garden"),
+    });
     reject(new Error("Old host unavailable"));
     await new Promise(requestAnimationFrame);
-    await expect(canvas.queryByRole("alert")).toBeNull();
+    const error = canvas.queryByRole("alert");
+    await checked(expect(error).toBeNull(), { staleError: !!error });
     await userEvent.click(canvas.getByRole("button", { name: "Switch workspace" }));
     await expect(await canvas.findByRole("button", { name: "index.html" })).toBeVisible();
-    await expect(query).toHaveBeenLastCalledWith(orchard, { type: "files", path: "" }, undefined);
+    await checked(
+      expect(query).toHaveBeenLastCalledWith(orchard, { type: "files", path: "" }, undefined),
+      { browse: query.mock.lastCall },
+    );
     await expect(canvas.queryByRole("button", { name: "File tab index.html" })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Switch workspace" }));
     await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(html);
-    await expect(query).toHaveBeenLastCalledWith(
-      root,
-      { type: "document", path: "index.html" },
-      undefined,
+    await checked(
+      expect(query).toHaveBeenLastCalledWith(
+        root,
+        { type: "document", path: "index.html" },
+        undefined,
+      ),
+      { returned: query.mock.lastCall },
     );
     await userEvent.click(canvas.getByRole("button", { name: "Attach file" }));
-    await expect(args.onAttach).toHaveBeenCalledExactlyOnceWith("index.html");
+    await checked(expect(args.onAttach).toHaveBeenCalledExactlyOnceWith("index.html"), {
+      attachments: mocked(args.onAttach!).mock.calls,
+    });
     await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
     await userEvent.click(within(document.body).getByRole("button", { name: /^Offline preview/ }));
-    await expect(args.onPreview).toHaveBeenCalledExactlyOnceWith(html, "index.html");
+    await checked(expect(args.onPreview).toHaveBeenCalledExactlyOnceWith(html, "index.html"), {
+      previews: mocked(args.onPreview!).mock.calls,
+    });
   },
 });
 

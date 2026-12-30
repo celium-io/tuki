@@ -1,5 +1,5 @@
 import { expect, fn, spyOn, waitFor, within } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { sampleHosts } from "../../.storybook/hosts";
 import { HostSwitcher } from "../host/HostSwitcher";
 import { createHost, HostContext } from "../host/host";
@@ -57,7 +57,10 @@ async function copyReply(
     await click(button);
     await expect(clipboard).toHaveBeenCalledExactlyOnceWith(reply.text);
     await canvas.findByRole("button", { name: "Copied" });
-    await expect(button).toHaveAccessibleName("Copied");
+    await checked(expect(button).toHaveAccessibleName("Copied"), {
+      clipboard: clipboard.mock.calls,
+      feedback: button.getAttribute("aria-label"),
+    });
     await expect(reset).toBeDefined();
     return reset!;
   } finally {

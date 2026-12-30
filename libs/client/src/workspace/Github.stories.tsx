@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createHost, HostContext, localHost } from "../host/host";
 import { expect, fn, spyOn, within } from "storybook/test";
 import type { GithubItem, GithubRun, GithubTrends, WorkspaceCommand } from "@tuki/protocol";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { Github } from "./Github";
 import { LineComment, ReviewThreads, useReviewReplies } from "./ReviewThreads";
 import { useChats } from "../chat/store";
@@ -996,12 +996,15 @@ export const LiveChecks = meta.story({
     const held = delayedReply();
     request.mockReturnValueOnce(held.promise);
     await userEvent.click(dialog.getByRole("button", { name: "View diff" }));
-    await expect(request).toHaveBeenLastCalledWith({
-      type: "github",
-      threadId,
-      repo,
-      action: { type: "reviewLines", id: item.id, head: pull.head },
-    });
+    await checked(
+      expect(request).toHaveBeenLastCalledWith({
+        type: "github",
+        threadId,
+        repo,
+        action: { type: "reviewLines", id: item.id, head: pull.head },
+      }),
+      { lines: request.mock.lastCall },
+    );
     await revise("lines", { ...item, title: "New head" });
     held.resolve({ rows: [], lines: [], partial: false });
     await paint();
@@ -1013,7 +1016,8 @@ export const LiveChecks = meta.story({
     await revise("diff", { ...item, title: "New base", base: "release" });
     raw.resolve("Outdated patch");
     await paint();
-    await expect(dialog.queryByLabelText("Pull request diff")).toBeNull();
+    const diff = dialog.queryByLabelText("Pull request diff");
+    await checked(expect(diff).toBeNull(), { staleDiff: !!diff });
 
     const question = dialog.getByText("How should an empty query behave?", {
       selector: "summary span",
@@ -1028,28 +1032,39 @@ export const LiveChecks = meta.story({
     await expect(dialog.getByRole("button", { name: "Submit review" })).toBeEnabled();
     await revise("approval", { ...item, title: "Retargeted" });
     await expect(dialog.queryByRole("button", { name: "Submit review" })).toBeNull();
-    await expect(dialog.getByDisplayValue("Keep this")).toHaveAttribute("readonly");
-    await expect(dialog.getByDisplayValue("Check this branch")).toHaveAttribute("readonly");
+    const reviewDraft = dialog.getByDisplayValue<HTMLTextAreaElement>("Keep this");
+    const replyDraft = dialog.getByDisplayValue<HTMLTextAreaElement>("Check this branch");
+    await checked(expect(reviewDraft).toHaveAttribute("readonly"), {
+      reviewDraft: reviewDraft.readOnly && reviewDraft.value,
+    });
+    await checked(expect(replyDraft).toHaveAttribute("readonly"), {
+      replyDraft: replyDraft.readOnly && replyDraft.value,
+    });
     await expect(dialog.queryByLabelText("Reply to discussion")).toBeNull();
     await expect(dialog.getByLabelText("Message")).toHaveValue("");
-    await expect(dialog.getByLabelText("Review type")).toHaveValue("comment");
+    const reviewType = dialog.getByLabelText<HTMLSelectElement>("Review type");
+    await checked(expect(reviewType).toHaveValue("comment"), { reviewType: reviewType.value });
 
     await userEvent.type(dialog.getByLabelText("Message"), "First");
     await userEvent.click(dialog.getByRole("button", { name: "Review message" }));
     const write = delayedReply();
     request.mockReturnValueOnce(write.promise);
     await userEvent.click(dialog.getByRole("button", { name: "Post comment" }));
-    await expect(request).toHaveBeenLastCalledWith({
-      type: "github",
-      threadId,
-      repo,
-      action: { type: "write", change: { type: "comment", id: item.id, body: "First" } },
-    });
+    await checked(
+      expect(request).toHaveBeenLastCalledWith({
+        type: "github",
+        threadId,
+        repo,
+        action: { type: "write", change: { type: "comment", id: item.id, body: "First" } },
+      }),
+      { write: request.mock.lastCall },
+    );
     await revise("write", { ...item, title: "Next commit", head: "b".repeat(40) });
     await userEvent.type(dialog.getByLabelText("Message"), "Second");
     write.resolve({ number: 12 });
     await paint();
-    await expect(dialog.getByLabelText("Message")).toHaveValue("Second");
+    const newer = dialog.getByLabelText<HTMLTextAreaElement>("Message");
+    await checked(expect(newer).toHaveValue("Second"), { newer: newer.value });
     await expect(dialog.queryByText("GitHub accepted the action.")).toBeNull();
 
     const read = delayedReply();
@@ -1057,16 +1072,20 @@ export const LiveChecks = meta.story({
       .mockResolvedValueOnce({ repo, head, branch: "topic", links: [] })
       .mockReturnValueOnce(read.promise);
     await userEvent.click(dialog.getByRole("button", { name: "Refresh" }));
-    await expect(request).toHaveBeenLastCalledWith({
-      type: "github",
-      threadId,
-      repo,
-      action: { type: "read", kind: "pull", id: item.id },
-    });
+    await checked(
+      expect(request).toHaveBeenLastCalledWith({
+        type: "github",
+        threadId,
+        repo,
+        action: { type: "read", kind: "pull", id: item.id },
+      }),
+      { read: request.mock.lastCall },
+    );
     await revise("read", { ...item, title: "Current" });
     read.reject(new Error("Old read"));
     await paint();
-    await expect(dialog.queryByRole("alert")).toBeNull();
+    const staleError = dialog.queryByRole("alert");
+    await checked(expect(staleError).toBeNull(), { staleError: !!staleError });
     await expect(dialog.getByLabelText("Message")).toHaveValue("");
     await userEvent.type(dialog.getByLabelText("Message"), "Sent");
     await userEvent.click(dialog.getByRole("button", { name: "Review message" }));
@@ -1076,7 +1095,8 @@ export const LiveChecks = meta.story({
       .mockRejectedValueOnce(new Error("Refresh failed."));
     await userEvent.click(dialog.getByRole("button", { name: "Post comment" }));
     await expect(await dialog.findByRole("alert")).toHaveTextContent("Refresh failed.");
-    await expect(dialog.getByText("GitHub accepted the action.")).toBeVisible();
+    const accepted = dialog.getByText("GitHub accepted the action.");
+    await checked(expect(accepted).toBeVisible(), { accepted: accepted.textContent });
     linkRevision = "initial";
     updateLink("checks passed");
     await dialog.findByRole("button", { name: "Stop watching" });

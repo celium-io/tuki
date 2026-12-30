@@ -1,6 +1,6 @@
 import { expect, fn, waitFor, within } from "storybook/test";
 import type { ProjectActions as Catalog, WorkspaceCommand } from "@tuki/protocol";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { localCapabilities } from "../platform/platform";
 import { ProjectActions, type ActionTab } from "./ProjectActions";
 import { JobWaitNotice, ManagedJobs } from "./ManagedJobs";
@@ -208,8 +208,12 @@ export const RunProject = meta.story({
     await userEvent.type(address, "https://example.org:3000");
     await userEvent.click(dialog.getByRole("button", { name: "Open local app" }));
     await expect(await dialog.findByRole("alert")).toHaveTextContent("Enter a port");
-    await expect(request).toHaveBeenCalledTimes(1);
-    await expect(started).not.toHaveBeenCalled();
+    await checked(expect(request).toHaveBeenCalledTimes(1), {
+      operations: request.mock.calls.map(([command]) =>
+        command.type === "projectActions" ? command.operation.type : command.type,
+      ),
+    });
+    await checked(expect(started).not.toHaveBeenCalled(), { launches: started.mock.calls.length });
   },
 });
 

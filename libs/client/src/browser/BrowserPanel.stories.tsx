@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { expect, fn, spyOn, waitFor, within } from "storybook/test";
+import { expect, fn, mocked, spyOn, waitFor, within } from "storybook/test";
 import type { BrowserState, PromptImage, WorkspaceCommand } from "@tuki/protocol";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { PromptAttachments } from "../chat/PromptAttachments";
 import PdfPage from "./PdfPage";
 import { WebsiteChallenge } from "./WebsiteChallenge";
@@ -269,9 +269,13 @@ export const Blank = meta.story({
       }),
     );
     try {
-      const initial = await canvas.findByRole("textbox", { name: "Browser address" });
+      const initial = await canvas.findByRole<HTMLInputElement>("textbox", {
+        name: "Browser address",
+      });
       await userEvent.type(initial, "https://example.org/first{Enter}");
-      await expect(open).toHaveBeenCalledWith("https://example.org/first");
+      await checked(expect(open).toHaveBeenCalledWith("https://example.org/first"), {
+        opened: open.mock.calls,
+      });
       await userEvent.click(initial);
       await userEvent.clear(initial);
       await userEvent.keyboard("https://example.org/next");
@@ -289,7 +293,9 @@ export const Blank = meta.story({
       );
       await expect(initial).toHaveFocus();
       await userEvent.keyboard("/details");
-      await expect(initial).toHaveValue("https://example.org/next/details");
+      await checked(expect(initial).toHaveValue("https://example.org/next/details"), {
+        continued: initial.value,
+      });
       await userEvent.keyboard("{Escape}");
       browser.state = { ...state, tabs: [], activeId: null };
       updateTabs(browser.state);
@@ -348,12 +354,16 @@ export const OfflinePreview = meta.story({
     const sourceRead = spyOn(browser, "source").mockReturnValueOnce(previous);
     try {
       await userEvent.click(await canvas.findByRole("button", { name: "HTML source" }));
-      await expect(sourceRead).toHaveBeenCalledWith(tab.id);
+      await checked(expect(sourceRead).toHaveBeenCalledWith(tab.id), {
+        sourceTab: sourceRead.mock.lastCall,
+      });
       await userEvent.click(canvas.getByRole("button", { name: "HTML source" }));
-      const draft = await canvas.findByRole("textbox", { name: "HTML source" });
+      const draft = await canvas.findByRole<HTMLTextAreaElement>("textbox", {
+        name: "HTML source",
+      });
       resolve("Old source");
       await new Promise(requestAnimationFrame);
-      await expect(draft).toHaveValue("");
+      await checked(expect(draft).toHaveValue(""), { afterLateSource: draft.value });
       await expect(canvas.getByRole("button", { name: "Render in new tab" })).toBeDisabled();
       await userEvent.click(canvas.getByRole("button", { name: "Show preview" }));
     } finally {
@@ -373,7 +383,10 @@ export const OfflinePreview = meta.story({
     await userEvent.click(render);
     await expect(request).toHaveBeenCalledWith({ type: "render", html: "<h1>Visits</h1>" });
     await expect(await canvas.findByRole("alert")).toHaveTextContent("Could not open a new tab.");
-    await expect(source).toHaveValue("<h1>Visits</h1>");
+    await checked(expect(source).toHaveValue("<h1>Visits</h1>"), {
+      retainedHtml: (source as HTMLTextAreaElement).value,
+      renders: request.mock.calls.filter(([command]) => command.type === "render"),
+    });
     await userEvent.click(canvas.getByRole("button", { name: "Dismiss" }));
     await expect(canvas.queryByRole("alert")).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Show preview" }));
@@ -727,7 +740,10 @@ export const InvalidAddress = meta.story({
     await userEvent.keyboard("https://example.org/first");
     finish();
     await new Promise(requestAnimationFrame);
-    await expect(address).toHaveValue("https://example.org/first");
+    await checked(expect(address).toHaveValue("https://example.org/first"), {
+      address: address.value,
+      navigation: request.mock.calls.filter(([action]) => action.type === "navigate"),
+    });
     request.mockClear();
     await userEvent.keyboard("{Escape}");
     await userEvent.click(address);
@@ -911,9 +927,22 @@ export const ComparisonRetry = meta.story({
     compare.mockResolvedValueOnce(checkout(true));
     await userEvent.click(canvas.getByRole("button", { name: "Compare with current" }));
     await userEvent.click(await canvas.findByRole("button", { name: "Attach both" }));
-    await expect(args.onCapture).toHaveBeenCalledExactlyOnceWith(
-      { mimeType: "image/png", name: "Before.png", data: checkout(false).data },
-      { mimeType: "image/png", name: "After.png", data: checkout(true).data },
+    const before = checkout(false).data;
+    const after = checkout(true).data;
+    await checked(
+      expect(args.onCapture).toHaveBeenCalledExactlyOnceWith(
+        { mimeType: "image/png", name: "Before.png", data: before },
+        { mimeType: "image/png", name: "After.png", data: after },
+      ),
+      {
+        captures: mocked(args.onCapture).mock.calls.map((images) =>
+          images.map(({ name, mimeType, data }) => ({
+            name,
+            mimeType,
+            frame: data === before ? "before" : data === after ? "after" : "unknown",
+          })),
+        ),
+      },
     );
     await expect(await canvas.findByRole("button", { name: "Compare with current" })).toBeEnabled();
     await checkFrame(await canvas.findByLabelText("Page"));

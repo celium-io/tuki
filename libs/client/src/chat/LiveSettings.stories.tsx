@@ -1,5 +1,5 @@
 import { expect, within, waitFor } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { Chat } from "../app/WorkArea";
 import { Composer } from "./Composer";
 import { useChats } from "./store";
@@ -206,15 +206,18 @@ export const FirstPrompt = meta.story({
     useChats.setState({ threads: { demo: { ...thread, draft: "Show the route" } } });
     await waitFor(() => expect(picker).toBeEnabled());
     await userEvent.click(send);
-    await expect(request).toHaveBeenCalledExactlyOnceWith(
-      threadCommand({
-        type: "submit",
-        expectedModel: "meadow",
-        text: "Show the route",
-        expectedProvider: "codex",
-        links: [],
-        attachmentIds: [],
-      }),
+    await checked(
+      expect(request).toHaveBeenCalledExactlyOnceWith(
+        threadCommand({
+          type: "submit",
+          expectedModel: "meadow",
+          text: "Show the route",
+          expectedProvider: "codex",
+          links: [],
+          attachmentIds: [],
+        }),
+      ),
+      { firstPrompt: request.mock.calls },
     );
   },
 });

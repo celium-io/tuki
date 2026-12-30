@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { expect, fn } from "storybook/test";
-import preview from "../../.storybook/preview";
+import { expect, fn, mocked } from "storybook/test";
+import preview, { checked } from "../../.storybook/preview";
 import { BrowserPanel } from "./BrowserPanel";
 import { browser, type BrowserView } from "./client";
 import { setupWorkspace, workspaceFrame, noop } from "../../.storybook/workspace";
@@ -86,21 +86,31 @@ export const StreamedBrowser = meta.story({
   render: () => <ReopenBrowser />,
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Close while connecting" }));
-    await expect(unsubscribe).toHaveBeenCalledTimes(subscribe.mock.calls.length);
+    await checked(expect(unsubscribe).toHaveBeenCalledTimes(subscribe.mock.calls.length), {
+      connecting: subscribe.mock.calls.length - unsubscribe.mock.calls.length,
+    });
     await expect(browser.watch).not.toHaveBeenCalled();
     browserTab("headless");
     await userEvent.click(canvas.getByRole("button", { name: "Reopen browser" }));
     await userEvent.click(await canvas.findByRole("button", { name: "Go back" }));
-    await expect(browser.request).toHaveBeenCalledWith({ type: "back", id: "acp" });
+    await checked(expect(browser.request).toHaveBeenCalledWith({ type: "back", id: "acp" }), {
+      back: mocked(browser.request).mock.calls.filter(([action]) => action.type === "back"),
+    });
     await expect(canvas.getByRole("button", { name: "Go forward" })).toBeDisabled();
     const stops = stopWatch.mock.calls.length;
     const removals = unsubscribe.mock.calls.length;
     await userEvent.click(canvas.getByRole("button", { name: "Hide browser" }));
-    await expect(stopWatch).toHaveBeenCalledTimes(stops + 1);
-    await expect(unsubscribe).toHaveBeenCalledTimes(removals + 1);
+    await checked(expect(stopWatch).toHaveBeenCalledTimes(stops + 1), {
+      stopped: stopWatch.mock.calls.length - stops,
+    });
+    await checked(expect(unsubscribe).toHaveBeenCalledTimes(removals + 1), {
+      removed: unsubscribe.mock.calls.length - removals,
+    });
     await userEvent.click(canvas.getByRole("button", { name: "Reopen browser" }));
     await expect(await canvas.findByRole("button", { name: "Go back" })).toBeEnabled();
-    await expect(browser.watch).toHaveBeenCalledTimes(stopWatch.mock.calls.length + 1);
+    await checked(expect(browser.watch).toHaveBeenCalledTimes(stopWatch.mock.calls.length + 1), {
+      active: mocked(browser.watch).mock.calls.length - stopWatch.mock.calls.length,
+    });
     await expect(await canvas.findByLabelText("Page")).toBeVisible();
     await expect(browser.request).toHaveBeenCalledWith(
       expect.objectContaining({ type: "viewport", id: "acp" }),

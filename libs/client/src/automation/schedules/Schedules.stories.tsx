@@ -1,5 +1,5 @@
-import { expect, fn, spyOn } from "storybook/test";
-import preview from "../../../.storybook/preview";
+import { expect, fn, mocked, spyOn } from "storybook/test";
+import preview, { checked } from "../../../.storybook/preview";
 // The app loads these styles before the page. Equal rules depend on the order.
 import "../../preferences/preferences.css";
 import { Schedules } from "./Schedules";
@@ -215,8 +215,10 @@ export const ProjectDefaults = meta.story({
       await expect(canvas.getByLabelText("Project")).toHaveValue(linked);
       await expect(canvas.getByLabelText("Agent")).toHaveValue("codex");
       await expect(canvas.queryByRole("option", { name: "Small" })).toBeNull();
-      const project = canvas.getByLabelText("Project");
-      await expect(project).not.toHaveTextContent(tree);
+      const project = canvas.getByLabelText<HTMLSelectElement>("Project");
+      await checked(expect(project).not.toHaveTextContent(tree), {
+        roots: Array.from(project.querySelectorAll("option"), (option) => option.value),
+      });
       useChats.setState({ automatedWorktrees: [tree] });
       await userEvent.selectOptions(
         project,
@@ -225,23 +227,26 @@ export const ProjectDefaults = meta.story({
       await expect(canvas.queryByRole("option", { name: "Small" })).toBeNull();
       await expect(canvas.getByLabelText("Agent")).toHaveValue("claude");
       const name = canvas.getByLabelText("Task name");
-      const prompt = canvas.getByLabelText("Prompt");
-      const createTask = canvas.getByRole("button", { name: "Create task" });
+      const prompt = canvas.getByLabelText<HTMLTextAreaElement>("Prompt");
+      const createTask = canvas.getByRole<HTMLButtonElement>("button", { name: "Create task" });
       await userEvent.type(name, "Test report");
       await userEvent.type(prompt, "Report failed tests");
-      await expect(createTask).toBeEnabled();
+      await checked(expect(createTask).toBeEnabled(), { available: !createTask.disabled });
       useChats.setState({ automatedWorktrees: [] });
-      await expect(
-        await canvas.findByRole("option", { name: tree + " (unavailable)" }),
-      ).toBeDisabled();
-      await expect(project).toHaveValue(tree);
-      await expect(createTask).toBeDisabled();
+      const unavailable = await canvas.findByRole<HTMLOptionElement>("option", {
+        name: tree + " (unavailable)",
+      });
+      await checked(expect(unavailable).toBeDisabled(), { unavailable: unavailable.disabled });
+      await checked(expect(project).toHaveValue(tree), { selected: project.value });
+      await checked(expect(createTask).toBeDisabled(), { blocked: createTask.disabled });
       await userEvent.type(name, "{Enter}");
-      await expect(args.request).not.toHaveBeenCalled();
-      await expect(prompt).toHaveValue("Report failed tests");
+      await checked(expect(args.request).not.toHaveBeenCalled(), {
+        requests: mocked(args.request).mock.calls,
+      });
+      await checked(expect(prompt).toHaveValue("Report failed tests"), { retained: prompt.value });
       useChats.setState({ automatedWorktrees: [tree] });
       await expect(await canvas.findByRole("option", { name: /^Shop .*shop-test/ })).toBeEnabled();
-      await expect(createTask).toBeEnabled();
+      await checked(expect(createTask).toBeEnabled(), { restored: !createTask.disabled });
       await userEvent.clear(name);
       await userEvent.clear(prompt);
       await userEvent.click(project);

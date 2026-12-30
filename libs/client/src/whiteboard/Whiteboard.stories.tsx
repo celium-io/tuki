@@ -1,7 +1,7 @@
 import type { StoryContext } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, spyOn, waitFor, within } from "storybook/test";
-import preview from "../../.storybook/preview";
+import { expect, fn, mocked, spyOn, waitFor, within } from "storybook/test";
+import preview, { checked } from "../../.storybook/preview";
 import {
   chat,
   CurrentConversation,
@@ -164,12 +164,19 @@ export const BoardAccess = meta.story({
     await expect(page().queryByText(/north/)).toBeNull();
     await userEvent.selectOptions(access, "edit");
     await waitFor(() => expect(access).toHaveValue("edit"));
-    await expect(window.tuki.board).toHaveBeenCalledWith("demo", {
-      type: "grant",
-      id: "request",
-      revision: "one",
-      access: "edit",
-    });
+    await checked(
+      expect(window.tuki.board).toHaveBeenCalledWith("demo", {
+        type: "grant",
+        id: "request",
+        revision: "one",
+        access: "edit",
+      }),
+      {
+        grants: mocked(window.tuki.board!).mock.calls.filter(
+          ([, action]) => action.type === "grant",
+        ),
+      },
+    );
     await expect(page().getByLabelText("Agent in this thread")).toHaveValue("off");
   },
 });
@@ -620,7 +627,9 @@ export const CancelAttaching = meta.story({
     const { held, release } = holdPicture();
     try {
       await context.userEvent.click(board.getByRole("button", { name: "Attach to message" }));
-      await waitFor(() => expect(held).toHaveBeenCalled());
+      await waitFor(() =>
+        checked(expect(held).toHaveBeenCalled(), { rendering: held.mock.calls.length > 0 }),
+      );
       await context.userEvent.click(board.getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(page().queryByRole("dialog")).toBeNull());
       release();
@@ -628,7 +637,7 @@ export const CancelAttaching = meta.story({
     } finally {
       held.mockRestore();
     }
-    await expect(attached()).toHaveLength(0);
+    await checked(expect(attached()).toHaveLength(0), { attachmentCount: attached().length });
     await expect(localStorage.getItem(saved)).not.toBeNull();
   },
 });

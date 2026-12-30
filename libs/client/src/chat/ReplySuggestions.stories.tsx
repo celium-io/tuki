@@ -1,5 +1,5 @@
 import { expect, within, type userEvent } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import {
   chat,
   entry,
@@ -79,7 +79,12 @@ async function review(user: Pick<typeof userEvent, "click">) {
 export const Review = meta.story({
   play: async ({ userEvent }) => {
     await review(userEvent);
-    await expect(ui().getByLabelText("Project")).not.toHaveTextContent("/trees/old-route");
+    const project = ui().getByLabelText("Project");
+    await checked(expect(project).not.toHaveTextContent("/trees/old-route"), {
+      roots: Array.from(project.querySelectorAll("option"), (option) => option.value).filter(
+        Boolean,
+      ),
+    });
     await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeEnabled();
     const original = host.chats.getState().chats;
     const second = ui().getByRole("checkbox", { name: "2. Show nearby parks" });

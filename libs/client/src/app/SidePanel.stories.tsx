@@ -1,6 +1,6 @@
 import { createHost, HostContext } from "../host/host";
-import { expect, fn, within } from "storybook/test";
-import preview from "../../.storybook/preview";
+import { expect, fn, mocked, within } from "storybook/test";
+import preview, { checked } from "../../.storybook/preview";
 import { setInstalled } from "../agents/agents";
 import { localCapabilities } from "../platform/platform";
 import type { Thread } from "../model/model";
@@ -99,16 +99,25 @@ export const Empty = meta.story({
     const create = canvas.getByRole("button", { name: "New side chat" });
     await expect(create).toBeEnabled();
     await userEvent.click(create);
-    await expect(linked.platform.remote.request).toHaveBeenCalledExactlyOnceWith({
-      type: "newSideChat",
-      parentId: thread.id,
-      handoffPosition: undefined,
-      draft: "",
-      command: null,
+    await checked(
+      expect(linked.platform.remote.request).toHaveBeenCalledExactlyOnceWith({
+        type: "newSideChat",
+        parentId: thread.id,
+        handoffPosition: undefined,
+        draft: "",
+        command: null,
+      }),
+      { linked: mocked(linked.platform.remote.request).mock.calls },
+    );
+    await checked(expect(window.tuki.remote.request).not.toHaveBeenCalled(), {
+      local: mocked(window.tuki.remote.request).mock.calls,
     });
-    await expect(window.tuki.remote.request).not.toHaveBeenCalled();
-    await expect(linked.chats.getState().error).toBe("Error: Cannot create side chat");
-    await expect(useChats.getState().error).toBe("Local error");
+    await checked(expect(linked.chats.getState().error).toBe("Error: Cannot create side chat"), {
+      linkedError: linked.chats.getState().error,
+    });
+    await checked(expect(useChats.getState().error).toBe("Local error"), {
+      localError: useChats.getState().error,
+    });
     const details = canvas.getByRole("tab", { name: "Thread details" });
     await userEvent.click(details);
     await userEvent.unhover(details);

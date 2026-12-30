@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { createStore, useStore } from "zustand";
 import { expect, fn, waitFor, within, type userEvent } from "storybook/test";
 import type { PlanComment } from "@tuki/protocol";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import {
   chat,
   entry,
@@ -119,14 +119,18 @@ export const RecoverComment = meta.story({
     await recover("Remove this copy");
     await userEvent.click(button("Discard local copy"));
     await userEvent.click(button("Discard changes"));
-    await expect(ui().queryByRole("button", { name: "Unsaved edits" })).toBeNull();
+    const pending = ui().queryByRole("button", { name: "Unsaved edits" });
+    await checked(expect(pending).toBeNull(), { discarded: !pending });
     await recover("Check the report");
-    const copy = ui().getByRole("textbox", { name: /Unfinished comment/ });
-    await expect(copy).toHaveAttribute("readonly");
+    const copy = ui().getByRole<HTMLTextAreaElement>("textbox", { name: /Unfinished comment/ });
+    await checked(expect(copy).toHaveAttribute("readonly"), { readOnly: copy.readOnly });
     await userEvent.click(button("Discard local copy"));
-    await userEvent.click(button("Keep editing"));
-    await expect(copy).toHaveValue("Check the report");
-    await expect(button("Discard local copy")).toBeEnabled();
+    const cancel = button("Keep editing");
+    await checked(expect(cancel).toBeVisible(), { confirmation: cancel.textContent });
+    await userEvent.click(cancel);
+    await checked(expect(copy).toHaveValue("Check the report"), { kept: copy.value });
+    const discard = button("Discard local copy");
+    await checked(expect(discard).toBeEnabled(), { canDiscard: !discard.matches(":disabled") });
   },
 });
 
@@ -166,11 +170,17 @@ export const ChangedPlan = meta.story({
       chats: { demo: { ...chat, entries: [{ ...plan, entries: [...plan.entries].reverse() }] } },
     });
     release();
-    await waitFor(() => expect(button("Add to draft")).toBeDisabled());
+    await waitFor(() =>
+      checked(expect(button("Add to draft")).toBeDisabled(), {
+        staleStepDisabled: button("Add to draft").hasAttribute("disabled"),
+      }),
+    );
     await expect(ui().getByRole("heading", { name: "Review comments" })).toHaveFocus();
     await expect(ui().getByRole("checkbox").getBoundingClientRect().width).toBe(16);
     await expect(ui().getByRole("dialog")).toHaveTextContent("Run the Rust tests");
-    await expect(request).not.toHaveBeenCalled();
+    await checked(expect(request).not.toHaveBeenCalled(), {
+      staleRequests: request.mock.calls.length,
+    });
   },
 });
 export const Adding = meta.story({
@@ -260,7 +270,7 @@ export const Added = meta.story({
     await expect(ui().queryByRole("button", { name: "Unsaved edits" })).toBeNull();
     await userEvent.click(await ui().findByRole("button", { name: "Restart to update" }));
     await expect(ui().getByRole("alert")).toHaveTextContent("Save or discard");
-    await expect(restart).not.toHaveBeenCalled();
+    await checked(expect(restart).not.toHaveBeenCalled(), { blockedRestart: restart.mock.calls });
     show(
       <HostContext.Provider key="second" value={second}>
         <Conversation />
@@ -287,29 +297,34 @@ export const Added = meta.story({
     host.chats.setState({ chats: { demo: { ...chat, entries: [plan] } } });
     release();
     await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
-    await expect(request).toHaveBeenCalledExactlyOnceWith({
-      type: "thread",
-      threadId: original.id,
-      handoffPosition: undefined,
-      action: {
-        type: "appendPlanComments",
-        draft: original.draft,
-        comments: [
-          {
-            id: expect.any(String),
-            revision: 0,
-            source: { type: "current", position: plan.position, version: plan.planVersion },
-            feedback: "Plan step 2\n> Run the Rust tests\nInclude the integration tests.",
-          },
-        ],
-      },
-    });
+    await checked(
+      expect(request).toHaveBeenCalledExactlyOnceWith({
+        type: "thread",
+        threadId: original.id,
+        handoffPosition: undefined,
+        action: {
+          type: "appendPlanComments",
+          draft: original.draft,
+          comments: [
+            {
+              id: expect.any(String),
+              revision: 0,
+              source: { type: "current", position: plan.position, version: plan.planVersion },
+              feedback: "Plan step 2\n> Run the Rust tests\nInclude the integration tests.",
+            },
+          ],
+        },
+      }),
+      { append: request.mock.calls },
+    );
     await expect(ui().queryByRole("dialog")).toBeNull();
     await expect(ui().queryByRole("button", { name: /Review comments/ })).toBeNull();
     await expect(ui().getByRole("textbox", { name: "Message" })).toHaveValue(draft);
     show(updates);
     await userEvent.click(await ui().findByRole("button", { name: "Restart to update" }));
-    await expect(restart).toHaveBeenCalledExactlyOnceWith("restart", "2");
+    await checked(expect(restart).toHaveBeenCalledExactlyOnceWith("restart", "2"), {
+      allowedRestart: restart.mock.calls,
+    });
     show(view);
     await expect(ui().getByRole("textbox", { name: "Message" })).toHaveValue(draft);
   },

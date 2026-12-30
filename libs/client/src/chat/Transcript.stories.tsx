@@ -1,5 +1,5 @@
 import { expect, spyOn, within, waitFor } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { App } from "../app/App";
 import { browser } from "../browser/client";
 import { Composer } from "./Composer";
@@ -52,12 +52,16 @@ export const SurveyDiagram = meta.story({
     await userEvent.click(viewer.getByLabelText("Zoom in"));
     await expect(viewer.getByLabelText("Reset zoom")).toHaveTextContent("125%");
     await userEvent.click(viewer.getByText("Fit to window"));
-    await expect(viewer.getByText("Fit to window")).toHaveAttribute("aria-pressed", "true");
+    const fit = viewer.getByText("Fit to window");
+    await checked(expect(fit).toHaveAttribute("aria-pressed", "true"), {
+      fit: fit.getAttribute("aria-pressed"),
+    });
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(canvas.getByLabelText("Expand diagram")).toHaveFocus());
     canvas.getByRole("button", { name: "Show source" }).focus();
     await userEvent.keyboard("{Enter}");
-    await expect(canvas.getByText(/flowchart LR/)).toBeVisible();
+    const source = canvas.getByText(/flowchart LR/);
+    await checked(expect(source).toBeVisible(), { source: source.textContent?.trim() });
     await expect(canvas.getByRole("button", { name: "Show diagram" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expect(canvas.getByRole("img", { name: "Mermaid diagram" })).toBeVisible();
@@ -213,7 +217,11 @@ export const LongCodeMatch = meta.story({
     const block = canvasElement.querySelector("pre")!;
     await expect(block).toHaveTextContent("const destination = 'summit';");
     await expect(block.querySelector("code span")).toBeNull();
-    await waitFor(() => expect(block.scrollTop).toBeGreaterThan(0));
+    await waitFor(() =>
+      checked(expect(block.scrollTop).toBeGreaterThan(0), {
+        codeScroll: block.scrollTop,
+      }),
+    );
     await expect(canvas.getByRole("button", { name: "Copy" })).toBeEnabled();
   },
 });

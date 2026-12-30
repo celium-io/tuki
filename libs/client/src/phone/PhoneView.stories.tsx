@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { expect, fn, waitFor, within } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { setThreadAccounts } from "../../.storybook/threadAccounts";
 import type { ThreadProfile } from "@tuki/protocol";
 import type { Thread } from "../model/model";
@@ -639,20 +639,29 @@ export const ThreadList = meta.story({
     await userEvent.clear(search);
     await expect(request).not.toHaveBeenCalled();
     const project = rows.getByRole("combobox", { name: "New thread in project" });
-    const automated = rows.getByRole("option", { name: "Field guide / forecast" });
-    await expect(automated).toHaveValue(checkout);
+    const automated = rows.getByRole<HTMLOptionElement>("option", {
+      name: "Field guide / forecast",
+    });
+    await checked(expect(automated).toHaveValue(checkout), { automated: automated.value });
     useChats.setState({ automatedWorktrees: [] });
     await waitFor(() => expect(automated).not.toBeInTheDocument());
-    await expect(rows.getByRole("option", { name: "Field guide" })).toHaveValue(atlas);
+    await checked(expect(rows.getByRole("option", { name: "Field guide" })).toHaveValue(atlas), {
+      remaining: Array.from(project.querySelectorAll("option"), (option) => option.value).filter(
+        Boolean,
+      ),
+    });
     request.mockRejectedValueOnce(new Error("The project could not be opened."));
     await userEvent.selectOptions(project, atlas);
-    await expect(request).toHaveBeenCalledExactlyOnceWith({
-      type: "newThread",
-      root: atlas,
-      provider: null,
-      draft: "",
-      parentId: null,
-    });
+    await checked(
+      expect(request).toHaveBeenCalledExactlyOnceWith({
+        type: "newThread",
+        root: atlas,
+        provider: null,
+        draft: "",
+        parentId: null,
+      }),
+      { created: request.mock.calls },
+    );
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
       "The project could not be opened.",
     );

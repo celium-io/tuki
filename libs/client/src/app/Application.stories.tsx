@@ -1,7 +1,7 @@
 import { recoverable } from "../host/recovery";
 import { Suspense } from "react";
 import { expect, fn, spyOn, within, waitFor } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { workspaceCapabilities } from "../platform/platform";
 import { UpdateButton, UpdateSettings } from "./DesktopUpdates";
 import { App } from "./App";
@@ -126,16 +126,20 @@ export const Application = meta.story({
     // Storybook keeps the interaction log from the last mount.
     const canvas = await mount(<App />);
     await expect(await canvas.findByRole("heading", expired)).toBeVisible();
-    await expect(canvas.queryByText("Ready for review.")).toBeNull();
-    const main = canvas.getByRole("textbox", { name: "Message" });
-    const side = canvas.getByRole("textbox", { name: "Trail notes" });
-    await expect(main).toHaveValue("Review the trail map");
-    await expect(side).toHaveValue("Check the bridge");
-    await expect(main).toHaveAttribute("readonly");
-    await expect(side).toHaveAttribute("readonly");
+    const hidden = canvas.queryByText("Ready for review.");
+    await checked(expect(hidden).toBeNull(), { exposed: !!hidden });
+    const main = canvas.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    const side = canvas.getByRole<HTMLTextAreaElement>("textbox", { name: "Trail notes" });
+    await checked(expect(main).toHaveValue("Review the trail map"), { expiredMain: main.value });
+    await checked(expect(side).toHaveValue("Check the bridge"), { expiredSide: side.value });
+    await checked(expect(main).toHaveAttribute("readonly"), { mainLocked: main.readOnly });
+    await checked(expect(side).toHaveAttribute("readonly"), { sideLocked: side.readOnly });
     useChats.setState({ expiredDrafts: undefined });
     await expect(await canvas.findByText("Ready for review.")).toBeVisible();
-    await expect(canvas.queryByRole("heading", expired)).not.toBeInTheDocument();
+    const expiredHeading = canvas.queryByRole("heading", expired);
+    await checked(expect(expiredHeading).not.toBeInTheDocument(), {
+      expiredAfterRestore: !!expiredHeading,
+    });
     const update = await canvas.findByRole("button", { name: "Restart to update" });
     await expect(update.nextElementSibling).toBeNull();
     await userEvent.click(update);
@@ -198,7 +202,7 @@ export const Application = meta.story({
     updated.mockClear();
     parent.mockClear();
     title.mockClear();
-    const message = canvas.getByRole("textbox", { name: "Message" });
+    const message = canvas.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
     await userEvent.type(message, "Dr");
     useChats.setState({
       chats: {
@@ -213,20 +217,24 @@ export const Application = meta.story({
     });
     await expect(await canvas.findByText("More output.")).toBeVisible();
     await userEvent.type(message, "aft");
-    await expect(message).toHaveValue("Draft");
-    await expect(title).not.toHaveBeenCalled();
-    await expect(updated).not.toHaveBeenCalled();
-    await expect(parent).not.toHaveBeenCalled();
+    await checked(expect(message).toHaveValue("Draft"), { draft: message.value });
+    await checked(expect(title).not.toHaveBeenCalled(), { titleReads: title.mock.calls.length });
+    await checked(expect(updated).not.toHaveBeenCalled(), {
+      timestampReads: updated.mock.calls.length,
+    });
+    await checked(expect(parent).not.toHaveBeenCalled(), { parentReads: parent.mock.calls.length });
     const page = within(document.body);
     selected.focus();
     await userEvent.click(canvas.getByRole("button", { name: "Actions for Review changes" }));
     request.mockResolvedValueOnce({ tasks: 0, subthreads: 0, unfinished: 0, remoteTasks: 0 });
     await userEvent.click(await page.findByRole("menuitem", { name: "Archive" }));
     const archive = within(await page.findByRole("dialog", { name: "Archive this thread?" }));
-    const confirm = archive.getByRole("button", { name: "Archive" });
-    await waitFor(() => expect(confirm).toBeEnabled());
+    const confirm = archive.getByRole<HTMLButtonElement>("button", { name: "Archive" });
+    await waitFor(() => checked(expect(confirm).toBeEnabled(), { canArchive: !confirm.disabled }));
     useChats.setState({ threads: { demo: { ...thread, draft: "Later edit" }, notes: other } });
-    await waitFor(() => expect(confirm).toBeDisabled());
+    await waitFor(() =>
+      checked(expect(confirm).toBeDisabled(), { staleArchiveBlocked: confirm.disabled }),
+    );
     await userEvent.click(archive.getByRole("button", { name: "Cancel" }));
     await userEvent.clear(message);
     useChats.setState({ chats: { demo: chat } });
@@ -260,28 +268,33 @@ export const Application = meta.story({
     ).toBeVisible();
     request.mockClear();
     await userEvent.keyboard("{Control>}{Tab}");
-    await expect(await page.findByRole("status", { name: "Recent threads" })).toHaveTextContent(
-      "Project notes",
-    );
+    const recent = await page.findByRole("status", { name: "Recent threads" });
+    await checked(expect(recent).toHaveTextContent("Project notes"), {
+      previewed: recent.textContent?.includes("Project notes"),
+    });
     await userEvent.keyboard("{Escape}{/Control}");
-    await expect(page.getByRole("status", { name: "Recent threads" })).toBeEmptyDOMElement();
-    await expect(request).not.toHaveBeenCalled();
+    await checked(expect(recent).toBeEmptyDOMElement(), { cancelled: recent.textContent });
+    await checked(expect(request).not.toHaveBeenCalled(), { afterEscape: request.mock.calls });
     await expect(canvas.getByLabelText("Unread")).toBeVisible();
     const projects = within(canvas.getByRole("navigation", { name: "Projects" }));
     await expect(
       projects.getAllByRole("button", { name: /^(Project notes|Review changes)/ })[0],
     ).toHaveTextContent("Project notes");
-    await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveFocus();
+    const composer = canvas.getByRole("textbox", { name: "Message" });
+    await checked(expect(composer).toHaveFocus(), {
+      composerFocused: document.activeElement === composer,
+    });
     await userEvent.keyboard("{Control>}{Tab}");
-    await expect(page.getByRole("status", { name: "Recent threads" })).toHaveTextContent(
-      "Project notes",
-    );
+    const reopened = page.getByRole("status", { name: "Recent threads" });
+    await checked(expect(reopened).toHaveTextContent("Project notes"), {
+      reopened: reopened.textContent?.includes("Project notes"),
+    });
     useChats.setState({ threads: { demo: thread } });
     await waitFor(() =>
-      expect(page.getByRole("status", { name: "Recent threads" })).toBeEmptyDOMElement(),
+      checked(expect(reopened).toBeEmptyDOMElement(), { removed: reopened.textContent }),
     );
     await userEvent.keyboard("{/Control}");
-    await expect(request).not.toHaveBeenCalled();
+    await checked(expect(request).not.toHaveBeenCalled(), { afterRemoval: request.mock.calls });
     useChats.setState({ threads: { demo: thread, notes: other } });
     await expect(await canvas.findByText("Project notes")).toBeVisible();
   },
