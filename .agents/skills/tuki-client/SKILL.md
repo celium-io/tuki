@@ -189,7 +189,7 @@ An adapter can report a failed tool after a person declines a plan. Keep the Mar
 
 Identical side chats once lost their tab codes in Inbox, on the phone and in answer pickers. Derive labels from all live side chats visible on that host before filtering by request, answer or search. In the [side approval journey](../../../e2e/pairing/side-approvals.spec.ts), match both codes, check each decision at its agent and verify the chosen answer reaches the shared draft without another prompt.
 
-After the phone denies the first request, verify the second desktop tab is still selected and in view before approving. Its accessible name includes **Needs attention**. Clicking the already selected tab once hit the panel header and could hide an unexpected selection change.
+Emulating a 1440-pixel viewport in a 1024-pixel Electron window left the tab strip zero pixels wide. The [Windows caption inset](../../../apps/desktop/src/renderer/titlebar.css) uses native bounds. Resize the actual window for title bar tests. In the side approval journey, close the panel to inspect Inbox and reopen the second chat by its **Needs attention** label. Check that its tab stays selected and in view after the phone denies the first request, then click it and approve.
 
 Raw tool envelopes and repeated Git headers once pushed the action below the approval viewport. Only summarize a host-tagged tool request. Keep unknown inputs visible and preserve the original detail. In the [display journey](../../../e2e/conversations/display.spec.ts), check the first changed line inside the card, expand the full patch, and verify that HTML stays inert. The scripted agent must use the session's working directory for project files because its process can start elsewhere.
 
