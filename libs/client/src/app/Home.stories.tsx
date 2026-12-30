@@ -404,7 +404,9 @@ export const SavedLayout = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Move Needs attention up" }));
     await userEvent.click(canvas.getByRole("button", { name: "Hide New prompt" }));
     await userEvent.click(canvas.getByRole("button", { name: "Done" }));
-    await expect(requests()).toEqual([{ type: "preferences", changes: { homeLayout: moved } }]);
+    await expect(requests()).toEqual([
+      { type: "preferences", changes: { homeLayout: moved, expectedHomeLayout: arrangeHome() } },
+    ]);
     await waitFor(() => expect(customize()).toHaveFocus());
     await expect(canvas.queryByRole("textbox", { name: "New prompt" })).toBeNull();
     // A layout from another device replaces the one saved here.
@@ -610,11 +612,20 @@ export const PhoneCustomize = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
     await userEvent.click(canvas.getByRole("button", { name: "Home" }));
     await userEvent.click(await canvas.findByRole("button", { name: "Customize Home" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Hide Running" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Show Running" }));
+    usePreferences.setState({ homeLayout: moved });
+    await userEvent.click(canvas.getByRole("button", { name: "Done" }));
+    await expect(request).not.toHaveBeenCalled();
+    await expect(canvas.queryByRole("textbox", { name: "New prompt" })).toBeNull();
+    usePreferences.setState({ homeLayout: arrangeHome() });
+    await userEvent.click(await canvas.findByRole("button", { name: "Customize Home" }));
     await userEvent.click(canvas.getByRole("button", { name: "Hide Recent work" }));
     await userEvent.click(canvas.getByRole("button", { name: "Done" }));
     await expect(request).toHaveBeenCalledExactlyOnceWith({
       type: "preferences",
       changes: {
+        expectedHomeLayout: arrangeHome(),
         homeLayout: arrangeHome().map((placed) => ({
           ...placed,
           hidden: placed.section === "recent",

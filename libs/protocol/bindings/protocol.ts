@@ -580,7 +580,7 @@ export type PlanEntry = { content: string, status: string, priority: string, };
  * Partial changes to shared defaults. Per-project overrides have their own
  * commands so an older viewer cannot replace another project's settings.
  */
-export type PreferencePatch = { labWorkflows?: boolean, labScheduledTasks?: boolean, labContexts?: boolean, labApps?: boolean, labThreadProfiler?: boolean, labPinnedPhrases?: boolean, labHome?: boolean, homeLayout?: Array<HomePlacement>, autoResume?: boolean, openLinksExternally?: boolean, defaultBrowserAccess?: boolean, defaultWorkspaceTools?: boolean, agentMessages?: AgentMessages, theme?: string, fontSize?: number, sendKey?: string, provider?: string, promptSuggestions?: PromptSuggestions, };
+export type PreferencePatch = { labWorkflows?: boolean, labScheduledTasks?: boolean, labContexts?: boolean, labApps?: boolean, labThreadProfiler?: boolean, labPinnedPhrases?: boolean, labHome?: boolean, homeLayout?: Array<HomePlacement>, expectedHomeLayout?: Array<HomePlacement>, autoResume?: boolean, openLinksExternally?: boolean, defaultBrowserAccess?: boolean, defaultWorkspaceTools?: boolean, agentMessages?: AgentMessages, theme?: string, fontSize?: number, sendKey?: string, provider?: string, promptSuggestions?: PromptSuggestions, };
 
 export type ProfileCategory = { category: ActivityKind, ms: number, count: number, toolMs?: number, };
 
@@ -879,7 +879,7 @@ export type WorkspaceCommand = { "type": "reviewIdleAgents" } | { "type": "disco
 /**
  * Only failures that a viewer can act on need a stable code.
  */
-export type WorkspaceErrorCode = "whiteboardChanged" | "draftChanged" | "planChanged" | "planReviewExpired" | "commentDraftLimit" | "modelPending" | "modelChanged" | "nextModelChanged" | "modelRequired" | "linkedHostsDisabled";
+export type WorkspaceErrorCode = "homeLayoutChanged" | "whiteboardChanged" | "draftChanged" | "planChanged" | "planReviewExpired" | "commentDraftLimit" | "modelPending" | "modelChanged" | "nextModelChanged" | "modelRequired" | "linkedHostsDisabled";
 
 export type WorkspaceFailure = { id: unknown, error: string, code?: WorkspaceErrorCode, };
 

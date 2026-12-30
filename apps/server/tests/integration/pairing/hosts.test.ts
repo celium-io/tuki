@@ -860,16 +860,25 @@ test("a phone may arrange Home directly but never through a control link", async
   const remote = [{ section: "running", hidden: true }] as const;
   for (const host of [studio, laptop])
     await host.owner.request({ type: "preferences", changes: { labHome: true } });
-  await studio.owner.request({ type: "preferences", changes: { homeLayout: [...remote] } });
+  await studio.owner.request({
+    type: "preferences",
+    changes: { homeLayout: [...remote], expectedHomeLayout: [] },
+  });
   const url = laptop.remote.replace("http", "ws") + "/client";
   const { pair } = await laptop.owner.request({ type: "phones", action: "pair" });
   const device = await exchange(url, pair);
   const socket = () => new WebSocket(url, { origin: "https://localhost" });
   const direct = await connectViewer(socket(), { version: 1, device });
   t.after(() => direct.close());
-  await direct.request({ type: "preferences", changes: { homeLayout: [...local] } });
+  await direct.request({
+    type: "preferences",
+    changes: { homeLayout: [...local], expectedHomeLayout: [] },
+  });
   await assert.rejects(
-    direct.request({ type: "preferences", changes: { homeLayout: [], labHome: false } }),
+    direct.request({
+      type: "preferences",
+      changes: { homeLayout: [], expectedHomeLayout: [...local], labHome: false },
+    }),
     /unavailable/,
   );
   const pairing = direct.views[0].remoteAccess?.id;
@@ -889,7 +898,10 @@ test("a phone may arrange Home directly but never through a control link", async
     assert.equal(viewer.views[0].remoteAccess?.host, link.id);
     assert.deepEqual(viewer.views[0].preferences.homeLayout, remote);
     await assert.rejects(
-      viewer.request({ type: "preferences", changes: { homeLayout: [] } }),
+      viewer.request({
+        type: "preferences",
+        changes: { homeLayout: [], expectedHomeLayout: [...remote] },
+      }),
       /unavailable through a linked host/,
       "A linked viewer must not arrange Home",
     );

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { arrangeHome } from "../model/home.ts";
+import type { HomePlacement } from "@tuki/protocol";
+import { isHomeSection } from "../model/home.ts";
 import { connection } from "./session.ts";
 
 const provider = connection.shape.provider;
@@ -78,7 +79,7 @@ const shared = z.object({
   homeLayout: z
     .array(z.object({ section: z.string(), hidden: z.boolean() }))
     .catch([])
-    .transform(arrangeHome),
+    .transform((rows) => rows.filter((row): row is HomePlacement => isHomeSection(row.section))),
   pinnedPhrases: z.array(pinnedPhrase).catch([]),
   openLinksExternally: z.boolean().catch(false),
   defaultBrowserAccess: z.boolean().default(true).catch(false),
