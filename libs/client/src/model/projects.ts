@@ -74,18 +74,19 @@ export function projectLabels(
       const parts = path.split(/[\\/]/).filter(Boolean);
       return sameName ? parts.slice(0, -1) : parts;
     });
-    roots.forEach((root, i) => {
-      const parts = paths[i]!;
-      let suffix = parts.join("/") || root;
-      for (let n = 1; n <= parts.length; n++) {
-        const candidate = parts.slice(-n).join("/");
-        if (paths.every((p, j) => i === j || p.slice(-n).join("/") !== candidate)) {
-          suffix = candidate;
-          break;
+    const remaining = new Set(roots.keys());
+    for (let depth = 1; remaining.size; depth++) {
+      const suffixes = paths.map((parts) => parts.slice(-depth).join("/"));
+      const counts = new Map<string, number>();
+      for (const suffix of suffixes) counts.set(suffix, (counts.get(suffix) ?? 0) + 1);
+      for (const i of remaining) {
+        const suffix = suffixes[i]!;
+        if (counts.get(suffix) === 1 || depth >= paths[i]!.length) {
+          qualifiers.set(roots[i]!, suffix || roots[i]!);
+          remaining.delete(i);
         }
       }
-      qualifiers.set(root, suffix);
-    });
+    }
   }
   function qualify(root: string, name: string) {
     const part = qualifiers.get(root);
@@ -93,32 +94,33 @@ export function projectLabels(
     // Native pickers and narrow headers truncate the end of a long title.
     return mode === "compact" ? part + " · " + name : name + " · " + part;
   }
-  function display(root: string) {
-    const folder = byRoot.get(root);
-    const main = (folder?.id && primary.get(folder.id)) || root;
-    const label = qualify(
-      main,
-      titles[main] ?? byRoot.get(main)?.title ?? byRoot.get(main)?.name ?? basename(main),
-    );
-    if (!folder?.id || folder.primary) return label;
-    const checkout = qualify(root, basename(root));
-    return mode === "compact" ? checkout + " · " + label : label + " / " + checkout;
-  }
-  if (mode === "name") return display;
-
-  // A custom title can itself be a generated label, or the scratch option.
   const labels = new Map<string, string>();
   const taken = new Set(["No Project"]);
-  for (const { root, id, primary } of byRoot.values()) {
-    if (id && (!primary || qualifiers.has(root))) taken.add(display(root));
-  }
-  for (const { root, id, primary } of byRoot.values()) {
-    let label = display(root);
-    if (id && primary && !qualifiers.has(root)) {
+  const name = (root: string) =>
+    titles[root] ?? byRoot.get(root)?.title ?? byRoot.get(root)?.name ?? basename(root);
+
+  function save(root: string, label: string) {
+    if (mode !== "name") {
       while (taken.has(label)) label = basename(root) + " · " + label;
       taken.add(label);
     }
     labels.set(root, label);
   }
-  return (root: string) => labels.get(root) ?? display(root);
+
+  // Reserve generated names before resolving custom titles that match them.
+  for (const folder of byRoot.values()) {
+    if (folder.id && folder.primary && qualifiers.has(folder.root))
+      save(folder.root, qualify(folder.root, name(folder.root)));
+  }
+  for (const { root, id, primary } of byRoot.values()) {
+    if (id && primary && !labels.has(root)) save(root, name(root));
+  }
+  for (const folder of byRoot.values()) {
+    if (!folder.id || folder.primary) continue;
+    const main = primary.get(folder.id) ?? folder.root;
+    const parent = labels.get(main) ?? name(main);
+    const checkout = qualify(folder.root, basename(folder.root));
+    save(folder.root, mode === "compact" ? checkout + " · " + parent : parent + " / " + checkout);
+  }
+  return (root: string) => labels.get(root) ?? name(root);
 }

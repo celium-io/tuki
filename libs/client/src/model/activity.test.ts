@@ -98,7 +98,10 @@ test("compact labels follow each host's renamed projects and linked checkouts", 
   assert.equal(label(other.root), "fall · preview · North · " + title);
   assert.equal(projectLabels([north], {}, "compact")(north.root), title);
   const alias = { ...north, id: "three", root: "/other/Garden", title: "North · " + title };
-  const collision = projectLabels([alias, north, south], {}, "compact");
+  const branch = { ...linked, id: alias.id, root: "/other/preview" };
+  const collision = projectLabels([branch, alias, linked, north, south], {}, "compact");
+  assert.equal(collision(branch.root), "preview · Garden · North · " + title);
+  assert.equal(collision(linked.root), "preview · North · " + title);
   assert.equal(collision(alias.root), "Garden · North · " + title);
   assert.equal(collision(north.root), "North · " + title);
   assert.equal(
