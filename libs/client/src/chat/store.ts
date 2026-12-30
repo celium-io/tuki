@@ -1,4 +1,5 @@
-import { delegationNotice, type Thread } from "../model/model";
+import { delegationNotice, type Entry, type Thread } from "../model/model";
+import { exportMarkdown } from "./history";
 import type { Conversation } from "../model/state";
 import type { Provider } from "../platform/session";
 import type {
@@ -93,9 +94,10 @@ export const chatActions = perHost((host: Host) => {
     exportErrors.delete(threadId);
     host.chats.setState({ exportErrors });
   }
-  async function saveMarkdown(threadId: string, content: string) {
+  async function saveMarkdown(thread: Thread, entries: Entry[]) {
+    const threadId = thread.id;
     const previous = host.chats.getState().exportErrors?.get(threadId);
-    const result = await host.platform.exportThread(content).catch(() => "failed");
+    const result = await exportMarkdown(host, thread, entries).catch(() => "failed");
     const { exportErrors } = host.chats.getState();
     if (result === "failed") {
       host.chats.setState({ exportErrors: new Map(exportErrors).set(threadId, Symbol()) });

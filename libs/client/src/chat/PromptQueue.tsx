@@ -104,6 +104,36 @@ function useQueueSelection(inputId: string, edit: QueueEdit | undefined) {
   }, [inputId]);
 }
 
+export function ResumeQueueButton({
+  threadId,
+  disabled,
+  onClick,
+}: {
+  threadId: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const noteId = useId();
+  const destination = useChats((state) => state.chats[threadId]?.resumeHistoryRecipient);
+  return (
+    <>
+      {destination && (
+        <span className="queue-handoff" id={noteId}>
+          Resuming sends queued messages and conversation history to {destination}.
+        </span>
+      )}
+      <button
+        className="soft-btn"
+        aria-describedby={destination ? noteId : undefined}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        Resume queue
+      </button>
+    </>
+  );
+}
+
 export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
   const { messageLinks, resumeQueue } = useChatActions();
   const host = useHost();
@@ -316,9 +346,11 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
       )}
       {error && <small role="alert">{error}</small>}
       {!busy(chat) && !chat.uncertainPrompt && !!queue.length && (
-        <button className="soft-btn" disabled={pending || !!edit} onClick={() => resumeQueue(id)}>
-          Resume queue
-        </button>
+        <ResumeQueueButton
+          threadId={id}
+          disabled={pending || !!edit}
+          onClick={() => resumeQueue(id)}
+        />
       )}
     </section>
   );
