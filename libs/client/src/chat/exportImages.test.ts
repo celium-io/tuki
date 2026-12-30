@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { threadMarkdown, type Entry, type Thread } from "./history.ts";
+import type { Entry, Thread } from "../model/model.ts";
+import { threadMarkdown } from "./threadMarkdown.ts";
 
 const thread: Thread = {
   id: "colors",
@@ -59,6 +60,23 @@ test("Markdown preserves each image in transcript order, including saved child m
     Array.from({ length: 11 }, (_, i) => "data:image/png;base64," + image(i + 1).data),
   );
   assert.ok(markdown.includes("a![Attachment](data:image/png;base64,MQ==)b"));
+});
+
+test("unfinished code cannot swallow a reply image or the next speaker", () => {
+  const markdown = threadMarkdown(
+    thread,
+    [
+      { ...row, type: "agent", text: "Example\n```js\nlet n = 1" },
+      { ...row, type: "media", ...image(1) },
+      { ...row, type: "user", text: "Continue" },
+    ],
+    [],
+  );
+  assert.deepEqual(
+    images(markdown).map((node) => node.url),
+    ["data:image/png;base64,MQ=="],
+  );
+  assert.equal(fromMarkdown(markdown).children.at(-2)?.type, "heading");
 });
 
 test("export accepts the same wrapped and unpadded base64 as the viewer", () => {

@@ -2,7 +2,7 @@ import { test, type TestContext } from "node:test";
 import type { WorkspaceCommand, ThreadAction, ProjectActionCommand } from "@tuki/protocol";
 import type { Conversation } from "../model/state.ts";
 import type { Native } from "../platform/view.ts";
-import type { Platform } from "../platform/platform.ts";
+import { ReplyLost, type Platform } from "../platform/platform.ts";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { setImmediate as tick } from "node:timers/promises";
@@ -1851,10 +1851,10 @@ test("workflow commands, queue actions, stash changes and shared attachments nev
     remote.request({ type: "setWorkflowEnabled", target, enabled: true }),
   );
   socket.close();
-  await Promise.all(responses.map((result) => assert.rejects(result, /Disconnected/)));
+  await Promise.all(responses.map((result) => assert.rejects(result, ReplyLost)));
   await assert.rejects(
     send({ type: "moveQueued", order: ["item"], id: "item", beforeId: null }),
-    /Disconnected/,
+    (error: Error) => !(error instanceof ReplyLost) && /Disconnected/.test(error.message),
   );
   t.mock.timers.tick(500);
   await tick();
@@ -2772,34 +2772,50 @@ test("a Markdown retry clears only the failure it started with", async () => {
   const host = createHost("garden", () => api);
   const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);
   const { saveMarkdown } = chatActions(host);
+  const one = {
+    id: "one",
+    workspace: "garden",
+    title: "Orchard",
+    provider: "claude",
+    updated: 0,
+    draft: "",
+  };
+  const two = { ...one, id: "two", title: "Garden" };
   const failure = (thread: string) => host.chats.getState().exportErrors?.get(thread);
   host.report("Project unavailable");
   api.exportThread = async () => {
     throw new Error("Internal file error");
   };
-  await saveMarkdown("one", "Orchard");
-  await saveMarkdown("two", "Garden");
+  await saveMarkdown(one, []);
+  await saveMarkdown(two, []);
   const first = failure("one");
   const other = failure("two");
   assert.ok(first && other);
   let finish!: (result: "saved") => void;
-  api.exportThread = () => new Promise<"saved">((resolve) => (finish = resolve));
-  const retry = saveMarkdown("one", "Orchard");
+  const started = new Promise<void>((ready) => {
+    api.exportThread = () =>
+      new Promise<"saved">((resolve) => {
+        finish = resolve;
+        ready();
+      });
+  });
+  const retry = saveMarkdown(one, []);
+  await started;
   api.exportThread = async () => "failed";
-  await saveMarkdown("one", "Orchard");
+  await saveMarkdown(one, []);
   const newer = failure("one");
   assert.ok(newer && newer !== first);
   finish("saved");
   await retry;
   assert.equal(failure("one"), newer);
   api.exportThread = async () => "canceled";
-  await saveMarkdown("one", "Orchard");
+  await saveMarkdown(one, []);
   assert.equal(failure("one"), newer);
   api.exportThread = async () => {};
-  await saveMarkdown("one", "Orchard");
+  await saveMarkdown(one, []);
   assert.equal(failure("one"), newer);
   api.exportThread = async () => "saved";
-  await saveMarkdown("one", "Orchard");
+  await saveMarkdown(one, []);
   assert.equal(failure("one"), undefined);
   assert.equal(failure("two"), other);
   assert.equal(host.chats.getState().error, "Project unavailable");

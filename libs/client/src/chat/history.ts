@@ -1,9 +1,7 @@
-import { attachmentName, documentMarkdown } from "./documentMarkdown.ts";
+import type { Host } from "../host/host";
 import type { PromptImage, Prompt } from "@tuki/protocol";
 import { delegationNotice, type Thread, type Entry } from "../model/model.ts";
 export * from "../model/model.ts";
-import { providerName } from "../agents/agents.ts";
-import type { InstalledAgent } from "../platform/session";
 
 export function commandText(name: string) {
   return /^[/$]/.test(name) ? name : "/" + name;
@@ -88,98 +86,11 @@ export function isTranscriptImage(mimeType: string) {
   return /^image\/(png|jpeg|gif|webp)$/.test(mimeType);
 }
 
-function attachmentMarkdown(file: PromptImage) {
-  if (!isTranscriptImage(file.mimeType) || !file.data) return documentMarkdown(file);
-  // Like the viewer, accept wrapped or unpadded base64. Keep Markdown delimiters
-  // out of the destination without decoding a second copy of the image.
-  const data = file.data.replace(/[ \t\n\f\r]/g, "");
-  const remainder = data.length % 4;
-  if (remainder === 1 || (remainder && data.endsWith("=")) || !/^[A-Za-z0-9+/]+={0,2}$/.test(data))
-    return documentMarkdown(file);
-  const url = imageUrl({ mimeType: file.mimeType, data });
-  return "![" + (attachmentName(file) ?? "Attachment") + "](" + url + ")";
-}
-
-function afterText(files?: PromptImage[]) {
-  return files?.length ? "\n\n" + files.map(attachmentMarkdown).join("\n\n") : "";
-}
-
-export function threadMarkdown(thread: Thread, entries: Entry[], agents: InstalledAgent[]) {
-  let provider = entries.find((e) => e.type === "handoff")?.from ?? thread.provider;
-  const lines = entries.map((entry) => {
-    switch (entry.type) {
-      case "delegation":
-        return "Subthread: " + entry.title;
-      case "thought":
-        return "### Reasoning\n\n" + entry.text + afterText(entry.images);
-      case "extension":
-        return "Agent extension / " + entry.name + " / " + entry.owner;
-      case "work":
-      case "activity":
-        return [
-          "### " + [entry.owner, entry.title].filter(Boolean).join(" / "),
-          entry.text,
-          ...(entry.attachments ?? []).map(attachmentMarkdown),
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-      case "subagent":
-        return [
-          "### " + (entry.title ?? "Subagent"),
-          entry.description,
-          entry.transcript,
-          ...(entry.attachments ?? []).map(attachmentMarkdown),
-          ...childMessages(entry).map(({ label, text, attachments }) =>
-            [label && "**" + label + "**", text, ...attachments.map(attachmentMarkdown)]
-              .filter(Boolean)
-              .join("\n\n"),
-          ),
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-      case "media":
-        return attachmentMarkdown(entry);
-      case "handoff":
-        provider = entry.to;
-        return "> " + providerName(entry.from, agents) + " → " + providerName(entry.to, agents);
-      case "agent":
-        return (
-          "## " + providerName(provider, agents) + afterText(entry.images) + "\n\n" + entry.text
-        );
-      case "user":
-        if (delegationNotice(entry)) return "> " + wakeLabel(entry);
-        return (
-          "## You\n\n" +
-          promptParts(entry, entry.text.length)
-            .map((part) => {
-              if (typeof part === "string") return part;
-              const attachment = attachmentMarkdown(part);
-              return entry.fileOffsets ? attachment : "\n\n" + attachment;
-            })
-            .join("")
-        );
-      case "visual":
-        return "### " + entry.title + "\n\n~~~~html\n" + entry.html + "\n~~~~";
-      case "plan":
-        return entry.entries
-          .map((e) => "- [" + (e.status === "completed" ? "x" : " ") + "] " + e.content)
-          .join("\n");
-      case "tool":
-        return (
-          "**" +
-          entry.title +
-          "** (" +
-          entry.status +
-          ")\n\n~~~~\n" +
-          entry.detail +
-          "\n~~~~" +
-          afterText(entry.attachments)
-        );
-      case "notice":
-        return "> " + entry.text;
-    }
-  });
-  return ["# " + thread.title, ...lines].join("\n\n");
+export async function exportMarkdown(host: Host, thread: Thread, entries: Entry[]) {
+  const agents = host.agents.getState().all;
+  const { threadMarkdown } = await import("./threadMarkdown.ts");
+  if (host.lifetime.signal.aborted) return;
+  return host.platform.exportThread(threadMarkdown(thread, entries, agents));
 }
 
 export { basename } from "../model/projects.ts";
