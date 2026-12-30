@@ -32,15 +32,18 @@ const latest = (client: RpcClient) =>
 
 test("viewers share one arrangement, refuse a broken one and keep it after a restart", async (t) => {
   t.after(() => change({ labHome: false }));
-  await assert.rejects(change({ homeLayout: layout }), /Turn on Home in Settings.*Lab/);
+  await assert.rejects(
+    change({ homeLayout: layout, expectedHomeLayout: [] }),
+    /Turn on Home in Settings.*Lab/,
+  );
   await change({ labHome: true, fontSize: 17 });
   assert.deepEqual((await preferences()).homeLayout, []);
   const web = await connect(undefined, true);
   t.after(() => web.close());
-  await change({ homeLayout: layout });
+  await change({ homeLayout: layout, expectedHomeLayout: [] });
   await t.waitFor(() => assert.deepEqual(latest(web), layout, "Another viewer sees the layout"));
   await assert.rejects(
-    change({ homeLayout: [...layout, layout[0]!] }),
+    change({ homeLayout: [...layout, layout[0]!], expectedHomeLayout: layout }),
     /Place each Home section once/,
     "A repeated section must be refused",
   );
@@ -50,10 +53,27 @@ test("viewers share one arrangement, refuse a broken one and keep it after a res
     { section: "recent", hidden: false, width: 2 },
   ])
     await assert.rejects(
-      requestRaw({ type: "preferences", changes: { homeLayout: [placed] } }),
+      requestRaw({
+        type: "preferences",
+        changes: { homeLayout: [placed], expectedHomeLayout: layout },
+      }),
       /Invalid/,
     );
   assert.deepEqual((await preferences()).homeLayout, layout);
+  await assert.rejects(change({ homeLayout: [] }), /Update Tuki/);
+  await assert.rejects(
+    change({ expectedHomeLayout: layout, fontSize: 19 }),
+    /Specify a Home layout/,
+  );
+  await assert.rejects(
+    change({ expectedHomeLayout: [], homeLayout: [], fontSize: 20 }, web),
+    { code: "homeLayoutChanged" },
+    "A stale layout must reject the entire patch",
+  );
+  const partial = layout.slice(0, 1);
+  await change({ homeLayout: partial, expectedHomeLayout: layout });
+  await change({ homeLayout: layout, expectedHomeLayout: partial }, web);
+  assert.equal("expectedHomeLayout" in (await preferences()), false);
   await restartAfter(0);
   assert.deepEqual(primary.views[0].preferences.homeLayout, layout);
   assert.equal(primary.views[0].preferences.fontSize, 17);
@@ -70,15 +90,22 @@ test("a phone arranges Home without gaining another setting and loses that on re
   });
   const denied = /unavailable on a paired phone/;
   assert.equal(phone.views[0].preferences.homeLayout, undefined);
-  await assert.rejects(change({ homeLayout: layout }, phone), /Turn on Home in Settings.*Lab/);
+  await assert.rejects(
+    change({ homeLayout: layout, expectedHomeLayout: [] }, phone),
+    /Turn on Home in Settings.*Lab/,
+  );
   await assert.rejects(change({ labHome: true }, phone), denied);
   await change({ labHome: true }, desktop);
-  await change({ homeLayout: layout }, phone);
+  await change({ homeLayout: layout, expectedHomeLayout: [] }, phone);
   await t.waitFor(() => assert.deepEqual(latest(desktop), layout));
   await t.waitFor(() => assert.deepEqual(latest(phone), layout));
+  await assert.rejects(change({ homeLayout: [], expectedHomeLayout: [] }, phone), {
+    code: "homeLayoutChanged",
+  });
   const before = await preferences();
   const others: PreferencePatch[] = [
     {},
+    { labApps: true },
     { fontSize: 20 },
     { theme: "tuki" },
     { sendKey: "mod-enter" },
@@ -100,7 +127,7 @@ test("a phone arranges Home without gaining another setting and loses that on re
     await assert.rejects(change(other, phone), denied);
     if (Object.keys(other).length)
       await assert.rejects(
-        change({ homeLayout: [], ...other }, phone),
+        change({ homeLayout: [], expectedHomeLayout: layout, ...other }, phone),
         denied,
         "A layout must not carry another setting",
       );
@@ -112,7 +139,7 @@ test("a phone arranges Home without gaining another setting and loses that on re
     action: "revoke",
     id: devices[0]!.id,
   });
-  await assert.rejects(change({ homeLayout: [] }, phone));
+  await assert.rejects(change({ homeLayout: [], expectedHomeLayout: layout }, phone));
   assert.deepEqual((await preferences()).homeLayout, layout);
 });
 

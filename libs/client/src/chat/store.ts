@@ -487,8 +487,8 @@ export const chatActions = perHost((host: Host) => {
     action(thread, { type: "deleteSession", ...target });
   const closeListing = (thread: Thread, listingId: string) =>
     action(thread, { type: "closeListing", listingId });
-  const renameThread = (threadId: string, title: string) =>
-    action(threadId, { type: "renameThread", title });
+  const renameThread = (thread: Thread, newTitle: string) =>
+    requestAction(thread, { type: "renameThread", expectedTitle: thread.title, newTitle });
   const disconnect = (threadId: string) => action(threadId, { type: "disconnect" });
   const setBrowserAccess = (threadId: string, enabled: boolean) =>
     action(threadId, { type: "setBrowserAccess", enabled });

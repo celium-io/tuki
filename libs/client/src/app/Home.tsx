@@ -15,7 +15,7 @@ import { ArrowDown, ArrowUp, Eye, EyeOff, SlidersHorizontal, type LucideIcon } f
 import type { HomePlacement, HomeSection } from "@tuki/protocol";
 import { ReplyLost } from "../platform/platform";
 import { primaryRoot } from "../model/projects";
-import { homeSections, homeThreads, moveSection } from "../model/home";
+import { arrangeHome, homeSections, homeThreads, moveSection } from "../model/home";
 import { useChats, useChatActions } from "../chat/store";
 import {
   usePreferences,
@@ -47,7 +47,7 @@ const promptDraft = perHost(() =>
   })),
 );
 const usePromptDraft = hostStore(promptDraft);
-type LayoutSave = { layout: HomePlacement[]; error?: string };
+type LayoutSave = { expected: HomePlacement[]; layout: HomePlacement[]; error?: string };
 const layoutSave = perHost(() => createStore<{ attempt?: LayoutSave }>(() => ({})));
 const useLayoutSave = hostStore(layoutSave);
 
@@ -175,7 +175,9 @@ function Arrange({ saved, close }: { saved: HomePlacement[]; close: () => void }
   const { attempt } = useLayoutSave();
   const disconnected = useChats((s) => s.disconnected);
   const group = useRef<HTMLDivElement>(null);
-  const [layout, setLayout] = useState(attempt?.layout ?? saved);
+  // Keep the exact saved list across updates and retries. Only the editor fills missing rows.
+  const [expected] = useState(attempt?.expected ?? saved);
+  const [layout, setLayout] = useState(() => attempt?.layout ?? arrangeHome(expected));
   const [moved, setMoved] = useState("");
   const saving = !!attempt && attempt.error === undefined;
   // Saving disables the focused button. Keep focus here so Escape cannot leave Home.
@@ -194,13 +196,25 @@ function Arrange({ saved, close }: { saved: HomePlacement[]; close: () => void }
     target?.focus();
   }
   async function save() {
+    const original = arrangeHome(expected);
+    if (
+      layout.every(
+        ({ section, hidden }, i) =>
+          section === original[i]?.section && hidden === original[i]?.hidden,
+      )
+    )
+      return close();
+
     const store = layoutSave(host);
-    store.setState({ attempt: { layout } });
+    store.setState({ attempt: { expected, layout } });
     try {
-      await host.platform.remote.request({ type: "preferences", changes: { homeLayout: layout } });
+      await host.platform.remote.request({
+        type: "preferences",
+        changes: { homeLayout: layout, expectedHomeLayout: expected },
+      });
       close();
     } catch (reason) {
-      store.setState({ attempt: { layout, error: message(reason) } });
+      store.setState({ attempt: { expected, layout, error: message(reason) } });
     }
   }
   function cancel(event: KeyboardEvent) {
@@ -302,7 +316,8 @@ export function Home({ onChat }: { onChat: () => void }) {
     if (opening && (opening.id ? opening.id === selected : opening.from !== selected)) onChat();
   }, [opening, selected, onChat]);
   const threads = useChats((s) => s.threads);
-  const layout = usePreferences((s) => s.homeLayout);
+  const saved = usePreferences((s) => s.homeLayout);
+  const layout = useMemo(() => arrangeHome(saved), [saved]);
   const workflows = useChats((s) => s.workflows);
   const boards = useChats((s) => s.pendingBoards);
   const folders = useChats((s) => s.projectFolders);
@@ -345,7 +360,7 @@ export function Home({ onChat }: { onChat: () => void }) {
     <div className="home">
       {!host.id && (arranging || submitted) ? (
         <Arrange
-          saved={layout}
+          saved={saved}
           close={() => {
             flushSync(() => {
               layoutSave(host).setState({ attempt: undefined });

@@ -118,6 +118,7 @@ struct Data {
     app_builder: Option<(String, tokio::sync::oneshot::Sender<()>)>,
     app_chats: HashMap<String, apps::Turn>,
     resource_revision: String,
+    git_revisions: HashMap<String, String>,
     startup_thread: Option<StartupThread>,
     action_reviews: HashMap<String, project_actions::Review>,
     // Held from launch reservation until the worker reports a terminal state.

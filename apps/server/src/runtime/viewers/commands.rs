@@ -824,9 +824,16 @@ impl Hub {
                 self.data.lock().await.check_project(&root)?;
                 self.validate_target(&v.selected, &root, target.as_ref())
                     .await?;
-                return workspace::apply_git(self, v, &root, action, target.as_ref())
-                    .await
-                    .map(Reply::Git);
+                let result = workspace::apply_git(self, v, &root, action, target.as_ref()).await?;
+                if result.is_none() {
+                    self.data
+                        .lock()
+                        .await
+                        .git_revisions
+                        .insert(root, crate::runtime::uuid());
+                    self.notify();
+                }
+                return Ok(Reply::Git(result));
             }
             Cmd::Repository {
                 root,

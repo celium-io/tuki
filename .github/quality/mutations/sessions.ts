@@ -103,6 +103,14 @@ export const delegation: MutationSuite = {
     },
     {
       spec: "apps/server/tests/integration/conversations/thread-actions.test.ts",
+      file: shared.threadCommands,
+      from: 't.meta.fields["title"] != expected_title',
+      to: "expected_title.is_empty()",
+      pattern: "^rename checks the reviewed title before changing one of two matching threads$",
+      messages: ["Reject a rename based on a superseded title"],
+    },
+    {
+      spec: "apps/server/tests/integration/conversations/thread-actions.test.ts",
       file: "runtime/conversations/history.rs",
       from: "self.descendants(id, false, active, false, &jobs)",
       to: "Vec::<String>::new()",

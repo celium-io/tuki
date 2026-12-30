@@ -85,11 +85,40 @@ test("same-name projects show the shortest distinguishing parent path", () => {
   assert.equal(projectLabels(folders, { "/east/code/map": "Trails" })(folders[1]!.root), "map");
 });
 
+test("compact labels follow each host's renamed projects and linked checkouts", () => {
+  const title = "Orchard".repeat(10);
+  const north = { id: "one", root: "C:\\North\\trees", name: "trees", title, primary: true };
+  const south = { ...north, id: "two", root: "C:\\South\\trees" };
+  const linked = { ...north, primary: false, root: "/spring/preview" };
+  const other = { ...linked, root: "/fall/preview" };
+  const label = projectLabels([north, south, linked, other], {}, "compact");
+  assert.equal(label(north.root), "North · " + title);
+  assert.equal(label(south.root), "South · " + title);
+  assert.equal(label(linked.root), "spring · preview · North · " + title);
+  assert.equal(label(other.root), "fall · preview · North · " + title);
+  assert.equal(projectLabels([north], {}, "compact")(north.root), title);
+  const alias = { ...north, id: "three", root: "/other/Garden", title: "North · " + title };
+  const branch = { ...linked, id: alias.id, root: "/other/preview" };
+  const collision = projectLabels([branch, alias, linked, north, south], {}, "compact");
+  assert.equal(collision(branch.root), "preview · Garden · North · " + title);
+  assert.equal(collision(linked.root), "preview · North · " + title);
+  assert.equal(collision(alias.root), "Garden · North · " + title);
+  assert.equal(collision(north.root), "North · " + title);
+  assert.equal(
+    projectLabels([{ ...alias, title: "No Project" }], {}, "compact")(alias.root),
+    "Garden · No Project",
+  );
+  const sibling = { ...south, root: "C:\\North\\grove" };
+  const renamed = projectLabels([north, sibling], {}, "compact");
+  assert.equal(renamed(north.root), "trees · " + title);
+  assert.equal(renamed(sibling.root), "grove · " + title);
+});
+
 test("a project keeps its chosen name and a worktree says which project it belongs to", () => {
   const folders = [
-    { id: "p", name: "garden", root: "/work/garden", primary: true, kind: "external" },
-    { id: "p", name: "garden", root: "/trees/spring", primary: false, kind: "external" },
-  ] as Parameters<typeof projectLabels>[0];
+    { id: "p", name: "garden", root: "/work/garden", primary: true },
+    { id: "p", name: "garden", root: "/trees/spring", primary: false },
+  ];
   assert.equal(projectLabels(folders, {})("/work/garden"), "garden");
   assert.equal(
     projectLabels(folders, { "/work/garden": "My garden" })("/trees/spring"),
