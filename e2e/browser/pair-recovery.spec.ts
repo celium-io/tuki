@@ -25,6 +25,13 @@ test("revoking a phone replaces a failed workspace with the pairing screen", asy
     await expect(desktop.getByText("No paired devices.")).toBeVisible();
     await expect(page.getByText("Access was revoked. Pair again to continue.")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+    await page.getByLabel("Private pairing link").fill("incomplete");
+    await expect(page.getByRole("alert")).toHaveText([
+      "Use the complete link from your computer for this site.",
+    ]);
+    await expect(page.getByRole("status")).toHaveText(
+      "Access was revoked. Pair again to continue.",
+    );
     await expect(page.locator(".load-failure")).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem("tuki.browserExpiry"))).toBeNull();
   } finally {
