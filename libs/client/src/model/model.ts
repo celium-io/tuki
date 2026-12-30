@@ -75,6 +75,7 @@ export interface Thread extends SavedMetadata {
   draftGeneration?: number;
   draftRevision?: number;
   planRevision?: number;
+  diffRevision?: number;
   lastShare?: import("@tuki/protocol").AttachmentShare | null;
   draftFiles?: import("@tuki/protocol").DraftFile[];
   running?: boolean;

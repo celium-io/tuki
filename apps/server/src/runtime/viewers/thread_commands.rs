@@ -447,7 +447,9 @@ impl Hub {
                 if v.selected != id {
                     return Err("Select this thread first.".into());
                 }
-                return t.append_comments(store, &draft, &feedback).await;
+                t.append_diff_comments(store, &draft, feedback).await?;
+                v.previous.invalidate_draft(&id);
+                return Ok(());
             }
             RestoreStashedPrompt { id, draft } => t.restore_prompt(&id, &draft)?,
             DeleteStashedPrompt { id } => t.delete_stashed_prompt(&id)?,

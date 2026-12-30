@@ -77,6 +77,7 @@ struct SummaryRevision {
     attachments: bool,
     outbox_revision: u64,
     plan: u32,
+    diff: u32,
     share: u32,
     preview: bool,
     history: Option<(u64, usize)>,
@@ -423,6 +424,7 @@ impl Hub {
                 attachments: !thread.outbox.images.is_empty(),
                 outbox_revision: thread.outbox_revision,
                 plan: thread.outbox.plan_revision,
+                diff: thread.outbox.diff_revision,
                 share: thread.outbox.last_share.as_ref().map_or(0, |s| s.revision),
                 preview,
                 history: (preview || meta.fields["parentId"].is_string())
@@ -475,6 +477,9 @@ impl Hub {
             summary["draft"] = json!(meta.draft);
             summary["draftGeneration"] = json!(meta.draft_generation);
             summary["draftRevision"] = json!(meta.draft_revision);
+            if thread.outbox.diff_revision != 0 {
+                summary["diffRevision"] = json!(thread.outbox.diff_revision);
+            }
             if !phone {
                 // Null distinguishes a first share from a host without receipts.
                 summary["lastShare"] = json!(thread.outbox.last_share);
