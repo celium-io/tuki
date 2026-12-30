@@ -3,7 +3,7 @@ import { useState } from "react";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import type { AppCommand, AppField, AppFieldKind, AppLayout } from "@tuki/protocol";
 
-const types = {
+export const types = {
   text: "Text",
   integer: "Number",
   money: "Price",
@@ -11,10 +11,10 @@ const types = {
   image: "Artwork",
 };
 type Kind = keyof typeof types;
-function kind(type: Kind): AppFieldKind {
+export function kind(type: Kind): AppFieldKind {
   return type === "money" ? { type, currency: "USD" } : { type };
 }
-function field(label: string, type: Kind = "text", required = false): AppField {
+export function field(label: string, type: Kind = "text", required = false): AppField {
   return { id: crypto.randomUUID(), label, kind: kind(type), required };
 }
 const starts = [
@@ -58,9 +58,11 @@ type SetupFields = { name: string; fields: AppField[]; layout: AppLayout };
 export const useAppSetup = editorDrafts<{ initial: SetupFields; current: SetupFields }>();
 
 export function NewApp({
+  describe,
   save,
   busy,
 }: {
+  describe?: () => void;
   save: (command: Extract<AppCommand, { type: "createDraft" }>) => void;
   busy: boolean;
 }) {
@@ -73,6 +75,11 @@ export function NewApp({
       <>
         <h2>New app</h2>
         <p>Choose a starting point. You can change the fields before you save.</p>
+        {describe && (
+          <button className="soft-btn apps-describe" onClick={describe}>
+            Describe your app
+          </button>
+        )}
         <div className="apps-starts">
           {starts.map(({ name, icon: Icon, fields, layout }, index) => (
             <button

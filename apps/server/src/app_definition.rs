@@ -1,6 +1,6 @@
 //! A closed data format for built-in views. This module neither executes actions
 //! nor grants access. Callers must authorize records and resolve asset IDs.
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -17,34 +17,11 @@ const MAX_GROUPS: usize = 16;
 #[serde(transparent)]
 pub struct Definition(Document);
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Document {
-    format: u8,
-    name: String,
-    collections: Vec<Collection>,
-    views: Vec<View>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Collection {
-    id: String,
-    fields: Vec<Field>,
-}
-
-pub(crate) use tuki_protocol::{AppAction as Action, AppFieldKind as Kind};
-use tuki_protocol::{AppField as Field, AppLayout as Layout, AppView};
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct View {
-    pub(crate) id: String,
-    pub(crate) collection: String,
-    layout: Layout,
-    fields: Vec<String>,
-    actions: Vec<Action>,
-}
+pub(crate) use tuki_protocol::{AppAction as Action, AppFieldKind as Kind, AppViewSpec as View};
+use tuki_protocol::{
+    AppCollection as Collection, AppDesign as Document, AppField as Field, AppLayout as Layout,
+    AppView,
+};
 
 /// Locations use indices so that errors never repeat submitted values.
 #[derive(Debug, PartialEq)]
@@ -79,13 +56,11 @@ fn label(name: &str) -> bool {
     !name.trim().is_empty() && name.chars().count() <= 80 && !name.contains(char::is_control)
 }
 
-impl Collection {
-    fn field(&self, id: &str) -> Option<&Field> {
-        self.fields.iter().find(|f| f.id == id)
-    }
-}
-
 impl Definition {
+    pub(crate) fn into_design(self) -> Document {
+        self.0
+    }
+
     pub fn name(&self) -> &str {
         &self.0.name
     }
@@ -541,12 +516,13 @@ fn accepts(kind: &Kind, value: &Value) -> bool {
         }
     }
 }
-impl View {
-    pub(crate) fn visible(&self, id: &str) -> bool {
-        self.fields.iter().any(|field| field == id)
-    }
+pub(crate) trait ViewRules {
+    fn require(&self, action: Action) -> Result<(), Invalid>;
+    fn validate(&self, c: &Collection, path: &str) -> Result<(), Invalid>;
+}
 
-    pub(crate) fn require(&self, action: Action) -> Result<(), Invalid> {
+impl ViewRules for View {
+    fn require(&self, action: Action) -> Result<(), Invalid> {
         if !self.actions.contains(&action) {
             return Err(invalid("view", "action unavailable"));
         }

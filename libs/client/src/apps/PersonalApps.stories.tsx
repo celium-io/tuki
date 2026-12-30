@@ -1,6 +1,7 @@
 import { expect, fn, within } from "storybook/test";
 import { AppChatPanel } from "./AppChatPanel";
-import type { AppChat, AppCommand, AppView } from "@tuki/protocol";
+import { AppBuilder } from "./AppBuilder";
+import type { AppDesign, AppChat, AppCommand, AppView } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { request, setupWorkspace } from "../../.storybook/workspace";
 import { useChats } from "../chat/store";
@@ -321,5 +322,151 @@ export const PhoneReview = meta.story({
     await expect(canvas.queryByRole("textbox")).toBeNull();
     await expect(canvas.getByRole("button", { name: "Decline" })).toBeEnabled();
     await expect(canvas.getByRole("button", { name: "Approve changes" })).toBeEnabled();
+  },
+});
+
+const design: AppDesign = {
+  format: 1,
+  name: "Weekend kit",
+  collections: [{ id: "items", fields: view.fields }],
+  views: [{ ...view, fields: view.fields.map((f) => f.id) }],
+};
+const original: AppDesign = { ...design, views: [{ ...design.views[0]!, layout: "list" }] };
+function builderScreen() {
+  return (
+    <div className="personal-apps">
+      <div className="apps-content">
+        <AppBuilder
+          setup={fn()}
+          initial={{ id: "kit", revision: 3, published: 1 }}
+          library={fn()}
+          open={fn()}
+        />
+      </div>
+    </div>
+  );
+}
+export const BuilderPreview = meta.story({
+  beforeEach() {
+    request
+      .mockResolvedValueOnce({ current: original, draft: null, available: true })
+      .mockResolvedValueOnce({
+        answer:
+          "I changed the opening layout to a gallery. Each item keeps its name and favorite button.",
+        definition: design,
+      });
+  },
+  render: builderScreen,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Builder chat" }));
+    await userEvent.type(
+      await canvas.findByLabelText("Message builder"),
+      "Show the kit as a gallery",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Send to builder" }));
+    await expect(await canvas.findByText("Simulated data")).toBeVisible();
+    await expect(await canvas.findByText(/I changed the opening layout/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Save draft" })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Publish app" })).toBeNull();
+  },
+});
+export const EditDesign = meta.story({
+  beforeEach() {
+    request.mockResolvedValue({ current: design, draft: null, available: false });
+  },
+  render: builderScreen,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Add field" }));
+    await userEvent.type(canvas.getByLabelText("Field 4", { exact: true }), "Store");
+    await expect(canvas.getByText("Add Store (text)")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Save draft" })).toBeEnabled();
+  },
+});
+export const RecoverDesign = meta.story({
+  beforeEach() {
+    request
+      .mockResolvedValueOnce({ current: design, draft: original, available: false })
+      .mockResolvedValue({
+        drafts: [{ name: "Weekend kit", revision: 2 }],
+        versions: [{ version: 1, created: 1704196800000 }],
+      });
+  },
+  render: builderScreen,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "History" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Recover" }));
+    await expect(canvas.getByText(/Recover draft 2/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Recover draft" })).toBeEnabled();
+  },
+});
+
+export const BuilderUnavailable = meta.story({
+  beforeEach() {
+    request.mockResolvedValue({ current: null, draft: null, available: false });
+  },
+  render: () => (
+    <div className="personal-apps">
+      <div className="apps-content">
+        <AppBuilder initial={null} library={fn()} open={fn()} setup={fn()} />
+      </div>
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(/No verified builder agent/)).toBeVisible();
+    await expect(canvas.queryByLabelText("Message builder")).toBeNull();
+    await expect(
+      canvas.getByRole("button", { name: "Start with fields or a template" }),
+    ).toBeEnabled();
+  },
+});
+export const BuilderFailure = meta.story({
+  beforeEach() {
+    request
+      .mockResolvedValueOnce({ current: design, draft: null, available: true })
+      .mockRejectedValueOnce(Error("Builder request failed. Your draft is unchanged."));
+  },
+  render: builderScreen,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Builder chat" }));
+    const composer = await canvas.findByLabelText("Message builder");
+    await userEvent.type(composer, "Add a price");
+    await userEvent.click(canvas.getByRole("button", { name: "Send to builder" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Your draft is unchanged");
+    await expect(composer).toHaveValue("Add a price");
+    await expect(canvas.queryByRole("button", { name: "Save draft" })).toBeNull();
+  },
+});
+export const PhoneRestore = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    request
+      .mockResolvedValueOnce({ current: design, draft: null, available: false })
+      .mockResolvedValueOnce({
+        drafts: [],
+        versions: [
+          { version: 2, created: 1704283200000 },
+          { version: 1, created: 1704196800000 },
+        ],
+      })
+      .mockResolvedValueOnce(original);
+  },
+  render: () => (
+    <div className="personal-apps">
+      <div className="apps-content">
+        <AppBuilder
+          initial={{ id: "kit", revision: 4, published: 2 }}
+          library={fn()}
+          open={fn()}
+          setup={fn()}
+        />
+      </div>
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "History" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Review version 1" }));
+    await expect(await canvas.findByText(/All records and newer fields/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Restore as new version" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Cancel" })).toBeEnabled();
   },
 });

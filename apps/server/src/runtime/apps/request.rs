@@ -20,7 +20,7 @@ pub(in crate::runtime) struct Message {
 
 // Release builds advertise no accounts until native tool isolation has been
 // verified. Debug tests supply a separate scripted peer, never a profile command.
-fn scripted() -> Option<Vec<String>> {
+pub(in crate::runtime) fn scripted() -> Option<Vec<String>> {
     if !cfg!(debug_assertions) {
         return None;
     }
