@@ -39,6 +39,8 @@ A direct model change once left a rejection above every thread. Use the selected
 
 ## Choose the owner
 
+Markdown export once kept prompt images but replaced reply images with file types. Check both standalone media and images grouped by message ID in the [export tests](../../../libs/client/src/chat/exportImages.test.ts). In the [sharing journey](../../../e2e/conversations/export-images.spec.ts), compare distinct image bytes in the saved and downloaded files after reloading. A visible image in chat alone cannot prove that the export kept it.
+
 Start with the [shared client](../../../libs/client/README.md) and [shared state rules](../../../AGENTS.md#shared-state). Trace the action from the screen through the typed command, Rust authorization, durable change and resulting view. Keep one implementation of chat, composer, approvals, diffs and transport in `libs/client`. Adapt navigation to screen size. Keep native capabilities in the [mobile shell](../../../apps/mobile/README.md). A separate renderer needs a measured bottleneck, a comparison on the same device and explicit agreement on the trade-off.
 
 Check actions on the smallest supported screen with touch and the keyboard visible. An agent can start between pressing and releasing Send. Keep background preparation quiet. Show queued-send progress above the composer after the user sends. The [phone test](../../../e2e/pairing/phone.spec.ts) holds startup open, checks that Send stays in place and verifies that pressing its original location queues the prompt for both viewers. Hide unavailable controls and enforce permissions in Rust. Check a rejected request through the socket. A hidden button cannot enforce access.

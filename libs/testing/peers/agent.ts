@@ -744,7 +744,18 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
-    if (text === "checkpoint" || text === "before checkpoint") {
+    if (text === "Show swatch") {
+      say("Swatch attached");
+      update({
+        sessionUpdate: "agent_message_chunk",
+        content: {
+          type: "image",
+          mimeType: "image/png",
+          data: readFileSync(join(cwd, "swatch.png")).toString("base64"),
+        },
+      });
+      say("Swatch finished");
+    } else if (text === "checkpoint" || text === "before checkpoint") {
       update({
         sessionUpdate: "agent_message_chunk",
         messageId: "answer-id",
