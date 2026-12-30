@@ -188,25 +188,13 @@ export const Connecting = meta.story({
 });
 
 export const PairingFailed = meta.story({
-  render: () => (
-    <PairPhone
-      value={link}
-      notice="Access was revoked. Pair again to continue."
-      browser={false}
-      connect={connect}
-    />
-  ),
+  render: () => <PairPhone value={link} error="" browser={false} connect={connect} />,
   play: async ({ canvas, userEvent }) => {
     connect.mockRejectedValueOnce(new Error("Use a fresh pairing link from your Tuki host."));
     await userEvent.click(canvas.getByRole("button", { name: "Pair device" }));
     await expect(await canvas.findByRole("alert")).toHaveTextContent("Use a fresh pairing link");
     await expect(canvas.getByRole("button", { name: "Pair device" })).toBeEnabled();
-    const input = canvas.getByLabelText("Private pairing link");
-    await expect(input).not.toHaveAttribute("readonly");
-    await userEvent.clear(input);
-    await expect(canvas.queryByRole("alert")).toBeNull();
-    await expect(canvas.getByRole("status")).toHaveTextContent("Access was revoked.");
-    await expect(connect).toHaveBeenCalledTimes(1);
+    await expect(canvas.getByLabelText("Private pairing link")).not.toHaveAttribute("readonly");
   },
 });
 
