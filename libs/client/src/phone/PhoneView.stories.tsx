@@ -220,6 +220,9 @@ async function reviewDisconnect(click: (element: HTMLElement) => Promise<void>) 
   await click(await ui.findByRole("button", { name: "Thread options" }));
   await click(ui.getByRole("button", { name: "Disconnect this device" }));
   await expect(ui.getByText("Disconnect this device?")).toBeVisible();
+  await expect(ui.getByText(/permanently deletes private sketches/)).toHaveTextContent(
+    "Synced drafts and messages stay on your computer.",
+  );
   await expect(ui.getByText(/need a new pairing link/)).toHaveTextContent(origin);
   await expect(forget).not.toHaveBeenCalled();
   return ui.getByRole("button", { name: "Disconnect" });
@@ -240,6 +243,7 @@ export const DisconnectPending = meta.story({
     const confirm = await reviewDisconnect(userEvent.click);
     await userEvent.click(confirm);
     await expect(confirm).toBeDisabled();
+    await expect(confirm).toHaveTextContent("Disconnecting…");
     await expect(canvas.getByRole("button", { name: "Cancel" })).toBeDisabled();
     await userEvent.click(confirm);
     await expect(forget).toHaveBeenCalledOnce();
@@ -275,11 +279,14 @@ export const Disconnected = meta.story({
 
 async function failedDisconnect(click: (element: HTMLElement) => Promise<void>) {
   const ui = within(document.body);
-  const reason = "Unable to remove this device. Revoke it on your computer.";
+  const reason = "Private network details";
   forget.mockRejectedValueOnce(new Error(reason));
   const confirm = await reviewDisconnect(click);
   await click(confirm);
-  await expect(await ui.findByRole("alert")).toHaveTextContent(reason);
+  const alert = await ui.findByRole("alert");
+  await expect(alert).toHaveTextContent("Check Phone access on your computer.");
+  await expect(alert).not.toHaveTextContent(reason);
+  await expect(confirm).toHaveTextContent("Try again");
   await expect(confirm).toBeEnabled();
   await expect(ui.getByRole("button", { name: "Cancel" })).toBeEnabled();
   await expect(forget).toHaveBeenCalledOnce();
