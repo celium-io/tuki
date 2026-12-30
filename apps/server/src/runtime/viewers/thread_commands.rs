@@ -406,8 +406,9 @@ impl Hub {
                 return Ok(());
             }
             StashPrompt { draft } => {
-                t.stash_prompt(draft)?;
+                t.stash_prompt(store, draft).await?;
                 v.previous.invalidate_draft(&id);
+                return Ok(());
             }
             AppendBrowserFeedback {
                 expected_provider,
