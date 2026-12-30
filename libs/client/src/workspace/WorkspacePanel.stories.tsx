@@ -333,13 +333,34 @@ export const CheckDiffFailed = meta.story({
   },
 });
 
+export const DiffQuoteTooLong = meta.story({
+  tags: ["phone"],
+  play: async ({ userEvent }) => {
+    patch = initialPatch.replace("garden", "山".repeat(11_000));
+    await userEvent.click(await body().findByText("routes.txt"));
+    await userEvent.click(await body().findByRole("button", { name: "Comment on added line 9" }));
+    await expect(await body().findByRole("alert")).toHaveTextContent("line by number");
+    const comment = body().getByLabelText("Comment");
+    await waitFor(() => expect(comment).toHaveFocus());
+    await waitFor(() => expect(body().getByRole("code")).toHaveAttribute("tabindex", "0"));
+    await userEvent.tab({ shift: true });
+    await expect(body().getByRole("code")).toHaveFocus();
+    await userEvent.tab();
+    await userEvent.type(comment, "Keep it.");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect(comment).toHaveValue("Keep it.");
+    await expect(body().getByRole("button", { name: "Add comment" })).toBeDisabled();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
 export const DiffMessageTooLong = meta.story({
   play: async ({ userEvent, id }) => {
     await reviewGarden(userEvent);
     const thread = useChats.getState().threads[id]!;
     useChats.setState({ threads: { [id]: { ...thread, draft: "🌿".repeat(8000) } } });
-    await userEvent.click(body().getByRole("button", { name: "Add to draft" }));
     await expect(await body().findByRole("alert")).toHaveTextContent("Shorten the draft");
+    await expect(body().getByRole("button", { name: "Add to draft" })).toBeDisabled();
     await expect(writeDraft).not.toHaveBeenCalled();
   },
 });
