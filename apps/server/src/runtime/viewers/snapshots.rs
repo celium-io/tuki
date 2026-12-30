@@ -73,8 +73,9 @@ struct SummaryRevision {
     background: bool,
     transient: bool,
     no_history: bool,
-    attachments: bool,
+    attachments: Option<u64>,
     plan: u32,
+    share: u32,
     preview: bool,
     history: Option<(u64, usize)>,
 }
@@ -397,10 +398,11 @@ impl Hub {
                     && thread.outbox.stash.is_empty()
                     && thread.outbox.pending.is_none()
                     && !meta.fields["pendingSession"].is_object(),
-                attachments: !thread.outbox.images.is_empty(),
+                attachments: (!thread.outbox.images.is_empty()).then_some(thread.outbox_revision),
                 plan: thread.outbox.plan_revision,
+                share: thread.outbox.last_share.as_ref().map_or(0, |s| s.revision),
                 preview,
-                history: (preview || meta.fields["sideChat"] == true)
+                history: (preview || meta.fields["parentId"].is_string())
                     .then_some((thread.transcript_revision, thread.entries.len())),
             };
             let branch = d.worktree_branches.get(&meta.workspace);
@@ -450,6 +452,10 @@ impl Hub {
             summary["draft"] = json!(meta.draft);
             summary["draftGeneration"] = json!(meta.draft_generation);
             summary["draftRevision"] = json!(meta.draft_revision);
+            if !phone {
+                // Null distinguishes a first share from a host without receipts.
+                summary["lastShare"] = json!(thread.outbox.last_share);
+            }
             if thread.outbox.plan_revision != 0 {
                 summary["planRevision"] = json!(thread.outbox.plan_revision);
             }
@@ -496,21 +502,26 @@ impl Hub {
             if revision.no_history {
                 summary["noHistory"] = json!(true);
             }
-            if revision.attachments {
+            if revision.attachments.is_some() {
                 summary["hasAttachments"] = json!(true);
+                if !phone || workspace {
+                    summary["draftAttachmentIds"] = thread
+                        .outbox
+                        .images
+                        .iter()
+                        .map(|file| json!(file.id))
+                        .collect();
+                }
             }
             if revision.transient {
                 summary["transient"] = json!(true);
             }
             summary.as_object_mut().unwrap().remove("sideContext");
-            if summary["sideChat"] == true {
-                summary["hasAnswer"] = json!(
-                    thread
-                        .entries
-                        .iter()
-                        .rev()
-                        .any(|e| e.fields["type"] == "agent")
-                );
+            if (!phone || workspace)
+                && summary["parentId"].is_string()
+                && let Some((_, revision)) = thread.last_answer()
+            {
+                summary["answerRevision"] = json!(revision);
             }
             summary["busy"] = json!(busy);
             summary["waiting"] = json!(waiting);
@@ -682,6 +693,9 @@ impl Transcript {
                 .remove("workspaceTools");
         }
         chat["canHandoff"] = json!(!phone && t.can_switch() && !d.has_running_children(&t.meta.id));
+        if t.chat.paused && !t.outbox.queue.is_empty() && t.pending_handoff() {
+            chat["resumeHistoryRecipient"] = json!(d.provider_name(&t.meta.provider));
+        }
         if phone {
             phones::filter_chat(&mut chat, workspace);
         } else if let Some(account) = d

@@ -1175,8 +1175,10 @@ export const Conversation = meta.story({
     await waitFor(() => expect(retry).toBeEnabled());
     await expect(share).not.toHaveBeenCalled();
     await userEvent.click(retry);
-    await expect(share).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining("All route checks passed."),
+    await waitFor(() =>
+      expect(share).toHaveBeenCalledExactlyOnceWith(
+        "# Trail map\n\n## You\n\nCheck the new route.\n\n## Codex\n\nThe **river trail** now connects both picnic areas. All route checks passed.",
+      ),
     );
     await expect(request).toHaveBeenCalledTimes(1);
     await userEvent.click(button("Disconnect this device"));

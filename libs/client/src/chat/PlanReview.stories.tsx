@@ -15,7 +15,7 @@ import {
 } from "../../.storybook/workspace";
 import { Chat } from "../app/WorkArea";
 import { UpdateSettings } from "../app/DesktopUpdates";
-import { UnsavedEdits, usePlanDraft } from "../host/UnsavedEdits";
+import { editSource, UnsavedEdits, usePlanDraft } from "../host/UnsavedEdits";
 import { ViewerEdits } from "../host/HostSwitcher";
 import { CommentForm, useCommentForm } from "./CommentForm";
 import { setInstalled } from "../agents/agents";
@@ -91,7 +91,6 @@ function UnfinishedComment() {
       <CommentForm
         form={discard.form}
         threadId={original.id}
-        title="Plan step 2"
         quote="Run the Rust tests"
         save={fn()}
       />
@@ -109,6 +108,7 @@ export const RecoverComment = meta.story({
         </HostContext>,
       );
       await userEvent.type(ui().getByRole("textbox", { name: "Comment" }), text);
+      host.chats.setState({ threads: { demo: { ...original, title: "Plan step 2" } } });
       await mount(
         <HostContext value={host}>
           <ViewerEdits />
@@ -117,19 +117,25 @@ export const RecoverComment = meta.story({
       await userEvent.click(await ui().findByRole("button", { name: "Unsaved edits" }));
     }
     await recover("Remove this copy");
-    await userEvent.click(button("Discard local copy"));
+    await userEvent.click(
+      button("Discard local copy · Unsaved edits · Unfinished comment · Plan step 2"),
+    );
     await userEvent.click(button("Discard changes"));
     const pending = ui().queryByRole("button", { name: "Unsaved edits" });
     await checked(expect(pending).toBeNull(), { discarded: !pending });
     await recover("Check the report");
-    const copy = ui().getByRole<HTMLTextAreaElement>("textbox", { name: /Unfinished comment/ });
+    const copy = ui().getByRole<HTMLTextAreaElement>("textbox", {
+      name: "Unfinished comment · Plan step 2",
+    });
     await checked(expect(copy).toHaveAttribute("readonly"), { readOnly: copy.readOnly });
-    await userEvent.click(button("Discard local copy"));
+    await userEvent.click(
+      button("Discard local copy · Unsaved edits · Unfinished comment · Plan step 2"),
+    );
     const cancel = button("Keep editing");
     await checked(expect(cancel).toBeVisible(), { confirmation: cancel.textContent });
     await userEvent.click(cancel);
     await checked(expect(copy).toHaveValue("Check the report"), { kept: copy.value });
-    const discard = button("Discard local copy");
+    const discard = button("Discard local copy · Unsaved edits · Unfinished comment · Plan step 2");
     await checked(expect(discard).toBeEnabled(), { canDiscard: !discard.matches(":disabled") });
   },
 });
@@ -157,7 +163,7 @@ function EarlierReview() {
   const [, write] = usePlanDraft(original.id);
   useLayoutEffect(() => {
     write({
-      title: original.title,
+      source: editSource(host, original.id),
       notes: [{ plan, index: 1, comment: oversized, id: crypto.randomUUID(), revision: 0 }],
     });
   }, [write]);
@@ -173,6 +179,7 @@ export const ReviewComments = meta.story({
     );
     await add(userEvent, 3, "List any skipped tests.");
     await userEvent.click(button("Review comments (2)"));
+    await expect(ui().getByRole("heading", { name: "Review comments" })).toHaveFocus();
     await expect(button("Add to draft")).toBeDisabled();
     await expect(ui().getByRole("alert")).toHaveTextContent("Shorten this comment");
     await userEvent.click(button("Edit comment on step 2, comment 1 of 2"));
@@ -188,6 +195,19 @@ export const ReviewComments = meta.story({
     await expect(ui().getByText("Include the integration tests.")).toBeVisible();
     await expect(button("Add to draft")).toBeEnabled();
     await expect(ui().getByText("List any skipped tests.")).toBeVisible();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+export const RemoveComment = meta.story({
+  tags: ["phone"],
+  play: async ({ userEvent }) => {
+    await add(userEvent, 2, "Include the integration tests.");
+    await add(userEvent, 2, "List any skipped tests.");
+    await userEvent.click(button("Review comments (2)"));
+    await userEvent.click(button("Remove comment 2 on step 2"));
+    await expect(ui().getByRole("dialog")).toHaveAccessibleDescription("List any skipped tests.");
+    await expect(button("Keep comment")).toHaveFocus();
+    await expect(button("Remove comment")).toBeEnabled();
     await expect(request).not.toHaveBeenCalled();
   },
 });
@@ -225,7 +245,7 @@ export const Adding = meta.story({
     request.mockImplementationOnce(() => new Promise<void>(() => {}));
     await userEvent.click(button("Add to draft"));
     await expect(button("Adding…")).toBeDisabled();
-    await expect(button("Remove comment on step 2")).toBeDisabled();
+    await expect(button("Remove comment 1 on step 2")).toBeDisabled();
   },
 });
 export const Retry = meta.story({
@@ -447,8 +467,12 @@ export const OtherThread = meta.story({
     host.chats.setState({ selected: original.id });
     await userEvent.click(await ui().findByRole("button", { name: "Review comments (1)" }));
     await expect(ui().getByText("Include the integration tests.")).toBeVisible();
-    await userEvent.click(button("Remove comment on step 2"));
+    await userEvent.click(button("Remove comment 1 on step 2"));
+    await expect(button("Keep comment")).toHaveFocus();
+    await userEvent.click(button("Remove comment"));
     await expect(ui().queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(ui().getByRole("textbox", { name: "Message" })).toHaveFocus());
+    await expect(ui().getByRole("textbox", { name: "Message" })).toHaveValue(original.draft);
     await expect(request).not.toHaveBeenCalled();
   },
 });

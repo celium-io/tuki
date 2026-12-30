@@ -9,6 +9,8 @@ Start with the nearest existing control and its [Storybook story](../../../DEVEL
 
 ## Dialog focus
 
+Opening a review once focused the first trash button, so a second Enter erased a private comment. Focus the heading when the first control deletes work. In [plan comments](../../../e2e/conversations/plan-comments.spec.ts), repeat Enter, distinguish two notes on one step by name and description, then check focus after cancellation and removal. On a phone, Back should dismiss only the confirmation.
+
 Automatic focus on a dialog button once opened a tooltip that consumed Escape. In [agent sessions](../../../apps/desktop/tests/agents/sessions.spec.ts), wait past the hint delay before pressing Escape. Reopen and Tab to the next button. That deliberate hint should dismiss first.
 
 ## Brand and typography

@@ -26,6 +26,7 @@ export interface Conversation {
   secretRequest?: import("@tuki/protocol").SecretRequest;
   steeringTurn?: string;
   canHandoff?: boolean;
+  resumeHistoryRecipient?: string;
   preparing?: boolean;
   importing?: boolean;
   startingAt?: number | null;
@@ -100,7 +101,7 @@ export interface State {
   chats: Record<string, Conversation>;
   selected: string;
   error?: string;
-  folderError?: symbol;
+  errorSource?: { type: "folder" } | { type: "answer"; parentId: string; childId: string };
   exportErrors?: ReadonlyMap<string, symbol>;
 }
 
