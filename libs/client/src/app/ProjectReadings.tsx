@@ -17,7 +17,7 @@ export function useReadings(threadId: string, root: string, paused: boolean) {
     async function poll() {
       if (!document.hidden) {
         try {
-          const value = await host.platform.remote.request<HostResources>({
+          const value = await host.platform.remote.request({
             type: "hostResources",
             root,
             threadId,

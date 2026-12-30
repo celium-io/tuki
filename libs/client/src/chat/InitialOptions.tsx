@@ -52,7 +52,7 @@ export function InitialOptions({
     setPreview(undefined);
     try {
       setPreview(
-        await host.platform.remote.request<SessionPreview>({
+        await host.platform.remote.request({
           type: "sessionOptions",
           threadId: thread.id,
           target: setupTarget(thread),

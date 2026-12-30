@@ -14,7 +14,7 @@ function Preview({ revision, id }: { revision: string; id: string }) {
   useEffect(() => {
     let active = true;
     void host.platform.remote
-      .request<ContextPreview>({ type: "previewImport", revision, id })
+      .request({ type: "previewImport", revision, id })
       .then((data) => active && setPreview(data))
       .catch((e: Error) => active && setError(e.message));
     return () => {
@@ -47,7 +47,7 @@ function ReviewContexts() {
   useEffect(() => {
     let active = true;
     void host.platform.remote
-      .request<Review>({ type: "reviewContexts" })
+      .request({ type: "reviewContexts" })
       .then((data) => active && setReview(data))
       .catch((e: Error) => active && setError(e.message));
     return () => {
@@ -62,7 +62,7 @@ function ReviewContexts() {
     setError("");
     setNotice("");
     try {
-      const updated = await host.platform.remote.request<Review>(command);
+      const updated = await host.platform.remote.request(command);
       setReview(updated);
       setNotice(
         updated.enabled

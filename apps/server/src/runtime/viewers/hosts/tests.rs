@@ -93,7 +93,7 @@ async fn links_share_the_device_registry_without_changing_paired_devices() -> Re
     let file = File::new();
     let site = "https://studio.example.org";
     let devices = phones::Registry::open(site.into(), &file.0)?;
-    let code = |reply: serde_json::Value| reply["pair"].as_str().unwrap().to_owned();
+    let code = |reply: tuki_protocol::PhoneSettings| reply.pair.unwrap();
     let pair = code(devices.manage(PhoneAction::Pair).await?);
     let phone = devices.pair(pair, "Phone".into(), false).await?;
     let before = devices.manage(PhoneAction::List).await?;

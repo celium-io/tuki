@@ -79,12 +79,12 @@ export function useGithubActions(
     setError("");
     setRunning(true);
     try {
-      const cmd = { type: "github", trackedId, threadId, repo: repository, action } as const;
+      const cmd = { type: "github", trackedId, threadId, repo: repository } as const;
       switch (action.type) {
         case "conversation": {
           const previous = conversation ?? detail?.conversation;
           if (!previous || previous.before !== action.before) return;
-          const page = await host.platform.remote.request<GithubConversation>(cmd);
+          const page = await host.platform.remote.request({ ...cmd, action });
           if (!active()) return;
           const existing = new Set(previous.entries.map((e) => e.id));
           setConversation({
@@ -94,15 +94,15 @@ export function useGithubActions(
           break;
         }
         case "reviewLines": {
-          const lines = await host.platform.remote.request<GithubReviewLines>(cmd);
+          const lines = await host.platform.remote.request({ ...cmd, action });
           if (active()) setOutput({ type: "lines", lines });
           break;
         }
         case "link":
-          await host.platform.remote.request(cmd);
+          await host.platform.remote.request({ ...cmd, action });
           break;
         case "write": {
-          const { number } = await host.platform.remote.request<{ number: number | null }>(cmd);
+          const { number } = await host.platform.remote.request({ ...cmd, action });
           // Only retire the captured edit, even if its panel has since moved on.
           drafts.accepted(action.change);
           if (!active()) return;
@@ -118,7 +118,7 @@ export function useGithubActions(
         }
         case "diff":
         case "logs": {
-          const text = await host.platform.remote.request<string>(cmd);
+          const text = await host.platform.remote.request({ ...cmd, action });
           if (active()) setOutput({ type: "text", text });
           break;
         }

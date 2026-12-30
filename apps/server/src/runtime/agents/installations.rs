@@ -178,7 +178,7 @@ impl Hub {
         Ok(d.installed())
     }
 
-    pub(in crate::runtime) async fn clean_agent_files(&self) -> Result<Value> {
+    pub(in crate::runtime) async fn clean_agent_files(&self) -> Result<tuki_protocol::Cleanup> {
         let profile = crate::paths::get()
             .data
             .as_deref()
@@ -198,7 +198,7 @@ impl Hub {
             self.store.run(ForgetRetiredAgent { install_id }).await?;
             removed += 1;
         }
-        Ok(json!({"removed":removed,"retained":retained}))
+        Ok(tuki_protocol::Cleanup { removed, retained })
     }
 }
 

@@ -186,9 +186,9 @@ test.describe("paired phone", () => {
         const { remote } = window.tuki;
         const request = remote.request;
         const pages: boolean[] = [];
-        remote.request = <T>(command: Parameters<typeof request>[0]) => {
+        remote.request = (command) => {
           if (command.type === "loadHistory") pages.push(command.all);
-          return request<T>(command);
+          return request(command);
         };
         return pages;
       });

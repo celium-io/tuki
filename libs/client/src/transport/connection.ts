@@ -1,7 +1,7 @@
 import type { HostTarget, ViewerHandshake, WorkspaceCommand } from "@tuki/protocol";
 import { PHONE_PROTOCOL_VERSION } from "@tuki/protocol/constants";
 import type { Endpoint, View } from "../platform/view";
-import { workspaceCapabilities, type Platform } from "../platform/platform";
+import { workspaceCapabilities, type Platform, type Reply } from "../platform/platform";
 import type { TerminalEvent } from "../platform/workspace";
 import { reportTo, type Host } from "../host/host";
 import { bindSketchPairing } from "../whiteboard/sketches";
@@ -121,13 +121,13 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
     threadId: null,
   };
   let ready = false;
-  function send<T>(command: WorkspaceCommand): Promise<T> {
+  function send<C extends WorkspaceCommand>(command: C): Promise<Reply<C>> {
     return new Promise((resolve, reject) => {
       if (!ready || socket?.readyState !== WebSocket.OPEN)
         throw new Error("Disconnected. Wait for Tuki to reconnect.");
       const id = ++next;
       socket.send(JSON.stringify({ id, command }));
-      pending.set(id, { resolve: (value) => resolve(value as T), reject });
+      pending.set(id, { resolve: (value) => resolve(value as Reply<C>), reject });
     });
   }
 

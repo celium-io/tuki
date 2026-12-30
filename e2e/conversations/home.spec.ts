@@ -516,8 +516,9 @@ test("a late selection and invalid template cannot hide a workflow decision or i
   await desktop.evaluate(async () => {
     const api = window.tuki.remote;
     const { root } = await window.tuki.projects();
+    if (!root) throw new Error("Missing project root");
     await api.request({ type: "preferences", changes: { labWorkflows: true, labHome: true } });
-    const flow = await api.request<import("@tuki/protocol").Workflow>({
+    const flow = await api.request({
       type: "createWorkflow",
       root,
       definition: {

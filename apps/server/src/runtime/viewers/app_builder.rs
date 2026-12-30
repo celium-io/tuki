@@ -3,10 +3,13 @@ use super::Viewer;
 use crate::{
     app_definition::Definition,
     mcp::apps::{self, Role},
-    runtime::{Arc, Hub, LabFeature, Result, Value, agent_tools, apps::scripted, json},
+    runtime::{Arc, Hub, LabFeature, Result, agent_tools, apps::scripted, json},
     storage::{AppChange, AppDocument, AppOperation, AppResult},
 };
-use tuki_protocol::{AppBuilderAction as Action, AppEditor, AppHistory, AppRevision};
+use tuki_protocol::{
+    AppBuilderAction as Action, AppEditor, AppHistory, AppReply, AppRevision, BuilderReply,
+    WorkspaceReply,
+};
 
 // Viewer dispatch normally parses through Value. Inspect the original save too:
 // reserializing it would discard duplicate keys and accept positional structs.
@@ -58,8 +61,8 @@ impl Hub {
         self: &Arc<Self>,
         viewer: &mut Viewer,
         action: Action,
-    ) -> Result<Value> {
-        let write = match action {
+    ) -> Result<WorkspaceReply> {
+        let (write, receipt): (_, fn(tuki_protocol::AppReceipt) -> BuilderReply) = match action {
             Action::Open { target } => {
                 let (current, draft) = match target {
                     Some(target) => {
@@ -68,11 +71,12 @@ impl Hub {
                     }
                     None => (None, None),
                 };
-                return Ok(serde_json::to_value(AppEditor {
+                return Ok(AppReply::Builder(BuilderReply::Open(AppEditor {
                     draft: draft.map(Definition::into_design),
                     current: current.map(Definition::into_design),
                     available: scripted().is_some(),
-                })?);
+                }))
+                .into());
             }
             Action::History { target, before } => {
                 let id = target.app.clone();
@@ -92,10 +96,11 @@ impl Hub {
                     return Err("Missing draft history".into());
                 };
                 self.editor_source(&target).await?;
-                return Ok(serde_json::to_value(AppHistory {
+                return Ok(AppReply::Builder(BuilderReply::History(AppHistory {
                     drafts: serde_json::from_value(drafts)?,
                     versions: serde_json::from_value(versions)?,
-                })?);
+                }))
+                .into());
             }
             Action::PreviewVersion { target, version } => {
                 let source = self.editor_source(&target).await?;
@@ -110,7 +115,10 @@ impl Hub {
                 else {
                     return Err("This version is unavailable.".into());
                 };
-                return Ok(serde_json::to_value(current.restore(&earlier)?)?);
+                return Ok(AppReply::Builder(BuilderReply::PreviewVersion(
+                    current.restore(&earlier)?.into_design(),
+                ))
+                .into());
             }
             Action::Suggest {
                 target,
@@ -156,11 +164,12 @@ impl Hub {
                         biased;
                         _=stopped => Err("Builder request stopped.".into()),
                         answer=apps::suggest(&hub.app,role,prompt.to_string(),command) => {
-                            Ok(serde_json::to_value(answer.map_err(|_| "Builder request failed. Your draft is unchanged.")?)?)
+                            let suggestion = answer.map_err(|_| "Builder request failed. Your draft is unchanged.")?;
+                            Ok(AppReply::Builder(BuilderReply::Suggest(suggestion)).into())
                         }
                     }
                 }));
-                return Ok(Value::Null);
+                return Ok(WorkspaceReply::Empty);
             }
             Action::Stop { id } => {
                 let mut data = self.data.lock().await;
@@ -172,24 +181,38 @@ impl Hub {
                     return Err("This builder request has ended.".into());
                 }
                 data.app_builder = None;
-                return Ok(Value::Null);
+                return Ok(AppReply::Builder(BuilderReply::Stop(())).into());
             }
             Action::Save { target, definition } => {
                 let definition = Definition::parse(&serde_json::to_vec(&definition)?)?;
-                match target {
-                    Some(t) => change(t, AppChange::SaveDraft(definition)),
-                    None => AppOperation::CreateApp { definition },
-                }
+                (
+                    match target {
+                        Some(t) => change(t, AppChange::SaveDraft(definition)),
+                        None => AppOperation::CreateApp { definition },
+                    },
+                    BuilderReply::Save,
+                )
             }
-            Action::Recover { target, checkpoint } => change(
-                target,
-                AppChange::RecoverDraft {
-                    revision: checkpoint,
-                },
+            Action::Recover { target, checkpoint } => (
+                change(
+                    target,
+                    AppChange::RecoverDraft {
+                        revision: checkpoint,
+                    },
+                ),
+                BuilderReply::Recover,
             ),
-            Action::Restore { target, version } => change(target, AppChange::Restore { version }),
-            Action::Discard { target } => change(target, AppChange::DiscardDraft),
+            Action::Restore { target, version } => (
+                change(target, AppChange::Restore { version }),
+                BuilderReply::Restore,
+            ),
+            Action::Discard { target } => (
+                change(target, AppChange::DiscardDraft),
+                BuilderReply::Discard,
+            ),
         };
-        self.execute_app(write).await
+        self.execute_app(write, |saved| AppReply::Builder(receipt(saved)))
+            .await
+            .map(Into::into)
     }
 }

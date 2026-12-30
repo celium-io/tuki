@@ -111,11 +111,11 @@ test("one board across servers requires a control link, a specific thread and cu
   await agent.access(true, ready()!.chat!.workspaceTools!.revision);
   const tool = (args: object) => agent.call(t, "tuki_whiteboard", args);
   const call = (host: typeof studio, threadId: string) => (action: BoardAction) =>
-    host.owner.requestRaw({
+    host.owner.request({
       type: "board",
       threadId,
       action,
-    }) as Promise<BoardView>;
+    });
   const owner = call(studio, source),
     guest = call(laptop, dest);
   const read = { type: "read" } as const;

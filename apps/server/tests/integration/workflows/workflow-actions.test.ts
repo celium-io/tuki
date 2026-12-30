@@ -14,7 +14,6 @@ import { beforeEach, test, type TestContext } from "node:test";
 import type {
   ProjectAction,
   ProjectActionCommand,
-  ProjectActions,
   Workflow,
   WorkflowStatus,
   WorkflowStep,
@@ -97,9 +96,7 @@ async function project(t: TestContext, actions: Action[], useAlias = false) {
     return selected.selected;
   });
   const web = await connect(threadId, true);
-  const catalog = <T extends ProjectActionCommand>(
-    operation: T,
-  ): Promise<T extends { type: "run" } ? null : ProjectActions> =>
+  const catalog = <T extends ProjectActionCommand>(operation: T) =>
     web.request({ type: "projectActions", root, threadId, operation });
   async function trust(...ids: string[]) {
     let view = await catalog({ type: "inspect" });
@@ -531,7 +528,7 @@ test("an unattended action survives a restart and a commit until its approved de
       root,
       threadId: web.views[0].selected,
       operation,
-    }) as Promise<ProjectActions>;
+    });
 
   let view = await catalog({ type: "inspect" });
   await assert.rejects(catalog(allow(view.revision)), /review/i);

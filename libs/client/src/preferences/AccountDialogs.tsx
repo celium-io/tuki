@@ -125,7 +125,7 @@ export function AddAccount({
       blocked={!name.trim() || (own && !folder) || (!!agent.preview && !accepted)}
       close={close}
       onSubmit={async () => {
-        const id = await host.platform.remote.request<string>({
+        const id = await host.platform.remote.request({
           type: "addAgentAccount",
           agent: agent.agent,
           name: name.trim(),

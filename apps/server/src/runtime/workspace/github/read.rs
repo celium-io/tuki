@@ -71,7 +71,12 @@ pub(super) fn item(kind: GithubKind, v: &Value) -> Result<GithubItem> {
     })
 }
 
-pub(super) async fn list(repo: &str, kind: GithubKind, page: u32, state: &str) -> Result<Value> {
+pub(super) async fn list(
+    repo: &str,
+    kind: GithubKind,
+    page: u32,
+    state: &str,
+) -> Result<tuki_protocol::GithubPage> {
     if !(1..=1000).contains(&page) || !matches!(state, "open" | "closed" | "all") {
         return Err("Choose a valid page and filter.".into());
     }
@@ -95,7 +100,10 @@ pub(super) async fn list(repo: &str, kind: GithubKind, page: u32, state: &str) -
         .filter(|v| kind != Issue || v["pull_request"].is_null())
         .map(|v| item(kind, v))
         .collect::<Result<Vec<_>>>()?;
-    Ok(json!({"items":items,"more":values.len()==20}))
+    Ok(tuki_protocol::GithubPage {
+        items,
+        more: values.len() == 20,
+    })
 }
 
 pub(super) async fn current(repo: &str, kind: GithubKind, id: &str) -> Result<GithubItem> {

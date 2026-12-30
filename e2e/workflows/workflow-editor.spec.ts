@@ -16,7 +16,7 @@ test("webhook setup uses the API address and shows accepted events waiting for a
   );
   const flow = await desktop.evaluate(
     (root) =>
-      window.tuki.remote.request<{ id: string }>({
+      window.tuki.remote.request({
         type: "createWorkflow",
         root,
         definition: {

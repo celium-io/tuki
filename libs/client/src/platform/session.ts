@@ -63,7 +63,4 @@ export interface Visual {
   html: string;
 }
 
-export interface ProjectList {
-  root: string;
-  projects: string[];
-}
+export type { ProjectList } from "@tuki/protocol";

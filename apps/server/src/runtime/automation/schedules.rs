@@ -1,6 +1,6 @@
 //! The host owns timers. A saved occurrence is never submitted again after a restart.
 use crate::runtime::{
-    Arc, Data, DeleteSchedule, Duration, Hub, LabFeature, Result, SaveSchedule, Thread, Value,
+    Arc, Data, DeleteSchedule, Duration, Hub, LabFeature, Result, SaveSchedule, Thread,
     agent_tools, json, now, uuid, workflows,
 };
 use jiff::{Timestamp, civil::Time, tz::TimeZone};
@@ -227,7 +227,7 @@ impl Hub {
         self: &Arc<Self>,
         session: Option<&agent_tools::Caller>,
         change: Change,
-    ) -> Result<Value> {
+    ) -> Result<Option<ScheduledTask>> {
         let mut data = self.data.lock().await;
         if let Some(caller) = session {
             caller.check_launch(&data)?;
@@ -280,7 +280,7 @@ impl Hub {
             Change::Enable(id, revision, enabled) => {
                 let mut task = data.current_task(&id, &revision, scope, false)?;
                 if task.enabled == enabled {
-                    return Ok(json!(task));
+                    return Ok(Some(task));
                 }
                 task.enabled = enabled;
                 task.next_run_at = if enabled {
@@ -306,7 +306,7 @@ impl Hub {
                 self.store.run(DeleteSchedule { id: id.clone() }).await?;
                 data.schedules.remove(&id);
                 self.notify();
-                return Ok(Value::Null);
+                return Ok(None);
             }
             Change::Run(id, revision) => {
                 let mut task = data.current_task(&id, &revision, scope, false)?;
@@ -382,7 +382,7 @@ impl Hub {
             data.threads.insert(thread.id(), thread);
         }
         self.notify();
-        Ok(json!(task))
+        Ok(Some(task))
     }
 
     pub(in crate::runtime) fn start_scheduler(self: &Arc<Self>) {

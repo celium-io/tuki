@@ -12,7 +12,7 @@ use std::{cmp::Reverse, path::Path};
 use tokio_tungstenite::tungstenite::Message;
 use tuki_protocol::{
     ExecutionReply, HostCapacity, HostOperation, HostReply, HostRequest, HostStatus, RemoteChoices,
-    RemoteRun,
+    RemoteReceipt, RemoteRun, RemoteStart,
 };
 
 const NONE: &str = "No eligible computer. Check control access, remote execution, agent, tools and matching Git origin.";
@@ -136,7 +136,7 @@ fn rank(capacity: &HostCapacity) -> (u32, u32, Reverse<u32>) {
     (capacity.busy, capacity.cpu, Reverse(capacity.available_mb))
 }
 
-fn task(host: &str, reply: ExecutionReply, requested: Option<&str>) -> Result<Value> {
+fn task(host: &str, reply: ExecutionReply) -> Result<(RemoteReceipt, Option<String>)> {
     let ExecutionReply::Task {
         task_id,
         thread_id,
@@ -157,17 +157,38 @@ fn task(host: &str, reply: ExecutionReply, requested: Option<&str>) -> Result<Va
     {
         return Err("Invalid task.".into());
     }
-    let mut value = json!({"host":host,"taskId":task_id,"threadId":thread_id,"status":status,"result":result,"truncated":truncated});
-    if let Some(requested) = requested {
-        let name = branch.as_deref().unwrap_or(requested);
-        if name != requested
-            && name != icu_normalizer::ComposingNormalizer::new_nfc().normalize(requested)
-        {
-            return Err(UNCERTAIN.into());
-        }
-        value["branch"] = json!(name);
+    Ok((
+        RemoteReceipt {
+            host: host.into(),
+            task_id,
+            thread_id,
+            status,
+            result,
+            truncated,
+        },
+        branch,
+    ))
+}
+
+fn started(
+    host: &str,
+    reply: ExecutionReply,
+    requested: String,
+    commit: String,
+) -> Result<RemoteStart> {
+    let (receipt, branch) = task(host, reply)?;
+    if let Some(name) = &branch
+        && name != &requested
+        && name.as_str() != icu_normalizer::ComposingNormalizer::new_nfc().normalize(&requested)
+    {
+        return Err(UNCERTAIN.into());
     }
-    Ok(value)
+    Ok(RemoteStart {
+        receipt,
+        branch: branch.unwrap_or(requested),
+        commit,
+        link_not_saved: None,
+    })
 }
 
 impl Hub {
@@ -244,7 +265,7 @@ impl Hub {
         owner: &str,
         run: RemoteRun,
         origin: RemoteOrigin<'_>,
-    ) -> Result<Value> {
+    ) -> Result<RemoteStart> {
         let caller = match origin {
             RemoteOrigin::Viewer(_) => None,
             RemoteOrigin::Agent(caller) => Some(caller),
@@ -338,17 +359,16 @@ impl Hub {
             if matches!(reply, ExecutionReply::Unavailable) {
                 return Err(format!("Could not start the task at commit {commit:.12}. Check that you pushed this commit to origin and that the other computer has access to the branch.").into());
             }
-            let mut value = task(&link.saved.id, reply, Some(&branch))?;
-            value["commit"] = json!(commit);
-            let id = value["taskId"].as_str().ok_or("Invalid task.")?.to_owned();
+            let mut value = started(&link.saved.id, reply, branch, commit)?;
+            let id = value.receipt.task_id.clone();
             if caller.is_none() {
                 let mut d = hub.data.lock().await;
                 if let Some(parent) = d.threads.get_mut(&slot.owner) {
                     parent.add(json!({"type":"notice", "text":"Remote thread created",
-                        "remoteThread":{"host":link.saved.id, "threadId":value["threadId"]}}));
+                        "remoteThread":{"host":link.saved.id, "threadId":value.receipt.thread_id}}));
                     // A confirmed launch must never look retryable if saving its link fails.
                     if parent.save(&hub.store).await.is_err() {
-                        value["linkNotSaved"] = json!(true);
+                        value.link_not_saved = Some(true);
                     }
                     hub.notify();
                 }
@@ -511,7 +531,7 @@ impl Hub {
         owner: &str,
         host: &str,
         id: &str,
-    ) -> Result<Value> {
+    ) -> Result<RemoteReceipt> {
         let mut link = self
             .targets(host)?
             .into_iter()
@@ -526,8 +546,8 @@ impl Hub {
                 None,
             )
             .await?;
-        let value = task(host, reply, None)?;
-        if value["taskId"] != id {
+        let (value, _) = task(host, reply)?;
+        if value.task_id != id {
             return Err("Task changed.".into());
         }
         Ok(value)
@@ -550,16 +570,15 @@ mod tests {
             branch: branch.map(str::to_owned),
         };
         let requested = "cafe\u{301}/review";
-        let start = |branch| task("studio", reply(branch), Some(requested));
-        assert_eq!(start(None).unwrap()["branch"], requested);
+        let start = |branch| started("studio", reply(branch), requested.into(), "abc".into());
+        assert_eq!(start(None).unwrap().branch, requested);
         assert_eq!(
-            start(Some("caf\u{e9}/review")).unwrap()["branch"],
+            start(Some("caf\u{e9}/review")).unwrap().branch,
             "caf\u{e9}/review"
         );
         assert!(start(Some("other")).is_err());
         assert!(
-            task("studio", reply(Some("other")), None)
-                .unwrap()
+            json!(task("studio", reply(Some("other"))).unwrap().0)
                 .get("branch")
                 .is_none()
         );

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import type {
   GithubDetail,
   GithubHistory,
-  GithubItem,
+  GithubPage,
+  GithubProject as Project,
   GithubKind,
   GithubLink,
   GithubTrends,
@@ -13,8 +14,7 @@ import { useChats } from "../chat/store";
 
 export const tabs = { pull: "Pull requests", issue: "Issues", run: "Actions", linked: "Linked" };
 export type Tab = keyof typeof tabs;
-export type Project = { repo: string; head: string; branch: string; links: GithubLink[] };
-type Page = { items: GithubItem[]; more: boolean };
+export type { Project };
 type Target = { kind: GithubKind; id: string };
 
 export const allRuns = { workflowId: "", workflow: "", branch: "" };
@@ -33,7 +33,7 @@ type Result =
   | { type: "error"; error: string }
   | { type: "linked" }
   | { type: "detail"; detail: GithubDetail }
-  | { type: "list"; page: Page }
+  | { type: "list"; page: GithubPage }
   | { type: "history"; history: GithubHistory }
   | { type: "trends"; trends: GithubTrends };
 
@@ -87,7 +87,7 @@ export function useGithubNavigation(
     const { workflowId, branch } = runFilter;
     async function load(): Promise<Result | undefined> {
       const request = { type: "github", trackedId, threadId } as const;
-      const info = await host.platform.remote.request<Project>({
+      const info = await host.platform.remote.request({
         ...request,
         repo: "",
         action: { type: "project" },
@@ -103,7 +103,7 @@ export function useGithubNavigation(
       if (target)
         return {
           type: "detail",
-          detail: await host.platform.remote.request<GithubDetail>({
+          detail: await host.platform.remote.request({
             ...cmd,
             action: { type: "read", ...target },
           }),
@@ -112,7 +112,7 @@ export function useGithubNavigation(
       if (tab !== "run")
         return {
           type: "list",
-          page: await host.platform.remote.request<Page>({
+          page: await host.platform.remote.request({
             ...cmd,
             action: { type: "list", kind: tab, state: filter, page },
           }),
@@ -120,14 +120,14 @@ export function useGithubNavigation(
       if (days)
         return {
           type: "trends",
-          trends: await host.platform.remote.request<GithubTrends>({
+          trends: await host.platform.remote.request({
             ...cmd,
             action: { type: "trends", workflowId, branch, days },
           }),
         };
       return {
         type: "history",
-        history: await host.platform.remote.request<GithubHistory>({
+        history: await host.platform.remote.request({
           ...cmd,
           action: { type: "history", workflowId, branch, page },
         }),
@@ -150,7 +150,7 @@ export function useGithubNavigation(
     if (!repo || tab !== "pull" || target) return;
     let current = true;
     void host.platform.remote
-      .request<string>({
+      .request({
         type: "github",
         threadId,
         trackedId,

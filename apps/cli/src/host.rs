@@ -39,13 +39,48 @@ pub struct Server {
     client: Client,
 }
 
-#[derive(Debug)]
-struct RejectedCommand(String);
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+struct RejectedCommand {
+    error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<String>,
+}
 
 impl std::fmt::Display for RejectedCommand {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        if self.error.is_empty() {
+            formatter.write_str(&super::clean(
+                self.code.as_deref().unwrap_or("Host command rejected."),
+            ))
+        } else {
+            formatter.write_str(&self.error)
+        }
     }
+}
+
+pub(super) fn machine_error(error: &anyhow::Error) -> Value {
+    match error.downcast_ref::<RejectedCommand>() {
+        Some(failure) => json!(failure),
+        None => json!({"error":format!("{error:#}")}),
+    }
+}
+
+#[test]
+fn rejection_keeps_unknown_codes_and_legacy_errors() {
+    for payload in [
+        json!({"error":"","code":"futureFailure"}),
+        json!({"error":"Unavailable","code":"futureFailure"}),
+        json!({"error":"Unavailable"}),
+    ] {
+        let rejected: RejectedCommand = serde_json::from_value(payload.clone()).unwrap();
+        assert_eq!(machine_error(&anyhow::Error::msg(rejected)), payload);
+    }
+    let rejection: RejectedCommand =
+        serde_json::from_value(json!({"error":"","code":"futureFailure"})).unwrap();
+    assert_eq!(rejection.code.as_deref(), Some("futureFailure"));
+    assert_eq!(rejection.to_string(), "futureFailure");
+    let legacy: RejectedCommand = serde_json::from_value(json!({"error":"Unavailable"})).unwrap();
+    assert_eq!(legacy.to_string(), "Unavailable");
 }
 
 fn inactive(dir: &Path, reason: &str) -> anyhow::Error {
@@ -199,12 +234,11 @@ impl Server {
         let response = request.send().await?;
         let status = response.status();
         if status.as_u16() == 409 {
-            let value: Value = response.json().await?;
-            let error = value["error"]
-                .as_str()
-                .filter(|message| !message.trim().is_empty())
+            let rejection: RejectedCommand = response
+                .json()
+                .await
                 .context("Invalid host administration error.")?;
-            return Err(anyhow::Error::msg(RejectedCommand(error.to_owned())));
+            return Err(anyhow::Error::msg(rejection));
         }
         ensure!(
             status.is_success(),
@@ -536,7 +570,7 @@ pub async fn run(dir: &Path, options: Options, open: bool, machine: bool) -> Res
     let supervised = options.exit_on_stdin_eof;
     if open && let Ok(server) = Server::connect(dir).await {
         server.open()?;
-        display(&server.status().await?, machine);
+        display(super::Output::Status, &server.status().await?, machine)?;
         return Ok(());
     }
     let options = options.configured(dir)?;
@@ -552,7 +586,7 @@ pub async fn run(dir: &Path, options: Options, open: bool, machine: bool) -> Res
         if open {
             host.server.open()?;
         }
-        display(&host.server.status().await?, machine);
+        display(super::Output::Status, &host.server.status().await?, machine)?;
         tokio::select! {
             result = stop_signal() => result,
             _ = supervisor_closed(), if supervised => Ok(()),

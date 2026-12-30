@@ -74,6 +74,8 @@ export type AppReceipt = { id: string, revision: number, published: number | nul
 
 export type AppRecords = { "type": "list", trash: boolean, after: AppRowKey | null, } | { "type": "create", fields: { [key in string]: AppValue }, } | { "type": "edit", row: AppRowKey, set: { [key in string]: AppValue }, clear: Array<string>, } | { "type": "setFlag", row: AppRowKey, field: string, value: boolean, } | { "type": "delete", row: AppRowKey, } | { "type": "restore", row: AppRowKey, };
 
+export type AppReplies = { builder: BuilderReplies, list: Array<AppSummary>, open: AppPage, createDraft: AppReceipt, publish: AppReceipt, records: RecordReply, chat: ChatReply, };
+
 export type AppReviewChange = { view: string, before: AppRow | null, after: AppReviewRow, };
 
 export type AppReviewRow = { fields: { [key in string]: AppValue }, trashed: boolean, };
@@ -190,16 +192,24 @@ export type BrowserState = { startup?: string, host: BrowserHost, activeId: stri
  */
 export type BrowserTab = { pdf?: string, previewWarning?: string, id: string, kind: TabKind, title: string, url: string, loading: boolean, error: string | null, canGoBack: boolean, canGoForward: boolean, agentOwned: boolean, desktopVisible?: boolean, blockedTransfer?: BlockedTransfer, dialog?: BrowserDialog, matches: FindMatches | null, };
 
+export type BuilderReplies = { open: AppEditor, suggest: AppSuggestion, stop: null, save: AppReceipt, history: AppHistory, recover: AppReceipt, discard: AppReceipt, restore: AppReceipt, previewVersion: AppDesign, };
+
 /**
  * A missing section retains the viewer's previous value.
  */
 export type ChatPatch<Row> = { selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
+
+export type ChatReply = AppChat | null;
 
 export type CheckoutState = "clean" | "modified" | "unknown" | "changed";
 
 export type CheckpointAction = { "type": "list" } | { "type": "preview", id: string, } | { "type": "restore", id: string, preview: string, };
 
 export type CheckpointPreview = { preview: string, current: string, restored: string, };
+
+export type CheckpointReplies = { list: Array<CodeCheckpoint>, preview: CheckpointPreview, restore: null, };
+
+export type Cleanup = { removed: number, retained: number, };
 
 /**
  * A message a client sends to the server over the WebSocket.
@@ -254,6 +264,8 @@ export type DelegatedTaskStatus = "starting" | "running" | "waiting" | "stopping
  * Read-only projection of a parent link and its child receipt. No grants or reply IDs.
  */
 export type DelegatedTaskSummary = { taskId: string, childId: string, title: string, groupId?: string, status: DelegatedTaskStatus, model?: string, preview?: string, };
+
+export type DiscardReview = { version: string, tracked: boolean, deleted: boolean, };
 
 /**
  * UTF-16 offsets refer to the plain draft, without any display labels.
@@ -332,11 +344,19 @@ export type GithubLink = { trackedId?: string, repo: string, kind: GithubKind, i
 
 export type GithubLinkMode = "linked" | "watching" | "remove";
 
+export type GithubPage = { items: Array<GithubItem>, more: boolean, };
+
 export type GithubPatchRow = string | number;
 
 export type GithubPeriod = { start: string, runs: Array<GithubCountedRun>, failureRate: number | null, medianSeconds: number | null, };
 
+export type GithubProject = { repo: string, branch: string, head: string, links: Array<GithubLink>, };
+
 export type GithubPullMatch = { id: string, title: string, };
+
+export type GithubReceipt = { number: number | null, state?: string | null, merged?: boolean | null, };
+
+export type GithubReplies = { defaultBranch: string, project: GithubProject, list: GithubPage, read: GithubDetail, conversation: GithubConversation, lookupPull: GithubItem | null, searchPulls: Array<GithubPullMatch>, reviewLines: GithubReviewLines, history: GithubHistory, trends: GithubTrends, diff: string, logs: string, link: Array<GithubLink>, write: GithubReceipt, };
 
 export type GithubRequest = { requestId: string, repo: string, action: GithubAction, };
 
@@ -504,6 +524,8 @@ export type PageOption = { label: string, disabled: boolean, };
  */
 export type PagePicker = { "kind": "select", options: Array<PageOption>, selected: number, } | { "kind": "date", value: string, min: string, max: string, step: string, } | { "kind": "color", value: string, };
 
+export type PairedDevice = { id: string, name: string, expires?: number, workspace?: boolean, terminal?: boolean, };
+
 /**
  * A linked thread waiting for the owner's answer. Only the profile owner receives it.
  */
@@ -526,6 +548,8 @@ export type PhoneFailure = "invalidOrigin" | "invalidPort" | "portBusy" | "unava
  * One-use enrollment by HTTP for browsers or by WebSocket for native phones.
  */
 export type PhonePairing = { version: number, pair: string, name: string, };
+
+export type PhoneSettings = { origin: string | null, devices: Array<PairedDevice>, pair?: string, revoked?: boolean, };
 
 /**
  * The editable part of a pinned phrase. The slot is its number key.
@@ -604,6 +628,8 @@ export type ProjectFolder = { id: string | null, name: string, root: string, pri
 
 export type ProjectFolderKind = "external" | "managed" | "linked" | "worktree" | "scratch";
 
+export type ProjectList = { root: string | null, projects: Array<string>, };
+
 export type ProjectResource = { revision: string, category: ResourceCategory, target: string, title: string, description: string, source: ResourceSource, status?: string, root?: string, };
 
 /**
@@ -626,6 +652,8 @@ export type PromptSuggestions = { "mode": "off" } | { "mode": "agent" } | { "mod
 
 export type PushPlatform = "ios" | "android";
 
+export type RecordReply = AppRows | null;
+
 /**
  * First snapshot only. A browser can change its device cookie in another tab.
  */
@@ -636,16 +664,22 @@ export type RemoteAccess = { expires?: number, host?: string, id: string, worksp
  */
 export type RemoteChoices = { agents: { [key in string]: Array<string> }, tools: Array<string>, };
 
+export type RemoteReceipt = { host: string, taskId: string, threadId: string, status: string, result: string | null, truncated: boolean, };
+
 /**
  * A named linked computer or "auto". The source resolves its own HEAD.
  */
 export type RemoteRun = { host: string, branch: string, title: string, message: string, provider: string, model?: string, os?: string, tools?: Array<string>, minMemoryMb?: number, };
+
+export type RemoteStart = { branch: string, commit: string, linkNotSaved?: boolean, host: string, taskId: string, threadId: string, status: string, result: string | null, truncated: boolean, };
 
 export type RepositoryAction = { "type": "initialize" } | { "type": "inspect" } | { "type": "history", commit?: string, snapshot: string, source: string | null, incoming: boolean, skip: number, path: string | null, } | { "type": "clone", url: string, folder: string, job?: string, } | { "type": "update", snapshot: string, operation: GitOperation, };
 
 export type RepositoryHistory = { commits: Array<HistoryCommit>, more: boolean, files: Array<string>, patch: string | null, };
 
 export type RepositoryInfo = { merge?: MergeState, upstream?: string, ahead?: number, behind?: number, snapshot: string, branch: string | null, head: string | null, dirty: boolean, branches: Array<string>, tracking: Array<string>, remotes: Array<GitRemote>, };
+
+export type RepositoryReplies = { inspect: RepositoryInfo, history: RepositoryHistory, clone: string, initialize: null, update: null, };
 
 export type RepositoryTarget = { threadId: string, id: string, };
 
@@ -849,6 +883,8 @@ export type WorkspacePage = { "type": "paths", paths: Array<string>, truncated: 
 export type WorkspacePatch<Row> = { managedProjects?: string, remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, unavailableFolders?: Array<string>, automatedWorktrees?: Array<string>, resourceRevision?: string, appsRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, pendingBoards?: Array<PendingBoard>, builtinProviders?: Array<string>, supportsVisibility?: boolean, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
 
 export type WorkspaceQuery = { "type": "paths", search?: string, } | { "type": "files", path: string, } | { "type": "changes" } | { "type": "diffVersion", path: string, revision: FileRevision, } | { "type": "document", path: string, allowFolder?: boolean, revision?: FileRevision, };
+
+export type WorkspaceReplies<Agent, Account, Record> = { projects: ProjectList, reviewIdleAgents: IdleAgentReview, apps: AppReplies, board: BoardView, remoteChoices: RemoteChoices, runRemote: RemoteStart, remoteResult: RemoteReceipt, hosts: HostSettings, phones: PhoneSettings, searchMessages: Array<MessageMatch>, taskGraph: TaskGraph, hostResources: HostResources, draftTask: string, loadProfile: ThreadProfile, newScratch: string, projectResources: Array<ProjectResource>, projectContext: ProjectContext, saveProjectContext: ProjectContext, projectActions: ProjectActions, trackRepository: Array<TrackedRepository>, untrackRepository: Array<TrackedRepository>, codeCheckpoints: CheckpointReplies, github: GithubReplies, draftIssue: string, generateWorkflowKey: string, createWorkflow: Workflow, editWorkflow: Workflow, setWorkflowEnabled: Workflow, runWorkflow: Workflow, answerWorkflow: Workflow, cancelWorkflow: Workflow, createSchedule: ScheduledTask, updateSchedule: ScheduledTask, setScheduleEnabled: ScheduledTask, runSchedule: ScheduledTask, acknowledgeSchedule: ScheduledTask, newSideChat: string, threadImpact: ThreadImpact, worktrees: WorktreeList, createWorktree: string, launchSuggestion: string, newThread: string, browser: string, sessionOptions: SessionPreview, visual: string, cleanAgentFiles: Cleanup, agentAccounts: Array<AgentAccountStatus>, addAgentAccount: string, file: string, query: WorkspacePage, git: DiscardReview, repository: RepositoryReplies, terminal: string | null, imported: boolean, contexts: ContextCatalog, readContext: ContextPreview, agents: Array<Agent>, usage: Array<Record>, account: Account, enable: Array<Agent>, saveAgent: Array<Agent>, uninstallAgent: Array<Agent>, disconnectIdleAgents: null, registerPush: null, editWork: null, setTaskBlocker: null, loadHistory: null, createProject: null, promoteScratch: null, linkFolder: null, dismissResource: null, reviewContexts: ContextUnifier, previewImport: ContextPreview, syncContexts: ContextUnifier, disableContextSync: ContextUnifier, answerAgentMessage: null, answerGithub: null, setWorkspaceTools: null, answerSecret: null, declineSecret: null, deleteWorkflow: null, deleteSchedule: null, thread: null, ping: null, visibleThreads: null, watchThread: null, openWorktree: null, removeWorktree: null, closeSideChat: null, continueThread: null, removeProject: null, addRoot: null, preloadModels: null, release: null, releaseVisual: null, preferences: null, reviewAgentSetting: null, resetPreferences: null, setProjectDisplay: null, pinPhrase: null, editPhrase: null, unpinPhrase: null, setProjectProvider: null, clearProjectProvider: null, renameAgentAccount: null, removeAgentAccount: null, cancelGit: null, saveDocument: null, markImported: null, importPreferences: null, importThread: null, };
 
 export type WorkspaceTools = { revision: string, enabled: boolean, };
 

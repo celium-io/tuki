@@ -4,12 +4,9 @@ import type {
   AppBuilderAction,
   AppBuilderMessage,
   AppDesign,
-  AppEditor,
   AppField,
-  AppHistory,
   AppReceipt,
   AppRevision,
-  AppSuggestion,
   AppViewSpec,
 } from "@tuki/protocol";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
@@ -27,7 +24,8 @@ type Props = {
 };
 const useLocal = editorDrafts<{ revision: number | null; design: AppDesign }>();
 const usePrompt = editorDrafts<string>();
-function builder(action: AppBuilderAction) {
+type DesignWrite = Extract<AppBuilderAction, { type: "save" | "recover" | "restore" | "discard" }>;
+function builder<A extends AppBuilderAction>(action: A) {
   return { type: "builder" as const, action };
 }
 
@@ -43,7 +41,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   const [viewId, select] = useState("");
   const [working, setWorking] = useState("");
   const [hint, setHint] = useState("");
-  const { data, notice } = usePage<AppEditor>(builder({ type: "open", target }));
+  const { data, notice } = usePage(builder({ type: "open", target }));
   const write = useWrite();
   const guard = useDiscard(!!local, true);
   const transcript = useRef<HTMLDivElement>(null);
@@ -91,7 +89,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
           if (new TextEncoder().encode(JSON.stringify([item, ...history])).length > 10000) break;
           history.unshift(item);
         }
-        const reply = await remote.request<AppSuggestion>({
+        const reply = await remote.request({
           type: "apps",
           action: builder({ type: "suggest", target, id, text: message, history }),
         });
@@ -108,9 +106,9 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
       }
     });
   }
-  function submit(action: AppBuilderAction) {
+  function submit(action: DesignWrite) {
     void write.run(async () => {
-      const result = await remote.request<AppReceipt>({ type: "apps", action: builder(action) });
+      const result = await remote.request({ type: "apps", action: builder(action) });
       if (!target && readLocal() === local) {
         const followUp = readMessage();
         if (followUp) moveMessage(result.id, followUp);
@@ -136,7 +134,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   function publish() {
     if (!target || dirty) return;
     void write.run(async () => {
-      const result = await remote.request<AppReceipt>({
+      const result = await remote.request({
         type: "apps",
         action: { type: "publish", ...target },
       });
@@ -703,13 +701,13 @@ function HistoryPanel({
   target: AppRevision;
   receipt: AppReceipt;
   draft: boolean;
-  submit: (action: AppBuilderAction) => void;
+  submit: (action: DesignWrite) => void;
   busy: boolean;
 }) {
   const [pages, setPages] = useState<number[]>([]);
   const [choice, choose] =
     useState<Extract<AppBuilderAction, { type: "recover" | "restore" | "discard" }>>();
-  const { data, notice } = usePage<AppHistory>(
+  const { data, notice } = usePage(
     builder({ type: "history", target, before: pages.at(-1) ?? null }),
   );
   return (
@@ -812,10 +810,10 @@ function VersionPreview({
   busy,
 }: {
   action: Extract<AppBuilderAction, { type: "restore" }>;
-  submit: (action: AppBuilderAction) => void;
+  submit: (action: DesignWrite) => void;
   busy: boolean;
 }) {
-  const { data, notice } = usePage<AppDesign>(builder({ ...action, type: "previewVersion" }));
+  const { data, notice } = usePage(builder({ ...action, type: "previewVersion" }));
   return (
     <>
       {notice}

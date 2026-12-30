@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { CheckpointAction, CheckpointPreview, CodeCheckpoint } from "@tuki/protocol";
+import type { CheckpointAction } from "@tuki/protocol";
 import {
   connect,
   primary,
@@ -53,9 +53,9 @@ test("a checkpoint restores only the selected tracked edit once, with a matching
   const original = "Home\r\nLake\r\n";
   writeFileSync(file, original);
   const { act } = thread(primary, id);
-  const command = (action: CheckpointAction) =>
+  const command = <A extends CheckpointAction>(action: A) =>
     ({ type: "codeCheckpoints", threadId: id, root, action }) as const;
-  const list = (): Promise<CodeCheckpoint[]> => request(command({ type: "list" }));
+  const list = () => request(command({ type: "list" }));
   assert.deepEqual(await list(), []);
   async function edit(changeWhilePending = false) {
     await act({ type: "submit", text: "edit tracked file" });
@@ -92,7 +92,7 @@ test("a checkpoint restores only the selected tracked edit once, with a matching
   );
   const checkpoint = items[0]!.id;
   const preview = command({ type: "preview", id: checkpoint });
-  const result: CheckpointPreview = await viewer.request(preview);
+  const result = await viewer.request(preview);
   assert.deepEqual([result.current, result.restored], [edited, original]);
   assert.ok(result.preview);
   const restore = command({
@@ -143,7 +143,7 @@ test("a checkpoint restores only the selected tracked edit once, with a matching
   await edit();
   const latest = (await list())[0]!.id;
   assert.notEqual(latest, checkpoint);
-  const fresh: CheckpointPreview = await request(command({ type: "preview", id: latest }));
+  const fresh = await request(command({ type: "preview", id: latest }));
   const accepted = command({
     type: "restore",
     id: latest,

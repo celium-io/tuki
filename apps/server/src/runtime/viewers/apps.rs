@@ -1,10 +1,13 @@
 //! Host-only, on-demand app pages. Never include records or drafts in chat patches.
 use crate::app_definition::Definition;
-use crate::runtime::{Hub, LabFeature, Result, Value, uuid};
+use crate::runtime::{Hub, LabFeature, Result, uuid};
 use crate::storage::{
     AppChange, AppOperation, AppResult, RecordChange, RecordOperation, RecordQuery,
 };
-use tuki_protocol::{AppCommand, AppPage, AppRecords, AppRowKey, AppRows};
+use tuki_protocol::{
+    AppCommand, AppPage, AppReceipt, AppRecords, AppReply, AppRowKey, AppRows, RecordReply,
+    WorkspaceReply,
+};
 
 fn records(change: AppRecords) -> Result<RecordOperation> {
     let update = |row: AppRowKey, change| RecordOperation::Change {
@@ -43,11 +46,18 @@ impl Hub {
         self: &std::sync::Arc<Self>,
         viewer: &mut super::Viewer,
         action: AppCommand,
-    ) -> Result<Value> {
+    ) -> Result<WorkspaceReply> {
         self.data.lock().await.require_lab(LabFeature::Apps)?;
+        let publish = matches!(action, AppCommand::Publish { .. });
         let op = match action {
             AppCommand::Builder { action } => return self.app_builder(viewer, action).await,
-            AppCommand::Chat { target, action } => return self.app_chat(target, action).await,
+            AppCommand::Chat { target, action } => {
+                return self
+                    .app_chat(target, action)
+                    .await
+                    .map(AppReply::Chat)
+                    .map(Into::into);
+            }
             AppCommand::List { after } => AppOperation::Apps { after },
             AppCommand::Open {
                 app,
@@ -60,10 +70,11 @@ impl Hub {
                 }
                 let definition = if draft { data.draft } else { data.current }
                     .ok_or("This version is unavailable.")?;
-                return Ok(serde_json::to_value(AppPage {
+                return Ok(AppReply::Open(AppPage {
                     name: definition.name().into(),
                     views: definition.visible_views(),
-                })?);
+                })
+                .into());
             }
             AppCommand::CreateDraft {
                 name,
@@ -84,27 +95,40 @@ impl Hub {
                 operation: records(change)?,
             },
         };
-        self.execute_app(op).await
+        self.execute_app(
+            op,
+            if publish {
+                AppReply::Publish
+            } else {
+                AppReply::CreateDraft
+            },
+        )
+        .await
+        .map(Into::into)
     }
 
-    pub(super) async fn execute_app(&self, op: AppOperation) -> Result<Value> {
+    pub(super) async fn execute_app(
+        &self,
+        op: AppOperation,
+        receipt: impl FnOnce(AppReceipt) -> AppReply,
+    ) -> Result<AppReply> {
         let reply = match self.store.app(op).await? {
             AppResult::Catalog(entries) => {
-                return Ok(serde_json::to_value(
+                return Ok(AppReply::List(
                     entries
                         .into_iter()
                         .map(|entry| entry.summary)
                         .collect::<Vec<_>>(),
-                )?);
+                ));
             }
             AppResult::Rows { items, next } => {
-                return Ok(serde_json::to_value(AppRows {
+                return Ok(AppReply::Records(RecordReply::List(AppRows {
                     items: items.into_iter().map(|r| r.row).collect(),
                     next,
-                })?);
+                })));
             }
-            AppResult::Receipt(receipt) => serde_json::to_value(receipt)?,
-            AppResult::Row(_) => Value::Null,
+            AppResult::Receipt(saved) => receipt(saved),
+            AppResult::Row(_) => AppReply::Records(RecordReply::Changed),
             _ => return Err("Unexpected app response".into()),
         };
         self.data.lock().await.apps_revision = uuid();

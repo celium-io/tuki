@@ -224,7 +224,8 @@ pub(super) async fn session(
     let mut reply_after_view: Option<Value> = None;
     let mut steering_id = None;
     // Dropping the set on disconnect aborts the child and its Git process group.
-    let mut git_tasks = tokio::task::JoinSet::<crate::runtime::Result<Value>>::new();
+    let mut git_tasks =
+        tokio::task::JoinSet::<crate::runtime::Result<tuki_protocol::WorkspaceReply>>::new();
     let mut git_job: Option<GitJob> = None;
     let mut remote_id = None;
     let mut comparison: Option<(Value, String, super::PendingReply)> = None;
@@ -341,7 +342,7 @@ pub(super) async fn session(
                 if !send(&mut ws, reply).await { break }
             }
             Some(answer) = boards.join_next() => {
-                let Ok((id, result)): Result<(Value, crate::runtime::Result<Value>), _> = answer else { break };
+                let Ok((id, result)): Result<(Value, crate::runtime::Result<tuki_protocol::WorkspaceReply>), _> = answer else { break };
                 if viewer.check_connected().is_err() { continue; }
                 let reply = match result {
                     Ok(value) => json!({"id":id,"value":value}),

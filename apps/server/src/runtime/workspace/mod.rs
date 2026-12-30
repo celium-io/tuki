@@ -1,8 +1,7 @@
 pub(in crate::runtime) mod github;
 pub(in crate::runtime) mod terminal;
 use super::{
-    Arc, Duration, HashMap, Hub, Mutex, PathBuf, Result, Value, Viewer, json, phones,
-    project_context, uuid,
+    Arc, Duration, HashMap, Hub, Mutex, PathBuf, Result, Viewer, phones, project_context, uuid,
 };
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path};
@@ -342,7 +341,7 @@ pub(super) async fn apply_git(
     project: &str,
     action: GitAction,
     target: Option<&tuki_protocol::RepositoryTarget>,
-) -> Result<Value> {
+) -> Result<Option<tuki_protocol::DiscardReview>> {
     let root = checked_root(hub, viewer, project).await?;
     let _guard = git_lock(&root).await?;
     hub.data.lock().await.check_target(project, target)?;
@@ -415,7 +414,7 @@ pub(super) async fn apply_git(
         viewer.role.phone().is_none() && args[0] == "commit",
     )
     .await?;
-    Ok(Value::Null)
+    Ok(None)
 }
 
 async fn review_checkout(root: &Path) -> Result<String> {

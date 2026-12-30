@@ -1,6 +1,4 @@
-use super::{
-    Arc, Digest, HashMap, Hub, Mutex, Path, PathBuf, Result, Sha256, Value, git, json, relative,
-};
+use super::{Arc, Digest, HashMap, Hub, Mutex, Path, PathBuf, Result, Sha256, git, relative};
 use std::sync::{LazyLock, Weak};
 use tokio::sync::OwnedMutexGuard;
 use tuki_protocol::{GitOperation, GitRemote, RepositoryAction, RepositoryInfo};
@@ -586,7 +584,8 @@ pub(in crate::runtime) async fn repository(
     project: &str,
     action: RepositoryAction,
     target: Option<&tuki_protocol::RepositoryTarget>,
-) -> Result<Value> {
+) -> Result<tuki_protocol::RepositoryReply> {
+    use tuki_protocol::RepositoryReply;
     let root = &tokio::fs::canonicalize(project).await?;
     match action {
         RepositoryAction::Initialize => {
@@ -600,9 +599,11 @@ pub(in crate::runtime) async fn repository(
             }
             git(root, &["init", "--quiet", "--template="]).await?;
             hub.refresh_branch(project).await;
-            Ok(Value::Null)
+            Ok(RepositoryReply::Initialize(()))
         }
-        RepositoryAction::Inspect => Ok(serde_json::to_value(inspect(hub, root).await?)?),
+        RepositoryAction::Inspect => Ok(RepositoryReply::Inspect(Box::new(
+            inspect(hub, root).await?,
+        ))),
         RepositoryAction::History {
             commit,
             snapshot,
@@ -621,7 +622,7 @@ pub(in crate::runtime) async fn repository(
                     "The repository changed during comparison. Refresh to try again.".into(),
                 );
             }
-            Ok(serde_json::to_value(result)?)
+            Ok(RepositoryReply::History(Box::new(result)))
         }
         RepositoryAction::Clone { url, folder, .. } => {
             require_address(&url)?;
@@ -665,7 +666,12 @@ pub(in crate::runtime) async fn repository(
                 .await
                 .check_target(project, target)
                 .map_err(|e| format!("Repository cloned. Check the destination folder. {e}"))?;
-            Ok(json!(Path::new(project).join(folder)))
+            Ok(RepositoryReply::Clone(
+                Path::new(project)
+                    .join(folder)
+                    .to_string_lossy()
+                    .into_owned(),
+            ))
         }
         RepositoryAction::Update {
             snapshot,
@@ -687,7 +693,7 @@ pub(in crate::runtime) async fn repository(
             hub.data.lock().await.check_target(project, target)?;
             update(hub, project, target, root, &info, operation).await?;
             hub.refresh_branch(project).await;
-            Ok(Value::Null)
+            Ok(RepositoryReply::Update(()))
         }
     }
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AppCommand, AppRecords, AppRows, AppSummary } from "@tuki/protocol";
+import type { AppCommand, AppRecords } from "@tuki/protocol";
 import {
   useServer,
   connect,
@@ -14,7 +14,8 @@ import { startPhoneHost } from "@tuki/testing/phone-host";
 useServer();
 
 const list = { type: "list", after: null } as const;
-const app = (action: AppCommand, viewer = primary) => viewer.request({ type: "apps", action });
+const app = <A extends AppCommand>(action: A, viewer = primary) =>
+  viewer.request({ type: "apps", action });
 const enable = (labApps: boolean) => request({ type: "preferences", changes: { labApps } });
 test("personal apps separate draft publication from row revisions and survive restart", async (t) => {
   await assert.rejects(app(list), /Turn on Apps/);
@@ -42,13 +43,14 @@ test("personal apps separate draft publication from row revisions and survive re
   );
   await assert.rejects(app({ ...create, layout: "gallery" }), /image/);
   assert.deepEqual(await app(list), []);
-  await app(create);
+  const receipt = await app(create);
   await t.waitFor(() =>
     assert.ok(other.views.some((v) => v.appsRevision && v.appsRevision !== start)),
   );
-  const [draft] = (await app(list, other)) as AppSummary[];
+  const [draft] = await app(list, other);
   assert.ok(draft);
   const id = draft.id;
+  assert.deepEqual(receipt, { id, revision: 1, published: null });
   assert.deepEqual(draft, {
     id,
     name: create.name,
@@ -59,10 +61,9 @@ test("personal apps separate draft publication from row revisions and survive re
   const open = { type: "open", app: id, draft: true, revision: 1 } as const;
   await assert.rejects(app({ ...open, draft: false }), /unavailable/);
   const target = { app: id, published: 1, view: "List" };
-  const rows = (change: AppRecords, viewer = primary) =>
+  const rows = <C extends AppRecords>(change: C, viewer = primary) =>
     app({ type: "records", target, change }, viewer);
-  const read = async (trash = false) =>
-    (await rows({ type: "list", trash, after: null })) as AppRows;
+  const read = async (trash = false) => await rows({ type: "list", trash, after: null });
   await assert.rejects(read());
   const publish = { type: "publish", app: id, revision: 1 } as const;
   await app(publish);
@@ -71,7 +72,7 @@ test("personal apps separate draft publication from row revisions and survive re
   const add = { type: "create", fields: { title: "Observations" } } as const;
   await assert.rejects(rows({ ...add, fields: { hidden: "Forbidden" } }), /hidden/);
   await assert.rejects(app({ type: "records", target: { ...target, published: 2 }, change: add }));
-  await rows(add);
+  assert.equal(await rows(add), null);
   const page = await read();
   assert.equal(page.items.length, 1);
   const row = { id: page.items[0]!.id, revision: 1 };

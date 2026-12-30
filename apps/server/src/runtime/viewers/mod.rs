@@ -11,7 +11,8 @@ pub(super) mod resources;
 pub(in crate::runtime) mod snapshots;
 mod thread_commands;
 use super::{Arc, HashMap, mpsc, terminal};
-type PendingReply = std::pin::Pin<Box<dyn Future<Output = super::Result<super::Value>> + Send>>;
+type PendingReply =
+    std::pin::Pin<Box<dyn Future<Output = super::Result<tuki_protocol::WorkspaceReply>> + Send>>;
 pub(super) struct Viewer {
     comparison: Option<PendingReply>,
     remote: Option<PendingReply>,

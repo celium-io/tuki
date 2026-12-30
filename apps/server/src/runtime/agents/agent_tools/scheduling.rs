@@ -137,6 +137,6 @@ impl Caller {
             Tool::Run { id, revision } => Change::Run(id, revision),
             Tool::Delete { id, revision } => Change::Delete(id, revision),
         };
-        hub.schedule(Some(self), change).await.map(agent_task)
+        Ok(agent_task(json!(hub.schedule(Some(self), change).await?)))
     }
 }

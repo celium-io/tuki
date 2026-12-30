@@ -1,18 +1,18 @@
 //! Only a connected local viewer can choose an app scope or resolve a review.
 use crate::runtime::{
-    Arc, Hub, LabFeature, Result, Value,
+    Arc, Hub, LabFeature, Result,
     apps::{Message, agents},
     uuid,
 };
 use crate::storage::{AppOperation, AppResult};
-use tuki_protocol::{AppChat, AppChatAction, AppTarget};
+use tuki_protocol::{AppChat, AppChatAction, AppTarget, ChatReply};
 
 impl Hub {
     pub(super) async fn app_chat(
         self: &Arc<Self>,
         target: AppTarget,
         action: AppChatAction,
-    ) -> Result<Value> {
+    ) -> Result<ChatReply> {
         let app = target.app.clone();
         let published = target.published;
         match action {
@@ -57,7 +57,7 @@ impl Hub {
                     self.notify();
                 }
                 drop(data);
-                return Ok(serde_json::to_value(page)?);
+                return Ok(ChatReply::Read(Box::new(page)));
             }
             AppChatAction::Configure { revision, policy } => {
                 self.configure_app(target, revision, policy).await?
@@ -91,6 +91,6 @@ impl Hub {
         }
         self.data.lock().await.apps_revision = uuid();
         self.notify();
-        Ok(Value::Null)
+        Ok(ChatReply::Changed)
     }
 }

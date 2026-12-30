@@ -1,13 +1,9 @@
 import { execFileSync } from "node:child_process";
-import type { WorkspaceQuery, WorkspacePage, GitAction } from "@tuki/protocol";
+import type { WorkspaceQuery, GitAction } from "@tuki/protocol";
 import { serverBinary } from "./paths.ts";
 import { run } from "./server.ts";
-type PageFor<Q extends WorkspaceQuery> = Extract<
-  WorkspacePage,
-  { type: Q["type"] | (Q extends { allowFolder: true } ? "files" : never) }
->;
 export const readWorkspace = <Q extends WorkspaceQuery>(root: string, query: Q) =>
-  run<PageFor<Q>>(root, { type: "query", root, query });
+  run(root, { type: "query", root, query });
 export const applyGitAction = (root: string, action: GitAction) =>
   run(root, { type: "git", root, action });
 

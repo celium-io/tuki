@@ -70,7 +70,7 @@ export function GithubReview({
     setPreview(undefined);
     setError("");
     void host.platform.remote
-      .request<GithubDetail>({
+      .request({
         type: "github",
         repo,
         threadId,

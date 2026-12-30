@@ -26,7 +26,11 @@ interface Props {
 
 const sections = ["Sync", "History", "Branches", "Remotes", "Clone"] as const;
 type Section = (typeof sections)[number];
-type Review = { action: RepositoryAction; label: string; detail: string };
+type Review = {
+  action: Extract<RepositoryAction, { type: "update" | "initialize" | "clone" }>;
+  label: string;
+  detail: string;
+};
 const outcomes: Record<GitOperation["type"], string> = {
   merge: "Merged the reviewed branch.",
   resolveConflict: "Staged the resolution.",
@@ -133,7 +137,7 @@ function RepositoryActions({
     if (cloneOnly) return;
     let current = true;
     void host.platform.remote
-      .request<RepositoryInfo>({ type: "repository", root, target, action: { type: "inspect" } })
+      .request({ type: "repository", root, target, action: { type: "inspect" } })
       .then((result) => {
         if (current) setInfo(result);
       })
@@ -162,7 +166,7 @@ function RepositoryActions({
     window.dispatchEvent(new Event("tuki:git-changed"));
     setRefresh((n) => n + 1);
   }
-  function startAction(action: RepositoryAction): RepositoryAction {
+  function startAction(action: Review["action"]): Review["action"] {
     if (action.type === "clone") return { ...action, job: job.start() };
     if (action.type === "update") {
       const { operation } = action;
@@ -187,7 +191,7 @@ function RepositoryActions({
         await host.platform.remote.request({ type: "addRoot", root: checkout });
         done("Opened the cloned project.");
       } else if (review) {
-        const folder = await host.platform.remote.request<string | null>({
+        const folder = await host.platform.remote.request({
           type: "repository",
           root,
           target,
@@ -207,7 +211,7 @@ function RepositoryActions({
             setStatus(outcomes.fetch);
             // Keep the selected remote mounted while refreshing its counts.
             setInfo(
-              await host.platform.remote.request<RepositoryInfo>({
+              await host.platform.remote.request({
                 type: "repository",
                 root,
                 target,

@@ -149,7 +149,8 @@ impl Hub {
         action: GithubAction,
         caller: Option<&Caller>,
         tracked_id: Option<&str>,
-    ) -> Result<Value> {
+    ) -> Result<tuki_protocol::GithubReply> {
+        use tuki_protocol::GithubReply as Reply;
         let source = |d: &Data| -> Result<String> {
             if let Some(agent) = caller {
                 agent.live_thread(d)?;
@@ -193,9 +194,12 @@ impl Hub {
                 .into_iter()
                 .filter(|l| l.repo == origin && l.tracked_id.as_deref() == tracked_id)
                 .collect::<Vec<_>>();
-            return Ok(
-                json!({"repo":origin,"branch":branch.trim_end(),"head":head.trim_end(),"links":links}),
-            );
+            return Ok(Reply::Project(tuki_protocol::GithubProject {
+                repo: origin,
+                branch: branch.trim_end().into(),
+                head: head.trim_end().into(),
+                links,
+            }));
         }
         if repo != origin {
             return Err("The GitHub origin changed. Reopen GitHub for this project.".into());
@@ -248,15 +252,16 @@ impl Hub {
             GithubAction::Project => unreachable!(),
             GithubAction::DefaultBranch => {
                 let metadata = cli::get(repo, "").await?;
-                json!(
+                Reply::DefaultBranch(
                     metadata["default_branch"]
                         .as_str()
                         .filter(|name| !name.is_empty())
                         .ok_or("Choose a base branch.")?
+                        .to_owned(),
                 )
             }
             GithubAction::List { kind, page, state } => {
-                read::list(repo, kind, page, &state).await?
+                Reply::List(read::list(repo, kind, page, &state).await?)
             }
             GithubAction::Read { kind, id: number } => {
                 let mut detail = read::detail(repo, kind, &number).await?;
@@ -284,46 +289,44 @@ impl Hub {
                         );
                     }
                 }
-                json!(detail)
+                Reply::Read(Box::new(detail))
             }
             GithubAction::Conversation { id, head, before } => {
-                json!(read::conversation(repo, &id, &head, Some(&before)).await?)
+                Reply::Conversation(read::conversation(repo, &id, &head, Some(&before)).await?)
             }
-            GithubAction::LookupPull { id } => json!(read::lookup_pull(repo, &id).await?),
+            GithubAction::LookupPull { id } => {
+                Reply::LookupPull(read::lookup_pull(repo, &id).await?)
+            }
             GithubAction::Trends {
                 workflow_id,
                 branch,
                 days,
-            } => {
-                json!(trends::compare(repo, &workflow_id, &branch, days).await?)
-            }
+            } => Reply::Trends(trends::compare(repo, &workflow_id, &branch, days).await?),
             GithubAction::SearchPulls { title } => {
                 if caller.is_some() {
                     return Err("Use title search in the composer.".into());
                 }
-                json!(search::pulls(repo, &title).await?)
+                Reply::SearchPulls(search::pulls(repo, &title).await?)
             }
             GithubAction::ReviewLines { id, head } => {
-                json!(lines::changed(repo, &id, &head).await?)
+                Reply::ReviewLines(lines::changed(repo, &id, &head).await?)
             }
             GithubAction::History {
                 workflow_id,
                 branch,
                 page,
-            } => {
-                json!(read::history(repo, &workflow_id, &branch, page).await?)
-            }
+            } => Reply::History(read::history(repo, &workflow_id, &branch, page).await?),
             GithubAction::Logs { id, attempt } => {
                 if attempt == 0 || read::current(repo, Run, &id).await?.attempt != attempt {
                     return Err(CHANGED.into());
                 }
-                json!(cli::logs(repo, &id, attempt).await?)
+                Reply::Logs(cli::logs(repo, &id, attempt).await?)
             }
             GithubAction::Diff { id, head } => {
                 read::verify_head(repo, Pull, &id, &head).await?;
                 let diff = cli::diff(repo, &id).await?;
                 read::verify_head(repo, Pull, &id, &head).await?;
-                json!(diff)
+                Reply::Diff(diff)
             }
             GithubAction::Link {
                 kind,
@@ -408,7 +411,7 @@ impl Hub {
                 d.resource_revision = uuid();
                 self.notify();
                 links.retain(|l| l.repo == repo && l.tracked_id.as_deref() == tracked_id);
-                return Ok(json!(links));
+                return Ok(Reply::Link(links));
             }
             GithubAction::Write { change } => {
                 let creation = match &change {
@@ -434,7 +437,7 @@ impl Hub {
                 let result = mutation.send(repo).await?;
                 // Never turn a successful remote creation into a retryable write.
                 if let Some((kind, title)) = creation
-                    && let Some(number) = result["number"].as_u64().filter(|n| *n > 0)
+                    && let Some(number) = result.number.filter(|n| *n > 0)
                 {
                     let mut data = self.data.lock().await;
                     if check(&data).is_ok()
@@ -446,7 +449,7 @@ impl Hub {
                         tracing::warn!("Could not save the newly created GitHub reference.");
                     }
                 }
-                return Ok(result);
+                return Ok(Reply::Write(result));
             }
         };
         if recheck_origin && cli::origin(&root).await? != repo {

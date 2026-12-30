@@ -16,12 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import type {
-  RepositoryAction,
-  RepositoryHistory,
-  RepositoryInfo,
-  GitOperation,
-} from "@tuki/protocol";
+import type { RepositoryAction, RepositoryInfo, GitOperation } from "@tuki/protocol";
 import {
   useServer,
   applyGitAction,
@@ -469,17 +464,8 @@ test("unresolved entries retain all index stages and cannot be committed from th
 });
 
 function repository(root: string, viewer = primary) {
-  const send = <A extends RepositoryAction>(
-    action: A,
-  ): Promise<
-    A extends { type: "history" }
-      ? RepositoryHistory
-      : A extends { type: "inspect" }
-        ? RepositoryInfo
-        : A extends { type: "clone" }
-          ? string
-          : null
-  > => viewer.request({ type: "repository", root, action });
+  const send = <A extends RepositoryAction>(action: A) =>
+    viewer.request({ type: "repository", root, action });
   const inspect = (): Promise<RepositoryInfo> => send({ type: "inspect" });
   return {
     send,

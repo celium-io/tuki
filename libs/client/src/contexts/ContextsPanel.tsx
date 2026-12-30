@@ -58,7 +58,7 @@ function ContextDetails({
     if (!id) return;
     let current = true;
     void host.platform.remote
-      .request<ContextPreview>({ type: "readContext", threadId, provider, id })
+      .request({ type: "readContext", threadId, provider, id })
       .then((data) => {
         if (current) setPreview(data);
       })
@@ -133,7 +133,7 @@ export function ContextsPanel({ thread, onDraft }: { thread: Thread; onDraft?: (
     if (disconnected) return;
     let current = true;
     void host.platform.remote
-      .request<ContextCatalog>({ type: "contexts", threadId, provider })
+      .request({ type: "contexts", threadId, provider })
       .then((data) => {
         if (current) setCatalog(data);
       })

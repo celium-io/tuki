@@ -135,7 +135,7 @@ impl Hub {
         before: Option<String>,
         turn: Option<String>,
         limit: u32,
-    ) -> Result<Value> {
+    ) -> Result<ThreadProfile> {
         if v.selected != thread_id && v.watching.as_ref() != Some(&thread_id) {
             return Err("Select this conversation first.".into());
         }
@@ -219,7 +219,7 @@ impl Hub {
                     }
                 }
             }
-            return Ok(serde_json::to_value(profile)?);
+            return Ok(profile);
         }
         Err("History changed. Reload the timeline.".into())
     }

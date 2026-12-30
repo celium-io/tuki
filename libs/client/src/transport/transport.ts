@@ -2,7 +2,7 @@ import { webLink } from "../platform/webLink";
 import { clearPhoneDrafts, pendingDrafts } from "./drafts";
 import type { WorkspaceCommand } from "@tuki/protocol";
 import type { Native, Endpoint } from "../platform/view";
-import { localCapabilities, type Platform } from "../platform/platform";
+import { localCapabilities, type Platform, type Reply } from "../platform/platform";
 import { agentCommands } from "../agents/installation";
 import type { TerminalEvent } from "../platform/workspace";
 import { createHost, hostKey, localHost, reportTo } from "../host/host";
@@ -171,7 +171,7 @@ export function platform(
     if (connection.socket !== original || !edit.confirmed || drafts.has(threadId))
       throw new Error("Check your draft and try again.");
   }
-  function request<T = void>(command: WorkspaceCommand): Promise<T> {
+  function request<C extends WorkspaceCommand>(command: C): Promise<Reply<C>> {
     if (
       connection.ready &&
       command.type === "thread" &&
@@ -192,7 +192,7 @@ export function platform(
           ? command.threadId
           : undefined;
     if (dependency && drafts.has(dependency))
-      return syncDraft(dependency).then(() => send<T>(command));
+      return syncDraft(dependency).then(() => send(command));
     if (command.type === "watchThread") connection.watching = command.threadId;
     if (
       [
@@ -249,11 +249,11 @@ export function platform(
             keepAttempt();
             throw new Error("Message not sent. Check your draft before sending.");
           }
-          return request<T>(command);
+          return request(command);
         });
       }
       sending.add(id);
-      return send<T>(
+      return send(
         edit ? { ...command, action: { ...command.action, afterDraft: edit.revision } } : command,
       )
         .catch((error) => {
@@ -273,7 +273,7 @@ export function platform(
           : undefined;
     if (native?.updates && terminal && !sessionTerminals.has(terminal)) {
       sessionTerminals.add(terminal);
-      return send<T>(command).catch((error) => {
+      return send(command).catch((error) => {
         sessionTerminals.delete(terminal);
         throw error;
       });
@@ -374,11 +374,15 @@ export function platform(
     projects: () => request({ type: "projects" }),
     chooseFolder: native?.chooseFolder,
     agents: agentCommands(host, request, native),
-    release: (id) => request<void>({ type: "release", id }).catch(() => undefined),
+    async release(id) {
+      await request({ type: "release", id }).catch(() => undefined);
+    },
     browser: { ...native?.browser, endpoint: () => request({ type: "browser" }) },
     workspace: {
       query: (root, query, target) => request({ type: "query", root, query, target }),
-      git: (root, action, target) => request({ type: "git", root, action, target }),
+      async git(root, action, target) {
+        await request({ type: "git", root, action, target });
+      },
       terminal: (cmd) => {
         if (cmd.type === "close") {
           shells.delete(cmd.id);
@@ -391,7 +395,7 @@ export function platform(
           if (!connection.ready) return;
         }
         const receiver = terminals.get(cmd.id);
-        void request<unknown>({ type: "terminal", command: cmd }).then(
+        void request({ type: "terminal", command: cmd }).then(
           (key) => {
             if (
               cmd.type === "open" &&
@@ -420,7 +424,9 @@ export function platform(
     visual: native?.visual ?? ((html) => request({ type: "visual", html })),
     releaseVisual:
       native?.releaseVisual ??
-      ((url) => request<void>({ type: "releaseVisual", url }).catch(() => {})),
+      (async (url) => {
+        await request({ type: "releaseVisual", url }).catch(() => {});
+      }),
     saveAttachment: native?.saveAttachment,
     exportThread:
       native?.exportThread ??

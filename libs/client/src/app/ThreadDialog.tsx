@@ -48,16 +48,14 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
     let live = true;
     setImpact(undefined);
     setError(false);
-    void host.platform.remote
-      .request<ThreadImpact>({ type: "threadImpact", threadId: thread.id })
-      .then(
-        (result) => {
-          if (live) setImpact(result);
-        },
-        () => {
-          if (live) setError(true);
-        },
-      );
+    void host.platform.remote.request({ type: "threadImpact", threadId: thread.id }).then(
+      (result) => {
+        if (live) setImpact(result);
+      },
+      () => {
+        if (live) setError(true);
+      },
+    );
     return () => {
       live = false;
     };
@@ -210,7 +208,7 @@ function SettleDialog({ thread, close }: { thread: Thread; close: () => void }) 
   useEffect(() => {
     let live = true;
     void host.platform.remote
-      .request<ThreadImpact>({ type: "threadImpact", threadId: thread.id, settle: true })
+      .request({ type: "threadImpact", threadId: thread.id, settle: true })
       .then(
         (result) => {
           if (!live) return;

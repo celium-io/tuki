@@ -1,13 +1,11 @@
 //! Phone access is host-local. Restoring a workspace backup must never
 //! re-enable revoked devices or transfer their notification registrations.
-use super::{
-    Arc, Duration, HashMap, LIFETIME, PhoneAction, Result, Value, json, now, push, uuid, watch,
-};
+use super::{Arc, Duration, HashMap, LIFETIME, PhoneAction, Result, now, push, uuid, watch};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use std::time::Instant;
-use tuki_protocol::{PushPlatform, RemoteAccess};
+use tuki_protocol::{PairedDevice, PhoneSettings, PushPlatform, RemoteAccess};
 
 #[cfg(test)]
 mod tests;
@@ -182,7 +180,7 @@ impl Devices {
         })
     }
 
-    fn list(&self) -> Result<Vec<Value>> {
+    fn list(&self) -> Result<Vec<PairedDevice>> {
         self.db
             .execute("DELETE FROM phones WHERE expires <= ?1", [now() as i64])?;
         let mut stmt = self
@@ -190,16 +188,14 @@ impl Devices {
             .prepare("SELECT id, name, workspace_terminal, expires FROM phones ORDER BY rowid")?;
         Ok(stmt
             .query_map([], |row| {
-                let mut item =
-                    json!({"id":row.get::<_, String>(0)?, "name":row.get::<_, String>(1)?});
-                if let Some(expires) = row.get::<_, Option<i64>>(3)? {
-                    item["expires"] = json!(expires);
-                }
-                if let Some(terminal) = row.get::<_, Option<bool>>(2)? {
-                    item["workspace"] = json!(true);
-                    item["terminal"] = json!(terminal);
-                }
-                Ok(item)
+                let terminal = row.get::<_, Option<bool>>(2)?;
+                Ok(PairedDevice {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    expires: row.get(3)?,
+                    workspace: terminal.map(|_| true),
+                    terminal,
+                })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?)
     }
@@ -239,17 +235,17 @@ impl Devices {
 
 // A local-only host can retire saved grants without activating the listener,
 // creating a pairing challenge or subscribing to push notifications.
-pub(in crate::runtime) async fn manage_saved(action: PhoneAction) -> Result<Value> {
+pub(in crate::runtime) async fn manage_saved(action: PhoneAction) -> Result<PhoneSettings> {
     let revoke = match action {
         PhoneAction::List => None,
         PhoneAction::Revoke { id } => Some(id),
         _ => return Err("Enable phone access on the host first.".into()),
     };
     tokio::task::spawn_blocking(move || {
-        let mut reply = json!({"origin":null, "devices":[]});
-        if revoke.is_some() {
-            reply["revoked"] = json!(false);
-        }
+        let mut reply = PhoneSettings {
+            revoked: revoke.as_ref().map(|_| false),
+            ..Default::default()
+        };
         let Some(dir) = &crate::paths::get().data else {
             return Ok(reply);
         };
@@ -263,9 +259,9 @@ pub(in crate::runtime) async fn manage_saved(action: PhoneAction) -> Result<Valu
         )?;
         let mut saved = Devices::new(db)?;
         if let Some(id) = revoke {
-            reply["revoked"] = json!(saved.revoke(&id)?);
+            reply.revoked = Some(saved.revoke(&id)?);
         }
-        reply["devices"] = Value::Array(saved.list()?);
+        reply.devices = saved.list()?;
         Ok(reply)
     })
     .await?
@@ -303,10 +299,13 @@ impl Registry {
         .await?
     }
 
-    pub(in crate::runtime) async fn manage(&self, action: PhoneAction) -> Result<Value> {
+    pub(in crate::runtime) async fn manage(&self, action: PhoneAction) -> Result<PhoneSettings> {
         let origin = self.origin.clone();
         self.run(move |d| {
-            let mut reply = json!({"origin":origin});
+            let mut reply = PhoneSettings {
+                origin: Some(origin),
+                ..Default::default()
+            };
             match action {
                 PhoneAction::List => (),
                 PhoneAction::Pair | PhoneAction::PairWorkspace { .. } => {
@@ -318,12 +317,12 @@ impl Registry {
                             _ => None,
                         },
                     });
-                    reply["pair"] = json!(pair);
+                    reply.pair = Some(pair);
                 }
-                PhoneAction::Revoke { id } => reply["revoked"] = json!(d.revoke(&id)?),
+                PhoneAction::Revoke { id } => reply.revoked = Some(d.revoke(&id)?),
                 PhoneAction::Forget => return Err("Only phones can disconnect themselves.".into()),
             }
-            reply["devices"] = Value::Array(d.list()?);
+            reply.devices = d.list()?;
             Ok(reply)
         })
         .await
@@ -383,11 +382,11 @@ impl Registry {
         .await
     }
 
-    pub(in crate::runtime) async fn forget(&self, grant: &Grant) -> Result<Value> {
+    pub(in crate::runtime) async fn forget(&self, grant: &Grant) -> Result<()> {
         let id = grant.id.clone();
         self.run(move |d| {
             d.revoke(&id)?;
-            Ok(Value::Null)
+            Ok(())
         })
         .await
     }
@@ -397,7 +396,7 @@ impl Registry {
         grant: &Grant,
         platform: PushPlatform,
         token: String,
-    ) -> Result<Value> {
+    ) -> Result<()> {
         // Reject malformed addresses before replacing a working registration.
         let valid = match platform {
             PushPlatform::Ios => {
@@ -423,7 +422,7 @@ impl Registry {
                 return Err(DENIED.into());
             }
             transaction.commit()?;
-            Ok(Value::Null)
+            Ok(())
         })
         .await
     }

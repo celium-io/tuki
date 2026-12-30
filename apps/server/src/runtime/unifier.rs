@@ -15,7 +15,6 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use catalog::Review;
 use files::{Changes, text};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -242,7 +241,13 @@ pub(super) enum Request {
     Automatic,
 }
 
-fn run(folders: &[ProjectFolder], accounts: Vec<ConfigFolder>, request: Request) -> Result<Value> {
+use tuki_protocol::ContextSyncReply as Outcome;
+
+fn run(
+    folders: &[ProjectFolder],
+    accounts: Vec<ConfigFolder>,
+    request: Request,
+) -> Result<Outcome> {
     let review = Review::load(Homes::new(accounts.clone())?)?;
     let review = match request {
         Request::Automatic | Request::Stop { .. } => review,
@@ -250,14 +255,14 @@ fn run(folders: &[ProjectFolder], accounts: Vec<ConfigFolder>, request: Request)
     };
     let mut warnings = Vec::new();
     match request {
-        Request::Review => return Ok(json!(review.view())),
+        Request::Review => return Ok(Outcome::Review(review.view())),
         Request::Preview { revision, id } if revision == review.revision => {
             let source = review
                 .sources
                 .iter()
                 .find(|s| s.row.id == id && !s.row.blocked)
                 .ok_or(STALE)?;
-            return Ok(json!(source.preview(&review.homes)?));
+            return Ok(Outcome::Preview(source.preview(&review.homes)?));
         }
         Request::Sync {
             revision,
@@ -292,7 +297,7 @@ fn run(folders: &[ProjectFolder], accounts: Vec<ConfigFolder>, request: Request)
             if review.state.automatic && !review.state.items.is_empty() {
                 review.scan(folders, true)?.refresh_copies()?;
             }
-            return Ok(Value::Null);
+            return Ok(Outcome::Automatic);
         }
         _ => return Err(STALE.into()),
     }
@@ -300,11 +305,11 @@ fn run(folders: &[ProjectFolder], accounts: Vec<ConfigFolder>, request: Request)
         .scan(folders, false)?
         .view();
     result.warnings.extend(warnings);
-    Ok(json!(result))
+    Ok(Outcome::Review(result))
 }
 
 impl Hub {
-    pub(super) async fn unify(&self, request: Request) -> Result<Value> {
+    pub(super) async fn unify(&self, request: Request) -> Result<Outcome> {
         let _guard = self.context_writes.lock().await;
         let (folders, accounts) = {
             let d = self.data.lock().await;

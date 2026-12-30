@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { AppCommand } from "@tuki/protocol";
+import type { Reply } from "../platform/replies";
+import type { AppCommand, AppRecords, AppChatAction, AppBuilderAction } from "@tuki/protocol";
 import { useChats } from "../chat/store";
 import { useHost } from "../host/host";
 
@@ -7,8 +8,18 @@ function message(error: unknown) {
   return String(error).replace(/^Error: /, "");
 }
 
+type PageAction =
+  | {
+      type: "builder";
+      action: Extract<AppBuilderAction, { type: "open" | "history" | "previewVersion" }>;
+    }
+  | Extract<AppCommand, { type: "list" | "open" }>
+  | (Extract<AppCommand, { type: "records" }> & { change: Extract<AppRecords, { type: "list" }> })
+  | (Extract<AppCommand, { type: "chat" }> & { action: Extract<AppChatAction, { type: "read" }> });
+
 // A fresh host snapshot invalidates reads. Writes are never replayed on reconnect.
-export function usePage<T>(action: AppCommand) {
+export function usePage<A extends PageAction>(action: A) {
+  type T = Reply<{ type: "apps"; action: A }>;
   const host = useHost();
   const revision = useChats((s) => s.appsRevision);
   const offline = useChats((s) => s.disconnected);
@@ -21,7 +32,7 @@ export function usePage<T>(action: AppCommand) {
   useEffect(() => {
     if (offline) return;
     let active = true;
-    void host.platform.remote.request<T>({ type: "apps", action: JSON.parse(key) }).then(
+    void host.platform.remote.request({ type: "apps", action: JSON.parse(key) as A }).then(
       (data) => {
         if (active) setPage({ key, data });
       },

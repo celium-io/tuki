@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type {
-  AppBuilderAction,
-  AppEditor,
-  AppHistory,
-  AppReceipt,
-  AppSuggestion,
-  AppDesign,
-  AppRows,
-} from "@tuki/protocol";
+import type { AppBuilderAction } from "@tuki/protocol";
 import { appPeer } from "@tuki/testing/paths";
 import {
   connect,
@@ -22,10 +14,10 @@ import {
 useServer();
 
 test("the builder stages only an editable design and recovery never rewinds records", async (t) => {
-  const build = (action: AppBuilderAction, viewer = primary) =>
+  const build = <A extends AppBuilderAction>(action: A, viewer = primary) =>
     viewer.request({ type: "apps", action: { type: "builder", action } });
   const open = (target: { app: string; revision: number } | null) =>
-    build({ type: "open", target }) as Promise<AppEditor>;
+    build({ type: "open", target });
   const ask = (
     text: string,
     target: { app: string; revision: number } | null = null,
@@ -37,7 +29,7 @@ test("the builder stages only an editable design and recovery never rewinds reco
       target,
       text,
       history: [],
-    }) as Promise<AppSuggestion>;
+    });
   const list = () => request({ type: "apps", action: { type: "list", after: null } });
   await assert.rejects(open(null), /Apps/);
   await request({ type: "preferences", changes: { labApps: true } });
@@ -80,11 +72,11 @@ test("the builder stages only an editable design and recovery never rewinds reco
     }),
     /Invalid/,
   );
-  const { id: app } = (await build({
+  const { id: app } = await build({
     type: "save",
     target: null,
     definition,
-  })) as AppReceipt;
+  });
   const at = (revision: number) => ({ app, revision });
   const publish = (revision: number) =>
     request({ type: "apps", action: { type: "publish", ...at(revision) } });
@@ -119,11 +111,11 @@ test("the builder stages only an editable design and recovery never rewinds reco
     );
   }
   assert.equal((await open(at(4))).draft?.name, "Second draft");
-  const history = (await build({
+  const history = await build({
     type: "history",
     target: at(4),
     before: null,
-  })) as AppHistory;
+  });
   assert.deepEqual(history.drafts, [{ name: "Trail supplies", revision: 3 }]);
   assert.equal(history.versions[0]?.version, 1);
   await build({ type: "recover", target: at(4), checkpoint: 3 });
@@ -149,19 +141,19 @@ test("the builder stages only an editable design and recovery never rewinds reco
       change: { type: "create", fields },
     },
   });
-  const preview = (await build({
+  const preview = await build({
     type: "previewVersion",
     target: at(8),
     version: 1,
-  })) as AppDesign;
+  });
   assert.deepEqual(preview.views, definition.views);
   assert.deepEqual(preview.collections, next.collections);
   await assert.rejects(build({ type: "restore", target: at(7), version: 1 }), /changed/);
-  const restored = (await build({
+  const restored = await build({
     type: "restore",
     target: at(8),
     version: 1,
-  })) as AppReceipt;
+  });
   assert.equal(restored.published, 3);
   await restartAfter(0);
   assert.deepEqual((await open(at(9))).current, preview);
@@ -176,5 +168,5 @@ test("the builder stages only an editable design and recovery never rewinds reco
       change: { type: "list", trash: false, after: null },
     },
   });
-  assert.deepEqual((rows as AppRows).items[0]!.fields, fields);
+  assert.deepEqual(rows.items[0]!.fields, fields);
 });
