@@ -329,7 +329,7 @@ workspace_replies! {
     WatchThread: (),
     OpenWorktree: (),
     RemoveWorktree: (),
-    CloseSideChat: (),
+    DiscardUnusedSideChat: (),
     ContinueThread: (),
     RemoveProject: (),
     AddRoot: (),

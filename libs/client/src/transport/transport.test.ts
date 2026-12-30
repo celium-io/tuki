@@ -2883,7 +2883,7 @@ test("two connected hosts keep identical threads, folders, drafts and failures a
     () => actions.newScratch(),
     () => void actions.newSideChat("id", undefined, "", null).catch(() => {}),
     () => void actions.watchThread("id"),
-    () => void actions.closeSideChat("id"),
+    () => void actions.discardUnusedSideChat("id"),
     () => actions.setWorkspaceTools("id", "1", true),
     () => void actions.loadHistory("id", 4).catch(() => {}),
   ];
