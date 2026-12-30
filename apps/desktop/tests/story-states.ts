@@ -375,6 +375,20 @@ function onlyCommand(calls: unknown) {
 // Check transient results and submitted arguments independently of the final screenshot.
 export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
   switch (id) {
+    case "workspace-client--application":
+      assert.deepEqual(
+        result,
+        {
+          draft: "Draft",
+          titleReads: 0,
+          timestampReads: 0,
+          parentReads: 0,
+          canArchive: true,
+          staleArchiveBlocked: true,
+        },
+        "Keep neighboring rows stable and block Archive after a later edit",
+      );
+      break;
     case "workspace-scheduled-tasks--project-defaults":
       assert.deepEqual(
         result,

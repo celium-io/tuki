@@ -1,7 +1,7 @@
 import { recoverable } from "../host/recovery";
 import { Suspense } from "react";
 import { expect, fn, spyOn, within, waitFor } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { workspaceCapabilities } from "../platform/platform";
 import { UpdateButton, UpdateSettings } from "./DesktopUpdates";
 import { App } from "./App";
@@ -124,9 +124,17 @@ export const Application = meta.story({
     await expect(input).toHaveValue("Keep this draft");
     setInstalled(localHost, [], ["claude", "codex"]);
     const title = fn(() => "Project notes");
+    const updated = fn(() => thread.updated - 1);
+    const parent = fn(() => undefined);
     const other = {
       ...thread,
       id: "notes",
+      get updated() {
+        return updated();
+      },
+      get parentId() {
+        return parent();
+      },
       get title() {
         return title();
       },
@@ -137,13 +145,47 @@ export const Application = meta.story({
     const neighbor = canvas.getByRole("button", { name: /^Project notes\b/ });
     await expect(canvas.getByRole("button", { name: "Actions for Project notes" })).toBeEnabled();
     await expect(getComputedStyle(selected).fontWeight).toBe(getComputedStyle(neighbor).fontWeight);
+    await expect(updated).toHaveBeenCalled();
+    await expect(parent).toHaveBeenCalled();
+    updated.mockClear();
+    parent.mockClear();
     title.mockClear();
-    const message = canvas.getByRole("textbox", { name: "Message" });
-    await userEvent.type(message, "Draft");
-    await expect(message).toHaveValue("Draft");
-    await expect(title).not.toHaveBeenCalled();
-    await userEvent.clear(message);
+    const message = canvas.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    await userEvent.type(message, "Dr");
+    useChats.setState({
+      chats: {
+        demo: {
+          ...chat,
+          entries: [
+            ...chat.entries,
+            { ...entry, position: 3, type: "agent", text: "More output." },
+          ],
+        },
+      },
+    });
+    await expect(await canvas.findByText("More output.")).toBeVisible();
+    await userEvent.type(message, "aft");
+    await checked(expect(message).toHaveValue("Draft"), { draft: message.value });
+    await checked(expect(title).not.toHaveBeenCalled(), { titleReads: title.mock.calls.length });
+    await checked(expect(updated).not.toHaveBeenCalled(), {
+      timestampReads: updated.mock.calls.length,
+    });
+    await checked(expect(parent).not.toHaveBeenCalled(), { parentReads: parent.mock.calls.length });
     const page = within(document.body);
+    selected.focus();
+    await userEvent.click(canvas.getByRole("button", { name: "Actions for Review changes" }));
+    request.mockResolvedValueOnce({ tasks: 0, subthreads: 0, unfinished: 0, remoteTasks: 0 });
+    await userEvent.click(await page.findByRole("menuitem", { name: "Archive" }));
+    const archive = within(await page.findByRole("dialog", { name: "Archive this thread?" }));
+    const confirm = archive.getByRole<HTMLButtonElement>("button", { name: "Archive" });
+    await waitFor(() => checked(expect(confirm).toBeEnabled(), { canArchive: !confirm.disabled }));
+    useChats.setState({ threads: { demo: { ...thread, draft: "Later edit" }, notes: other } });
+    await waitFor(() =>
+      checked(expect(confirm).toBeDisabled(), { staleArchiveBlocked: confirm.disabled }),
+    );
+    await userEvent.click(archive.getByRole("button", { name: "Cancel" }));
+    await userEvent.clear(message);
+    useChats.setState({ chats: { demo: chat } });
     const menu = canvas.getByRole("button", { name: "Thread menu" });
     await userEvent.hover(menu);
     await expect(await page.findByRole("tooltip")).toHaveTextContent("Thread menu");
@@ -167,7 +209,7 @@ export const Application = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: /^Review changes\b/ }));
     useChats.setState({
       selected: "demo",
-      threads: { demo: thread, notes: { ...other, unread: true } },
+      threads: { demo: thread, notes: { ...other, unread: true, pinned: true } },
     });
     await expect(
       await canvas.findByRole("button", { current: "page", name: /Review changes/ }),
@@ -181,6 +223,10 @@ export const Application = meta.story({
     await expect(page.getByRole("status", { name: "Recent threads" })).toBeEmptyDOMElement();
     await expect(request).not.toHaveBeenCalled();
     await expect(canvas.getByLabelText("Unread")).toBeVisible();
+    const projects = within(canvas.getByRole("navigation", { name: "Projects" }));
+    await expect(
+      projects.getAllByRole("button", { name: /^(Project notes|Review changes)/ })[0],
+    ).toHaveTextContent("Project notes");
     await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveFocus();
     await userEvent.keyboard("{Control>}{Tab}");
     await expect(page.getByRole("status", { name: "Recent threads" })).toHaveTextContent(

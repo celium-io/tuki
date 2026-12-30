@@ -2,6 +2,29 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkStoryOutcome, checkStoryAssertions, checkPhoneLayout } from "./story-states.ts";
 
+test("typing during output leaves neighbors alone and invalidates stale archive review", () => {
+  const id = "workspace-client--application";
+  const outcome = {
+    draft: "Draft",
+    titleReads: 0,
+    timestampReads: 0,
+    parentReads: 0,
+    canArchive: true,
+    staleArchiveBlocked: true,
+  };
+  checkStoryOutcome(id, outcome);
+  for (const change of [
+    { draft: "Dr" },
+    { titleReads: 1 },
+    { timestampReads: 1 },
+    { parentReads: 1 },
+    { canArchive: undefined },
+    { staleArchiveBlocked: false },
+  ]) {
+    assert.throws(() => checkStoryOutcome(id, { ...outcome, ...change }), /Keep neighboring rows/);
+  }
+});
+
 test("an unavailable checkout blocks Enter and keeps the task until it returns", () => {
   const id = "workspace-scheduled-tasks--project-defaults";
   const outcome = {
