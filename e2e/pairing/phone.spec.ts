@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { shownPath, test } from "../fixtures/scripted-workspace.ts";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
@@ -245,6 +245,95 @@ for (const scenario of ["pick a route", "unnamed route"])
 test.describe("New thread on a narrow phone", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
 
+  test("a companion keeps side commands and attachments out of the main chat", async ({
+    workspace,
+    page: web,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const log = join(workspace.dir, "prompts");
+    const { desktop, close } = await openPhone(
+      {
+        open: (_, options) =>
+          workspace.open("suggestions.ts", { ...options, TUKI_TEST_SUGGESTIONS: log }),
+      },
+      phone,
+    );
+    try {
+      const prompts = async () =>
+        (await readFile(log, "utf8"))
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line).prompt);
+      const send = button(phone, "Send message");
+      const notice = phone.getByRole("status").filter({ hasText: "side chat" });
+      const shared = async (draft: string) => {
+        for (const viewer of [desktop, web, phone]) await expect(prompt(viewer)).toHaveValue(draft);
+      };
+      await prompt(desktop).fill("offer");
+      await prompt(desktop).press("Enter");
+      await button(desktop, "More suggestions").click();
+      const suggestion = "/side Another choice";
+      await desktop.getByRole("menuitem", { name: suggestion, exact: true }).click();
+      await shared(suggestion);
+      await send.tap();
+      await shared("");
+      await expect
+        .poll(prompts)
+        .toEqual([[{ type: "text", text: "offer" }], [{ type: "text", text: suggestion }]]);
+
+      for (const draft of ["  /side Confirm sunset  ", "/btw", "/btw Review the map"]) {
+        await prompt(desktop).fill(draft);
+        await shared(draft);
+        await expect(notice).toBeInViewport();
+        await expect(send).toBeDisabled();
+        await prompt(phone).press("Control+Enter");
+        await shared(draft);
+      }
+      const text = "Notes for map.txt";
+      await desktop.locator('input[type="file"]').setInputFiles({
+        name: "map.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from(text),
+      });
+      await expect(button(phone, "Remove attachment, map.txt")).toBeVisible();
+      await button(desktop, "Send message").click();
+      await expect(desktop.getByText(/Open a side chat and attach files there/)).toBeVisible();
+      await expect(notice).toContainText("attach");
+      await expect(send).toBeDisabled();
+      await prompt(phone).press("Control+Enter");
+      await shared("/btw Review the map");
+      for (const viewer of [desktop, web, phone]) {
+        await expect(button(viewer, "Remove attachment, map.txt")).toBeVisible();
+        await expect(viewer.locator(".message.user")).toHaveCount(2);
+      }
+      expect(await prompts()).toHaveLength(2);
+
+      await prompt(phone).fill("Review the map");
+      await expect(notice).toHaveCount(0);
+      await send.tap();
+      await shared("");
+      await expect.poll(async () => (await prompts()).length).toBe(3);
+      expect((await prompts())[2]).toEqual([
+        { type: "text", text: "Review the map" },
+        {
+          type: "resource",
+          resource: { uri: "tuki://attachment/0/map.txt", mimeType: "text/plain", text },
+        },
+      ]);
+      const command = "/sidebar Show /btw examples";
+      await prompt(phone).fill(command);
+      await send.tap();
+      await shared("");
+      await expect
+        .poll(async () => (await prompts())[3])
+        .toEqual([{ type: "text", text: command }]);
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
+
   test("a touch suggestion wraps and inserts an editable draft for both viewers", async ({
     workspace,
     page,
@@ -289,6 +378,88 @@ test.describe("New thread on a narrow phone", () => {
       await expect(prompt(page)).toBeFocused();
       expect((await readFile(log, "utf8")).trim().split("\n")).toHaveLength(1);
     } finally {
+      await close();
+    }
+  });
+
+  test("paired threads distinguish same-name projects before sending and approving", async ({
+    workspace,
+    page,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    await phone.setViewportSize({ width: 320, height: 720 });
+    const { desktop, close } = await openPhone(workspace, phone);
+    const header = phone.locator(".phone-project small");
+    const picker = phone.getByRole("combobox", { name: "New thread in project" });
+    const approval = phone.getByRole("group", { name: "Approval required" });
+    const regions = ["North", "South"];
+    try {
+      for (const region of regions) {
+        const root = join(workspace.dir, region, "Orchard");
+        await mkdir(root, { recursive: true });
+        await writeFile(join(root, "index.html"), region + " apples");
+        await page.keyboard.press("Control+o");
+        const path = page.getByLabel("Folder path");
+        await path.fill(root);
+        await path.press("Enter");
+        await expect(path).toBeHidden();
+      }
+      for (const region of regions) {
+        await button(phone, "Threads").tap();
+        const label = region + " · Orchard";
+        await expect(picker.getByRole("option", { name: label })).toHaveCount(1);
+        await picker.selectOption({ label });
+        await expect(header).toHaveText(label);
+        await expect(phone.locator(".welcome h1")).toHaveText(label);
+        await prompt(phone).fill("read project file");
+        await button(phone, "Send message").tap();
+        await expect(approval).toContainText("Read index.html");
+        await expect(approval).toHaveAccessibleDescription(label);
+        await expect(approval.getByText(label, { exact: true })).toBeInViewport();
+      }
+      await button(phone, "Threads").tap();
+      const list = phone.getByRole("navigation", { name: "Threads" });
+      const north = list.getByRole("button", { name: /read project file.*North · Orchard/ });
+      const south = list.getByRole("button", { name: /read project file.*South · Orchard/ });
+      await expect(south).toContainText("Needs attention");
+      await north.tap();
+      await expect(approval).toHaveAccessibleDescription("North · Orchard");
+      await button(phone, "Allow once").tap();
+      await expect(phone.getByText("North apples")).toBeVisible();
+      await button(phone, "Threads").tap();
+      await expect(south).toContainText("Needs attention");
+      await south.tap();
+      await expect(approval).toHaveAccessibleDescription("South · Orchard");
+
+      // Renaming on desktop must update the open request without changing its target.
+      await button(desktop, "Settings").click();
+      const projects = desktop.getByRole("region", { name: "Projects" });
+      const alias = "OrchardConservationAndRestorationPlanning";
+      for (const region of regions) {
+        const option = projects.getByRole("option").filter({ hasText: join(region, "Orchard") });
+        await projects
+          .getByLabel("Project", { exact: true })
+          .selectOption(await option.elementHandle());
+        await projects.getByRole("textbox", { name: "Display name" }).fill(alias);
+        await projects.getByRole("button", { name: "Save changes" }).click();
+        await expect(option).toContainText(alias);
+        await expect(header).toHaveText(region === "North" ? "Orchard" : "South · " + alias);
+      }
+      await expect(approval).toHaveAccessibleDescription("South · " + alias);
+      expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await phone.setViewportSize({ width: 768, height: 640 });
+      await expect(list).toBeVisible();
+      await expect(picker.getByRole("option", { name: "North · " + alias })).toHaveCount(1);
+      await expect(
+        list.getByRole("button", { name: /South · OrchardConservation/ }),
+      ).toHaveAttribute("aria-current", "true");
+      expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await button(phone, "Deny").tap();
+      await expect(phone.getByText("Permission: deny")).toBeVisible();
+      await expect(phone.getByText("South apples")).toHaveCount(0);
+    } finally {
+      await phone.close();
       await close();
     }
   });

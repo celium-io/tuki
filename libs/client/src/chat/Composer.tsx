@@ -40,6 +40,7 @@ import { useChats, busy, type Conversation, useChatActions } from "./store";
 import { PromptQueue, ShareAttachments, shareTargets } from "./PromptQueue";
 import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
 import { Question } from "./Question";
+import { questionDrafts } from "./questionDrafts";
 import { Approval } from "./Approval";
 import { AgentAccount } from "./AgentAccount";
 import { AgentFailure } from "./AgentFailure";
@@ -52,6 +53,8 @@ import { pastedPromptHash, promptPrefix } from "./promptLink";
 import { useHost } from "../host/host";
 import { Whiteboard } from "../whiteboard/Whiteboard";
 import { hasSketch } from "../whiteboard/sketches";
+
+const sideCommand = /^\/(?:side|btw)(?:\s+|$)/;
 
 function WhiteboardItem({ id, open }: { id: string; open: () => void }) {
   const host = useHost();
@@ -562,13 +565,14 @@ export function Composer({
     window.addEventListener("hashchange", reviewLink);
     return () => window.removeEventListener("hashchange", reviewLink);
   }, [id, secondary]);
-  const commands = onSideChat
-    ? [
-        ...chat.commands.filter((c) => !["/side", "/btw"].includes(commandText(c.name))),
-        { name: "side", description: "Ask in a side chat", hint: "" },
-        { name: "btw", description: "Ask in a side chat", hint: "" },
-      ]
-    : chat.commands;
+  const commands = chat.commands.filter(
+    (c) => thread.sideChat || !sideCommand.test(commandText(c.name)),
+  );
+  if (onSideChat)
+    commands.push(
+      { name: "side", description: "Ask in a side chat", hint: "" },
+      { name: "btw", description: "Ask in a side chat", hint: "" },
+    );
   const suggestions = usePromptSuggestions(thread, commands, inputId, !!onSideChat, editor);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -653,7 +657,17 @@ export function Composer({
     !thread.worktreeProposal &&
     !reading.length &&
     !recovery.length;
-  const canSend = ready && hasDraft;
+  // A shared main draft keeps its destination even in a viewer without side chats.
+  const side = !thread.sideChat && !chat.suggestedDraftId && sideCommand.exec(draft.trim());
+  const sideBlocked = side && !onSideChat;
+  const sendStatus = !sideBlocked
+    ? status
+    : secondary
+      ? "Open this thread in the main view to start a side chat."
+      : images.length
+        ? "Open a side chat on your computer and attach the files there."
+        : "Start a side chat on your computer. Remove " + side[0].trim() + " to send here.";
+  const canSend = ready && hasDraft && !sideBlocked;
   const queueing = !!chat.applyingModel || (working && !preparing(chat)) || chat.paused || !!ticket;
   const canSuggest = ready && !draft && !images.length && !queueing && !chat.queue.length;
   const [dismissed, setDismissed] = useState<string>();
@@ -673,6 +687,7 @@ export function Composer({
   }
   const moreSuggestions = (chat.suggestions?.length ?? 0) > 1;
   const request = chat.permissions[0];
+  const question = request?.type === "question" ? questionDrafts(host).get(id) : undefined;
   const [sending, setSending] = useState(false);
   const [blocked, setBlocked] = useState<string>();
   function send() {
@@ -684,8 +699,6 @@ export function Composer({
     setBlocked(undefined);
     setSending(true);
     suggestions.dismiss();
-    const side =
-      !chat.suggestedDraftId && onSideChat && /^\/(?:side|btw)(?:\s+|$)/.exec(draft.trim());
     const sendingPrompt =
       side && onSideChat
         ? onSideChat(draft.trim().slice(side[0].length), draft)
@@ -703,7 +716,7 @@ export function Composer({
   }
   function phraseAction(text: string) {
     // Never replace work in progress. A side chat command also needs a draft to review.
-    if (!ready || hasDraft || /^\/(?:side|btw)(?:\s|$)/.test(text)) return "Insert";
+    if (!ready || hasDraft || sideCommand.test(text.trimStart())) return "Insert";
     return queueing ? "Queue" : "Send";
   }
   function sendPhrase(text: string) {
@@ -759,7 +772,12 @@ export function Composer({
         )}
         {account && <AgentAccount thread={thread} close={() => setAccount(false)} />}
         {request?.type === "question" && (
-          <Question key={request.requestId} request={request} id={id} />
+          <Question
+            key={question?.key ?? request.requestId}
+            request={request}
+            id={id}
+            draft={question}
+          />
         )}
         {request?.type === "permission" && (
           <Approval
@@ -976,6 +994,7 @@ export function Composer({
             data-hint={prediction && !touch ? (moreSuggestions ? "more" : "tab") : undefined}
           >
             <textarea
+              key={editor.history.key}
               dir="auto"
               enterKeyHint={phoneInput ? "enter" : undefined}
               id={inputId}
@@ -986,8 +1005,8 @@ export function Composer({
                   : "Ask anything…"
               }
               aria-label={secondary ? "Side message" : "Message"}
-              autoFocus={!secondary}
-              ref={secondary ? focusSidePrompt : undefined}
+              autoFocus={editor.history.key === 0 ? !secondary : editor.history.focused}
+              ref={secondary && editor.history.key === 0 ? focusSidePrompt : undefined}
               aria-description={
                 prediction
                   ? touch
@@ -1008,12 +1027,12 @@ export function Composer({
                   suggestions.update(editor.selection(e.currentTarget));
               }}
               onChange={(event) => {
-                if (editor.applying.current) return;
-                if (sendNotice && !event.currentTarget.value) setSendNotice(undefined);
                 const edit = editor.change(
                   event.currentTarget,
                   (event.nativeEvent as InputEvent).inputType,
                 );
+                if (!edit) return;
+                if (sendNotice && !event.currentTarget.value) setSendNotice(undefined);
                 const draft = edit.draft;
                 if ((event.nativeEvent as InputEvent).isComposing) suggestions.dismiss();
                 else suggestions.update(edit);
@@ -1132,9 +1151,9 @@ export function Composer({
               {configureAgents ? modelError : "Choose a model on your computer before sending."}
             </div>
           )}
-          {!pickerVisibility[0] && !modelError && status && (
+          {!pickerVisibility[0] && !modelError && sendStatus && (
             <div role="status" className="model-notice">
-              {status}
+              {sendStatus}
             </div>
           )}
           <div className="compose-tools row">
@@ -1236,6 +1255,7 @@ export function Composer({
               <DictationButton
                 key={JSON.stringify([id, thread.handoffPosition, visible, tools?.hash])}
                 inputId={inputId}
+                inputKey={editor.history.key}
                 threadId={id}
                 addSpeech={editor.addSpeech}
                 disabled={!!speech}

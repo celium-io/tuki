@@ -432,6 +432,7 @@ fn arranges_home(changes: &PreferencePatch) -> bool {
         changes,
         PreferencePatch {
             home_layout: Some(_),
+            expected_home_layout: Some(_),
             lab_home: None,
             lab_workflows: None,
             lab_scheduled_tasks: None,

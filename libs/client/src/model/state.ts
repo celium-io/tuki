@@ -76,6 +76,7 @@ export interface Conversation {
 export interface State {
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
+  loadingHistory?: ReadonlySet<string>;
   supportsVisibility?: boolean;
   hostWarning?: string;
   expiredDrafts?: { id: string; title: string; draft: string }[];
@@ -89,6 +90,7 @@ export interface State {
   jobs?: import("@tuki/protocol").ManagedJob[];
   appsRevision?: string;
   resourceRevision?: string;
+  gitRevisions?: Partial<Record<string, string>>;
   taskGraphRevision?: string;
   managedProjects?: string;
   projectFolders?: import("@tuki/protocol").ProjectFolder[];
@@ -100,7 +102,7 @@ export interface State {
   chats: Record<string, Conversation>;
   selected: string;
   error?: string;
-  folderError?: symbol;
+  errorSource?: { type: "folder" } | { type: "answer"; parentId: string; childId: string };
   exportErrors?: ReadonlyMap<string, symbol>;
 }
 

@@ -157,6 +157,11 @@ pub enum ThreadAction {
     DeleteThread,
     ReturnToParent {
         child_id: String,
+        answer_revision: String,
+        draft_revision: u32,
+        reviewed: ReviewedDraft,
+        #[ts(optional)]
+        mention_at: Option<u32>,
     },
     ForkThread {
         cursor_id: Option<String>,
@@ -224,7 +229,8 @@ pub enum ThreadAction {
         setup: SessionSetup,
     },
     RenameThread {
-        title: String,
+        expected_title: String,
+        new_title: String,
     },
     SelectModel {
         from: String,

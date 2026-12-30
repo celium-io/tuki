@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useHost } from "../host/host";
 
-export function useWorkspaceRefresh(root: string) {
+export function useWorkspaceRefresh(root: string, git = true) {
   const host = useHost();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -14,6 +14,7 @@ export function useWorkspaceRefresh(root: string) {
         }, 150);
     }
     const stop = host.chats.subscribe((state, prev) => {
+      if (git && state.gitRevisions?.[root] !== prev.gitRevisions?.[root]) schedule();
       if (state.threads === prev.threads && state.chats === prev.chats) return;
       for (const [id, t] of Object.entries(state.threads)) {
         if (t.workspace !== root) continue;
@@ -41,7 +42,7 @@ export function useWorkspaceRefresh(root: string) {
       window.removeEventListener("focus", schedule);
       window.removeEventListener("tuki:git-changed", schedule);
     };
-  }, [root, host]);
+  }, [root, host, git]);
   return [
     revision,
     () => window.dispatchEvent(new CustomEvent("tuki:workspace-refresh", { detail: root })),

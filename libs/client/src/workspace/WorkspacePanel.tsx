@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useLayoutEffect } from "react";
+import { useEffect, useState, useMemo, useRef, useLayoutEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
@@ -466,7 +466,7 @@ function Changes(
   const [filter, setFilter] = useState("");
   const workspace = useWorkspacePage(
     root,
-    () => ({ type: "changes" }),
+    () => ({ type: "changes", staging: editRepository }),
     (result) => {
       if (result.type === "changes") {
         setChanges(result.changes);
@@ -479,6 +479,27 @@ function Changes(
   );
   const { path, query, page, error, revision, patch, reload, setNotice, working, setBusy } =
     workspace;
+  const gitRevision = useChats((state) => state.gitRevisions?.[root]);
+  const listed = useRef(gitRevision);
+  useEffect(() => {
+    // Opening a diff cancels any pending list read, even after the revision changed.
+    if (page?.type !== "document" || listed.current === gitRevision) return;
+    let active = true;
+    void host.platform.workspace.query(root, { type: "changes" }, repository).then(
+      (result) => {
+        if (active && result.type === "changes") {
+          listed.current = gitRevision;
+          setChanges(result.changes);
+        }
+      },
+      () => {
+        if (active) setChanges([]);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [host, root, repository, gitRevision, page]);
   const commitKey = JSON.stringify([threadId, root, repository?.id]);
   const [commit, writeMessage] = useCommitDraft(commitKey);
   const message = commit?.message ?? "";
@@ -529,7 +550,7 @@ function Changes(
         return;
       }
       await host.platform.workspace.git(root, action, repository);
-      if (query.type !== "changes") navigate({ type: "changes" });
+      if (query.type !== "changes") navigate({ type: "changes", staging: editRepository });
       else reload();
       if (action.type === "stageAll" || action.type === "unstageAll") {
         setNotice({
@@ -699,15 +720,22 @@ function Changes(
       <Panel
         workspace={workspace}
         busy={busy}
-        back={() => navigate({ type: "changes" })}
+        back={() => navigate({ type: "changes", staging: editRepository })}
         tools={
           <>
             {editRepository &&
               !conflict &&
+              !error &&
               revision &&
               page?.type === "document" &&
               (!patch || page.text || page.comparison) && (
-                <StageButton path={path} revision={revision} run={run} busy={busy} />
+                <StageButton
+                  path={path}
+                  revision={revision}
+                  version={page.stageVersion}
+                  run={run}
+                  busy={busy}
+                />
               )}
             {doc.tools}
             {manageHost && !repository && query.type === "changes" && (
@@ -744,7 +772,7 @@ function Changes(
                 changed={(text) => {
                   reload();
                   setNotice({ text });
-                  if (conflict) navigate({ type: "changes" });
+                  if (conflict) navigate({ type: "changes", staging: editRepository });
                 }}
               />
             )}
@@ -765,6 +793,15 @@ function Changes(
                 Review untracked files on your computer.
               </p>
             )}
+            {editRepository &&
+              page?.type === "changes" &&
+              page.changes.some(
+                (row) => row.revision !== "staged" && row.status !== "U" && !row.version,
+              ) && (
+                <p className="ws-message" role="status">
+                  Some files could not be checked for staging. Refresh or review them in Git.
+                </p>
+              )}
             {progress.controls}
             {review.controls}
           </>
@@ -786,16 +823,26 @@ function Changes(
                 {manageHost && !page.blocked && page.changes.length > 0 && (
                   <div className="ws-bulk">
                     {(["stageAll", "unstageAll"] as const).map((type) => {
-                      const paths = page.changes
-                        .filter((item) => (item.revision === "staged") === (type === "unstageAll"))
-                        .map((item) => item.path);
+                      const files = page.changes.filter(
+                        (item) => (item.revision === "staged") === (type === "unstageAll"),
+                      );
+                      const paths = files.map((item) => item.path);
+                      const versions = files.flatMap((item) =>
+                        item.version ? [item.version] : [],
+                      );
                       return (
                         paths.length > 0 && (
                           <button
                             className="soft-btn"
                             key={type}
-                            disabled={busy}
-                            onClick={() => void run({ type, paths })}
+                            disabled={
+                              busy || (type === "stageAll" && versions.length !== paths.length)
+                            }
+                            onClick={() =>
+                              void run(
+                                type === "stageAll" ? { type, paths, versions } : { type, paths },
+                              )
+                            }
                           >
                             {type === "stageAll" ? "Stage all" : "Unstage all"} ({paths.length})
                           </button>
