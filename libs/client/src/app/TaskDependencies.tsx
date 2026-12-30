@@ -1,8 +1,8 @@
-import { blockerChoices, pendingBlockers } from "../model/projectTasks";
+import { blockerChoices, pendingBlockers, taskDisplayText, taskNames } from "../model/projectTasks";
 import { useHost } from "../host/host";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CheckCircle2, CircleDashed, Network, Plus, RefreshCw, Unlink, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ProjectTask, TaskGraph, WorkEdit, WorkOwner, WorkStatus } from "@tuki/protocol";
 import { useChats } from "../chat/state";
 import { useProjectLabel } from "../preferences/store";
@@ -103,7 +103,8 @@ export function useTaskGraph({ threadId, root }: Scope) {
       setSaving(false);
     }
   }
-  return { graph, sampledAt, offline, saving, setSaving, error, setError, setRefresh, edit };
+  const names = useMemo(() => taskNames(graph), [graph]);
+  return { graph, names, sampledAt, offline, saving, setSaving, error, setError, setRefresh, edit };
 }
 
 export const stages: { value: WorkStatus; label: string }[] = [
@@ -135,7 +136,7 @@ export function DependencyGraph({
   const threads = useChats((s) => s.threads);
   const { graph, offline, saving, setSaving, error, setError, setRefresh } = state;
   const [editing, setEditing] = useState("");
-  const [choice, setChoice] = useState("");
+  const [choice, setChoice] = useState<{ id: string; task: string; blocker: string } | "stale">();
   async function change(task: ProjectTask, blockerId: string, blocked: boolean) {
     if (!graph || saving || offline) return;
     setSaving(true);
@@ -151,6 +152,7 @@ export function DependencyGraph({
         blocked,
       });
       setEditing("");
+      setChoice(undefined);
     } catch (error) {
       setError(
         error instanceof Error
@@ -165,12 +167,35 @@ export function DependencyGraph({
 
   const tasks = graph?.tasks.filter((t) => t.source !== "turn") ?? [];
   const byId = new Map(tasks.map((task) => [task.taskId, task]));
-  const names = new Map(
-    tasks.map(({ taskId, title, parentId }, i) => [
-      taskId,
-      title + " · " + (threads[parentId]?.title || "Parent thread") + " · #" + (tasks.length - i),
-    ]),
-  );
+  const { reference, label: taskLabel, duplicate, title } = state.names;
+  const parent = (task: ProjectTask) =>
+    taskDisplayText(threads[task.parentId]?.title ?? "") || "Parent thread";
+  const name = (task: ProjectTask) =>
+    title(task.taskId) + " · " + parent(task) + " · " + reference(task.taskId);
+  const identity = (task: ProjectTask) =>
+    JSON.stringify([task.parentId, threads[task.parentId]?.title, task.title]);
+  const target = byId.get(editing);
+  const options =
+    target &&
+    target.blockers.length < 64 &&
+    !threads[target.parentId]?.archived &&
+    target.status !== "unavailable"
+      ? blockerChoices(tasks, target).filter((t) => !threads[t.parentId]?.archived)
+      : [];
+  const selected =
+    choice && choice !== "stale" ? options.find((t) => t.taskId === choice.id) : undefined;
+  // A newer graph revision can still describe the same two tasks. Never carry
+  // a choice through a rename or an interval where the link was invalid.
+  if (
+    choice &&
+    choice !== "stale" &&
+    (!target ||
+      !selected ||
+      choice.task !== identity(target) ||
+      choice.blocker !== identity(selected))
+  ) {
+    setChoice("stale");
+  }
   const disabled = offline || saving;
   const content = (
     <>
@@ -225,24 +250,19 @@ export function DependencyGraph({
         !tasks.length && <p>No linkable tasks in this project.</p>
       )}
       <ul aria-label="Project tasks" aria-busy={saving}>
-        {tasks.map((task, index) => {
+        {tasks.map((task) => {
           const id = task.taskId;
           const archived = threads[task.parentId]?.archived;
           if (taskId && taskId !== id) return null;
           const pending = pendingBlockers(task, byId, graph?.archivedBlockers);
-          const options =
-            editing === id
-              ? blockerChoices(tasks, task).filter((t) => !threads[t.parentId]?.archived)
-              : [];
           return (
             <li key={id}>
               <div className="row">
                 <div className="task-info">
                   <small>
-                    #{tasks.length - index} ·{" "}
-                    <bdi>{threads[task.parentId]?.title || "Parent thread"}</bdi>
+                    {reference(id)} · <bdi>{parent(task)}</bdi>
                   </small>
-                  <strong dir="auto">{task.title}</strong>
+                  <strong dir="auto">{title(id)}</strong>
                   <small>
                     {taskState(task)}{" "}
                     {task.blockers.length &&
@@ -259,10 +279,10 @@ export function DependencyGraph({
                 {!archived && editing !== id && task.status !== "unavailable" && (
                   <button
                     className="soft-btn"
-                    aria-label={"Add blocker for " + names.get(id)}
+                    aria-label={"Add blocker for " + name(task)}
                     disabled={disabled || task.blockers.length >= 64}
                     onClick={() => {
-                      setChoice("");
+                      setChoice(undefined);
                       setEditing(id);
                     }}
                   >
@@ -271,8 +291,9 @@ export function DependencyGraph({
                 )}
               </div>
               {task.blockers.map((b) => {
-                const blocker = byId.get(b) ?? graph?.archivedBlockers?.[b];
-                const name = names.get(b) ?? blocker?.title ?? "Unavailable task";
+                const linked = byId.get(b);
+                const blocker = linked ?? graph?.archivedBlockers?.[b];
+                const blockerName = linked ? name(linked) : taskLabel(b);
                 return (
                   <div className="row task-edge" key={b}>
                     {blocker?.status === "completed" ? (
@@ -281,13 +302,13 @@ export function DependencyGraph({
                       <CircleDashed aria-hidden="true" />
                     )}
                     <div className="task-info">
-                      <bdi>{name}</bdi>
+                      <bdi>{blockerName}</bdi>
                       <small>{blocker ? taskState(blocker) : taskLabels.unavailable}</small>
                     </div>
                     <button
                       className="icon"
                       title="Remove blocker"
-                      aria-label={"Remove blocker " + name + " from " + names.get(id)}
+                      aria-label={"Remove blocker " + blockerName + " from " + name(task)}
                       disabled={disabled || archived}
                       onClick={() => void change(task, b, false)}
                     >
@@ -296,6 +317,14 @@ export function DependencyGraph({
                   </div>
                 );
               })}
+              {editing === id && selected && (
+                <p role="status">
+                  <bdi>{name(selected)}</bdi>
+                </p>
+              )}
+              {editing === id && choice === "stale" && (
+                <p role="alert">Tasks changed. Choose a blocker again.</p>
+              )}
               {!archived && editing === id && (
                 <div className="row task-picker">
                   {options.length ? (
@@ -303,20 +332,33 @@ export function DependencyGraph({
                       <select
                         aria-label="Blocked by"
                         disabled={disabled}
-                        value={choice}
-                        onChange={(event) => setChoice(event.target.value)}
+                        value={selected?.taskId ?? ""}
+                        onChange={(event) => {
+                          const blocker = byId.get(event.target.value);
+                          setChoice(
+                            blocker
+                              ? {
+                                  id: blocker.taskId,
+                                  task: identity(task),
+                                  blocker: identity(blocker),
+                                }
+                              : undefined,
+                          );
+                        }}
                       >
                         <option value="">Choose a task…</option>
                         {options.map((t) => (
                           <option key={t.taskId} value={t.taskId}>
-                            {names.get(t.taskId)}
+                            {duplicate(t.taskId)
+                              ? taskLabel(t.taskId) + " · " + parent(t)
+                              : name(t)}
                           </option>
                         ))}
                       </select>
                       <button
                         className="primary-btn"
-                        disabled={disabled || !options.some((t) => t.taskId === choice)}
-                        onClick={() => void change(task, choice, true)}
+                        disabled={disabled || !selected}
+                        onClick={() => selected && void change(task, selected.taskId, true)}
                       >
                         Add
                       </button>
@@ -324,7 +366,14 @@ export function DependencyGraph({
                   ) : (
                     <small>No other tasks available.</small>
                   )}
-                  <button className="text-action" disabled={saving} onClick={() => setEditing("")}>
+                  <button
+                    className="text-action"
+                    disabled={saving}
+                    onClick={() => {
+                      setEditing("");
+                      setChoice(undefined);
+                    }}
+                  >
                     Cancel
                   </button>
                 </div>

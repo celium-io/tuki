@@ -65,3 +65,57 @@ export function blockerChoices(tasks: ProjectTask[], task: ProjectTask) {
       !excluded.has(t.taskId) && t.status !== "unavailable" && !task.blockers.includes(t.taskId),
   );
 }
+
+// Keep direction overrides in saved names out of the adjacent reference.
+export function taskDisplayText(value: string) {
+  return value.replace(/\p{Bidi_Control}/gu, "").trim();
+}
+
+// Graph order follows start time. Use the task part of the ID even for links
+// whose targets are archived or unavailable.
+export function taskNames(graph?: TaskGraph | null) {
+  const titles = new Map(graph?.tasks.map((task) => [task.taskId, task.title]));
+  for (const task of graph?.tasks ?? []) {
+    for (const id of task.blockers) {
+      if (!titles.has(id))
+        titles.set(id, graph?.archivedBlockers?.[id]?.title ?? "Unavailable task");
+    }
+  }
+  // Compare invisible variants conservatively without removing joiners from rendered text.
+  const key = (title: string) =>
+    title
+      .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .normalize();
+  const keys = new Map<string, string>();
+  const counts = new Map<string, number>();
+  const short = (id: string) => id.slice(id.lastIndexOf(":") + 1).slice(0, 8);
+  const seen = new Set<string>();
+  const collisions = new Set<string>();
+  for (const [id, raw] of titles) {
+    const title = taskDisplayText(raw);
+    const visible = key(title);
+    const name = visible || "Untitled task";
+    titles.set(id, visible ? title : name);
+    keys.set(id, name);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    const prefix = short(id);
+    if (seen.has(prefix)) collisions.add(prefix);
+    seen.add(prefix);
+  }
+  function reference(id: string) {
+    const prefix = short(id);
+    let code = "#" + (collisions.has(prefix) ? id : prefix);
+    // A literal title may already contain another task's displayed code.
+    const title = keys.get(id)!;
+    while (counts.has(title + " · " + code)) code = "#" + code;
+    return code;
+  }
+  const duplicate = (id: string) => counts.get(keys.get(id)!)! > 1;
+  function label(id: string) {
+    const title = titles.get(id)!;
+    return duplicate(id) ? title + " · " + reference(id) : title;
+  }
+  return { reference, label, duplicate, title: (id: string) => titles.get(id)! };
+}
