@@ -26,6 +26,7 @@ export interface Conversation {
   secretRequest?: import("@tuki/protocol").SecretRequest;
   steeringTurn?: string;
   canHandoff?: boolean;
+  resumeHistoryRecipient?: string;
   preparing?: boolean;
   importing?: boolean;
   startingAt?: number | null;

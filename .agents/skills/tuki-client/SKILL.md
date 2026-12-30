@@ -23,6 +23,8 @@ Clipped queue summaries and file counts once hid the difference between messages
 
 A delayed viewer once sent a draft to a different model. Submit the model ID from the rendered conversation and verify it in Rust. Hold the viewer’s updates through **Done** and **Enter**, then change the model from a second viewer. In [session options](../../../e2e/conversations/session-options.spec.ts), check the draft and count prompts at the adapter before and after an explicit retry. Keep queued changes independent.
 
+After Stop, a paused queue can have a ready session. Checking only idle sessions hid the handoff warning. Use the host’s pending history decision at **Resume queue** because a phone may lack earlier messages. In the [queue handoff journey](../../../e2e/conversations/queue-handoff.spec.ts), reload the phone, check the destination and confirm only the first prompt carries history. Pause again to check that the warning clears.
+
 The Tab hint once covered the end of a suggested prompt. In the [paired phone journey](../../../e2e/pairing/phone.spec.ts), check the text and tap target at 320, 390 and 430 CSS pixels. Verify that tapping inserts a shared draft without sending.
 
 Two saved prompts once looked identical on touch because only a hover title exposed their endings. In the [Stash journey](../../../e2e/conversations/stash.spec.ts), check the full text by touch and keyboard without editing the draft. Insert a new row from another viewer during deletion and verify the reviewed prompt disappears and its neighbor survives reopening.
@@ -46,6 +48,8 @@ Switching hosts remounts the workspace. Mounting the terminal portal inside that
 Reconnecting preserves a host. Pairing again needs a fresh host and connection because a delayed file read once followed the global platform to the replacement server. An offline start also left a saved selection and pending notification for the next pairing. In the [transport tests](../../../libs/client/src/transport/transport.test.ts), give both hosts the same thread ID and check the first handshake, selection commands and which socket receives the bytes.
 
 Use `host.report` in UI callbacks. A rejected side chat used to overwrite the signed-in host's error. Give each host a separate request spy in the [thread details story](../../../libs/client/src/app/SidePanel.stories.tsx) and verify the recipient and both errors. Scope whole saved records by host too. Disabling the profiler once erased other hosts' timelines during cleanup. Clear saved panel tabs on fresh pairing because restoring a side chat also subscribes to it.
+
+An idle picker once showed models cached by an earlier story in the same window. Reset the session cache before each [agent failure story](../../../libs/client/src/chat/AgentFailure.stories.tsx). Compare the picker in both full Storybook runs because parallel windows can run the stories in different orders.
 
 Storybook configures agents on the local host only. A second host with no configured agents lost the Agent row, and clicking New side chat moved focus in the empty details screenshot. Configure the story host with `setInstalled`, assert the displayed agent and return to the details tab before comparing the original screenshot.
 
