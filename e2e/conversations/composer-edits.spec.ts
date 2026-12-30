@@ -77,8 +77,10 @@ test("Redo cannot replay an undone composition over a synced draft", async ({
   await web.keyboard.type(" with edits");
   await expect(prompt(desktop)).toHaveValue("Desktop update with edits");
   await web.keyboard.press("ControlOrMeta+z");
+  expect(await input.inputValue()).toBe("Desktop update");
   await expect(prompt(desktop)).toHaveValue("Desktop update");
   await web.keyboard.press("ControlOrMeta+Shift+z");
+  expect(await input.inputValue()).toBe("Desktop update with edits");
   await expect(prompt(desktop)).toHaveValue("Desktop update with edits");
   await web.reload();
   await expect(input).toHaveValue("Desktop update with edits");
