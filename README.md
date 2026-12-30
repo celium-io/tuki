@@ -99,7 +99,7 @@ A Rust server runs the agents over ACP and stores conversations in a local SQLit
 | [`libs/packaging`](libs/packaging/README.md) | Shared release steps for the installers and CLI archive |
 | [`apps/desktop`](apps/desktop/README.md) | Electron app, installers and the end-to-end tests |
 | [`apps/web`](apps/web/README.md) | Browser entry, web host and private browser link |
-| [`apps/mobile`](apps/mobile/README.md) | Capacitor phone apps and native Apple Watch and Wear OS companions |
+| [`apps/mobile`](apps/mobile/README.md) and [`apps/push-relay`](apps/push-relay/README.md) | Capacitor phone apps, native Apple Watch and Wear OS companions, and the optional phone notification service |
 | [`apps/docs`](apps/docs/README.md) and [`apps/website`](apps/website/README.md) | The user guides and the landing page |
 
 ## Contributing

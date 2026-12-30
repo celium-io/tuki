@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { permitted, violations } from "./licenses.ts";
+import { permitted, relayViolations, violations } from "./licenses.ts";
 
 test("license expressions pass only with an allowed alternative or every required term", () => {
   for (const expression of [
@@ -116,4 +116,20 @@ test("even permissively licensed agents require an explicit installation", () =>
       name + ": agent must be installed separately",
     ]);
   }
+});
+
+test("the standalone relay checks nested licenses and limits exceptions to reviewed releases", () => {
+  assert.deepEqual(
+    relayViolations({
+      "node_modules/limiter": { version: "1.1.5" },
+      "node_modules/lru-cache": { version: "11.6.8", license: "BlueOak-1.0.0" },
+      "node_modules/example/node_modules/limiter": { version: "1.1.6" },
+      "node_modules/example/node_modules/lru-cache": {
+        version: "11.6.9",
+        license: "BlueOak-1.0.0",
+      },
+      "node_modules/example": { version: "1.0.0", license: "GPL-3.0" },
+    }),
+    ["example@1.0.0: GPL-3.0", "limiter@1.1.6: Unknown", "lru-cache@11.6.9: BlueOak-1.0.0"],
+  );
 });

@@ -73,7 +73,7 @@ tasks:
       - "/libs/protocol/bindings/**/*"
       - "/libs/client/package.json"
       - "/apps/server/src/runtime/viewers/phones/devices.rs"
-      - "/apps/server/tests/*.ts"
+      - "/libs/testing/peers/capabilities.ts"
       - "/libs/testing/package.json"
       - "/libs/testing/phone-host.ts"
       - "/libs/testing/paths.ts"

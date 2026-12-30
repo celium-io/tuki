@@ -3,6 +3,38 @@ import assert from "node:assert/strict";
 import type { CallStates } from "storybook/internal/instrumenter";
 import { checkStoryAssertions, checkPhoneLayout, readStoryCalls } from "./story-states.ts";
 
+test("expired workspace checks both read-only drafts before sidebar and archive checks", () => {
+  const id = "workspace-client--application";
+  const history = ["toHaveTextContent", "toBeEmptyDOMElement", "toHaveBeenCalled"];
+  const drafts = [
+    "toBeNull",
+    "toHaveValue",
+    "toHaveValue",
+    "toHaveAttribute",
+    "toHaveAttribute",
+    "toBeInTheDocument",
+  ];
+  const sidebar = [
+    "toHaveValue",
+    "toHaveBeenCalled",
+    "toHaveBeenCalled",
+    "toHaveBeenCalled",
+    "toBeEnabled",
+    "toBeDisabled",
+  ];
+  // The update controls and browser status must not satisfy a missing draft check.
+  const updates = ["toBeNull", "toHaveBeenCalledWith", "toHaveAttribute", "toBeVisible"];
+  const calls = [...drafts, ...updates, ...sidebar, ...history, "toHaveFocus", ...history];
+  checkStoryAssertions(id, calls);
+  for (const index of calls.keys()) {
+    if (index >= drafts.length && index < drafts.length + updates.length) continue;
+    assert.throws(
+      () => checkStoryAssertions(id, calls.toSpliced(index, 1)),
+      /missing successful interaction/,
+    );
+  }
+});
+
 test("dictation review checks the changed draft before adding and dismissing the words", () => {
   const id = "workspace-prompt-tools--transcript-ready";
   const calls = [
@@ -302,10 +334,27 @@ test("plan review needs both the exact draft request and a stale step check", ()
     () => checkStoryAssertions("chat-plan-review--lost-reply", ["click", "toHaveTextContent"]),
     /toHaveBeenCalledTimes/,
   );
-  assert.throws(
-    () => checkStoryAssertions("chat-plan-review--added", ["click", "toBeVisible", "toBeNull"]),
-    /toHaveBeenCalledExactlyOnceWith/,
-  );
+  const added = [
+    "click",
+    "toHaveTextContent",
+    "toHaveBeenCalled",
+    "toBeDisabled",
+    "toBeNull",
+    "toHaveBeenCalled",
+    "toHaveBeenCalledExactlyOnceWith",
+    "toBeNull",
+    "toBeNull",
+    "click",
+    "toHaveBeenCalledExactlyOnceWith",
+  ];
+  checkStoryAssertions("chat-plan-review--added", added);
+  for (const index of added.keys())
+    assert.throws(() =>
+      checkStoryAssertions(
+        "chat-plan-review--added",
+        added.filter((_, i) => i !== index),
+      ),
+    );
   assert.throws(
     () =>
       checkStoryAssertions("chat-plan-review--changed-plan", [
@@ -1179,8 +1228,17 @@ test("plan approval requires the declined plan, rendered steps and comment inter
   }
 });
 
+test("phone recovery keeps the comment visible after cancelling discard", () => {
+  const id = "chat-plan-review--recover-comment";
+  const calls = ["click", "toHaveAttribute", "click", "click", "toHaveValue", "toBeEnabled"];
+  checkStoryAssertions(id, calls);
+  for (const index of calls.keys())
+    assert.throws(() => checkStoryAssertions(id, calls.toSpliced(index, 1)));
+});
+
 test("phone stories cannot silently switch to desktop checks", () => {
   for (const id of [
+    "chat-plan-review--recover-comment",
     "preferences-settings--project-display-rejected",
     "workspace-phone--conversation",
     "workspace-client--narrow-model",

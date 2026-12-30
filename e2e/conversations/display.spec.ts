@@ -19,7 +19,7 @@ test("command, patch and plan approvals retain the action and the result", async
     });
     server.onMessage((frame) => socket.send(frame));
   });
-  const desktop = await workspace.open("display.ts");
+  const desktop = await workspace.open(`${import.meta.dirname}/../fixtures/display.ts`);
   await web.setViewportSize({ width: 390, height: 750 });
   const input = desktop.getByRole("textbox", { name: "Message", exact: true });
   await input.fill("Review changes");

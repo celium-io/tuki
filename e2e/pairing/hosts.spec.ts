@@ -497,6 +497,77 @@ test("Inbox follows a linked request across access changes and reconnects", asyn
   }
 });
 
+test("an offline host keeps its own review comments available for recovery", async ({
+  workspace,
+  page,
+}) => {
+  const studio = await openLinkedHost("studio", workspace.dir);
+  try {
+    const desktop = await workspace.open(peer, { TUKI_LINKED_HOSTS: "1" });
+    const threadId = studio.owner.views[0].selected;
+    await studio.owner.request({
+      type: "thread",
+      threadId,
+      action: { type: "submit", text: "publish checklist" },
+    });
+    await desktop.evaluate(
+      (thread) =>
+        window.tuki.remote.request({
+          type: "importThread",
+          data: { thread, entries: [], usage: [] },
+        }),
+      {
+        id: threadId,
+        title: "Local work",
+        workspace: workspace.dir,
+        provider: "claude",
+        updated: Date.now(),
+      },
+    );
+    await desktop.locator(".thread-name").filter({ hasText: "Local work" }).click();
+    const local = desktop.getByRole("textbox", { name: "Message", exact: true });
+    await local.fill("publish checklist");
+    await local.press("Enter");
+    const comment = async (text: string) => {
+      await button(desktop, "Comment on step 2").click();
+      await desktop.getByLabel("Comment", { exact: true }).fill(text);
+      await button(desktop, "Add comment").click();
+    };
+    await comment("Review at home");
+    const { invitation } = await studio.manage({ action: "inviteControl" });
+    await button(desktop, "Settings").click();
+    await desktop.getByLabel(/This host.s name/).fill("Desk");
+    await button(desktop, "Save name").click();
+    await expect(button(desktop, "Save name")).toBeDisabled();
+    await desktop
+      .getByLabel("Private host link")
+      .fill(invitation!.replace("https://studio.example.org", studio.remote));
+    await button(desktop, "Link host").click();
+    await expect(button(desktop, "Unlink")).toBeVisible();
+    await desktop.getByRole("button", { name: /Back to chat/ }).click();
+    const picker = desktop.getByLabel("Active host");
+    await expect(picker.getByRole("option", { name: "studio", exact: true })).toBeEnabled();
+    await picker.selectOption({ label: "studio" });
+    await expect(picker).not.toHaveValue("");
+    await expect(button(desktop, "Unsaved edits")).toHaveCount(0);
+    await comment("Review in studio");
+    await picker.selectOption({ index: 0 });
+    await expect(picker).toHaveValue("");
+    await studio.stop();
+    await button(desktop, "Unsaved edits · studio").click();
+    const recovered = desktop.getByRole("dialog").getByRole("textbox");
+    await expect(recovered).toHaveValue(/Review in studio/);
+    await button(desktop, "Discard local copy").click();
+    await button(desktop, "Discard changes").click();
+    await expect(button(desktop, "Unsaved edits · studio")).toHaveCount(0);
+    await button(desktop, "Unsaved edits").click();
+    await expect(recovered).toHaveValue(/Review at home/);
+    await expect(page.getByRole("button", { name: /Unsaved edits/ })).toHaveCount(0);
+  } finally {
+    await studio.dispose();
+  }
+});
+
 test("switching hosts leaves drafts and pending approvals on their own computer", async ({
   workspace,
   context,

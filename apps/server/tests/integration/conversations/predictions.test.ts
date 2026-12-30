@@ -13,7 +13,7 @@ import { basename, join } from "node:path";
 import { after, beforeEach, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { PromptSuggestions, ThreadAction } from "@tuki/protocol";
-import { serverTests } from "@tuki/testing/paths";
+import { peersDir } from "@tuki/testing/paths";
 import {
   useServer,
   connect,
@@ -75,7 +75,7 @@ beforeEach(async () => {
 let revision: string | null = null;
 async function saveClaude(script: string, path: string) {
   const id = "registry-claude-acp";
-  const command = [process.execPath, join(serverTests, script), path];
+  const command = [process.execPath, join(peersDir, script), path];
   const agent = { name: "Claude example", version: "1", enabled: true, command };
   const saved = await request({ type: "saveAgent", id, revision, agent });
   revision = saved.find((entry) => entry.id === id)?.revision ?? null;

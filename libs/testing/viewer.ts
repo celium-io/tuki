@@ -1,3 +1,4 @@
+import { addAbortListener } from "node:events";
 import type { View } from "@tuki/client/shared/view";
 import type { Thread } from "@tuki/client/core/model";
 import type { InstalledAgent, ProjectList } from "@tuki/client/shared/session";
@@ -91,6 +92,13 @@ export type Reply<C extends WorkspaceCommand> = C["type"] extends keyof Replies
 export type Snapshot = Required<Omit<View, "side" | "error" | "threads">> & {
   threads: Record<string, Thread>;
 } & Pick<View, "error" | "side">;
+// Closing a WebSocket can itself wait on a stalled peer.
+export async function waitForViewer<T>(signal: AbortSignal, operation: Promise<T>) {
+  const deadline = Promise.withResolvers<never>();
+  using _listener = addAbortListener(signal, () => deadline.reject(signal.reason));
+  return await Promise.race([operation, deadline.promise]);
+}
+
 export type RpcClient = Awaited<ReturnType<typeof connectViewer>>;
 export type ViewerSocket = WebSocket | import("ws").WebSocket;
 export async function connectViewer(

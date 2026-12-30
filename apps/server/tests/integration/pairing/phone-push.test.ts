@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
 import { join } from "node:path";
 import { test } from "node:test";
 import { WebSocket } from "ws";
-import { listen, type Sender } from "../../../notifications/relay.ts";
 import { exchange, startPhoneHost } from "@tuki/testing/phone-host";
 import {
   useServer,
@@ -20,18 +21,25 @@ useServer();
 test("the host notifies a registered phone through the relay and stops on revocation", async (t) => {
   const profile = createRpcProfile();
   const pushRelayFile = join(profile.path, "relay.json");
-  const deliveries: Parameters<Sender>[] = [];
-  const relay = await listen(pushRelayFile, {
-    android: async (...args) => {
-      deliveries.push(args);
+  const deliveries: unknown[] = [];
+  const relay = fork(
+    new URL("../../../../push-relay/tests/receiver.ts", import.meta.url),
+    [pushRelayFile],
+    {
+      env: {},
+      execArgv: [],
     },
-  });
+  );
+  const exited = once(relay, "exit");
   t.after(async () => {
-    await new Promise<void>((resolve, reject) =>
-      relay.close((error) => (error ? reject(error) : resolve())),
-    );
+    if (relay.connected) relay.disconnect();
+    await exited;
     profile.remove();
   });
+  const ready = once(relay, "message", { signal: AbortSignal.timeout(15000) });
+  const [status] = await Promise.race([ready, exited]);
+  assert.equal(status, "ready");
+  relay.on("message", (delivery) => deliveries.push(delivery));
   const { phone, desktop, port, url, stop } = await startPhoneHost({ pushRelayFile });
   t.after(stop);
   const id = desktop.views[0].selected;
@@ -56,16 +64,12 @@ test("the host notifies a registered phone through the relay and stops on revoca
   await stop();
   await restartAfter(0, { remotePort: port, pushRelayFile });
   const chat = thread(primary, id);
-  const approval: Parameters<Sender> = [
+  const approval = [
     register.token,
     { title: "Tuki", body: "A thread needs your input." },
     { threadId: id },
   ];
-  const done: Parameters<Sender> = [
-    register.token,
-    { title: "Tuki", body: "A turn finished." },
-    { threadId: id },
-  ];
+  const done = [register.token, { title: "Tuki", body: "A turn finished." }, { threadId: id }];
   await chat.act({ type: "submit", text: "approval" });
   await t.waitFor(
     () => {

@@ -1,3 +1,4 @@
+export { waitForViewer } from "./viewer.ts";
 export type { RpcClient, Snapshot, View, Thread } from "./viewer.ts";
 export {
   useServer,

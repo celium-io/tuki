@@ -5,6 +5,7 @@ import preview from "../../.storybook/preview";
 import { workspaceCapabilities } from "../platform/platform";
 import { UpdateButton, UpdateSettings } from "./DesktopUpdates";
 import { App } from "./App";
+import { WorkspaceAccess } from "./WorkspaceAlerts";
 import { fileSessions } from "../workspace/fileTabs";
 import { useChats, type Conversation } from "../chat/store";
 import {
@@ -19,6 +20,8 @@ import {
 import { setInstalled } from "../agents/agents";
 import { browser } from "../browser/client";
 import { localHost } from "../host/host";
+import { useFormDiscard } from "../host/editorDrafts";
+import { ViewerEdits } from "../host/HostSwitcher";
 
 const meta = preview.meta({
   title: "Workspace/Client",
@@ -27,6 +30,20 @@ const meta = preview.meta({
 });
 
 const updateRun = fn(async (_action: string, _version?: string) => {});
+
+function SettingsForm() {
+  const guard = useFormDiscard();
+  return (
+    <>
+      <form {...guard.form}>
+        <input aria-label="Project name" name="name" />
+      </form>
+      <ViewerEdits />
+      <UpdateSettings updates={window.tuki.updates!} />
+    </>
+  );
+}
+
 export const Application = meta.story({
   beforeEach: () => {
     updateRun.mockClear();
@@ -63,6 +80,16 @@ export const Application = meta.story({
     await userEvent.click(failed.getByRole("button", { name: "Retry" }));
     await expect(await failed.findByText("Panel loaded")).toBeVisible();
     await expect(attempts).toBe(2);
+    const settings = await mount(<SettingsForm />);
+    const name = settings.getByRole("textbox", { name: "Project name" });
+    await userEvent.type(name, "Trail map");
+    await expect(settings.queryByRole("button", { name: "Unsaved edits" })).toBeNull();
+    await userEvent.click(await settings.findByRole("button", { name: "Restart to update" }));
+    await expect(settings.getByRole("alert")).toHaveTextContent(
+      "Save or discard your edits before restarting. For review comments and commit messages",
+    );
+    await expect(updateRun).not.toHaveBeenCalledWith("restart", "0.1.0-nightly.20261002.2");
+    await userEvent.clear(name);
     const manual: NonNullable<typeof window.tuki.updates> = {
       watch(listener) {
         listener({
@@ -77,17 +104,38 @@ export const Application = meta.story({
       run: updateRun,
     };
     const preview = await mount(
-      <>
+      <WorkspaceAccess>
         <UpdateButton updates={manual} />
         <UpdateSettings updates={manual} />
-      </>,
+      </WorkspaceAccess>,
     );
     await expect(await preview.findByRole("button", { name: "Update available" })).toBeVisible();
     await expect(preview.queryByRole("checkbox")).toBeNull();
     await userEvent.click(preview.getByRole("button", { name: "Download from GitHub" }));
     await expect(updateRun).toHaveBeenCalledWith("notes", "0.1.0-nightly.20261002.2");
+    useChats.setState({
+      expiredDrafts: [
+        { id: thread.id, title: thread.title, draft: "Review the trail map" },
+        { id: "notes", title: "Trail notes", draft: "Check the bridge" },
+      ],
+    });
+    const expired = { name: "This link has expired" };
+    await expect(await preview.findByRole("heading", expired)).toBeVisible();
+    await expect(preview.queryByRole("button", { name: "Update available" })).toBeNull();
+
+    // Storybook keeps the interaction log from the last mount.
     const canvas = await mount(<App />);
+    await expect(await canvas.findByRole("heading", expired)).toBeVisible();
+    await expect(canvas.queryByText("Ready for review.")).toBeNull();
+    const main = canvas.getByRole("textbox", { name: "Message" });
+    const side = canvas.getByRole("textbox", { name: "Trail notes" });
+    await expect(main).toHaveValue("Review the trail map");
+    await expect(side).toHaveValue("Check the bridge");
+    await expect(main).toHaveAttribute("readonly");
+    await expect(side).toHaveAttribute("readonly");
+    useChats.setState({ expiredDrafts: undefined });
     await expect(await canvas.findByText("Ready for review.")).toBeVisible();
+    await expect(canvas.queryByRole("heading", expired)).not.toBeInTheDocument();
     const update = await canvas.findByRole("button", { name: "Restart to update" });
     await expect(update.nextElementSibling).toBeNull();
     await userEvent.click(update);
