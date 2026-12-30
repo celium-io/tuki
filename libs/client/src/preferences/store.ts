@@ -4,7 +4,7 @@ import { hostStore, localHost } from "../host/host";
 import type { PreferenceState } from "../host/preferences";
 import { primaryRoot, useChats } from "../chat/state";
 import { useShallow } from "zustand/react/shallow";
-import { projectChoices, projectLabels } from "../model/projects";
+import { projectChoices, projectLabels, type ProjectLabelMode } from "../model/projects";
 
 export const usePreferences = hostStore((host) => host.preferences);
 /** Choices about this window, such as its theme, follow the server it signed in to. */
@@ -30,7 +30,7 @@ export function useProjectProvider() {
 }
 
 // The chat switcher already presents the full path below duplicate names.
-export function useProjectLabel(mode: "name" | "distinct" = "name") {
+export function useProjectLabel(mode: ProjectLabelMode = "name") {
   const titles = usePreferences((s) => s.projectTitles);
   const folders = useChats((s) => s.projectFolders);
   return useMemo(() => projectLabels(folders, titles, mode), [folders, titles, mode]);
