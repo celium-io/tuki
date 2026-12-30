@@ -180,6 +180,14 @@ export const failures: MutationSuite = {
   client: [
     {
       spec: failuresClientTest,
+      file: shared.snapshots,
+      from: 'chat["resumeWithHistory"] = json!(true);',
+      to: 'chat["resumeWithHistory"] = json!(false);',
+      pattern: "^switching with history keeps the queue paused until it is resumed$",
+      messages: ["Resume must disclose the pending history transfer"],
+    },
+    {
+      spec: failuresClientTest,
       file: shared.threadCommands,
       from: 'if t.meta.fields["archived"] == true && needs_agent(&action) {',
       to: "if false && needs_agent(&action) {",

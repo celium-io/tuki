@@ -9,6 +9,7 @@ import { useEditStart } from "./usePromptEditor";
 import { moveFile } from "./promptText";
 import "./prompt-queue.css";
 import { useHost } from "../host/host";
+import { useProviderName } from "../agents/agents";
 import { ThreadDestination, useDestination } from "./ThreadDestination";
 
 type Queued = Conversation["queue"][number];
@@ -47,6 +48,39 @@ function focusQueueEditor(input: HTMLTextAreaElement | null) {
   if (!input) return;
   input.focus({ preventScroll: true });
   input.scrollIntoView({ block: "center" });
+}
+
+export function ResumeQueueButton({
+  threadId,
+  disabled,
+  onClick,
+}: {
+  threadId: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const noteId = useId();
+  const providerName = useProviderName();
+  const destination = useChats((state) =>
+    state.chats[threadId]?.resumeWithHistory ? state.threads[threadId]?.provider : undefined,
+  );
+  return (
+    <>
+      {destination && (
+        <span className="queue-handoff" id={noteId}>
+          Resuming sends queued messages and conversation history to {providerName(destination)}.
+        </span>
+      )}
+      <button
+        className="soft-btn"
+        aria-describedby={destination ? noteId : undefined}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        Resume queue
+      </button>
+    </>
+  );
 }
 
 export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
@@ -216,9 +250,11 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
       )}
       {error && <small role="alert">{error}</small>}
       {!busy(chat) && !chat.uncertainPrompt && !!queue.length && (
-        <button className="soft-btn" disabled={pending || !!edit} onClick={() => resumeQueue(id)}>
-          Resume queue
-        </button>
+        <ResumeQueueButton
+          threadId={id}
+          disabled={pending || !!edit}
+          onClick={() => resumeQueue(id)}
+        />
       )}
     </section>
   );

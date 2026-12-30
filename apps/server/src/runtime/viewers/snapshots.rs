@@ -677,6 +677,9 @@ impl Transcript {
                 .remove("workspaceTools");
         }
         chat["canHandoff"] = json!(!phone && t.can_switch() && !d.has_running_children(&t.meta.id));
+        if t.chat.paused && !t.outbox.queue.is_empty() && t.pending_handoff() {
+            chat["resumeWithHistory"] = json!(true);
+        }
         if phone {
             phones::filter_chat(&mut chat, workspace);
         } else if let Some(account) = d

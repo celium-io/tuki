@@ -1,3 +1,8 @@
+.queue-handoff {
+  display: block;
+  margin-block: 4px 6px;
+  overflow-wrap: anywhere;
+}
 .prompt-queue[data-sending] {
   width: fit-content;
   max-width: 88%;
@@ -17,6 +22,9 @@
   margin-bottom: 4px;
 }
 @media (pointer: coarse) {
+  .prompt-queue:has(> .queue-handoff) {
+    max-height: 50dvh;
+  }
   .prompt-queue .row {
     flex-wrap: wrap;
   }
