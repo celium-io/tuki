@@ -176,7 +176,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(id, {
       sessions: saved ? [{ ...saved, cwd: params.cwd }] : [],
     });
-  if (method === "session/set_title") reply(id, { title: params.title.trim() });
+  if (method === "session/set_title") {
+    const log = join(cwd, "titles.jsonl");
+    if (existsSync(log)) appendFileSync(log, JSON.stringify(params.title) + "\n");
+    reply(id, { title: params.title.trim() });
+  }
   if (method === "session/set_config_option" && params.configId === "model") {
     const gate = join(cwd, ".hold-rejected-model");
     if (existsSync(gate)) {
@@ -740,7 +744,18 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
-    if (text === "checkpoint" || text === "before checkpoint") {
+    if (text === "Show swatch") {
+      say("Swatch attached");
+      update({
+        sessionUpdate: "agent_message_chunk",
+        content: {
+          type: "image",
+          mimeType: "image/png",
+          data: readFileSync(join(cwd, "swatch.png")).toString("base64"),
+        },
+      });
+      say("Swatch finished");
+    } else if (text === "checkpoint" || text === "before checkpoint") {
       update({
         sessionUpdate: "agent_message_chunk",
         messageId: "answer-id",

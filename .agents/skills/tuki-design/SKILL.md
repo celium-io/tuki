@@ -72,7 +72,7 @@ Check the shared client in desktop and web layouts, including a 320 CSS pixel vi
 
 A closing menu can restore focus to its trigger after the user has moved to a tab or closed it. In the [right panel keyboard tests](../../../e2e/conversations/side-tabs.spec.ts), press ArrowLeft or Delete before the menu finishes closing. Check that the selected tab or sidebar opener still receives the next key and that Escape from the menu still returns focus to the trigger.
 
-Closing the final tab left focus on the document because there was no neighbor. Restore the opener after a local dismissal, once compact layouts reveal it. In the [side tab tests](../../../e2e/conversations/side-tabs.spec.ts), check the next Tab. Closing a shared chat leaves it open in another window. Archive it separately and check that the tab disappears without moving that window’s focus.
+Closing the final tab left focus on the document because there was no neighbor. Restore the opener after a local dismissal, once compact layouts reveal it. In the [side tab tests](../../../e2e/conversations/side-tabs.spec.ts), wait for the first reply in both viewers before checking that Tab reaches **Copy**. An empty composer can still have a queued prompt whose review button comes first. Closing a shared chat leaves it open in another window. Archive it separately and check that the tab disappears without moving that window’s focus.
 
 Reopen same-title chats in reverse order and match each tab, menu choice and close button to its draft without putting draft text in the label. A visible prefix broke typeahead. Give each menu item a unique search value starting with its title and press the first letter twice to reach both chats.
 

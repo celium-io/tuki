@@ -39,6 +39,8 @@ A direct model change once left a rejection above every thread. Use the selected
 
 ## Choose the owner
 
+Markdown export once kept prompt images but replaced reply images with file types. Check both standalone media and images grouped by message ID in the [export tests](../../../libs/client/src/chat/exportImages.test.ts). In the [sharing journey](../../../e2e/conversations/export-images.spec.ts), compare distinct image bytes in the saved and downloaded files after reloading. A visible image in chat alone cannot prove that the export kept it.
+
 Start with the [shared client](../../../libs/client/README.md) and [shared state rules](../../../AGENTS.md#shared-state). Trace the action from the screen through the typed command, Rust authorization, durable change and resulting view. Keep one implementation of chat, composer, approvals, diffs and transport in `libs/client`. Adapt navigation to screen size. Keep native capabilities in the [mobile shell](../../../apps/mobile/README.md). A separate renderer needs a measured bottleneck, a comparison on the same device and explicit agreement on the trade-off.
 
 Check actions on the smallest supported screen with touch and the keyboard visible. An agent can start between pressing and releasing Send. Keep background preparation quiet. Show queued-send progress above the composer after the user sends. The [phone test](../../../e2e/pairing/phone.spec.ts) holds startup open, checks that Send stays in place and verifies that pressing its original location queues the prompt for both viewers. Hide unavailable controls and enforce permissions in Rust. Check a rejected request through the socket. A hidden button cannot enforce access.
@@ -104,6 +106,8 @@ For the project board, keep creation order separate from elapsed time. Starting 
 An agent once changed a shared shortcut and created recurring work without a visible source. In [agent changes](../../../e2e/conversations/agent-changes.spec.ts), undo one setting from the second viewer, pause the schedule and reload. Check the server’s [workspace tool tests](../../../apps/server/tests/integration/agents/agent-tools.test.ts) for intervening edits and durable attribution. Derive the creator’s title from visible threads so a deleted thread never exposes its old title.
 
 ## Protect unfinished edits
+
+A stale Rename dialog once overwrote a newer title. Pass the reviewed thread to the command and compare its title in Rust before contacting the agent. In the [rename journey](../../../e2e/conversations/rename.spec.ts), deliver and delay title changes, keep the attempted text, then check the exact agent requests after cancellation and a reviewed retry. The [thread action tests](../../../apps/server/tests/integration/conversations/thread-actions.test.ts) check both matching threads after restart.
 
 **Add to chat** once copied an unseen answer into a replacement draft. Bind every return action to the rendered child answer and parent draft. Remove a mention only with the successful append. In the [side answer journey](../../../e2e/conversations/side-answers.spec.ts), delay incoming frames while another viewer changes either value. Verify the draft on all three viewers and after reload. Compact layouts hide the main pane, so check the warning in the visible side chat and retry without reloading. Only the original warning should clear.
 
@@ -245,7 +249,11 @@ In the [pending lookup story](../../../libs/client/src/chat/PromptTools.stories.
 
 The suggestion list once consumed Enter with no match and ranked descriptions before command names. Use the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts) to check the inserted text and the actual reply. The [file reference test](../../../e2e/conversations/references.spec.ts) once read the old draft before Send finished. With no match, wait for the literal text in the agent reply and an empty composer before typing again. Check the single sent message from the other viewer after completing a matching reference.
 
-Keep the textarea native while typing. Rewriting its default value split undo into characters. Test undo after replacing a draft, including pasted files and the draft another viewer sees.
+Keep the textarea native while typing. Rewriting its default value split undo into characters. Assigning a new value let Chromium undo an IME replacement into another draft. Reset the edited textarea at draft boundaries. In the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts), replace one composition with another, edit from a second viewer and check Undo and Redo through reload. Check [Reuse prompt with a pasted file](../../../e2e/conversations/composer.spec.ts) and dismiss [Use original](../../../e2e/conversations/dictation.spec.ts) on replacement even when the button has focus.
+
+Send advances the draft generation even if the displayed text stays the same. Undo once restored deleted text after sending a [pinned phrase](../../../e2e/conversations/phrases.spec.ts) from an empty field. Check that case and hold the Send reply while replacing the message. Keep the next draft and its selection even if focus moves to **Attach**. Undo must leave the sent text out.
+
+After a synced replacement, find **Message** again. The [Application story](../../../libs/client/src/app/Application.stories.tsx) once tried to clear the detached textarea after cancelling Archive. Check the replacement text before clearing the current field and verify it empties.
 
 Selection and visibility differ. A hidden window or an inactive host can keep its connection open. Report only the visible main and side conversations, clear the report on host switches and check the unread dot from a second viewer in [turn state](../../../e2e/conversations/turn-state.spec.ts).
 
