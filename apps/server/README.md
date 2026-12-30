@@ -25,7 +25,6 @@ Run these from the repository root with Node.js 26 on `PATH`. Cargo uses Node to
 | `moon run server:test` | Runs Rust unit and WebSocket integration tests |
 | `moon run server:integration` | Runs the six Node integration areas against the server binary |
 | `moon run server:test-browser` | Drives a real headless Chromium through the MCP tools. The first run downloads Chrome for Testing. On Linux, [check its libraries first](../docs/src/content/docs/guides/headless.mdx#prepare-browser-tabs-on-linux). |
-| `moon run server:test-relay` | Tests the local phone relay with fake APNs and FCM senders |
 | `moon run server:lint` | Runs Clippy with warnings denied |
 | `moon run server:lint-ts server:format-ts` | Checks every server TypeScript file with Oxlint and Prettier, including nested test peers and the browser script |
 | `moon run server:format` | Checks `rustfmt` |
@@ -87,7 +86,7 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | [Project activity](src/runtime/conversations/work.rs) | Reconcile explicit tasks with structured plans and observed turn events. Bind delegated edits to the active run even when the list is empty. Let viewers close agent tasks without claiming the agent resumed work. Match duplicate plan labels once each. Replacing a plan must never transfer an old dependency to a new label. Keep [process measurements](src/runtime/viewers/resources.rs) on demand, check ownership after sampling and refresh terminal data independently of host CPU. |
 | [Task dependencies](src/runtime/conversations/task/graph.rs) | Link durable run IDs. A later run in the same child has its own blockers. Save only the receipt so changing a link never dispatches a queued prompt or sends the final answer again. Check both viewers and restart in the [delegation tests](tests/integration/agents/delegation.test.ts). |
 | [Steering](src/agent/steering.rs) | Deliver a direction to an eligible running prompt. A rejected or uncertain response must leave queued messages alone. |
-| `src/runtime/viewers/push.rs`, [`notifications/`](notifications/README.md) | Optional loopback relay for approval and completion alerts |
+| `src/runtime/viewers/push.rs` | Sends approval and completion events to the optional [phone relay](../push-relay/README.md) on loopback |
 | `src/session.rs`, `src/session/` | Viewer-facing half of a live session, including cancellation and permission replies |
 | `src/agent.rs`, `src/agent/` | Typed ACP transport, prompt submission and agent management |
 | `src/runtime/conversations/predictions.rs`, `src/agent/predict.rs` | Prompt suggestions from a picked model: when to ask, and the isolated session that answers |

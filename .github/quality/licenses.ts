@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 const allowed = new Set([
   "0BSD",
@@ -72,6 +73,25 @@ export function violations(report: LicenseReport) {
   return found.sort();
 }
 
+// The relay is installed outside the pnpm workspace. Inspect every locked package,
+// including nested and optional packages that may be absent on this runner.
+export function relayViolations(
+  packages: Record<string, { version: string; license?: string; name?: string }>,
+) {
+  const report: LicenseReport = Object.create(null);
+  for (const [path, pkg] of Object.entries(packages)) {
+    if (!path) continue;
+    const name = pkg.name ?? path.split("node_modules/").at(-1)!;
+    const { version } = pkg;
+    // limiter 1.1.5 declares MIT in the legacy licenses array and LICENSE.txt.
+    const license = pkg.license ?? (name === "limiter" && version === "1.1.5" ? "MIT" : "Unknown");
+    // The private npm install retains the Blue Oak notice in lru-cache.
+    if (name === "lru-cache" && version === "11.6.8" && license === "BlueOak-1.0.0") continue;
+    (report[license] ??= []).push({ name, versions: [version] });
+  }
+  return violations(report);
+}
+
 if (import.meta.main) {
   const report: LicenseReport = JSON.parse(
     execSync("pnpm licenses list --prod --json --recursive", {
@@ -79,7 +99,8 @@ if (import.meta.main) {
       maxBuffer: 64 * 1024 * 1024,
     }),
   );
-  const found = violations(report);
+  const relay = JSON.parse(readFileSync("apps/push-relay/package-lock.json", "utf8"));
+  const found = [...violations(report), ...relayViolations(relay.packages)];
   for (const line of found) console.error("License not allowed: " + line);
   process.exitCode = found.length ? 1 : 0;
 }

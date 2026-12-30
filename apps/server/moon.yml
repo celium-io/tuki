@@ -102,7 +102,9 @@ tasks:
       - "tests/integration/pairing/*.test.ts"
       - "src/runtime/viewers/phones/devices.rs"
       - "/libs/testing/{phone-host,linked-hosts}.ts"
-      - "notifications/relay.ts"
+      - "/apps/push-relay/relay.ts"
+      - "/apps/push-relay/tests/receiver.ts"
+      - "/apps/push-relay/package.json"
 
   integration-projects:
     command: "node --test --test-concurrency=4 tests/integration/projects/*.test.ts"
@@ -136,11 +138,6 @@ tasks:
       - "src/runtime/automation/workflows/run.rs"
       - "/libs/testing/phone-host.ts"
 
-  test-relay:
-    command: "node --test notifications/relay.test.ts"
-    toolchains: [node]
-    inputs: ["notifications/*.ts"]
-
   typecheck:
     options:
       cache: true
@@ -159,7 +156,6 @@ tasks:
       - "/libs/client/package.json"
       - "/libs/client/src/**/*"
       - "!/libs/client/**/*.test.ts"
-      - "notifications/*.ts"
       - "tsconfig.json"
       - "/tsconfig.base.json"
       - "/package.json"

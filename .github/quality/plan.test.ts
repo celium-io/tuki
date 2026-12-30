@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { integrationSuites } from "./mutations.ts";
-import { plan, localMutations, localPlan } from "./plan.ts";
+import { plan, localMutations, localPlan, packageAffected } from "./plan.ts";
 import { shouldPublish } from "./nightly.ts";
 import { isParentMoonSetting } from "./repository/config.ts";
 
@@ -79,6 +79,7 @@ function workspace(root: string) {
     "apps/docs",
     "apps/mobile",
     "apps/server",
+    "apps/push-relay",
     "apps/web",
     "apps/website",
     "libs/client",
@@ -160,9 +161,12 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/mobile/main.ts",
     "apps/mobile/android/app/build.gradle",
     "apps/mobile/ios/App/App/App.swift",
-    "apps/server/notifications/relay.ts",
-    "apps/server/notifications/relay.test.ts",
-    "apps/server/notifications/README.md",
+    "apps/push-relay/relay.ts",
+    "apps/push-relay/relay.test.ts",
+    "apps/push-relay/tests/deployment.test.ts",
+    "apps/push-relay/tests/receiver.ts",
+    "apps/push-relay/package-lock.json",
+    "apps/push-relay/README.md",
     "apps/server/src/runtime/viewers/phones/tests.rs",
     "apps/server/src/runtime/viewers/phones/devices/tests.rs",
     "apps/server/src/app_definition/tests.rs",
@@ -248,6 +252,24 @@ test("nightlies compare the entire package against the last published preview", 
   assert.equal(build(bundled, change(guide)), true, "Moon package inputs override the skip");
   writeFileSync(config, "tasks: [");
   assert.equal(build(app, docs), true, "a broken task graph cannot justify skipping");
+});
+
+test("relay upgrades check the standalone install and fail closed without pairing inputs", () => {
+  using repo = mkdtempDisposableSync(join(tmpdir(), "relay-plan-"));
+  const { file, commit, initial } = workspace(repo.path);
+  const manifest = "apps/push-relay/package.json";
+  copyFileSync(new URL("../../" + manifest, import.meta.url), file(manifest));
+  const upgrade = commit();
+  assert.deepEqual(plan(initial, upgrade, repo.path), plan());
+  assert.equal(packageAffected(initial, upgrade, repo.path), false);
+  const config = file("apps/server/moon.yml");
+  writeFileSync(
+    config,
+    readFileSync(config, "utf8").replace("/apps/push-relay/relay.ts", "missing.ts"),
+  );
+  const missing = commit();
+  writeFileSync(file("apps/push-relay/relay.ts"), "export {}");
+  assert.deepEqual(plan(missing, commit(), repo.path), plan());
 });
 
 test("documentation tooling and contributor guidance keep their checks in mixed PRs", (t) => {
@@ -616,8 +638,27 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     mutations: ["hosts boards"],
   });
   assert.deepEqual(change("e2e/pairing/hosts.spec.ts"), browser);
-  assert.deepEqual(change("apps/server/notifications/relay.ts"), full);
-  assert.deepEqual(change("apps/server/notifications/relay.test.ts"), full);
+  const relay = { ...node, coverage: "none" };
+  assert.deepEqual(change("apps/push-relay/relay.test.ts"), relay);
+  assert.deepEqual(change("apps/push-relay/tests/deployment.test.ts"), relay);
+  assert.deepEqual(change("apps/push-relay/tests/receiver.ts"), node);
+  assert.deepEqual(change("apps/push-relay/package-lock.json"), {
+    ...relay,
+    licenses: true,
+    groups: ["verify-node"],
+  });
+  assert.deepEqual(selection("apps/push-relay/relay.ts").groups, [
+    { name: "verify-static", targets: "push-relay:format push-relay:lint push-relay:typecheck" },
+    {
+      name: "verify-node",
+      targets: "push-relay:test push-relay:test-deployment server:integration-pairing",
+    },
+  ]);
+  assert.deepEqual(change("apps/push-relay/relay.ts", "apps/mobile/watch.ts"), {
+    ...node,
+    mutations: ["watch"],
+  });
+  assert.deepEqual(change("apps/push-relay/unknown.ts"), full);
   assert.deepEqual(change("apps/web/public/manifest.webmanifest"), shell);
   assert.deepEqual(change("apps/web/public/sw.js"), shell);
   assert.deepEqual(change("apps/web/public/icon-192.png"), shell);
@@ -686,7 +727,7 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
       "README.md",
       "apps/desktop/README.md",
       "apps/mobile/README.md",
-      "apps/server/notifications/README.md",
+      "apps/push-relay/README.md",
       "e2e/README.md",
     ),
     {
@@ -1137,9 +1178,9 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     moved.groups.map((group) => group.targets),
     [
       "root:verify-backend",
-      "server:typecheck server:format-ts server:lint-ts cli:format-ts cli:lint-ts cli:typecheck client:format client:lint client:typecheck web:format web:lint web:typecheck desktop:format desktop:lint desktop:typecheck e2e:format e2e:lint e2e:typecheck testing:format testing:lint testing:typecheck packaging:format packaging:lint packaging:typecheck root:format root:lint root:typecheck mobile:format mobile:lint mobile:typecheck mobile:build",
+      "server:typecheck server:format-ts server:lint-ts cli:format-ts cli:lint-ts cli:typecheck client:format client:lint client:typecheck web:format web:lint web:typecheck desktop:format desktop:lint desktop:typecheck e2e:format e2e:lint e2e:typecheck testing:format testing:lint testing:typecheck packaging:format packaging:lint packaging:typecheck root:format root:lint root:typecheck push-relay:format push-relay:lint push-relay:typecheck mobile:format mobile:lint mobile:typecheck mobile:build",
       "desktop:test-storybook",
-      "client:test web:test web:test-startup cli:test-startup desktop:test desktop:test-startup mobile:test testing:test e2e:test web:integration mobile:integration server:integration-agents server:integration-pairing server:integration-workflows",
+      "client:test web:test web:test-startup cli:test-startup desktop:test desktop:test-startup push-relay:test push-relay:test-deployment mobile:test testing:test e2e:test web:integration mobile:integration server:integration-agents server:integration-pairing server:integration-workflows",
       "server:integration-conversations server:integration-projects server:integration-workspace",
       "e2e:run -- --shard=1/3",
       "e2e:run -- --shard=2/3",
