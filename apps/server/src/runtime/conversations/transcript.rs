@@ -209,14 +209,13 @@ impl Thread {
                 if self.meta.fields["customTitle"] != true
                     && (kind == "sessionTitle" || m["titleChanged"] == true)
                 {
-                    self.meta.fields["title"] = json!(
-                        m["title"]
-                            .as_str()
-                            .map(|s| s.replace('`', ""))
+                    let title = m["title"].as_str().map(|s| s.replace('`', ""));
+                    self.update_title(
+                        title
                             .as_deref()
                             .map(str::trim)
                             .filter(|s| !s.is_empty())
-                            .unwrap_or("New thread")
+                            .unwrap_or("New thread"),
                     );
                 }
                 if m["timeChanged"] == true {
@@ -452,6 +451,31 @@ impl Thread {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn organization_review_expires_only_when_the_displayed_title_changes() {
+        let mut thread = Thread::new(
+            json!({"id":"chat","workspace":"project","provider":"agent","title":"Orchid"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        let original = thread.organization_revision.clone();
+        thread.content(json!({"type":"sessionTitle","title":" `Orchid` "}), false);
+        assert_eq!(thread.organization_revision, original);
+        thread.content(
+            json!({"type":"sessionInfo","titleChanged":true,"title":"Plum"}),
+            false,
+        );
+        let renamed = thread.organization_revision.clone();
+        assert_ne!(renamed, original);
+        thread.rename("Orchid".into()).unwrap();
+        assert_ne!(thread.organization_revision, renamed);
+        assert_ne!(thread.organization_revision, original);
+        let custom = thread.organization_revision.clone();
+        thread.content(json!({"type":"sessionTitle","title":"Gold"}), false);
+        assert_eq!(thread.organization_revision, custom);
+    }
 
     #[test]
     fn changed_replies_cannot_reassign_launch_receipts() {

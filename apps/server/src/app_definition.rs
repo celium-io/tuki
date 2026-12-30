@@ -52,7 +52,7 @@ fn identifier(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
 }
 
-fn label(name: &str) -> bool {
+pub(crate) fn label(name: &str) -> bool {
     !name.trim().is_empty() && name.chars().count() <= 80 && !name.contains(char::is_control)
 }
 

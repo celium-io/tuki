@@ -6,6 +6,7 @@ import { ShareAttachments } from "./PromptQueue";
 import { ThreadDestination, useDestination } from "./ThreadDestination";
 import { PromptAttachments } from "./PromptAttachments";
 import { useChats } from "./store";
+import { ReplyLost } from "../platform/platform";
 import {
   setupWorkspace,
   workspaceFrame,
@@ -126,6 +127,7 @@ export const ShareFiles = meta.story({
     await expect(canvas.getByLabelText("Attach")).toHaveFocus();
     const action = {
       type: "sendAttachments" as const,
+      share: { id: expect.any(String), revision: 1 },
       targetId: "other",
       targetTitle: "Review notes",
       targetProvider: "codex",
@@ -188,17 +190,60 @@ export const ShareFilesFailed = meta.story({
   beforeEach() {
     draftWithNotes();
     useChats.setState((state) => ({
-      threads: { ...state.threads, other: { ...thread, id: "other", title: "Planning" } },
+      threads: {
+        ...state.threads,
+        other: { ...thread, id: "other", title: "Planning", lastShare: null },
+      },
     }));
   },
   render: () => <CurrentConversation />,
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByLabelText("Attach"));
-    await userEvent.click(
-      await within(document.body).findByRole("menuitem", { name: "Share files" }),
+    async function choose() {
+      await userEvent.click(canvas.getByLabelText("Attach"));
+      await userEvent.click(
+        await within(document.body).findByRole("menuitem", { name: "Share files" }),
+      );
+      const target = canvas.getByLabelText("Destination thread");
+      await userEvent.selectOptions(target, "other");
+      return target;
+    }
+    const { threads } = useChats.getState();
+    const other = threads.other!;
+    await choose();
+    request.mockRejectedValueOnce(new ReplyLost());
+    await userEvent.click(canvas.getByText("Copy to draft"));
+    await expect(await canvas.findByText("Retry copy to draft")).toBeEnabled();
+    useChats.setState({ threads: { ...threads, other: { ...other, handoffPosition: 2 } } });
+    await waitFor(() => expect(canvas.queryByText("Retry copy to draft")).toBeNull());
+    const lastShare = { id: crypto.randomUUID(), revision: 2 };
+    useChats.setState({ threads: { ...threads, other: { ...other, lastShare } } });
+    await waitFor(() =>
+      expect(canvas.getByText(/Check the destination before sharing again/)).toBeVisible(),
     );
-    const target = canvas.getByLabelText("Destination thread");
-    await userEvent.selectOptions(target, "other");
+    await expect(canvas.queryByText("Retry copy to draft")).toBeNull();
+    useChats.setState({
+      threads: { ...threads, other: { ...other, title: "Revised", lastShare } },
+    });
+    await expect(await canvas.findByText("Revised")).toBeVisible();
+    await expect(canvas.getByText("#other")).toBeVisible();
+    await userEvent.click(canvas.getByText("I checked the destination"));
+    await expect(request).toHaveBeenCalledTimes(1);
+
+    // An older host could have applied the request before upgrading.
+    useChats.setState({ threads: { ...threads, other: { ...other, lastShare: undefined } } });
+    await choose();
+    request.mockRejectedValueOnce(new ReplyLost());
+    await userEvent.click(canvas.getByText("Send copy"));
+    await expect(await canvas.findByText("I checked the destination")).toBeEnabled();
+    useChats.setState({ threads: { ...threads, duplicate: { ...other, id: "duplicate" } } });
+    await expect(await canvas.findByText("#other")).toBeVisible();
+    await expect(canvas.queryByText("Retry send")).toBeNull();
+    await userEvent.click(canvas.getByText("I checked the destination"));
+    await expect(request).toHaveBeenCalledTimes(2);
+    useChats.setState({ threads });
+    request.mockClear();
+
+    const target = await choose();
     const message = canvas.getByLabelText("Message with files");
     await userEvent.type(message, "Read this");
     request.mockRejectedValueOnce(new Error("Could not copy files. Try again."));
@@ -206,6 +251,7 @@ export const ShareFilesFailed = meta.story({
     await expect(request).toHaveBeenCalledExactlyOnceWith(
       threadCommand({
         type: "sendAttachments",
+        share: { id: expect.any(String), revision: 1 },
         targetId: "other",
         targetTitle: "Planning",
         targetProvider: "codex",
