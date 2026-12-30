@@ -158,7 +158,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
-- In the [paired commit draft test](../../../e2e/pairing/workspace.spec.ts), wait for the new thread to show the intended project path before opening **Changes**. The previous thread also offers that button. A late switch can close the panel before the test enters a commit message.
+- In the [paired commit draft test](../../../e2e/pairing/workspace.spec.ts), start in **No Project**, then wait for the intended project path before opening **Changes**. Pairing can already show that path. A late switch can close the panel before the test enters a commit message.
 - A path-only Stage fixture failed to parse before the phone access check ran. Build [permission cases](../../../apps/server/src/runtime/viewers/phones/tests.rs) with typed actions so new required fields break the build. Test malformed requests separately over the socket and run the server unit tests as well as the paired workspace journey.
 - Stage once accepted a newer file at the same path. In the [index tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), change a reviewed blob, its staged base and the clean filter output. Compare the whole index and committed files. In [paired review](../../../e2e/conversations/work-summary.spec.ts), stage and unstage from another viewer with a diff open and check the count through zero. A partially staged file offers both actions. Wait for the staged row to disappear and check the index before staging again.
 

@@ -186,6 +186,10 @@ test("a revoked workspace's commit draft cannot block Reload after pairing again
       project,
     );
     await pair(desktop, page, false);
+    await button(page, "New thread in No Project").click();
+    await expect(page.locator(".welcome h1").getByRole("button")).toHaveAccessibleName(
+      "What’s on your mind?",
+    );
     await button(page, "New thread in trails").click();
     await expect(page.locator(".welcome h1")).toHaveAttribute("title", project);
     await button(page, "Changes").click();
