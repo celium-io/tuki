@@ -249,6 +249,8 @@ Keep socket lifecycle, draft acknowledgements and incoming patches in [transport
 
 ### Refreshing the open workspace
 
+**Quote selection** once added unrelated text after a refresh reused old offsets. Keep the selection only for unchanged text and restore scrolling after CodeMirror measures the lines. In the [quote journey](../../../e2e/conversations/quote-selection.spec.ts), replace the selection or insert a line above it. Try quoting before and after reselecting. Check the draft and attachment in the other viewers and the reading position in a long file.
+
 A tool once wrote a file while an open panel kept its navigation-time result. Refresh the current query in place after folder activity and on focus. Keep unsaved text and its original comparison value separate from the latest read. Run the workspace disk journey in web and Electron with a tool held open, an outside edit and a filtered list scrolled past the first screen. Check the file on disk, draft, focus, scroll position and mounted row count.
 
 A restricted phone omits file access. A default of true once let **Next unread** target a disabled row. In the [review journey](../../../e2e/pairing/review.spec.ts), check an all-untracked project, then complete the permitted staged and working diffs. Check the count and destination under a filter and clear it to recover the other marks. Filter before grouping folders. Hiding the first file in a parent folder once made navigation skip the first visible match in a nested folder.
