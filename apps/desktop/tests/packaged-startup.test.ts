@@ -19,8 +19,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { WorkspaceCommand } from "@tuki/protocol";
-import type { ProjectList } from "@tuki/client/shared/session";
-import type { Snapshot, View } from "@tuki/testing/workspace-rpc";
+import { connectViewer, waitForViewer } from "@tuki/testing/workspace-rpc";
 import { after, before, test, type TestContext } from "node:test";
 import { launchServer, sourceRuntime } from "../src/main/launcher.ts";
 import metadata from "../package.json" with { type: "json" };
@@ -139,13 +138,6 @@ async function connect(
   assert.ok(server?.stop);
   const { url, token } = await server.endpoint();
   const socket = new WebSocket(url);
-  const replies = new Map<number, { error?: string; value: unknown }>();
-  const views: View[] = [];
-  socket.onmessage = ({ data }) => {
-    const reply = JSON.parse(data);
-    if (reply.view) views.push(reply.view);
-    if (reply.id) replies.set(reply.id, reply);
-  };
   let closed = false;
   async function close() {
     if (closed) return;
@@ -158,23 +150,15 @@ async function connect(
     assert.equal(existsSync(join(main.dataDir, "running.json")), false);
   }
   t.after(close);
-  await once(socket, "open");
-  socket.send(JSON.stringify({ token, selected, lastSaved }));
-  await once(socket, "message");
-  let id = 0;
+  const viewer = await connectViewer(socket, { token, selected, lastSaved });
   return {
     url,
     endpoint: server.endpoint,
-    view: views[0] as Snapshot,
-    views,
+    view: viewer.views[0],
+    views: viewer.views,
     close,
-    async request<T = unknown>(command: WorkspaceCommand) {
-      socket.send(JSON.stringify({ id: ++id, command }));
-      await t.waitFor(() => assert.ok(replies.has(id)), { timeout: 15000 });
-      const reply = replies.get(id);
-      assert.ok(reply);
-      assert.equal(reply.error, undefined);
-      return reply.value as T;
+    request<C extends WorkspaceCommand>(command: C) {
+      return waitForViewer(AbortSignal.timeout(15000), viewer.request(command));
     },
   };
 }
@@ -228,7 +212,12 @@ for (const custom of [false, true]) {
     assert.deepEqual(projectFolders, [
       { id: null, name: "No Project", primary: false, kind: "scratch", root: scratch },
     ]);
-    assert.deepEqual(await first.request({ type: "projects" }), {
+    const [projects, agents] = await Promise.all([
+      first.request({ type: "projects" }),
+      first.request({ type: "agents" }),
+    ]);
+    assert.deepEqual(agents, []);
+    assert.deepEqual(projects, {
       root: scratch,
       projects: [scratch],
     });
@@ -664,10 +653,7 @@ test("desktop follows a browser that starts and stops after the server", async (
   }
   await writeFile(file, "{");
   await checkOrigin();
-  assert.equal(
-    (await host.request<ProjectList>({ type: "projects" })).root,
-    host.view.projectFolders[0]!.root,
-  );
+  assert.equal((await host.request({ type: "projects" })).root, host.view.projectFolders[0]!.root);
 });
 
 test("packaged desktop starts and stops its bundled browser with the server", async (t) => {
@@ -873,10 +859,7 @@ test("profile and workspace overrides are honored while missing runtime files fa
   const main = await desktop(undefined);
   assert.equal(main.dataDir, process.env.TUKI_DATA_DIR);
   const host = await connect(t, main);
-  assert.equal(
-    (await host.request<ProjectList>({ type: "projects" })).root,
-    process.env.TUKI_WORKSPACE,
-  );
+  assert.equal((await host.request({ type: "projects" })).root, process.env.TUKI_WORKSPACE);
   await host.close();
   assert.equal(main.runtime.node, join(process.resourcesPath, bundledNode));
   await rm(join(process.resourcesPath, bundledNode));

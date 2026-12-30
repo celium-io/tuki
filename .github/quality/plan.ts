@@ -240,20 +240,51 @@ function covered(path: string, has: HasTask) {
       return false;
     if (/^libs\/testing\/(?:server|viewer)\.ts$/.test(path) && !browser) return false;
     if (/^libs\/testing\/(?:workspace-rpc|server|viewer|threads|workspace)\.ts$/.test(path))
-      return integration && desktopStartup && has("web:typecheck") && has("mobile:typecheck");
+      return (
+        integration &&
+        desktopStartup &&
+        cliStartup &&
+        has("web:typecheck") &&
+        has("mobile:typecheck")
+      );
     if (path === "libs/testing/paths.ts" || path === "libs/testing/server-environment.ts")
       return (
         integration &&
+        cliStartup &&
         desktopStartup &&
         browser &&
         webStartup &&
         has("web:typecheck") &&
         has("mobile:typecheck")
       );
+    if (path === "libs/testing/peers/capabilities.ts")
+      return integration && desktopStartup && browser && has("root:verify-backend");
+    if (path === "libs/testing/peers/session-options.ts")
+      return (
+        coverage &&
+        browser &&
+        ["agents", "projects", "workflows"].every((area) => has("server:integration-" + area))
+      );
+    if (path === "libs/testing/peers/own-suggestions.ts")
+      return (
+        coverage && has("server:integration-projects") && has("server:integration-conversations")
+      );
+    if (/\/peers\/(?:failures|predictions|prompt|steering|suggestions)\.ts$/.test(path))
+      return (
+        coverage &&
+        browser &&
+        has("server:integration-conversations") &&
+        (!path.endsWith("/prompt.ts") ||
+          (cliStartup && has("cli:test-package") && has("desktop:test-package")))
+      );
     if (path === "libs/testing/peers/app.ts") return has("server:integration-workspace") && browser;
     if (/\/peers\/(?:agent|github)\.ts$/.test(path))
       return integration && desktopStartup && browser;
-    return /\/(?:browser-flow|desktop|phone-browser|scripted-workspace)\.ts$/.test(path) && browser;
+    return (
+      /^e2e\/fixtures\/(?:account|display|question|browser-flow|desktop|phone-browser|scripted-workspace)\.ts$/.test(
+        path,
+      ) && browser
+    );
   }
   if (path.startsWith("libs/client/") && testSource.test(path))
     return has("client:typecheck") && has("client:test") && coverage;
@@ -280,12 +311,11 @@ function covered(path: string, has: HasTask) {
     );
   if (path.startsWith("apps/server/")) {
     return (
-      (path !== "apps/server/tests/prompt.ts" || cliStartup) &&
       (!path.startsWith("apps/server/src/") || (cliStartup && webStartup)) &&
       has("root:verify-backend") &&
       coverage &&
       has("root:mutations") &&
-      (/^apps\/server\/tests\/.+\.rs$/.test(path) ||
+      (/^apps\/server\/tests\/(?:.+\.rs|agent\.ts|extensions\.ts)$/.test(path) ||
         ((featureSuites(path) ?? integrations).every(has) && desktopStartup && browser))
     );
   }
@@ -338,6 +368,9 @@ function affectedTasks(paths: string[], cwd: string) {
     "LC_ALL",
     "RUNNER_OS",
     "RUNNER_ARCH",
+    "GITHUB_ACTIONS",
+    "RUNNER_ENVIRONMENT",
+    "TUKI_TEST_INSTALLER",
     "TUKI_CHECK_RUNTIME",
     "TUKI_MOBILE_PUSH",
     "TUKI_COVERAGE",

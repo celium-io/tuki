@@ -39,6 +39,8 @@ A single draft edit once rebuilt every summary and searched the selected history
 
 The [prompt harness](tests/integration/conversations/prompt-harness.ts) starts a separate server and profile per test. Delivery, [recovery](tests/integration/conversations/prompt-recovery.test.ts) and [rewind](tests/integration/conversations/prompt-rewind.test.ts) run in separate files so the existing conversation workers can share the work. Keep each mutation pointed at the one file containing its assertion. Node counts an extra passing file when no test name matches there.
 
+The [raw frame test](tests/integration/conversations/prompt.test.ts) sends a patch and an unrelated reply before a rejection in the same read. A truthiness check once accepted an empty error. Check for a string, preserve unknown codes and accept falsy success values.
+
 For live steering, [the v1 adapter check](src/agent/steering.rs) uses `semver` and the advertised extension flag together. Older adapters can start another turn on idle or interrupt a running tool despite advertising support. Keep the idle refusal and verify the [scripted steering cases](tests/integration/conversations/steering.test.ts) when changing version ranges.
 
 An adapter can write the steering reply and prompt result together. Polling separate futures can discard an earlier acceptance when the prompt finishes. Register ordered callbacks before sending both requests and save an accepted direction before releasing the callback. Never wait for another ACP message inside it. The single-write tests check both reply orders and the reopened transcript.
@@ -97,7 +99,7 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | [`src/storage/sqlite/apps.rs`](src/storage/sqlite/apps.rs) | Store app drafts and published definitions independently of threads. Check the app revision inside the write transaction. Publishing and restoring append versions. |
 | [`src/storage/sqlite/apps/records.rs`](src/storage/sqlite/apps/records.rs) | Resolve each record operation against a published view. Store complete records and their references together. Return only visible fields. |
 | `tests/websocket.rs`, `tests/websocket/` | End-to-end protocol checks against a real listener |
-| `tests/*.ts`, `tests/proxy/` | Scripted ACP peers and the proxy relay that the WebSocket tests launch |
+| `tests/*.ts`, `tests/proxy/` | Rust-only ACP peers and the proxy relay. [Shared peers](../../libs/testing/peers) also serve Node and Playwright tests |
 | [`tests/integration/`](tests/integration) | WebSocket and scripted ACP scenarios with test-only Node dependencies |
 | `tests/browser.rs` | Ignored-by-default Chromium tests run by `server:test-browser` |
 

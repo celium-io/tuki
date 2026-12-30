@@ -196,7 +196,7 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/server/tests/integration/conversations/prompt.test.ts",
     "libs/testing/peers/agent.ts",
     "e2e/playwright.config.ts",
-    "apps/server/tests/prompt.ts",
+    "libs/testing/peers/prompt.ts",
   ])
     change(path);
   assert.equal(
@@ -380,7 +380,7 @@ test("dependency and policy changes keep both license checks", () => {
   }
 });
 
-test("Moon selects the required checks from the actual PR diff", () => {
+test("Moon selects the required checks from the actual PR diff", (t) => {
   using repo = mkdtempDisposableSync(join(tmpdir(), "quality-plan-"));
   const { git, file, commit, initial } = workspace(repo.path);
   let base = initial;
@@ -828,7 +828,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
       result.groups.find((group) => group.name === "verify-node")?.targets,
       [
         ...(web ? ["web:test-startup"] : []),
-        ...(name === "server-environment" ? ["cli:test-startup"] : []),
+        ...(web || rpc.includes(name) ? ["cli:test-startup"] : []),
         "desktop:test-startup",
         ...(name === "viewer" ? ["testing:test-resume"] : []),
         ...(name === "server-environment" ? ["testing:test-resume", "e2e:test-resume"] : []),
@@ -853,6 +853,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
   }
   assert.deepEqual(change("apps/desktop/tests/new-helper.ts"), full);
   assert.deepEqual(change("e2e/fixtures/new-helper.ts"), full);
+  assert.deepEqual(change("libs/testing/peers/account.ts"), full);
   for (const name of ["dictationKey", "spokenWords", "tidySpeech"])
     assert.deepEqual(change("libs/client/src/chat/" + name + ".ts"), {
       ...ui,
@@ -938,21 +939,62 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...backend,
     groups: ["verify-backend", "verify-static", "verify-node", "verify-integration", ...e2e],
   };
-  for (const path of ["apps/server/src/browser/page.ts", "apps/server/tests/capabilities.ts"]) {
+  for (const fixture of ["account", "display", "question"])
+    assert.deepEqual(change("e2e/fixtures/" + fixture + ".ts"), browser);
+  for (const [peer, mutations] of Object.entries({
+    prompt: ["prompt", "failures"],
+    failures: ["failures"],
+    predictions: ["predictions"],
+    steering: ["steering"],
+    suggestions: ["prompt"],
+  })) {
+    const result = selection("libs/testing/peers/" + peer + ".ts");
+    assert.deepEqual(
+      { ...result, groups: result.groups.map((group) => group.name) },
+      { ...shell, mutations },
+      peer,
+    );
+    assert.equal(
+      result.groups.find((group) => group.name === "verify-node")?.targets,
+      (peer === "prompt" ? "cli:test-startup " : "") + "server:integration-conversations",
+      peer,
+    );
+  }
+  assert.deepEqual(change("libs/testing/peers/own-suggestions.ts"), {
+    ...node,
+    groups: [...node.groups, "verify-integration"],
+    mutations: ["delegation predictions projects"],
+  });
+  for (const [path, groups, checks] of [
+    [
+      "apps/server/src/browser/page.ts",
+      serverTs.groups,
+      "server:typecheck server:format-ts server:lint-ts",
+    ],
+    [
+      "apps/server/tests/agent.ts",
+      ["verify-backend", "verify-static"],
+      "server:typecheck server:format-ts server:lint-ts",
+    ],
+    [
+      "libs/testing/peers/capabilities.ts",
+      serverTs.groups,
+      "desktop:typecheck testing:format testing:lint testing:typecheck",
+    ],
+  ] as const) {
     const result = selection(path);
     assert.deepEqual(
       { ...result, groups: result.groups.map((group) => group.name) },
-      serverTs,
+      { ...serverTs, groups },
       path,
     );
-    const checks = result.groups.find((group) => group.name === "verify-static")!;
-    assert.deepEqual(
-      checks.targets.split(" ").filter((task) => task.startsWith("server:")),
-      ["server:typecheck", "server:format-ts", "server:lint-ts"],
+    assert.equal(
+      result.groups.find((group) => group.name === "verify-static")?.targets,
+      checks,
       path,
     );
   }
-  for (const path of ["apps/server/tests/prompt.ts", "apps/server/src/runtime/viewers/admin.rs"]) {
+  for (const path of ["libs/testing/peers/prompt.ts", "apps/server/src/runtime/viewers/admin.rs"]) {
     const result = selection(path);
     assert.equal(result.full, false, path);
     assert.ok(
@@ -993,9 +1035,11 @@ test("Moon selects the required checks from the actual PR diff", () => {
       "delegation",
     ]);
   }
-  assert.deepEqual(change("apps/server/tests/session-options.ts").mutations, [
+  assert.deepEqual(change("libs/testing/peers/session-options.ts").mutations, [
     "session-options",
     "delegation",
+    "session-actions",
+    "workflows",
   ]);
   assert.deepEqual(change("apps/server/src/runtime/conversations/next_model.rs").mutations, [
     "prompt session-options",
@@ -1009,8 +1053,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
   ])
     assert.deepEqual(change("apps/server/src/" + file).mutations, ["prompt"]);
   assert.deepEqual(change("apps/server/src/agent/work.rs").mutations, ["status", "prompt"]);
-  for (const path of ["apps/server/src/agent/steering.rs", "apps/server/tests/steering.ts"])
-    assert.deepEqual(change(path).mutations, ["steering"]);
+  assert.deepEqual(change("apps/server/src/agent/steering.rs").mutations, ["steering"]);
   assert.deepEqual(change("apps/server/src/suggestions.rs"), {
     ...backend,
     mutations: ["prompt"],
@@ -1057,7 +1100,6 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ]);
   assert.deepEqual(change("apps/server/tests/websocket/providers.rs").mutations, ["providers"]);
   assert.deepEqual(change("apps/server/tests/browser.rs").mutations, []);
-  assert.deepEqual(change("apps/server/tests/suggestions.ts").mutations, ["prompt"]);
   git("update-ref", "refs/remotes/origin/main", base);
   const combination = change(
     "apps/server/tests/integration/conversations/prompt.test.ts",
@@ -1109,7 +1151,11 @@ test("Moon selects the required checks from the actual PR diff", () => {
   // Break edges in the base configuration, then change each input on its own.
   const cli = file("apps/cli/moon.yml");
   const cliYaml = readFileSync(cli, "utf8");
-  const cliInputs = ["libs/testing/server-environment.ts", "apps/server/tests/prompt.ts"];
+  const cliInputs = [
+    "libs/testing/server-environment.ts",
+    "libs/testing/peers/prompt.ts",
+    "libs/testing/paths.ts",
+  ];
   writeFileSync(
     cli,
     cliInputs.reduce((text, path) => text.replace(path, "missing.ts"), cliYaml),
@@ -1155,7 +1201,19 @@ test("Moon selects the required checks from the actual PR diff", () => {
   for (const path of missing) assert.deepEqual(change(path), full, path);
   assert.deepEqual(change("apps/docs/src/content/docs/another.mdx"), docs);
 
+  t.mock.property(process, "env", {
+    ...process.env,
+    GITHUB_ACTIONS: "true",
+    RUNNER_ENVIRONMENT: "github-hosted",
+    TUKI_TEST_INSTALLER: "1",
+  });
   const suiteInputs = [
+    ["apps/desktop", "/libs/testing/peers/prompt.ts", "libs/testing/peers/prompt.ts"],
+    [
+      "apps/cli",
+      "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts",
+      "libs/testing/viewer.ts",
+    ],
     ["apps/web", "tests/integration/*.test.ts", "apps/web/tests/integration/pairing.test.ts"],
     ["apps/mobile", "tests/integration/*.test.ts", "apps/mobile/tests/integration/watch.test.ts"],
     [
@@ -1174,7 +1232,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ["e2e", "/apps/desktop/tests/**/*.spec.ts", "apps/desktop/tests/browser/stream.spec.ts"],
     ["libs/client", "src/**/*", "libs/client/src/chat/modelReleases.test.ts"],
     ["apps/server", "src/**/*.ts", "apps/server/src/browser/page.ts"],
-    ["apps/server", "**/*.ts", "apps/server/tests/capabilities.ts"],
+    ["apps/server", "**/*.ts", "apps/server/tests/agent.ts"],
     ["apps/web", "tests/launcher.test.ts", "apps/web/tests/launcher.test.ts"],
     ["apps/web", "host.test.ts", "apps/web/host.test.ts"],
     ["apps/web", "/libs/testing/paths.ts", "libs/testing/paths.ts"],
@@ -1306,5 +1364,19 @@ test("integration selection separates binary prerequisites from the affected are
   assert.deepEqual(selected(run, "apps/server/src/storage/sqlite.rs"), all);
   assert.deepEqual(selected("apps/server/src/new.rs"), all);
   assert.deepEqual(selected("libs/testing/workspace-rpc.ts"), all);
+  assert.deepEqual(selected("libs/testing/peers/capabilities.ts"), all);
+  assert.deepEqual(selected("libs/testing/peers/session-options.ts"), [
+    agents,
+    projects,
+    workflows,
+  ]);
+  assert.deepEqual(selected("libs/testing/peers/own-suggestions.ts"), [conversations, projects]);
+  assert.deepEqual(selected("libs/testing/peers/prompt.ts", devices), [
+    mobile,
+    conversations,
+    pairing,
+    workspaceTests,
+    web,
+  ]);
   assert.deepEqual(selected("libs/client/src/transport/transport.test.ts"), []);
 });

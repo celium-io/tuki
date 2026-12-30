@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { peer, serverTests } from "@tuki/testing/paths";
+import { peer, peersDir } from "@tuki/testing/paths";
 import {
   useServer,
   connect,
@@ -310,7 +310,7 @@ test("live sessions and schedules block removal, disconnected history survives a
 test("reinstalling an agent invalidates a pending sign-in from its old session", async () => {
   const { root } = await request({ type: "projects" });
   const install = registration();
-  install.agent.command = [process.execPath, join(serverTests, "capabilities.ts"), "--login-form"];
+  install.agent.command = [process.execPath, join(peersDir, "capabilities.ts"), "--login-form"];
   const [previous] = await request(install);
   assert.ok(previous?.revision);
   const viewer = await connect();

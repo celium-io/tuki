@@ -1,6 +1,6 @@
 //! Exercise server startup and the real SDK conductor with two scripted proxies.
 
-use super::{TOKEN, check, connect, send};
+use super::{CAPABILITIES, TOKEN, check, connect, send};
 use serde_json::{Value, json};
 use std::process::Stdio;
 use std::time::Duration;
@@ -9,7 +9,6 @@ use tokio::io::{AsyncBufReadExt as _, BufReader};
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
 
-const AGENT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/capabilities.ts");
 const RELAY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/proxy/relay.ts");
 
 fn relay(name: &str) -> Value {
@@ -37,7 +36,7 @@ fn server(version: &str, chains: Option<Value>) -> (Child, PathBuf) {
         fs::write(&config, chains.to_string()).unwrap();
     }
     let trace = profile.join("agent.log");
-    let command = json!(["node", AGENT, "--negotiate", version, trace]);
+    let command = json!(["node", CAPABILITIES, "--negotiate", version, trace]);
     fs::write(profile.join("agents.json"), json!({
         "registry-demo": { "enabled":true, "command":command, "env":{"PRIVATE_ADAPTER_VAR":"private"} },
         "registry-disabled": { "enabled":false, "command":command }
@@ -54,7 +53,7 @@ fn server(version: &str, chains: Option<Value>) -> (Child, PathBuf) {
         .env_remove("TUKI_REMOTE_PORT")
         .env(
             "TUKI_CODEX_COMMAND",
-            json!(["node", AGENT, "--negotiate", version]).to_string(),
+            json!(["node", CAPABILITIES, "--negotiate", version]).to_string(),
         )
         .env("TUKI_DATA_DIR", &profile)
         .env("RUST_LOG", "error")
@@ -63,7 +62,7 @@ fn server(version: &str, chains: Option<Value>) -> (Child, PathBuf) {
             "--exit-on-stdin-eof",
             "--",
             "node",
-            AGENT,
+            CAPABILITIES,
             "--negotiate",
             version,
         ])

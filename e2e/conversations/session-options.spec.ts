@@ -1,5 +1,5 @@
 import { type Page, expect } from "@playwright/test";
-import { serverTests } from "@tuki/testing/paths";
+import { peersDir } from "@tuki/testing/paths";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -301,7 +301,7 @@ for (const version of ["v1", "v2"]) {
         enabled: true,
         command: [
           process.execPath,
-          join(serverTests, "session-options.ts"),
+          join(peersDir, "session-options.ts"),
           version + "-picker",
           name,
         ],
@@ -402,7 +402,7 @@ for (const version of ["v1", "v2"]) {
         name,
         version: "1.0.0",
         enabled: true,
-        command: [process.execPath, join(serverTests, "session-options.ts"), version + "-picker"],
+        command: [process.execPath, join(peersDir, "session-options.ts"), version + "-picker"],
       });
       await writeFile(
         join(profile, "agents.json"),
