@@ -28,6 +28,14 @@ export function checkoutPath(workspace: string, root: string): string | undefine
   return [...from.slice(common).map(() => ".."), ...down].join("/");
 }
 
+export function checkoutDescription(workspace: string, root: string) {
+  const path = checkoutPath(workspace, root);
+  return (
+    path &&
+    `${JSON.stringify(path)} relative to the session's starting folder. If you cannot access it, stop and ask me`
+  );
+}
+
 export function checkoutDestination(
   host: Host,
   threadId: string,
@@ -43,12 +51,10 @@ export function checkoutDestination(
   if (current !== root || (target && target.threadId !== threadId))
     return { error: "Select the repository again in Changes." };
   if (!target) return {};
-  const path = checkoutPath(workspace, root);
-  if (!path)
+  const description = checkoutDescription(workspace, root);
+  if (!description)
     return {
       error: "Can't share a safe relative path. Open a conversation in that repository instead.",
     };
-  return {
-    description: `${JSON.stringify(path)} relative to the session's starting folder. If you cannot access it, stop and ask me`,
-  };
+  return { description };
 }

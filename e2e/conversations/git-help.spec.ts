@@ -197,6 +197,11 @@ test("Identical diff comments reach the agent with distinct tracked checkouts", 
   tracked: { desktop, phone, east, west, prompts },
 }) => {
   test.slow();
+  const expected = ["East", "West"].map(
+    (side) =>
+      `Repository: "../${side}/Orchard" relative to the session's starting folder. If you cannot access it, stop and ask me.` +
+      "\n\nroutes.txt:2 (working, added)\n> +Garden\nUse the trail marker.",
+  );
   for (const root of [east, west]) await changeRoute(root);
   const drafts: string[] = [];
   for (const [viewer, root] of [
@@ -204,6 +209,16 @@ test("Identical diff comments reach the agent with distinct tracked checkouts", 
     [web, west],
   ] as const) {
     await reviewRoute(viewer, root);
+    // Include the complete tracked checkout header in the live byte count.
+    const other = viewer === web ? desktop : web;
+    const exact = "x".repeat(32_000 - Buffer.byteLength(expected[drafts.length]!) - 2);
+    await message(other).fill(exact + "!");
+    await expect(viewer.getByRole("dialog").getByRole("alert")).toContainText("1 byte over");
+    await expect(button(viewer, "Add to draft")).toBeDisabled();
+    await message(other).fill(exact);
+    await expect(button(viewer, "Add to draft")).toBeEnabled();
+    await message(other).fill("");
+    await expect(message(viewer)).toHaveValue("");
     await button(viewer, "Add to draft").click();
     await expect(message(viewer)).toHaveValue(/Use the trail marker\.$/);
     const draft = await message(viewer).inputValue();
@@ -215,13 +230,7 @@ test("Identical diff comments reach the agent with distinct tracked checkouts", 
     for (const page of [phone, web, desktop]) await expect(message(page)).toHaveValue("");
   }
   expect((await prompts()).slice(1)).toEqual(drafts.map((text) => [{ type: "text", text }]));
-  expect(drafts).toEqual(
-    ["East", "West"].map(
-      (side) =>
-        `Repository: "../${side}/Orchard" relative to the session's starting folder. If you cannot access it, stop and ask me.` +
-        "\n\nroutes.txt:2 (working, added)\n> +Garden\nUse the trail marker.",
-    ),
-  );
+  expect(drafts).toEqual(expected);
   for (const root of [east, west]) {
     expect(await readFile(join(root, "routes.txt"), "utf8")).toBe("Home\nGarden\nTrail\n");
     expect(runGit(root, "show", ":routes.txt")).toBe("Home\nLake\nTrail\n");
