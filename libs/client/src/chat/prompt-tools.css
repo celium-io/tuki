@@ -72,6 +72,10 @@
 .prompt-panel input[readonly] {
   min-height: var(--row-height);
 }
+.stash-error {
+  color: var(--orange);
+  overflow-wrap: anywhere;
+}
 .prompt-panel pre {
   max-width: 100%;
   margin-block: 0;

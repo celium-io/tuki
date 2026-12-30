@@ -7,6 +7,9 @@ use ts_rs::TS;
 pub enum RepositoryAction {
     Initialize,
     Inspect,
+    ConflictPreview {
+        path: String,
+    },
     History {
         #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,6 +47,7 @@ pub enum GitOperation {
     ResolveConflict {
         path: String,
         choice: ConflictChoice,
+        review: String,
     },
     CompleteMerge {
         #[ts(optional)]
@@ -118,6 +122,18 @@ pub struct RepositoryHistory {
     pub more: bool,
     pub files: Vec<String>,
     pub patch: Option<String>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ConflictPreview {
+    pub path: String,
+    pub review: String,
+    pub binary: bool,
+    pub working: Option<String>,
+    pub current: Option<String>,
+    pub incoming: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]

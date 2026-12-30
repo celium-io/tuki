@@ -24,6 +24,7 @@ export function patchChat(
         : 0),
     images: files.images,
     queue: files.queue,
+    queueRevision: files.queueRevision,
     stash: files.stash,
     entries: patch?.entries ?? previous?.entries ?? [],
     commandGroups: patch?.regroup ? groupCommands(patch.entries) : previous?.commandGroups,

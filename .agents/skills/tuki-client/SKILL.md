@@ -7,6 +7,8 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+Closing Attach once skipped the file destination, and changing threads in the picker left the previous limit error visible. In the [file sharing journey](../../../e2e/conversations/file-destinations.spec.ts), follow focus by keyboard through rejection and cancellation. Hold the reply while typing elsewhere and verify the confirmed destination and file count against a second viewer. A saved queue entry confirms queuing only.
+
 A lost share reply once left both actions available and a second click duplicated the prompt or files. Preserve the original request through reconnect and panel dismissal. In [file delivery](../../../e2e/conversations/share-delivery.spec.ts), drop the request and the reply separately, then check the destination and count the exact agent blocks. In [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts), race viewers and retry after a later share and restart.
 
 Home kept text across navigation but lost it silently on reload because its private store bypassed unsaved edits. Keep local text with the host's editor drafts even while its section is hidden. In the [Home prompt journey](../../../e2e/conversations/home-prompt.spec.ts), type after a real click or tap, dismiss the browser's reload warning and check the text and project. Check that an empty prompt, confirmed handoff, discard and revocation release the warning.
@@ -29,11 +31,15 @@ Clipped queue summaries and file counts once hid the difference between messages
 
 A delayed viewer once sent a draft to a different model. Submit the model ID from the rendered conversation and verify it in Rust. Hold the viewer’s updates through **Done** and **Enter**, then change the model from a second viewer. In [session options](../../../e2e/conversations/session-options.spec.ts), check the draft and count prompts at the adapter before and after an explicit retry. Keep queued changes independent.
 
+A delayed **Resume queue** once sent edited or reordered messages the viewer had never seen. Carry the displayed queue revision with its outbox, including through the watch relay. Check it in Rust before unpausing. Renew item revisions when changing agents because a switch before the first delivery has no handoff entry. Verify both cases in the [agent failure tests](../../../apps/server/tests/integration/conversations/failures.test.ts). In the [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts), swap identical messages and change membership. In the [delayed viewer journey](../../../e2e/conversations/resume-queue.spec.ts), hold incoming frames through Resume and verify that only a fresh click sends the reviewed messages in order. For a successful Resume, wait for the edited row on the viewer that will press it. Another viewer can receive the change first.
+
 After Stop, a paused queue can have a ready session. Checking only idle sessions hid the handoff warning. Use the host’s pending history decision at **Resume queue** because a phone may lack earlier messages. In the [queue handoff journey](../../../e2e/conversations/queue-handoff.spec.ts), reload the phone, check the destination and confirm only the first prompt carries history. Pause again to check that the warning clears.
 
 The Tab hint once covered the end of a suggested prompt. In the [paired phone journey](../../../e2e/pairing/phone.spec.ts), check the text and tap target at 320, 390 and 430 CSS pixels. Verify that tapping inserts a shared draft without sending.
 
 Two saved prompts once looked identical on touch because only a hover title exposed their endings. In the [Stash journey](../../../e2e/conversations/stash.spec.ts), check the full text by touch and keyboard without editing the draft. Insert a new row from another viewer during deletion and verify the reviewed prompt disappears and its neighbor survives reopening.
+
+Stash once left a rejected save above unrelated threads. Keep feedback in the open review and leave other errors intact. In the [Stash feedback tests](../../../e2e/conversations/stash-feedback.spec.ts), lose the request and the reply separately. Check the draft in both viewers before an explicit repeat. A reusable prompt can legitimately appear twice. Stash can work before the scripted agent starts. Wait for its model to appear before testing that nothing reaches the agent.
 
 A late Stash reply once moved focus to Message, so Enter sent the draft instead of opening a preview. Hold the reply while forwarding live patches. Check the next key and the scripted agent's receipts. Remove the focused row from another viewer and check its successor. For a prompt taller than the panel, verify that Cancel is both focused and visible.
 

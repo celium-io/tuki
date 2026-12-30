@@ -23,6 +23,154 @@ async function send(page: Page, text: string) {
   await expect(message(page)).toHaveValue("");
 }
 
+async function openShare(page: Page) {
+  const trigger = button(page, "Attach");
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const item = page.getByRole("menuitem", { name: "Share files" });
+  await expect(item).toBeVisible();
+  await page.keyboard.press("s");
+  await expect(item).toBeFocused();
+  await page.keyboard.press("Enter");
+  const select = page.getByLabel("Destination thread");
+  await expect(select).toBeFocused();
+  await expect(select).toBeInViewport();
+  return select;
+}
+
+test("Share files clears a rejected destination and confirms the copied draft by keyboard", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const create = button(desktop, "New thread in " + basename(workspace.dir));
+  await send(desktop, "Full inbox");
+  await attach(desktop, "one.txt", "two.txt", "three.txt", "four.txt");
+  await expect(web.locator(".attachments button")).toHaveCount(4);
+  await create.click();
+  await expect(desktop.locator(".message.user")).toHaveCount(0);
+  await send(desktop, "Empty inbox");
+  await create.click();
+  await expect(desktop.locator(".message.user")).toHaveCount(0);
+  await send(desktop, "Source");
+  await message(desktop).fill("Source draft");
+  const files = Array.from({ length: 7 }, (_, index) => "report-" + (index + 1) + ".txt");
+  await attach(desktop, ...files);
+  await openShare(desktop);
+  await desktop.keyboard.press("Escape");
+  await expect(button(desktop, "Attach")).toBeFocused();
+  await expect(desktop.getByLabel("Destination thread")).toHaveCount(0);
+
+  await web.locator(".thread-name").filter({ hasText: "Source" }).click();
+  await expect(message(web)).toHaveValue("Source draft");
+  await web.setViewportSize({ width: 320, height: 780 });
+  const select = await openShare(web);
+  const panel = web.getByRole("group", { name: "Share files" });
+  const copy = button(web, "Copy to draft");
+  const choose = async (key: string, name: string) => {
+    await web.keyboard.press(key);
+    await expect(select.locator("option:checked")).toContainText(name);
+    await web.keyboard.press("Tab");
+    await expect(web.getByLabel("Message with files")).toBeFocused();
+    await web.keyboard.press("Tab");
+    await expect(copy).toBeFocused();
+    await expect(copy).toBeInViewport();
+  };
+  await choose("End", "Full inbox");
+  await web.keyboard.press("Enter");
+  await expect(panel.getByRole("alert")).toContainText("eight files");
+  await web.keyboard.press("Tab");
+  await expect(select).toBeFocused();
+  await choose("ArrowUp", "Empty inbox");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await web.keyboard.press("Enter");
+  await expect(button(web, "Attach")).toBeFocused();
+  const status = web
+    .getByRole("status")
+    .filter({ hasText: "Copied 7 files to the draft in Empty inbox." });
+  await expect(status).toBeInViewport();
+  await expect(message(web)).toHaveValue("Source draft");
+  await expect(web.locator(".attachments button")).toHaveCount(7);
+  await desktop.locator(".thread-name").filter({ hasText: "Empty inbox" }).click();
+  for (const name of files)
+    await expect(button(desktop, "Remove attachment, " + name)).toBeVisible();
+  await expect(desktop.locator(".attachments button")).toHaveCount(7);
+  await expect(message(desktop)).toHaveValue("");
+  await desktop.locator(".thread-name").filter({ hasText: "Full inbox" }).click();
+  await expect(desktop.locator(".attachments button")).toHaveCount(4);
+  await openShare(web);
+  await expect(status).toHaveCount(0);
+  await button(web, "Cancel sharing").click();
+  await expect(button(web, "Attach")).toBeFocused();
+});
+
+test("a held Send copy reply confirms only the queue and respects newer focus", async ({
+  workspace,
+  page: web,
+}) => {
+  let receipt: number | undefined;
+  let release: (() => void) | undefined;
+  let forbidden = true;
+  await web.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((frame) => {
+      const { id, command } = JSON.parse(String(frame));
+      if (command?.action?.type === "sendAttachments") {
+        if (forbidden) {
+          forbidden = false;
+          // A viewer cannot share from a thread it neither selected nor watches.
+          server.send(
+            JSON.stringify({ id, command: { ...command, threadId: command.action.targetId } }),
+          );
+          return;
+        }
+        receipt = id;
+      }
+      server.send(frame);
+    });
+    server.onMessage((frame) => {
+      if (receipt !== undefined && JSON.parse(String(frame)).id === receipt) {
+        receipt = undefined;
+        release = () => socket.send(frame);
+      } else socket.send(frame);
+    });
+  });
+  const desktop = await workspace.open(peer);
+  await send(desktop, "Review notes");
+  await message(desktop).fill("Keep this draft");
+  await button(web, "New thread in " + basename(workspace.dir)).click();
+  await expect(web.locator(".message.user")).toHaveCount(0);
+  await message(web).fill("Source draft");
+  await attach(web, "notes.txt");
+  const select = await openShare(web);
+  await select.selectOption({ index: 1 });
+  await web.getByLabel("Message with files").fill("Check notes");
+  const submit = button(web, "Send copy");
+  await submit.click();
+  await expect(web.locator(".share-panel [role=alert]")).toContainText("Select this thread first");
+  await expect(desktop.locator(".message.user")).toHaveCount(1);
+  await submit.click();
+  await expect(select).toBeDisabled();
+  await expect(desktop.locator(".message.user .bubble").last()).toHaveText(
+    "[notes.txt] Check notes",
+  );
+  await expect.poll(() => !!release).toBe(true);
+  const result = web.getByRole("status").filter({ hasText: "Queued 1 file for Review notes." });
+  await expect(result).toHaveCount(0);
+  await message(web).focus();
+  await web.keyboard.press("End");
+  await web.keyboard.type(" revised");
+  release!();
+  await expect(result).toBeVisible();
+  await expect(message(web)).toBeFocused();
+  await expect(message(web)).toHaveValue("Source draft revised");
+  await expect(message(desktop)).toHaveValue("Keep this draft");
+  await expect(desktop.locator(".message.user")).toHaveCount(2);
+  await web.locator(".thread-name").filter({ hasText: "Review notes" }).click();
+  await expect(message(web)).toHaveValue("Keep this draft");
+  await expect(result).toHaveCount(0);
+});
+
 test("file sharing and manual tasks distinguish two identical titles and reject a stale selection", async ({
   workspace,
   page: web,
@@ -47,15 +195,21 @@ test("file sharing and manual tasks distinguish two identical titles and reject 
     await expect(choices.nth(2)).toContainText("First draft");
     await select.selectOption({ index: 2 });
     await expect(desktop.locator(".share-panel [role=status]")).toContainText("First draft");
+    return desktop.locator(".share-panel strong").innerText();
   };
-  await choose();
+  const reviewed = await choose();
   await button(desktop, "Copy to draft").click();
+  await expect(desktop.locator(".share-result")).toHaveText(
+    "Copied 2 files to the draft in " + reviewed + ".",
+  );
+  await expect(button(desktop, "Attach")).toBeFocused();
   for (const file of ["May.txt", "June.txt"])
     await expect(button(web, "Remove attachment, " + file)).toBeVisible();
   await expect(message(web)).toHaveValue("First draft");
   await choose();
   await desktop.getByLabel("Message with files").fill("Check notes");
   await button(desktop, "Send copy").click();
+  await expect(desktop.locator(".share-result")).toHaveText("Queued 2 files for " + reviewed + ".");
   await expect(web.locator(".message.user .bubble").last()).toHaveText(
     "[May.txt] [June.txt] Check notes",
   );

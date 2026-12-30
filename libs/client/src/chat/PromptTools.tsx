@@ -2,12 +2,22 @@ import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Trash2, X } from "lucide-react";
 import type { StashedPrompt, ThreadAction } from "@tuki/protocol";
 import type { Thread } from "./history";
-import { useChatActions } from "./store";
+import { useChatActions, useChats } from "./store";
 import { promptLink, readPrompt } from "./promptLink";
 import "./prompt-tools.css";
 import { useHost } from "../host/host";
 
 export type PromptPanel = "Stash" | "Prompt link";
+type StashAction = Extract<
+  ThreadAction,
+  { type: "stashPrompt" | "restoreStashedPrompt" | "deleteStashedPrompt" }
+>;
+const interrupted = {
+  stashPrompt: "Connection interrupted. Check Stash and the draft before saving again.",
+  restoreStashedPrompt: "Connection interrupted. Check the draft before adding this prompt again.",
+  deleteStashedPrompt: "Connection interrupted. Check Stash before deleting again.",
+};
+
 interface Props {
   panel?: PromptPanel;
   thread: Thread;
@@ -27,7 +37,12 @@ export function PromptTools({
 }: Props) {
   const host = useHost();
   const { setDraft } = useChatActions();
-  const [busy, setBusy] = useState(false);
+  const offline = useChats((state) => state.disconnected);
+  const [saving, setSaving] = useState(false);
+  const busy = saving || offline;
+  const attempt = useRef<StashAction | undefined>(undefined);
+  const [failure, setFailure] = useState("");
+  const alert = useRef<HTMLDivElement>(null);
   const empty = !draft.trim();
   // Native disabled drops focus, including when a patch clears the draft before the reply.
   const pending = busy ? { "aria-disabled": true, "data-disabled": true } : undefined;
@@ -53,6 +68,17 @@ export function PromptTools({
       neighbors.current = [...rows.slice(index + 1), ...rows.slice(0, index).reverse()];
     };
   }, []);
+
+  useLayoutEffect(() => {
+    setFailure("");
+    return () => {
+      attempt.current = undefined;
+    };
+  }, [review, handoffPosition]);
+
+  useLayoutEffect(() => {
+    alert.current?.scrollIntoView({ block: "nearest" });
+  }, [failure]);
 
   useLayoutEffect(() => {
     if (panel !== "Prompt link") return;
@@ -99,12 +125,15 @@ export function PromptTools({
     close();
     input()?.focus();
   }
-  async function edit(button: HTMLButtonElement, action: ThreadAction) {
+  async function edit(button: HTMLButtonElement, action: StashAction) {
     if (busy) return;
+    attempt.current = action;
     returnFocus.current = button;
-    setBusy(true);
+    setSaving(true);
+    setFailure("");
     try {
       await host.platform.remote.request({ type: "thread", threadId: id, handoffPosition, action });
+      if (attempt.current !== action) return;
       // A patch can remove the row before this reply. Never redirect the next Enter.
       if (
         action.type !== "deleteStashedPrompt" &&
@@ -115,10 +144,18 @@ export function PromptTools({
         input()?.focus();
       }
     } catch (error) {
-      host.report(error);
+      if (attempt.current !== action) return;
+      setFailure(
+        host.chats.getState().disconnected
+          ? interrupted[action.type]
+          : error instanceof Error
+            ? error.message
+            : String(error),
+      );
     } finally {
+      attempt.current = undefined;
       returnFocus.current = null;
-      setBusy(false);
+      setSaving(false);
     }
   }
   async function copyLink() {
@@ -195,6 +232,11 @@ export function PromptTools({
             </button>
             <small>Saved in this thread. Attachments stay in the draft.</small>
           </div>
+          {failure && (
+            <div className="stash-error" ref={alert} role="alert">
+              {failure}
+            </div>
+          )}
           {stash.map((item, index) => {
             const mode = review?.id === item.id ? review.mode : undefined;
             const textId = `${stashId}-${item.id}`;

@@ -233,7 +233,7 @@ for (const outcome of ["success", "denied", "storage", "follow-up storage", "pau
     assert.deepEqual(reopened.queue, queued);
     assert.equal(reopened.paused, outcome !== "success");
     if (queued.length) {
-      await w.request({ type: "resumeQueue" });
+      await w.request({ type: "resumeQueue", revision: reopened.queueRevision! });
       await w.wait((c) => c.status === "ready" && c.queue.length === 0);
     }
     assert.deepEqual(

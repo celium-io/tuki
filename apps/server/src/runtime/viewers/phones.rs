@@ -408,7 +408,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
                 | CancelQuotaResume { .. }
                 | ResumeQuota { .. }
                 | DismissQuota { .. }
-                | ResumeQueue
+                | ResumeQueue { .. }
                 | EditQueued { .. }
                 | MoveQueued { .. }
                 | RemoveQueued { .. }
