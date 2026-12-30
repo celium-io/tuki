@@ -29,4 +29,6 @@ test("Git help refuses unsafe or ambiguous checkout names", () => {
   assert.equal(checkoutPath("C:\\work\\Atlas", "D:\\work\\Orchard"), undefined);
   assert.equal(checkoutPath("/Users/demo/Atlas", "/Users/example/Orchard"), undefined);
   assert.equal(checkoutPath("/mnt/c/Users/demo/Atlas", "/mnt/c/Users/example/Orchard"), undefined);
+  assert.equal(checkoutPath("/mnt/c/Projects/Atlas", "/mnt/c/Users/example/Orchard"), undefined);
+  assert.equal(checkoutPath("/home/demo/Atlas", "/home/demo/East/Orchard"), "../East/Orchard");
 });
