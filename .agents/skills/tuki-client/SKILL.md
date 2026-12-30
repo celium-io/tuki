@@ -9,6 +9,8 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 A lost share reply once left both actions available and a second click duplicated the prompt or files. Preserve the original request through reconnect and panel dismissal. In [file delivery](../../../e2e/conversations/share-delivery.spec.ts), drop the request and the reply separately, then check the destination and count the exact agent blocks. In [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts), race viewers and retry after a later share and restart.
 
+Home kept text across navigation but lost it silently on reload because its private store bypassed unsaved edits. Keep local text with the host's editor drafts even while its section is hidden. In the [Home prompt journey](../../../e2e/conversations/home-prompt.spec.ts), type after a real click or tap, dismiss the browser's reload warning and check the text and project. Check that an empty prompt, confirmed handoff, discard and revocation release the warning.
+
 Disconnect once erased private sketches without warning and left both buttons disabled when the reply stalled. Explain local loss before confirmation, bound the wait and never retry automatically. In the [phone whiteboard tests](../../../e2e/conversations/whiteboard.spec.ts), hold the request through Back and separately drop the reply after delivery. Check local storage, the synced draft and the other device’s access. Revocation and expiry must still clear local work.
 
 Resizing the sidebar or switching hosts once lost a pending disconnect. Keep it with the paired device. In the [workspace test](../../../e2e/pairing/workspace.spec.ts), check keyboard focus while both buttons are disabled and reach retry in a short window. Return from a [linked host](../../../e2e/pairing/hosts.spec.ts) before rejecting the request.
@@ -16,6 +18,8 @@ Resizing the sidebar or switching hosts once lost a pending disconnect. Keep it 
 A browser once asked for a fresh link after a proxy outage and kept that warning after the link changed. In the [pairing feedback tests](../../../e2e/pairing/pair-feedback.spec.ts), reject a superseded link, check the alert after editing and retry the same invitation after a temporary failure. Keep session expiry and revocation separate from attempt errors.
 
 A delayed clipboard write once confirmed a replacement pairing code. Keep copy feedback separate from device errors and ignore late results after retry, refresh or expiry. In the [phone link journey](../../../e2e/pairing/phone-link.spec.ts), hold the first write in memory, replace the code and verify that only the new link pairs once. Keep test links out of traces and the system clipboard.
+
+A manual prompt link once exposed text removed from the draft. In [shared chat](../../../e2e/conversations/shared.spec.ts), clear the draft from another viewer and check both the URL and instructions disappear. In [Prompt tools](../../../libs/client/src/chat/PromptTools.stories.tsx), delay the host address and clipboard reply across edits. Check the clipboard calls as well as the visible result. Only an explicit copy can write the revised text.
 
 Two projects with the same name once showed identical threads and file approvals on phones. Use the current host’s project labels with the distinguishing folder first where a picker can truncate the end. In the [paired journey](../../../e2e/pairing/phone.spec.ts), choose by visible label, verify the approved file’s contents and leave the other request pending.
 
@@ -42,6 +46,8 @@ A local web reload once lost edits before the save and a second tap discarded an
 The reconnect warning and expired-link screen both mention a fresh link. In [browser restart tests](../../../e2e/browser/restart.spec.ts), wait for the expiry heading before checking that the recovered text is read-only. The composer still accepts input during reconnect.
 
 ## Choose the owner
+
+Markdown export once kept prompt images but replaced reply images with file types. Check both standalone media and images grouped by message ID in the [export tests](../../../libs/client/src/chat/exportImages.test.ts). In the [sharing journey](../../../e2e/conversations/export-images.spec.ts), compare distinct image bytes in the saved and downloaded files after reloading. A visible image in chat alone cannot prove that the export kept it.
 
 Start with the [shared client](../../../libs/client/README.md) and [shared state rules](../../../AGENTS.md#shared-state). Trace the action from the screen through the typed command, Rust authorization, durable change and resulting view. Keep one implementation of chat, composer, approvals, diffs and transport in `libs/client`. Adapt navigation to screen size. Keep native capabilities in the [mobile shell](../../../apps/mobile/README.md). A separate renderer needs a measured bottleneck, a comparison on the same device and explicit agreement on the trade-off.
 
@@ -83,6 +89,8 @@ A lost typing receipt once restored a prompt after the server accepted it. A sec
 
 A short approval once pushed Queue offscreen when the whole composer scrolled. Check both a [long command](../../../e2e/pairing/phone-reliability.spec.ts) and a [short request beside a queue and long draft](../../../e2e/conversations/interaction.spec.ts). Keep the controls reachable in both. A long command used to disable **Allow once** until the last line came into view. Show a hint when more text is available and test approval before scrolling. Keep the offline and pending reply checks in `useReply`. A command repeated as a heading once hid the input. Test an identical title and command at 568 by 320, expand the request, check the last line and hold the host update after answering.
 
+Repeated taps on **Find in thread** and **Share conversation** once requested the same page twice. Share the pending request with **Load earlier messages** and Timeline. Hold incoming frames in the [paired transcript journey](../../../e2e/conversations/transcript.spec.ts) and check for one request and one complete result. In [transport tests](../../../libs/client/src/transport/transport.test.ts), deliver the reply and view in either order and leave and return before each. Cancelling the action must not make a pending page offset reusable.
+
 Count in-thread search separately from the screen above it. Opening Threads over search once made the second Back reload the page. In the phone journey, check that the first Back restores the query and the second closes search without replacing the document. Back must respect a dialog's own close action. The [whiteboard journey](../../../e2e/conversations/whiteboard.spec.ts) exercises browser and Android Back separately because Escape only clears a drawing selection.
 
 Code that runs while the phone sleeps cannot trust its timers or its socket. After a long sleep an overdue idle timer fires just as the next request arrives, and a dead connection still looks open. The [watch relay](../../../apps/mobile/watch.ts) asks the server for any answer before it sends something that is never repeated, and its hosts ignore the idle timer while a request is pending. Check a lost connection and a late request in the [relay tests](../../../apps/mobile/watch.test.ts). On a device, lock the phone, wait for two minutes and send from the watch.
@@ -108,6 +116,8 @@ For the project board, keep creation order separate from elapsed time. Starting 
 An agent once changed a shared shortcut and created recurring work without a visible source. In [agent changes](../../../e2e/conversations/agent-changes.spec.ts), undo one setting from the second viewer, pause the schedule and reload. Check the server’s [workspace tool tests](../../../apps/server/tests/integration/agents/agent-tools.test.ts) for intervening edits and durable attribution. Derive the creator’s title from visible threads so a deleted thread never exposes its old title.
 
 ## Protect unfinished edits
+
+A stale Rename dialog once overwrote a newer title. Pass the reviewed thread to the command and compare its title in Rust before contacting the agent. In the [rename journey](../../../e2e/conversations/rename.spec.ts), deliver and delay title changes, keep the attempted text, then check the exact agent requests after cancellation and a reviewed retry. The [thread action tests](../../../apps/server/tests/integration/conversations/thread-actions.test.ts) check both matching threads after restart.
 
 **Add to chat** once copied an unseen answer into a replacement draft. Bind every return action to the rendered child answer and parent draft. Remove a mention only with the successful append. In the [side answer journey](../../../e2e/conversations/side-answers.spec.ts), delay incoming frames while another viewer changes either value. Verify the draft on all three viewers and after reload. Compact layouts hide the main pane, so check the warning in the visible side chat and retry without reloading. Only the original warning should clear.
 
@@ -249,7 +259,11 @@ In the [pending lookup story](../../../libs/client/src/chat/PromptTools.stories.
 
 The suggestion list once consumed Enter with no match and ranked descriptions before command names. Use the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts) to check the inserted text and the actual reply. The [file reference test](../../../e2e/conversations/references.spec.ts) once read the old draft before Send finished. With no match, wait for the literal text in the agent reply and an empty composer before typing again. Check the single sent message from the other viewer after completing a matching reference.
 
-Keep the textarea native while typing. Rewriting its default value split undo into characters. Test undo after replacing a draft, including pasted files and the draft another viewer sees.
+Keep the textarea native while typing. Rewriting its default value split undo into characters. Assigning a new value let Chromium undo an IME replacement into another draft. Reset the edited textarea at draft boundaries. In the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts), replace one composition with another, edit from a second viewer and check Undo and Redo through reload. Check [Reuse prompt with a pasted file](../../../e2e/conversations/composer.spec.ts) and dismiss [Use original](../../../e2e/conversations/dictation.spec.ts) on replacement even when the button has focus.
+
+Send advances the draft generation even if the displayed text stays the same. Undo once restored deleted text after sending a [pinned phrase](../../../e2e/conversations/phrases.spec.ts) from an empty field. Check that case and hold the Send reply while replacing the message. Keep the next draft and its selection even if focus moves to **Attach**. Undo must leave the sent text out.
+
+After a synced replacement, find **Message** again. The [Application story](../../../libs/client/src/app/Application.stories.tsx) once tried to clear the detached textarea after cancelling Archive. Check the replacement text before clearing the current field and verify it empties.
 
 Selection and visibility differ. A hidden window or an inactive host can keep its connection open. Report only the visible main and side conversations, clear the report on host switches and check the unread dot from a second viewer in [turn state](../../../e2e/conversations/turn-state.spec.ts).
 

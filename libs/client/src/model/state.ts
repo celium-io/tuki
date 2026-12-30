@@ -78,6 +78,7 @@ export type RecoveredDraft = { id: string; threadId?: string; text: string };
 export interface State {
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
+  loadingHistory?: ReadonlySet<string>;
   supportsVisibility?: boolean;
   hostWarning?: string;
   expiredDrafts?: { id: string; title: string; draft: string }[];

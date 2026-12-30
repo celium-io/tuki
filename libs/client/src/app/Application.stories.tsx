@@ -271,7 +271,10 @@ export const Application = meta.story({
       checked(expect(confirm).toBeDisabled(), { staleArchiveBlocked: confirm.disabled }),
     );
     await userEvent.click(archive.getByRole("button", { name: "Cancel" }));
-    await userEvent.clear(message);
+    const replacement = canvas.getByRole("textbox", { name: "Message" });
+    await expect(replacement).toHaveValue("Later edit");
+    await userEvent.clear(replacement);
+    await expect(replacement).toHaveValue("");
     useChats.setState({ chats: { demo: chat } });
     const menu = canvas.getByRole("button", { name: "Thread menu" });
     await userEvent.hover(menu);

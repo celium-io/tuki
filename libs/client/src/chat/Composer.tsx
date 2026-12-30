@@ -970,6 +970,7 @@ export function Composer({
             data-hint={prediction && !touch ? (moreSuggestions ? "more" : "tab") : undefined}
           >
             <textarea
+              key={editor.history.key}
               dir="auto"
               enterKeyHint={phoneInput ? "enter" : undefined}
               id={inputId}
@@ -980,8 +981,8 @@ export function Composer({
                   : "Ask anything…"
               }
               aria-label={secondary ? "Side message" : "Message"}
-              autoFocus={!secondary}
-              ref={secondary ? focusSidePrompt : undefined}
+              autoFocus={editor.history.key === 0 ? !secondary : editor.history.focused}
+              ref={secondary && editor.history.key === 0 ? focusSidePrompt : undefined}
               aria-description={
                 prediction
                   ? touch
@@ -1002,12 +1003,12 @@ export function Composer({
                   suggestions.update(editor.selection(e.currentTarget));
               }}
               onChange={(event) => {
-                if (editor.applying.current) return;
-                if (sendNotice && !event.currentTarget.value) setSendNotice(undefined);
                 const edit = editor.change(
                   event.currentTarget,
                   (event.nativeEvent as InputEvent).inputType,
                 );
+                if (!edit) return;
+                if (sendNotice && !event.currentTarget.value) setSendNotice(undefined);
                 const draft = edit.draft;
                 if ((event.nativeEvent as InputEvent).isComposing) suggestions.dismiss();
                 else suggestions.update(edit);
@@ -1230,6 +1231,7 @@ export function Composer({
               <DictationButton
                 key={JSON.stringify([id, thread.handoffPosition, visible, tools?.hash])}
                 inputId={inputId}
+                inputKey={editor.history.key}
                 threadId={id}
                 addSpeech={editor.addSpeech}
                 disabled={!!speech}

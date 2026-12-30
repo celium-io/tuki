@@ -24,21 +24,16 @@ import {
   useViewerPreferences,
 } from "../preferences/store";
 import { hostStore, perHost, useHost } from "../host/host";
+import { useHomePrompt } from "../host/UnsavedEdits";
 import { attentionItems } from "../model/attention";
 import { AttentionList, ThreadList } from "./AttentionList";
 import "./home.css";
 
 const message = (reason: unknown) => String(reason).replace(/^Error: /, "");
 
-// Home can close and reopen while someone is writing or the host is still answering.
-const promptDraft = perHost(() =>
-  createStore<{ text: string; root?: string; pending: boolean; error: string }>(() => ({
-    text: "",
-    pending: false,
-    error: "",
-  })),
-);
-const usePromptDraft = hostStore(promptDraft);
+// Remember a project chosen before typing without treating it as unsaved text.
+const blankPrompt = perHost(() => createStore<{ root?: string }>(() => ({})));
+const useBlankPrompt = hostStore(blankPrompt);
 type LayoutSave = { expected: HomePlacement[]; layout: HomePlacement[]; error?: string };
 const layoutSave = perHost(() => createStore<{ attempt?: LayoutSave }>(() => ({})));
 const useLayoutSave = hostStore(layoutSave);
@@ -47,7 +42,9 @@ function NewPrompt() {
   const host = useHost();
   const { draftThread } = useChatActions();
   const id = useId();
-  const { text, root, pending, error } = usePromptDraft();
+  const [draft, write] = useHomePrompt("home");
+  const { text = "", pending, error } = draft ?? {};
+  const blank = useBlankPrompt();
   const projects = useProjectChoices();
   const current = useChats((s) => s.threads[s.selected]?.workspace);
   const disconnected = useChats((s) => s.disconnected);
@@ -55,18 +52,27 @@ function NewPrompt() {
   const icon = useProjectIcon();
   const sendKey = useViewerPreferences((s) => s.sendKey);
   // A project can be closed on another device after it was chosen here.
-  const chosen = root ?? (current && projects.includes(current) ? current : "");
+  const chosen =
+    draft?.root ?? blank.root ?? (current && projects.includes(current) ? current : "");
   const closed = chosen !== "" && !projects.includes(chosen);
   const ready = !!text.trim() && !pending && !disconnected && !closed;
+  function edit(text: string, root: string) {
+    if (pending) return;
+    if (!text || blank.root !== undefined)
+      blankPrompt(host).setState({ root: text ? undefined : root });
+    write(text ? { text, root } : undefined);
+  }
   async function start() {
-    if (!ready) return;
-    const draft = promptDraft(host);
-    draft.setState({ pending: true, error: "" });
+    if (!ready || !draft) return;
+    const opening = { text, root: chosen, pending: true };
+    write(opening);
     try {
-      await draftThread(chosen || undefined, text);
-      draft.setState({ text: "", root: undefined, pending: false });
+      const thread = await draftThread(chosen || undefined, text);
+      if (typeof thread !== "string" || !thread.trim())
+        throw new Error("Check your threads. Tuki couldn't confirm which thread opened.");
+      write(undefined, opening);
     } catch (reason) {
-      draft.setState({ pending: false, error: message(reason) });
+      write({ text, root: chosen, error: message(reason) }, opening);
     }
   }
   return (
@@ -84,7 +90,7 @@ function NewPrompt() {
         placeholder="What should an agent work on?"
         value={text}
         readOnly={pending}
-        onChange={(event) => promptDraft(host).setState({ text: event.target.value, root: chosen })}
+        onChange={(event) => edit(event.target.value, chosen)}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
           if (sendKey === "mod-enter" && !(event.ctrlKey || event.metaKey)) return;
@@ -97,7 +103,7 @@ function NewPrompt() {
           aria-label="Project"
           disabled={pending}
           value={chosen}
-          onChange={(event) => promptDraft(host).setState({ root: event.target.value, error: "" })}
+          onChange={(event) => edit(text, event.target.value)}
         >
           {closed && (
             <option disabled value={chosen}>
