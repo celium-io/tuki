@@ -51,6 +51,7 @@ for (const client of ["Electron", "web"]) {
       const approval = page.getByRole("group", { name: "Approval required" });
       const patch = approval.getByLabel("Proposed changes");
       await expect(patch).toContainText("routes.txt");
+      await expect(patch).not.toContainText("Line endings");
       await expect(patch).toContainText("-Lake");
       await expect(patch).toContainText("+Garden");
       await expect(patch).not.toContainText(root);
@@ -69,6 +70,7 @@ for (const client of ["Electron", "web"]) {
       await open.click();
       await expect(dialog.getByLabel("Restore preview")).toContainText("-Garden");
       await expect(dialog.getByLabel("Restore preview")).toContainText("+Lake");
+      await expect(dialog.getByText(/Line endings/)).toHaveCount(0);
       await dialog.getByRole("button", { name: "Cancel" }).click();
       expect(await readFile(file, "utf8")).toBe("Home\nGarden\n");
       await open.click();
@@ -80,6 +82,33 @@ for (const client of ["Electron", "web"]) {
       await button(page, "Code checkpoints").click();
       await expect(dialog.getByText(/No eligible edits/)).toBeVisible();
       await button(page, "Close checkpoints").click();
+      const crlf = "Home\r\nGarden\r\n";
+      await writeFile(file, crlf);
+      await message.fill("edit tracked file");
+      await message.press("Enter");
+      await expect(patch).toContainText("Line endings only · CRLF → LF");
+      expect(await readFile(file, "utf8")).toBe(crlf);
+      await button(page, "Allow once").click();
+      await expect(page.getByText("Updated routes.", { exact: true })).toHaveCount(2);
+      expect(await readFile(file, "utf8")).toBe("Home\nGarden\n");
+      await button(page, "Code checkpoints").click();
+      await open.click();
+      await expect(dialog.getByText("Line endings only · LF → CRLF")).toBeInViewport();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      expect(await readFile(file, "utf8")).toBe("Home\nGarden\n");
+      await open.click();
+      await dialog.getByRole("button", { name: "Restore file" }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(await readFile(file, "utf8")).toBe(crlf);
+      await writeFile(file, "Home\r\nLake\r\n");
+      await message.fill("edit tracked file");
+      await message.press("Enter");
+      await expect(patch).toContainText("Line endings · CRLF → LF");
+      await expect(patch).toContainText("-Lake");
+      await expect(patch).toContainText("+Garden");
+      await button(page, "Deny").click();
+      await expect(page.getByText("Edit refused.", { exact: true })).toHaveCount(2);
+      expect(await readFile(file, "utf8")).toBe("Home\r\nLake\r\n");
       const denied = "First\n" + "Line\n".repeat(5000) + "Last\n";
       await writeFile(file, denied);
       await message.fill("edit tracked file");
@@ -89,7 +118,7 @@ for (const client of ["Electron", "web"]) {
       await expect(patch).toContainText("+Garden");
       expect(await patch.locator("span").count()).toBeLessThan(100);
       await button(page, "Deny").click();
-      await expect(page.getByText("Edit refused.", { exact: true })).toHaveCount(2);
+      await expect(page.getByText("Edit refused.", { exact: true })).toHaveCount(3);
       expect(await readFile(file, "utf8")).toBe(denied);
       await button(page, "Code checkpoints").click();
       await expect(dialog.getByText(/No eligible edits/)).toBeVisible();
@@ -108,7 +137,8 @@ for (const { lines, prefix, stale } of [
       const desktop = await workspace.open(peer);
       const [page, second] = lines === 599 ? [desktop, web] : [web, desktop];
       const { file, other, git } = await trackedRoutes(page, "Home\r\nLake\r\n");
-      const before = Array.from({ length: lines }, (_, i) => prefix + i + "\n").join("");
+      const ending = lines === 650 ? "\r\n" : "\n";
+      const before = Array.from({ length: lines }, (_, i) => prefix + i + ending).join("");
       const edited = "Home\nGarden\n";
       await writeFile(file, before);
       await startAgent(page);
@@ -137,6 +167,11 @@ for (const { lines, prefix, stale } of [
           "textContent",
           before,
         );
+        if (ending === "\r\n") {
+          await expect(review.getByText("Line endings · LF → CRLF")).toBeInViewport();
+        } else {
+          await expect(review.getByText(/Line endings/)).toHaveCount(0);
+        }
         await expect(review.locator("pre *")).toHaveCount(0);
       }
       await dialog.getByRole("button", { name: "Cancel" }).click();

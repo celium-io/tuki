@@ -17,6 +17,7 @@ import {
 } from "electron";
 import { z } from "zod";
 import { webLink } from "@tuki/client/shared/webLink";
+import type { MarkdownSave } from "@tuki/client/shared/view";
 import icon from "./tuki.png?asset";
 
 import { installTextMenu } from "./text-menu";
@@ -382,14 +383,21 @@ async function main() {
       });
       if (!canceled && filePath) await writeFile(filePath, Buffer.from(encoded, "base64"));
     });
-    host.ipc.handle("thread:export", async (event, content) => {
+    host.ipc.handle("thread:export", async (event, content): Promise<MarkdownSave> => {
       trusted(event);
       const markdown = z.string().parse(content);
-      const { filePath } = await dialog.showSaveDialog(win, {
-        defaultPath: "conversation.md",
-        filters: [{ name: "Markdown", extensions: ["md"] }],
-      });
-      if (filePath) await writeFile(filePath, markdown);
+      try {
+        const { canceled, filePath } = await dialog.showSaveDialog(win, {
+          defaultPath: "conversation.md",
+          filters: [{ name: "Markdown", extensions: ["md"] }],
+        });
+        if (canceled) return "canceled";
+        if (!filePath) return "failed";
+        await writeFile(filePath, markdown);
+        return "saved";
+      } catch {
+        return "failed";
+      }
     });
     const show = () => (background ? win.showInactive() : win.show());
     if (server.stop && process.env.TUKI_REMOTE_ORIGIN && process.env.TUKI_REMOTE_PORT)

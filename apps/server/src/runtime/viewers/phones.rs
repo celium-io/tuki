@@ -518,7 +518,9 @@ pub(in crate::runtime) fn filter_chat(chat: &mut Value, workspace: bool) {
                     .is_some_and(|id| id.starts_with("host-"))
                 && let Some(detail) = request["detail"].as_str()
             {
-                let mut lines = detail.lines();
+                // The diff writer also ends rows on bare CR. An addition
+                // must never carry the next context or deletion row with it.
+                let mut lines = detail.split(['\r', '\n']);
                 let path = lines.next().unwrap_or_default();
                 let additions = lines
                     .filter(|line| line.starts_with('+'))
