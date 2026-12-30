@@ -611,6 +611,100 @@ test("the canvas stays still while someone draws in a narrow window", async ({
   expect(shape.height).toBeCloseTo(50, 0);
 });
 
+test("closing a blank side tab keeps its private sketch through reload", async ({
+  workspace,
+  page: web,
+}) => {
+  const frames = traffic(web);
+  const desktop = await workspace.open(peer);
+  await addThreads(workspace, desktop, [web, desktop]);
+  await web.setViewportSize({ width: 1440, height: 900 });
+  await button(web, "Side chats").click();
+  await web.getByRole("menuitem", { name: "New side chat" }).click();
+  const attach = web.locator(".side-view").getByRole("button", { name: "Attach", exact: true });
+  await attach.click();
+  await web.getByRole("menuitem", { name: "Whiteboard", exact: true }).click();
+  await expect(board(web).locator("canvas.interactive")).toBeVisible();
+  await draw(web);
+  await button(web, "Close").click();
+  const id = await web.evaluate(() =>
+    Object.keys(localStorage)
+      .find((name) => name.startsWith("tuki.whiteboard."))
+      ?.slice("tuki.whiteboard.".length),
+  );
+  expect(id).toBeTruthy();
+  expect(id).not.toBe(ids.map);
+  await expect.poll(() => sketch(web, id!)).toEqual(drawn);
+  await button(web, "Close Side chat tab").click();
+  await expect(attach).toHaveCount(0);
+  // Closing an untouched neighbor should leave exactly the sketched chat.
+  await button(web, "Side chats").click();
+  await web.getByRole("menuitem", { name: "New side chat" }).click();
+  await expect(attach).toBeVisible();
+  await button(web, "Close Side chat tab").click();
+  await input(web).fill("Keep the map");
+  await expect(input(desktop)).toHaveValue("Keep the map");
+  await web.reload();
+  await button(web, "Side chats").click();
+  await expect(web.getByRole("menuitem", { name: "Side chat", exact: true })).toHaveCount(1);
+  await web.getByRole("menuitem", { name: "Side chat", exact: true }).click();
+  await attach.click();
+  await web.getByRole("menuitem", { name: "Whiteboard, sketch saved" }).click();
+  await expect(board(web).locator("canvas.interactive")).toBeVisible();
+  expect(await sketch(web, id!)).toEqual(drawn);
+  expect(await sketch(desktop, id!)).toBeNull();
+  expect(frames.length).toBeGreaterThan(0);
+  expect(frames.some((frame) => frame.includes(label))).toBe(false);
+  await button(web, "Close").click();
+  await desktop.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "deleteThread" } }),
+    ids.map,
+  );
+  await expect.poll(() => sketch(web, id!)).toBeNull();
+});
+
+test("closing a side chat on desktop preserves a paired viewer's private board", async ({
+  workspace,
+  context,
+}) => {
+  const phone = await context.newPage();
+  const frames = traffic(phone);
+  const { desktop, close } = await openPairingHost(workspace);
+  try {
+    const { origin, pair } = await desktop.evaluate(() =>
+      window.tuki.managePhones!({ action: "pairWorkspace", terminal: false }),
+    );
+    if (!origin || !pair) throw new Error("Missing pairing invitation");
+    await phone.goto(origin + "/#pair=" + pair);
+    await button(phone, "Pair device").click();
+    await addThreads(workspace, desktop, [desktop, phone]);
+    await button(desktop, "Side chats").click();
+    await desktop.getByRole("menuitem", { name: "New side chat" }).click();
+    await phone.setViewportSize({ width: 390, height: 844 });
+    await button(phone, "Tools").click();
+    await phone.getByRole("menuitem", { name: "Side chat", exact: true }).click();
+    const attach = phone.locator(".side-view").getByRole("button", { name: "Attach", exact: true });
+    await attach.click();
+    await phone.getByRole("menuitem", { name: "Whiteboard", exact: true }).click();
+    await expect(board(phone).locator("canvas.interactive")).toBeVisible();
+    await draw(phone);
+    await button(phone, "Close").click();
+    await button(desktop, "Close Side chat tab").click();
+    await input(desktop).fill("Check the route");
+    await expect.poll(() => frames.some((frame) => frame.includes("Check the route"))).toBe(true);
+    await expect(attach).toBeVisible();
+    await phone.reload();
+    await attach.click();
+    await phone.getByRole("menuitem", { name: "Whiteboard, sketch saved" }).click();
+    await expect(attachButton(phone)).toBeEnabled();
+    expect(frames.some((frame) => frame.includes(label))).toBe(false);
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
+
 test("the side chat opens its own board without sharing the main thread sketch", async ({
   workspace,
 }) => {
