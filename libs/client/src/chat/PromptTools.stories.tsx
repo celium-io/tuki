@@ -464,11 +464,40 @@ export const ReviewStashDeletion = meta.story({
     await review();
     await userEvent.click(canvas.getByText("Cancel"));
     await expect(canvas.getByText("Add to draft")).toBeEnabled();
+    await expect(request).not.toHaveBeenCalled();
+    useChats.setState({ error: "Another task failed." });
+    for (const rejected of [true, false]) {
+      const held = deferred<void>();
+      request.mockImplementationOnce(async () => {
+        await held.promise;
+        if (rejected) throw new Error("Old review failed.");
+      });
+      await review();
+      await userEvent.click(canvas.getByText("Delete"));
+      await expect(canvas.getByText("Delete")).toBeDisabled();
+      await userEvent.click(canvas.getByText("Cancel"));
+      const preview = canvas.getByRole("button", { name: "List the open issues" });
+      await userEvent.click(preview);
+      held.resolve();
+      await waitFor(() => expect(canvas.getByText("Add to draft")).toBeEnabled());
+      await expect(preview).toHaveAttribute("aria-expanded", "true");
+      await expect(canvas.queryByRole("alert")).toBeNull();
+      await userEvent.click(preview);
+    }
+    request.mockRejectedValueOnce(new Error("Could not delete the prompt."));
+    await review();
+    await userEvent.click(canvas.getByText("Delete"));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Could not delete the prompt.",
+    );
+    await userEvent.click(canvas.getByText("Cancel"));
+    await expect(canvas.queryByRole("alert")).toBeNull();
+    await expect(useChats.getState().error).toBe("Another task failed.");
     await review();
     await expect(canvas.getByText("List the open issues")).toBeVisible();
     await expect(canvas.getByText("Delete")).toBeEnabled();
     await expect(canvas.getByText("Cancel")).toBeEnabled();
-    await expect(request).not.toHaveBeenCalled();
+    await expect(request).toHaveBeenCalledTimes(3);
   },
 });
 
