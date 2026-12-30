@@ -4337,3 +4337,70 @@ for (const order of ["view first", "send reply first", "both replies first"] as 
         assert.equal(api.remote.canReload?.(), true);
       },
     );
+
+test("only a still-live question keeps local answers across selection and reconnect", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { questionDrafts } = await import("../chat/questionDrafts.ts");
+  const host = createHost("", (): Platform => api);
+  const api = platform(async () => ({ url: "mock", token: "fixture" }), undefined, undefined, host);
+  setWindow({ tuki: api });
+  const start = api.remote.start();
+  await tick();
+  const first = currentSocket();
+  const question = {
+    type: "question",
+    requestId: "same",
+    message: "Choose",
+    schema: "{}",
+    url: null,
+  };
+  const thread = { draft: "", waiting: true, sessionId: "walk" };
+  const view = {
+    selected: "a",
+    threads: { a: thread, b: thread },
+    chat: { permissions: [question] },
+    outbox: { images: [], queue: [] },
+  };
+  first.open();
+  first.receive({ view });
+  await start;
+  const drafts = questionDrafts(host);
+  const original = drafts.get("a");
+  assert.ok(original);
+  original.answers = new FormData();
+  original.answers.set("route", "Hill");
+  first.receive({ view: { ...view, selected: "b" } });
+  assert.equal(drafts.get("b")?.answers, undefined);
+  assert.equal(questionDrafts(localHost).get("a"), undefined);
+  first.close();
+  t.mock.timers.tick(250);
+  await tick();
+  const next = currentSocket();
+  next.open();
+  next.receive({ view });
+  assert.equal(drafts.get("a")?.answers?.get("route"), "Hill");
+  assert.equal(next.sent.length, 1);
+  next.receive({
+    view: { selected: "a", chat: { permissions: [{ ...question, message: "New" }] } },
+  });
+  assert.notEqual(drafts.get("a"), original);
+  assert.equal(drafts.get("a")?.answers, undefined);
+  next.receive({
+    view: {
+      selected: "a",
+      chat: { permissions: [] },
+      threads: { b: { ...thread, waiting: false } },
+    },
+  });
+  assert.equal(drafts.get("a"), undefined);
+  assert.equal(drafts.get("b"), undefined);
+  next.receive({ view });
+  assert.equal(drafts.get("a")?.answers, undefined);
+  next.receive({
+    view: { ...view, chat: { permissions: [{ ...question, url: "https://example.org" }] } },
+  });
+  assert.equal(drafts.get("a"), undefined);
+  next.receive({ view });
+  host.lifetime.abort();
+  assert.equal(drafts.get("a"), undefined);
+});

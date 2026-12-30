@@ -1,12 +1,12 @@
 import { recoverable } from "../host/recovery";
 import { useHost } from "../host/host";
 import { Suspense, useMemo, useRef, useState, useLayoutEffect } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import { ExpandedReview } from "./ExpandedReview";
 import { commandDetail, patchSummary, toolDetail } from "./approvalDetail";
 import { PatchExcerpt } from "../workspace/PatchExcerpt";
 import { HostName } from "../host/HostSwitcher";
 import { useReply } from "./useReply";
-import { Expand, ShieldQuestion, X } from "lucide-react";
+import { Expand, ShieldQuestion } from "lucide-react";
 import type { ServerMessage } from "@tuki/protocol";
 
 const Answer = recoverable(() => import("./Answer"));
@@ -170,30 +170,14 @@ export function Approval({
   );
   if (!expanded) return card;
   return (
-    <Dialog.Root open onOpenChange={setExpanded}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade approval-shade" />
-        <Dialog.Content
-          className="dialog expanded-review"
-          aria-describedby={undefined}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            body.current?.focus();
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            expand.current?.focus();
-          }}
-        >
-          <header>
-            <Dialog.Title>Review request</Dialog.Title>
-            <Dialog.Close className="soft-btn" aria-label="Close review">
-              <X size={16} />
-            </Dialog.Close>
-          </header>
-          {card}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <ExpandedReview
+      title="Review request"
+      closeLabel="Close review"
+      body={body}
+      expand={expand}
+      onOpenChange={setExpanded}
+    >
+      {card}
+    </ExpandedReview>
   );
 }

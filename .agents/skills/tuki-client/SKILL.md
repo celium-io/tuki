@@ -7,6 +7,8 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+Switching threads once discarded answers held only in form controls. Keep unsent answers in the viewer for the live host, thread and request. In [question drafts](../../../e2e/conversations/question-drafts.spec.ts), check different notes in three viewers, expand at landscape height and count replies across a disconnect. In [transport](../../../libs/client/src/transport/transport.test.ts), replace the request under the same ID and check that no answers return.
+
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
 
 A delayed viewer once sent a draft to a different model. Submit the model ID from the rendered conversation and verify it in Rust. Hold the viewer’s updates through **Done** and **Enter**, then change the model from a second viewer. In [session options](../../../e2e/conversations/session-options.spec.ts), check the draft and count prompts at the adapter before and after an explicit retry. Keep queued changes independent.
