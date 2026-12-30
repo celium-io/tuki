@@ -118,6 +118,7 @@ replies!(CheckpointReply, CheckpointReplies {
 
 replies!(RepositoryReply, RepositoryReplies {
     Inspect: Box<RepositoryInfo>,
+    ConflictPreview: Box<ConflictPreview>,
     History: Box<RepositoryHistory>,
     Clone: String,
     Initialize: (),
