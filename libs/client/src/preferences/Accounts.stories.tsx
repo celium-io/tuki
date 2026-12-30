@@ -72,12 +72,16 @@ export const Preferences = meta.story({
     request.mockResolvedValueOnce([]);
     await userEvent.click(canvas.getByRole("button", { name: "Providers & accounts" }));
     await expect(switchPage).toHaveBeenCalledWith("providers");
-    // Both configured agents and the install search fit together on a short desktop.
+    await expect(canvas.queryByRole("button", { name: /^New thread/ })).toBeNull();
+    await expect(canvas.getByLabelText("Search agents")).not.toBeVisible();
+    await userEvent.click(canvas.getByText("Add an agent"));
     const heading = canvas.getByRole("heading", { name: "Providers & accounts" });
     const install = canvas.getByRole("searchbox", { name: "Search agents" });
     await expect(
       install.getBoundingClientRect().bottom - heading.getBoundingClientRect().top,
     ).toBeLessThan(420);
+    await userEvent.click(canvas.getByText("Add an agent"));
+    await expect(install).not.toBeVisible();
   },
 });
 export const UsageHistory = meta.story({
@@ -93,11 +97,12 @@ export const AgentRegistry = meta.story({
   render: () => (
     <div className="prefs" style={{ display: "block" }}>
       <div className="prefs-body">
-        <Agents onClose={noop} />
+        <Agents />
       </div>
     </div>
   ),
-  play: async ({ canvas }) => {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Add an agent"));
     await expect(await canvas.findByText("OpenCode")).toBeVisible();
   },
 });

@@ -1313,10 +1313,8 @@ test("removing and reopening a project keeps an older private sketch across relo
       JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), updated: 1 }),
     );
   }, ids.map);
-  await desktop.keyboard.press("Control+Comma");
-  await desktop.getByRole("button", { name: "Projects", exact: true }).click();
-  const settings = desktop.getByRole("region", { name: "Projects" });
-  await settings.getByRole("button", { name: "Remove project" }).click();
+  await desktop.getByRole("button", { name: /^Project actions for / }).click();
+  await desktop.getByRole("menuitem", { name: "Remove project" }).click();
   await desktop
     .getByRole("dialog", { name: "Remove project?" })
     .getByRole("button", { name: "Remove project" })
@@ -1325,6 +1323,9 @@ test("removing and reopening a project keeps an older private sketch across relo
   expect(await sketch(web, ids.map)).toEqual(drawn);
   await web.reload();
   await expect(web.getByRole("navigation", { name: "Projects" })).toBeVisible();
+  await desktop.keyboard.press("Control+Comma");
+  await desktop.getByRole("button", { name: "Projects", exact: true }).click();
+  const settings = desktop.getByRole("region", { name: "Projects" });
   await settings.getByText("Removed projects").click();
   await settings.getByRole("button", { name: "Reopen" }).click();
   await openThread(web, "Trail map");

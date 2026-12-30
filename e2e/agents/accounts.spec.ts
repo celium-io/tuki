@@ -77,7 +77,11 @@ test("a second account signs in, runs in its own folder and is removed without t
     email: "work@example.com",
   });
 
-  await button(card(desktop), "New thread with Work").click();
+  await expect(card(desktop).getByRole("button", { name: /^New thread/ })).toHaveCount(0);
+  await desktop.keyboard.press("Escape");
+  await desktop.keyboard.press("Control+k");
+  await desktop.getByRole("combobox").fill("Work");
+  await desktop.getByRole("option", { name: /New Claude Code · Work thread/ }).click();
   await expect(headerAccount(desktop)).toHaveText("Work");
   if (process.platform === "win32" || process.platform === "darwin") {
     await expect(headerAccount(desktop)).toHaveCSS("app-region", "no-drag");
@@ -102,9 +106,10 @@ test("a second account signs in, runs in its own folder and is removed without t
   await expect(account(web, "Work")).toContainText("work@example.com");
   await expect(button(web, "Add account")).toHaveCount(0);
   await button(card(web), "Manage Work").click();
+  await expect(web.getByRole("dialog")).toBeVisible();
   await expect(web.getByRole("menuitem", { name: "Remove account" })).toHaveCount(0);
   await web.keyboard.press("Escape");
-  await expect(web.getByRole("menu")).toHaveCount(0);
+  await expect(web.getByRole("dialog")).toHaveCount(0);
 
   await openProviders(desktop);
   await manage(desktop, "Work", "Rename");

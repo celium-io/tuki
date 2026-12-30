@@ -44,12 +44,17 @@ test("removing and reopening a project updates Settings in both windows", async 
   await settings(desktop).getByRole("button", { name: "Save changes" }).click();
   await expect(name(page)).toHaveValue("Lake trails");
 
-  const remove = settings(page).getByRole("button", { name: "Remove project" });
+  await expect(settings(page).getByRole("button", { name: "Remove project" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  const remove = async () => {
+    await page.getByRole("button", { name: "Project actions for Lake trails" }).click();
+    await page.getByRole("menuitem", { name: "Remove project" }).click();
+  };
   const dialog = page.getByRole("dialog", { name: "Remove project?" });
-  await remove.click();
+  await remove();
   await expect(dialog).toContainText(workspace.dir);
   await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(name(page)).toHaveValue("Lake trails");
+  await expect(page.getByRole("button", { name: "Project actions for Lake trails" })).toBeVisible();
   const threadId = await desktop.evaluate(
     (root) =>
       window.tuki.remote.request({
@@ -61,7 +66,7 @@ test("removing and reopening a project updates Settings in both windows", async 
       }),
     workspace.dir,
   );
-  await remove.click();
+  await remove();
   await dialog.getByRole("button", { name: "Remove project" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Another window has a new thread");
   await desktop.evaluate(
@@ -74,6 +79,9 @@ test("removing and reopening a project updates Settings in both windows", async 
     threadId,
   );
   await dialog.getByRole("button", { name: "Remove project" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
   for (const viewer of [desktop, page]) {
     await expect(name(viewer)).toHaveCount(0);
     await settings(viewer).getByText("Removed projects").click();

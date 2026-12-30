@@ -2,7 +2,6 @@ import { DefaultProvider } from "./DefaultProvider";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 const useName = editorDrafts<string>();
 const useIcon = editorDrafts<string>();
-import { RemoveProject, type ProjectRemoval } from "../projects/RemoveProject";
 import { useChatActions } from "../chat/store";
 import { Folder } from "lucide-react";
 import { useState } from "react";
@@ -105,8 +104,6 @@ function ProjectDisplay({
   const children = folders?.filter((f) => f.id === project.id && !f.primary) ?? [];
   const [child, setChild] = useState("");
   const scope = children.some((f) => f.root === child) ? child : project.root;
-  const revision = useChats((s) => s.resourceRevision);
-  const [removal, setRemoval] = useState<ProjectRemoval>();
   const titles = usePreferences((s) => s.projectTitles);
   const savedTitle = titles[project.root] ?? "";
   const savedIcon = usePreferences((s) => s.projectIcons[project.root] ?? "");
@@ -212,21 +209,8 @@ function ProjectDisplay({
           </div>
         </div>
         {error && <p role="alert">{error}</p>}
-        {removal && <RemoveProject project={removal} close={() => setRemoval(undefined)} />}
         {guard.dialog}
         <div className="row">
-          {revision && host.platform.capabilities.manageHost && !changed && (
-            <button
-              className="soft-btn"
-              type="button"
-              disabled={saving || offline}
-              onClick={() =>
-                setRemoval({ ...project, revision, title: savedTitle || project.name })
-              }
-            >
-              Remove project
-            </button>
-          )}
           {changed && (
             <button
               className="soft-btn"

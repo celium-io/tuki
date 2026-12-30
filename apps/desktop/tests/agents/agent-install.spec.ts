@@ -417,6 +417,7 @@ test("Electron reviews automatic updates, checks at startup, and cleans only ret
       await button("Providers & accounts").click();
     };
     await open();
+    await page.getByText("Add an agent", { exact: true }).click();
     await expect(page.getByRole("searchbox", { name: "Search agents" })).toBeVisible();
     const install = await reviewAfter(app, button("Install"));
     await install.getByRole("button", { name: "Trust and enable" }).click();
@@ -468,6 +469,7 @@ test("Electron reviews automatic updates, checks at startup, and cleans only ret
     await page.evaluate(() => {
       window.confirm = () => true;
     });
+    await page.getByText("Add an agent", { exact: true }).click();
     await button("Clean up old versions").click();
     await expect(page.getByText(/Removed 1 old installations/)).toBeVisible();
     expect(await readdir(base)).toEqual([installId]);

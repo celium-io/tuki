@@ -125,6 +125,11 @@ test("settings search and recent commands are local to each viewer", async ({
       await expect(page.locator("[data-setting]:focus")).toBeVisible();
       await expect(search).toHaveValue("");
     }
+    if (page === desktop) {
+      await search.fill("install");
+      await page.getByRole("button", { name: /Add an agent/ }).click();
+      await expect(page.getByRole("searchbox", { name: "Search agents" })).toBeFocused();
+    }
     await search.fill("xyz");
     await expect(page.getByText("No matching settings")).toBeVisible();
     await search.clear();

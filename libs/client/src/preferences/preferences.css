@@ -195,12 +195,11 @@
   border-top: 1px solid var(--line);
   padding-top: 12px;
 }
-.idle-agents .prefs-field {
-  flex-wrap: wrap;
-  margin-top: 16px;
+.idle-agents {
+  margin-top: 8px;
 }
-.idle-agents .prefs-field span {
-  flex: 1 1 260px;
+.idle-agents > button {
+  padding-inline: 0;
 }
 @media (pointer: coarse) {
   .idle-agents .text-action {

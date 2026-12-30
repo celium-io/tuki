@@ -903,7 +903,8 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(page.getByRole("group", { name: "Thread account" })).toHaveText("Personal");
     case "workspace-agent-management--accounts":
     case "workspace-agent-management--accounts-phone":
-      return expect(page.getByText(/Check the sign-in before sending/)).toBeVisible();
+      await expect(button("Sign in to Work")).toBeVisible();
+      return expect(page.getByRole("button", { name: /^New thread/ })).toHaveCount(0);
     case "workspace-agent-accounts--incompatible-update":
       return expect(
         page.getByText(

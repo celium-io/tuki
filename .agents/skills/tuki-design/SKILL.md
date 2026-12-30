@@ -11,7 +11,9 @@ Start with the nearest existing control and its [Storybook story](../../../DEVEL
 
 Use [settings page IDs](../../../libs/client/src/preferences/settingsPages.ts) for chat links with destinations such as `#settings/providers`. Links only open a page. Keep the destination local to this viewer and leave restricted viewers with readable text. Check the [chat journey](../../../e2e/conversations/readability.spec.ts) and search by control name in the [composer journey](../../../e2e/conversations/composer.spec.ts). A navigation callback once invalidated the memoized sidebar on each keystroke. Keep it stable and check neighboring thread reads in the Application story.
 
-Check the [Providers & accounts story](../../../libs/client/src/preferences/Accounts.stories.tsx) when changing row density. Two configured providers once pushed the install search below a short window. Keep the search visible and verify the [320 px touch layout](../../../e2e/settings/lab.spec.ts) keeps Back and Search separate with 44 px targets.
+Check the [Providers & accounts story](../../../libs/client/src/preferences/Accounts.stories.tsx) when changing row density. Two configured providers once pushed the install search below a short window. Keep the install search in view when **Add an agent** is expanded and verify the [320 px touch layout](../../../e2e/settings/lab.spec.ts) keeps Back and Search separate with 44 px targets.
+
+Keep thread creation in the workspace and project removal in the project menu. Settings once duplicated both, including a second **New thread** action in signed-out menus. Check the [account actions](../../../libs/client/src/preferences/AgentManagement.stories.tsx), [account-specific command](../../../e2e/agents/accounts.spec.ts) and [project menu](../../../e2e/settings/project-display.spec.ts) when changing these paths.
 
 ## Dialog focus
 

@@ -25,6 +25,18 @@
   margin: 4px 0 0;
   font-size: 12px;
 }
+.agent-catalog {
+  margin-top: 12px;
+}
+.agent-catalog summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 500;
+  line-height: var(--row-height);
+}
+.agent-catalog summary::marker {
+  color: var(--muted);
+}
 .agent-search,
 .agent-footer {
   display: flex;
@@ -98,9 +110,6 @@
   width: 14px;
   height: 14px;
 }
-.agent-card li .text-action:first-child {
-  color: var(--fg);
-}
 .popup [role="menuitemcheckbox"] {
   justify-content: space-between;
 }
@@ -112,14 +121,6 @@
 }
 .agent-card .agent-warning {
   color: var(--orange);
-}
-.account-default {
-  display: flex;
-  color: var(--accent);
-}
-.prefs .account-default svg {
-  width: 14px;
-  height: 14px;
 }
 .dialog.account-dialog {
   top: 50%;
@@ -189,6 +190,7 @@
   }
 }
 @media (pointer: coarse) {
+  .agent-catalog summary,
   .agent-list button,
   .agent-card .text-action,
   .account-dialog button,

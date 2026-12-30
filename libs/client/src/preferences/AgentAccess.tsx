@@ -39,19 +39,11 @@ export function IdleAgents() {
 
   return (
     <div className="idle-agents" data-setting="idle">
-      <div className="prefs-field">
-        <span>
-          Idle agents
-          <small>
-            Eligible agents disconnect after 15 minutes out of view. Send a message to reconnect.
-          </small>
-        </span>
-        {!review && (
-          <button className="text-action" disabled={pending} onClick={() => void check()}>
-            Review idle agents
-          </button>
-        )}
-      </div>
+      {!review && (
+        <button className="text-action" disabled={pending} onClick={() => void check()}>
+          Review idle agents
+        </button>
+      )}
       {review && (
         <div role="group" aria-label="Disconnect idle agents">
           <p>

@@ -143,7 +143,9 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
     const field =
       target && node.parentElement?.querySelector<HTMLElement>('[data-setting="' + target + '"]');
     if (field) {
-      field.tabIndex = -1;
+      const details = field.closest("details");
+      if (details) details.open = true;
+      if (field.tabIndex < 0) field.tabIndex = -1;
       field.focus({ preventScroll: true });
       field.scrollIntoView({ block: "center" });
     } else node.focus();
@@ -210,7 +212,7 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
       page: "projects",
       label: "Project name and icon",
       target: "display",
-      terms: "display rename remove reopen removed projects",
+      terms: "display rename reopen removed projects",
     },
     {
       page: "projects",
@@ -230,7 +232,12 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
       target: "accounts",
       terms: "accounts sign in login update enable disable manage",
     },
-    { page: "providers", label: "Add an agent", target: "install", terms: "install download" },
+    {
+      page: "providers",
+      label: "Add an agent",
+      target: "install",
+      terms: "install download registry refresh clean up old versions",
+    },
     { page: "providers", label: "Idle agents", target: "idle", terms: "disconnect review" },
     ...[
       ["Browser control", "browser"],
@@ -295,6 +302,7 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
     ? entries.filter(({ page, label, target, terms }) => {
         if (
           !available(page) ||
+          (target === "install" && platform?.agents?.canInstall === false) ||
           (target === "phones" && !phones) ||
           (target === "hosts" && !hosts) ||
           (target === "links" && platform && !platform.capabilities.openLinks)
@@ -396,7 +404,7 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
               <Settings page={active} project={project} />
               {active === "providers" && (
                 <>
-                  <Agents onClose={onClose} />
+                  <Agents />
                   <IdleAgents />
                 </>
               )}
