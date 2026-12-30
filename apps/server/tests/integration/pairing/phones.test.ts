@@ -126,7 +126,11 @@ test("phone enrollment is owner-only, versioned, single-use and separate from lo
     {
       type: "thread",
       threadId: phone.views[0].selected,
-      action: { type: "renameThread", title: "Denied" },
+      action: {
+        type: "renameThread",
+        expectedTitle: phone.views[0].threads[phone.views[0].selected]!.title,
+        newTitle: "Denied",
+      },
     },
     {
       type: "thread",

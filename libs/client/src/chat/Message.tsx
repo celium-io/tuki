@@ -35,6 +35,7 @@ import {
   wakeLabel,
   childMessages,
   imageUrl,
+  isTranscriptImage,
   inCurrentSession,
   promptParts,
   documentLabel,
@@ -489,7 +490,7 @@ function RemoteThreadLink({ host, threadId }: { host: string; threadId: string }
 
 function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
   const host = useHost();
-  if (/^image\/(png|jpeg|gif|webp)$/.test(file.mimeType))
+  if (isTranscriptImage(file.mimeType))
     return <img style={{ maxWidth: "100%" }} src={imageUrl(file)} alt="Agent attachment" />;
   if (/^audio\/(wav|mpeg|ogg|webm|mp4)$/.test(file.mimeType))
     return <audio controls src={imageUrl(file)} />;

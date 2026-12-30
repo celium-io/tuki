@@ -14,15 +14,111 @@ export interface Selection {
 }
 export function ThreadDialog({ selection, close }: { selection: Selection; close: () => void }) {
   const { type, thread } = selection;
+  if (type === "rename") return <RenameDialog thread={thread} close={close} />;
   if (type === "snooze") return <SnoozeDialog thread={thread} close={close} />;
   if (type === "settle") return <SettleDialog thread={thread} close={close} />;
   return <EditDialog selection={selection} close={close} />;
 }
+function RenameDialog({ thread, close }: { thread: Thread; close: () => void }) {
+  const { renameThread } = useChatActions();
+  const current = useChats((s) => s.threads[thread.id]);
+  const [reviewed, setReviewed] = useState(thread);
+  const [title, setTitle] = useState(thread.title);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const guard = useDiscard(title !== reviewed.title);
+  const changed =
+    !current ||
+    current.workspace !== thread.workspace ||
+    current.handoffPosition !== thread.handoffPosition ||
+    current.archived !== thread.archived;
+  const conflict = current && current.title !== reviewed.title;
+  const blocked = saving || changed || conflict || !title.trim();
+
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open && !saving) guard.confirm(close);
+      }}
+    >
+      <Dialog.Portal>
+        {guard.dialog}
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content className="dialog rename-dialog">
+          <Dialog.Title>Rename thread</Dialog.Title>
+          <Dialog.Description>{basename(thread.workspace)}</Dialog.Description>
+          <form
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (blocked) return;
+              setSaving(true);
+              setError("");
+              try {
+                await renameThread(reviewed, title.trim());
+                close();
+              } catch (reason) {
+                setError(
+                  reason instanceof Error ? reason.message : "Couldn’t save the title. Try again.",
+                );
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <input
+              ref={input}
+              dir="auto"
+              aria-label="Thread title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onFocus={(e) => e.target.select()}
+              readOnly={saving}
+              maxLength={120}
+            />
+            {!saving &&
+              (changed ? (
+                <p role="alert">This thread changed. Close and review it again.</p>
+              ) : conflict ? (
+                <>
+                  <p role="alert">
+                    The title changed to “<bdi>{current.title}</bdi>”. Keep editing to replace it,
+                    or cancel to leave it unchanged.
+                  </p>
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    onClick={() => {
+                      setReviewed(current);
+                      setError("");
+                      input.current?.focus();
+                    }}
+                  >
+                    Keep editing
+                  </button>
+                </>
+              ) : (
+                error && <p role="alert">{error}</p>
+              ))}
+            <div className="row">
+              <Dialog.Close className="soft-btn" disabled={saving}>
+                Cancel
+              </Dialog.Close>
+              <button type="submit" className="primary-btn" disabled={blocked}>
+                {saving ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
 function EditDialog({ selection, close }: { selection: Selection; close: () => void }) {
-  const { deleteThread, renameThread, setArchived } = useChatActions();
+  const { deleteThread, setArchived } = useChatActions();
   const { type, thread } = selection;
   const deleting = type === "delete";
-  const renaming = type === "rename";
   const host = useHost();
   const revision = useChats((s) => s.taskGraphRevision);
   const current = useChats((s) => s.threads[thread.id]);
@@ -39,12 +135,9 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
       .map((t) => t.id)
       .join(","),
   );
-  const [title, setTitle] = useState(thread.title);
-  const guard = useDiscard(renaming && title !== thread.title);
   const [impact, setImpact] = useState<ThreadImpact>();
   const [error, setError] = useState(false);
   useEffect(() => {
-    if (renaming) return;
     let live = true;
     setImpact(undefined);
     setError(false);
@@ -59,30 +152,26 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
     return () => {
       live = false;
     };
-  }, [host, thread.id, renaming, revision, children]);
-  const blocked = renaming
-    ? !title.trim()
-    : !impact ||
-      changed ||
-      current.busy ||
-      (deleting && (impact.unfinished > 0 || impact.remoteTasks > 0));
-  const label = deleting ? "Delete" : renaming ? "Save" : "Archive";
+  }, [host, thread.id, revision, children]);
+  const blocked =
+    !impact ||
+    changed ||
+    current.busy ||
+    (deleting && (impact.unfinished > 0 || impact.remoteTasks > 0));
+  const label = deleting ? "Delete" : "Archive";
   return (
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) guard.confirm(close);
+        if (!open) close();
       }}
     >
       <Dialog.Portal>
-        {guard.dialog}
         <Dialog.Overlay className="shade" />
         <Dialog.Content className="dialog">
-          <Dialog.Title>{renaming ? "Rename thread" : label + " this thread?"}</Dialog.Title>
+          <Dialog.Title>{label + " this thread?"}</Dialog.Title>
           <Dialog.Description>
-            {renaming ? (
-              basename(thread.workspace)
-            ) : deleting ? (
+            {deleting ? (
               <>
                 Permanently delete “{thread.title}”, its drafts, side chats, saved visuals and local
                 usage records? Project files stay intact.
@@ -91,89 +180,77 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
               <>Move “{thread.title}” and its side chats to Archived? You can restore them later.</>
             )}
           </Dialog.Description>
-          {!renaming &&
-            (changed ? (
-              <p role="alert">This thread changed. Close and review it again.</p>
-            ) : error ? (
-              <p role="alert">Couldn’t check this thread. Close and try again.</p>
-            ) : !impact ? (
-              <p role="status">Checking tasks and files…</p>
-            ) : (
-              <>
-                {impact.tasks > 0 && (
-                  <p>
-                    {impact.tasks} {impact.tasks === 1 ? "task" : "tasks"} · {impact.unfinished}{" "}
-                    unfinished.{" "}
-                    {deleting
-                      ? impact.unfinished
-                        ? "Complete or cancel unfinished tasks before deleting. Restore archived threads to edit tasks."
-                        : "Their board entries will be removed."
-                      : "Unfinished tasks stay on the board. Restore the thread to see finished tasks or make changes."}
-                  </p>
-                )}
-                {impact.remoteTasks > 0 && (
-                  <p>
-                    Tuki is tracking {impact.remoteTasks} remote{" "}
-                    {impact.remoteTasks === 1 ? "task" : "tasks"}.{" "}
-                    {deleting
-                      ? "Wait for remote work to finish before deleting this thread."
-                      : "Archiving leaves remote work running."}
-                  </p>
-                )}
-                {impact.subthreads > 0 && (
-                  <p>
-                    {deleting ? (
-                      <>
-                        {impact.subthreads}{" "}
-                        {impact.subthreads === 1 ? "subthread stays" : "subthreads stay"} available
-                        separately.
-                      </>
-                    ) : (
-                      "Finished subthreads move with this thread. Running threads, drafts and requests for your attention stay where they are."
-                    )}
-                  </p>
-                )}
-                {impact.boardReaders !== undefined && (deleting || impact.boardReaders > 0) && (
-                  <p>
-                    {deleting ? "The shared whiteboard is deleted too. " : ""}
-                    {impact.boardReaders > 0 &&
-                      `${impact.boardReaders} linked ${
-                        impact.boardReaders === 1 ? "thread loses" : "threads lose"
-                      } access to ${deleting ? "it" : "the shared whiteboard until you restore this thread"}.`}
-                  </p>
-                )}
-                {impact.checkout && (
-                  <p>
-                    The worktree checkout stays on disk.{" "}
-                    {impact.checkout.dirty === null
-                      ? "Couldn’t check for local changes."
-                      : impact.checkout.dirty
-                        ? "It contains uncommitted changes or local files."
-                        : "It has no uncommitted changes."}
-                  </p>
-                )}
-              </>
-            ))}
+          {changed ? (
+            <p role="alert">This thread changed. Close and review it again.</p>
+          ) : error ? (
+            <p role="alert">Couldn’t check this thread. Close and try again.</p>
+          ) : !impact ? (
+            <p role="status">Checking tasks and files…</p>
+          ) : (
+            <>
+              {impact.tasks > 0 && (
+                <p>
+                  {impact.tasks} {impact.tasks === 1 ? "task" : "tasks"} · {impact.unfinished}{" "}
+                  unfinished.{" "}
+                  {deleting
+                    ? impact.unfinished
+                      ? "Complete or cancel unfinished tasks before deleting. Restore archived threads to edit tasks."
+                      : "Their board entries will be removed."
+                    : "Unfinished tasks stay on the board. Restore the thread to see finished tasks or make changes."}
+                </p>
+              )}
+              {impact.remoteTasks > 0 && (
+                <p>
+                  Tuki is tracking {impact.remoteTasks} remote{" "}
+                  {impact.remoteTasks === 1 ? "task" : "tasks"}.{" "}
+                  {deleting
+                    ? "Wait for remote work to finish before deleting this thread."
+                    : "Archiving leaves remote work running."}
+                </p>
+              )}
+              {impact.subthreads > 0 && (
+                <p>
+                  {deleting ? (
+                    <>
+                      {impact.subthreads}{" "}
+                      {impact.subthreads === 1 ? "subthread stays" : "subthreads stay"} available
+                      separately.
+                    </>
+                  ) : (
+                    "Finished subthreads move with this thread. Running threads, drafts and requests for your attention stay where they are."
+                  )}
+                </p>
+              )}
+              {impact.boardReaders !== undefined && (deleting || impact.boardReaders > 0) && (
+                <p>
+                  {deleting ? "The shared whiteboard is deleted too. " : ""}
+                  {impact.boardReaders > 0 &&
+                    `${impact.boardReaders} linked ${
+                      impact.boardReaders === 1 ? "thread loses" : "threads lose"
+                    } access to ${deleting ? "it" : "the shared whiteboard until you restore this thread"}.`}
+                </p>
+              )}
+              {impact.checkout && (
+                <p>
+                  The worktree checkout stays on disk.{" "}
+                  {impact.checkout.dirty === null
+                    ? "Couldn’t check for local changes."
+                    : impact.checkout.dirty
+                      ? "It contains uncommitted changes or local files."
+                      : "It has no uncommitted changes."}
+                </p>
+              )}
+            </>
+          )}
           <form
             onSubmit={(event) => {
               event.preventDefault();
               if (blocked) return;
               if (deleting) void deleteThread(thread);
-              else if (!renaming) void setArchived(thread, true);
-              else if (title.trim()) renameThread(thread.id, title.trim());
+              else void setArchived(thread, true);
               close();
             }}
           >
-            {renaming && (
-              <input
-                dir="auto"
-                aria-label="Thread title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                onFocus={(e) => e.target.select()}
-                maxLength={120}
-              />
-            )}
             <div className="row">
               <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
               <button type="submit" className="primary-btn" disabled={blocked}>

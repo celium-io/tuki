@@ -457,6 +457,15 @@ impl Data {
         if let Some(layout) = &changes.home_layout {
             self.require_lab(LabFeature::Home)?;
             check_home(layout)?;
+            let expected = changes
+                .expected_home_layout
+                .take()
+                .ok_or("Update Tuki and reopen Customize Home before saving.")?;
+            if self.preferences["homeLayout"] != serde_json::to_value(expected)? {
+                return Err(tuki_protocol::WorkspaceErrorCode::HomeLayoutChanged.into());
+            }
+        } else if changes.expected_home_layout.is_some() {
+            return Err("Specify a Home layout to save.".into());
         }
         let patch = serde_json::to_value(changes)?;
         if patch == json!({}) {

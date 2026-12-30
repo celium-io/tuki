@@ -289,6 +289,153 @@ test("Home keeps drafts on the chosen host through a switch and revocation", asy
   }
 });
 
+test("a stale Home editor keeps edits for review and an untouched phone sends nothing", async ({
+  browser,
+  page: web,
+  workspace,
+}) => {
+  let delayed = false;
+  const held: (() => void)[] = [];
+  const saves: unknown[] = [];
+  await web.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((frame) => {
+      const { changes } = JSON.parse(String(frame)).command ?? {};
+      if (changes?.homeLayout) saves.push(changes.expectedHomeLayout);
+      server.send(frame);
+    });
+    server.onMessage((frame) => {
+      if (delayed && !JSON.parse(String(frame)).error) held.push(() => socket.send(frame));
+      else socket.send(frame);
+    });
+  });
+  const phone = await browser.newPage({
+    hasTouch: true,
+    ignoreHTTPSErrors: true,
+    viewport: { width: 320, height: 640 },
+  });
+  let writes = 0;
+  await phone.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((frame) => {
+      if (JSON.parse(String(frame)).command?.changes?.homeLayout) writes++;
+      server.send(frame);
+    });
+  });
+  const { desktop, close } = await openPhone(workspace, phone);
+  try {
+    await enable(desktop);
+    await home(desktop).click();
+    await home(web).click();
+    await button(phone, "Threads").tap();
+    await button(phone, "Home").tap();
+    await button(web, "Customize Home").press("Enter");
+    await button(phone, "Customize Home").tap();
+    await button(web, "Move New prompt down").press("Enter");
+    delayed = true;
+    await button(phone, "Hide Running").tap();
+    await button(phone, "Done").tap();
+    const hidden = ["New prompt", "Needs attention", "Recent work"];
+    await expect(headings(desktop)).toHaveText(hidden);
+    await button(web, "Done").press("Enter");
+    const editor = web.getByRole("group", { name: "Customize Home" });
+    await expect(editor.getByRole("alert")).toContainText("Home changed");
+    await expect(editor).toBeFocused();
+    expect(saves).toEqual([[]]);
+    delayed = false;
+    for (const deliver of held.splice(0)) deliver();
+    await expect(editor.locator("li > span")).toHaveText([
+      "Needs attention",
+      "New prompt",
+      "Running",
+      "Recent work",
+    ]);
+    await expect(button(web, "Hide Running")).toBeVisible();
+    await web.keyboard.press("Escape");
+    await expect(button(web, "Customize Home")).toBeFocused();
+    await expect(headings(web)).toHaveText(hidden);
+
+    await button(phone, "Customize Home").tap();
+    await button(desktop, "Customize Home").press("Enter");
+    await button(desktop, "Show Running").press("Enter");
+    await button(desktop, "Move Running down").press("Enter");
+    await button(desktop, "Done").press("Enter");
+    const reordered = [...hidden, "Running"];
+    await expect(headings(web)).toHaveText(reordered);
+    await button(phone, "Done").tap();
+    for (const page of [phone, desktop, web]) await expect(headings(page)).toHaveText(reordered);
+    expect(writes).toBe(1);
+    await desktop.reload();
+    await home(desktop).click();
+    await expect(headings(desktop)).toHaveText(reordered);
+
+    await button(phone, "Customize Home").tap();
+    await button(phone, "Hide Recent work").tap();
+    await button(desktop, "Customize Home").click();
+    await button(desktop, "Move Running up").click();
+    await button(desktop, "Done").click();
+    await expect(headings(web).last()).toHaveText("Recent work");
+    await button(phone, "Done").tap();
+    await expect(phone.locator(".home").getByRole("alert")).toContainText("Home changed");
+    await expect(button(phone, "Show Recent work")).toBeVisible();
+    await button(phone, "Cancel").tap();
+    await expect(headings(phone)).toHaveText([
+      "New prompt",
+      "Needs attention",
+      "Running",
+      "Recent work",
+    ]);
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
+
+test("a disconnected Home save keeps its original layout until an explicit retry", async ({
+  workspace,
+  page: web,
+}) => {
+  let attempts = 0;
+  await web.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((frame) => {
+      if (JSON.parse(String(frame)).command?.changes?.homeLayout && ++attempts === 1) {
+        void socket.close();
+        return;
+      }
+      server.send(frame);
+    });
+  });
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  await home(web).click();
+  await button(web, "Customize Home").click();
+  await button(web, "Hide Running").click();
+  await button(web, "Done").click();
+  const alert = web.locator(".home").getByRole("alert");
+  await expect(alert).toBeVisible();
+  await expect(button(web, "Done")).toBeEnabled();
+  await expect(button(web, "Show Running")).toBeVisible();
+  await home(desktop).click();
+  await button(desktop, "Customize Home").click();
+  await button(desktop, "Move Running down").click();
+  await button(desktop, "Done").click();
+  await expect(headings(desktop).last()).toHaveText("Running");
+  await button(web, "Back to chat").click();
+  await home(web).click();
+  await expect(button(web, "Show Running")).toBeVisible();
+  expect(attempts).toBe(1);
+  await button(web, "Done").click();
+  await expect(alert).toContainText("Home changed");
+  await button(web, "Cancel").click();
+  await expect(headings(web).last()).toHaveText("Running");
+  await button(web, "Customize Home").click();
+  await button(web, "Hide Recent work").click();
+  await button(web, "Done").click();
+  await expect(headings(desktop)).toHaveText(["New prompt", "Needs attention", "Running"]);
+  expect(attempts).toBe(3);
+});
+
 test("the arrangement follows a keyboard, a touch screen and a restart", async ({
   browser,
   page: web,

@@ -145,7 +145,7 @@ function setupDependencies(fail = false, activity = false, manual = false) {
       {
         parentId: thread.id,
         childId: "release",
-        taskId: "release:1",
+        taskId: "release:3",
         title: "Publish the guide",
         time: 3,
         status: "waiting",
@@ -154,7 +154,7 @@ function setupDependencies(fail = false, activity = false, manual = false) {
       {
         parentId: "routes",
         childId: "tests",
-        taskId: "tests:1",
+        taskId: "tests:2",
         title: "Check route permissions",
         time: 2,
         status: "running",
@@ -177,14 +177,14 @@ function setupDependencies(fail = false, activity = false, manual = false) {
   if (activity) {
     const base = Date.now() - 42 * 60000;
     for (const item of graph.tasks) item.time = base + (item.time - 1) * 180000;
-    graph.tasks[0]!.blockers.push("tests:1");
+    graph.tasks[0]!.blockers.push("tests:2");
     graph.tasks[0]!.waitedMs = 300000;
     graph.tasks[2]!.finished = base + 120000;
-    graph.tasks[1]!.blockers = ["roles:1"];
+    graph.tasks[1]!.blockers = ["roles:4"];
     graph.tasks[1]!.time = base + 12 * 60000;
     graph.tasks.push(
       {
-        taskId: "roles:1",
+        taskId: "roles:4",
         childId: "roles",
         parentId: "routes",
         title: "Check roles",
@@ -194,7 +194,7 @@ function setupDependencies(fail = false, activity = false, manual = false) {
         blockers: [],
       },
       {
-        taskId: "maps:1",
+        taskId: "maps:5",
         childId: "maps",
         parentId: "maps",
         title: "Pack tiles",
@@ -206,7 +206,7 @@ function setupDependencies(fail = false, activity = false, manual = false) {
         blockers: [],
       },
       {
-        taskId: "maps:2",
+        taskId: "maps:6",
         childId: "maps",
         parentId: "maps",
         title: "Render previews",
@@ -214,10 +214,10 @@ function setupDependencies(fail = false, activity = false, manual = false) {
         status: "running",
         stage: "running",
         source: "plan",
-        blockers: ["maps:1"],
+        blockers: ["maps:5"],
       },
       {
-        taskId: "demo:2",
+        taskId: "demo:7",
         childId: thread.id,
         parentId: thread.id,
         title: "Check redirects",
@@ -225,7 +225,7 @@ function setupDependencies(fail = false, activity = false, manual = false) {
         status: "waiting",
         stage: "waiting",
         source: "agent",
-        blockers: ["tests:1"],
+        blockers: ["tests:2"],
       },
     );
   }
@@ -356,7 +356,7 @@ function setupDependencies(fail = false, activity = false, manual = false) {
         delegatedTasks: [
           {
             childId: "release",
-            taskId: "release:1",
+            taskId: "release:3",
             title: "Publish the guide",
             status: "waiting",
           },
@@ -381,7 +381,7 @@ export const ProjectDependencies = meta.story({
     await expect(await dialog.findByText(/Blockers cleared/)).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: /Add blocker for Publish/ }));
     const choices = dialog.getByRole("combobox", { name: "Blocked by" });
-    await userEvent.selectOptions(choices, "tests:1");
+    await userEvent.selectOptions(choices, "tests:2");
     await userEvent.click(dialog.getByRole("button", { name: "Add" }));
     await expect(await dialog.findByText(/Blocked by 1/)).toBeVisible();
     await expect(window.tuki.remote.request).toHaveBeenCalledWith({
@@ -389,8 +389,8 @@ export const ProjectDependencies = meta.story({
       threadId: thread.id,
       root: thread.workspace,
       revision: "first",
-      taskId: "release:1",
-      blockerId: "tests:1",
+      taskId: "release:3",
+      blockerId: "tests:2",
       blocked: true,
     });
     await expect(dialog.getByRole("button", { name: /Remove blocker Verify links/ })).toBeEnabled();
@@ -402,7 +402,7 @@ function InlineBlockers() {
   const state = useTaskGraph(scope);
   return (
     <div className="dialog pa-detail">
-      <DependencyGraph {...scope} state={state} taskId="roles:1" onClose={fn()} />
+      <DependencyGraph {...scope} state={state} taskId="roles:4" onClose={fn()} />
     </div>
   );
 }
@@ -424,13 +424,26 @@ export const TaskBlockerChoices = meta.story({
     ).toBeNull();
     await expect(within(choices).queryByRole("option", { name: /Publish the guide/ })).toBeNull();
     await userEvent.selectOptions(choices, "links:1");
+    const original = useChats.getState().threads;
+    useChats.setState({
+      threads: { ...original, demo: { ...original.demo!, title: "Other changes" } },
+    });
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Choose a blocker again");
+    await expect(choices).toHaveValue("");
+    await expect(canvas.getByRole("button", { name: "Add" })).toBeDisabled();
+    useChats.setState({ threads: original });
+    await expect(
+      await within(choices).findByRole("option", { name: /Verify links · Review changes · #1/ }),
+    ).toBeInTheDocument();
+    await expect(choices).toHaveValue("");
+    await userEvent.selectOptions(choices, "links:1");
     await userEvent.click(canvas.getByRole("button", { name: "Add" }));
     await expect(window.tuki.remote.request).toHaveBeenCalledWith({
       type: "setTaskBlocker",
       threadId: thread.id,
       root: thread.workspace,
       revision: "first",
-      taskId: "roles:1",
+      taskId: "roles:4",
       blockerId: "links:1",
       blocked: true,
     });
@@ -671,8 +684,24 @@ export const ProjectActivityTimeline = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Task" }));
     const dialog = within(await within(document.body).findByRole("dialog", { name: "Add task" }));
     await userEvent.selectOptions(dialog.getByRole("combobox"), "routes");
-    await userEvent.type(dialog.getByRole("textbox"), "Audit redirects");
-    await userEvent.click(dialog.getByRole("button", { name: "Create task" }));
+    const title = dialog.getByRole("textbox", { name: "Task title" });
+    const create = dialog.getByRole("button", { name: "Create task" });
+    const pasted = "🌿".repeat(160) + "!";
+    await userEvent.click(title);
+    await userEvent.paste("Check\tnotes");
+    await expect(title).toHaveAccessibleDescription("Remove control characters from the title.");
+    await expect(create).toBeDisabled();
+    await userEvent.clear(title);
+    await userEvent.paste(pasted);
+    await expect(title).toHaveValue(pasted);
+    await expect(title).toHaveAccessibleDescription("1 character over the 160-character limit.");
+    await expect(create).toBeDisabled();
+    await userEvent.keyboard("{Backspace}");
+    await expect(title).toHaveValue("🌿".repeat(160));
+    await expect(create).toBeEnabled();
+    await userEvent.clear(title);
+    await userEvent.type(title, "Audit redirects");
+    await userEvent.click(create);
     const lane = within(await canvas.findByRole("region", { name: "Release checks" }));
     await expect(await lane.findByText("Audit redirects")).toBeVisible();
     await expect(linked.platform.remote.request).toHaveBeenCalledWith({

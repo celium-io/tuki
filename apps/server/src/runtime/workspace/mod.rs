@@ -18,6 +18,7 @@ mod files;
 pub(super) use document::save_document;
 pub(super) use files::file_action;
 mod repository;
+mod staging;
 pub(super) use repository::{GIT_JOB_PENDING, GitBusy, git_lock, repository};
 
 const LIMIT: usize = 2 * 1024 * 1024;
@@ -99,7 +100,7 @@ pub(super) async fn checkout_changes(root: &Path, changed: bool) -> Result<Check
     Ok(CheckoutChanges::Clean)
 }
 
-async fn changes(root: &Path) -> Result<WorkspaceChanges> {
+async fn changes(root: &Path, staging: Option<staging::Scope<'_>>) -> Result<WorkspaceChanges> {
     let (pending, prefix, status, diff) = tokio::join!(
         repository::conflicts::operation(root),
         git(root, &["rev-parse", "--show-prefix"]),
@@ -149,6 +150,7 @@ async fn changes(root: &Path) -> Result<WorkspaceChanges> {
         let code = &line[..2];
         if matches!(code, "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU") {
             items.push(FileChange {
+                version: None,
                 path: path.into(),
                 status: "U".into(),
                 revision: FileRevision::Working,
@@ -158,6 +160,7 @@ async fn changes(root: &Path) -> Result<WorkspaceChanges> {
         }
         if code == "??" {
             items.push(FileChange {
+                version: None,
                 path: path.into(),
                 status: "?".into(),
                 revision: FileRevision::Untracked,
@@ -167,6 +170,7 @@ async fn changes(root: &Path) -> Result<WorkspaceChanges> {
         if !code.starts_with(' ') {
             staged.insert(full);
             items.push(FileChange {
+                version: None,
                 path: path.into(),
                 status: code[..1].into(),
                 revision: FileRevision::Staged,
@@ -174,6 +178,7 @@ async fn changes(root: &Path) -> Result<WorkspaceChanges> {
         }
         if !code.ends_with(' ') {
             items.push(FileChange {
+                version: None,
                 path: path.into(),
                 status: code[1..].into(),
                 revision: FileRevision::Working,
@@ -228,10 +233,18 @@ async fn changes(root: &Path) -> Result<WorkspaceChanges> {
     {
         page.blocked = Some(error.to_string());
     }
+    if let Some(scope) = staging
+        && let Ok(mut versions) = staging::versions(root, &page.changes, base, scope).await
+    {
+        for row in &mut page.changes {
+            if row.revision != FileRevision::Staged {
+                row.version = versions.remove(&row.path);
+            }
+        }
+    }
     Ok(page)
 }
-async fn reviewed_change<'a>(root: &Path, action: &'a GitAction) -> Result<Vec<&'a str>> {
-    let page = changes(root).await?;
+fn review_change(root: &Path, action: &GitAction, page: &WorkspaceChanges) -> Result<()> {
     match action {
         GitAction::StageAll { .. }
         | GitAction::UnstageAll { .. }
@@ -243,8 +256,8 @@ async fn reviewed_change<'a>(root: &Path, action: &'a GitAction) -> Result<Vec<&
             if message.chars().count() > 8000 {
                 return Err("Use a commit message of at most 8,000 characters.".into());
             }
-            if let Some(reason) = page.blocked {
-                return Err(reason.into());
+            if let Some(reason) = &page.blocked {
+                return Err(reason.clone().into());
             }
             if message.trim().is_empty()
                 || message.contains('\0')
@@ -255,16 +268,16 @@ async fn reviewed_change<'a>(root: &Path, action: &'a GitAction) -> Result<Vec<&
                         .into(),
                 );
             }
-            Ok(vec!["commit", "--quiet", "-m", message.trim()])
+            Ok(())
         }
-        GitAction::Stage { path } | GitAction::Unstage { path } => {
+        GitAction::Stage { path, .. } | GitAction::Unstage { path } => {
             let path = path.as_str();
             if path == "." {
                 return Err("Refresh and select a file.".into());
             }
             relative(path)?;
             let unstage = matches!(action, GitAction::Unstage { .. });
-            let items = page.changes;
+            let items = &page.changes;
             if items.iter().any(|c| c.path == path && c.status == "U") {
                 return Err(
                     "Review this conflict in Repository on the host before staging.".into(),
@@ -289,18 +302,7 @@ async fn reviewed_change<'a>(root: &Path, action: &'a GitAction) -> Result<Vec<&
                     "This file changed. Refresh the list before updating the index.".into(),
                 );
             }
-            let lock = git(root, &["rev-parse", "--git-path", "index.lock"]).await?;
-            if root.join(lock.trim_end()).exists() {
-                return Err(
-                    "The Git index is locked. Wait for other Git operations to finish and refresh."
-                        .into(),
-                );
-            }
-            if unstage {
-                Ok(vec!["reset", "-q", "--", path])
-            } else {
-                Ok(vec!["add", "--", path])
-            }
+            Ok(())
         }
     }
 }
@@ -360,25 +362,38 @@ pub(super) async fn apply_git(
     ) {
         return files::discard(hub, project, target, &root, action).await;
     }
-    let mut input = None;
-    let args = if let GitAction::StageAll { paths } | GitAction::UnstageAll { paths } = &action {
-        let unstage = matches!(action, GitAction::UnstageAll { .. });
-        let page = changes(&root).await?;
-        let expected: Vec<_> = page
+    let staging = match &action {
+        GitAction::Stage { path, version } => Some((
+            staging::Scope::One(path),
+            std::slice::from_ref(path),
+            std::slice::from_ref(version),
+        )),
+        GitAction::StageAll { paths, versions } => {
+            Some((staging::Scope::All, paths.as_slice(), versions.as_slice()))
+        }
+        _ => None,
+    };
+    let index = if let Some((_, paths, versions)) = staging {
+        Some((staging::Index::lock(&root).await?, paths, versions))
+    } else {
+        None
+    };
+    let page = changes(&root, staging.map(|(scope, _, _)| scope)).await?;
+    if let GitAction::StageAll { paths, .. } | GitAction::UnstageAll { paths } = &action {
+        let unstage = staging.is_none();
+        let expected = page
             .changes
             .iter()
             .filter(|row| (row.revision == FileRevision::Staged) == unstage)
-            .map(|row| &row.path)
-            .collect();
+            .map(|row| &row.path);
         if paths.is_empty()
-            || expected != paths.iter().collect::<Vec<_>>()
+            || !expected.eq(paths)
             || page.changes.iter().any(|row| row.status == "U")
         {
             return Err(
                 "The file list changed or has conflicts. Refresh before updating the index.".into(),
             );
         }
-        let mut data = Vec::new();
         for path in paths {
             relative(path)?;
             if path.is_empty()
@@ -387,33 +402,51 @@ pub(super) async fn apply_git(
             {
                 return Err("Review folders and submodules separately before staging.".into());
             }
-            data.extend_from_slice(path.as_bytes());
-            data.push(0);
-        }
-        input = Some(data);
-        if unstage {
-            vec![
-                "reset",
-                "-q",
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ]
-        } else {
-            vec!["add", "--pathspec-from-file=-", "--pathspec-file-nul"]
         }
     } else {
-        reviewed_change(&root, &action).await?
-    };
+        review_change(&root, &action, &page)?;
+    }
     // The repository can be untracked while Git inspects the index.
     hub.data.lock().await.check_target(project, target)?;
     viewer.check_connected()?;
-    git::execute(
-        &root,
-        &args,
-        input.as_deref(),
-        viewer.role.phone().is_none() && args[0] == "commit",
-    )
-    .await?;
+    if let Some((index, paths, versions)) = index {
+        let candidate = index.prepare(&root, paths, versions, &page.changes).await?;
+        hub.data.lock().await.check_target(project, target)?;
+        viewer.check_connected()?;
+        candidate.publish()?;
+        return Ok(None);
+    }
+    match &action {
+        GitAction::Unstage { path } => {
+            git(&root, &["reset", "-q", "--", path]).await?;
+        }
+        GitAction::UnstageAll { paths } => {
+            let mut input = paths.join("\0").into_bytes();
+            input.push(0);
+            git::execute(
+                &root,
+                &[
+                    "reset",
+                    "-q",
+                    "--pathspec-from-file=-",
+                    "--pathspec-file-nul",
+                ],
+                Some(&input),
+                false,
+            )
+            .await?;
+        }
+        GitAction::Commit { message, .. } => {
+            git::execute(
+                &root,
+                &["commit", "--quiet", "-m", message.trim()],
+                None,
+                viewer.role.phone().is_none(),
+            )
+            .await?;
+        }
+        _ => unreachable!("stage and discard already handled"),
+    }
     Ok(None)
 }
 
@@ -457,7 +490,12 @@ pub(super) async fn query(
         }
     );
     let (mut path, revision) = match query {
-        WorkspaceQuery::Changes => return changes(&root).await.map(WorkspacePage::Changes),
+        WorkspaceQuery::Changes { staging } => {
+            let review = staging == Some(true) && (viewer.role.phone().is_none() || workspace);
+            return changes(&root, review.then_some(staging::Scope::All))
+                .await
+                .map(WorkspacePage::Changes);
+        }
         WorkspaceQuery::Files { path } => {
             relative(&path)?;
             return tokio::task::spawn_blocking(move || {
@@ -520,6 +558,14 @@ pub(super) async fn query(
         };
         let warning = encoded
             .then(|| "Read-only comparison. Non-UTF-8 text may use another encoding.".into());
+        let stage_version = if side == FileRevision::Working
+            && !version_only
+            && (viewer.role.phone().is_none() || workspace)
+        {
+            staging::working(&root, &path, &raw).await
+        } else {
+            None
+        };
         let text = if comparison.is_some() || encoded {
             String::new()
         } else {
@@ -551,6 +597,7 @@ pub(super) async fn query(
                 path,
                 text,
                 version: Some(version),
+                stage_version,
                 comparison,
                 warning,
             }
@@ -575,6 +622,7 @@ pub(super) async fn query(
         return Err("This file is no longer untracked. Refresh Changes.".into());
     }
     let mut version = None;
+    let mut stage_version = None;
     let (text, warning) = {
         let file = checked(&root, &path)?;
         if allow_folder && file.is_dir() {
@@ -630,6 +678,7 @@ pub(super) async fn query(
                 });
             }
             version = Some(mark);
+            stage_version = staging::untracked(&root, &path, &bytes).await?;
             if (bytes.contains(&0) || std::str::from_utf8(&bytes).is_err())
                 && let Some(comparison) = comparison::compare(None, Some(&bytes))
             {
@@ -638,6 +687,7 @@ pub(super) async fn query(
                     text: String::new(),
                     version,
                     warning: None,
+                    stage_version,
                     comparison: Some(comparison),
                 });
             }
@@ -660,6 +710,7 @@ pub(super) async fn query(
         path,
         text,
         version,
+        stage_version,
         comparison: None,
         warning,
     })

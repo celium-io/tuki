@@ -80,9 +80,10 @@ export function editorDrafts<T>() {
     }
     return [saved, write, () => store.getState().get(key), moveTo] as const;
   }
-  function useAll() {
+  function useAll(enabled = true) {
     const host = useHost();
-    const drafts = useStore(storeFor(host));
+    const drafts = useStore(storeFor(host), (all) => (enabled ? all : undefined));
+    if (!drafts) return [];
     return Array.from(drafts, ([key, value]) => ({
       key,
       value,
@@ -95,6 +96,14 @@ export function editorDrafts<T>() {
   return Object.assign(useDraft, { useAll, useCount });
 }
 
+export function useUnsavedWarning(dirty: boolean) {
+  useLayoutEffect(() => {
+    if (!dirty) return;
+    track(true);
+    return () => track(false);
+  }, [dirty]);
+}
+
 export function useDiscard(
   dirty: boolean,
   retained = false,
@@ -104,11 +113,7 @@ export function useDiscard(
   },
 ) {
   const [action, setAction] = useState<{ discard: () => void; target?: string }>();
-  useLayoutEffect(() => {
-    if (!dirty || retained) return;
-    track(true);
-    return () => track(false);
-  }, [dirty, retained]);
+  useUnsavedWarning(dirty && !retained);
   function confirm(discard: () => void, changed = dirty, target?: string) {
     if (changed) setAction({ discard, target });
     else discard();

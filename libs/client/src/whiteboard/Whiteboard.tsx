@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { LoaderCircle } from "lucide-react";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Thread } from "../chat/history";
+import { useUnsavedWarning } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 import type { Board, Refusal } from "./Editor";
 import { addCopies, clipboardText } from "./shapes";
@@ -86,6 +87,7 @@ export function Whiteboard({
   }
   const [discard, setDiscard] = useState<"close" | "attached">();
   const [problem, setProblem] = useState<Problem>();
+  useUnsavedWarning(!!problem);
   const [sketch] = useState(() => openSketch(host, thread.id, setProblem));
   const [editor, setEditor] = useState<typeof import("./Editor")>();
   const [failure, setFailure] = useState<"open" | "draw" | "full" | "upload" | "keep" | Refusal>();
@@ -134,10 +136,10 @@ export function Whiteboard({
     };
   }, [sketch]);
 
-  function finish() {
-    // Stay open the first time a save fails, so nobody loses changes without a notice.
-    if (sketch.flush() && !problem) setAttaching(false);
-    else close();
+  function finish(reason: "close" | "attached") {
+    if (!sketch.flush()) return close();
+    setAttaching(false);
+    setDiscard(reason);
   }
   function leave() {
     if (uploading) return;
@@ -153,7 +155,7 @@ export function Whiteboard({
       if (!shared.busy) closeAccess();
       return;
     }
-    finish();
+    finish(discard ?? "close");
   }
   function closeAccess() {
     server.clearProblem();
@@ -182,16 +184,11 @@ export function Whiteboard({
     setCopy(undefined);
     setFailure(undefined);
     // Another window can have saved a newer private sketch.
-    if (sketch.flush()) return setFailure("keep");
-    sketch.reload();
-    const before = sketch.elements;
+    if (sketch.flush() || !sketch.reload()) return setFailure("keep");
     // Drawing does not render this component, so its copy of the scene can be old.
-    sketch.change(addCopies(before, server.state.scene));
-    if (sketch.flush()) {
-      sketch.change(before);
-      return setFailure("keep");
-    }
+    const saved = sketch.saveCopy(addCopies(sketch.elements, server.state.scene));
     openSketchAgain();
+    if (!saved) return setFailure("keep");
     showPrivate();
     server.discard();
   }
@@ -238,7 +235,7 @@ export function Whiteboard({
           setDiscard("attached");
           return;
         }
-        return finish();
+        return finish("attached");
       }
       setFailure("full");
       setAttaching(false);
@@ -481,7 +478,7 @@ export function Whiteboard({
                   disabled={shared.saving}
                   onClick={() => {
                     server.discard();
-                    finish();
+                    finish(discard);
                   }}
                 >
                   Discard and close
@@ -495,28 +492,65 @@ export function Whiteboard({
                   : "This browser’s storage is full or blocked. Save your changes before you close this board or open another thread."}
               </div>
             )}
-            {!onShared && problem === "changed" && (
+            {problem && (
               <div className="whiteboard-notice row" role="alert">
-                <span>This sketch changed in another window. Closing keeps that version.</span>
-                <button
-                  type="button"
-                  className="soft-btn"
-                  onClick={() => {
-                    sketch.reload();
-                    openSketchAgain();
-                  }}
-                >
-                  Open that version
-                </button>
-                <button type="button" className="soft-btn" onClick={sketch.keep}>
-                  Keep this one
-                </button>
-              </div>
-            )}
-            {!onShared && problem === "failed" && (
-              <div className="whiteboard-notice row" role="alert">
-                Your latest changes are not saved because this browser’s storage is full or blocked.
-                {!empty && " Attach the sketch to keep a copy."}
+                {discard === "attached" && !dirty && "Picture attached to the draft. "}
+                {problem === "changed" ? (
+                  <>
+                    <span>
+                      {onShared
+                        ? "Your private sketch changed in another window. Choose which private version to keep."
+                        : "This sketch changed in another window. Discarding keeps that version."}
+                    </span>
+                    <button
+                      type="button"
+                      className="soft-btn"
+                      onClick={() => {
+                        if (sketch.reload()) {
+                          setDiscard(undefined);
+                          openSketchAgain();
+                        }
+                      }}
+                    >
+                      {onShared ? "Discard my private edits" : "Open that version"}
+                    </button>
+                    <button type="button" className="soft-btn" onClick={sketch.keep}>
+                      {onShared ? "Replace saved private sketch" : "Keep this one"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      Your private sketch is not saved because this browser’s storage is full or
+                      blocked.
+                      {!onShared && !localEmpty && " Attach the sketch to keep a copy."}
+                    </span>
+                    <button type="button" className="soft-btn" onClick={sketch.flush}>
+                      Retry save
+                    </button>
+                  </>
+                )}
+                {discard && !dirty && !attaching && (
+                  <>
+                    <button
+                      type="button"
+                      className="soft-btn"
+                      onClick={() => setDiscard(undefined)}
+                    >
+                      Keep editing
+                    </button>
+                    <button
+                      type="button"
+                      className="soft-btn"
+                      onClick={() => {
+                        sketch.discard();
+                        close();
+                      }}
+                    >
+                      Discard private edits and close
+                    </button>
+                  </>
+                )}
               </div>
             )}
             {failure === "draw" && (
@@ -536,7 +570,7 @@ export function Whiteboard({
                 first.
               </div>
             )}
-            {failure === "keep" && (
+            {failure === "keep" && dirty && (
               <div className="whiteboard-notice row" role="alert">
                 Could not save the private sketch. Your changes are still on the shared board here.
               </div>
@@ -577,6 +611,7 @@ export function Whiteboard({
                   }
                   return;
                 }
+                setDiscard(undefined);
                 sketch.change(elements);
                 setEmpty(!elements.length);
               }}
