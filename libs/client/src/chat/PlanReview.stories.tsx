@@ -91,7 +91,6 @@ function UnfinishedComment() {
       <CommentForm
         form={discard.form}
         threadId={original.id}
-        title="Plan step 2"
         quote="Run the Rust tests"
         save={fn()}
       />
@@ -109,6 +108,7 @@ export const RecoverComment = meta.story({
         </HostContext>,
       );
       await userEvent.type(ui().getByRole("textbox", { name: "Comment" }), text);
+      host.chats.setState({ threads: { demo: { ...original, title: "Plan step 2" } } });
       await mount(
         <HostContext value={host}>
           <ViewerEdits />
@@ -117,19 +117,25 @@ export const RecoverComment = meta.story({
       await userEvent.click(await ui().findByRole("button", { name: "Unsaved edits" }));
     }
     await recover("Remove this copy");
-    await userEvent.click(button("Discard local copy"));
+    await userEvent.click(
+      button("Discard local copy · Unsaved edits · Unfinished comment · Plan step 2"),
+    );
     await userEvent.click(button("Discard changes"));
     const pending = ui().queryByRole("button", { name: "Unsaved edits" });
     await checked(expect(pending).toBeNull(), { discarded: !pending });
     await recover("Check the report");
-    const copy = ui().getByRole<HTMLTextAreaElement>("textbox", { name: /Unfinished comment/ });
+    const copy = ui().getByRole<HTMLTextAreaElement>("textbox", {
+      name: "Unfinished comment · Plan step 2",
+    });
     await checked(expect(copy).toHaveAttribute("readonly"), { readOnly: copy.readOnly });
-    await userEvent.click(button("Discard local copy"));
+    await userEvent.click(
+      button("Discard local copy · Unsaved edits · Unfinished comment · Plan step 2"),
+    );
     const cancel = button("Keep editing");
     await checked(expect(cancel).toBeVisible(), { confirmation: cancel.textContent });
     await userEvent.click(cancel);
     await checked(expect(copy).toHaveValue("Check the report"), { kept: copy.value });
-    const discard = button("Discard local copy");
+    const discard = button("Discard local copy · Unsaved edits · Unfinished comment · Plan step 2");
     await checked(expect(discard).toBeEnabled(), { canDiscard: !discard.matches(":disabled") });
   },
 });
