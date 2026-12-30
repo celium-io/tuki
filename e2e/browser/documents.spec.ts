@@ -18,7 +18,9 @@ for (const mode of ["desktop", "headless"]) {
     "certificate",
     "popup",
     "popup sign-in",
-    ...(mode === "desktop" ? ["popup sign-in during navigation"] : []),
+    ...(mode === "desktop"
+      ? ["popup sign-in during navigation"]
+      : ["popup cancellation", "popup resize"]),
     "delayed sign-in",
     "PDF",
   ]) {
@@ -30,6 +32,8 @@ for (const mode of ["desktop", "headless"]) {
       let finishNavigation: (() => void) | undefined;
       let release: (() => void) | undefined;
       const popup = scenario.startsWith("popup");
+      const noOpener = scenario === "popup cancellation" || scenario === "popup resize";
+      let cancelled = false;
       if (scenario === "PDF") {
         await web.setContent(
           '<style>body{background:#00cc44}</style><h1>Garden</h1><div style="break-before:page">Second page</div>',
@@ -40,6 +44,9 @@ for (const mode of ["desktop", "headless"]) {
         const path = req.url!;
         hits.push(path);
         if (path === "/pending") {
+          res.once("close", () => {
+            cancelled = !res.writableEnded;
+          });
           finishNavigation = () => {
             res.writeHead(200, { "Content-Type": "text/html" });
             res.end(`<title>Next page</title><meta name="viewport" content="width=device-width">
@@ -83,6 +90,12 @@ for (const mode of ["desktop", "headless"]) {
           "Cache-Control": "no-store",
           Connection: "close",
         });
+        if (path === "/popup" && noOpener) {
+          res.end(
+            `<title>Parent</title><a style="position:fixed;inset:0;background:#00cc44" href="/pending" target="_blank" rel="noopener">Open</a>`,
+          );
+          return;
+        }
         res.end(
           path === "/delayed"
             ? `<title>Parent</title><a style="position:fixed;inset:0;background:#00cc44" href="/Basic">Sign in</a>`
@@ -266,6 +279,24 @@ for (const mode of ["desktop", "headless"]) {
             await expect
               .poll(() => workspace.application.evaluate(() => "heldPopup" in globalThis))
               .toBe(true);
+          }
+          if (noOpener) {
+            await expect.poll(() => hits).toContain("/pending");
+            await expect(address).toHaveValue(origin + "/pending");
+            await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/popup");
+            const stop = page.getByRole("button", { name: "Stop loading", exact: true });
+            await expect(stop).toBeVisible();
+            if (scenario === "popup cancellation") {
+              await stop.click();
+              await expect.poll(() => cancelled).toBe(true);
+            } else {
+              await page.getByRole("button", { name: "Use phone width" }).click();
+              finishNavigation!();
+              await expect.poll(() => hits).toContain("/width/390");
+            }
+            await expect(reload).toBeVisible();
+            expect(hits.filter((path) => path === "/pending")).toHaveLength(1);
+            return;
           }
           if (scenario !== "popup") {
             await expect.poll(() => hits).toContain("/Basic");
