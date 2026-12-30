@@ -33,6 +33,7 @@ const phoneControls = new Set([
   "workspace-files-and-changes--html-link",
   "chat-reply-suggestions--retry",
   "chat-plan-review--add-comment",
+  "chat-plan-review--recover-comment",
   "chat-plan-review--changed-plan",
   "workspace-client--edit-approval",
   "workspace-client--incomplete-approval",
@@ -496,7 +497,22 @@ export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
       assert.equal(result.staleStepDisabled, true, "Disable adding comments after a step changes");
       assert.equal(result.staleRequests, 0, "Never submit comments on a stale step");
       break;
+    case "chat-plan-review--recover-comment":
+      assert.deepEqual(
+        result,
+        {
+          discarded: true,
+          readOnly: true,
+          confirmation: "Keep editing",
+          kept: "Check the report",
+          canDiscard: true,
+        },
+        "Keep the recovered comment when discard is cancelled",
+      );
+      break;
     case "chat-plan-review--added":
+      assert.deepEqual(result.blockedRestart, [], "Block restart with an unsaved comment");
+      assert.deepEqual(result.allowedRestart, [["restart", "2"]], "Restart once after saving");
       assert.partialDeepStrictEqual(
         onlyCommand(result.append),
         {
@@ -756,6 +772,11 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(button("Starting…")).toBeDisabled();
     case "chat-reply-suggestions--retry":
       return expect(button("Retry failed")).toBeEnabled();
+    case "chat-plan-review--recover-comment":
+      await expect(page.getByRole("textbox", { name: /Unfinished comment/ })).toHaveValue(
+        "Check the report",
+      );
+      return expect(button("Discard local copy")).toBeInViewport({ ratio: 1 });
     case "chat-plan-review--changed-plan":
       await expect(page.getByRole("checkbox")).not.toBeChecked();
       return expect(button("Add to draft")).toBeDisabled();

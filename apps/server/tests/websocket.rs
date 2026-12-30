@@ -23,6 +23,10 @@ use tuki_protocol::{BrowserHost, ClientMessage, PROTOCOL_VERSION, ServerMessage}
 use tuki_server::browser::Browser;
 use tuki_server::{AppState, router};
 
+const CAPABILITIES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../libs/testing/peers/capabilities.ts"
+);
 const TOKEN: &str = "test-token";
 
 type Stream =
@@ -542,7 +546,7 @@ async fn peer(flag: &str, version: &str, query: &str, first: Value) -> Socket {
         }
         s.claude = Some(vec![
             "node".into(),
-            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/capabilities.ts").into(),
+            CAPABILITIES.into(),
             flag.to_string(),
             version.to_string(),
         ])
@@ -1144,7 +1148,7 @@ async fn negotiation_trace(flag: &str, version: &str, first: Value, expected: &[
     let addr = spawn_server(|s| {
         s.claude = Some(vec![
             "node".into(),
-            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/capabilities.ts").into(),
+            CAPABILITIES.into(),
             flag.into(),
             version.into(),
             log.to_string_lossy().into_owned(),

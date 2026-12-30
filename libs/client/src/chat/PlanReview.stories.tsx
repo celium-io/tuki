@@ -1,4 +1,8 @@
-import { expect, waitFor, within, type userEvent } from "storybook/test";
+import type { ReactElement } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { flushSync } from "react-dom";
+import { createStore, useStore } from "zustand";
+import { expect, fn, waitFor, within, type userEvent } from "storybook/test";
 import type { PlanComment } from "@tuki/protocol";
 import preview, { checked } from "../../.storybook/preview";
 import {
@@ -10,6 +14,10 @@ import {
   workspaceFrame,
 } from "../../.storybook/workspace";
 import { Chat } from "../app/WorkArea";
+import { UpdateSettings } from "../app/DesktopUpdates";
+import { UnsavedEdits } from "../host/UnsavedEdits";
+import { ViewerEdits } from "../host/HostSwitcher";
+import { CommentForm, useCommentForm } from "./CommentForm";
 import { setInstalled } from "../agents/agents";
 import { createHost, HostContext } from "../host/host";
 import { useChats } from "./state";
@@ -45,7 +53,10 @@ const meta = preview.meta({
       threads: { demo: original, another: other },
       chats: { demo: { ...chat, entries: [plan] }, another: chat },
     });
-    return restore;
+    return () => {
+      host.lifetime.abort();
+      restore();
+    };
   },
   decorators: [workspaceFrame],
   render: () => (
@@ -73,6 +84,56 @@ function holdTyping() {
   window.tuki.remote.syncDraft = () => saving;
   return release;
 }
+function UnfinishedComment() {
+  const discard = useCommentForm();
+  return (
+    <Dialog.Root open>
+      <CommentForm
+        form={discard.form}
+        threadId={original.id}
+        title="Plan step 2"
+        quote="Run the Rust tests"
+        save={fn()}
+      />
+    </Dialog.Root>
+  );
+}
+
+export const RecoverComment = meta.story({
+  tags: ["phone"],
+  play: async ({ mount, userEvent }) => {
+    async function recover(text: string) {
+      await mount(
+        <HostContext value={host}>
+          <UnfinishedComment />
+        </HostContext>,
+      );
+      await userEvent.type(ui().getByRole("textbox", { name: "Comment" }), text);
+      await mount(
+        <HostContext value={host}>
+          <ViewerEdits />
+        </HostContext>,
+      );
+      await userEvent.click(await ui().findByRole("button", { name: "Unsaved edits" }));
+    }
+    await recover("Remove this copy");
+    await userEvent.click(button("Discard local copy"));
+    await userEvent.click(button("Discard changes"));
+    const pending = ui().queryByRole("button", { name: "Unsaved edits" });
+    await checked(expect(pending).toBeNull(), { discarded: !pending });
+    await recover("Check the report");
+    const copy = ui().getByRole<HTMLTextAreaElement>("textbox", { name: /Unfinished comment/ });
+    await checked(expect(copy).toHaveAttribute("readonly"), { readOnly: copy.readOnly });
+    await userEvent.click(button("Discard local copy"));
+    const cancel = button("Keep editing");
+    await checked(expect(cancel).toBeVisible(), { confirmation: cancel.textContent });
+    await userEvent.click(cancel);
+    await checked(expect(copy).toHaveValue("Check the report"), { kept: copy.value });
+    const discard = button("Discard local copy");
+    await checked(expect(discard).toBeEnabled(), { canDiscard: !discard.matches(":disabled") });
+  },
+});
+
 export const AddComment = meta.story({
   tags: ["phone"],
   play: async ({ userEvent }) => {
@@ -162,10 +223,70 @@ export const Retry = meta.story({
   },
 });
 export const Added = meta.story({
-  play: async ({ userEvent }) => {
+  play: async ({ mount, userEvent }) => {
+    const restart = fn(async () => {});
+    const updates = (
+      <UpdateSettings
+        updates={{
+          watch(listener) {
+            listener({
+              current: "1",
+              version: "2",
+              status: "ready",
+              automatic: false,
+              supported: true,
+            });
+            return () => {};
+          },
+          run: restart,
+        }}
+      />
+    );
+    const view = (
+      <HostContext.Provider value={host}>
+        <Conversation />
+      </HostContext.Provider>
+    );
+    // Remounting the story clears its interaction log. Switch the viewer inside it.
+    const screen = createStore<ReactElement>(() => view);
+    function Preview() {
+      return useStore(screen);
+    }
+    function show(next: ReactElement) {
+      flushSync(() => screen.setState(next, true));
+    }
+    await mount(<Preview />);
     const entries = plan.entries.map((step) => ({ ...step, status: "pending" }));
     host.chats.setState({ chats: { demo: { ...chat, entries: [{ ...plan, entries }] } } });
-    await review(userEvent);
+    await add(userEvent, 2, "Include the integration tests.");
+    const second = createHost("second", () => window.tuki);
+    second.chats.setState(host.chats.getState());
+    show(
+      <HostContext.Provider key="second" value={second}>
+        <UnsavedEdits />
+        {updates}
+      </HostContext.Provider>,
+    );
+    await expect(ui().queryByRole("button", { name: "Unsaved edits" })).toBeNull();
+    await userEvent.click(await ui().findByRole("button", { name: "Restart to update" }));
+    await expect(ui().getByRole("alert")).toHaveTextContent("Save or discard");
+    await checked(expect(restart).not.toHaveBeenCalled(), { blockedRestart: restart.mock.calls });
+    show(
+      <HostContext.Provider key="second" value={second}>
+        <Conversation />
+      </HostContext.Provider>,
+    );
+    await add(userEvent, 1, "Only on the second computer.");
+    await userEvent.click(button("Review comments (1)"));
+    const finishSync = holdTyping();
+    await userEvent.click(button("Add to draft"));
+    await expect(button("Adding…")).toBeDisabled();
+    show(view);
+    second.lifetime.abort();
+    finishSync();
+    await userEvent.click(button("Review comments (1)"));
+    await expect(ui().queryByText("Only on the second computer.")).toBeNull();
+    await expect(request).not.toHaveBeenCalled();
     const release = holdTyping();
     const draft =
       original.draft + "\n\nPlan step 2\n> Run the Rust tests\nInclude the integration tests.";
@@ -198,6 +319,13 @@ export const Added = meta.story({
     );
     await expect(ui().queryByRole("dialog")).toBeNull();
     await expect(ui().queryByRole("button", { name: /Review comments/ })).toBeNull();
+    await expect(ui().getByRole("textbox", { name: "Message" })).toHaveValue(draft);
+    show(updates);
+    await userEvent.click(await ui().findByRole("button", { name: "Restart to update" }));
+    await checked(expect(restart).toHaveBeenCalledExactlyOnceWith("restart", "2"), {
+      allowedRestart: restart.mock.calls,
+    });
+    show(view);
     await expect(ui().getByRole("textbox", { name: "Message" })).toHaveValue(draft);
   },
 });

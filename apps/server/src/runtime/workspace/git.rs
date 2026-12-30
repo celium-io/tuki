@@ -190,7 +190,7 @@ pub(super) async fn bytes(
     command.wrap(KillOnDrop);
     #[cfg(windows)]
     command.wrap(process_wrap::tokio::CreationFlags(0x08000000));
-    if long {
+    if long || network || args[0] == "merge" {
         #[cfg(windows)]
         command.wrap(process_wrap::tokio::JobObject);
         #[cfg(unix)]

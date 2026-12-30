@@ -83,6 +83,9 @@ for (const client of ["Electron", "web"]) {
     await expect(note).toHaveValue("Keep it.");
     await note.press("Control+Enter");
     await expect(removed).toHaveAttribute("aria-description", "1 comment");
+    const canLeave = () =>
+      web.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+    expect(await canLeave()).toBe(page !== web);
     await button(page, "Review comments (1)").click();
     await button(page, "Edit comment on routes.txt removed line 2").click();
     await note.fill("Discard this edit.");
@@ -124,6 +127,7 @@ for (const client of ["Electron", "web"]) {
       await expect(dialog.getByRole("alert")).toContainText("Check your draft");
       await expect(dialog.getByText("Add directions.")).toBeVisible();
       await expect(dialog.getByText("Check the alias.")).toBeVisible();
+      expect(await canLeave()).toBe(false);
       await expect(message(other)).toHaveValue(/^Also: /);
       await expect(message(other)).not.toHaveValue(/Add directions/);
     }
@@ -136,6 +140,8 @@ for (const client of ["Electron", "web"]) {
       if (page === web) await expect(message(target)).toHaveValue(/^Also: /);
       await expect(target.locator(".message.user")).toHaveCount(0);
     }
+    await expect(button(page, "Review comments (2)")).toHaveCount(0);
+    expect(await canLeave()).toBe(true);
     await button(page, "Send message").click();
     await expect(other.locator(".message.user")).toHaveCount(1);
     await expect(

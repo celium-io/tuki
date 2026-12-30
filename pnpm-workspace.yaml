@@ -1,5 +1,6 @@
 packages:
   - "apps/*"
+  - "!apps/push-relay"
   - "libs/*"
   - "e2e"
   - "apps/server/tests/integration"

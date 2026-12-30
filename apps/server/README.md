@@ -25,7 +25,6 @@ Run these from the repository root with Node.js 26 on `PATH`. Cargo uses Node to
 | `moon run server:test` | Runs Rust unit and WebSocket integration tests |
 | `moon run server:integration` | Runs the six Node integration areas against the server binary |
 | `moon run server:test-browser` | Drives a real headless Chromium through the MCP tools. The first run downloads Chrome for Testing. On Linux, [check its libraries first](../docs/src/content/docs/guides/headless.mdx#prepare-browser-tabs-on-linux). |
-| `moon run server:test-relay` | Tests the local phone relay with fake APNs and FCM senders |
 | `moon run server:lint` | Runs Clippy with warnings denied |
 | `moon run server:lint-ts server:format-ts` | Checks every server TypeScript file with Oxlint and Prettier, including nested test peers and the browser script |
 | `moon run server:format` | Checks `rustfmt` |
@@ -33,11 +32,15 @@ Run these from the repository root with Node.js 26 on `PATH`. Cargo uses Node to
 
 Workspace file queries return typed pages. Keep Git review decisions on the typed changes and serialize once at dispatch. Terminal frames carry an internal generation until the viewer checks it. Keep that field off the wire. Run `moon run server:integration-workspace server:integration-projects server:test` for query results, terminal output and exit events, and the generation check.
 
+Awaiting a Git remote in the viewer loop once blocked the same socket’s Cancel command. Run remote operations as socket-owned jobs, stop the whole process group on cancellation and recheck the tracked target before applying a fetched commit. While a job runs, inline commands must fail promptly on a busy checkout lock. The [remote tests](tests/integration/workspace/remote-jobs.test.ts) hold the transport open while the viewer edits a draft, inspects project actions, cancels or untracks the checkout.
+
 Only ordinary shells can survive a socket drop. The opening reply gives that window a private key. Reattachment checks the key, terminal ID, original authority, current project access and 30-second deadline. Never include the key in snapshots, logs or storage. Keep the output pipe bounded. Private logins and project actions never detach. A listening port once opened an unrelated app. Check preview ports at launch after queue admission, suppress automatic navigation on conflict or exit, and keep draining output. On Unix a recently closed connection once blocked a successful restart. Allow address reuse only there. A loopback bind can succeed beside a wildcard listener on macOS and Windows. Check both addresses and the separate dual-stack binding on Windows without listening, connect only to loopback and run the [wildcard test](src/runtime/workspace/terminal.rs) and [restart and occupied port cases](tests/integration/projects/project-actions.test.ts). In the [managed jobs journey](../../e2e/conversations/managed-jobs.spec.ts), occupy the port during the wait and check both the write and the absence of visits. Test another grant and revoke the original device while disconnected in [paired workspace tests](tests/integration/pairing/phones-workspace.test.ts).
 
 A single draft edit once rebuilt every summary and searched the selected history for interrupted tasks in each viewer. In [snapshot delivery](src/runtime/viewers/snapshots.rs), check live status and visibility before reusing a summary. Use the first changed row only for the next revision. A viewer can miss a change or load an earlier page. The [delivery tests](src/runtime/viewers/snapshots/delivery.rs) compare patches with a fresh view and count work across 12 viewers.
 
 The [prompt harness](tests/integration/conversations/prompt-harness.ts) starts a separate server and profile per test. Delivery, [recovery](tests/integration/conversations/prompt-recovery.test.ts) and [rewind](tests/integration/conversations/prompt-rewind.test.ts) run in separate files so the existing conversation workers can share the work. Keep each mutation pointed at the one file containing its assertion. Node counts an extra passing file when no test name matches there.
+
+The [raw frame test](tests/integration/conversations/prompt.test.ts) sends a patch and an unrelated reply before a rejection in the same read. A truthiness check once accepted an empty error. Check for a string, preserve unknown codes and accept falsy success values.
 
 For live steering, [the v1 adapter check](src/agent/steering.rs) uses `semver` and the advertised extension flag together. Older adapters can start another turn on idle or interrupt a running tool despite advertising support. Keep the idle refusal and verify the [scripted steering cases](tests/integration/conversations/steering.test.ts) when changing version ranges.
 
@@ -85,7 +88,7 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | [Project activity](src/runtime/conversations/work.rs) | Reconcile explicit tasks with structured plans and observed turn events. Bind delegated edits to the active run even when the list is empty. Let viewers close agent tasks without claiming the agent resumed work. Match duplicate plan labels once each. Replacing a plan must never transfer an old dependency to a new label. Keep [process measurements](src/runtime/viewers/resources.rs) on demand, check ownership after sampling and refresh terminal data independently of host CPU. |
 | [Task dependencies](src/runtime/conversations/task/graph.rs) | Link durable run IDs. A later run in the same child has its own blockers. Save only the receipt so changing a link never dispatches a queued prompt or sends the final answer again. Check both viewers and restart in the [delegation tests](tests/integration/agents/delegation.test.ts). |
 | [Steering](src/agent/steering.rs) | Deliver a direction to an eligible running prompt. A rejected or uncertain response must leave queued messages alone. |
-| `src/runtime/viewers/push.rs`, [`notifications/`](notifications/README.md) | Optional loopback relay for approval and completion alerts |
+| `src/runtime/viewers/push.rs` | Sends approval and completion events to the optional [phone relay](../push-relay/README.md) on loopback |
 | `src/session.rs`, `src/session/` | Viewer-facing half of a live session, including cancellation and permission replies |
 | `src/agent.rs`, `src/agent/` | Typed ACP transport, prompt submission and agent management |
 | `src/runtime/conversations/predictions.rs`, `src/agent/predict.rs` | Prompt suggestions from a picked model: when to ask, and the isolated session that answers |
@@ -97,7 +100,7 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | [`src/storage/sqlite/apps.rs`](src/storage/sqlite/apps.rs) | Store app drafts and published definitions independently of threads. Check the app revision inside the write transaction. Publishing and restoring append versions. |
 | [`src/storage/sqlite/apps/records.rs`](src/storage/sqlite/apps/records.rs) | Resolve each record operation against a published view. Store complete records and their references together. Return only visible fields. |
 | `tests/websocket.rs`, `tests/websocket/` | End-to-end protocol checks against a real listener |
-| `tests/*.ts`, `tests/proxy/` | Scripted ACP peers and the proxy relay that the WebSocket tests launch |
+| `tests/*.ts`, `tests/proxy/` | Rust-only ACP peers and the proxy relay. [Shared peers](../../libs/testing/peers) also serve Node and Playwright tests |
 | [`tests/integration/`](tests/integration) | WebSocket and scripted ACP scenarios with test-only Node dependencies |
 | `tests/browser.rs` | Ignored-by-default Chromium tests run by `server:test-browser` |
 

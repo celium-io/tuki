@@ -274,7 +274,21 @@ test("the first send and plan review reject a changed destination or operation",
     ["chat-plan-review--added", "append", append],
   ] as const) {
     const command = { type: "thread", threadId: "demo", action };
-    checkStoryOutcome(id, { [key]: [[command]] });
+    const restart = { blockedRestart: [], allowedRestart: [["restart", "2"]] };
+    const outcome = { ...restart, [key]: [[command]] };
+    checkStoryOutcome(id, outcome);
+    if (key === "append") {
+      for (const change of [
+        { blockedRestart: undefined },
+        { blockedRestart: restart.allowedRestart },
+        { allowedRestart: undefined },
+        { allowedRestart: [["restart", "1"]] },
+      ])
+        assert.throws(
+          () => checkStoryOutcome(id, { ...outcome, ...change }),
+          assert.AssertionError,
+        );
+    }
     for (const calls of [
       [],
       [[command], [command]],
@@ -282,7 +296,10 @@ test("the first send and plan review reject a changed destination or operation",
       [[{ ...command, threadId: "wrong" }]],
       [[{ ...command, action: { ...action, type: "stop" } }]],
     ]) {
-      assert.throws(() => checkStoryOutcome(id, { [key]: calls }), assert.AssertionError);
+      assert.throws(
+        () => checkStoryOutcome(id, { ...outcome, [key]: calls }),
+        assert.AssertionError,
+      );
     }
   }
 });
@@ -358,8 +375,30 @@ test("a generic expectation does not establish a DOM or action result", () => {
   }
 });
 
+test("phone recovery keeps the comment visible after cancelling discard", () => {
+  const id = "chat-plan-review--recover-comment";
+  const outcome = {
+    discarded: true,
+    readOnly: true,
+    confirmation: "Keep editing",
+    kept: "Check the report",
+    canDiscard: true,
+  };
+  checkStoryOutcome(id, outcome);
+  for (const key of Object.keys(outcome))
+    assert.throws(
+      () => checkStoryOutcome(id, { ...outcome, [key]: undefined }),
+      /Keep the recovered/,
+    );
+  assert.throws(
+    () => checkStoryOutcome(id, { ...outcome, kept: "Remove this copy" }),
+    /Keep the recovered/,
+  );
+});
+
 test("phone stories cannot silently switch to desktop checks", () => {
   for (const id of [
+    "chat-plan-review--recover-comment",
     "preferences-settings--project-display-rejected",
     "workspace-phone--conversation",
     "workspace-client--narrow-model",

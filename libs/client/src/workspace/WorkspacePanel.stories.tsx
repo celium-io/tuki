@@ -11,6 +11,7 @@ import { CodeCheckpoints } from "./CodeCheckpoints";
 import { PatchExcerpt } from "./PatchExcerpt";
 
 import { HostContext, localHost } from "../host/host";
+import { hasUnsavedEdits } from "../host/editorDrafts";
 import { reviewKey } from "./diffProgress";
 
 const root = "D:/projects/garden";
@@ -711,6 +712,7 @@ export const Clean = meta.story({
     await expect(await canvas.findByText("No local changes.")).toBeVisible();
     await expect(canvas.getByRole("status")).toHaveTextContent("Created local commit.");
     await expect(canvas.queryByLabelText("Commit message")).toBeNull();
+    await expect(hasUnsavedEdits()).toBe(false);
   },
 });
 
