@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as fc from "fast-check";
-import { compactPatch, patchRows, changedLines, diffFeedback, sameChange } from "./diffComments.ts";
+import {
+  compactPatch,
+  patchRows,
+  changedLines,
+  diffFeedback,
+  diffSubmission,
+  sameChange,
+} from "./diffComments.ts";
 
 const patch = [
   "diff --git a/routes b/routes",
@@ -56,6 +63,30 @@ test("a stale hunk invalidates only its own comments, including when the selecte
   assert.equal(sameChange(before[0]!, after[0]!), false);
   assert.equal(sameChange(before[3]!, after[3]!), true);
   assert.equal(sameChange(before[0]!, before[1]!), false);
+});
+
+test("one diff submission fits the receipt window and preserves distinct IDs for identical notes", () => {
+  const line = changedLines(patch)[0]!;
+  const notes = Array.from({ length: 257 }, () => ({
+    ...line,
+    path: "routes",
+    revision: "working" as const,
+    comment: "Keep it.",
+    id: crypto.randomUUID(),
+    reviewRevision: 2,
+  }));
+  assert.ok(diffFeedback(notes).length < 32_000);
+  assert.deepEqual(diffSubmission(notes), { error: "Review up to 256 comments at a time." });
+  notes.pop();
+  const { comments } = diffSubmission(notes);
+  assert.ok(comments);
+  assert.deepEqual(
+    comments.map((item) => item.id),
+    notes.map((note) => note.id),
+  );
+  assert.ok(
+    comments.every((item) => item.revision === 2 && item.feedback === diffFeedback([notes[0]!])),
+  );
 });
 
 test("multiple comments append in review order, with file, revision, line, excerpt and feedback", () => {

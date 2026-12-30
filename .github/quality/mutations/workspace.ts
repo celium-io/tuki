@@ -126,8 +126,11 @@ export const diffComments: MutationSuite = {
       file: shared.queueReview,
       from: "find(|(key, _)| key == &id)",
       to: "find(|_| false)",
-      pattern: "^plan comment receipts survive restart",
-      messages: ["A saved comment must not be appended twice"],
+      pattern: "^(diff|plan) comment receipts survive restart",
+      messages: [
+        "A saved diff comment must not be appended twice",
+        "A saved comment must not be appended twice",
+      ],
     },
     {
       spec: diffCommentsClientTest,

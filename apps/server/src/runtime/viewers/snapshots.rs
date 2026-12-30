@@ -75,6 +75,7 @@ struct SummaryRevision {
     no_history: bool,
     attachments: bool,
     plan: u32,
+    diff: u32,
     preview: bool,
     history: Option<(u64, usize)>,
 }
@@ -399,6 +400,7 @@ impl Hub {
                     && !meta.fields["pendingSession"].is_object(),
                 attachments: !thread.outbox.images.is_empty(),
                 plan: thread.outbox.plan_revision,
+                diff: thread.outbox.diff_revision,
                 preview,
                 history: (preview || meta.fields["sideChat"] == true)
                     .then_some((thread.transcript_revision, thread.entries.len())),
@@ -450,6 +452,9 @@ impl Hub {
             summary["draft"] = json!(meta.draft);
             summary["draftGeneration"] = json!(meta.draft_generation);
             summary["draftRevision"] = json!(meta.draft_revision);
+            if thread.outbox.diff_revision != 0 {
+                summary["diffRevision"] = json!(thread.outbox.diff_revision);
+            }
             if thread.outbox.plan_revision != 0 {
                 summary["planRevision"] = json!(thread.outbox.plan_revision);
             }

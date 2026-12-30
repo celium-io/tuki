@@ -1,5 +1,8 @@
 export type ChangedLine = { row: number; number: number; text: string; hunk: string };
 export type DiffComment = ChangedLine & {
+  id: string;
+  reviewRevision: number;
+  uncertain?: boolean;
   path: string;
   revision: "working" | "staged";
   comment: string;
@@ -70,7 +73,21 @@ export function lineLabel(line: ChangedLine) {
   return (line.text.startsWith("+") ? "added" : "removed") + " line " + line.number;
 }
 
-export function diffFeedback(comments: DiffComment[], repository?: string) {
+export function diffSubmission(notes: DiffComment[]) {
+  if (notes.length > 256) return { error: "Review up to 256 comments at a time." };
+  return {
+    comments: notes.map((note) => ({
+      id: note.id,
+      revision: note.reviewRevision,
+      feedback: diffFeedback([note]),
+    })),
+  };
+}
+
+export function diffFeedback(
+  comments: Omit<DiffComment, "id" | "reviewRevision">[],
+  repository?: string,
+) {
   const feedback = comments.map(
     ({ path, revision, number, text, comment }) =>
       `${path}:${number} (${revision}, ${text.startsWith("+") ? "added" : "removed"})\n> ${text}\n${comment}`,

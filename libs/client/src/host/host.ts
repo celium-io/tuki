@@ -95,6 +95,7 @@ const legacyErrors: Record<WorkspaceErrorCode, (message: string) => boolean> = {
   whiteboardChanged: (message) => message.startsWith("Whiteboard changed"),
   draftChanged: () => false, // Older hosts did not check edit revisions.
   planChanged: (message) => message.startsWith("The plan changed."),
+  diffReviewExpired: () => false,
   planReviewExpired: (message) => message.startsWith("Plan review expired."),
   commentDraftLimit: (message) => message.includes("32 KB"),
   modelPending: (message) => message === "Wait for model availability before sending.",

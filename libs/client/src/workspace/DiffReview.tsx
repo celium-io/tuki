@@ -8,12 +8,13 @@ import {
   changedLines,
   patchRows,
   diffFeedback,
+  diffSubmission,
   lineLabel,
   sameChange,
   type ChangedLine,
   type DiffComment,
 } from "./diffComments";
-import { useHost } from "../host/host";
+import { hasWorkspaceCode, useHost } from "../host/host";
 import { gitEditTitle, useDiffDraft } from "../host/UnsavedEdits";
 import { CommentForm, useCommentForm } from "../chat/CommentForm";
 
@@ -106,6 +107,13 @@ export function useDiffReview(
     };
   }, []);
 
+  function identity() {
+    return {
+      id: crypto.randomUUID(),
+      reviewRevision: host.chats.getState().threads[threadId]?.diffRevision ?? 0,
+    };
+  }
+
   function update(next: DiffComment[]) {
     const title = gitEditTitle(host, threadId, root);
     write(next.length ? { notes: next, title } : undefined, draft);
@@ -116,6 +124,11 @@ export function useDiffReview(
   async function append() {
     const original = host.chats.getState().threads[threadId];
     if (!original || !draft || draft.saving || current() !== draft) return;
+    const submission = diffSubmission(notes);
+    if (submission.error !== undefined) {
+      setError(submission.error);
+      return;
+    }
     const pending = { ...draft, saving: true };
     write(pending, draft);
     setError("");
@@ -166,9 +179,12 @@ export function useDiffReview(
         setError("Reopen Changes in this thread and try again.");
         return;
       }
-      const feedback = diffFeedback(notes, repository ? root.split(/[/\\]/).at(-1) : undefined);
+      const folder = repository ? root.split(/[/\\]/).at(-1) : undefined;
+      const fresh = notes.filter((note) => !note.uncertain);
+      const feedback = diffFeedback(fresh, folder);
       const message = original.draft;
       if (
+        fresh.length &&
         new TextEncoder().encode(message ? message + "\n\n" + feedback : feedback).length > 32000
       ) {
         setError("Shorten the draft or remove a comment to fit the message.");
@@ -179,14 +195,29 @@ export function useDiffReview(
         type: "thread",
         threadId,
         handoffPosition: original.handoffPosition,
-        action: { type: "appendDiffComments", draft: message, feedback },
+        action: {
+          type: "appendDiffComments",
+          draft: message,
+          feedback: { repository: folder, comments: submission.comments },
+        },
       });
       write(undefined, pending);
       if (mounted.current) {
         setOpen(undefined);
         added();
       }
-    } catch {
+    } catch (cause) {
+      if (hasWorkspaceCode(cause, "diffReviewExpired")) {
+        setError("This review expired. Check your draft and add any missing comments again.");
+        return;
+      }
+      if (hasWorkspaceCode(cause, "commentDraftLimit")) {
+        setError("Shorten the draft or remove a comment to fit the message.");
+        return;
+      }
+      if (saving) {
+        write({ ...draft, notes: notes.map((note) => ({ ...note, uncertain: true })) }, pending);
+      }
       setError(
         saving
           ? "Could not confirm the update. Check your draft before trying again. Your comments are still here."
@@ -305,7 +336,10 @@ export function useDiffReview(
                     quote={open.text}
                     save={(comment) => {
                       if (editing) {
-                        const next = { ...editing, comment };
+                        const next =
+                          editing.comment === comment
+                            ? editing
+                            : { ...editing, ...identity(), uncertain: false, comment };
                         if (stale.has(editing))
                           setStale(new Set([...stale].map((n) => (n === editing ? next : n))));
                         update(notes.map((n) => (n === editing ? next : n)));
@@ -313,7 +347,7 @@ export function useDiffReview(
                         return;
                       }
                       if (!revision) return false;
-                      update([...notes, { ...open, path, revision, comment }]);
+                      update([...notes, { ...open, ...identity(), path, revision, comment }]);
                       setOpen(undefined);
                     }}
                   />

@@ -364,7 +364,15 @@ export const RejectedDiffComments = meta.story({
       action: {
         type: "appendDiffComments",
         draft: "Review this",
-        feedback: "routes.txt:9 (working, added)\n> +garden\nKeep the old route as an alias.",
+        feedback: {
+          comments: [
+            {
+              id: expect.any(String),
+              revision: 0,
+              feedback: "routes.txt:9 (working, added)\n> +garden\nKeep the old route as an alias.",
+            },
+          ],
+        },
       },
     });
     await expect(useChats.getState().threads[id]?.draft).toBe("Newer draft");
@@ -386,7 +394,15 @@ export const AppendDiffComments = meta.story({
       action: {
         type: "appendDiffComments",
         draft: "Review this",
-        feedback: "routes.txt:9 (working, added)\n> +garden\nKeep the old route as an alias.",
+        feedback: {
+          comments: [
+            {
+              id: expect.any(String),
+              revision: 0,
+              feedback: "routes.txt:9 (working, added)\n> +garden\nKeep the old route as an alias.",
+            },
+          ],
+        },
       },
     });
     await expect(git).not.toHaveBeenCalled();
@@ -934,7 +950,15 @@ export const PhoneDiff = meta.story({
       action: {
         type: "appendDiffComments",
         draft: "Review this",
-        feedback: "routes.txt:1 (working, added)\n> +Garden\nKeep both routes.",
+        feedback: {
+          comments: [
+            {
+              id: expect.any(String),
+              revision: 0,
+              feedback: "routes.txt:1 (working, added)\n> +Garden\nKeep both routes.",
+            },
+          ],
+        },
       },
     });
     await expect(query).toHaveBeenLastCalledWith(
