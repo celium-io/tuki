@@ -406,10 +406,14 @@ test("renaming one of two matching destinations invalidates reviewed files and t
   const to = await conversation(t, "Keep this draft");
   const other = await conversation(t, "Another draft");
   for (const destination of [to, other])
-    await destination.act({ type: "renameThread", title: "Review" });
+    await destination.act({
+      type: "renameThread",
+      expectedTitle: "New thread",
+      newTitle: "Review",
+    });
   await from.act({ type: "attachImages", images: [image] });
   const original = (await snapshot(from.threadId)).outbox;
-  await to.act({ type: "renameThread", title: "Revised" });
+  await to.act({ type: "renameThread", expectedTitle: "Review", newTitle: "Revised" });
   const scope = { threadId: from.threadId, root: from.root };
   const graph = () => from.client.request({ type: "taskGraph", ...scope });
   const before = await graph();

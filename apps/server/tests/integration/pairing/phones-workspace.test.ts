@@ -784,7 +784,11 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
   await viewer.request({
     type: "thread",
     threadId: selected,
-    action: { type: "renameThread", title: "Reviewed" },
+    action: {
+      type: "renameThread",
+      expectedTitle: viewer.views[0].threads[selected]!.title,
+      newTitle: "Reviewed",
+    },
   });
   await t.waitFor(() =>
     assert.ok(primary.views.some((v) => v.threads?.[selected]?.title === "Reviewed")),

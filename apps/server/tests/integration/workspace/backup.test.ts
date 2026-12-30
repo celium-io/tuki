@@ -132,7 +132,10 @@ test("a live workspace exports a reviewed, isolated copy for desktop and web", a
     { section: "recent", hidden: false },
     { section: "running", hidden: true },
   ] as const;
-  await web.request({ type: "preferences", changes: { homeLayout: [...homeLayout] } });
+  await web.request({
+    type: "preferences",
+    changes: { homeLayout: [...homeLayout], expectedHomeLayout: [] },
+  });
   const phrase = {
     slot: 4,
     text: "Summarize the plan",

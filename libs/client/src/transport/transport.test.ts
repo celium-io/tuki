@@ -449,7 +449,7 @@ test("streaming text reuses command groups until the transcript structure change
   assert.equal(current().commandGroups?.linked.size, 0);
 });
 
-test("full history waits for a view and never shares after the viewer switches threads", async () => {
+async function pagedHistory() {
   const { remote } = platform(async () => ({ url: "mock", token: "test" }));
   setWindow({ tuki: { remote } });
   const start = remote.start();
@@ -472,23 +472,111 @@ test("full history waits for a view and never shares after the viewer switches t
   await start;
   const shared: string[][] = [];
   const share = (chat: Conversation) => shared.push(messageTexts(chat));
+  return { selected, recent, all, socket, shared, share };
+}
+
+test("manual paging and full history never reuse a pending offset", async (t) => {
+  const { selected, recent, all, socket, shared, share } = await pagedHistory();
+  const find = t.mock.fn();
+  const { loadHistory, cancelHistoryAction } = chatActions(localHost);
+  const page = loadHistory(selected, 1);
+  const earlier = socket.last;
+  withHistory(selected, find);
+  assert.equal(socket.last, earlier);
+  socket.receive({ id: earlier.id, value: null });
+  await page;
+  withHistory(selected, share);
+  assert.equal(socket.last, earlier);
+  socket.receive({ view: all });
+  assert.deepEqual(shared, []);
+  socket.receive({ view: recent });
+  withHistory(selected, share);
+  const cancelled = socket.last;
+  cancelHistoryAction();
+  const samePage = loadHistory(selected, 1);
+  assert.equal(socket.last, cancelled);
+  socket.receive({ view: all });
+  socket.receive({ id: cancelled.id, value: null });
+  await samePage;
+  assert.deepEqual(shared, []);
+  assert.equal(find.mock.callCount(), 0);
+
+  // A new Timeline jump shares the read, not the cancelled menu action.
+  socket.receive({ view: recent });
+  withHistory(selected, share);
+  cancelHistoryAction();
+  const jump = loadHistory(selected, 1);
+  socket.receive({ id: socket.last.id, error: "Page unavailable" });
+  await assert.rejects(jump, /Page unavailable/);
+  assert.equal(useChats.getState().error, undefined);
+  assert.equal(shared.length, 0);
+
+  // A Timeline jump can continue paging before the previous reply arrives.
+  socket.receive({ view: { ...recent, entries: { ...recent.entries, start: 2 } } });
+  const first = loadHistory(selected, 2);
+  const previous = socket.last;
+  socket.receive({ view: recent });
+  const next = loadHistory(selected, 1);
+  assert.notEqual(socket.last, previous);
+  socket.receive({ id: previous.id, value: null });
+  await first;
+  assert.ok(useChats.getState().loadingHistory?.has(selected));
+  socket.receive({ id: socket.last.id, value: null });
+  await next;
+  socket.receive({ view: all });
+  assert.equal(useChats.getState().loadingHistory?.has(selected), false);
+});
+
+test("one full history action waits for both the reply and the view", async (t) => {
+  const { selected, recent, all, socket, shared, share } = await pagedHistory();
+  const find = t.mock.fn();
   withHistory(selected, share);
   const load = socket.last;
   assert.deepEqual(load.command, { type: "loadHistory", threadId: selected, before: 1, all: true });
+  withHistory(selected, share);
+  withHistory(selected, find);
+  assert.equal(socket.last, load);
   socket.receive({ id: load.id, value: null });
   await tick();
+  withHistory(selected, find);
+  assert.equal(socket.last, load);
   assert.deepEqual(shared, []);
   socket.receive({ view: all });
   assert.deepEqual(shared, [["Earlier", "Latest"]]);
   socket.receive({ view: recent });
   withHistory(selected, share);
   socket.receive({ view: all });
+  withHistory(selected, find);
+  assert.equal(find.mock.callCount(), 0);
   socket.receive({ id: socket.last.id, value: null });
   await tick();
   assert.deepEqual(shared, [
     ["Earlier", "Latest"],
     ["Earlier", "Latest"],
   ]);
+  const last = socket.last;
+  withHistory(selected, find);
+  assert.equal(find.mock.callCount(), 1);
+  assert.equal(socket.last, last);
+});
+
+test("full history ignores a late reply after navigation and permits retry after reconnect", async (t) => {
+  const { selected, recent, all, socket, shared, share } = await pagedHistory();
+  // Leave and return before the reply, then again while waiting for the view.
+  withHistory(selected, share);
+  const abandoned = socket.last;
+  socket.receive({ view: { ...recent, selected: "different" } });
+  socket.receive({ view: recent });
+  withHistory(selected, share);
+  socket.receive({ id: abandoned.id, value: null });
+  await tick();
+  socket.receive({ view: all });
+  assert.equal(shared.length, 0);
+  socket.receive({ id: socket.last.id, error: "History changed. Open the conversation again." });
+  await tick();
+  assert.match(useChats.getState().error ?? "", /History changed/);
+  assert.equal(shared.length, 0);
+
   socket.receive({ view: recent });
   withHistory(selected, share);
   socket.receive({ id: socket.last.id, value: null });
@@ -496,7 +584,27 @@ test("full history waits for a view and never shares after the viewer switches t
   socket.receive({ view: { ...recent, selected: "different" } });
   socket.receive({ view: recent });
   socket.receive({ view: all });
-  assert.equal(shared.length, 2);
+  assert.equal(shared.length, 0);
+
+  socket.receive({ view: recent });
+  withHistory(selected, share);
+  socket.receive({ id: socket.last.id, value: null });
+  await tick();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  socket.close();
+  t.mock.timers.tick(250);
+  await tick();
+  const again = currentSocket();
+  again.open();
+  again.receive({ view: recent });
+  assert.equal(again.sent.length, 1);
+  withHistory(selected, share);
+  assert.deepEqual(again.last.command, abandoned.command);
+  again.receive({ view: all });
+  assert.equal(shared.length, 0);
+  again.receive({ id: again.last.id, value: null });
+  await tick();
+  assert.deepEqual(shared, [["Earlier", "Latest"]]);
 });
 
 test("a new desktop renderer restores unacknowledged text without replaying a prompt", async (t) => {
@@ -4478,3 +4586,70 @@ for (const order of ["view first", "send reply first", "both replies first"] as 
         assert.equal(api.remote.canReload?.(), true);
       },
     );
+
+test("only a still-live question keeps local answers across selection and reconnect", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { questionDrafts } = await import("../chat/questionDrafts.ts");
+  const host = createHost("", (): Platform => api);
+  const api = platform(async () => ({ url: "mock", token: "fixture" }), undefined, undefined, host);
+  setWindow({ tuki: api });
+  const start = api.remote.start();
+  await tick();
+  const first = currentSocket();
+  const question = {
+    type: "question",
+    requestId: "same",
+    message: "Choose",
+    schema: "{}",
+    url: null,
+  };
+  const thread = { draft: "", waiting: true, sessionId: "walk" };
+  const view = {
+    selected: "a",
+    threads: { a: thread, b: thread },
+    chat: { permissions: [question] },
+    outbox: { images: [], queue: [] },
+  };
+  first.open();
+  first.receive({ view });
+  await start;
+  const drafts = questionDrafts(host);
+  const original = drafts.get("a");
+  assert.ok(original);
+  original.answers = new FormData();
+  original.answers.set("route", "Hill");
+  first.receive({ view: { ...view, selected: "b" } });
+  assert.equal(drafts.get("b")?.answers, undefined);
+  assert.equal(questionDrafts(localHost).get("a"), undefined);
+  first.close();
+  t.mock.timers.tick(250);
+  await tick();
+  const next = currentSocket();
+  next.open();
+  next.receive({ view });
+  assert.equal(drafts.get("a")?.answers?.get("route"), "Hill");
+  assert.equal(next.sent.length, 1);
+  next.receive({
+    view: { selected: "a", chat: { permissions: [{ ...question, message: "New" }] } },
+  });
+  assert.notEqual(drafts.get("a"), original);
+  assert.equal(drafts.get("a")?.answers, undefined);
+  next.receive({
+    view: {
+      selected: "a",
+      chat: { permissions: [] },
+      threads: { b: { ...thread, waiting: false } },
+    },
+  });
+  assert.equal(drafts.get("a"), undefined);
+  assert.equal(drafts.get("b"), undefined);
+  next.receive({ view });
+  assert.equal(drafts.get("a")?.answers, undefined);
+  next.receive({
+    view: { ...view, chat: { permissions: [{ ...question, url: "https://example.org" }] } },
+  });
+  assert.equal(drafts.get("a"), undefined);
+  next.receive({ view });
+  host.lifetime.abort();
+  assert.equal(drafts.get("a"), undefined);
+});
