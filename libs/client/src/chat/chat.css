@@ -424,6 +424,7 @@
   padding: 2px 4px 6px;
 }
 .attachment {
+  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -443,6 +444,62 @@ button.attachment:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.draft-file {
+  padding: 0;
+  gap: 0;
+  align-items: start;
+}
+.draft-file button {
+  min-height: calc(var(--row-height) - 2px);
+  border-radius: 8px;
+  outline-offset: -2px;
+}
+.draft-file button:hover {
+  background: var(--hover);
+}
+.draft-file button[aria-expanded] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 6px;
+  text-align: start;
+}
+.draft-file button[aria-expanded="true"] bdi {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.draft-file bdi:has(span) {
+  display: flex;
+  white-space: pre;
+}
+.draft-file bdi span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.draft-file button > span {
+  color: var(--muted);
+  min-width: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.draft-file small {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+.draft-file button:last-child {
+  display: grid;
+  place-items: center;
+  min-width: var(--row-height);
+}
+@media (pointer: coarse) {
+  .draft-file button {
+    min-height: var(--touch);
+  }
 }
 .attachments img {
   width: 24px;

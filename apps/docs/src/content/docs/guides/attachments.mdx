@@ -7,17 +7,21 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 ## Reference a project file
 
-Type `@` and pick a file. Tuki inserts its path, and the agent opens the current version.
+Pick a file with `@` to reference its current version by path.
 
 ## Attach a copy
 
-Paste or drop a file into the message box, or choose **Attach → Attach images, audio or documents**. The camera in the [browser](/guides/browser) adds a screenshot.
+Paste or drop files, choose **Attach → Attach images, audio or documents**, or use the [browser](/guides/browser) camera for screenshots.
 
-The agent receives filenames. Pasting spreadsheet cells sends text even if you also copied a picture. Attach the picture separately.
+Tap a document or audio filename for its full name, type and size. Numbers distinguish duplicates. Pasted files show details inline. **×** removes the file from the shared draft.
 
-A message can carry **8 files totaling 9 MiB**: PNG, JPEG, GIF, WebP, MP3, WAV, WebM, Ogg, MP4 audio, plain text, Markdown, JSON and PDF. If your agent rejects a format, paste the text or describe the image.
+<GuideShot src="/images/draft-files.png" width={368} height={275} alt="The first of three similarly named documents expands to show the full filename, text type and size beside a separate remove button." />
 
-Choose **Download** to save returned documents. Review unfamiliar files before opening them.
+The agent receives filenames. Spreadsheet cells paste as text. Attach any picture separately.
+
+Attach up to **8 files totaling 9 MiB** per message. Tuki accepts PNG, JPEG, GIF, WebP, MP3, WAV, WebM, Ogg, MP4 audio, plain text, Markdown, JSON and PDF. If rejected, paste text or describe the image.
+
+**Download** saves returned documents. Review unfamiliar files before opening them.
 
 ## Draw a sketch
 
@@ -27,7 +31,7 @@ Draw boxes, arrows and labels in **Attach → Whiteboard**. **Attach to message*
 
 Reattach edited sketches to update the picture. If saving fails, keep the board open and [retry](/troubleshooting).
 
-Each thread keeps its own sketch, only in the app or browser where you drew it. Deleting the thread deletes its sketch. A device that was offline keeps its copy until it connects 30 days or more after your last edit.
+Each thread’s sketch stays in the app or browser where you drew it. Deleting the thread deletes its sketch. An offline device keeps its copy until it connects 30 days or more after your last edit.
 
 ## Share a board
 

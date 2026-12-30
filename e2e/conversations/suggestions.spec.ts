@@ -39,6 +39,72 @@ async function openSuggestions(
 
 for (const version of ["v1", "v2"]) {
   test(
+    version + " sends only retained namesakes after reviewing picked and pasted files",
+    async ({ page, workspace }) => {
+      const { sender, viewer, requests } = await openSuggestions(
+        page,
+        workspace,
+        version,
+        version === "v1" ? "Electron" : "web",
+      );
+      const name = "west.txt";
+      const mimeType = "text/plain";
+      await sender
+        .locator('.composer input[type="file"]')
+        .setInputFiles(
+          ["keep", "discard"].map((content) => ({ name, mimeType, buffer: Buffer.from(content) })),
+        );
+      const remove = (target: Page) => target.getByRole("button", { name: /^Remove attachment,/ });
+      await expect(remove(viewer)).toHaveCount(2);
+      await composer(sender).fill("Check here");
+      await composer(sender).evaluate((node: HTMLTextAreaElement) => {
+        node.setSelectionRange(5, 5);
+        const clipboardData = new DataTransfer();
+        for (const content of ["red", "oak"]) {
+          clipboardData.items.add(new File([content], "west.txt", { type: "text/plain" }));
+        }
+        node.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+        );
+      });
+      for (const page of [sender, viewer]) {
+        await expect(composer(page)).toHaveValue(
+          "Check[1. west.txt · text/plain · 3 bytes ×][2. west.txt · text/plain · 3 bytes ×] here",
+        );
+        await expect(remove(page)).toHaveCount(4);
+      }
+      await expect(
+        viewer.getByRole("button", { name: "Remove attachment, west.txt, inline 1, 3 bytes" }),
+      ).toBeVisible();
+      await composer(sender).press("Backspace");
+      await composer(sender).press("X");
+      await expect(composer(viewer)).toHaveValue(
+        "Check[1. west.txt · text/plain · 3 bytes ×]X here",
+      );
+      await sender
+        .getByRole("button", { name: "Remove attachment, west.txt, 2, 7 bytes" })
+        .press("Space");
+      for (const page of [sender, viewer]) await expect(remove(page)).toHaveCount(2);
+      await composer(sender).press("Enter");
+      await expect
+        .poll(async () => (await requests())[0]?.prompt)
+        .toEqual([
+          { type: "text", text: "Check" },
+          {
+            type: "resource",
+            resource: { uri: "tuki://attachment/0/west.txt", mimeType, text: "red" },
+          },
+          { type: "text", text: "X here" },
+          {
+            type: "resource",
+            resource: { uri: "tuki://attachment/1/west.txt", mimeType, text: "keep" },
+          },
+        ]);
+      await expect(remove(viewer)).toHaveCount(0);
+    },
+  );
+
+  test(
     version + " preserves pasted file positions across viewers, reload and submission",
     async ({ page, workspace }) => {
       const { sender, viewer, requests } = await openSuggestions(

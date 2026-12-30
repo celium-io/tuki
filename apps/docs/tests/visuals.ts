@@ -72,7 +72,12 @@ const illustratedSections: Record<string, string[]> = {
     "save-a-prompt-for-later",
     "choose-where-suggestions-come-from",
   ],
-  "guides/attachments": ["draw-a-sketch", "share-a-board", "share-files-with-another-thread"],
+  "guides/attachments": [
+    "attach-a-copy",
+    "draw-a-sketch",
+    "share-a-board",
+    "share-files-with-another-thread",
+  ],
   "guides/files": ["edit-a-file", "create-rename-or-delete-a-file"],
   "guides/files-and-git": [
     "read-each-change",

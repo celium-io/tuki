@@ -1,8 +1,9 @@
 import { FileText, LoaderCircle, X } from "lucide-react";
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { createStore } from "zustand";
 import { hostStore, perHost, useHost } from "../host/host";
 import { imageUrl, type Thread } from "./history";
+import { attachmentSize } from "./promptText";
 import { type Conversation, useChatActions } from "./store";
 
 export const supported = [
@@ -137,6 +138,10 @@ export function useAttachments(thread: Thread, images: Conversation["images"]) {
   return { reading, attach, recovery };
 }
 
+function revealFile(element: HTMLElement | null) {
+  element?.scrollIntoView({ block: "nearest" });
+}
+
 // Reuse the thumbnail data URLs during typing and streaming.
 export const PromptAttachments = memo(function PromptAttachments({
   id,
@@ -148,24 +153,63 @@ export const PromptAttachments = memo(function PromptAttachments({
   reading: File[];
 }) {
   const { removeImage } = useChatActions();
+  const [review, setReview] = useState<string>();
   return (
     <div className="attachments">
-      {images.map((image) => {
-        const picture = image.mimeType.startsWith("image/");
-        const name = image.name || (picture ? "Pasted image" : image.mimeType);
-        const label = picture ? "Remove image" : "Remove attachment";
+      {images.map((image, index) => {
+        const remove = () => void removeImage(id, image.id);
+        if (image.mimeType.startsWith("image/")) {
+          const name = image.name || "Pasted image";
+          return (
+            <button
+              className="attachment"
+              key={image.id}
+              onClick={remove}
+              aria-label={"Remove image, " + name}
+              title={"Remove " + name}
+            >
+              <img src={imageUrl(image)} alt="" />
+              <bdi>{name}</bdi>
+              <X />
+            </button>
+          );
+        }
+        const name = image.name || image.mimeType;
+        const position = index + 1;
+        const size = attachmentSize(image.data);
+        const details = image.name ? image.mimeType + " · " + size : size;
+        const open = review === image.id;
+        // Keep a short trailing word or extension visible beside a clipped prefix.
+        const tail = !open && name.length > 22 && name.match(/[ ._-].{1,12}$/u)?.[0];
+        const duplicate = images.some(
+          (other) => other.id !== image.id && (other.name || other.mimeType) === name,
+        );
+        const label = "Remove attachment, " + name + (duplicate ? `, ${position}, ${size}` : "");
         return (
-          <button
-            className="attachment"
-            key={image.id}
-            onClick={() => void removeImage(id, image.id)}
-            aria-label={label + ", " + name}
-            title={"Remove " + name}
-          >
-            {picture ? <img src={imageUrl(image)} alt="" /> : <FileText />}
-            <bdi>{name}</bdi>
-            <X />
-          </button>
+          <div key={image.id} className="attachment draft-file" ref={open ? revealFile : undefined}>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={`Review attachment ${position} ${name} ${details}`}
+              onClick={() => setReview(open ? undefined : image.id)}
+            >
+              {images.length > 1 ? <span>{position} </span> : <FileText />}
+              <bdi>
+                {tail ? (
+                  <>
+                    <span>{name.slice(0, -tail.length)}</span>
+                    {tail}
+                  </>
+                ) : (
+                  name
+                )}
+              </bdi>
+              {open && <small> {details}</small>}
+            </button>
+            <button type="button" aria-label={label} title={label} onClick={remove}>
+              <X />
+            </button>
+          </div>
         );
       })}
       {reading.map((file, index) => (

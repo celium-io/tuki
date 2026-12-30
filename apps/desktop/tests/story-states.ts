@@ -161,6 +161,7 @@ const required = new Set([
   "workspace-client--copy-failed",
   "workspace-client--delegated-tasks",
   "workspace-client--disconnect-workspace-failed",
+  "workspace-client--draft-attachments",
   "workspace-client--empty-project",
   "workspace-client--empty-scratch",
   "workspace-client--first-prompt",
@@ -914,6 +915,11 @@ export async function checkStoryResult(page: Page, id: string) {
     }
     case "workspace-client--narrow-tools":
       return expect(page.getByRole("menuitem", { name: /Files/ })).toBeVisible();
+    case "workspace-client--draft-attachments":
+      return expect(button("Review attachment 2 west.txt text/plain · 2 bytes")).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
     case "workspace-client--review-queue":
       return expect(page.getByRole("listitem")).toHaveText([
         "South.txt · text/plain · 2 bytes",

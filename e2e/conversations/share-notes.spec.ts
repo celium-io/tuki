@@ -175,6 +175,8 @@ test("a late share reply cannot close a reopened panel or erase an identical new
   });
   await input(desktop).fill("Review");
   await input(desktop).press("Enter");
+  // The empty composer can arrive before the other viewer sees the first title.
+  await expect(page.locator(".crumb strong")).toHaveText("Review");
   await expect(input(desktop)).toHaveValue("");
   await page
     .getByRole("button", { name: /^New thread in (?!No Project)/ })
@@ -183,6 +185,7 @@ test("a late share reply cannot close a reopened panel or erase an identical new
   await expect(page.locator(".crumb strong")).toHaveText("New thread");
   await input(page).fill("Source");
   await input(page).press("Enter");
+  await expect(page.locator(".crumb strong")).toHaveText("Source");
   await expect(input(page)).toHaveValue("");
   await attach(page, "east.txt");
   await open(page);

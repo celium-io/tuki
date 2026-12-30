@@ -76,16 +76,24 @@ for (const action of ["Send copy", "Copy to draft"]) {
           if (sending) await page.getByLabel("Message with files").fill(note);
           await button(page, action).click();
         };
+        async function checkCopies(viewer: Page, copies: number) {
+          const remove = viewer.getByRole("button", { name: /^Remove attachment,/ });
+          await expect(remove).toHaveCount(copies * files.length);
+          for (let i = 0; i < copies * files.length; i++) {
+            const { name, text } = files[i % files.length]!;
+            const details = copies > 1 ? `, ${i + 1}, ${Buffer.byteLength(text)} bytes` : "";
+            await expect(remove.nth(i)).toHaveAccessibleName(
+              "Remove attachment, " + name + details,
+            );
+          }
+        }
         async function check(count: number) {
           await expect(message(page)).toHaveValue("Source draft");
-          await expect(page.locator(".attachments button")).toHaveCount(2);
+          await checkCopies(page, 1);
           await expect(
             desktop.locator(".message.user .bubble").filter({ hasText: note }),
           ).toHaveCount(sending ? count : 0);
-          for (const { name } of files)
-            await expect(button(desktop, "Remove attachment, " + name)).toHaveCount(
-              sending ? 0 : count,
-            );
+          await checkCopies(desktop, sending ? 0 : count);
           const prompts = async () =>
             (await readFile(log, "utf8"))
               .trim()

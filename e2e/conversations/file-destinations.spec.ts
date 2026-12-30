@@ -6,6 +6,7 @@ import { test } from "../fixtures/scripted-workspace.ts";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
 
 const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
+const removals = (page: Page) => page.getByRole("button", { name: /^Remove attachment,/ });
 async function attach(page: Page, ...names: string[]) {
   await page.locator('input[type="file"]').setInputFiles(
     names.map((name) => ({
@@ -46,7 +47,7 @@ test("Share files clears a rejected destination and confirms the copied draft by
   const create = button(desktop, "New thread in " + basename(workspace.dir));
   await send(desktop, "Full inbox");
   await attach(desktop, "one.txt", "two.txt", "three.txt", "four.txt");
-  await expect(web.locator(".attachments button")).toHaveCount(4);
+  await expect(removals(web)).toHaveCount(4);
   await create.click();
   await expect(desktop.locator(".message.user")).toHaveCount(0);
   await send(desktop, "Empty inbox");
@@ -90,14 +91,14 @@ test("Share files clears a rejected destination and confirms the copied draft by
     .filter({ hasText: "Copied 7 files to the draft in Empty inbox." });
   await expect(status).toBeInViewport();
   await expect(message(web)).toHaveValue("Source draft");
-  await expect(web.locator(".attachments button")).toHaveCount(7);
+  await expect(removals(web)).toHaveCount(7);
   await desktop.locator(".thread-name").filter({ hasText: "Empty inbox" }).click();
   for (const name of files)
     await expect(button(desktop, "Remove attachment, " + name)).toBeVisible();
-  await expect(desktop.locator(".attachments button")).toHaveCount(7);
+  await expect(removals(desktop)).toHaveCount(7);
   await expect(message(desktop)).toHaveValue("");
   await desktop.locator(".thread-name").filter({ hasText: "Full inbox" }).click();
-  await expect(desktop.locator(".attachments button")).toHaveCount(4);
+  await expect(removals(desktop)).toHaveCount(4);
   await openShare(web);
   await expect(status).toHaveCount(0);
   await button(web, "Cancel sharing").click();
@@ -215,7 +216,7 @@ test("file sharing and manual tasks distinguish two identical titles and reject 
   );
   await expect(message(web)).toHaveValue("First draft");
   await expect(message(desktop)).toHaveValue("Source draft");
-  await expect(web.locator(".attachments button")).toHaveCount(2);
+  await expect(removals(web)).toHaveCount(2);
   await desktop
     .getByRole("button", { name: /Project activity in / })
     .first()

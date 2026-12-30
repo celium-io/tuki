@@ -3,7 +3,19 @@ import type { Conversation } from "../model/state";
 
 // Both the textarea and the wire use UTF-16 offsets. Labels exist only in
 // the editor. Never parse a filename out of user input to identify a file.
-type Label = DraftFile & { start: number; end: number; name: string; picture: boolean };
+type Label = DraftFile & {
+  start: number;
+  end: number;
+  name: string;
+  caption: string;
+  remove: string;
+};
+
+export function attachmentSize(data: string) {
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  const size = Math.floor((data.length * 3) / 4) - padding;
+  return size.toLocaleString() + (size === 1 ? " byte" : " bytes");
+}
 
 export function promptText(
   draft: string,
@@ -20,8 +32,16 @@ export function promptText(
     const name = image.name || (picture ? "Pasted image" : image.mimeType);
     value += draft.slice(start, file.at);
     const labelStart = value.length;
-    value += "[" + name + " ×]";
-    labels.push({ ...file, name, picture, start: labelStart, end: value.length });
+    const position = labels.length + 1;
+    const size = picture ? "" : attachmentSize(image.data);
+    // Removing a later file must not shorten a label before the caret.
+    const type = image.name ? image.mimeType + " · " : "";
+    const caption = picture ? name : `${position}. ${name} · ${type}${size}`;
+    const remove = picture
+      ? "Remove image, " + name
+      : `Remove attachment, ${name}, inline ${position}, ${size}`;
+    value += "[" + caption + " ×]";
+    labels.push({ ...file, name, caption, remove, start: labelStart, end: value.length });
     start = file.at;
   }
   value += draft.slice(start);
