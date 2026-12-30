@@ -10,8 +10,13 @@ export function gitEditTitle(host: Host, threadId: string, root: string) {
   return title ? title + " · " + root : root;
 }
 
-type Note = PlanComment & { id: string; revision: number };
-export type PlanReviewDraft = { notes: Note[]; saving?: boolean; error?: string };
+type Note = PlanComment & { id: string; revision: number; uncertain?: boolean };
+export type PlanReviewDraft = {
+  notes: Note[];
+  saving?: boolean;
+  error?: string;
+  draftLimit?: boolean;
+};
 export const usePlanDraft = editorDrafts<PlanReviewDraft & { title: string }>();
 export const useDiffDraft = editorDrafts<{
   title: string;
