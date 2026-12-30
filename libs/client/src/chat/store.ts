@@ -1,4 +1,5 @@
-import { delegationNotice, type Thread } from "../model/model";
+import { delegationNotice, type Entry, type Thread } from "../model/model";
+import { exportMarkdown } from "./history";
 import type { Conversation } from "../model/state";
 import type { Provider } from "../platform/session";
 import type {
@@ -93,9 +94,10 @@ export const chatActions = perHost((host: Host) => {
     exportErrors.delete(threadId);
     host.chats.setState({ exportErrors });
   }
-  async function saveMarkdown(threadId: string, content: string) {
+  async function saveMarkdown(thread: Thread, entries: Entry[]) {
+    const threadId = thread.id;
     const previous = host.chats.getState().exportErrors?.get(threadId);
-    const result = await host.platform.exportThread(content).catch(() => "failed");
+    const result = await exportMarkdown(host, thread, entries).catch(() => "failed");
     const { exportErrors } = host.chats.getState();
     if (result === "failed") {
       host.chats.setState({ exportErrors: new Map(exportErrors).set(threadId, Symbol()) });
@@ -109,14 +111,15 @@ export const chatActions = perHost((host: Host) => {
   }
   // The web dialog owns its validation errors. A native picker reports to this host.
   async function chooseProject(choose: () => Promise<string | undefined>) {
-    const previous = host.chats.getState().folderError;
+    const previous = host.chats.getState().errorSource;
     try {
       const root = await choose();
       if (!root) return;
       await addProject(root);
-      if (previous && host.chats.getState().folderError === previous) reportTo(host);
+      if (previous?.type === "folder" && host.chats.getState().errorSource === previous)
+        reportTo(host);
     } catch (error) {
-      report(error, Symbol("open project"));
+      report(error, { type: "folder" });
     }
   }
   function requestAction(target: string | Thread, action: ThreadAction) {
@@ -137,12 +140,7 @@ export const chatActions = perHost((host: Host) => {
     report(error);
   }
   function action(target: string | Thread, command: ThreadAction) {
-    if (
-      command.type === "forkThread" ||
-      command.type === "returnToParent" ||
-      command.type === "importSession"
-    )
-      navigating();
+    if (command.type === "forkThread" || command.type === "importSession") navigating();
     return requestAction(target, command).catch(reportAction);
   }
   // Pending reads follow edits in this viewer only. A replacement by another
@@ -336,8 +334,38 @@ export const chatActions = perHost((host: Host) => {
   const setArchived = (id: string | Thread, archived: boolean, onError = reportAction) =>
     requestAction(id, { type: "setArchived", archived }).catch(onError);
   const deleteThread = (id: Thread) => action(id, { type: "deleteThread" });
-  const returnToParent = (id: string, childId: string) =>
-    action(id, { type: "returnToParent", childId });
+  function returnToParent(parent: Thread, child: Thread, mentionAt?: number) {
+    if (!child.answerRevision || parent.draftRevision === undefined) {
+      report(new Error("Refresh the conversation before adding the answer."));
+      return;
+    }
+    navigating();
+    const previous = host.chats.getState().errorSource;
+    return requestAction(parent, {
+      type: "returnToParent",
+      childId: child.id,
+      answerRevision: child.answerRevision,
+      draftRevision: parent.draftRevision,
+      reviewed: {
+        draft: parent.draft,
+        files: parent.draftFiles ?? [],
+        attachmentIds: parent.draftAttachmentIds ?? [],
+        provider: parent.provider,
+      },
+      mentionAt,
+    }).then(
+      () => {
+        if (
+          previous?.type === "answer" &&
+          previous.parentId === parent.id &&
+          previous.childId === child.id &&
+          host.chats.getState().errorSource === previous
+        )
+          reportTo(host);
+      },
+      (error) => report(error, { type: "answer", parentId: parent.id, childId: child.id }),
+    );
+  }
   function messageLinks(id: string, text: string, offsets: number[] = []) {
     const thread = host.chats.getState().threads[id];
     if (!thread) return [];

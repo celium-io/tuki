@@ -47,6 +47,14 @@ export const useHomePrompt = editorDrafts<{
   pending?: boolean;
   error?: string;
 }>();
+export type QueueEdit = LocalEdit & {
+  id: string;
+  revision?: string;
+  text: string;
+  fileOffsets?: number[];
+  saving?: boolean;
+};
+export const useQueueEdit = editorDrafts<QueueEdit>();
 
 // A direction override in a name must not reorder the copy number or offline warning.
 function displayLabel(value: string) {
@@ -127,6 +135,7 @@ function Edits({ label }: { label: string }) {
   const unfinished = useUnfinishedComment.useAll();
   const prompts = useHomePrompt.useAll();
   const project = useProjectLabel("distinct");
+  const queued = useQueueEdit.useAll();
   const edits = [
     // One Home prompt per host. It has a project choice but no thread yet.
     ...prompts.map(({ key, value, discard }) => ({
@@ -134,6 +143,13 @@ function Edits({ label }: { label: string }) {
       label: "Home prompt · " + (value.root ? project(value.root) : "No Project"),
       text: value.text,
       discard: value.pending ? undefined : discard,
+    })),
+    ...queued.map(({ key, value, discard }) => ({
+      key: "queue" + key,
+      label: "Queued message",
+      source: value.source,
+      text: value.text,
+      discard: value.saving ? undefined : discard,
     })),
     ...unfinished.map(({ key, value, discard }) => ({
       key: "unfinished" + key,
@@ -188,6 +204,7 @@ export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
+    useQueueEdit.useCount() +
     useUnfinishedComment.useCount();
   if (!count) return null;
   return (
