@@ -128,7 +128,7 @@ function Arrows({ items }: { items: ProjectTask[] }) {
 
 export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: () => void }) {
   const host = useHost();
-  const { revealThread, setArchived } = useChatActions();
+  const { revealThread, restoreThread } = useChatActions();
   const threads = useChats((s) => s.threads);
   const folders = useChats((s) => s.projectFolders);
   const label = useProjectLabel();
@@ -294,7 +294,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
     state.setSaving(true);
     state.setError("");
     try {
-      await setArchived(id, false, (error) => {
+      await restoreThread(id, (error) => {
         if (taskButton && !taskButton.isConnected) return;
         state.setError(
           error instanceof Error ? error.message : "Could not restore the conversation.",

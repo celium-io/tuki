@@ -116,6 +116,29 @@ impl Sqlite {
     }
 }
 
+fn board_data(db: &Connection, thread: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT data FROM whiteboards WHERE thread=?",
+            [thread],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+// Board writes run independently of the conversation lock.
+fn check_boards(db: &Connection, boards: super::BoardVersions) -> Result<()> {
+    for (thread, expected) in boards {
+        let current = board_data(db, &thread)?
+            .as_deref()
+            .map(super::board_version);
+        if current != expected {
+            return Err("The whiteboard changed. Close and review this thread again.".into());
+        }
+    }
+    Ok(())
+}
+
 fn put_folder(db: &Connection, folder: &ProjectFolder) -> Result<()> {
     db.execute(
         "INSERT INTO project_folders(root,data) VALUES(?,?)",
@@ -236,7 +259,7 @@ impl Storage for Sqlite {
         let db = &mut self.0;
         match op {
             ReadBoard { thread } => {
-                return one(db, "SELECT data FROM whiteboards WHERE thread=?", [thread]);
+                return Ok(json!(board_data(db, &thread)?));
             }
             SharedBoards => {
                 return many(
@@ -701,8 +724,9 @@ impl Storage for Sqlite {
                 }
                 tx.commit()?;
             }
-            ArchiveThreads { ids, owner, archived, replacement } => {
+            ArchiveThreads { ids, boards, owner, archived, replacement } => {
                 let tx = db.transaction()?;
+                check_boards(&tx, boards)?;
                 for id in ids {
                     tx.execute(
                         "UPDATE threads SET data=json_patch(
@@ -721,8 +745,9 @@ impl Storage for Sqlite {
                 }
                 tx.commit()?;
             }
-            Remove { ids, parent, replacement } => {
+            Remove { ids, boards, parent, replacement } => {
                 let tx = db.transaction()?;
+                check_boards(&tx, boards)?;
                 for id in ids {
                     tx.execute("UPDATE threads SET data=json_patch(json_remove(data,'$.organizedWith','$.archivedWith','$.forkOrigin.excerpt'),json_object('parentId',?)) WHERE json_extract(data,'$.parentId')=?",params![parent,id])?;
                     tx.execute("DELETE FROM threads WHERE id=?", [id])?;
@@ -788,6 +813,52 @@ mod tests {
     use crate::storage::{Operation::*, Store};
 
     #[test]
+    fn board_changes_after_review_abort_the_whole_removal() -> Result<()> {
+        let mut db = Sqlite::open(Path::new(":memory:"))?;
+        let row = json!({"workspace":"sample", "id":"source"});
+        db.execute(RegisterFolder {
+            folder: external_folder("sample".into()),
+            thread: Some(row.clone()),
+        })?;
+        let boards = super::super::BoardVersions::from([("source".into(), None)]);
+        db.execute(WriteBoard {
+            thread: "source".into(),
+            previous: None,
+            board: Some(json!({"version":"new"})),
+        })?;
+        for op in [
+            ArchiveThreads {
+                ids: vec!["source".into()],
+                owner: "source".into(),
+                archived: true,
+                replacement: None,
+                boards: boards.clone(),
+            },
+            Remove {
+                ids: vec!["source".into()],
+                parent: None,
+                replacement: None,
+                boards,
+            },
+        ] {
+            assert!(
+                db.execute(op)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("whiteboard changed")
+            );
+            assert_eq!(db.execute(Threads)?, json!([row]));
+            assert!(
+                db.execute(ReadBoard {
+                    thread: "source".into()
+                })?
+                .is_string()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn folder_registration_and_last_thread_replacement_roll_back_on_write_failure() -> Result<()> {
         let mut db = Sqlite::open(Path::new(":memory:"))?;
         let folder = external_folder("sample".into());
@@ -806,12 +877,14 @@ mod tests {
         let collision = Some((folder.clone(), json!({"workspace":"sample", "id":"next"})));
         for op in [
             ArchiveThreads {
+                boards: Default::default(),
                 ids: vec!["first".into()],
                 owner: "first".into(),
                 archived: true,
                 replacement: collision.clone(),
             },
             Remove {
+                boards: Default::default(),
                 ids: vec!["first".into()],
                 parent: None,
                 replacement: collision,
@@ -889,6 +962,7 @@ mod tests {
             })?;
         }
         db.execute(Remove {
+            boards: Default::default(),
             ids: vec!["source".into()],
             parent: Some("earlier".into()),
             replacement: None,
@@ -962,6 +1036,7 @@ mod tests {
         );
         store
             .run(Remove {
+                boards: Default::default(),
                 ids: vec!["t".into()],
                 parent: None,
                 replacement: None,

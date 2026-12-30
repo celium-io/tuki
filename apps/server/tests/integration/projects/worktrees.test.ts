@@ -27,6 +27,7 @@ import type {
 } from "@tuki/protocol";
 import {
   useServer,
+  primary,
   profileDir,
   connect,
   latestChat,
@@ -374,12 +375,14 @@ test("deleting a worktree thread reports local changes and keeps the checkout", 
   });
   const path = savedThread((await connect(id)).views[0], id).workspace;
   const inspect = () => viewer.request({ type: "threadImpact", threadId: id });
-  assert.equal((await inspect()).checkout?.dirty, false);
+  const clean = await inspect();
+  assert.equal(clean.checkout?.dirty, false);
   git("-C", path, "update-index", "--assume-unchanged", "tracked");
   assert.equal((await inspect()).checkout?.dirty, null);
   git("-C", path, "update-index", "--no-assume-unchanged", "tracked");
   writeFileSync(join(path, "draft.md"), "Preserve this draft");
   assert.equal((await inspect()).checkout?.dirty, true);
+  await assert.rejects(act(id, { type: "deleteThread", review: clean.review }), /review/i);
   await act(id, { type: "deleteThread" });
   assert.equal(readFileSync(join(path, "draft.md"), "utf8"), "Preserve this draft");
   await assert.rejects(inspect());
@@ -412,7 +415,7 @@ test("removing a selection prefers another conversation in the same project", as
     });
     await t.waitFor(() => assert.equal(client.views.at(-1)?.selected, id));
     const second = await connect(id, true);
-    await client.request({ type: "thread", threadId: id, action });
+    await thread(client, id).act(action);
     if (action.type === "deleteThread")
       await t.waitFor(() => assert.equal(second.views.at(-1)?.selected, source.threadId));
     await t.waitFor(() => assert.notEqual(client.views.at(-1)?.selected, id));
@@ -443,8 +446,7 @@ function repository(t: TestContext) {
   git("commit", "-qm", "base");
   return { root, git };
 }
-const act = (threadId: string, action: ThreadAction) =>
-  request({ type: "thread", threadId, action });
+const act = (threadId: string, action: ThreadAction) => thread(primary, threadId).act(action);
 async function open(root: string) {
   await request({ type: "addRoot", root });
   return selectFolder(root);

@@ -302,6 +302,10 @@ fn workspace_allowed(
         Cmd::ThreadImpact {
             settle: Some(true), ..
         }
+        | Cmd::ThreadImpact {
+            archive: Some(true),
+            ..
+        }
         | Cmd::SaveDocument { .. }
         | Cmd::DiscardUnusedSideChat { .. } => true,
         Cmd::NewThread {

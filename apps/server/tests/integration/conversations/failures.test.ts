@@ -336,7 +336,11 @@ test("an archived conversation keeps its draft and queue until it is restored", 
   await w.command({
     type: "thread",
     threadId: id,
-    action: { type: "setArchived", archived: true },
+    action: {
+      type: "setArchived",
+      archived: true,
+      review: (await w.command({ type: "threadImpact", threadId: id, archive: true })).review,
+    },
   });
   await w.command({
     type: "thread",
