@@ -884,6 +884,7 @@ kbd {
   padding: var(--gutter);
   outline: none;
 }
+.snooze-dialog,
 .settle-dialog {
   top: 50%;
   transform: translate(-50%, -50%);
