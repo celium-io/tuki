@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { workspaceWindow } from "../../../../e2e/fixtures/desktop-window.ts";
 import { desktopOptions } from "../../../../e2e/fixtures/scripted-workspace.ts";
 import { peer } from "@tuki/testing/paths";
 import {
@@ -46,7 +47,7 @@ test.beforeEach(async () => {
     if (process.env.TUKI_E2E_LOG)
       console.error(data.toString().replace(/token=[^&\s]+/g, "token=…"));
   });
-  page = await app.firstWindow();
+  page = await workspaceWindow(app);
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
 });
 
