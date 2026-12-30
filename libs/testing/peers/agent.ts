@@ -176,7 +176,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(id, {
       sessions: saved ? [{ ...saved, cwd: params.cwd }] : [],
     });
-  if (method === "session/set_title") reply(id, {});
+  if (method === "session/set_title") reply(id, { title: params.title.trim() });
   if (method === "session/set_config_option" && params.configId === "model") {
     const gate = join(cwd, ".hold-rejected-model");
     if (existsSync(gate)) {

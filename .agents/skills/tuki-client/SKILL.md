@@ -13,6 +13,8 @@ Resizing the sidebar or switching hosts once lost a pending disconnect. Keep it 
 
 A browser once asked for a fresh link after a proxy outage and kept that warning after the link changed. In the [pairing feedback tests](../../../e2e/pairing/pair-feedback.spec.ts), reject a superseded link, check the alert after editing and retry the same invitation after a temporary failure. Keep session expiry and revocation separate from attempt errors.
 
+A delayed clipboard write once confirmed a replacement pairing code. Keep copy feedback separate from device errors and ignore late results after retry, refresh or expiry. In the [phone link journey](../../../e2e/pairing/phone-link.spec.ts), hold the first write in memory, replace the code and verify that only the new link pairs once. Keep test links out of traces and the system clipboard.
+
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
 
 Clipped queue summaries and file counts once hid the difference between messages on touch screens. Keep review local to the queued ID and read file details from the current outbox. In the [queue journey](../../../e2e/conversations/queue-review.spec.ts), expand matching prefixes and different attachments, move one from the phone and check both the open details and delivered order in every viewer.
@@ -22,6 +24,8 @@ A delayed viewer once sent a draft to a different model. Submit the model ID fro
 The Tab hint once covered the end of a suggested prompt. In the [paired phone journey](../../../e2e/pairing/phone.spec.ts), check the text and tap target at 320, 390 and 430 CSS pixels. Verify that tapping inserts a shared draft without sending.
 
 Two saved prompts once looked identical on touch because only a hover title exposed their endings. In the [Stash journey](../../../e2e/conversations/stash.spec.ts), check the full text by touch and keyboard without editing the draft. Insert a new row from another viewer during deletion and verify the reviewed prompt disappears and its neighbor survives reopening.
+
+A late Stash reply once moved focus to Message, so Enter sent the draft instead of opening a preview. Hold the reply while forwarding live patches. Check the next key and the scripted agent's receipts. Remove the focused row from another viewer and check its successor. For a prompt taller than the panel, verify that Cancel is both focused and visible.
 
 A direct model change once left a rejection above every thread. Use the selected conversation’s pending state, keep the draft and allow queued changes to run separately. Check [a held selection](../../../e2e/conversations/session-options.spec.ts) and [a late rejection](../../../libs/client/src/transport/transport.test.ts) after switching threads.
 

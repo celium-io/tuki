@@ -95,6 +95,9 @@
   flex-wrap: wrap;
   row-gap: 4px;
 }
+.stash-row button {
+  scroll-margin-block: 5px;
+}
 .prompt-panel .stash-toggle {
   display: flex;
   align-items: center;
