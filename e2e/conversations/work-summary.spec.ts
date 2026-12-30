@@ -146,8 +146,12 @@ test.describe("paired review", () => {
       await stage("Stage untracked.txt").click();
       await expect(page.getByTitle("untracked.txt", { exact: true })).toBeEnabled();
       await stage("Unstage notes.txt").click();
-      await expect(stage("Stage notes.txt")).toBeVisible();
+      // The partially staged file already offered Stage before the first reset.
+      await expect(stage("Unstage notes.txt")).toHaveCount(0);
+      await expect(stage("? notes.txt")).toBeVisible();
       await stage("Unstage untracked.txt").click();
+      await expect(stage("? untracked.txt")).toBeVisible();
+      expect(git("ls-files").toString()).toBe("");
       await expect(page.getByTitle("notes.txt", { exact: true })).toHaveCount(1);
       await expect(page.getByTitle("notes.txt", { exact: true })).toBeDisabled();
       await expect(page.getByTitle("untracked.txt", { exact: true })).toBeDisabled();
@@ -156,6 +160,8 @@ test.describe("paired review", () => {
       await expect(review).toHaveCount(0);
       await stage("Stage notes.txt").click();
       await expect(stage("Unstage notes.txt")).toBeVisible();
+      expect(git("ls-files").toString().trim()).toBe("notes.txt");
+      await expect(review).toHaveText("Review changes (1 available)");
       await stage("Stage untracked.txt").click();
       await expect(stage("Unstage untracked.txt")).toBeVisible();
       expect(git("ls-files").toString().trim()).toBe("notes.txt\nuntracked.txt");
