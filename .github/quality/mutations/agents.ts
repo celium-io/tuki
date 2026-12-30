@@ -163,6 +163,7 @@ export const sessionActions: MutationSuite = {
     },
   ],
   dependencies: [
+    "libs/testing/peers/session-options.ts",
     "apps/server/src/agent/management.rs",
     "apps/server/src/agent/preview/management.rs",
   ],

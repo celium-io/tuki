@@ -36,7 +36,8 @@ test("every tracked test belongs to one runner and the ownership guide stays lin
     ["", "test-quality"],
     ["", "test-mutation-cache"],
     ["", "test-repository"],
-    ["apps/server/", "test-relay"],
+    ["apps/push-relay/", "test"],
+    ["apps/push-relay/", "test-deployment"],
     ["apps/cli/", "test-startup"],
     ["apps/cli/", "test-package"],
     ["apps/desktop/", "test"],
@@ -118,6 +119,13 @@ test("Moon builds the web page and backend independently before web startup", as
   assert.ok(!deps.includes("web:launcher"));
 });
 
+test("ordinary workspace installs omit the standalone push relay and its sender SDKs", async () => {
+  const { packages } = await readYaml<{ packages: string[] }>("pnpm-workspace.yaml");
+  assert.ok(packages.includes("!apps/push-relay"));
+  const lock = await readFile(new URL("pnpm-lock.yaml", root), "utf8");
+  assert.doesNotMatch(lock, /apps\/push-relay|(?:apns2|firebase-admin)@/);
+});
+
 test("the NSIS build excludes legacy glob callers and Universal's old ASAR import", async () => {
   const lock = await readFile(new URL("pnpm-lock.yaml", root), "utf8");
   const packages = loadAll(lock).flatMap((doc) => {
@@ -147,6 +155,7 @@ test("all TypeScript apps, libraries and tooling inherit the same strict checks"
 
   for (const project of [
     "apps/server",
+    "apps/push-relay",
     "apps/desktop",
     "apps/mobile",
     "apps/web",
@@ -217,13 +226,7 @@ test("TypeScript checks cover their own programs and the Rust browser build decl
     for (const tool of ["rust", "node"])
       assert.ok(server[target]!.toolchains?.includes(tool), target + " requires " + tool);
   }
-  for (const input of [
-    "src/**/*.ts",
-    "tests/**/*.ts",
-    "notifications/*.ts",
-    "tsconfig.json",
-    "/tsconfig.base.json",
-  ])
+  for (const input of ["src/**/*.ts", "tests/**/*.ts", "tsconfig.json", "/tsconfig.base.json"])
     assert.ok(server.typecheck!.inputs.includes(input), input);
   for (const input of [
     ".github/quality/**/*.ts",
@@ -401,6 +404,7 @@ test("only deterministic builds, static checks and audited units can resume", as
     ".github/workflows/docs.yml",
     "apps/mobile/tsconfig.json",
     "apps/server/tsconfig.json",
+    "apps/push-relay/tsconfig.json",
     "apps/website/tsconfig.json",
     "apps/docs/tsconfig.json",
     "apps/docs/moved.ts",

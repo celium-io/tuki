@@ -5,6 +5,7 @@ import { appendFileSync } from "node:fs";
 const staticTasks = ["client", "web", "desktop", "e2e", "testing", "packaging", "root"].flatMap(
   (project) => ["format", "lint", "typecheck"].map((task) => project + ":" + task),
 );
+const relayChecks = ["push-relay:format", "push-relay:lint", "push-relay:typecheck"];
 const mobileChecks = ["mobile:format", "mobile:lint", "mobile:typecheck"];
 const serverChecks = ["server:typecheck", "server:format-ts", "server:lint-ts"];
 
@@ -50,6 +51,7 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
     "cli:lint-ts",
     "cli:typecheck",
     ...staticTasks,
+    ...relayChecks,
     ...mobileChecks,
     "mobile:build",
   ].filter(has);
@@ -66,6 +68,8 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
     "cli:test-startup",
     "desktop:test",
     "desktop:test-startup",
+    "push-relay:test",
+    "push-relay:test-deployment",
     "mobile:test",
     "testing:test",
     "e2e:test",
@@ -109,7 +113,7 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
 }
 
 const readme =
-  /^(?:(?:apps\/(?:cli|desktop|docs|mobile|server(?:\/notifications)?|web|website)\/|libs\/(?:client|packaging|protocol|testing)\/|e2e\/)?README|DEVELOPMENT)\.md$/;
+  /^(?:(?:apps\/(?:cli|desktop|docs|mobile|push-relay|server|web|website)\/|libs\/(?:client|packaging|protocol|testing)\/|e2e\/)?README|DEVELOPMENT)\.md$/;
 const skill = /^\.agents\/skills\/tuki-(?:client|design|docs|moon|quality|readme)\/SKILL\.md$/;
 const guidance =
   /^(?:AGENTS|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|GOVERNANCE|SECURITY|\.github\/pull_request_template)\.md$/;
@@ -128,6 +132,8 @@ const storybook = /^libs\/client\/\.storybook\/(?:.+\.tsx?|storybook\.lock)$/;
 const testSource =
   /^(?:libs\/testing\/(?:peers\/)?[^/]+|e2e\/(?:.+\.spec|fixtures\/[^/]+|playwright\.config|run)|(?:libs\/client\/src\/.+|apps\/desktop\/src\/.+|apps\/web\/(?:tests\/integration\/[^/]+|tests\/launcher|host))\.test)\.ts$/;
 const web = /^apps\/web\/(?:main\.tsx|(?:host|start|phone)\.ts|index\.html|public\/.+)$/;
+const relay =
+  /^apps\/push-relay\/(?:relay(?:\.test)?\.ts|tests\/(?:deployment\.test|receiver)\.ts|package(?:-lock)?\.json)$/;
 const mobile =
   /^apps\/mobile\/(?:[^/]+\.(?:ts|css|html)|tests\/(?:integration\/)?[^/]+\.test\.ts)$/;
 const native = /^apps\/mobile\/(?:android|ios)\/.+$/;
@@ -200,6 +206,19 @@ function covered(path: string, has: HasTask) {
   }
   if (path.startsWith("apps/mobile/tests/integration/"))
     return mobileIntegration && mobileChecks.every(has);
+  if (relay.test(path)) {
+    const deployment = has("push-relay:test-deployment");
+    if (path.endsWith(".json") && !has("root:licenses-js")) return false;
+    if (path.endsWith("package-lock.json")) return deployment;
+    if (!relayChecks.every(has)) return false;
+    if (path.endsWith("relay.test.ts")) return has("push-relay:test");
+    if (path.endsWith("deployment.test.ts")) return deployment;
+    return (
+      has("server:integration-pairing") &&
+      coverage &&
+      (path.endsWith("receiver.ts") || (deployment && has("push-relay:test")))
+    );
+  }
   if (mobile.test(path))
     return (
       mobileChecks.every(has) &&
@@ -240,20 +259,51 @@ function covered(path: string, has: HasTask) {
       return false;
     if (/^libs\/testing\/(?:server|viewer)\.ts$/.test(path) && !browser) return false;
     if (/^libs\/testing\/(?:workspace-rpc|server|viewer|threads|workspace)\.ts$/.test(path))
-      return integration && desktopStartup && has("web:typecheck") && has("mobile:typecheck");
+      return (
+        integration &&
+        desktopStartup &&
+        cliStartup &&
+        has("web:typecheck") &&
+        has("mobile:typecheck")
+      );
     if (path === "libs/testing/paths.ts" || path === "libs/testing/server-environment.ts")
       return (
         integration &&
+        cliStartup &&
         desktopStartup &&
         browser &&
         webStartup &&
         has("web:typecheck") &&
         has("mobile:typecheck")
       );
+    if (path === "libs/testing/peers/capabilities.ts")
+      return integration && desktopStartup && browser && has("root:verify-backend");
+    if (path === "libs/testing/peers/session-options.ts")
+      return (
+        coverage &&
+        browser &&
+        ["agents", "projects", "workflows"].every((area) => has("server:integration-" + area))
+      );
+    if (path === "libs/testing/peers/own-suggestions.ts")
+      return (
+        coverage && has("server:integration-projects") && has("server:integration-conversations")
+      );
+    if (/\/peers\/(?:failures|predictions|prompt|steering|suggestions)\.ts$/.test(path))
+      return (
+        coverage &&
+        browser &&
+        has("server:integration-conversations") &&
+        (!path.endsWith("/prompt.ts") ||
+          (cliStartup && has("cli:test-package") && has("desktop:test-package")))
+      );
     if (path === "libs/testing/peers/app.ts") return has("server:integration-workspace") && browser;
     if (/\/peers\/(?:agent|github)\.ts$/.test(path))
       return integration && desktopStartup && browser;
-    return /\/(?:browser-flow|desktop|phone-browser|scripted-workspace)\.ts$/.test(path) && browser;
+    return (
+      /^e2e\/fixtures\/(?:account|display|question|browser-flow|desktop|phone-browser|scripted-workspace)\.ts$/.test(
+        path,
+      ) && browser
+    );
   }
   if (path.startsWith("libs/client/") && testSource.test(path))
     return has("client:typecheck") && has("client:test") && coverage;
@@ -280,12 +330,11 @@ function covered(path: string, has: HasTask) {
     );
   if (path.startsWith("apps/server/")) {
     return (
-      (path !== "apps/server/tests/prompt.ts" || cliStartup) &&
       (!path.startsWith("apps/server/src/") || (cliStartup && webStartup)) &&
       has("root:verify-backend") &&
       coverage &&
       has("root:mutations") &&
-      (/^apps\/server\/tests\/.+\.rs$/.test(path) ||
+      (/^apps\/server\/tests\/(?:.+\.rs|agent\.ts|extensions\.ts)$/.test(path) ||
         ((featureSuites(path) ?? integrations).every(has) && desktopStartup && browser))
     );
   }
@@ -338,6 +387,9 @@ function affectedTasks(paths: string[], cwd: string) {
     "LC_ALL",
     "RUNNER_OS",
     "RUNNER_ARCH",
+    "GITHUB_ACTIONS",
+    "RUNNER_ENVIRONMENT",
+    "TUKI_TEST_INSTALLER",
     "TUKI_CHECK_RUNTIME",
     "TUKI_MOBILE_PUSH",
     "TUKI_COVERAGE",
@@ -389,7 +441,7 @@ function nonShippingPath(path: string) {
     site.test(path) ||
     mobile.test(path) ||
     native.test(path) ||
-    /^apps\/server\/notifications\/relay(?:\.test)?\.ts$/.test(path) ||
+    relay.test(path) ||
     testSource.test(path) ||
     /^apps\/(cli|desktop|server)\/tests\//.test(path) ||
     storybook.test(path) ||
@@ -480,6 +532,7 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
           testSource,
           storybook,
           web,
+          relay,
           mobile,
           native,
           guide,

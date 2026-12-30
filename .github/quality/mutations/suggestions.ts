@@ -65,8 +65,8 @@ export const predictions: MutationSuite = {
   ],
   dependencies: [
     "apps/server/src/runtime/automation/schedules.rs",
-    "apps/server/tests/predictions.ts",
-    "apps/server/tests/own-suggestions.ts",
+    "libs/testing/peers/predictions.ts",
+    "libs/testing/peers/own-suggestions.ts",
   ],
 };
 

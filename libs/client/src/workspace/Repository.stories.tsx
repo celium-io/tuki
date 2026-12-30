@@ -1,5 +1,6 @@
 import { Conflicts } from "./Conflicts";
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
+import { HostContext, localHost } from "../host/host";
 import type { RepositoryInfo, WorkspaceCommand } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { BranchHistory } from "./BranchHistory";
@@ -103,21 +104,55 @@ export const InvalidCloneAddress = meta.story({
 });
 
 export const FetchFailed = meta.story({
-  play: async ({ args, canvas, userEvent }) => {
+  play: async ({ args, mount, userEvent }) => {
+    const report = fn();
+    const previous = await mount(
+      <HostContext.Provider value={{ ...localHost, report }}>
+        <Repository {...args} target={{ threadId: "thread", id: "tracked" }} />
+      </HostContext.Provider>,
+    );
+    request.mockResolvedValueOnce({ ...info, dirty: false, upstream: "origin/main" });
+    await userEvent.click(previous.getByRole("button", { name: "Repository" }));
+    const tracked = within(await within(document.body).findByRole("dialog"));
+    await userEvent.click(await tracked.findByRole("button", { name: "Pull" }));
+    let reject!: (error: Error) => void;
+    request.mockReturnValueOnce(
+      new Promise<never>((_, fail) => {
+        reject = fail;
+      }),
+    );
+    await userEvent.click(tracked.getByRole("button", { name: "Confirm pull" }));
+    const command = request.mock.calls.at(-1)?.[0];
+    if (
+      command?.type !== "repository" ||
+      command.action.type !== "update" ||
+      command.action.operation.type !== "pull"
+    )
+      throw new Error("Expected a pull");
+    const { job } = command.action.operation;
+    await expect(job).toEqual(expect.any(String));
+    await userEvent.click(tracked.getByRole("button", { name: "Cancel Git operation" }));
+    await expect(request).toHaveBeenLastCalledWith({ type: "cancelGit", job });
+    const canvas = await mount(<Repository {...args} />);
+    const partial = new Error("Git cancelled. Check the checkout before retrying.");
+    reject(partial);
+    await waitFor(() => expect(report).toHaveBeenCalledWith(partial));
+
     await userEvent.click(canvas.getByRole("button", { name: "Repository" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
+    const fetch = await dialog.findByRole("button", { name: "Fetch" });
     request.mockRejectedValueOnce(new Error("The remote is unavailable."));
-    await userEvent.click(await dialog.findByRole("button", { name: "Fetch" }));
+    await userEvent.click(fetch);
     await expect(await dialog.findByRole("alert")).toHaveTextContent("The remote is unavailable.");
     await expect(dialog.getByRole("button", { name: "Refresh" })).toBeEnabled();
     await expect(args.changed).not.toHaveBeenCalled();
-    await expect(request).toHaveBeenLastCalledWith({
+    await expect(request).toHaveBeenCalledWith({
       type: "repository",
       root,
       action: {
         type: "update",
         snapshot: info.snapshot,
-        operation: { type: "fetch", remote: "origin" },
+        operation: { type: "fetch", remote: "origin", job: expect.any(String) },
       },
     });
   },
@@ -186,7 +221,7 @@ export const CloneIntoFolder = meta.story({
     await expect(request).toHaveBeenCalledWith({
       type: "repository",
       root,
-      action: { type: "clone", url: address, folder: "example" },
+      action: { type: "clone", url: address, folder: "example", job: expect.any(String) },
     });
   },
 });

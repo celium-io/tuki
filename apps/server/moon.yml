@@ -14,7 +14,7 @@ taskOptions:
 fileGroups:
   integration:
     - "tests/integration/package.json"
-    - "tests/*.ts"
+    - "/libs/testing/peers/capabilities.ts"
     - "/libs/testing/package.json"
     - "/libs/testing/paths.ts"
     - "/libs/testing/peers/agent.ts"
@@ -53,7 +53,7 @@ tasks:
   test:
     command: "cargo test -p tuki-server"
     toolchains: *build-tools
-    inputs: &checks ["@group(sources)", "tests/**/*", "!tests/integration/**/*"]
+    inputs: &checks ["@group(sources)", "tests/**/*", "!tests/integration/**/*", "/libs/testing/peers/capabilities.ts"]
 
   test-browser:
     command: "cargo test -p tuki-server --test browser -- --ignored"
@@ -78,6 +78,7 @@ tasks:
     inputs:
       - "@group(integration)"
       - "tests/integration/agents/*.test.ts"
+      - "/libs/testing/peers/session-options.ts"
       - "src/runtime/automation/workflows/run.rs"
       - "/apps/docs/src/content/docs/agents/tools.mdx"
 
@@ -88,6 +89,7 @@ tasks:
     inputs:
       - "@group(integration)"
       - "tests/integration/conversations/*.test.ts"
+      - "/libs/testing/peers/{failures,own-suggestions,predictions,prompt,steering,suggestions}.ts"
       - "tests/integration/conversations/prompt-harness.ts"
       - "/libs/testing/phone-host.ts"
 
@@ -100,7 +102,9 @@ tasks:
       - "tests/integration/pairing/*.test.ts"
       - "src/runtime/viewers/phones/devices.rs"
       - "/libs/testing/{phone-host,linked-hosts}.ts"
-      - "notifications/relay.ts"
+      - "/apps/push-relay/relay.ts"
+      - "/apps/push-relay/tests/receiver.ts"
+      - "/apps/push-relay/package.json"
 
   integration-projects:
     command: "node --test --test-concurrency=4 tests/integration/projects/*.test.ts"
@@ -109,6 +113,7 @@ tasks:
     inputs:
       - "@group(integration)"
       - "tests/integration/projects/*.test.ts"
+      - "/libs/testing/peers/{own-suggestions,session-options}.ts"
 
   integration-workflows:
     command: "node --test --test-concurrency=4 tests/integration/workflows/*.test.ts"
@@ -117,6 +122,7 @@ tasks:
     inputs:
       - "@group(integration)"
       - "tests/integration/workflows/*.test.ts"
+      - "/libs/testing/peers/session-options.ts"
       - "src/runtime/automation/workflows/run.rs"
       - "/apps/docs/src/content/docs/guides/workflows.mdx"
 
@@ -131,11 +137,6 @@ tasks:
       - "src/runtime/viewers/phones/devices.rs"
       - "src/runtime/automation/workflows/run.rs"
       - "/libs/testing/phone-host.ts"
-
-  test-relay:
-    command: "node --test notifications/relay.test.ts"
-    toolchains: [node]
-    inputs: ["notifications/*.ts"]
 
   typecheck:
     options:
@@ -155,7 +156,6 @@ tasks:
       - "/libs/client/package.json"
       - "/libs/client/src/**/*"
       - "!/libs/client/**/*.test.ts"
-      - "notifications/*.ts"
       - "tsconfig.json"
       - "/tsconfig.base.json"
       - "/package.json"

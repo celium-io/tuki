@@ -106,7 +106,7 @@ test("the regression index and quality skill point to the tests behind the check
   const path = ".agents/skills/tuki-quality/SKILL.md";
   const quality = await readFile(new URL(path, root), "utf8");
   const agents = quality.match(/^\| Scripted agents .*$/m)?.[0] ?? "";
-  assert.ok(hasGuideLink(agents, path, "apps/server/tests/display.ts"));
+  assert.ok(hasGuideLink(agents, path, "e2e/fixtures/display.ts"));
   assert.ok(hasGuideLink(agents, path, "libs/testing/peers/agent.ts"));
   for (const owner of ["server", "testing", "e2e"])
     assert.ok(agents.includes(owner + ":typecheck"));

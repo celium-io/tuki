@@ -48,6 +48,8 @@ const rust = mutationSuites.filter((s) => s.client || s.rust).map((s) => s.name)
 
 const sharedSources = new Set(Object.values(shared).map((file) => "apps/server/src/" + file));
 
+export const serverFixtures = ["libs/testing/peers/capabilities.ts"];
+
 const fixtures = [
   "paths",
   "workspace-rpc",
@@ -68,6 +70,7 @@ export function mutationInputs(suite: MutationSuite) {
     files.add("apps/server/src/" + file);
     files.add(spec);
   }
+  if (suite.rust || suite.client) for (const path of serverFixtures) files.add(path);
   if (suite.client) for (const path of fixtures) files.add(path);
   return files;
 }

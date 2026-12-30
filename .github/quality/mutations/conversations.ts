@@ -165,9 +165,9 @@ export const prompt: MutationSuite = {
   ],
   dependencies: [
     "apps/server/tests/integration/conversations/prompt-harness.ts",
-    "apps/server/tests/prompt.ts",
+    "libs/testing/peers/prompt.ts",
     "apps/server/src/runtime/conversations/next_model.rs",
-    "apps/server/tests/suggestions.ts",
+    "libs/testing/peers/suggestions.ts",
     "apps/server/src/agent/work.rs",
     "apps/server/src/runtime/conversations/profile/page.rs",
   ],
@@ -213,7 +213,8 @@ export const failures: MutationSuite = {
   ],
   dependencies: [
     "apps/server/tests/integration/conversations/prompt-harness.ts",
-    "apps/server/tests/failures.ts",
+    "libs/testing/peers/failures.ts",
+    "libs/testing/peers/prompt.ts",
     "apps/server/src/agent/failure.rs",
   ],
 };
@@ -245,5 +246,5 @@ export const steering: MutationSuite = {
       messages: ["Idle refusal must never acknowledge a direction"],
     },
   ],
-  dependencies: ["libs/testing/phone-host.ts", "apps/server/tests/steering.ts"],
+  dependencies: ["libs/testing/phone-host.ts", "libs/testing/peers/steering.ts"],
 };

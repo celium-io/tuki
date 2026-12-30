@@ -7,20 +7,25 @@ import { setTimeout as delay } from "node:timers/promises";
 import { answers, start, sendCommand, waitForPrompts } from "./prompt-harness.ts";
 
 test("a view patch and an unrelated reply cannot hide a rejection in the same read", async () => {
+  let reply: object = { error: "stale ticket" };
   const client = Object.assign(new EventTarget(), {
     send(data: string) {
       const { id } = JSON.parse(data);
       queueMicrotask(() => {
-        for (const packet of [{ view: {} }, { id: 1, value: null }, { id, error: "stale ticket" }])
+        for (const packet of [{ view: {} }, { id: 1, value: null }, { id, ...reply }])
           client.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(packet) }));
       });
     },
   });
   const action = { type: "retryPrompt", ticket: "old" } as const;
-  await assert.rejects(
-    sendCommand(client, 2, { type: "thread", threadId: "t", action }),
-    /stale ticket/,
-  );
+  const send = () => sendCommand(client, 2, { type: "thread", threadId: "t", action });
+  await assert.rejects(send(), /stale ticket/);
+  reply = { error: "", code: "futureCode" };
+  await assert.rejects(send(), { message: "", code: "futureCode" });
+  for (const value of [false, 0, "", null]) {
+    reply = { value };
+    assert.equal(await send(), value);
+  }
 });
 
 test("a side chat keeps the typed question when the agent echoes the background", async (t) => {

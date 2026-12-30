@@ -19,7 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { taskTemp } from "./clean.ts";
-import { mutationSuites, mutationWorkers } from "./mutations.ts";
+import { mutationSuites, mutationWorkers, serverFixtures } from "./mutations.ts";
 import type { NodeMutation, ClientMutation, RustMutation } from "./mutation-case.ts";
 import { localMutations } from "./plan.ts";
 import {
@@ -169,6 +169,7 @@ if (needsCargo)
     "apps/server/build.rs",
     "apps/server/src",
     "apps/server/tests",
+    ...serverFixtures,
     "libs/protocol/Cargo.toml",
     "libs/protocol/src",
   ])

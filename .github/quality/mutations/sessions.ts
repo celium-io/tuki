@@ -69,7 +69,7 @@ export const sessionOptions: MutationSuite = {
     },
   ],
   dependencies: [
-    "apps/server/tests/session-options.ts",
+    "libs/testing/peers/session-options.ts",
     "apps/server/src/runtime/conversations/next_model.rs",
   ],
 };
@@ -180,7 +180,8 @@ export const delegation: MutationSuite = {
     },
   ],
   dependencies: [
-    "apps/server/tests/session-options.ts",
+    "libs/testing/peers/own-suggestions.ts",
+    "libs/testing/peers/session-options.ts",
     "apps/server/src/runtime/conversations/next_model.rs",
   ],
 };

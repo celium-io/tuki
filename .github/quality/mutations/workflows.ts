@@ -7,6 +7,7 @@ const schedulesSpec = "apps/server/tests/integration/workflows/schedules.test.ts
 
 export const workflows: MutationSuite = {
   name: "workflows",
+  dependencies: ["libs/testing/peers/session-options.ts"],
   client: [
     {
       spec: workflowsSpec,

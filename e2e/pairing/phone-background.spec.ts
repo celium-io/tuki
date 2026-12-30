@@ -15,7 +15,7 @@ import {
 import { button, openPhone } from "../fixtures/phone-browser.ts";
 import { workspaceWindow } from "../fixtures/desktop-window.ts";
 import { desktopOptions, type ScriptedWorkspace } from "../fixtures/scripted-workspace.ts";
-import { peer, serverTests, startWeb } from "@tuki/testing/paths";
+import { peer, peersDir, startWeb } from "@tuki/testing/paths";
 
 const prompt = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 let dir: string, descriptor: string;
@@ -32,7 +32,7 @@ test.beforeEach(async () => {
 
 async function open(script: `${string}.ts`, remote?: Record<string, string>, standalone = false) {
   const data = join(dir, "profile");
-  const adapter = resolve(serverTests, script);
+  const adapter = resolve(peersDir, script);
   const env: Record<string, string> = {
     ...process.env,
     ...remote,
