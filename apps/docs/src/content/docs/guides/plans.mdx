@@ -16,6 +16,14 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 Adding comments doesn’t stop the agent or answer an approval request.
 
+## If the comments don’t fit
+
+The message can hold 32,000 bytes, including your draft, step numbers and quotes. Some characters take several bytes. If a comment is too long, the editor keeps the full paste so you can shorten it. If the quote alone is too long, copy your note into the message and mention the step number.
+
+If the combined message is too long, choose **Edit** in **Review comments**, shorten a note and choose **Save comment**. Or choose **Back** to shorten the draft. Your other comments stay in place.
+
+<GuideShot src="/images/plan-limit.png" width={440} height={334} alt="Review comments shows a message size warning and an Edit button beside the note." />
+
 ## Recover unsaved edits
 
 If a thread disappears or you unstage the last file, open **Unsaved edits** in the sidebar or under **Threads** on your phone. Use the same window and select the same computer. You can still copy your plan comments, [diff comments and commit messages](/guides/files-and-git).
@@ -43,6 +51,8 @@ To remove a note, choose its trash button and check the comment shown. Choose **
 <GuideShot src="/images/remove-plan-comment.png" width={880} height={288} alt="The confirmation shows the second comment on step 2 with Keep comment and Remove comment buttons." />
 
 If someone edited the draft on another device, or the connection dropped, choose **Add to draft** again. Tuki skips the comments it already saved.
+
+If Tuki can’t confirm a save, check the draft first. Those comments stay locked for editing so you can retry without adding a second copy.
 
 <details>
 <summary>Why are there no comment buttons?</summary>

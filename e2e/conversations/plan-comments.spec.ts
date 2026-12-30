@@ -165,6 +165,7 @@ test("a lost plan feedback reply cannot replay a saved note after another viewer
 }) => {
   let attempts = 0;
   const typing = Promise.withResolvers<() => void>();
+  const disconnect = Promise.withResolvers<void>();
   const saved = Promise.withResolvers<string | undefined>();
   await web.routeWebSocket("**/*", (socket) => {
     const server = socket.connectToServer();
@@ -183,7 +184,7 @@ test("a lost plan feedback reply cannot replay a saved note after another viewer
       if (edit !== undefined && id === edit) typing.resolve(() => socket.send(frame));
       else if (drop !== undefined && id === drop) {
         saved.resolve(visibleDraft);
-        void socket.close();
+        void disconnect.promise.then(() => socket.close());
       } else socket.send(frame);
     });
   });
@@ -194,7 +195,7 @@ test("a lost plan feedback reply cannot replay a saved note after another viewer
   await button(desktop, "Send message").click();
   await expect(button(web, "Comment on step 1")).toBeVisible();
   const note = "Plan step 1\n> Test routes\nInclude the park.";
-  const before = note + "\n\nList any detours.";
+  const before = (note + "\n\nList any detours.").padEnd(32000 - note.length - 2, ".");
   await message(web).fill(before);
   const acknowledge = await typing.promise;
   await expect(message(desktop)).toHaveValue(before);
@@ -209,7 +210,13 @@ test("a lost plan feedback reply cannot replay a saved note after another viewer
   acknowledge();
   expect(await saved.promise).toBe(before + "\n\n" + note);
   await expect(message(desktop)).toHaveValue(before + "\n\n" + note);
-  const edited = before.replace("park", "lake") + "\n\n" + note + " Check both exits.";
+  await expect(web.locator("#prompt")).toHaveValue(before + "\n\n" + note);
+  await expect(button(web, "Adding…")).toBeDisabled();
+  await expect(web.getByRole("dialog").getByRole("alert")).toHaveCount(0);
+  disconnect.resolve();
+  // Counting the already saved note again would block a safe retry at the limit.
+  const edited =
+    before.replace("park", "lake").slice(0, -40) + "\n\n" + note + " Check both exits.";
   await message(desktop).fill(edited);
   await expect(web.locator("#prompt")).toHaveValue(edited);
   await expect(web.getByRole("dialog").getByRole("alert")).toContainText("Check your draft");
@@ -397,3 +404,103 @@ for (const version of ["v1", "v2"]) {
     },
   );
 }
+
+test("plan feedback keeps the entire paste and corrects the batch before sending", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open("session-options.ts", {
+    TUKI_TEST_PREVIEW: "v2-picker-plans",
+  });
+  await message(desktop).fill("Plan review");
+  await button(desktop, "Send message").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dialog = page.getByRole("dialog");
+  const field = dialog.getByRole("textbox", { name: "Comment" });
+  await button(page, "Comment on step 1").click();
+  await field.fill("Include the park.");
+  await button(page, "Add comment").click();
+  await button(page, "Comment on step 2").click();
+  const paste = "東京駅で集合。".repeat(1550);
+  await field.fill(paste);
+  await field.press("Control+Enter");
+  await expect(field).toHaveValue(paste);
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(field).toHaveAccessibleDescription(/575 bytes/);
+  await expect(button(page, "Add comment")).toBeDisabled();
+  await expect(message(desktop)).toHaveValue("");
+  const prefix = "Plan step 2\n> Update map\n";
+  const fits = "a".repeat(32000 - prefix.length);
+  await field.fill(fits + "b");
+  await expect(dialog.getByRole("alert")).toContainText("1 byte");
+  await field.fill(fits);
+  await field.press("Control+Enter");
+  await button(page, "Review comments (2)").press("Enter");
+  const title = dialog.getByRole("heading", { name: "Review comments" });
+  await expect(title).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("32,000");
+  await expect(button(page, "Add to draft")).toBeDisabled();
+  const remove = button(page, "Remove comment 2 on step 2");
+  const excerpt = "a".repeat(159) + "…";
+  await expect(remove).toHaveAccessibleDescription(excerpt);
+  await remove.press("Enter");
+  await expect(button(page, "Keep comment")).toBeFocused();
+  await expect(dialog).toHaveAccessibleDescription(excerpt);
+  await expect(dialog.getByText(fits, { exact: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Tab");
+  const edit = button(page, "Edit comment on step 2, comment 2 of 2");
+  await expect(edit).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(fits);
+  await field.fill("Discard this edit.");
+  await field.press("Escape");
+  await button(page, "Discard changes").click();
+  await expect(title).toBeFocused();
+  await edit.press("Enter");
+  await expect(field).toHaveValue(fits);
+  await field.fill("Meet at noon.");
+  await button(page, "Save comment").click();
+  await expect(title).toBeFocused();
+  await expect(dialog.getByText("Include the park.")).toBeVisible();
+  await button(page, "Add to draft").click();
+  const expected = "Plan step 1\n> Test routes\nInclude the park.\n\n" + prefix + "Meet at noon.";
+  for (const viewer of [desktop, page]) await expect(message(viewer)).toHaveValue(expected);
+  expect(await prompts(workspace.dir)).toHaveLength(1);
+  await button(page, "Send message").click();
+  await expect.poll(async () => (await prompts(workspace.dir)).length).toBe(2);
+  expect((await prompts(workspace.dir))[1].params.prompt).toEqual([
+    { type: "text", text: expected },
+  ]);
+});
+
+test("Electron keeps the suffix and explains an oversized plan quote", async ({ workspace }) => {
+  const desktop = await workspace.open("session-options.ts", {
+    TUKI_TEST_PREVIEW: "v2-picker-plans",
+  });
+  await message(desktop).fill("Large plan");
+  await button(desktop, "Send message").click();
+  const field = desktop.getByRole("textbox", { name: "Comment", exact: true });
+  await button(desktop, "Comment on step 1").click();
+  const paste = "a".repeat(32100) + "End of note";
+  await field.focus();
+  await desktop.keyboard.insertText(paste);
+  await field.press("Control+Enter");
+  await expect(field).toHaveValue(paste);
+  await field.fill("Keep this.");
+  await button(desktop, "Add comment").click();
+  await button(desktop, "Comment on step 2").click();
+  await expect(field).toHaveAccessibleDescription(/quote.*too long/i);
+  await field.fill("OK");
+  await field.press("Control+Enter");
+  await expect(field).toHaveValue("OK");
+  await expect(button(desktop, "Add comment")).toBeDisabled();
+  await field.fill("");
+  await button(desktop, "Cancel").click();
+  await button(desktop, "Review comments (1)").click();
+  await button(desktop, "Add to draft").click();
+  await expect(message(desktop)).toHaveValue("Plan step 1\n> Test routes\nKeep this.");
+});
