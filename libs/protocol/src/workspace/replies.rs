@@ -246,6 +246,7 @@ workspace_replies! {
     HostResources: HostResources,
     DraftTask: String,
     LoadProfile: Box<ThreadProfile>,
+    OpenHomeDraft: String,
     NewScratch: String,
     ProjectResources: Vec<ProjectResource>,
     ProjectContext: ProjectContext,

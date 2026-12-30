@@ -1,7 +1,12 @@
 import type { HostTarget, ViewerHandshake, WorkspaceCommand } from "@tuki/protocol";
 import { PHONE_PROTOCOL_VERSION } from "@tuki/protocol/constants";
 import type { Endpoint, View } from "../platform/view";
-import { workspaceCapabilities, type Platform, type Reply } from "../platform/platform";
+import {
+  UnconfirmedHomeDraft,
+  workspaceCapabilities,
+  type Platform,
+  type Reply,
+} from "../platform/platform";
 import type { TerminalEvent } from "../platform/workspace";
 import { reportTo, type Host } from "../host/host";
 import { bindSketchPairing } from "../whiteboard/sketches";
@@ -111,7 +116,11 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
   let grant: View["remoteAccess"];
   const pending = new Map<
     number,
-    { resolve: (value: unknown) => void; reject: (error: Error) => void }
+    {
+      resolve: (value: unknown) => void;
+      reject: (error: Error) => void;
+      deadline?: ReturnType<typeof setTimeout>;
+    }
   >();
   let next = 0;
   let socket: WebSocket | undefined;
@@ -127,7 +136,11 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
         throw new Error("Disconnected. Wait for Tuki to reconnect.");
       const id = ++next;
       socket.send(JSON.stringify({ id, command }));
-      pending.set(id, { resolve: (value) => resolve(value as Reply<C>), reject });
+      // Local sockets have no heartbeat. Retire a stalled one before a retry
+      // so a late selection cannot take over the next attempt.
+      const deadline =
+        command.type === "openHomeDraft" ? setTimeout(() => refresh?.(), 15000) : undefined;
+      pending.set(id, { resolve: (value) => resolve(value as Reply<C>), reject, deadline });
     });
   }
 
@@ -230,7 +243,7 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
           ws.close();
         };
         const deadline = limited ? setTimeout(refreshSocket, 15000) : undefined;
-        if (limited) refresh = refreshSocket;
+        refresh = refreshSocket;
         let probe: ReturnType<typeof heartbeat> | undefined;
         function detach() {
           probe?.stop();
@@ -324,6 +337,7 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
           const job = pending.get(packet.id);
           if (!job) return;
           pending.delete(packet.id);
+          clearTimeout(job.deadline);
           probe?.heard();
           if (typeof packet.error === "string") {
             const error = new Error(packet.error);
@@ -344,7 +358,10 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
           ready = false;
           edits.savedRevisions.clear();
           markDisconnected(host);
-          for (const job of pending.values()) job.reject(err);
+          for (const job of pending.values()) {
+            clearTimeout(job.deadline);
+            job.reject(job.deadline !== undefined ? new UnconfirmedHomeDraft() : err);
+          }
           pending.clear();
           const ended = code === 4401 || (limited && code === 4406);
           disconnectTerminals(err, ended);
@@ -400,7 +417,7 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
       watch = { type: "watchThread", threadId: id };
     },
     resume() {
-      refresh?.();
+      if (limited) refresh?.();
     },
   };
 }

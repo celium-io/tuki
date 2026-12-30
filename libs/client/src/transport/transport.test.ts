@@ -2957,6 +2957,54 @@ test("an issue draft flushes the source edit before requesting a new selection",
   assert.equal(await pending, "created");
 });
 
+test("only an unconfirmed Home draft retires the stalled socket and never replays", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  setWindow({
+    tuki: platform(async () => ({ url: "local", token: "a" })),
+    localStorage: storage(),
+  });
+  const host = createHost("orchard", () => api);
+  const api = platform(async () => ({ url: "orchard", token: "b" }), undefined, undefined, host);
+  const socket = await openHost(api.remote, "Orchard");
+  const { openHomeDraft } = chatActions(host);
+  const requestId = crypto.randomUUID();
+  const open = () => openHomeDraft(null, "Check the river", requestId);
+  const denied = open();
+  socket.receive({ id: socket.last.id, error: "Home disabled" });
+  await assert.rejects(denied, /Home disabled/);
+  t.mock.timers.tick(15000);
+  assert.equal(socket.readyState, Socket.OPEN);
+  const pending = open();
+  const late = socket.onmessage;
+  const id = socket.last.id;
+  t.mock.timers.tick(15000);
+  await assert.rejects(pending, /couldn’t confirm/);
+  assert.equal(socket.readyState, 3);
+  t.mock.timers.tick(250);
+  await tick();
+  const next = currentSocket();
+  assert.notEqual(next, socket);
+  next.open();
+  next.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id" } },
+      outbox: { images: [], queue: [] },
+      chat: { permissions: [], options: [], cursors: [] },
+      entries: { length: 0, changed: [] },
+    },
+  });
+  late({ data: JSON.stringify({ id, value: "late" }) });
+  late({ data: JSON.stringify({ view: { selected: "late" } }) });
+  assert.equal(host.chats.getState().selected, "id");
+  assert.ok(next.sent.every((packet) => packet.command?.type !== "openHomeDraft"));
+  const retry = open();
+  next.receive({ id: next.last.id, value: "original" });
+  assert.equal(await retry, "original");
+  t.mock.timers.tick(15000);
+  assert.equal(next.readyState, Socket.OPEN);
+});
+
 test("a Home draft supersedes a linked selection even if its snapshot arrives late", async () => {
   setWindow({
     tuki: platform(async () => ({ url: "local", token: "a" })),
@@ -2972,13 +3020,14 @@ test("a Home draft supersedes a linked selection even if its snapshot arrives la
     socket.receive({ id: socket.last.id, value: null });
     await tick();
     assert.ok(actions.pendingSelection);
-    const draft = actions.draftThread(root, "Survey the path");
-    assert.deepEqual(
-      socket.last.command,
-      root
-        ? { type: "newThread", root, draft: "Survey the path", provider: null, parentId: null }
-        : { type: "newScratch", draft: "Survey the path", provider: null },
-    );
+    const requestId = crypto.randomUUID();
+    const draft = actions.openHomeDraft(root ?? null, "Survey the path", requestId);
+    assert.deepEqual(socket.last.command, {
+      type: "openHomeDraft",
+      root: root ?? null,
+      draft: "Survey the path",
+      requestId,
+    });
     socket.receive({ id: socket.last.id, value: null });
     await draft;
     await tick();

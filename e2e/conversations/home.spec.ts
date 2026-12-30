@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { openLinkedHost } from "@tuki/testing/linked-hosts";
@@ -130,6 +131,131 @@ test("Home follows a request answered elsewhere and opens prompts unsent", async
   await expect(desktop.locator(".center .message.user")).toHaveCount(0);
 });
 
+async function interruptOpening(web: Page, dropRequest: boolean) {
+  const attempts: string[] = [];
+  const intercepted = Promise.withResolvers<() => Promise<void>>();
+  await web.routeWebSocket("**/*", (socket) => {
+    const server = socket.connectToServer();
+    let silence = false;
+    socket.onMessage((frame) => {
+      const { command } = JSON.parse(String(frame));
+      if (command?.type === "openHomeDraft") {
+        attempts.push(command.requestId);
+        if (attempts.length === 1) {
+          silence = true;
+          intercepted.resolve(() => socket.close({ code: 4001 }));
+          if (dropRequest) return;
+        }
+      }
+      server.send(frame);
+    });
+    server.onMessage((frame) => {
+      if (!silence) socket.send(frame);
+    });
+  });
+
+  return { attempts, intercepted };
+}
+
+test("paired Home recovers the same No Project draft after losing the reply", async ({
+  browser,
+  workspace,
+}) => {
+  const phone = await browser.newPage({
+    hasTouch: true,
+    ignoreHTTPSErrors: true,
+    viewport: { width: 390, height: 844 },
+  });
+  const { attempts } = await interruptOpening(phone, false);
+  const { desktop, close } = await openPhone(workspace, phone);
+  try {
+    await enable(desktop);
+    await home(desktop).click();
+    await button(phone, "Threads").tap();
+    await button(phone, "Home").tap();
+    await phone.getByRole("combobox", { name: "Project" }).selectOption("");
+    await prompt(phone).fill("Check the ferry times");
+    await button(phone, "Open thread").tap();
+    const rows = section(desktop, "Recent work").getByRole("button");
+    await expect(rows).toHaveCount(1);
+    await rows.click();
+    await expect(message(desktop)).toHaveValue("Check the ferry times");
+    await message(desktop).fill("Keep the later ferry");
+    await home(desktop).click();
+    const retry = button(phone, "Retry opening");
+    await expect(retry).toBeEnabled({ timeout: 25000 });
+    await expect(prompt(phone)).toHaveValue("Check the ferry times");
+    expect(attempts).toHaveLength(1);
+    await phone.setViewportSize({ width: 320, height: 640 });
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await retry.tap();
+    await expect(message(phone)).toHaveValue("Keep the later ferry");
+    await expect(rows).toHaveCount(1);
+    expect(attempts).toEqual([expect.any(String), attempts[0]]);
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
+
+for (const loss of ["reply", "request", "stall"] as const) {
+  test(`Home recovers a lost ${loss} without duplicating the prompt`, async ({
+    page: web,
+    workspace,
+  }) => {
+    const { attempts, intercepted } = await interruptOpening(web, loss === "request");
+    const log = join(workspace.dir, "requests");
+    const desktop = await workspace.open("prompt.ts", { TUKI_TEST_RECEIPTS: log });
+    await enable(desktop);
+    await home(desktop).click();
+    await button(web, "New project").click();
+    await web.getByRole("textbox", { name: "Project name" }).fill("Orchard");
+    await button(web, "Create project").click();
+    await expect(web.locator(".center .crumb span")).toHaveText("Orchard");
+    await home(web).click();
+    const rows = section(desktop, "Recent work").getByRole("button");
+    const text = "Map the orange grove";
+    if (loss === "stall") await web.getByRole("combobox", { name: "Project" }).selectOption("");
+    await prompt(web).fill(text);
+    await button(web, "Open thread").click();
+    const disconnect = await intercepted.promise;
+    await expect(prompt(web)).toHaveAttribute("readonly", "");
+    await expect(rows).toHaveCount(loss === "request" ? 0 : 1);
+    if (loss !== "stall") await disconnect();
+    else {
+      await button(web, "Back to chat").click();
+      await home(web).click();
+    }
+    await expect(web.locator(".home-prompt [role=alert]")).toContainText("couldn’t confirm", {
+      timeout: 20000,
+    });
+    await expect(prompt(web)).toHaveValue(text);
+    const retry = button(web, "Retry opening");
+    await expect(retry).toBeEnabled();
+    expect(attempts).toHaveLength(1);
+    const selected = (page: Page) => page.evaluate(() => sessionStorage.getItem("lastThread"));
+    if (loss !== "request") {
+      await rows.click();
+      await expect(message(desktop)).toHaveValue(text);
+      await home(desktop).click();
+    }
+    const original = await selected(desktop);
+    if (loss === "reply") {
+      await prompt(web).fill(text + " tomorrow");
+      await expect(button(web, "Open thread")).toBeEnabled();
+      await expect(web.locator(".home-prompt small")).toContainText("separate draft");
+      await prompt(web).fill(text);
+    }
+    await retry.click();
+    await expect(message(web)).toHaveValue(text);
+    await expect(rows).toHaveCount(1);
+    if (loss !== "request") expect(await selected(web)).toBe(original);
+    expect(attempts).toEqual([expect.any(String), attempts[0]]);
+    await expect(web.locator(".center .message.user")).toHaveCount(0);
+    expect(existsSync(log)).toBe(false);
+  });
+}
+
 test("a late selection cannot focus another project's composer while opening a draft", async ({
   page: web,
   workspace,
@@ -143,7 +269,7 @@ test("a late selection cannot focus another project's composer while opening a d
     socket.onMessage((frame) => {
       const { command } = JSON.parse(String(frame));
       if (command?.action?.type === "selectThread") target = command.threadId;
-      if (command?.type === "newThread") creation.resolve(() => server.send(frame));
+      if (command?.type === "openHomeDraft") creation.resolve(() => server.send(frame));
       else server.send(frame);
     });
     server.onMessage((frame) => {
@@ -198,7 +324,7 @@ test("resuming the current conversation supersedes a draft still opening", async
     const held: (string | Buffer)[] = [];
     socket.onMessage((frame) => {
       const { command } = JSON.parse(String(frame));
-      if (command?.type === "newThread") opening = true;
+      if (command?.type === "openHomeDraft") opening = true;
       if (opening && command?.action?.type === "selectThread") resumed = command.threadId;
       server.send(frame);
     });

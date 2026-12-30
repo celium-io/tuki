@@ -97,6 +97,12 @@ export interface DesktopUpdate {
 }
 export type UpdateAction =
   "check" | "download" | "dismiss" | "notes" | "restart" | "enable" | "disable";
+export class UnconfirmedHomeDraft extends Error {
+  constructor() {
+    super("Tuki couldn’t confirm whether the thread opened.");
+  }
+}
+
 export interface Platform {
   panelStorage?: "session" | "local";
   updates?: {

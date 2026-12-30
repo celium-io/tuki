@@ -194,6 +194,7 @@ pub async fn routes(
         app,
         store,
         data: Mutex::new(data),
+        home_drafts: Mutex::new(()),
         context_writes: Mutex::new(()),
         model_reads: tokio::sync::Semaphore::new(2),
         predictions: tokio::sync::Semaphore::new(2),

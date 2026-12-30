@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { HomePlacement, PreferencePatch } from "@tuki/protocol";
 import {
   useServer,
+  thread,
+  profileDir,
   connect,
   primary,
   request,
@@ -117,31 +121,123 @@ test("a prompt from Home opens as a draft for that viewer alone, in its project 
   t.after(stop);
   const { root } = await desktop.request({ type: "projects" });
   const original = desktop.views[0].selected;
-  for (const [draft, open] of [
-    ["Check tides", { type: "newThread", root, provider: null, parentId: null }],
-    ["Plan a walk", { type: "newScratch", provider: null }],
+  await change({ labHome: true }, desktop);
+  for (const [draft, project] of [
+    ["Check tides", root],
+    ["Plan a walk", null],
   ] as const) {
-    const created = await phone.request({ ...open, draft });
-    const id = await t.waitFor(() => {
-      const found = Object.values(phoneThreads(phone)).find((thread) => thread.draft === draft);
-      assert.ok(found);
-      return found.id;
-    });
-    assert.equal(created, id, "The reply identifies this draft even before the view arrives");
+    const open = {
+      type: "openHomeDraft",
+      root: project,
+      requestId: crypto.randomUUID(),
+      draft,
+    } as const;
+    const created = await phone.request(open);
+    const found = Object.values(phoneThreads(phone)).find((thread) => thread.draft === draft);
+    assert.ok(found, "Publish the selected draft before acknowledging creation");
+    const id = found.id;
+    assert.equal(created, id, "The reply identifies this draft");
     assert.equal(phone.views.at(-1)?.selected, id);
+    assert.equal(await phone.request(open), id);
+    await assert.rejects(desktop.request(open), /different prompt or viewer/);
     await t.waitFor(() =>
       assert.equal(phoneThreads(desktop)[id]?.draft, draft, "The other viewer sees the new draft"),
     );
     const reopened = await connect(id);
     t.after(() => reopened.close());
     const [view] = reopened.views;
-    assert.equal(view.threads[id]?.workspace === root, open.type === "newThread");
+    assert.equal(view.threads[id]?.workspace === root, project !== null);
     assert.equal(view.threads[id]?.noHistory, true);
     assert.equal(view.threads[id]?.busy ?? false, false);
     assert.deepEqual(view.entries.changed, [], "Opening a prompt must not send it");
     assert.deepEqual(view.outbox.queue, []);
   }
   assert.ok(desktop.views.every((view) => (view.selected ?? original) === original));
+});
+
+test("Home retries identify one durable draft without replacing edits or restoring deleted work", async (t) => {
+  await change({ labHome: true });
+  const other = await connect(undefined, true);
+  t.after(() => other.close());
+  const project = profileDir();
+  const draft = "Compare the river crossings";
+  for (const root of [project, null]) {
+    const command = {
+      type: "openHomeDraft",
+      root,
+      requestId: crypto.randomUUID(),
+      draft,
+    } as const;
+    await change({ defaultBrowserAccess: false });
+    await assert.rejects(requestRaw({ ...command, root: undefined }), /Invalid/);
+    await assert.rejects(requestRaw({ ...command, requestId: "invalid" }), /Invalid/);
+    await assert.rejects(requestRaw({ ...command, draft: " " }), /Invalid/);
+    const [id, retry] = await Promise.all([primary.request(command), other.request(command)]);
+    assert.equal(retry, id);
+    assert.equal(other.views.at(-1)?.selected, id);
+    await assert.rejects(primary.request({ ...command, draft: draft + "!" }), /different prompt/);
+    await assert.rejects(
+      primary.request({ ...command, root: root ? null : project }),
+      /different prompt/,
+    );
+    const next = await primary.request({
+      ...command,
+      requestId: crypto.randomUUID(),
+    });
+    assert.notEqual(id, next, "An intentional repeat gets its own conversation");
+    const viewer = await connect(next, true);
+    t.after(() => viewer.close());
+    const original = viewer.views[0].threads[id]!;
+    assert.equal(original.draft, draft);
+    assert.equal(original.workspace === project, !!root);
+    assert.equal(original.workspace === viewer.views[0].threads[next]!.workspace, !!root);
+    const { act } = thread(other, id);
+    await act({ type: "setDraft", draft: "Newer edits" });
+    await change({ defaultBrowserAccess: true });
+    assert.equal(await viewer.request(command), id);
+    const recovered = (await connect(id)).views[0];
+    assert.equal(recovered.threads[id]?.draft, "Newer edits");
+    assert.equal(recovered.chat.browserAccess, false, "Never reapply new thread access on retry");
+    await act({ type: "setArchived", archived: true });
+    await assert.rejects(viewer.request(command), /Restore/);
+    await act({ type: "deleteThread" });
+    await assert.rejects(viewer.request(command), /deleted/);
+    assert.equal((await connect(next)).views[0].threads[next]?.draft, draft);
+  }
+});
+
+test("Home saves the request and draft together and recovers after restart", async () => {
+  await change({ labHome: true });
+  const root = profileDir();
+  const command = {
+    type: "openHomeDraft",
+    root,
+    requestId: crypto.randomUUID(),
+    draft: "Map the falls",
+  } as const;
+  {
+    using db = new DatabaseSync(join(root, "tuki.sqlite3"));
+    db.exec(`PRAGMA busy_timeout=5000;
+      CREATE TRIGGER refuse_receipt BEFORE INSERT ON home_drafts
+      BEGIN SELECT RAISE(ABORT, 'refuse receipt'); END`);
+    await assert.rejects(request(command));
+    db.exec("DROP TRIGGER refuse_receipt");
+    assert.equal(
+      db
+        .prepare("SELECT count(*) n FROM threads WHERE json_extract(data,'$.draft')=?")
+        .get(command.draft)?.n,
+      0,
+    );
+  }
+  const id = await primary.request(command);
+  await thread(primary, id).act({ type: "setDraft", draft: "" });
+  await restartAfter(0);
+  assert.equal(await primary.request(command), id);
+  const [view] = (await connect(id)).views;
+  assert.equal(view.threads[id]?.draft, "");
+  assert.deepEqual(view.entries.changed, []);
+  await change({ labHome: false, defaultBrowserAccess: false });
+  await assert.rejects(primary.request(command), /Turn on Home/);
 });
 
 test("workflow approvals stay on the host even with Home enabled on a phone", async (t) => {
@@ -155,7 +251,12 @@ test("workflow approvals stay on the host even with Home enabled on a phone", as
     definition: {
       name: "Survey",
       trigger: { type: "manual" },
-      steps: [{ id: "share", run: { type: "approval", question: "Publish the survey?" } }],
+      steps: [
+        {
+          id: "share",
+          run: { type: "approval", question: "Publish the survey?" },
+        },
+      ],
     },
   });
   await desktop.request({

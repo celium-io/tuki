@@ -13,6 +13,7 @@ import { flushSync } from "react-dom";
 import { createStore } from "zustand";
 import { ArrowDown, ArrowUp, Eye, EyeOff, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { HomePlacement, HomeSection } from "@tuki/protocol";
+import { UnconfirmedHomeDraft } from "../platform/platform";
 import { primaryRoot } from "../model/projects";
 import { homeSections, homeThreads, moveSection } from "../model/home";
 import { useChats, useChatActions } from "../chat/store";
@@ -31,8 +32,15 @@ import "./home.css";
 const message = (reason: unknown) => String(reason).replace(/^Error: /, "");
 
 // Home can close and reopen while someone is writing or the host is still answering.
+type Submission = { requestId: string; text: string; root: string; refused?: boolean };
 const promptDraft = perHost(() =>
-  createStore<{ text: string; root?: string; pending: boolean; error: string }>(() => ({
+  createStore<{
+    text: string;
+    root?: string;
+    pending: boolean;
+    error: string;
+    submission?: Submission;
+  }>(() => ({
     text: "",
     pending: false,
     error: "",
@@ -45,9 +53,9 @@ const useLayoutSave = hostStore(layoutSave);
 
 function NewPrompt() {
   const host = useHost();
-  const { draftThread } = useChatActions();
+  const { openHomeDraft } = useChatActions();
   const id = useId();
-  const { text, root, pending, error } = usePromptDraft();
+  const { text, root, pending, error, submission } = usePromptDraft();
   const projects = useProjectChoices();
   const current = useChats((s) => s.threads[s.selected]?.workspace);
   const disconnected = useChats((s) => s.disconnected);
@@ -58,15 +66,27 @@ function NewPrompt() {
   const chosen = root ?? (current && projects.includes(current) ? current : "");
   const closed = chosen !== "" && !projects.includes(chosen);
   const ready = !!text.trim() && !pending && !disconnected && !closed;
+  const retry = submission?.text === text && submission.root === chosen;
   async function start() {
     if (!ready) return;
     const draft = promptDraft(host);
-    draft.setState({ pending: true, error: "" });
+    if (draft.getState().pending) return;
+    const attempt = retry ? submission : { text, root: chosen, requestId: crypto.randomUUID() };
+    draft.setState({ pending: true, error: "", root: chosen, submission: attempt });
     try {
-      await draftThread(chosen || undefined, text);
-      draft.setState({ text: "", root: undefined, pending: false });
+      await openHomeDraft(chosen || null, text, attempt.requestId);
+      draft.setState({ text: "", root: undefined, pending: false, submission: undefined });
     } catch (reason) {
-      draft.setState({ pending: false, error: message(reason) });
+      draft.setState({
+        pending: false,
+        error: message(reason),
+        submission:
+          reason instanceof UnconfirmedHomeDraft
+            ? attempt
+            : retry
+              ? { ...attempt, refused: true }
+              : undefined,
+      });
     }
   }
   return (
@@ -84,7 +104,9 @@ function NewPrompt() {
         placeholder="What should an agent work on?"
         value={text}
         readOnly={pending}
-        onChange={(event) => promptDraft(host).setState({ text: event.target.value, root: chosen })}
+        onChange={(event) =>
+          promptDraft(host).setState({ text: event.target.value, root: chosen, error: "" })
+        }
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
           if (sendKey === "mod-enter" && !(event.ctrlKey || event.metaKey)) return;
@@ -112,16 +134,29 @@ function NewPrompt() {
           ))}
         </select>
         <button className="primary-btn" disabled={!ready}>
-          {pending ? "Opening…" : "Open thread"}
+          {pending ? "Opening…" : retry ? "Retry opening" : "Open thread"}
         </button>
       </div>
       <small id={id}>
-        Your prompt opens in a new thread. Nothing is sent until you press Send.
+        {submission && !pending
+          ? retry
+            ? "Retry opens the original thread if it exists. Nothing is sent."
+            : "You changed the prompt or project. Open thread starts a separate draft."
+          : "Your prompt opens in a new thread. Nothing is sent until you press Send."}
       </small>
       {closed ? (
         <p role="alert">Choose another project or No Project to open this prompt.</p>
       ) : (
         error && <p role="alert">{error}</p>
+      )}
+      {retry && submission.refused && !pending && (
+        <button
+          type="button"
+          className="soft-btn"
+          onClick={() => promptDraft(host).setState({ submission: undefined, error: "" })}
+        >
+          Use as a new prompt
+        </button>
       )}
     </form>
   );

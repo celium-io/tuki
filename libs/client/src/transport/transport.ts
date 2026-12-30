@@ -198,6 +198,7 @@ export function platform(
       [
         "thread",
         "newThread",
+        "openHomeDraft",
         "draftIssue",
         "continueThread",
         "newScratch",
