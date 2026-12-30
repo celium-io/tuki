@@ -202,10 +202,25 @@ export const RestorePreview = meta.story({
 });
 export const ChangedCheckpoint = meta.story({
   play: async ({ userEvent }) => {
-    await previewCheckpoint(userEvent);
+    await userEvent.click(await body().findByRole("button", { name: "Code checkpoints" }));
+    const preview = await body().findByRole("button", { name: "routes.txt Preview" });
+    const current = "Home\nGarden\n";
+    const restored = "Lake\n".repeat(599);
+    request.mockResolvedValueOnce({ current, restored, preview: "reviewed" });
+    await userEvent.click(preview);
+    const after = await body().findByRole("region", { name: "After restore" });
+    await expect(after.textContent).toBe(restored);
+    await expect(body().getByRole("region", { name: "Current file" }).textContent).toBe(current);
+    await expect(getComputedStyle(after).fontVariantLigatures).toBe("none");
     request.mockRejectedValueOnce(new Error("The file or checkout changed."));
     await userEvent.click(body().getByRole("button", { name: "Restore file" }));
+    await expect(request.mock.lastCall?.[0].action).toEqual({
+      type: "restore",
+      id: "edit",
+      preview: "reviewed",
+    });
     await expect(await body().findByRole("alert")).toHaveTextContent("checkout changed");
+    await expect(body().queryByRole("region", { name: "After restore" })).toBeNull();
     await expect(body().queryByRole("button", { name: "Restore file" })).toBeNull();
   },
 });

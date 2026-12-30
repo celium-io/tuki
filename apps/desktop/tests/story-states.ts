@@ -917,7 +917,7 @@ export async function checkStoryResult(page: Page, id: string) {
       await expect(button("Browser")).toHaveCount(0);
       return expect(button("Stage src/test.ts")).toBeEnabled();
     case "workspace-client--disconnect-workspace-failed":
-      return expect(alert).toContainText("Revoke this device on the host.");
+      return expect(alert).toContainText("Check Phone access on your computer.");
     case "workspace-files-and-changes--discard-review":
       return expect(button("Discard changes")).toBeEnabled();
     case "workspace-files-and-changes--create-file":
@@ -1063,9 +1063,10 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(button("Disconnect")).toBeEnabled();
     case "workspace-phone--disconnect-pending":
       await expect(button("Cancel")).toBeDisabled();
-      return expect(button("Disconnect")).toBeDisabled();
+      return expect(button("Disconnecting…")).toBeDisabled();
     case "workspace-phone--disconnect-failed":
-      return expect(alert).toContainText("Unable to remove this device");
+      await expect(alert).toContainText("Check Phone access on your computer.");
+      return expect(button("Try again")).toBeEnabled();
     case "workspace-phone--disconnected":
     case "workspace-phone--disconnect-retry":
       return expect(button("Pair device")).toBeDisabled();

@@ -7,31 +7,36 @@ import { startAgent, test } from "../fixtures/scripted-workspace.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
+async function trackedRoutes(page: Page, before: string) {
+  await button(page, "New project").click();
+  await page.getByRole("textbox", { name: "Project name" }).fill("Paths");
+  await button(page, "Create project").click();
+  const crumb = page.locator(".center .crumb span");
+  await expect(crumb).toHaveText("Paths");
+  const root = await crumb.getAttribute("title");
+  if (!root) throw new Error("No project folder");
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, windowsHide: true });
+  const file = join(root, "routes.txt");
+  const other = join(root, "guide.txt");
+  await writeFile(file, before);
+  await writeFile(other, "Park\n");
+  git("init", "-q", "-b", "main");
+  git("config", "core.autocrlf", "false");
+  git("config", "commit.gpgSign", "false");
+  git("config", "core.hooksPath", join(root, "disabled"));
+  git("add", "routes.txt", "guide.txt");
+  git("-c", "user.name=Example", "-c", "user.email=dev@example.com", "commit", "-qm", "Paths");
+  return { file, other, root, git };
+}
+
 for (const client of ["Electron", "web"]) {
   test(
     client + " previews an agent edit before restoring one file",
     async ({ workspace, page: web }) => {
       const desktop = await workspace.open(peer);
       const page = client === "Electron" ? desktop : web;
-      await button(page, "New project").click();
-      await page.getByRole("textbox", { name: "Project name" }).fill("Paths");
-      await button(page, "Create project").click();
-      const crumb = page.locator(".center .crumb span");
-      await expect(crumb).toHaveText("Paths");
-      const root = await crumb.getAttribute("title");
-      if (!root) throw new Error("No project folder");
-      const git = (...args: string[]) =>
-        execFileSync("git", args, { cwd: root, windowsHide: true });
-      const file = join(root, "routes.txt");
-      const other = join(root, "guide.txt");
       const before = "Home\nLake\n";
-      await writeFile(file, before);
-      await writeFile(other, "Park\n");
-      git("init", "-q");
-      git("config", "commit.gpgSign", "false");
-      git("config", "core.hooksPath", join(root, "disabled"));
-      git("add", "routes.txt", "guide.txt");
-      git("-c", "user.name=Example", "-c", "user.email=dev@example.com", "commit", "-qm", "Paths");
+      const { file, other, root } = await trackedRoutes(page, before);
       await startAgent(page);
       // A direct edit is visible in Git but has no verified source for restore.
       await writeFile(other, "Edited outside Tuki.\n");
@@ -75,7 +80,8 @@ for (const client of ["Electron", "web"]) {
       await button(page, "Code checkpoints").click();
       await expect(dialog.getByText(/No eligible edits/)).toBeVisible();
       await button(page, "Close checkpoints").click();
-      await writeFile(file, "First\n" + "Line\n".repeat(5000) + "Last\n");
+      const denied = "First\n" + "Line\n".repeat(5000) + "Last\n";
+      await writeFile(file, denied);
       await message.fill("edit tracked file");
       await message.press("Enter");
       await expect(patch).toContainText("-First");
@@ -83,6 +89,80 @@ for (const client of ["Electron", "web"]) {
       await expect(patch).toContainText("+Garden");
       expect(await patch.locator("span").count()).toBeLessThan(100);
       await button(page, "Deny").click();
+      await expect(page.getByText("Edit refused.", { exact: true })).toHaveCount(2);
+      expect(await readFile(file, "utf8")).toBe(denied);
+      await button(page, "Code checkpoints").click();
+      await expect(dialog.getByText(/No eligible edits/)).toBeVisible();
+    },
+  );
+}
+
+// The two replacement lines plus 599 removals exceed the 600-edit diff budget.
+for (const { lines, prefix, stale } of [
+  { lines: 599, prefix: "id", stale: "file" },
+  { lines: 650, prefix: "Waypoint ", stale: "branch" },
+]) {
+  test(
+    "review and restore " + lines + " uncommitted lines across viewers",
+    async ({ workspace, page: web }) => {
+      const desktop = await workspace.open(peer);
+      const [page, second] = lines === 599 ? [desktop, web] : [web, desktop];
+      const { file, other, git } = await trackedRoutes(page, "Home\r\nLake\r\n");
+      const before = Array.from({ length: lines }, (_, i) => prefix + i + "\n").join("");
+      const edited = "Home\nGarden\n";
+      await writeFile(file, before);
+      await startAgent(page);
+      const message = page.getByRole("textbox", { name: "Message", exact: true });
+      await message.fill("edit tracked file");
+      await message.press("Enter");
+      await expect(page.getByLabel("Proposed changes")).toContainText(prefix + (lines - 1));
+      await button(page, "Allow once").click();
+      await expect(page.getByText("Updated routes.", { exact: true })).toBeVisible();
+      await second.locator(".thread-name").filter({ hasText: "edit tracked file" }).click();
+      await expect(second.getByText("Updated routes.", { exact: true })).toBeVisible();
+      await writeFile(other, "Keep this edit.\n");
+      const dialog = page.getByRole("dialog", { name: "Code checkpoints" });
+      const preview = dialog.getByRole("button", { name: "routes.txt Preview" });
+      const restore = dialog.getByRole("button", { name: "Restore file" });
+      for (const viewer of [page, second]) {
+        await button(viewer, "Changes").click();
+        await button(viewer, "Code checkpoints").click();
+        const review = viewer.getByRole("dialog", { name: "Code checkpoints" });
+        await review.getByRole("button", { name: "routes.txt Preview" }).click();
+        await expect(review.getByRole("region", { name: "Current file" })).toHaveJSProperty(
+          "textContent",
+          edited,
+        );
+        await expect(review.getByRole("region", { name: "After restore" })).toHaveJSProperty(
+          "textContent",
+          before,
+        );
+        await expect(review.locator("pre *")).toHaveCount(0);
+      }
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(restore).toHaveCount(0);
+      expect(await readFile(file, "utf8")).toBe(edited);
+      await preview.click();
+      await expect(restore).toBeVisible();
+      if (stale === "file") await writeFile(file, "New draft\n");
+      else git("switch", "-qc", "other");
+      await restore.click();
+      await expect(dialog.getByRole("alert")).toContainText("file or checkout changed");
+      await expect(restore).toHaveCount(0);
+      expect(await readFile(file, "utf8")).toBe(stale === "file" ? "New draft\n" : edited);
+      if (stale === "file") await writeFile(file, edited);
+      else git("switch", "-q", "main");
+      await preview.click();
+      await expect(dialog.getByRole("region", { name: "After restore" })).toHaveJSProperty(
+        "textContent",
+        before,
+      );
+      await restore.click();
+      await expect(page.getByText("Restored routes.txt")).toBeVisible();
+      await button(second, "Restore file").click();
+      await expect(second.getByRole("dialog").getByRole("alert")).toContainText("changed");
+      expect(await readFile(file)).toEqual(Buffer.from(before));
+      expect(await readFile(other, "utf8")).toBe("Keep this edit.\n");
     },
   );
 }
