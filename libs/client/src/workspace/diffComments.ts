@@ -1,9 +1,9 @@
 export type ChangedLine = { row: number; number: number; text: string; hunk: string };
-export type DiffComment = ChangedLine & {
+export type DiffLine = ChangedLine & {
   path: string;
   revision: "working" | "staged";
-  comment: string;
 };
+export type DiffComment = DiffLine & { comment: string };
 
 // Only collapse the preamble of an ordinary single-file text diff.
 export function compactPatch(patch: string) {
@@ -76,4 +76,36 @@ export function diffFeedback(comments: DiffComment[], repository?: string) {
       `${path}:${number} (${revision}, ${text.startsWith("+") ? "added" : "removed"})\n> ${text}\n${comment}`,
   );
   return [repository && "Repository: " + repository, ...feedback].filter(Boolean).join("\n\n");
+}
+
+const utf8 = new TextEncoder();
+
+export function diffBudget(draft: string, feedback: string) {
+  return 32_000 - utf8.encode(draft).length - (draft ? 2 : 0) - utf8.encode(feedback).length;
+}
+
+export function diffSizeError(remaining: number) {
+  if (remaining < 0)
+    return `The message is ${-remaining} ${remaining === -1 ? "byte" : "bytes"} over the 32,000-byte limit. Shorten the draft or a comment.`;
+}
+
+// Only the typed text changes on each keystroke. Measure the formatted batch once
+// with a blank comment, replacing the edited note rather than counting it twice.
+export function validateDiffComment(
+  draft: string,
+  notes: DiffComment[],
+  line: DiffLine,
+  repository?: string,
+) {
+  const blank = { ...line, comment: "" };
+  const others = notes.filter((note) => note !== line);
+  const budget = diffBudget(draft, diffFeedback([...others, blank], repository));
+  const impossible = budget <= 0 && diffBudget("", diffFeedback([blank], repository)) <= 0;
+  return (comment: string) => {
+    if (impossible)
+      return "The quoted line and file details leave no room for a comment. Copy your note into the draft and refer to the line by number.";
+    if (budget <= 0 && !comment)
+      return "There’s no room for another comment. Shorten the draft or another comment.";
+    return diffSizeError(budget - utf8.encode(comment).length);
+  };
 }

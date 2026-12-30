@@ -212,6 +212,7 @@ test("a late share reply cannot close a reopened panel or erase an identical new
   await page.locator(".thread-name").filter({ hasText: "Source" }).click();
   await open(page);
   await expect(note(page)).toHaveValue("Review this");
+  await expect(button(page, "Send copy")).toBeDisabled();
   await note(page).fill("Different");
   await note(page).fill("Review this");
   await held.evaluate((g) => g.resume());
