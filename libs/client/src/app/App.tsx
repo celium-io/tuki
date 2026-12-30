@@ -2,6 +2,7 @@ import { recoverable } from "../host/recovery";
 import { WorkspaceAccess, useWorkspaceAlerts } from "./WorkspaceAlerts";
 import {
   Suspense,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -28,6 +29,8 @@ import {
   Search,
   Settings2,
 } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { disconnectWarning, useDisconnect } from "../phone/useDisconnect";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { FilePicker } from "../FilePicker";
 import { browser, type BrowserSession } from "../browser/client";
@@ -115,13 +118,21 @@ export function App() {
   // The portal stays mounted on the signed-in host even when its pane is detached.
   const [terminalHost] = useState(() => document.createElement("div"));
   const [panel, setPanel] = useState<ShellPanel>();
+  const { pairedHost } = useHost().platform;
+  const workspace = (
+    <HostSwitcher>
+      <WorkspaceAccess>
+        <ConnectedWorkspace terminalHost={terminalHost} showTerminal={setPanel} />
+      </WorkspaceAccess>
+    </HostSwitcher>
+  );
   return (
     <>
-      <HostSwitcher>
-        <WorkspaceAccess>
-          <ConnectedWorkspace terminalHost={terminalHost} showTerminal={setPanel} />
-        </WorkspaceAccess>
-      </HostSwitcher>
+      {pairedHost ? (
+        <DisconnectWorkspace {...pairedHost}>{workspace}</DisconnectWorkspace>
+      ) : (
+        workspace
+      )}
       <Terminals
         host={terminalHost}
         workspace={panel?.workspace ?? ""}
@@ -130,6 +141,66 @@ export function App() {
         toggleTerminal={() => panel?.close()}
       />
     </>
+  );
+}
+
+function focusDisconnectStatus(element: HTMLParagraphElement | null) {
+  element?.focus();
+}
+
+// The sidebar can disappear during a resize. Keep the request and dialog with the device.
+function DisconnectWorkspace({
+  children,
+  origin,
+  forget,
+  expires,
+}: {
+  children: ReactNode;
+  expires?: number;
+  origin: string;
+  forget: () => Promise<void>;
+}) {
+  const disconnect = useDisconnect(forget);
+  return (
+    <Dialog.Root onOpenChange={disconnect.reset}>
+      {children}
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content
+          className="dialog disconnect-dialog"
+          onKeyDown={(e) => e.stopPropagation()}
+          onEscapeKeyDown={(e) => disconnect.pending && e.preventDefault()}
+          onInteractOutside={(e) => disconnect.pending && e.preventDefault()}
+        >
+          <Dialog.Title>Disconnect this device?</Dialog.Title>
+          <Dialog.Description>
+            {disconnectWarning} You’ll need a new pairing link to reconnect to {origin}.
+            {expires && " Browser access expires " + new Date(expires).toLocaleString() + "."}
+          </Dialog.Description>
+          {(disconnect.pending || disconnect.error) && (
+            <p
+              role={disconnect.pending ? "status" : "alert"}
+              tabIndex={disconnect.pending ? 0 : -1}
+              ref={focusDisconnectStatus}
+            >
+              {disconnect.error ?? "Waiting for your computer to confirm."}
+            </p>
+          )}
+          <div className="row">
+            <Dialog.Close className="soft-btn" disabled={disconnect.pending}>
+              Cancel
+            </Dialog.Close>
+            <button
+              className="primary-btn"
+              disabled={disconnect.pending}
+              onClick={disconnect.confirm}
+            >
+              {disconnect.label}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 

@@ -517,16 +517,18 @@ export const DisconnectWorkspaceFailed = meta.story({
     const dialog = within(await within(document.body).findByRole("dialog"));
     await userEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
     await userEvent.keyboard("{Escape}");
+    await expect(dialog.getByRole("status")).toHaveFocus();
     await expect(dialog.getByRole("button", { name: "Disconnecting…" })).toBeDisabled();
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
     reject(new Error("Private network details"));
     const alert = await dialog.findByRole("alert");
+    await expect(alert).toHaveFocus();
     await expect(alert).toHaveTextContent("Check Phone access on your computer.");
     await expect(dialog.getByRole("button", { name: "Try again" })).toBeEnabled();
     await expect(dialog.queryByText(/Private network/)).toBeNull();
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
     await expect(pairedHost.forget).toHaveBeenCalledOnce();
-    await userEvent.click(alert);
+    await userEvent.click(dialog.getByRole("heading"));
     await expect(within(document.body).queryByRole("tooltip")).toBeNull();
   },
 });

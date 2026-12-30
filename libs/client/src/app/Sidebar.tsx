@@ -49,7 +49,6 @@ import {
 } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import * as Dialog from "@radix-ui/react-dialog";
-import { disconnectWarning, useDisconnect } from "../phone/useDisconnect";
 import { type Thread } from "../chat/history";
 import { usePreferences, useProjectLabel } from "../preferences/store";
 import { useEnabledFeatures, type WorkspaceView } from "../preferences/lab";
@@ -914,7 +913,20 @@ export const Sidebar = memo(function Sidebar({
             <Archive />
           </button>
         )}
-        {host.platform.pairedHost && <DisconnectWorkspace {...host.platform.pairedHost} />}
+        {host.platform.pairedHost && (
+          <>
+            <span className="workspace-host" title={host.platform.pairedHost.origin}>
+              {new URL(host.platform.pairedHost.origin).host}
+            </span>
+            <Dialog.Trigger
+              className="icon"
+              title="Disconnect this device"
+              aria-label="Disconnect this device"
+            >
+              <LogOut />
+            </Dialog.Trigger>
+          </>
+        )}
         {host.platform.capabilities.manageHost && (
           <IconButton
             icon={ChartNoAxesCombined}
@@ -928,58 +940,3 @@ export const Sidebar = memo(function Sidebar({
     </aside>
   );
 });
-
-function DisconnectWorkspace({
-  origin,
-  forget,
-  expires,
-}: {
-  expires?: number;
-  origin: string;
-  forget: () => Promise<void>;
-}) {
-  const disconnect = useDisconnect(forget);
-  return (
-    <Dialog.Root onOpenChange={disconnect.reset}>
-      <span className="workspace-host" title={origin}>
-        {new URL(origin).host}
-      </span>
-      <Dialog.Trigger
-        className="icon"
-        title="Disconnect this device"
-        aria-label="Disconnect this device"
-      >
-        <LogOut />
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog"
-          onKeyDown={(e) => e.stopPropagation()}
-          onEscapeKeyDown={(e) => disconnect.pending && e.preventDefault()}
-          onInteractOutside={(e) => disconnect.pending && e.preventDefault()}
-        >
-          <Dialog.Title>Disconnect this device?</Dialog.Title>
-          <Dialog.Description>
-            {disconnectWarning} You’ll need a new pairing link to reconnect to {origin}.
-            {expires && " Browser access expires " + new Date(expires).toLocaleString() + "."}
-          </Dialog.Description>
-          {disconnect.pending && <p role="status">Waiting for your computer to confirm.</p>}
-          {disconnect.error && <p role="alert">{disconnect.error}</p>}
-          <div className="row">
-            <Dialog.Close className="soft-btn" disabled={disconnect.pending}>
-              Cancel
-            </Dialog.Close>
-            <button
-              className="primary-btn"
-              disabled={disconnect.pending}
-              onClick={disconnect.confirm}
-            >
-              {disconnect.label}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
