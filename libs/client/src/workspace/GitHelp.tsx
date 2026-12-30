@@ -78,7 +78,11 @@ export function GitHelp({
       });
       done();
     } catch {
-      setError("Check your current draft before trying again.");
+      setError(
+        target
+          ? "Check your current draft and selected repository. If either folder is a link, open a conversation in the repository instead."
+          : "Check your current draft before trying again.",
+      );
     } finally {
       setPending(false);
     }

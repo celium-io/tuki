@@ -21,6 +21,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
   rmSync,
@@ -950,6 +951,32 @@ test("tracked Git changes, commits, local push, GitHub and isolated checkout all
   await assert.rejects(
     restored.request({ ...query, target: { ...target, id: again.id } }),
     /changed/i,
+  );
+});
+
+test("tracked Git help refuses a relative path from an aliased conversation folder", async (t) => {
+  const main = project(t);
+  const other = project(t);
+  const alias = join(other.root, "Atlas");
+  symlinkSync(main.root, alias, "junction");
+  const { scope, viewer } = await open(alias);
+  await open(other.root);
+  const [repo] = await viewer.request({ type: "trackRepository", ...scope, path: other.root });
+  assert.ok(repo);
+  const owner = thread(viewer, scope.threadId);
+  await owner.act({ type: "setDraft", draft: "Keep this" });
+  await assert.rejects(
+    owner.act({
+      type: "appendDiffComments",
+      draft: "Keep this",
+      trackedId: repo.id,
+      feedback: 'Review the checkout "..".',
+    }),
+    /alias/i,
+  );
+  assert.equal(
+    (await connect(scope.threadId)).views[0].threads[scope.threadId]!.draft,
+    "Keep this",
   );
 });
 

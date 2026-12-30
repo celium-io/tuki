@@ -72,7 +72,13 @@ impl Hub {
         ) {
             self.require_thread_folder(&id).await?;
         }
-        let mut d = if let SetOrganization {
+        let mut d = if let AppendDiffComments {
+            tracked_id: Some(tracked),
+            ..
+        } = &action
+        {
+            self.tracked_draft(&v.selected, &id, tracked).await?
+        } else if let SetOrganization {
             state: tuki_protocol::ThreadOrganization::Settled,
             review,
             ..
@@ -173,13 +179,6 @@ impl Hub {
             .is_some_and(|t| self.available_provider(&d, &t.meta.provider))
         {
             return Err("Enable this agent before resuming.".into());
-        }
-        if let AppendDiffComments {
-            tracked_id: Some(tracked),
-            ..
-        } = &action
-        {
-            d.repository_root(&id, Some(tracked))?;
         }
         let t = d.thread(&id)?;
         t.require_owner(&v.connection)?;

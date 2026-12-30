@@ -19,7 +19,7 @@ export function checkoutPath(workspace: string, root: string): string | undefine
   let common = 0;
   while (common < from.length && from[common] === to[common]) common++;
   // A shared volume or home directory prefix can still expose an account name.
-  if (common < 2 || (common === 2 && /^(home|users)$/i.test(from[1]!))) return;
+  if (common < 2 || /^(home|users)$/i.test(from[common - 1]!)) return;
   const down = to.slice(common);
   if (common === from.length) return down.length ? "./" + down.join("/") : undefined;
   return [...from.slice(common).map(() => ".."), ...down].join("/");
