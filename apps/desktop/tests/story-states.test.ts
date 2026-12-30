@@ -2,6 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkStoryOutcome, checkStoryAssertions, checkPhoneLayout } from "./story-states.ts";
 
+test("copy feedback requires a complete retry without a stale warning", () => {
+  const id = "workspace-whiteboard--keep-private-copy";
+  const outcome = { attempts: [8, 8], feedback: "Copied", warning: false };
+  checkStoryOutcome(id, outcome);
+  for (const change of [
+    { attempts: [8] },
+    { attempts: [8, 0] },
+    { feedback: "" },
+    { warning: true },
+  ]) {
+    assert.throws(() => checkStoryOutcome(id, { ...outcome, ...change }), /Retry copying/);
+  }
+});
+
 test("a delayed GitHub comment cannot replace a newer draft or target another pull request", () => {
   const id = "workspace-github--live-checks";
   const target = {

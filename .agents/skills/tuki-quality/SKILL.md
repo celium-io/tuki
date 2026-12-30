@@ -198,6 +198,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Themes, contexts and drawings
 
+- A denied clipboard retry once left **Copied** beside an error. In the [whiteboard journey](../../../e2e/conversations/whiteboard.spec.ts), simulate an unavailable clipboard, a synchronous exception and a rejected write in the viewer. Finish older writes after an edit and a retry. Check the copied shapes, reopened private sketch and unchanged shared drawing.
 - When testing [Stop syncing](../../../apps/server/tests/integration/agents/context-unifier.test.ts), retain the original review while a background copy refreshes. A new review masks stale checks on copy hashes. Check that changing the owning folders still blocks removal.
 - Partial themes inherit colors. Check Undo remains readable in the [theme journey](../../../e2e/conversations/themes.spec.ts) and works in both viewers after a rejected change.
 - Check storage before viewer fallback can mask a skipped migration. Run the [migration test](../../../apps/server/tests/integration/agents/agent-tools.test.ts) and the agent-tools mutation.
