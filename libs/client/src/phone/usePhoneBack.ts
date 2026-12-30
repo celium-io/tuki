@@ -6,7 +6,7 @@ const overlays =
 
 // Keep Back on the same dismissal path as Android. History contains only
 // depth, never a thread, a pairing URL or the contents of a dialog.
-export function usePhoneBack(browser: boolean, depth: number) {
+export function usePhoneBack(browser: boolean, depth: number, disconnecting: boolean) {
   const host = useHost();
   const screen = useRef(depth);
   const update = useRef<() => void>(undefined);
@@ -56,7 +56,7 @@ export function usePhoneBack(browser: boolean, depth: number) {
       }
     }
     function pop() {
-      if (moving) {
+      if (moving || disconnecting) {
         moving = false;
         sync();
         return;
@@ -86,7 +86,7 @@ export function usePhoneBack(browser: boolean, depth: number) {
       window.removeEventListener("popstate", pop);
       observer.disconnect();
     };
-  }, [host, browser]);
+  }, [host, browser, disconnecting]);
   useLayoutEffect(() => {
     screen.current = depth;
     update.current?.();
