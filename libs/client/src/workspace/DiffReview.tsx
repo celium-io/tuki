@@ -14,7 +14,7 @@ import {
   type DiffComment,
 } from "./diffComments";
 import { useHost } from "../host/host";
-import { gitEditTitle, useDiffDraft } from "../host/UnsavedEdits";
+import { editSource, useDiffDraft } from "../host/UnsavedEdits";
 import { CommentForm, useCommentForm } from "../chat/CommentForm";
 
 type Comments = { open: (line: ChangedLine) => void; notes: Map<string, DiffComment[]> };
@@ -107,8 +107,12 @@ export function useDiffReview(
   }, []);
 
   function update(next: DiffComment[]) {
-    const title = gitEditTitle(host, threadId, root);
-    write(next.length ? { notes: next, title } : undefined, draft);
+    write(
+      next.length
+        ? { notes: next, source: draft?.source ?? editSource(host, threadId, root) }
+        : undefined,
+      draft,
+    );
     setError("");
     if (!next.length) setOpen(undefined);
   }
@@ -294,13 +298,7 @@ export function useDiffReview(
                   <CommentForm
                     form={discard.form}
                     threadId={threadId}
-                    title={
-                      gitEditTitle(host, threadId, root) +
-                      " · " +
-                      (editing?.path ?? path) +
-                      " · " +
-                      lineLabel(open)
-                    }
+                    detail={root + " · " + (editing?.path ?? path) + " · " + lineLabel(open)}
                     initial={editing?.comment}
                     quote={open.text}
                     save={(comment) => {

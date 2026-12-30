@@ -159,7 +159,7 @@ test.describe("paired phone", () => {
           });
         }
       });
-      await expect(phone.getByText("Received: Route 50", { exact: true })).toBeVisible();
+      await expect(phone.getByText("Received: Route 50", { exact: true })).toBeInViewport();
       async function reloadBoundedChat() {
         await phone.reload();
         await expect(phone.getByText("Received: Route 50", { exact: true })).toBeInViewport();
