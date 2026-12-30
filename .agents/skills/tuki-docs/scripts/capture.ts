@@ -106,9 +106,11 @@ const fixtures: Record<string, Fixture> = {
   },
   "settings-search": {
     story: "preferences-settings--search-settings",
-    crop: ".settings-search, .prefs-section:not([hidden])",
-    margin: 8,
-    width: 560,
+    crop: ".settings-header, .settings-shell nav, .settings-detail",
+    margin: 0,
+    width: 960,
+    height: 580,
+    keepFocus: true,
   },
   "manual-task": {
     story: "workspace-client--manual-task",
@@ -576,7 +578,7 @@ const fixtures: Record<string, Fixture> = {
   },
   settings: {
     story: "preferences-settings--project-override",
-    crop: ".prefs-section:has(#project-scope)",
+    crop: "[aria-label=Projects].prefs-section",
     width: 770,
     margin: 20,
   },

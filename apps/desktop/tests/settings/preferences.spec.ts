@@ -5,20 +5,23 @@ test("settings persist and project defaults apply to new threads", async ({
   desktop: { page, workspace, button, prompt },
 }) => {
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Chat & dictation", exact: true }).click();
   const recovery = page.getByRole("checkbox", { name: /Automatically resume interrupted threads/ });
   await expect(recovery).toBeChecked();
   await recovery.click();
   await expect(recovery).not.toBeChecked();
+  await page.getByRole("button", { name: "General", exact: true }).click();
   await expect(page.getByRole("radio", { name: "Tuki", exact: true })).toBeChecked();
   await page.getByText("Light", { exact: true }).click();
+  await page.getByRole("button", { name: "Chat & dictation", exact: true }).click();
   await page
     .getByRole("group", { name: "Send message" })
     .getByRole("button", { name: /(\+ |⌘)Enter$/ })
     .click();
-  await page.locator("#project-scope").selectOption(workspace);
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page.locator("#display-project")).toHaveAttribute("title", workspace);
   await page.locator("#default-provider").selectOption("codex");
-  // The project label changes only once the host has saved and broadcast the override.
-  await expect(page.locator("#project-scope option:checked")).toContainText("Codex");
+  await expect(page.locator("#default-provider")).toHaveValue("codex");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Claude Code/);
@@ -28,9 +31,12 @@ test("settings persist and project defaults apply to new threads", async ({
   await button("New thread in workspace").click();
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex/);
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Chat & dictation", exact: true }).click();
   await expect(recovery).not.toBeChecked();
+  await page.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await button("Restore defaults").click();
   await button("Reset settings").click();
+  await page.getByRole("button", { name: "Chat & dictation", exact: true }).click();
   await expect(recovery).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "tuki");
 });

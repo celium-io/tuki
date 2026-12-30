@@ -130,7 +130,7 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
         await expect(page.getByRole("menuitem", { name, exact: true })).toBeDisabled();
       await page.keyboard.press("Escape");
       await page.keyboard.press("Control+Comma");
-      await button("Agent Providers").click();
+      await button("Providers & accounts").click();
     };
     const draft = page.getByRole("textbox", { name: "Message", exact: true });
     await draft.fill("Check the forecast");
@@ -171,7 +171,7 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
     await expect(draft).toHaveValue("Check the forecast");
     await expect(button("Use Codex")).toHaveCount(0);
     await page.keyboard.press("Control+Comma");
-    await button("Agent Providers").click();
+    await button("Providers & accounts").click();
     await expect(card("Local").getByRole("button", { name: "Codex options" })).toBeEnabled();
     expect(await records()).toMatchObject([{ id: "codex", enabled: true, version: "Local" }]);
     await choose("Local", "Disable");
@@ -414,10 +414,10 @@ test("Electron reviews automatic updates, checks at startup, and cleans only ret
     const open = async () => {
       await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
       await page.keyboard.press("Control+Comma");
-      await button("Agent Providers").click();
+      await button("Providers & accounts").click();
     };
     await open();
-    await expect(page.getByRole("searchbox")).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Search agents" })).toBeVisible();
     const install = await reviewAfter(app, button("Install"));
     await install.getByRole("button", { name: "Trust and enable" }).click();
     const card = page.getByRole("region", { name: "Managed agent" });

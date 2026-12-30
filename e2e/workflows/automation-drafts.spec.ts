@@ -6,6 +6,7 @@ const button = (p: Page, name: string) => p.getByRole("button", { name, exact: t
 const field = (p: Page, name: string) => p.getByRole("textbox", { name, exact: true });
 async function enable(p: Page) {
   await button(p, "Settings").click();
+  await p.getByRole("button", { name: "Lab", exact: true }).click();
   for (const name of ["Workflows", "Scheduled tasks"]) {
     const toggle = p.getByRole("switch", { name, exact: true });
     await toggle.click();

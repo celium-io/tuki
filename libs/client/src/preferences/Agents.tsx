@@ -147,7 +147,7 @@ export function Agents({ onClose }: { onClose: () => void }) {
   return (
     <>
       <section className="prefs-section agent-list">
-        <h2>Your agents</h2>
+        <h2 data-setting="accounts">Your agents</h2>
         <p>
           {groups.length
             ? "A conversation stays with the account it started on. Check the sign-in before sending."
@@ -219,7 +219,7 @@ export function Agents({ onClose }: { onClose: () => void }) {
         })}
       </section>
       <section className="prefs-section agent-list">
-        <h2>Add an agent</h2>
+        <h2 data-setting="install">Add an agent</h2>
         {!desktop ? (
           <p>
             Open Tuki in Electron to add, update or remove agents and their accounts, manage

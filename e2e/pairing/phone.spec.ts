@@ -17,6 +17,7 @@ test("browser pairing warns before its fixed deadline and explains expiry", asyn
   const { desktop, close } = await openPhone(workspace, page);
   try {
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await expect(desktop.getByText(/Browser access expires/)).toBeVisible();
     await button(page, "Thread options").click();
     await expect(page.getByText(/Browser access expires/)).toBeVisible();
@@ -85,6 +86,7 @@ test("a paired phone reads the open chat and shows unseen replies on the thread 
     await prompt(desktop).press("Enter");
     await expect(page.locator(".composer .stop")).toBeVisible();
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await expect(button(desktop, "Pair a phone")).toBeVisible();
     await rm(gate);
     await expect(page.getByText("Received: delayed follow-up")).toBeVisible();
@@ -99,6 +101,7 @@ test("a paired phone reads the open chat and shows unseen replies on the thread 
     await prompt(desktop).press("Enter");
     await expect(page.locator(".composer .stop")).toBeVisible();
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await button(page, "Threads").click();
     await expect(row).toContainText("Working");
     await rm(gate);
@@ -434,6 +437,7 @@ test.describe("New thread on a narrow phone", () => {
 
       // Renaming on desktop must update the open request without changing its target.
       await button(desktop, "Settings").click();
+      await desktop.getByRole("button", { name: "Projects", exact: true }).click();
       const projects = desktop.getByRole("region", { name: "Projects" });
       const alias = "OrchardConservationAndRestorationPlanning";
       for (const region of regions) {
@@ -508,6 +512,7 @@ test.describe("New thread on a narrow phone", () => {
       await expect(header).toHaveText("No Project");
 
       await button(desktop, "Settings").click();
+      await desktop.getByRole("button", { name: "Projects", exact: true }).click();
       const projects = desktop.getByRole("region", { name: "Projects" });
       await projects.getByRole("textbox", { name: "Display name" }).fill(alias);
       await projects.getByRole("radio", { name: "Rocket" }).check();
@@ -636,6 +641,7 @@ test("phone reviews a read-only diff, sends the remaining attachment and disconn
     await button(phone, "Disconnect").click();
     await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await expect(desktop.getByText("No paired devices.")).toBeVisible();
     await phone.reload();
     await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
@@ -730,6 +736,7 @@ test("pair a browser, approve on the phone, reopen and revoke from desktop", asy
     await button(phone, "Cancel").click();
     await expect(prompt(phone)).toBeVisible();
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await button(desktop, "Revoke").click();
     await button(desktop, "Cancel").first().click();
     await button(desktop, "Revoke").click();

@@ -1,6 +1,6 @@
 .prefs {
   display: grid;
-  grid-template-columns: clamp(182px, 18vw, 238px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
   width: 100%;
   font-size: 14px;
@@ -72,9 +72,7 @@
   margin-bottom: 3px;
   text-align: left;
 }
-.prefs nav button:first-child {
-  margin-bottom: 16px;
-}
+
 .prefs kbd {
   margin-left: auto;
   color: var(--muted);
@@ -230,12 +228,6 @@
   border: 1px solid var(--line);
   background: var(--surface);
   border-radius: var(--control-radius);
-}
-.settings-results > :not([hidden]) ~ .settings-empty {
-  display: none;
-}
-.settings-empty {
-  padding-block: 16px;
 }
 @media (pointer: coarse) {
   .prefs :is(nav button, .settings-search, .prefs-choice label, .prefs-field select) {
@@ -468,45 +460,151 @@
   border-radius: 8px;
   background: var(--surface);
 }
-@media (max-width: 820px) {
-  .prefs {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+.settings-shell {
+  container: settings / inline-size;
+  grid-template-columns: clamp(218px, 20vw, 244px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.settings-shell nav,
+.settings-shell main {
+  min-width: 0;
+  overflow: auto;
+}
+.settings-shell nav {
+  padding-top: 0;
+}
+.settings-header {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.settings-header button,
+.settings-back {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  min-height: 32px;
+}
+.settings-header label {
+  display: flex;
+  position: relative;
+  width: min(400px, 60%);
+  margin-left: auto;
+}
+.settings-header label svg {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+.settings-header .settings-search {
+  margin: 0;
+  padding-left: 34px;
+  background: var(--bg);
+}
+.settings-group {
+  margin: 22px 10px 6px;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.settings-hit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  justify-content: space-between;
+  text-align: left;
+  width: 100%;
+  min-height: 44px;
+  border-bottom: 1px solid var(--line);
+  padding: 8px;
+}
+.settings-hit:hover {
+  background: var(--hover);
+}
+.settings-shell [data-setting]:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.settings-back {
+  display: none;
+}
+.settings-link-inline {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.settings-shell .prefs-body {
+  container-type: inline-size;
+  max-width: 850px;
+}
+.settings-shell .prefs-section:first-of-type {
+  margin-top: 16px;
+}
+.settings-shell .prefs-field {
+  font-size: 13px;
+}
+.settings-shell .prefs-field small {
+  font-size: 12px;
+}
+@container settings (width < 720px) {
+  .settings-shell nav,
+  .settings-shell main {
+    grid-column: 1/-1;
   }
-  .prefs nav {
-    display: flex;
-    overflow-x: auto;
-    white-space: nowrap;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    padding: 8px;
+  .settings-shell[data-index="true"] .settings-detail,
+  .settings-shell[data-index="false"] nav,
+  .settings-shell[data-search="true"] nav,
+  .settings-header kbd {
+    display: none;
   }
-  .prefs nav button {
-    width: auto;
+  .settings-header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .settings-header label {
+    width: 100%;
     margin: 0;
   }
-  .prefs nav button:first-child {
-    margin: 0 auto 0 0;
+  .settings-back {
+    display: flex;
+    margin-bottom: 12px;
   }
-  .prefs kbd {
-    display: none;
+  .settings-shell nav button,
+  .settings-header button,
+  .settings-back {
+    min-height: 44px;
+  }
+  .settings-shell nav button::after {
+    content: "›";
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 18px;
+  }
+}
+@container (width < 550px) {
+  .settings-shell .prefs-field {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .settings-shell select {
+    max-width: 100%;
+  }
+  .settings-shell .prefs-choice label {
+    padding-inline: 8px;
   }
 }
 @media (max-width: 600px) {
-  .prefs nav {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .prefs nav button:first-child {
-    grid-column: 1 / -1;
-  }
-  .prefs nav button:not(:first-child) {
-    flex-direction: column;
-    justify-content: center;
-    padding-inline: 4px;
-    white-space: normal;
-    text-align: center;
-  }
   .prefs-field {
     flex-wrap: wrap;
     gap: 10px;
@@ -514,16 +612,17 @@
   .prefs select {
     max-width: 100%;
   }
-  .prefs nav button {
-    font-size: 12px;
-    padding: 8px;
-    gap: 6px;
-  }
   .prefs-choice label {
     padding-inline: 8px;
   }
 }
-
+@media (pointer: coarse) {
+  .settings-header button,
+  .settings-back,
+  .settings-shell .access-choices label {
+    min-height: var(--touch);
+  }
+}
 .install-progress {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -538,4 +637,17 @@
   width: 100%;
   height: 6px;
   accent-color: var(--accent);
+}
+
+.agent-access p + p {
+  margin-top: 8px;
+}
+.agent-access .access-choices {
+  margin-block: 8px;
+}
+.agent-access h2 small,
+.settings-shell h2 small {
+  color: var(--muted);
+  font-size: 12px;
+  margin-left: 8px;
 }

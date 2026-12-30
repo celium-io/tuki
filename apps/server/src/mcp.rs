@@ -261,13 +261,20 @@ pub async fn endpoint(
         Ok(mut result) => {
             if matches!(method, "initialize" | "server/discover" | "tools/list")
                 && let Scope::Workspace(workspace) = &grant
-                && let Some(session) = workspace.session.get()
             {
-                session.discovered().await;
+                let session = workspace.session.get();
+                if let Some(session) = session {
+                    session.discovered().await;
+                }
                 if matches!(method, "initialize" | "server/discover") {
-                    result["instructions"] = json!(
-                        "For substantial work use tuki_tasks when available. List and resume unfinished work first. Record tasks and blockers before starting, update status as it changes, and close completed items before replying. Do not duplicate a published checklist or delegated run. Never include secrets."
-                    );
+                    let tasks = if session.is_some() {
+                        "For substantial work use tuki_tasks when available. List and resume unfinished work first. Record tasks and blockers before starting, update status as it changes, and close completed items before replying. Do not duplicate a published checklist or delegated run. Never include secrets. "
+                    } else {
+                        ""
+                    };
+                    result["instructions"] = json!(format!(
+                        "{tasks}When directing users to a Tuki setting, link the page in Markdown, e.g. [Providers & accounts](#settings/providers). Pages under #settings/ are general, chat (includes dictation), projects, providers, permissions, sharing (contexts), devices, backups, updates and lab."
+                    ));
                 }
             }
             if modern {
@@ -683,7 +690,7 @@ fn require_web(grant: &Grant) -> Result<(), String> {
     if *grant.web.borrow() {
         Ok(())
     } else {
-        Err("Browser control is off. The user can enable it in Settings → Agent access.".into())
+        Err("Browser control is off. The user can enable it in [Permissions](#settings/permissions).".into())
     }
 }
 

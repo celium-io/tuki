@@ -169,6 +169,7 @@ for (const automatic of [true, false]) {
     async ({ desktop: { page, button, send, relaunch } }) => {
       if (!automatic) {
         await page.keyboard.press("Control+Comma");
+        await page.getByRole("button", { name: "Chat & dictation", exact: true }).click();
         await page.locator("#auto-resume").click();
         await expect(page.locator("#auto-resume")).not.toBeChecked();
         await page.keyboard.press("Escape");

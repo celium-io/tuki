@@ -33,9 +33,9 @@ For headless computers, [use the CLI](/guides/headless#choose-how-to-connect).
    & (Read-Host "Full path to Tuki (Beta).exe")
    ```
 
-4. Check the address under **Settings → Phone access**.
+4. Check the address under **Settings → Connected devices → Phone access**.
 
-From source, replace the last line with these commands in the Tuki folder.
+From source, run these instead in the Tuki folder.
 
 ```powershell
 Set-ExecutionPolicy -Scope Process RemoteSigned -Force
@@ -51,13 +51,13 @@ Other private proxies need the same [launch settings](/reference/configuration#l
 
 **Only pair a phone you trust.** It can read conversations, send prompts and approve commands that run on your computer.
 
-1. On desktop, choose **Settings → Phone access → Pair a phone**. Keep the five-minute, single-use code private. Generating another invalidates it.
-2. Use your camera or **Scan QR code** (local app builds only). If **Copy private link** fails, retry or scan.
+1. On desktop, choose **Settings → Connected devices → Phone access → Pair a phone**. Keep the one-use code private. It expires after five minutes or when replaced.
+2. Use your camera or **Scan QR code** (local app builds only). Retry or scan if copying fails.
 3. Verify your computer’s address, enter a **Device name** and tap **Pair device**.
 
 <GuideShot src="/images/phone-pairing.png" width={748} height={852} alt="The phone app shows the computer’s address below Device name so you can check it before tapping Pair device." />
 
-Browser access expires after 30 days, even with daily use. Check **Thread options** or **Settings → Phone access → Refresh devices** on desktop. The browser warns you seven days before expiry.
+Browser access expires after 30 days, even with daily use. On desktop, check **Thread options** or **Refresh devices** under **Phone access**. Your browser warns you a week ahead.
 
 To renew early, save your work, get a fresh link, [disconnect](#disconnect-a-device) and pair again.
 
@@ -102,7 +102,7 @@ In the native app, tap **Thread options → Read latest reply** or **Read activi
 
 ## Disconnect a device
 
-**Lost your phone?** On desktop, choose **Settings → Phone access → Refresh devices**, then **Revoke → Confirm revoke** for each pairing. Check any work the phone already started. Turning off phone access keeps pairings.
+**Lost your phone?** On desktop, choose **Settings → Connected devices → Phone access → Refresh devices**, then **Revoke → Confirm revoke** for each pairing. Check any work the phone already started. Turning off phone access keeps pairings.
 
 <GuideShot src="/images/phone-access.png" width={720} height={566} alt="Desktop Phone access settings with a Revoke button beside the paired device named Workshop phone." />
 

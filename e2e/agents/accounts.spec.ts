@@ -18,7 +18,7 @@ const account = (page: Page, name: string) =>
 
 async function openProviders(page: Page) {
   await page.keyboard.press("Control+Comma");
-  await button(page, "Agent Providers").click();
+  await button(page, "Providers & accounts").click();
   await expect(card(page)).toBeVisible();
 }
 async function openAddAccount(page: Page) {

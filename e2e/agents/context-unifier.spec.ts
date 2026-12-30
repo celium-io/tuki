@@ -12,6 +12,7 @@ const read = (file: string) => readFile(file, "utf8");
 
 async function review(page: Page) {
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Context sharing", exact: true }).click();
   await button(page, "Review contexts").click();
   const dialog = page.getByRole("dialog", { name: "Context Unifier" });
   await expect(checkbox(dialog, "story-check · Global")).toBeVisible();

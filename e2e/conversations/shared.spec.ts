@@ -73,6 +73,7 @@ test("No Project, promotion and shared project context across Electron and web",
     await expect(prompt(web)).toHaveValue("Keep this draft");
     expect(await readFile(join(scratch, "outline.md"), "utf8")).toBe("Keep this file");
     await button(web, "Settings").click();
+    await web.getByRole("button", { name: "Lab", exact: true }).click();
     const contexts = web.getByRole("switch", { name: "Contexts" });
     await contexts.click();
     await expect(contexts).toBeChecked();
@@ -345,6 +346,7 @@ async function checkPromptTools(desktop: Page, web: Page) {
 
   const dictation = (page: Page) => page.getByRole("switch", { name: "Dictation on this device" });
   await web.keyboard.press("Control+Comma");
+  await web.getByRole("button", { name: "Chat & dictation", exact: true }).click();
   await dictation(web).click();
   await web.keyboard.press("Escape");
   await expect(prompt(web)).toHaveValue(withLink + " Check the tests");
@@ -355,6 +357,7 @@ async function checkPromptTools(desktop: Page, web: Page) {
   if (process.platform === "win32") {
     await expect(button(desktop, "Dictate")).toBeVisible();
     await desktop.keyboard.press("Control+Comma");
+    await desktop.getByRole("button", { name: "Chat & dictation", exact: true }).click();
     await dictation(desktop).click();
     await expect(dictation(desktop)).not.toBeChecked();
     await expect(desktop.getByLabel("Recognizer", { exact: true })).toBeEnabled();
@@ -364,6 +367,7 @@ async function checkPromptTools(desktop: Page, web: Page) {
   }
   for (const page of process.platform === "win32" ? [web, desktop] : [web]) {
     await page.keyboard.press("Control+Comma");
+    await page.getByRole("button", { name: "Chat & dictation", exact: true }).click();
     await dictation(page).click();
     await page.keyboard.press("Escape");
     await expect(button(page, "Dictate")).toBeVisible();
@@ -505,15 +509,20 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
       await expect(hint).toHaveText("Send message");
     }
     await web.keyboard.press("Control+,");
+    await web.getByRole("button", { name: "Backups & reset", exact: true }).click();
     await expect(web.getByText(/Open Settings in the Tuki desktop app/)).toBeVisible();
     await expect(web.getByRole("button", { name: "Export backup" })).toHaveCount(0);
+    await web.getByRole("button", { name: "Chat & dictation", exact: true }).click();
     const recovery = web.locator("#auto-resume");
     await expect(recovery).toBeChecked();
     await recovery.click();
     await desktop.keyboard.press("Control+Comma");
+    await desktop.getByRole("button", { name: "Chat & dictation", exact: true }).click();
     await expect(desktop.locator("#auto-resume")).not.toBeChecked();
     await desktop.locator("#auto-resume").click();
     await expect(recovery).toBeChecked();
+    for (const v of [web, desktop])
+      await v.getByRole("button", { name: "General", exact: true }).click();
     await desktop.getByRole("radio", { name: "Light", exact: true }).click();
     await expect(web.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
     await web.getByRole("radio", { name: "Tuki", exact: true }).click();
@@ -521,6 +530,8 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
       await expect(viewer.getByRole("radio", { name: "Tuki", exact: true })).toBeChecked();
       await expect(viewer.locator("html")).toHaveAttribute("data-theme", "tuki");
     }
+    for (const v of [web, desktop])
+      await v.getByRole("button", { name: "Lab", exact: true }).click();
     for (const name of ["Workflows", "Scheduled tasks", "Contexts"]) {
       await desktop.getByRole("switch", { name }).click();
       await expect(web.getByRole("switch", { name })).toBeChecked();
@@ -559,14 +570,17 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await web.getByRole("button", { name: "Run now" }).click();
     await expect(desktop.getByText("Ready for review?", { exact: true })).toBeVisible();
     await web.keyboard.press("Control+Comma");
+    await web.getByRole("button", { name: "Lab", exact: true }).click();
     const workflows = web.getByRole("switch", { name: "Workflows" });
     await workflows.click();
     await expect(web.getByRole("alert")).toContainText("Finish or cancel active workflows");
     await expect(workflows).toBeChecked();
+    await web.getByRole("button", { name: "Backups & reset", exact: true }).click();
     await web.getByRole("button", { name: "Restore defaults" }).click();
     await expect(web.getByRole("alert")).toHaveCount(0);
     await web.getByRole("button", { name: "Reset settings" }).click();
     await expect(web.getByRole("alert")).toContainText("Finish or cancel active workflows");
+    await web.getByRole("button", { name: "Lab", exact: true }).click();
     const lab = web.getByRole("region", { name: "Lab" });
     await expect(lab.getByRole("switch", { checked: true })).toHaveCount(3);
     await web.keyboard.press("Escape");
@@ -599,12 +613,20 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     ).toBeVisible();
     for (const viewer of [desktop, web]) {
       await viewer.keyboard.press("Control+Comma");
-      await viewer.getByRole("button", { name: "Agent access" }).click();
-      await expect(viewer.getByRole("heading", { name: "Current session" })).toHaveCount(0);
-      await expect(viewer.getByRole("heading", { name: "New threads" })).toHaveCount(0);
-      for (const name of ["Workspace tools", "Browser control"]) {
-        const row = viewer.getByRole("group", { name, exact: true });
-        await expect(row.getByRole("checkbox")).toHaveCount(2);
+      await viewer.getByRole("button", { name: "Permissions" }).click();
+      for (const scope of ["This session", "New threads"]) {
+        const group = viewer
+          .locator(".prefs-section")
+          .filter({ has: viewer.getByRole("heading", { name: scope }) })
+          .last();
+        await expect(group.getByRole("checkbox")).toHaveCount(2);
+        for (const tool of ["Browser control", "Workspace tools"])
+          await expect(
+            group.getByRole("checkbox", {
+              name: tool + " for " + scope.toLowerCase(),
+              exact: true,
+            }),
+          ).toBeVisible();
       }
     }
     const tools = web.getByLabel("Workspace tools for this session");
@@ -644,6 +666,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
     }, backup);
     await desktop.keyboard.press("Control+,");
+    await desktop.getByRole("button", { name: "Backups & reset", exact: true }).click();
     await desktop.getByRole("button", { name: "Export backup" }).click();
     await expect(desktop.getByText("Backup saved to " + backup)).toBeVisible();
     const saved = await readFile(backup, "utf8");
@@ -689,7 +712,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await fresh.goto(link);
     await expect(fresh.locator("html")).toHaveAttribute("data-theme", "lagoon");
     await fresh.keyboard.press("Control+Comma");
-    await fresh.getByRole("button", { name: "Agent access" }).click();
+    await fresh.getByRole("button", { name: "Permissions" }).click();
     await expect(fresh.getByLabel("Workspace tools for this session")).toBeDisabled();
     await expect(fresh.getByLabel("Workspace tools for new threads")).not.toBeChecked();
     await fresh.keyboard.press("Escape");

@@ -27,7 +27,10 @@ test("Lab updates open commands and workspace views across desktop and web", asy
     await expect(command(name)).toHaveCount(0);
   }
 
+  await expect(web.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   await web.keyboard.press("Control+Comma");
+  await expect(web.getByRole("navigation", { name: "Preferences" })).toBeVisible();
+  await web.getByRole("button", { name: "Lab", exact: true }).click();
   const lab = web.getByRole("region", { name: "Lab" });
   const expectLabOff = async () => {
     const names = [
@@ -70,6 +73,7 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await desktop.getByRole("button", { name: "Create task" }).click();
   await expect(desktop.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await desktop.keyboard.press("Control+Comma");
+  await desktop.getByRole("button", { name: "Lab", exact: true }).click();
   await expect(desktop.getByRole("button", { name: /^Back to Scheduled tasks/ })).toBeVisible();
   await expect(desktop.getByRole("switch", { name: "Thread profiler" })).toBeChecked();
   await feature("Scheduled tasks").tap();
@@ -84,8 +88,12 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await expect(desktop.getByText("Check links", { exact: true })).toBeVisible();
   await expect(desktop.getByText("Paused", { exact: true })).toBeVisible();
 
+  await web.getByRole("button", { name: "All settings" }).tap();
+  await web.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await web.getByRole("button", { name: "Restore defaults" }).tap();
   await web.getByRole("button", { name: "Reset settings" }).tap();
+  await web.getByRole("button", { name: "All settings" }).tap();
+  await web.getByRole("button", { name: "Lab", exact: true }).click();
   await expectLabOff();
   await expect(shortcuts).toHaveText([/^New thread/, /^Search/]);
   await expect(prompt).toHaveValue("Keep this draft");
@@ -99,8 +107,12 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await command("Apps").click();
   const library = desktop.getByRole("heading", { name: "My apps" });
   await expect(library).toBeVisible();
+  await web.getByRole("button", { name: "All settings" }).tap();
+  await web.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await web.getByRole("button", { name: "Restore defaults" }).tap();
   await web.getByRole("button", { name: "Reset settings" }).tap();
+  await web.getByRole("button", { name: "All settings" }).tap();
+  await web.getByRole("button", { name: "Lab", exact: true }).click();
   await expectLabOff();
   await expect(library).toHaveCount(0);
   await expect(shortcuts).toHaveText([/^New thread/, /^Search/]);

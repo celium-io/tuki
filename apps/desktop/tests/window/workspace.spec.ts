@@ -107,6 +107,7 @@ test("a blank composer stays out of the sidebar and the panel offers keyboard sh
   await page.keyboard.press("Control+Backquote");
   await expect(page.locator(".side-view")).toHaveCount(0);
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
   const contexts = page.getByRole("switch", { name: "Contexts" });
   await contexts.click();
   await expect(contexts).toBeChecked();

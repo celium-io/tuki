@@ -229,6 +229,7 @@ test.describe("Linked boards", () => {
         await addThreads(workspace, desktop, [desktop]);
         const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
         await button(desktop, "Settings").click();
+        await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
         await desktop
           .getByLabel("Private host link")
           .fill(invitation.replace("https://studio.example.org", studio.remote));
@@ -1313,6 +1314,7 @@ test("removing and reopening a project keeps an older private sketch across relo
     );
   }, ids.map);
   await desktop.keyboard.press("Control+Comma");
+  await desktop.getByRole("button", { name: "Projects", exact: true }).click();
   const settings = desktop.getByRole("region", { name: "Projects" });
   await settings.getByRole("button", { name: "Remove project" }).click();
   await desktop
@@ -1761,7 +1763,7 @@ test("moving an agent diagram in the editor keeps its label and arrow attached",
   await message.press("Enter");
   await expect(desktop.getByText("Received: Plan the trail", { exact: true })).toBeVisible();
   await desktop.keyboard.press("Control+Comma");
-  await button(desktop, "Agent access").click();
+  await button(desktop, "Permissions").click();
   const tools = desktop.getByLabel("Workspace tools for this session");
   if (!(await tools.isChecked())) await tools.click();
   await expect(tools).toBeChecked();

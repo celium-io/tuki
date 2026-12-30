@@ -1,3 +1,5 @@
+import { useState } from "react";
+import type { Page } from "../app/Navigation";
 import { expect, fn, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { PreferencesPage } from "./PreferencesPage";
@@ -23,7 +25,19 @@ const meta = preview.meta({
 });
 
 export const Preferences = meta.story({
-  render: () => <PreferencesPage page="settings" onClose={noop} onPage={switchPage} />,
+  render: function PreferencesStory() {
+    const [page, setPage] = useState<Page>("settings");
+    return (
+      <PreferencesPage
+        page={page}
+        onClose={noop}
+        onPage={(v) => {
+          setPage(v);
+          switchPage(v);
+        }}
+      />
+    );
+  },
   play: async ({ canvas, userEvent }) => {
     const destination = within(canvas.getByRole("group", { name: "Open web links in" }));
     await expect(destination.getByRole("button", { name: "Sidebar browser" })).toHaveAttribute(
@@ -35,12 +49,13 @@ export const Preferences = meta.story({
       type: "preferences",
       changes: { openLinksExternally: true },
     });
-    await expect(canvas.getByRole("button", { name: "Settings" })).toHaveAttribute(
+    await expect(canvas.getByRole("button", { name: "General" })).toHaveAttribute(
       "aria-current",
       "page",
     );
     await expect(canvas.queryByRole("button", { name: "Workflows" })).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Scheduled tasks" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Lab" }));
     for (const [name, changes, error] of [
       ["Thread profiler", { labThreadProfiler: true }, "Permission denied."],
       ["Scheduled tasks", { labScheduledTasks: true }, "Settings could not be saved."],
@@ -52,10 +67,11 @@ export const Preferences = meta.story({
       await expect(await canvas.findByRole("alert")).toHaveTextContent(error);
       await expect(control).not.toBeChecked();
     }
-    await userEvent.click(canvas.getByRole("button", { name: "Agent access" }));
-    await expect(switchPage).toHaveBeenCalledWith("access");
-    await userEvent.click(canvas.getByRole("button", { name: "Agent Providers" }));
-    await expect(switchPage).toHaveBeenCalledWith("agents");
+    await userEvent.click(canvas.getByRole("button", { name: "Permissions" }));
+    await expect(switchPage).toHaveBeenCalledWith("permissions");
+    request.mockResolvedValueOnce([]);
+    await userEvent.click(canvas.getByRole("button", { name: "Providers & accounts" }));
+    await expect(switchPage).toHaveBeenCalledWith("providers");
   },
 });
 export const UsageHistory = meta.story({

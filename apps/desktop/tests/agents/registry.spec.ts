@@ -32,10 +32,10 @@ test("registry agent works across defaults, skills, subthreads, reconnect and di
   await page.keyboard.press("Escape");
   await expect(page.locator(".message.user")).toHaveCount(0);
   await page.keyboard.press("Control+Comma");
-  await button("Agent Providers").click();
-  await expect(page.getByText("Demo ACP", { exact: true })).toBeVisible();
-  await button("Settings").click();
-  await page.locator("#project-scope").selectOption(workspace);
+  await button("Providers & accounts").click();
+  await expect(page.getByRole("region", { name: "Demo ACP", exact: true })).toBeVisible();
+  await button("Projects").click();
+  await expect(page.locator("#display-project")).toHaveAttribute("title", workspace);
   await page.locator("#default-provider").selectOption("registry-demo");
   await page.keyboard.press("Escape");
   await button("New thread in workspace").click();
@@ -55,7 +55,7 @@ test("registry agent works across defaults, skills, subthreads, reconnect and di
   await expect(page.getByText("Session test-session")).toBeVisible();
   await expect(button("Send message")).toBeVisible();
   await page.keyboard.press("Control+Comma");
-  await button("Agent Providers").click();
+  await button("Providers & accounts").click();
   await button("Demo ACP options").click();
   await page.getByRole("menuitem", { name: "Disable" }).click();
   await expect(button("Enable")).toBeVisible();
@@ -70,9 +70,9 @@ test("registry agent works across defaults, skills, subthreads, reconnect and di
   await send("disabled agent");
   await expect(prompt()).toHaveValue("disabled agent");
   await expect(button("Send message")).toBeDisabled();
-  await expect(page.getByText(/Enable this agent in Settings/)).toBeVisible();
+  await expect(page.getByText(/Enable this agent to continue/)).toBeVisible();
   await page.keyboard.press("Control+Comma");
-  await button("Agent Providers").click();
+  await button("Providers & accounts").click();
   await button("Enable").click();
   await expect(button("Demo ACP options")).toBeVisible();
   await page.keyboard.press("Escape");

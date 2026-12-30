@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { PreferencesPage } from "./PreferencesPage";
+import type { Page } from "../app/Navigation";
 import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Settings } from "./Settings";
@@ -17,7 +20,7 @@ const meta = preview.meta({
   title: "Preferences/Settings",
   component: Settings,
   parameters: { layout: "fullscreen" },
-  args: { projects: ["D:/projects/trails", "D:/projects/atlas"] },
+  args: { page: "general" },
   beforeEach() {
     const previous = localStorage.getItem(alertKey);
     const preview = localStorage.getItem(previewKey);
@@ -34,8 +37,9 @@ const meta = preview.meta({
     };
   },
   decorators: [
-    function Device(Story) {
+    function Device(Story, context) {
       useAppearance();
+      if (context.id === "preferences-settings--search-settings") return <Story />;
       return (
         <div className="prefs" style={{ display: "block", height: "100vh", overflow: "auto" }}>
           <div className="prefs-body">
@@ -145,24 +149,26 @@ export const NotificationsUnavailable = meta.story({
 });
 
 export const SearchSettings = meta.story({
+  render: function SearchStory() {
+    const [page, setPage] = useState<Page>("settings");
+    return <PreferencesPage page={page} onPage={setPage} onClose={() => {}} />;
+  },
   play: async ({ canvas, userEvent }) => {
     const input = canvas.getByRole("searchbox", { name: "Search settings" });
     await userEvent.type(input, "zzzz");
     await expect(canvas.getByText("No matching settings")).toBeVisible();
-    await userEvent.clear(input);
-    await userEvent.type(input, "Tuki");
-    await expect(canvas.getByText("Tuki", { selector: "label" })).toBeVisible();
-    await userEvent.clear(input);
-    await userEvent.type(input, "Ctrl + Enter");
-    await expect(canvas.getByRole("heading", { name: "Composer" })).toBeVisible();
-    await userEvent.clear(input);
-    await userEvent.type(input, "Suggest next prompt");
-    await expect(canvas.getByRole("combobox", { name: /Suggest next prompt/ })).toBeVisible();
-    await userEvent.clear(input);
-    await userEvent.type(input, "Font size");
+    for (const [query, name] of [
+      ["Tuki", "Theme"],
+      ["Ctrl + Enter", "Send message"],
+      ["Suggest next prompt", "Suggest next prompt"],
+      ["Font size", "Chat font size"],
+    ] as const) {
+      await userEvent.clear(input);
+      await userEvent.type(input, query);
+      await userEvent.click(canvas.getByRole("button", { name: new RegExp(name) }));
+      await expect(input).toHaveValue("");
+    }
     await expect(canvas.getByRole("slider")).toBeVisible();
-    await expect(canvas.queryByRole("heading", { name: "Lab" })).toBeNull();
-    await expect(canvas.getByText("No matching settings")).not.toBeVisible();
   },
 });
 export const DeviceDefaults = meta.story({
@@ -186,15 +192,12 @@ export const DeviceDefaults = meta.story({
     await expect(canvas.getByRole("radio", { name: "Tuki" })).toBeChecked();
     await expect(document.documentElement).toHaveAttribute("data-theme", "tuki");
     await expect(canvas.getByRole("slider")).toHaveValue("18");
-    await expect(canvas.getAllByRole("switch", { checked: false })).toHaveLength(7);
-    await expect(canvas.getByRole("switch", { name: "Apps" })).not.toBeChecked();
-    await expect(canvas.getByText(/Open Settings in the Tuki desktop app/)).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Export backup" })).toBeNull();
     await expect(document.documentElement.style.getPropertyValue("--accent")).toBe("");
   },
 });
 
 export const Lab = meta.story({
+  args: { page: "lab" },
   play: async ({ canvas, userEvent }) => {
     const lab = canvas.getByRole("region", { name: "Lab" });
     await expect(lab).toHaveAccessibleDescription(/experimental.*edit files.*agent credits/);
@@ -214,14 +217,6 @@ export const Lab = meta.story({
     await expect(tasks).toBeChecked();
     await expect(workflows).not.toBeChecked();
     await expect(contexts).not.toBeChecked();
-    await userEvent.click(canvas.getByRole("button", { name: "Restore defaults" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
-    await expect(tasks).toBeChecked();
-    await expect(profiler).toBeChecked();
-    await userEvent.click(canvas.getByRole("button", { name: "Restore defaults" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Reset settings" }));
-    await expect(tasks).not.toBeChecked();
-    await expect(profiler).not.toBeChecked();
     workflows.focus();
     await userEvent.keyboard(" ");
     await expect(workflows).toBeChecked();
@@ -232,6 +227,7 @@ export const Lab = meta.story({
 });
 
 export const ThreadProfiler = meta.story({
+  args: { page: "lab" },
   beforeEach() {
     const previous = window.tuki;
     Object.assign(window, {
@@ -311,6 +307,7 @@ function projectDisplay(state: "new" | "custom" | "pending" | "rejected" | "offl
 }
 
 export const ProjectDisplaySaved = meta.story({
+  args: { page: "projects" },
   beforeEach() {
     const restore = projectDisplay("new")();
     const root = "\\\\?\\UNC\\wsl.localhost\\Example\\home\\demo\\garden";
@@ -325,7 +322,9 @@ export const ProjectDisplaySaved = meta.story({
   play: async ({ canvas, userEvent }) => {
     const region = canvas.getByRole("region", { name: "Projects" });
     const form = within(region);
-    await expect(form.getAllByRole("option")).toHaveLength(2);
+    await expect(
+      within(form.getByRole("combobox", { name: "Project" })).getAllByRole("option"),
+    ).toHaveLength(2);
     const label = "\\\\wsl.localhost\\Example\\home\\demo\\garden";
     await expect(form.getByRole("combobox", { name: "Project" })).toHaveAttribute("title", label);
     await expect(form.getByRole("option", { name: /Garden plan/ })).toHaveTextContent(
@@ -351,12 +350,10 @@ export const ProjectDisplaySaved = meta.story({
       icon: "🚀",
     });
     // The new-thread defaults read the confirmed preferences, independently of the editor.
-    const defaults = within(canvas.getByLabelText(/Apply to/));
-    await expect(defaults.getByRole("option", { name: /^Atlas/ })).toHaveValue(atlas);
+    const defaults = within(form.getByRole("combobox", { name: "Project" }));
+    await expect(defaults.getByRole("option", { name: /^Atlas/ })).toHaveValue("maps");
     usePreferences.setState(launch);
-    await expect(await defaults.findByRole("option", { name: /^🚀 Launch map/ })).toHaveValue(
-      atlas,
-    );
+    await expect(await defaults.findByRole("option", { name: /^Launch map/ })).toHaveValue("maps");
     await expect(form.getByRole("combobox", { name: "Project" })).toHaveValue("maps");
     await expect(form.getByRole("radio", { name: "Rocket" })).toBeChecked();
     await expect(form.getByRole("button", { name: "Save changes" })).toBeDisabled();
@@ -365,6 +362,7 @@ export const ProjectDisplaySaved = meta.story({
 });
 
 export const ProjectDisplayCleared = meta.story({
+  args: { page: "projects" },
   beforeEach: projectDisplay("custom"),
   play: async ({ canvas, userEvent }) => {
     const region = canvas.getByRole("region", { name: "Projects" });
@@ -383,8 +381,8 @@ export const ProjectDisplayCleared = meta.story({
       icon: null,
     });
     usePreferences.setState({ projectTitles: {}, projectIcons: {} });
-    const defaults = within(canvas.getByLabelText(/Apply to/));
-    await expect(await defaults.findByRole("option", { name: /^Atlas/ })).toHaveValue(atlas);
+    const defaults = within(form.getByRole("combobox", { name: "Project" }));
+    await expect(await defaults.findByRole("option", { name: /^Atlas/ })).toHaveValue("maps");
     await expect(form.getByRole("textbox", { name: "Display name" })).toHaveValue("");
     await expect(form.getByRole("radio", { name: "Default folder" })).toBeChecked();
     region.scrollIntoView({ block: "center" });
@@ -392,6 +390,7 @@ export const ProjectDisplayCleared = meta.story({
 });
 
 export const ProjectDisplayPending = meta.story({
+  args: { page: "projects" },
   beforeEach: projectDisplay("pending"),
   play: async ({ canvas, userEvent }) => {
     const region = canvas.getByRole("region", { name: "Projects" });
@@ -440,6 +439,7 @@ export const ProjectDisplayRejected = meta.story({
 });
 
 export const ProjectDisplayOffline = meta.story({
+  args: { page: "projects" },
   beforeEach: projectDisplay("offline"),
   play: async ({ canvas, userEvent }) => {
     const region = canvas.getByRole("region", { name: "Projects" });
@@ -455,7 +455,7 @@ export const ProjectDisplayOffline = meta.story({
 });
 
 export const ProjectDisplayEmpty = meta.story({
-  args: { projects: [] },
+  args: { page: "projects" },
   beforeEach: projectDisplay("empty"),
   play: async ({ canvas }) => {
     const region = canvas.getByRole("region", { name: "Projects" });
@@ -486,16 +486,10 @@ export const SavedPalette = meta.story({
   play: async ({ canvas, userEvent }) => {
     const root = document.documentElement;
     const saved = canvas.getByRole("radio", { name: "lagoon" });
-    const search = canvas.getByRole("searchbox", { name: "Search settings" });
-    await userEvent.type(search, "LAGOON");
-    await expect(canvas.getByText("lagoon", { selector: "label" })).toBeVisible();
-    await userEvent.clear(search);
     await expect(saved).toBeChecked();
     await expect(root).toHaveAttribute("data-appearance", "light");
     await expect(root.style.getPropertyValue("--accent")).toBe("#067787");
-    await expect(canvas.getByRole("option", { name: /ME Map editor/ })).toHaveValue(
-      "D:/projects/atlas",
-    );
+
     await userEvent.click(canvas.getByRole("radio", { name: "Tuki" }));
     await expect(root).toHaveAttribute("data-theme", "tuki");
     await expect(root.style.getPropertyValue("--accent")).toBe("");
@@ -514,6 +508,7 @@ export const SavedPalette = meta.story({
   },
 });
 export const UnavailableDefault = meta.story({
+  args: { page: "providers" },
   beforeEach() {
     const agents = useAgents.getState();
     setInstalled(localHost, [], ["codex"]);
@@ -532,20 +527,23 @@ export const UnavailableDefault = meta.story({
 });
 
 export const ProjectOverride = meta.story({
+  beforeEach: projectDisplay("new"),
+  args: { page: "projects" },
   play: async ({ canvas, userEvent }) => {
-    const recovery = canvas.getByRole("checkbox", {
-      name: /Automatically resume interrupted threads/,
-    });
-    await expect(recovery).toBeChecked();
-    await userEvent.click(recovery);
-    await expect(recovery).not.toBeChecked();
-    await userEvent.selectOptions(canvas.getByLabelText(/Apply to/), "D:/projects/atlas");
+    await userEvent.selectOptions(canvas.getByLabelText("Project", { exact: true }), "maps");
     await userEvent.selectOptions(canvas.getByLabelText(/Default provider/), "codex");
-    await expect(canvas.getByLabelText(/Default provider/)).toHaveValue("codex");
+    await expect(window.tuki.remote.request).toHaveBeenCalledWith({
+      type: "setProjectProvider",
+      root: atlas,
+      provider: "codex",
+    });
+    usePreferences.setState({ overrides: { [atlas]: "codex" } });
+    await waitFor(() => expect(canvas.getByLabelText(/Default provider/)).toHaveValue("codex"));
   },
 });
 
 export const NoAgents = meta.story({
+  args: { page: "providers" },
   beforeEach() {
     const previous = useAgents.getState();
     setInstalled(localHost, [], []);
@@ -572,6 +570,7 @@ function rejectChange() {
 }
 
 export const LabChangeRejected = meta.story({
+  args: { page: "lab" },
   beforeEach: rejectChange,
   play: async ({ canvas, userEvent }) => {
     const workflows = canvas.getByRole("switch", { name: "Workflows" });
@@ -587,6 +586,7 @@ export const LabChangeRejected = meta.story({
 });
 
 export const ResetConfirmation = meta.story({
+  args: { page: "backups" },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Restore defaults" }));
     await expect(
@@ -600,6 +600,7 @@ export const ResetConfirmation = meta.story({
 });
 
 export const ResetRejected = meta.story({
+  args: { page: "backups" },
   beforeEach: rejectChange,
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Restore defaults" }));
@@ -609,7 +610,7 @@ export const ResetRejected = meta.story({
     });
     const error = await canvas.findByRole("alert");
     await expect(error).toHaveTextContent("Finish active runs");
-    await expect(canvas.getByRole("switch", { name: "Workflows" })).toBeChecked();
+    await expect(usePreferences.getState().labWorkflows).toBe(true);
     await expect(canvas.getByRole("button", { name: "Restore defaults" })).toBeEnabled();
     error.scrollIntoView({ block: "center" });
   },

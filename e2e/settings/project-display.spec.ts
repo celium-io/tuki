@@ -6,6 +6,29 @@ import { test } from "../fixtures/scripted-workspace.ts";
 const project = (page: Page) => page.locator(".center .crumb span");
 const heading = (page: Page) => page.locator(".welcome h1").getByRole("button");
 
+test("project menu opens the requested project and settings follow the available width", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  await page.getByRole("button", { name: "New project", exact: true }).click();
+  await page.getByRole("textbox", { name: "Project name" }).fill("Orchard");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByRole("button", { name: "Project actions for Orchard" })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Project actions for " + basename(workspace.dir) })
+    .click();
+  await page.getByRole("menuitem", { name: "Project settings", exact: true }).click();
+  const shell = page.locator(".settings-shell");
+  await expect(page.locator("#display-project")).toHaveAttribute("title", workspace.dir);
+  await shell.evaluate((el) => (el.style.width = "355px"));
+  await expect(page.getByRole("navigation", { name: "Preferences" })).toBeHidden();
+  await page.getByRole("button", { name: "All settings" }).click();
+  await page.getByRole("button", { name: "Permissions", exact: true }).click();
+  await expect(page.getByLabel("Browser control for new threads")).toBeVisible();
+  expect(await shell.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await shell.evaluate((el) => (el.style.width = ""));
+  await expect(page.getByRole("navigation", { name: "Preferences" })).toBeVisible();
+});
 test("removing and reopening a project updates Settings in both windows", async ({
   workspace,
   page,
@@ -13,7 +36,10 @@ test("removing and reopening a project updates Settings in both windows", async 
   const desktop = await workspace.open(peer);
   const settings = (viewer: Page) => viewer.getByRole("region", { name: "Projects" });
   const name = (viewer: Page) => settings(viewer).getByRole("textbox", { name: "Display name" });
-  for (const viewer of [desktop, page]) await viewer.keyboard.press("Control+Comma");
+  for (const viewer of [desktop, page]) {
+    await viewer.keyboard.press("Control+Comma");
+    await viewer.getByRole("button", { name: "Projects", exact: true }).click();
+  }
   await name(desktop).fill("Lake trails");
   await settings(desktop).getByRole("button", { name: "Save changes" }).click();
   await expect(name(page)).toHaveValue("Lake trails");
@@ -66,7 +92,10 @@ test("reverted display edits follow the other viewer's next save", async ({ work
   const name = (viewer: Page) => form(viewer).getByRole("textbox", { name: "Display name" });
   const icon = (viewer: Page, name: string) => form(viewer).getByRole("radio", { name });
   const save = (viewer: Page) => form(viewer).getByRole("button", { name: "Save changes" });
-  for (const viewer of [desktop, page]) await viewer.keyboard.press("Control+Comma");
+  for (const viewer of [desktop, page]) {
+    await viewer.keyboard.press("Control+Comma");
+    await viewer.getByRole("button", { name: "Projects", exact: true }).click();
+  }
   await name(page).fill("Notes");
   await name(page).clear();
   await icon(page, "Default folder").press("ArrowRight");
@@ -109,6 +138,7 @@ for (const client of ["Electron", "web"]) {
 
     // Give the neighboring project its own overrides so replacing the entire map fails.
     await editor.keyboard.press("Control+Comma");
+    await editor.getByRole("button", { name: "Projects", exact: true }).click();
     await expect(select.locator("option:checked")).toContainText(basename(workspace.dir));
     await name.fill(neighbor);
     await rocket.check();
@@ -177,6 +207,7 @@ for (const client of ["Electron", "web"]) {
     await expect(heading(editor)).toHaveAccessibleName(neighbor);
     await expect(project(editor)).toHaveAttribute("title", workspace.dir);
     await editor.keyboard.press("Control+Comma");
+    await editor.getByRole("button", { name: "Projects", exact: true }).click();
     await select.selectOption(id);
     await expect(name).toHaveValue(alias);
     await expect(rocket).toBeChecked();
@@ -225,8 +256,12 @@ test("a late display save preserves typing after reopening Settings", async ({
     };
   });
   const name = page.getByRole("textbox", { name: "Display name" });
-  const settings = () => page.keyboard.press("Control+Comma");
+  const settings = async () => {
+    await page.keyboard.press("Control+Comma");
+    await page.getByRole("button", { name: "Projects", exact: true }).click();
+  };
   await desktop.keyboard.press("Control+Comma");
+  await desktop.getByRole("button", { name: "Projects", exact: true }).click();
   await settings();
   await name.fill("Map");
   await page

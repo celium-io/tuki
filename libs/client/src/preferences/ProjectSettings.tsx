@@ -1,3 +1,4 @@
+import { DefaultProvider } from "./DefaultProvider";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 const useName = editorDrafts<string>();
 const useIcon = editorDrafts<string>();
@@ -36,20 +37,20 @@ function folderLabel(root: string) {
   return "\\\\" + rest;
 }
 
-export function ProjectSettings() {
+export function ProjectSettings({ initialProject }: { initialProject?: string }) {
   const { addProject } = useChatActions();
   const removed = usePreferences((s) => s.removedProjects);
   const [error, setError] = useState("");
   const folders = useChats((s) => s.projectFolders);
   const active = useChats((s) => s.threads[s.selected]?.workspace);
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState(initialProject);
   const projects = folders?.filter((f): f is Project => f.primary && f.id !== null) ?? [];
   const root = primaryRoot(folders, active ?? "");
   const project =
     projects.find((p) => p.id === selected) ?? projects.find((p) => p.root === root) ?? projects[0];
   return (
-    <section className="prefs-section" aria-labelledby="projects-heading">
-      <h2 id="projects-heading">Projects</h2>
+    <section className="prefs-section" aria-label="Projects">
+      <h2>Project details</h2>
       {project ? (
         <ProjectDisplay
           key={project.id}
@@ -100,6 +101,10 @@ function ProjectDisplay({
   select: (id: string) => void;
 }) {
   const host = useHost();
+  const folders = useChats((s) => s.projectFolders);
+  const children = folders?.filter((f) => f.id === project.id && !f.primary) ?? [];
+  const [child, setChild] = useState("");
+  const scope = children.some((f) => f.root === child) ? child : project.root;
   const revision = useChats((s) => s.resourceRevision);
   const [removal, setRemoval] = useState<ProjectRemoval>();
   const titles = usePreferences((s) => s.projectTitles);
@@ -142,94 +147,121 @@ function ProjectDisplay({
     }
   }
   return (
-    <form
-      className="project-display"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <div className="prefs-field">
-        <label htmlFor="display-project">Project</label>
-        <select
-          id="display-project"
-          value={project.id}
-          title={folderLabel(project.root)}
-          disabled={saving || changed}
-          onChange={(event) => select(event.target.value)}
-        >
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {titles[p.root] ?? p.name} — {folderLabel(p.root)}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="prefs-field">
-        <label htmlFor="project-name">Display name</label>
-        <input
-          id="project-name"
-          dir="auto"
-          value={name ?? savedTitle}
-          placeholder={project.name}
-          disabled={saving}
-          onChange={({ target }) => setName(target.value === savedTitle ? undefined : target.value)}
-          onBlur={() => {
-            if (title === savedTitle) setName(undefined);
-          }}
-        />
-      </div>
-      <div className="prefs-field">
-        <span id="project-icon-label">Project icon</span>
-        <div
-          className="prefs-choice project-icons"
-          role="radiogroup"
-          aria-labelledby="project-icon-label"
-        >
-          {choices.map(([value, label]) => (
-            <label key={value} title={label}>
-              <input
-                type="radio"
-                name="project-icon"
-                aria-label={label}
-                value={value}
-                checked={chosen === value}
-                disabled={saving}
-                onChange={() => setIcon(value === savedIcon ? undefined : value)}
-              />
-              {value ? <span aria-hidden="true">{value}</span> : <Folder />}
-            </label>
-          ))}
+    <>
+      {" "}
+      <form
+        data-setting="display"
+        className="project-display"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="prefs-field">
+          <label htmlFor="display-project">Project</label>
+          <select
+            id="display-project"
+            value={project.id}
+            title={folderLabel(project.root)}
+            disabled={saving || changed}
+            onChange={(event) => select(event.target.value)}
+          >
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {titles[p.root] ?? p.name} — {folderLabel(p.root)}
+              </option>
+            ))}
+          </select>
         </div>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {removal && <RemoveProject project={removal} close={() => setRemoval(undefined)} />}
-      {guard.dialog}
-      <div className="row">
-        {revision && host.platform.capabilities.manageHost && !changed && (
-          <button
-            className="soft-btn"
-            type="button"
-            disabled={saving || offline}
-            onClick={() => setRemoval({ ...project, revision, title: savedTitle || project.name })}
-          >
-            Remove project
-          </button>
-        )}
-        {changed && (
-          <button
-            className="soft-btn"
-            type="button"
+        <div className="prefs-field">
+          <label htmlFor="project-name">Display name</label>
+          <input
+            id="project-name"
+            dir="auto"
+            value={name ?? savedTitle}
+            placeholder={project.name}
             disabled={saving}
-            onClick={() => guard.confirm(cancel)}
+            onChange={({ target }) =>
+              setName(target.value === savedTitle ? undefined : target.value)
+            }
+            onBlur={() => {
+              if (title === savedTitle) setName(undefined);
+            }}
+          />
+        </div>
+        <div className="prefs-field">
+          <span id="project-icon-label">Project icon</span>
+          <div
+            className="prefs-choice project-icons"
+            role="radiogroup"
+            aria-labelledby="project-icon-label"
           >
-            Cancel
+            {choices.map(([value, label]) => (
+              <label key={value} title={label}>
+                <input
+                  type="radio"
+                  name="project-icon"
+                  aria-label={label}
+                  value={value}
+                  checked={chosen === value}
+                  disabled={saving}
+                  onChange={() => setIcon(value === savedIcon ? undefined : value)}
+                />
+                {value ? <span aria-hidden="true">{value}</span> : <Folder />}
+              </label>
+            ))}
+          </div>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {removal && <RemoveProject project={removal} close={() => setRemoval(undefined)} />}
+        {guard.dialog}
+        <div className="row">
+          {revision && host.platform.capabilities.manageHost && !changed && (
+            <button
+              className="soft-btn"
+              type="button"
+              disabled={saving || offline}
+              onClick={() =>
+                setRemoval({ ...project, revision, title: savedTitle || project.name })
+              }
+            >
+              Remove project
+            </button>
+          )}
+          {changed && (
+            <button
+              className="soft-btn"
+              type="button"
+              disabled={saving}
+              onClick={() => guard.confirm(cancel)}
+            >
+              Cancel
+            </button>
+          )}
+          <button className="primary-btn" disabled={saving || offline || !changed}>
+            {saving ? "Saving…" : "Save changes"}
           </button>
+        </div>
+      </form>
+      <section className="prefs-section">
+        <h2>
+          New threads <small>{titles[project.root] ?? project.name}</small>
+        </h2>
+        {!!children.length && (
+          <div className="prefs-field">
+            <label htmlFor="project-scope">Folder</label>
+            <select id="project-scope" value={scope} onChange={(e) => setChild(e.target.value)}>
+              <option value={project.root}>Project default</option>
+              {children.map((f) => (
+                <option key={f.root} value={f.root}>
+                  {folderLabel(f.root)}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
-        <button className="primary-btn" disabled={saving || offline || !changed}>
-          {saving ? "Saving…" : "Save changes"}
-        </button>
-      </div>
-    </form>
+        <DefaultProvider scope={scope} />
+      </section>
+    </>
   );
 }

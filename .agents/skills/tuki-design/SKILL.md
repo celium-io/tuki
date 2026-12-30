@@ -7,6 +7,10 @@ description: Design and review Tuki interfaces and branding. Use for workspace l
 
 Start with the nearest existing control and its [Storybook story](../../../DEVELOPMENT.md#storybook). Identify what the user needs to choose, what changes after the action and which state must stay visible.
 
+## Settings navigation
+
+Use [settings page IDs](../../../libs/client/src/preferences/settingsPages.ts) for chat links with destinations such as `#settings/providers`. Links only open a page. Keep the destination local to this viewer and leave restricted viewers with readable text. Check the [chat journey](../../../e2e/conversations/readability.spec.ts) and search by control name in the [composer journey](../../../e2e/conversations/composer.spec.ts). A navigation callback once invalidated the memoized sidebar on each keystroke. Keep it stable and check neighboring thread reads in the Application story.
+
 ## Dialog focus
 
 Opening a review once focused the first trash button, so a second Enter erased a private comment. Focus the heading when the first control deletes work. In [plan comments](../../../e2e/conversations/plan-comments.spec.ts), repeat Enter, distinguish two notes on one step by name and description, then check focus after cancellation and removal. On a phone, Back should dismiss only the confirmation.
