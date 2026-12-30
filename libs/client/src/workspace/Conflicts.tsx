@@ -271,6 +271,7 @@ export function Conflicts({
           <GitHelp
             threadId={threadId}
             root={root}
+            target={target}
             operation={operationNames[operation]}
             done={() => done("Added the request to your draft. Review before sending.")}
           />

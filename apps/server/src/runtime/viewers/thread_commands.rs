@@ -72,7 +72,13 @@ impl Hub {
         ) {
             self.require_thread_folder(&id).await?;
         }
-        let mut d = if let SetOrganization {
+        let mut d = if let AppendDiffComments {
+            tracked_id: Some(tracked),
+            ..
+        } = &action
+        {
+            self.tracked_draft(&v.selected, &id, tracked).await?
+        } else if let SetOrganization {
             state: tuki_protocol::ThreadOrganization::Settled,
             review,
             ..
@@ -443,7 +449,9 @@ impl Hub {
                 v.previous.invalidate_draft(&id);
                 return Ok(());
             }
-            AppendDiffComments { draft, feedback } => {
+            AppendDiffComments {
+                draft, feedback, ..
+            } => {
                 if v.selected != id {
                     return Err("Select this thread first.".into());
                 }

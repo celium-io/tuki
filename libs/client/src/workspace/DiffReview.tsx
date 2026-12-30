@@ -17,6 +17,7 @@ import {
   type DiffLine,
   type DiffComment,
 } from "./diffComments";
+import { checkoutDescription, checkoutDestination } from "./checkoutPath";
 import { hasWorkspaceCode, useHost } from "../host/host";
 import { editSource, useDiffDraft } from "../host/UnsavedEdits";
 import { CommentForm, focusScrollableQuote, useCommentForm } from "../chat/CommentForm";
@@ -108,7 +109,11 @@ export function useDiffReview(
   const [error, setError] = useState("");
   const checking = draft?.saving;
   const message = useChats((s) => (open ? s.threads[threadId]?.draft : undefined)) ?? "";
-  const folder = repository ? root.split(/[/\\]/).at(-1) : undefined;
+  const workspace = useChats((s) =>
+    open && repository ? s.threads[threadId]?.workspace : undefined,
+  );
+  const description = workspace && checkoutDescription(workspace, root);
+  const folder = description && description + ".";
   const sizeError =
     open === "review" && !checking ? diffSizeError(diffBudget(message, notes, folder)) : undefined;
   const mounted = useRef(false);
@@ -194,21 +199,17 @@ export function useDiffReview(
       if (outdated.size) return;
       const state = host.chats.getState();
       const thread = state.threads[threadId];
-      const currentRoot =
-        thread && repository
-          ? host.preferences
-              .getState()
-              .trackedRepositories[thread.workspace]?.find((item) => item.id === repository.id)
-              ?.path
-          : thread?.workspace;
-      if (
-        state.disconnected ||
-        !thread ||
-        state.selected !== threadId ||
-        thread.archived ||
-        currentRoot !== root
-      ) {
+      if (state.disconnected || !thread || state.selected !== threadId || thread.archived) {
         setError("Reopen Changes in this thread and try again.");
+        return;
+      }
+      const checkout = checkoutDestination(host, threadId, thread.workspace, root, repository);
+      if ("error" in checkout) {
+        setError(checkout.error);
+        return;
+      }
+      if (checkout.description !== description) {
+        setError("Select the repository again in Changes.");
         return;
       }
       saving = true;
@@ -218,6 +219,7 @@ export function useDiffReview(
         handoffPosition: original.handoffPosition,
         action: {
           type: "appendDiffComments",
+          ...(repository && { trackedId: repository.id }),
           draft: original.draft,
           feedback: { repository: folder, comments: submission.comments },
         },

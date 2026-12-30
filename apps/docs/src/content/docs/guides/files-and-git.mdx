@@ -19,7 +19,7 @@ Your marks stay on this device. To see the full patch, choose **Show Git headers
 
 1. Choose a changed line’s bubble. Type feedback and choose **Add comment** or press **Ctrl+Enter** (**Cmd+Enter** on Mac). The bubble fills.
 2. Open **Review comments**. Edit with the pencil. After **Escape**, choose **Keep editing**. Select the bin, then **Keep comment** or **Remove comment**.
-3. Choose **Add to draft**. Review the message before sending.
+3. Choose **Add to draft**. Before sending, check the tracked repository path relative to the conversation folder.
 
 <GuideShot src="/images/diff-comment.png" width={860} height={490} alt="A filled bubble marks the added line with feedback. Review comments shows one note." />
 
@@ -63,6 +63,6 @@ The commit stays on your computer until you [push the branch](/guides/remotes#pu
 
 ## If Tuki blocks the commit
 
-If a Git hook fails, choose **Show output** and read the last lines. **Ask agent to fix** drafts a message. Check for private information before sending.
+If a hook fails, choose **Show output**. **Ask agent to fix** drafts a message. Check the [tracked folder](/guides/remotes#track-another-repository) and remove private output before sending.
 
 After **Cancel Git operation**, check the branch before you retry. The commit may have gone through.

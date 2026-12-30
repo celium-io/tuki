@@ -168,6 +168,7 @@ function Panel({
               <GitHelp
                 threadId={threadId}
                 root={root}
+                target={workspace.repository}
                 failure={notice.text}
                 done={() =>
                   setNotice({ text: "Added the error to your draft. Review before sending." })

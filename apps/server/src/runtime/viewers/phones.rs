@@ -393,7 +393,11 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         } => true,
         Cmd::Thread {
             thread_id,
-            action: AppendDiffComments { .. } | AppendPlanComments { .. },
+            action:
+                AppendDiffComments {
+                    tracked_id: None, ..
+                }
+                | AppendPlanComments { .. },
             ..
         } => thread_id == selected,
         Cmd::Thread {

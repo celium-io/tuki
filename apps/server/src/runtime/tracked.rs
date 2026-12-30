@@ -58,7 +58,7 @@ pub(super) enum Membership {
     Untrack(String),
 }
 
-pub(super) async fn validate_repository(root: &str) -> Result<()> {
+async fn direct_folder(root: &str) -> Result<()> {
     let path = Path::new(root);
     let real = tokio::fs::canonicalize(path).await.map_err(|_| STALE)?;
     let native = real.to_str().ok_or(STALE)?;
@@ -67,10 +67,17 @@ pub(super) async fn validate_repository(root: &str) -> Result<()> {
     } else {
         native
     };
-    if Path::new(native) != path
-        || !workspace::git(path, &["rev-parse", "--show-prefix"])
-            .await
-            .is_ok_and(|s| s.trim_end_matches(['\r', '\n']).is_empty())
+    if Path::new(native) != path {
+        return Err("Choose a folder without aliases.".into());
+    }
+    Ok(())
+}
+
+pub(super) async fn validate_repository(root: &str) -> Result<()> {
+    direct_folder(root).await?;
+    if !workspace::git(Path::new(root), &["rev-parse", "--show-prefix"])
+        .await
+        .is_ok_and(|s| s.trim_end_matches(['\r', '\n']).is_empty())
     {
         return Err("Choose the root of a Git repository without aliases.".into());
     }
@@ -78,6 +85,27 @@ pub(super) async fn validate_repository(root: &str) -> Result<()> {
 }
 
 impl Hub {
+    pub(super) async fn tracked_draft(
+        &self,
+        selected: &str,
+        thread: &str,
+        tracked: &str,
+    ) -> Result<tokio::sync::MutexGuard<'_, Data>> {
+        let data = self.data.lock().await;
+        let project = data.project_owner(thread)?.to_owned();
+        let root = data.repository_root(thread, Some(tracked))?.to_owned();
+        drop(data);
+        // An agent resolves ".." from its physical working directory.
+        direct_folder(&project).await?;
+        direct_folder(&root).await?;
+        let data = self.data.lock().await;
+        data.check_owner(selected, thread, &project)?;
+        if data.repository_root(thread, Some(tracked))? != root {
+            return Err(STALE.into());
+        }
+        Ok(data)
+    }
+
     pub(super) async fn membership(
         &self,
         selected: &str,
