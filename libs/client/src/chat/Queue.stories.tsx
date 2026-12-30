@@ -182,9 +182,11 @@ export const PhoneHandoffResume = meta.story({
     const resume = canvas.getByRole("button", { name: "Resume queue" });
     await expect(resume).not.toHaveAccessibleDescription();
     useChats.setState({
-      chats: { demo: { ...chat, paused: true, queue: [queued], resumeWithHistory: true } },
+      chats: {
+        demo: { ...chat, paused: true, queue: [queued], resumeHistoryRecipient: "Codex · Work" },
+      },
     });
-    const notice = "Resuming sends queued messages and conversation history to Codex.";
+    const notice = "Resuming sends queued messages and conversation history to Codex · Work.";
     await expect(await canvas.findByText(notice)).toBeVisible();
     await expect(resume).toHaveAccessibleDescription(notice);
   },

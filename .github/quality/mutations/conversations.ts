@@ -181,8 +181,8 @@ export const failures: MutationSuite = {
     {
       spec: failuresClientTest,
       file: shared.snapshots,
-      from: 'chat["resumeWithHistory"] = json!(true);',
-      to: 'chat["resumeWithHistory"] = json!(false);',
+      from: 'chat["resumeHistoryRecipient"] = json!(d.provider_name(&t.meta.provider));',
+      to: 'chat["resumeHistoryRecipient"] = json!("Another agent");',
       pattern: "^switching with history keeps the queue paused until it is resumed$",
       messages: ["Resume must disclose the pending history transfer"],
     },

@@ -68,7 +68,10 @@ export const SignInRequired = meta.story({
 
 export const SignedInWithQueue = meta.story({
   beforeEach: () =>
-    show({ agentFailure: signIn, handoffPosition: 3 }, { ...waiting, resumeWithHistory: true }),
+    show(
+      { agentFailure: signIn, handoffPosition: 3 },
+      { ...waiting, resumeHistoryRecipient: "Codex" },
+    ),
   render: () => <CurrentConversation />,
   play: async ({ canvas, userEvent }) => {
     accountRequest.mockResolvedValueOnce({

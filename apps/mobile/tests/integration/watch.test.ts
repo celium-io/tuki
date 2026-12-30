@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import type { ThreadAction } from "@tuki/protocol";
 import { useServer, connect, latestChat } from "@tuki/testing/workspace-rpc";
 import { createThread, nativeSocket, phoneThreads, startPhoneHost } from "@tuki/testing/phone-host";
 import { type WatchRequest, watchRelay, type WatchView } from "../../watch.ts";
@@ -113,6 +114,50 @@ test("a watch reads, replies and follows the answer without touching the phone o
   assert.equal(back.state, "ready");
   assert.equal(wrist.pings(), before + 1);
   assert.equal(wrist.connections(), 1, "the paired server answered the probe");
+});
+
+test("a watch discloses handoff history before sending waiting messages", async (t) => {
+  const host = await startPhoneHost();
+  t.after(host.stop);
+  const { desktop } = host;
+  const open = await createThread(t, desktop, "Keep this draft");
+  await ready(t, host, open);
+  const wrist = watch(t, host);
+  const act = (action: ThreadAction) => desktop.request({ type: "thread", threadId: open, action });
+  await act({ type: "submit", text: "approval" });
+  await t.waitFor(() => assert.ok(latestChat(desktop, open)?.permissions.length), {
+    timeout: 15000,
+  });
+  await act({ type: "submit", text: "Check the trail" });
+  await act({ type: "stop" });
+  await t.waitFor(() => assert.ok(latestChat(desktop, open)?.canHandoff), { timeout: 15000 });
+  await act({ type: "handoff", from: "claude", provider: "codex" });
+  await t.waitFor(
+    () => assert.ok(desktop.views.some((v) => v.threads?.[open]?.provider === "codex")),
+    { timeout: 15000 },
+  );
+  await ready(t, host, open);
+  const { detail } = await wrist.ask("sync", { open });
+  assert.equal(detail?.held, 1);
+  assert.deepEqual(detail.messages.at(-1), {
+    role: "notice",
+    text: "Sending waiting messages shares conversation history with Codex.",
+  });
+  const reply = await wrist.ask("resume", { open, destination: detail.destination });
+  assert.equal(reply.result, "ok");
+  const sent = await wrist.shows(
+    (view) =>
+      view.detail?.messages.at(-1)?.text.includes("Check the trail") &&
+      view.detail.messages.at(-1)?.role === "agent",
+  );
+  assert.equal(sent.detail?.held, 0);
+  assert.match(
+    sent.detail.messages.at(-1)!.text,
+    /approval.*Permission cancelled.*Check the trail/s,
+  );
+  assert.ok(
+    !sent.detail?.messages.some((message) => message.text.includes("Sending waiting messages")),
+  );
 });
 
 test("a watch may deny but never approve output and locations without tool input", async (t) => {

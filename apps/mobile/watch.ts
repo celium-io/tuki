@@ -217,13 +217,23 @@ function ask(request: Permission | Question): WatchAsk {
   };
 }
 
-function messages(entries: Entry[], sending: { text: string }[], failure?: string) {
+function messages(
+  entries: Entry[],
+  sending: { text: string }[],
+  failure?: string,
+  recipient?: string,
+) {
   type Message = NonNullable<WatchView["detail"]>["messages"][number];
   const recent = sending.slice(-messageCount).map(({ text }): Message => ({
     role: "user",
     text: cut(plain(text), messageLimit),
   }));
   if (failure) recent.push({ role: "notice", text: cut(failure, messageLimit) });
+  if (recipient)
+    recent.push({
+      role: "notice",
+      text: `Sending waiting messages shares conversation history with ${recipient}.`,
+    });
   for (let i = entries.length - 1; i >= 0 && recent.length < messageCount; i--) {
     const entry = entries[i]!;
     if (entry.type !== "user" && entry.type !== "agent" && entry.type !== "notice") continue;
@@ -451,6 +461,7 @@ export function watchRelay(
         chat.entries,
         chat.paused ? [] : chat.queue,
         running ? undefined : thread.agentFailure?.text,
+        chat.resumeHistoryRecipient,
       ),
       doing: !request && (waiting || running || limit) ? doing : undefined,
       ask: request && ask(request),

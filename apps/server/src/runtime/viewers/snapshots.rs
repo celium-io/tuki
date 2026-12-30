@@ -678,7 +678,7 @@ impl Transcript {
         }
         chat["canHandoff"] = json!(!phone && t.can_switch() && !d.has_running_children(&t.meta.id));
         if t.chat.paused && !t.outbox.queue.is_empty() && t.pending_handoff() {
-            chat["resumeWithHistory"] = json!(true);
+            chat["resumeHistoryRecipient"] = json!(d.provider_name(&t.meta.provider));
         }
         if phone {
             phones::filter_chat(&mut chat, workspace);

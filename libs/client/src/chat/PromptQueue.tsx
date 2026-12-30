@@ -9,7 +9,6 @@ import { useEditStart } from "./usePromptEditor";
 import { moveFile } from "./promptText";
 import "./prompt-queue.css";
 import { useHost } from "../host/host";
-import { useProviderName } from "../agents/agents";
 import { ThreadDestination, useDestination } from "./ThreadDestination";
 
 type Queued = Conversation["queue"][number];
@@ -60,15 +59,12 @@ export function ResumeQueueButton({
   onClick: () => void;
 }) {
   const noteId = useId();
-  const providerName = useProviderName();
-  const destination = useChats((state) =>
-    state.chats[threadId]?.resumeWithHistory ? state.threads[threadId]?.provider : undefined,
-  );
+  const destination = useChats((state) => state.chats[threadId]?.resumeHistoryRecipient);
   return (
     <>
       {destination && (
         <span className="queue-handoff" id={noteId}>
-          Resuming sends queued messages and conversation history to {providerName(destination)}.
+          Resuming sends queued messages and conversation history to {destination}.
         </span>
       )}
       <button
