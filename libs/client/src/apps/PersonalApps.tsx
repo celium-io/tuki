@@ -5,12 +5,14 @@ import { editorDrafts } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 import { AppBuilder, useDesignDraft, useBuilderPrompt } from "./AppBuilder";
 import { NewApp, useAppSetup } from "./NewApp";
-import { AppChatPanel, type Picked } from "./AppChatPanel";
+import { AppChatPanel } from "./AppChatPanel";
+import type { Picked } from "./recordLabel";
 import { Records } from "./Records";
 import { usePage, useWrite } from "./requests";
 import "./apps.css";
 
-const useAppDraft = editorDrafts<{ text: string; picked: Picked[] }>();
+type ChatSelection = { picked: Picked[]; rejected?: boolean };
+const useAppDraft = editorDrafts<{ text: string; selection: ChatSelection; edit: symbol }>();
 
 type Selection = AppReceipt & { draft: boolean; builder?: boolean };
 
@@ -246,12 +248,26 @@ function Workspace({
   const [chat, showChat] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const resume = useResumeBuilder(id, edit, undefined, busy || !!notice);
-  const [draftValue, saveDraft] = useAppDraft(id);
-  const [rows, setRows] = useState<Picked[]>(() => draftValue?.picked ?? []);
-  const picked = draftValue?.picked ?? rows;
-  function pick(next: Picked[]) {
-    setRows(next);
-    if (draftValue) saveDraft({ ...draftValue, picked: next });
+  const [draftValue, saveDraft, currentDraft] = useAppDraft(id);
+  const [rows, setRows] = useState<ChatSelection>(() => draftValue?.selection ?? { picked: [] });
+  const picks = draftValue?.selection ?? rows;
+  const { picked } = picks;
+  function rejectSelection() {
+    // A refusal belongs to the submitted set, even if chat closed or typing continued.
+    const refused = { picked, rejected: true };
+    setRows((previous) => (previous === picks ? refused : previous));
+    const current = currentDraft();
+    if (current?.selection === picks) saveDraft({ ...current, selection: refused }, current);
+  }
+  function pick(next: Picked[], reason?: "invalidate") {
+    const updated = { picked: next };
+    setRows(updated);
+    if (draftValue)
+      saveDraft({
+        ...draftValue,
+        selection: updated,
+        edit: reason === "invalidate" ? draftValue.edit : Symbol(),
+      });
   }
   const view = data?.views[selected];
   if (!data || !view) return notice;
@@ -340,7 +356,11 @@ function Workspace({
                 view={view}
                 openLatest={openLatest}
                 unavailable={notice}
-                selection={{ picked, pick }}
+                selection={{
+                  picked,
+                  pick,
+                  collection: data.views.find((v) => v.id === picked[0]?.view)?.collection,
+                }}
               />
             )}
       </div>
@@ -350,9 +370,11 @@ function Workspace({
           text={draftValue?.text ?? ""}
           draft={(text, expected) => {
             if (expected !== undefined) {
-              saveDraft(undefined, draftValue);
+              // An automatic revision warning is still the submitted edit.
+              const current = currentDraft();
+              if (current?.edit === draftValue?.edit) saveDraft(undefined, current);
               // Retain the selection for follow-up questions. A stale row must be reselected.
-            } else saveDraft(text ? { text, picked } : undefined);
+            } else saveDraft(text ? { text, selection: picks, edit: Symbol() } : undefined);
           }}
           app={id}
           published={published}
@@ -360,6 +382,8 @@ function Workspace({
           view={view.id}
           picked={picked}
           pick={pick}
+          rejected={!!picks.rejected}
+          rejectSelection={rejectSelection}
           close={() => {
             showChat(false);
             requestAnimationFrame(() => button.current?.focus());
