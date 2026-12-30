@@ -1,3 +1,4 @@
+import { sideChatLabels } from "../model/chatLabels";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { GithubItem, GithubPullMatch } from "@tuki/protocol";
 import { GitPullRequest, FileText, MessageSquare, Slash, Sparkles } from "lucide-react";
@@ -194,6 +195,7 @@ export function usePromptSuggestions(
   const result = files?.workspace === workspace ? files : undefined;
   const found = usePathSearch(workspace, mention ? result?.page : undefined, needle);
   const matches: Match[] = [];
+  const labels = sideChats && threads ? sideChatLabels(Object.entries(threads)) : undefined;
   if (mention && result && !result.pending) {
     for (const t of Object.values(threads ?? {})) {
       if (
@@ -203,7 +205,7 @@ export function usePromptSuggestions(
         !t.archived &&
         !t.busy &&
         t.answerRevision &&
-        t.title.toLowerCase().includes(needle)
+        (labels?.get(t.id) ?? t.title).toLowerCase().includes(needle)
       )
         matches.push({ label: t.title, detail: "Append last answer", value: "", child: t });
     }
@@ -449,6 +451,9 @@ export function usePromptSuggestions(
                   : skill
                     ? Sparkles
                     : Slash;
+            const optionLabel = item.child
+              ? (labels?.get(item.child.id) ?? item.label)
+              : item.label;
             return (
               <button
                 type="button"
@@ -460,11 +465,15 @@ export function usePromptSuggestions(
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => void insert(item)}
                 title={
-                  mention && !item.child && !item.thread ? item.detail + item.label : item.detail
+                  item.child
+                    ? optionLabel + " · " + item.detail
+                    : mention && !item.thread
+                      ? item.detail + item.label
+                      : item.detail
                 }
               >
                 <Icon />
-                <strong dir="auto">{item.label}</strong>
+                <strong dir="auto">{optionLabel}</strong>
                 <span dir="auto">{item.detail}</span>
               </button>
             );

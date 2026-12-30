@@ -10,7 +10,7 @@ const side = (page: Page) => page.getByRole("textbox", { name: "Side message" })
 
 async function garden(workspace: ScriptedWorkspace, page: Page) {
   const log = join(workspace.dir, "prompts.jsonl");
-  await workspace.open(peer, { TUKI_TEST_MODEL_TRACE: log });
+  await workspace.open(peer, { TUKI_TEST_SIDE_TRACE: log });
   await page.setViewportSize({ width: 1440, height: 920 });
   await button(page, "New project").click();
   await page.getByLabel("Project name").fill("Atlas");
@@ -25,8 +25,7 @@ async function garden(workspace: ScriptedWorkspace, page: Page) {
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line))
-      .filter((call) => call.method === "session/prompt")
-      .map(({ peer, params }) => ({ peer, text: params.prompt[0].text }));
+      .filter((call) => typeof call.text === "string");
   return { prompts };
 }
 

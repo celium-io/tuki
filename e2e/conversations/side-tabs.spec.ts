@@ -299,15 +299,19 @@ test("closing the last tab restores the sidebar button only for the viewer who c
   await expect(web.getByRole("textbox", { name: "Side message" })).toBeVisible();
   await expect(main).toBeFocused();
   // A local close keeps a shared chat. Archiving it removes the other viewer's tab.
-  await desktop.evaluate(
-    (threadId) =>
-      window.tuki.remote.request({
-        type: "thread",
-        threadId,
-        action: { type: "setArchived", archived: true },
-      }),
-    sideId,
-  );
+  await desktop.evaluate(async (threadId) => {
+    const { review } = await window.tuki.remote.request({
+      type: "threadImpact",
+      threadId,
+      archive: true,
+    });
+    if (!review) throw new Error("Missing archive review");
+    await window.tuki.remote.request({
+      type: "thread",
+      threadId,
+      action: { type: "setArchived", archived: true, review },
+    });
+  }, sideId);
   await expect(web.getByRole("tablist", { name: "Right panel" })).toHaveCount(0);
   await expect(main).toBeFocused();
 });

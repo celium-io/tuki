@@ -330,3 +330,87 @@ test("review stashed prompts across viewers without editing the draft", async ({
     await close();
   }
 });
+
+test("stashing text keeps pasted images in reading order through submission", async ({
+  workspace,
+  page,
+  context,
+}) => {
+  const log = join(workspace.dir, "prompts");
+  await writeFile(log, "");
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1100, height: 780 });
+  const { desktop, close } = await openPhone(
+    { open: (_, env) => workspace.open("suggestions.ts", { ...env, TUKI_TEST_SUGGESTIONS: log }) },
+    phone,
+  );
+  try {
+    const input = prompt(desktop);
+    const viewers = [desktop, page, phone];
+    const files = (viewer: Page) => viewer.locator(".attachments button bdi");
+    const draft = "First: . Second: .";
+    await openStash(phone, 0);
+    await input.fill(draft);
+    await expect(prompt(phone)).toHaveValue(draft);
+    const paste = (color: string, at: number) =>
+      input.evaluate(
+        (node: HTMLTextAreaElement, { color, at }) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 18;
+          const ctx = canvas.getContext("2d")!;
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 18, 18);
+          const data = canvas.toDataURL().split(",")[1]!;
+          const clipboardData = new DataTransfer();
+          clipboardData.items.add(
+            new File([Uint8Array.fromBase64(data)], color + ".png", { type: "image/png" }),
+          );
+          node.focus();
+          node.setSelectionRange(at, at);
+          node.dispatchEvent(
+            new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+          );
+          return data;
+        },
+        { color, at },
+      );
+    const blue = await paste("Blue", 17);
+    await expect(input).toHaveValue("First: . Second: [Blue.png ×].");
+    const red = await paste("Red", 7);
+    for (const viewer of viewers)
+      await expect(prompt(viewer)).toHaveValue("First: [Red.png ×]. Second: [Blue.png ×].");
+    await button(phone, "Stash text").tap();
+    for (const viewer of viewers) {
+      await expect(prompt(viewer)).toHaveValue("");
+      await expect(files(viewer)).toHaveText(["Red.png", "Blue.png"]);
+    }
+    await phone.reload();
+    await expect(files(phone)).toHaveText(["Red.png", "Blue.png"]);
+    const text = "Describe the first image only.";
+    await input.fill(text);
+    await expect(prompt(phone)).toHaveValue(text);
+    await openStash(phone, 1);
+    await button(phone, "Add to draft, prompt 1").tap();
+    const restored = text + "\n\n" + draft;
+    for (const viewer of viewers) {
+      await expect(prompt(viewer)).toHaveValue(restored);
+      await expect(files(viewer)).toHaveText(["Red.png", "Blue.png"]);
+    }
+    expect(await readFile(log, "utf8")).toBe("");
+    await input.press("Enter");
+    await expect
+      .poll(async () => {
+        const contents = await readFile(log, "utf8");
+        return contents.endsWith("\n") && JSON.parse(contents).prompt;
+      })
+      .toEqual([
+        { type: "text", text: restored },
+        { type: "image", mimeType: "image/png", data: red, uri: "tuki://attachment/0/Red.png" },
+        { type: "image", mimeType: "image/png", data: blue, uri: "tuki://attachment/1/Blue.png" },
+      ]);
+    for (const viewer of viewers) await expect(files(viewer)).toHaveCount(0);
+  } finally {
+    await close();
+  }
+});

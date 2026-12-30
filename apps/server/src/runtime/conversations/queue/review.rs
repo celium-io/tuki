@@ -37,6 +37,18 @@ impl Entry {
     }
 }
 
+enum Review {
+    Plan,
+    Diff { header: String },
+}
+
+struct ReviewComment {
+    id: String,
+    revision: u32,
+    feedback: String,
+    source: Option<PlanCommentSource>,
+}
+
 impl Thread {
     // Every edit replaces the item's revision. Hash only the ordered identities
     // so a review fits on a watch and never copies prompt or attachment bytes.
@@ -54,18 +66,105 @@ impl Thread {
         Some(URL_SAFE_NO_PAD.encode(Sha256::digest(bytes)))
     }
 
+    pub(in crate::runtime) async fn append_diff_comments(
+        &mut self,
+        store: &Store,
+        expected: &str,
+        feedback: tuki_protocol::DiffFeedback,
+    ) -> Result<()> {
+        use tuki_protocol::DiffFeedback;
+        match feedback {
+            DiffFeedback::Text(text) => self.append_comments(store, expected, &text).await,
+            DiffFeedback::Review {
+                repository,
+                comments,
+            } => {
+                let header = repository
+                    .map(|name| format!("Repository: {name}\n\n"))
+                    .unwrap_or_default();
+                self.append_review(
+                    store,
+                    expected,
+                    Review::Diff { header },
+                    comments.into_iter().map(|comment| ReviewComment {
+                        id: comment.id,
+                        revision: comment.revision,
+                        feedback: comment.feedback,
+                        source: None,
+                    }),
+                )
+                .await
+            }
+        }
+    }
+
     pub(in crate::runtime) async fn append_plan_comments(
         &mut self,
         store: &Store,
         expected: &str,
         comments: Vec<tuki_protocol::PlanComment>,
     ) -> Result<()> {
+        self.append_review(
+            store,
+            expected,
+            Review::Plan,
+            comments.into_iter().map(|comment| ReviewComment {
+                id: comment.id,
+                revision: comment.revision,
+                feedback: comment.feedback,
+                source: Some(comment.source),
+            }),
+        )
+        .await
+    }
+
+    fn review_receipts(
+        &mut self,
+        review: &Review,
+    ) -> (&mut u32, &mut std::collections::VecDeque<(String, String)>) {
+        match review {
+            Review::Plan => (
+                &mut self.outbox.plan_revision,
+                &mut self.outbox.plan_receipts,
+            ),
+            Review::Diff { .. } => (
+                &mut self.outbox.diff_revision,
+                &mut self.outbox.diff_receipts,
+            ),
+        }
+    }
+
+    async fn append_review(
+        &mut self,
+        store: &Store,
+        expected: &str,
+        review: Review,
+        comments: impl ExactSizeIterator<Item = ReviewComment>,
+    ) -> Result<()> {
+        use tuki_protocol::WorkspaceErrorCode;
         const LIMIT: usize = 256;
-        if self.meta.fields["archived"] == true || comments.is_empty() || comments.len() > LIMIT {
+        if self.meta.fields["archived"] == true || comments.len() == 0 || comments.len() > LIMIT {
             return Err("Review between 1 and 256 comments on an active thread.".into());
         }
-        let revision = self.outbox.plan_revision;
-        let oldest = revision.saturating_sub(self.outbox.plan_receipts.len() as u32);
+        // Independent windows keep Git activity from expiring a plan review and vice versa.
+        let (revision, saved, header, kind, expired) = match &review {
+            Review::Plan => (
+                self.outbox.plan_revision,
+                &self.outbox.plan_receipts,
+                "",
+                "plan",
+                WorkspaceErrorCode::PlanReviewExpired,
+            ),
+            Review::Diff { header } => (
+                self.outbox.diff_revision,
+                &self.outbox.diff_receipts,
+                header.as_str(),
+                "diff",
+                WorkspaceErrorCode::DiffReviewExpired,
+            ),
+        };
+        let oldest = revision.saturating_sub(saved.len() as u32);
+        let prefix = Sha256::new().chain_update(header.as_bytes());
         let mut seen = std::collections::HashSet::new();
         let mut receipts = Vec::new();
         let mut fresh = Vec::new();
@@ -78,29 +177,34 @@ impl Thread {
                 || comment.feedback.len() > 32_000
                 || comment.revision > revision
             {
-                return Err("Invalid plan comment.".into());
+                return Err(format!("Invalid {kind} comment.").into());
             }
-            let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(comment.feedback.as_bytes()));
-            if let Some((_, saved)) = self.outbox.plan_receipts.iter().find(|(key, _)| key == &id) {
+            let digest = URL_SAFE_NO_PAD.encode(
+                prefix
+                    .clone()
+                    .chain_update(comment.feedback.as_bytes())
+                    .finalize(),
+            );
+            if let Some((_, saved)) = saved.iter().find(|(key, _)| key == &id) {
                 if *saved != digest {
-                    return Err("This plan comment ID was already used.".into());
+                    return Err(format!("This {kind} comment ID was already used.").into());
                 }
                 continue;
             }
             // Once a receipt could have expired, absence no longer proves a
             // write failed. Never replay an ambiguous operation.
             if comment.revision < oldest {
-                return Err(tuki_protocol::WorkspaceErrorCode::PlanReviewExpired.into());
+                return Err(expired.into());
             }
             let valid = match comment.source {
-                PlanCommentSource::Reviewed => true,
-                PlanCommentSource::Pending { id } => self.chat.permissions.iter().any(|p| {
+                None | Some(PlanCommentSource::Reviewed) => true,
+                Some(PlanCommentSource::Pending { id }) => self.chat.permissions.iter().any(|p| {
                     p.request_id == id
                         && p.owner.is_none()
                         && p.fields["type"] == "permission"
                         && p.fields["presentation"] == "markdown"
                 }),
-                PlanCommentSource::Current { position, version } => {
+                Some(PlanCommentSource::Current { position, version }) => {
                     let current = versions.entry(position).or_insert_with(|| {
                         let rows = &self.entries[self.session_start()..];
                         let index = rows
@@ -123,20 +227,22 @@ impl Thread {
         }
         let next = revision
             .checked_add(receipts.len() as u32)
-            .ok_or("Too many plan comments.")?;
-        let mut updated = self.outbox.plan_receipts.clone();
+            .ok_or("Too many review comments.")?;
+        let mut updated = saved.clone();
         updated.extend(receipts);
         updated.drain(..updated.len().saturating_sub(LIMIT));
-        let previous = std::mem::replace(&mut self.outbox.plan_receipts, updated);
-        self.outbox.plan_revision = next;
+        let (counter, ledger) = self.review_receipts(&review);
+        let previous = std::mem::replace(ledger, updated);
+        *counter = next;
         // Persist with the text without resending unchanged attachment bytes.
         self.saved_outbox = None;
         if let Err(error) = self
-            .append_comments(store, expected, &fresh.join("\n\n"))
+            .append_comments(store, expected, &(header.to_owned() + &fresh.join("\n\n")))
             .await
         {
-            self.outbox.plan_receipts = previous;
-            self.outbox.plan_revision = revision;
+            let (counter, ledger) = self.review_receipts(&review);
+            *ledger = previous;
+            *counter = revision;
             return Err(error);
         }
         Ok(())
@@ -231,12 +337,72 @@ mod tests {
         thread.remember_layout(Some(vec![json!({"type":"text","text":"Original"})]));
         let original = thread.suggested_draft_id().unwrap().to_owned();
         let error = thread
-            .append_comments(&Store::new(Reject), "Original", "Review the route")
+            .append_diff_comments(
+                &Store::new(Reject),
+                "Original",
+                tuki_protocol::DiffFeedback::Review {
+                    repository: None,
+                    comments: vec![tuki_protocol::DiffComment {
+                        id: uuid(),
+                        revision: 0,
+                        feedback: "Review the route".into(),
+                    }],
+                },
+            )
             .await
             .unwrap_err();
         assert_eq!(error.to_string(), "Write failed");
         assert_eq!(thread.meta.draft, "Original");
+        assert!(thread.outbox.diff_receipts.is_empty());
+        assert_eq!(thread.outbox.diff_revision, 0);
         assert_eq!(thread.suggested_draft_id(), Some(original.as_str()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn expired_diff_receipts_cannot_replay_an_old_append() -> Result<()> {
+        let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
+            ":memory:",
+        ))?);
+        let mut thread = Thread::new(
+            json!({"id":"t","workspace":"project","provider":"claude"}),
+            vec![],
+            Value::Null,
+        )?;
+        let note = |id| tuki_protocol::DiffComment {
+            id,
+            revision: 0,
+            feedback: "Keep it".into(),
+        };
+        let review = |comments| tuki_protocol::DiffFeedback::Review {
+            repository: None,
+            comments,
+        };
+        let first = uuid();
+        thread
+            .append_diff_comments(&store, "", review(vec![note(first.clone())]))
+            .await?;
+        thread
+            .append_diff_comments(
+                &store,
+                "Keep it",
+                review((0..256).map(|_| note(uuid())).collect()),
+            )
+            .await?;
+        assert_eq!(thread.outbox.diff_receipts.len(), 256);
+        assert_eq!(thread.outbox.plan_revision, 0);
+        let draft = thread.meta.draft.clone();
+        let error = thread
+            .append_diff_comments(&store, &draft, review(vec![note(first)]))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<tuki_protocol::WorkspaceErrorCode>(),
+            Some(&tuki_protocol::WorkspaceErrorCode::DiffReviewExpired)
+        );
+        assert_eq!(thread.meta.draft, draft);
+        assert_eq!(thread.outbox.diff_revision, 257);
+        assert!(json!(thread.outbox).get("diff_receipts").is_none());
         Ok(())
     }
 

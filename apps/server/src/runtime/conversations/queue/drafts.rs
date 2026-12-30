@@ -1,5 +1,5 @@
 use super::super::{Result, Store, Thread, uuid};
-use super::move_file;
+use super::{attachments::draft_order, move_file};
 use crate::session::file_position;
 use tuki_protocol::{DraftFile, DraftInsertion};
 
@@ -49,7 +49,11 @@ impl Thread {
         Ok(())
     }
 
-    pub(in crate::runtime) fn stash_prompt(&mut self, draft: String) -> Result<()> {
+    pub(in crate::runtime) async fn stash_prompt(
+        &mut self,
+        store: &Store,
+        draft: String,
+    ) -> Result<()> {
         if self.meta.draft != draft {
             return Err("Your draft changed. Review it before stashing.".into());
         }
@@ -66,10 +70,31 @@ impl Thread {
                 text: draft,
             },
         );
-        self.outbox.suggestion = None;
+        let suggestion = self.outbox.suggestion.take();
+        let files = std::mem::take(&mut self.meta.draft_files);
+        // Once the text is gone, the attachment list alone determines send order.
+        // Keep only IDs for rollback, never a second copy of the file contents.
+        let uploads: Vec<_> = self
+            .outbox
+            .images
+            .iter()
+            .map(|item| item.id.clone())
+            .collect();
+        self.outbox
+            .images
+            .sort_by_key(|item| draft_order(&files, item));
+        let revision = self.advance_draft();
         self.meta.draft.clear();
-        self.meta.draft_files.clear();
-        self.advance_draft();
+        if let Err(error) = self.save(store).await {
+            self.meta.draft_revision = revision;
+            self.meta.draft = self.outbox_mut().stash.remove(0).text;
+            self.meta.draft_files = files;
+            self.outbox.suggestion = suggestion;
+            self.outbox
+                .images
+                .sort_by_key(|item| uploads.iter().position(|id| id == &item.id));
+            return Err(error);
+        }
         Ok(())
     }
     fn stash_index(&self, id: &str) -> Result<usize> {
