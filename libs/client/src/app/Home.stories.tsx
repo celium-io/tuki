@@ -163,6 +163,7 @@ export const TurnedOff = meta.story({
 export const NoProjects = meta.story({
   beforeEach: () => useChats.setState({ projects: [], threads: {}, selected: "" }),
   play: async ({ canvas, userEvent }) => {
+    request.mockResolvedValueOnce("scratch");
     await expect(canvas.getByText("Nothing needs your attention.")).toBeVisible();
     await expect(canvas.getByText("No threads are running.")).toBeVisible();
     await expect(canvas.getByText(/Threads you finish/)).toBeVisible();
@@ -181,6 +182,7 @@ export const NoProjects = meta.story({
 
 export const PromptInProject = meta.story({
   play: async ({ canvas, userEvent }) => {
+    request.mockResolvedValueOnce("new-thread");
     const prompt = canvas.getByRole("textbox", { name: "New prompt" });
     const project = canvas.getByRole("combobox", { name: "Project" });
     await expect(project).toHaveDisplayValue("trails");
@@ -207,6 +209,29 @@ export const PromptInProject = meta.story({
       },
     ]);
     await waitFor(() => expect(prompt).toHaveValue(""));
+  },
+});
+
+export const RecoverPrompt = meta.story({
+  render: () => <App />,
+  decorators: [(Story) => <Story />],
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Home" }));
+    const prompt = await canvas.findByRole("textbox", { name: "New prompt" });
+    await userEvent.type(prompt, "Check tides{Shift>}{Enter}{/Shift}and wind");
+    await userEvent.click(canvas.getByRole("button", { name: "Back to chat" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Unsaved edits" }));
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "Unsaved edits" }),
+    );
+    await expect(dialog.getByRole("textbox", { name: "Home prompt · trails" })).toHaveValue(
+      "Check tides\nand wind",
+    );
+    await expect(
+      dialog.getByRole("button", {
+        name: "Discard local copy · Unsaved edits · Home prompt · trails",
+      }),
+    ).toBeEnabled();
   },
 });
 
@@ -489,7 +514,7 @@ export const Offline = meta.story({
 });
 
 let linked: ReturnType<typeof createHost>;
-const linkedRequest = fn(async (_command: unknown) => {});
+const linkedRequest = fn(async (_command: unknown) => "created");
 
 export const AnotherHost = meta.story({
   beforeEach() {
