@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import { once } from "node:events";
 import {
   writeFileSync,
@@ -15,6 +16,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { serverEnvironment } from "@tuki/testing/server-environment";
+import { checkWebHost } from "@tuki/testing/web-host";
 import { promptPeer } from "@tuki/testing/paths";
 import { connectViewer, waitForViewer } from "@tuki/testing/workspace-rpc";
 
@@ -270,6 +272,19 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
   await start(args, async () => {
     const descriptor = join(profile, "web.json");
     const active = readFileSync(descriptor, "utf8");
+    await checkWebHost(descriptor, async () => {
+      const { stdout } = await promisify(execFile)(program, ["--json", "status"], {
+        env,
+        windowsHide: true,
+        timeout: 15000,
+      });
+      const status = JSON.parse(stdout);
+      if (!status.browser) {
+        assert.equal(status.origin, null);
+        assert.match(status.warning, /offline/);
+      }
+      return status.browser;
+    });
     for (const patch of [{ phoneUnavailable: true }, { pid: 0 }]) {
       writeFileSync(descriptor, JSON.stringify({ ...JSON.parse(active), ...patch }));
       try {

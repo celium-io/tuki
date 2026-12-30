@@ -134,6 +134,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Delegation and linked hosts
 
+- A draft once rejected 16,001 Hebrew letters by counting UTF-8 bytes. In the [delegation tests](../../../apps/server/tests/integration/agents/delegation.test.ts), send multibyte text through MCP as a draft and an immediate task. Count code points before trimming. Check the saved draft, full child reply and byte-limited result at the parent.
 - In [partial group waits](../../../apps/server/tests/integration/agents/delegation.test.ts), observe permissions and sibling completion concurrently by ID with the agent startup budget. Hold the first reply for the second approval and check only the unread result wakes the parent.
 - A ready reply without cancellation can still have live work. In [thread actions](../../../apps/server/tests/integration/conversations/thread-actions.test.ts), archive the parent while a tool or terminal runs without a grant or background list. Verify the child stays active until completion. Check replay and disconnect clear liveness in [transcript tests](../../../apps/server/src/runtime/conversations/transcript.rs).
 - In the [delegation tests](../../../apps/server/tests/integration/agents/delegation.test.ts), reject unavailable models without orphaning a task. Check counts and adapter requests for unknown IDs, omitted current choices and preview failures. Without preview, confirm the exact selection before prompting.

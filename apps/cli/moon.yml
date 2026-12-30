@@ -12,6 +12,7 @@ fileGroups:
     - "/libs/testing/package.json"
     - "/libs/testing/paths.ts"
     - "/libs/testing/server-environment.ts"
+    - "/libs/testing/web-host.ts"
     - "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
     - "/libs/testing/peers/prompt.ts"
     - "/libs/protocol/bindings/**/*"
@@ -30,7 +31,7 @@ tasks:
     inputs: ["@group(sources)"]
   test:
     command: cargo test -p tuki-cli
-    inputs: &checks ["@group(sources)", "tests/*.rs"]
+    inputs: &checks ["@group(sources)", "tests/*.rs", "/libs/testing/npm-packages.json"]
   lint:
     command: cargo clippy -p tuki-cli --all-targets -- -D warnings
     inputs: *checks

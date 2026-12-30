@@ -54,6 +54,8 @@ test("automatic upgrades require consent, an unchanged distribution and an incre
     release("1.0.9"),
     release("1.0.8"),
     release("1.0.10-beta"),
+    release("1.0.10+build"),
+    release("1.0.010"),
     release("1.0.10", { archive: "https://example.invalid/other/tool/releases/v1.0.10/tool.exe" }),
     release("1.0.10", { sha256: undefined }),
     release("1.0.10", { cmd: "different" }),

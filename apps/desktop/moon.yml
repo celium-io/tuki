@@ -43,6 +43,7 @@ fileGroups:
     - "/.gitignore"
     - ".prettierrc.json"
   adapters:
+    - "/libs/testing/web-host.ts"
     - "/libs/testing/package.json"
     - "/libs/testing/paths.ts"
     - "/libs/testing/peers/agent.ts"
@@ -164,6 +165,7 @@ tasks:
     inputs:
       - "@group(packages)"
       - "@group(sources)"
+      - "/libs/testing/npm-packages.json"
       - "tests/*.test.ts"
       - "!tests/backup-ipc.test.ts"
       - "!tests/packaged-startup.test.ts"

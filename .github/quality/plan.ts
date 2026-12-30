@@ -394,6 +394,7 @@ function affectedTasks(paths: string[], cwd: string) {
 
 // These modules live under src but are only compiled under #[cfg(test)].
 const rustTests = new Set([
+  "apps/cli/src/agents/tests.rs",
   "apps/cli/src/service/tests.rs",
   "apps/cli/src/update/tests.rs",
   "apps/server/src/app_definition/tests.rs",
@@ -425,6 +426,7 @@ function nonShippingPath(path: string) {
     testSource.test(path) ||
     /^apps\/(cli|desktop|server)\/tests\//.test(path) ||
     storybook.test(path) ||
+    path === "libs/testing/npm-packages.json" ||
     path === "apps/desktop/packaging/smoke.ts"
   );
 }

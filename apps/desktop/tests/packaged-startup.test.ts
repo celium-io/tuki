@@ -24,6 +24,7 @@ import { after, before, test, type TestContext } from "node:test";
 import { launchServer, sourceRuntime } from "../src/main/launcher.ts";
 import metadata from "../package.json" with { type: "json" };
 import { clearPhoneHostSettings } from "@tuki/testing/server-environment";
+import { checkWebHost } from "@tuki/testing/web-host";
 
 // Use the actual launcher, server and adapter transport. Only the Electron shell
 // and provider accounts are replaced. No developer command may satisfy this launch.
@@ -623,6 +624,14 @@ test("desktop follows a browser that starts and stops after the server", async (
     const origin = "http://127.0.0.1:" + descriptor.port;
     assert.ok((await fetch(origin)).ok);
     await checkOrigin(origin);
+    await checkWebHost(file, async () => {
+      const owner = await host.endpoint();
+      const viewer = await attached.endpoint();
+      assert.equal(viewer.url, original.url);
+      assert.ok(owner.token === original.token && viewer.token === original.token);
+      assert.equal(viewer.browserOrigin, owner.browserOrigin);
+      return !!owner.browserOrigin;
+    });
   } finally {
     web.stdin.end();
     await finished;
@@ -687,6 +696,29 @@ test("packaged desktop starts and stops its bundled browser with the server", as
   );
   await host.close();
   assert.equal(existsSync(join(main.dataDir, "web.json")), false);
+});
+
+test("a web child announcing an unverified address leaves the desktop API available", async (t) => {
+  const main = await desktop("unverified browser");
+  const folder = main.runtime.web;
+  const page = join(folder, "dist/index.html");
+  await mkdir(dirname(page), { recursive: true });
+  await writeFile(page, "Example");
+  t.after(() => rm(page));
+  await writeFile(
+    join(folder, "host.ts"),
+    "process.stdin.resume(); console.log(JSON.stringify({port:4321,phoneUnavailable:false}));",
+  );
+  const owner = await main.startServer();
+  assert.ok(owner?.stop);
+  t.after(owner.stop);
+  assert.match(owner.warning() ?? "", /offline/);
+  const endpoint = await owner.endpoint();
+  assert.equal(endpoint.browserOrigin, undefined);
+  const health = new URL("/health", endpoint.url.replace("ws:", "http:"));
+  assert.equal(await (await fetch(health)).text(), "ok");
+  await owner.stop();
+  assert.ok(!existsSync(join(main.dataDir, "running.json")));
 });
 
 test("an attached desktop observes shutdown without stopping the owner", async (t) => {
