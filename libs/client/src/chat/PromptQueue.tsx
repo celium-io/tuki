@@ -9,7 +9,7 @@ import { useEditStart } from "./usePromptEditor";
 import { moveFile } from "./promptText";
 import "./prompt-queue.css";
 import { useHost } from "../host/host";
-import { useShareNote } from "../host/UnsavedEdits";
+import { editSource, useShareNote } from "../host/UnsavedEdits";
 import { useDiscard } from "../host/editorDrafts";
 import { ThreadDestination, useDestination } from "./ThreadDestination";
 
@@ -317,6 +317,7 @@ export function ShareAttachments({
   review: () => void;
   close: () => void;
 }) {
+  const host = useHost();
   const threads = useChats((state) => state.threads);
   const targets = shareTargets(thread, threads);
   const destination = useDestination(targets);
@@ -368,7 +369,8 @@ export function ShareAttachments({
           writeNote(
             text
               ? {
-                  title: thread.title + " #" + thread.id + " → " + target.title + " #" + target.id,
+                  source: note?.source ?? editSource(host, thread.id, "#" + thread.id),
+                  destination: { id: target.id, title: target.title },
                   text,
                 }
               : undefined,

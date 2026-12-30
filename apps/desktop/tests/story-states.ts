@@ -844,7 +844,9 @@ export async function checkStoryResult(page: Page, id: string) {
       await expect(page.getByRole("textbox", { name: /Unfinished comment/ })).toHaveValue(
         "Check the report",
       );
-      return expect(button("Discard local copy")).toBeInViewport({ ratio: 1 });
+      return expect(
+        button("Discard local copy · Unsaved edits · Unfinished comment · Plan step 2"),
+      ).toBeInViewport({ ratio: 1 });
     case "chat-plan-review--changed-plan":
       await expect(page.getByRole("checkbox")).not.toBeChecked();
       return expect(button("Add to draft")).toBeDisabled();

@@ -218,6 +218,25 @@ test("a late share reply cannot close a reopened panel or erase an identical new
   await held.dispose();
   await expect(note(page)).toHaveValue("Review this");
   await expect(button(page, "Send copy")).toBeEnabled();
+  await button(page, "Unsaved edits").click();
+  const edits = page.getByRole("dialog", { name: "Unsaved edits" });
+  await edits.getByText("Discard local copy").click();
+  const confirmation = page.getByRole("dialog", { name: "Discard changes?" });
+  await expect(confirmation).toContainText(/Source.*To Review/);
+  await button(desktop, "Thread menu").click();
+  await desktop.getByRole("menuitem", { name: "Rename thread", exact: true }).click();
+  const field = desktop.getByLabel("Thread title", { exact: true });
+  await field.fill("Final review");
+  await field.press("Enter");
+  await expect(desktop.locator(".center .crumb strong")).toHaveText("Final review");
+  await expect(confirmation).toHaveCount(0);
+  await expect(edits.getByRole("textbox", { name: /Source.*To Final review/ })).toHaveValue(
+    "Review this",
+  );
+  await edits.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(target(page)).toHaveValue("");
+  await target(page).selectOption({ label: "Final review (Claude Code)" });
+  await expect(note(page)).toHaveValue("Review this");
   await button(desktop, "Thread menu").click();
   await desktop.getByRole("menuitem", { name: "Archive", exact: true }).click();
   await desktop.getByRole("dialog").getByRole("button", { name: "Archive", exact: true }).click();
@@ -225,7 +244,6 @@ test("a late share reply cannot close a reopened panel or erase an identical new
   await expect(note(page)).toHaveValue("");
   await expect(button(page, "Send copy")).toBeDisabled();
   await button(page, "Unsaved edits").click();
-  const edits = page.getByRole("dialog", { name: "Unsaved edits" });
   await expect(edits.getByRole("textbox")).toHaveValue("Review this");
   await edits.getByText("Discard local copy").click();
   await button(page, "Discard changes").click();
