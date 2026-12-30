@@ -85,6 +85,7 @@ test("review queued messages and promote the intended attachment from a paired p
     await button(desktop, "Save edit").click();
     await expect(queue(web).locator(".queue-details")).toContainText("Read the northern notes");
     await expect(queue(phone).locator(".queue-details")).toContainText("Read the notes");
+    await expect(review(phone, 6)).toContainText("Read the northern notes");
     await button(phone, "Resume queue").tap();
     for (const viewer of [desktop, web, phone]) {
       await expect(

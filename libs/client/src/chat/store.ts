@@ -580,7 +580,8 @@ export const chatActions = perHost((host: Host) => {
     action(threadId, { type: "retryPrompt", ticket });
   const dismissPrompt = (threadId: string, ticket: string) =>
     action(threadId, { type: "dismissPrompt", ticket });
-  const resumeQueue = (threadId: string) => action(threadId, { type: "resumeQueue" });
+  const resumeQueue = (thread: Thread, revision: string) =>
+    action(thread, { type: "resumeQueue", revision });
   async function connect(threadId: string) {
     // Preparing a session also writes the thread. Let the first edit report
     // its own failure, and skip speculative startup for a superseded edit.

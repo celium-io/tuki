@@ -50,6 +50,32 @@ test("a signed-out agent keeps the message until someone signs in and resumes", 
     ).toBeVisible();
 });
 
+test("signing in cannot resume an edit hidden behind the account dialog", async ({
+  page,
+  workspace,
+}) => {
+  const log = join(workspace.dir, "failures.jsonl");
+  await writeFile(log + ".mode", "signin");
+  const desktop = await workspace.open("failures.ts", { FAILURES_LOG: log });
+  await editor(desktop).fill("Check the trail map");
+  await editor(desktop).press("Enter");
+  await button(desktop, "Sign in to Claude Code").click();
+  const dialog = desktop.getByRole("dialog");
+  await button(desktop, "Test account").click();
+  await expect(dialog.getByRole("button", { name: "Resume queue" })).toBeVisible();
+  await page.getByLabel(/^Edit queued prompt/).click();
+  await page.getByLabel("Queued message", { exact: true }).fill("Check the river map");
+  await button(page, "Save edit").click();
+  await expect(dialog.getByRole("alert")).toContainText("The queue changed");
+  await expect(dialog.getByRole("button", { name: "Resume queue" })).toHaveCount(0);
+  await button(desktop, "Close").click();
+  await expect(desktop.getByText("Check the river map", { exact: true })).toBeVisible();
+  await button(desktop, "Resume queue").click();
+  await expect(page.getByText("Answer", { exact: true })).toBeVisible();
+  const prompts = (await readFile(log, "utf8")).trim().split("\n");
+  expect(prompts.map((line) => JSON.parse(line).prompt[0].text)).toEqual(["Check the river map"]);
+});
+
 for (const mode of ["signin-prompt", "signin-partial"])
   test("one sign-in warning after " + mode, async ({ workspace, page: web }) => {
     const log = join(workspace.dir, "failures.jsonl");
