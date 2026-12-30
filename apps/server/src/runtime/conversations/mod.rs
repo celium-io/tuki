@@ -280,6 +280,10 @@ pub(super) struct Outbox {
     #[serde(skip_serializing)]
     pub plan_revision: u32,
     #[serde(skip_serializing)]
+    diff_receipts: VecDeque<(String, String)>,
+    #[serde(skip_serializing)]
+    pub diff_revision: u32,
+    #[serde(skip_serializing)]
     pub pending: Option<Pending>,
     #[serde(skip_serializing)]
     suggestion: Option<DraftSuggestion>,
@@ -479,6 +483,8 @@ impl Thread {
             "plan_receipts": self.outbox.plan_receipts,
             "last_share": self.outbox.last_share,
             "plan_revision": self.outbox.plan_revision,
+            "diff_receipts": self.outbox.diff_receipts,
+            "diff_revision": self.outbox.diff_revision,
             "queue": self.outbox.queue,
             "images": self.outbox.images,
             "pending": self.outbox.pending,

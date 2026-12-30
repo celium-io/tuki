@@ -31,6 +31,37 @@ const studio = {
 };
 const directory = patchHosts(undefined, { name: "Desk", linked: { studio } });
 
+test("Inbox uses all live side chats on each computer before filtering and sorting", () => {
+  const side = { ...request, sideChat: true, title: "Review", draft: "Private notes" };
+  const first = { ...side, id: "abcd1" };
+  const second = { ...side, id: "abcd2", updated: 2 };
+  const threads = { abcd1: first, abcd2: second };
+  const titles = (items: ReturnType<typeof inboxItems>["items"]) => items.map((t) => t.title);
+  assert.deepEqual(titles(inboxItems(threads, [], { active: "" }).items), [
+    "#abcd2 Review",
+    "#abcd1 Review",
+  ]);
+  const reordered = { abcd2: second, abcd1: { ...first, updated: 3 } };
+  assert.deepEqual(titles(inboxItems(reordered, [], { active: "" }).items), [
+    "#abcd1 Review",
+    "#abcd2 Review",
+  ]);
+  const remaining = { ...threads, abcd2: { ...second, waiting: false } };
+  const linked = patchHosts(undefined, { linked: { studio: { ...studio, threads: remaining } } });
+  assert.deepEqual(titles(inboxItems({}, [], { active: "", directory: linked }).items), [
+    "#abcd1 Review",
+  ]);
+  assert.deepEqual(
+    titles(inboxItems({}, [], { active: "studio", directory: linked, original: remaining }).items),
+    ["#abcd1 Review"],
+  );
+  assert.deepEqual(
+    titles(inboxItems({ abcd1: first }, [], { active: "", directory: linked }).items),
+    ["Review", "#abcd1 Review"],
+  );
+  assert.equal(first.title, "Review");
+});
+
 test("Inbox keeps identical IDs on different computers separate and uses the active viewer once", () => {
   const before = inboxItems(local, [], { active: "", directory });
   assert.deepEqual(

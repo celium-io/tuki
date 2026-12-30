@@ -98,6 +98,20 @@ export const ShareFiles = meta.story({
     await expect(canvas.getAllByRole("option")).toHaveLength(2);
     await expect(canvas.getByRole("option", { name: "Review notes (Codex)" })).toBeVisible();
     await expect(canvas.getByText("Send copy")).toBeDisabled();
+    const note = canvas.getByLabelText("Message with files");
+    await expect(note).toBeDisabled();
+    await userEvent.selectOptions(select, "other");
+    await userEvent.type(note, "For the original agent");
+    useChats.setState((state) => ({ threads: { ...state.threads, [may.id]: may } }));
+    await waitFor(() => expect(canvas.getAllByRole("option")).toHaveLength(3));
+    await userEvent.selectOptions(select, may.id);
+    await expect(note).toHaveValue("");
+    await userEvent.type(note, "For May only");
+    await userEvent.selectOptions(select, "other");
+    await expect(note).toHaveValue("For the original agent");
+    await userEvent.selectOptions(select, may.id);
+    await expect(note).toHaveValue("For May only");
+    await userEvent.clear(note);
     await userEvent.selectOptions(select, "other");
     useChats.setState({
       threads: {
@@ -108,7 +122,9 @@ export const ShareFiles = meta.story({
     await expect(await canvas.findByRole("alert")).toHaveTextContent("destination changed");
     await expect(canvas.getByText("Send copy")).toBeDisabled();
     await expect(canvas.getByText("Copy to draft")).toBeDisabled();
+    await expect(note).toHaveValue("");
     await userEvent.selectOptions(select, "other");
+    await expect(note).toHaveValue("");
     let finish!: () => void;
     request.mockImplementationOnce(
       () =>
@@ -151,6 +167,16 @@ export const ShareFiles = meta.story({
     });
     await userEvent.click(await openShare());
     await expect(canvas.getByLabelText("Message with files")).toHaveValue("");
+    await userEvent.selectOptions(canvas.getByLabelText("Destination thread"), "other");
+    await expect(canvas.getByLabelText("Message with files")).toHaveValue("");
+    useChats.setState({
+      threads: { demo: thread, other: { ...thread, id: "other", title: "Review notes" } },
+    });
+    await userEvent.selectOptions(canvas.getByLabelText("Destination thread"), "other");
+    await expect(canvas.getByLabelText("Message with files")).toHaveValue("For the original agent");
+    await userEvent.clear(canvas.getByLabelText("Message with files"));
+    await userEvent.click(canvas.getByLabelText("Cancel sharing"));
+    await userEvent.click(await openShare());
     await expect(canvas.getByLabelText("Destination thread")).toHaveFocus();
     await userEvent.tab({ shift: true });
     await expect(canvas.getByRole("button", { name: /chart\.png/ })).toHaveFocus();
@@ -166,7 +192,14 @@ export const ChangedAttachments = meta.story({
           images={images}
           reading={[new File(["notes"], "notes.txt")]}
         />
-        <ShareAttachments thread={thread} images={images} files={["old"]} reading close={noop} />
+        <ShareAttachments
+          thread={thread}
+          images={images}
+          files={["old"]}
+          reading
+          close={noop}
+          review={noop}
+        />
       </div>
     );
   },
@@ -232,6 +265,7 @@ export const ShareFilesFailed = meta.story({
     // An older host could have applied the request before upgrading.
     useChats.setState({ threads: { ...threads, other: { ...other, lastShare: undefined } } });
     await choose();
+    await userEvent.type(canvas.getByLabelText("Message with files"), "Read this");
     request.mockRejectedValueOnce(new ReplyLost());
     await userEvent.click(canvas.getByText("Send copy"));
     await expect(await canvas.findByText("I checked the destination")).toBeEnabled();
@@ -245,7 +279,7 @@ export const ShareFilesFailed = meta.story({
 
     const target = await choose();
     const message = canvas.getByLabelText("Message with files");
-    await userEvent.type(message, "Read this");
+    await expect(message).toHaveValue("Read this");
     request.mockRejectedValueOnce(new Error("Could not copy files. Try again."));
     await userEvent.click(canvas.getByText("Send copy"));
     await expect(request).toHaveBeenCalledExactlyOnceWith(

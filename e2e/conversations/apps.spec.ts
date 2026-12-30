@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, type Page } from "@playwright/test";
 import { appPeer, peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
@@ -173,6 +175,7 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
   await page.getByLabel("App name").fill("Weekend kit");
   await button(page, "Save draft").click();
   await button(page, "Publish app").click();
+  await expect(button(page, "Add record")).toBeEnabled();
   await button(page, "Gallery").click();
   for (const title of ["Enamel mug", "Trail map", "Sun hat"]) {
     await button(page, "Add record").click();
@@ -180,9 +183,10 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
     await button(page, "Save record").click();
     await expect(page.getByText(title, { exact: true })).toBeVisible();
   }
-  await button(page, "Select Trail map for app chat").click();
+  await page.getByRole("button", { name: /^Select .*Trail map.*for app chat/ }).click();
+  const removeMap = page.getByRole("button", { name: /^Remove Trail map/ });
   await button(page, "App chat").click();
-  await expect(button(page, "Remove Trail map")).toBeVisible();
+  await expect(removeMap).toBeVisible();
   await page.getByRole("button", { name: /Agent permissions/ }).click();
   await expect(page.getByRole("group", { name: "Agent permissions" })).toBeVisible();
   await page.getByRole("combobox", { name: "Access", exact: true }).selectOption("askFirst");
@@ -193,7 +197,7 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
   await message.fill("How many items are in the kit?");
   await button(page, "Send app message").click();
   await expect(page.getByText(/There are 3 items in the kit/)).toBeVisible();
-  await expect(button(page, "Remove Trail map")).toBeVisible();
+  await expect(removeMap).toBeVisible();
   await message.fill("Both");
   await button(page, "Send app message").click();
   await expect(message).toHaveValue("");
@@ -201,7 +205,7 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
   await expect(page.getByText(/Request failed/)).toBeVisible();
   await expect(page.getByText("Both", { exact: true })).toBeVisible();
   await expect(message).toHaveValue("Newer question");
-  await expect(button(page, "Remove Trail map")).toBeVisible();
+  await expect(removeMap).toBeVisible();
   await message.fill("Mark this as a favorite");
   const expand = page.getByLabel("Allow changes across the app for this message");
   await expand.check();
@@ -217,7 +221,7 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
   await button(page, "Send app message").click();
   await expect(button(page, "Approve changes")).toBeVisible();
   await expect(page.getByText(/I found the trail map/)).toBeVisible();
-  await expect(button(page, "Remove Trail map")).toBeVisible();
+  await expect(removeMap).toBeVisible();
   await page.locator(".personal-apps").evaluate((el) => {
     el.style.maxWidth = "570px";
   });
@@ -246,6 +250,277 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
       .filter({ hasText: "Sun hat" })
       .getByRole("button", { name: "Favorite" }),
   ).toHaveAttribute("aria-pressed", "false");
+});
+
+test("app chat separates a shared proposal from each window's next selection", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await enable(desktop);
+  await button(desktop, "New app").click();
+  await desktop.getByRole("button", { name: /^Shopping/ }).click();
+  await desktop.getByLabel("App name").fill("Travel kit");
+  await button(desktop, "Save draft").click();
+  await button(desktop, "Publish app").click();
+  for (const [title, store, price] of [
+    ["Trail mug", "North", "12"],
+    ["Trail mug", "South", "18"],
+    ["Lantern", "East", "24"],
+  ] as const) {
+    await button(desktop, "Add record").click();
+    await product(desktop).fill(title);
+    await desktop.getByLabel("Store", { exact: true }).fill(store);
+    await desktop.getByLabel("Price (USD)").fill(price);
+    await button(desktop, "Save record").click();
+    await expect(desktop.getByText(store, { exact: true })).toBeVisible();
+  }
+  await openKit(page);
+  const row = (p: Page, store: string) => p.getByRole("row").filter({ hasText: store });
+  const pick = (p: Page, store: string) => row(p, store).locator(".apps-pick");
+  const flag = (p: Page, store: string) => row(p, store).getByRole("button", { name: "Favorite" });
+  const ask = async (p: Page, text: string) => {
+    await p.getByLabel("Message app agent").fill(text);
+    await button(p, "Send app message").click();
+  };
+  const proposal = page.locator(".apps-proposal");
+  const north = await pick(page, "North").getAttribute("title");
+  expect(north).toBeTruthy();
+  await pick(page, "North").click();
+  await button(page, "App chat").click();
+  await page.getByRole("button", { name: /Agent permissions/ }).click();
+  await page.getByLabel("Access", { exact: true }).selectOption("askFirst");
+  await button(page, "Save permissions").click();
+  await expect(button(page, "Agent permissions, Ask First")).toBeVisible();
+  await ask(page, "Review");
+  await expect(button(page, "Approve changes")).toBeVisible();
+  await desktop.locator(".personal-apps").evaluate((el) => {
+    el.style.maxWidth = "570px";
+  });
+  await button(desktop, "App chat").click();
+  await expect(button(desktop, "Decline")).toBeVisible();
+  await expect(button(desktop, "Add record")).toBeHidden();
+  const review = desktop.locator(".apps-proposal");
+  await expect(review).toContainText("Changes limited to 1 selected record");
+  await expect(review).toContainText("Trail mug · Store North · USD 12.00");
+  await expect(review.locator("article small[title]")).toHaveAttribute("title", north!);
+  await expect(desktop.locator(".apps-chat-form")).toContainText(/Next message.*Whole app/);
+  await button(desktop, "Close app chat").click();
+  const south = await pick(desktop, "South").getAttribute("title");
+  expect(south).toBeTruthy();
+  expect(north).not.toEqual(south);
+  await pick(desktop, "South").click();
+  await button(desktop, "App chat").click();
+  await expect(review).toContainText("Store North");
+  await expect(desktop.locator(".apps-chips")).toContainText("Store South");
+  await button(desktop, "Decline").click();
+  await expect(page.getByText(/Declined/)).toBeVisible();
+  await expect(flag(page, "North")).toHaveAttribute("aria-pressed", "false");
+  await ask(desktop, "Review");
+  await expect(proposal).toContainText("Trail mug · Store South · USD 18.00");
+  await expect(proposal.locator("article small[title]")).toHaveAttribute("title", south!);
+  await expect(proposal).not.toContainText("North");
+  await page.setViewportSize({ width: 390, height: 780 });
+  await expect(proposal.locator("article")).toBeInViewport();
+  await expect(
+    page.getByRole("button", { name: /Remove Trail mug · Store North/ }),
+  ).toBeInViewport();
+  await expect(button(page, "Approve changes")).toBeInViewport();
+  await button(page, "Approve changes").click();
+  await expect(page.getByText("1 change saved")).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 920 });
+  for (const store of ["North", "South", "East"])
+    await expect(flag(page, store)).toHaveAttribute(
+      "aria-pressed",
+      store === "South" ? "true" : "false",
+    );
+  const input = page.getByLabel("Message app agent");
+  await desktop.getByLabel("Message app agent").fill("Count");
+  await expect(desktop.locator(".apps-chips")).toContainText("Outdated");
+  await expect(button(desktop, "Send app message")).toBeDisabled();
+  await button(desktop, "Close app chat").click();
+  await expect(pick(desktop, "South")).toHaveAccessibleName(/Reselect .*Store South/);
+  await pick(desktop, "South").click();
+  await button(desktop, "App chat").click();
+  await expect(desktop.getByLabel("Message app agent")).toHaveValue("Count");
+  await expect(desktop.getByText(/Selection changed/)).toHaveCount(0);
+  await button(desktop, "Send app message").click();
+  await expect(page.getByText(/3 records, 1 selected, 2 previous turns/)).toBeVisible();
+  await button(desktop, "Close app chat").click();
+  await input.fill("Review");
+  const allow = page.getByLabel("Allow changes across the app for this message");
+  await allow.check();
+  await row(desktop, "North").getByRole("button", { name: "Edit", exact: true }).click();
+  await product(desktop).fill("Bottle");
+  await button(desktop, "Save record").click();
+  await expect(pick(page, "North")).toHaveAccessibleName(/Reselect .*Bottle/);
+  await expect(pick(page, "North")).toHaveAttribute("aria-pressed", "false");
+  await expect(allow).not.toBeChecked();
+  await expect(button(page, "Send app message")).toBeDisabled();
+  await expect(input).toHaveValue("Review");
+  await pick(page, "North").click();
+  await expect(page.getByText(/Selection changed/)).toHaveCount(0);
+  await expect(page.locator(".apps-chips")).toContainText(/Bottle.*Revision 2/);
+  await button(page, "Send app message").click();
+  await expect(proposal).toContainText("Changes limited to 1 selected record");
+  await expect(proposal.locator("article small[title]")).toHaveAttribute("title", north!);
+  await expect(proposal).toContainText("Bottle");
+  await input.fill("Keep this question");
+  using db = new DatabaseSync(join(workspace.dir, "profile", "tuki.sqlite3"));
+  db.exec("PRAGMA busy_timeout=5000");
+  db.exec(
+    "CREATE TRIGGER skip_exchange BEFORE INSERT ON app_exchanges BEGIN SELECT RAISE(IGNORE); END",
+  );
+  try {
+    await button(page, "Approve changes").click();
+    await expect(
+      page.getByText(/No changes saved/).filter({ hasNotText: /Declined/ }),
+    ).toBeVisible();
+    await expect(input).toHaveValue("Keep this question");
+    await expect(page.locator(".apps-chips")).toContainText("Bottle");
+    await expect(button(page, "Send app message")).toBeEnabled();
+    await button(desktop, "Gallery").click();
+    for (const store of ["North", "South", "East"]) {
+      const card = desktop.getByRole("article").filter({ hasText: store });
+      await expect(card.getByRole("button", { name: "Favorite" })).toHaveAttribute(
+        "aria-pressed",
+        store === "South" ? "true" : "false",
+      );
+    }
+  } finally {
+    db.exec("DROP TRIGGER skip_exchange");
+  }
+});
+
+test("app chat recovers when the server rejects a selection before records refresh", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await published(desktop, page);
+  const select = page.locator(".apps-pick");
+  await select.click();
+  await button(page, "App chat").click();
+  const message = page.getByLabel("Message app agent");
+  await message.fill("Count");
+  const held = await page.evaluateHandle(() => {
+    const remote = window.tuki.remote;
+    const request = remote.request;
+    const release = Promise.withResolvers<void>();
+    remote.request = async (command) => {
+      const reply = await request(command);
+      if (command.type === "apps" && command.action.type === "records") await release.promise;
+      return reply;
+    };
+    return () => release.resolve();
+  });
+  await button(desktop, "Edit").click();
+  await product(desktop).fill("Water bottle");
+  await button(desktop, "Save record").click();
+  await expect(desktop.getByText("Water bottle")).toBeVisible();
+  const send = button(page, "Send app message");
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("Selection changed");
+  await expect(send).toBeDisabled();
+  await expect(select).toBeDisabled();
+  await held.evaluate((release) => release());
+  await held.dispose();
+  await expect(select).toHaveAccessibleName(/Reselect .*Water bottle/);
+  await select.click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(message).toHaveValue("Count");
+  await send.click();
+  await expect(page.getByText(/1 selected, 0 previous turns/)).toBeVisible();
+  await page.getByRole("button", { name: /Agent permissions/ }).click();
+  await page.getByLabel("Access", { exact: true }).selectOption("askFirst");
+  await button(page, "Save permissions").click();
+  await expect(button(page, "Agent permissions, Ask First")).toBeVisible();
+  await button(page, "Bin").click();
+  await expect(page.getByText("The bin is empty")).toBeVisible();
+  const sent = await page.evaluateHandle(() => {
+    const remote = window.tuki.remote;
+    const request = remote.request;
+    const release = Promise.withResolvers<void>();
+    remote.request = async (command) => {
+      const reply = await request(command);
+      if (
+        command.type === "apps" &&
+        command.action.type === "chat" &&
+        command.action.action.type === "send"
+      )
+        await release.promise;
+      return reply;
+    };
+    return () => release.resolve();
+  });
+  await message.fill("Review");
+  await send.click();
+  await expect(button(page, "Approve changes")).toBeVisible();
+  await button(desktop, "App chat").click();
+  await button(desktop, "Approve changes").click();
+  await expect(page.getByText("1 change saved")).toBeVisible();
+  await expect(page.locator(".apps-chips")).toContainText("Outdated");
+  await expect(message).toHaveValue("Review");
+  await sent.evaluate((release) => release());
+  await sent.dispose();
+  await expect(message).toHaveValue("");
+  await message.fill("Count");
+  await expect(send).toBeDisabled();
+  await button(page, "Back to records").click();
+  await expect(select).toHaveAccessibleName(/Reselect .*Water bottle/);
+  await select.click();
+  await expect(send).toBeEnabled();
+});
+
+test("app chat remembers a rejected selection while the changed row is out of view", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await published(desktop, page);
+  await button(desktop, "Add record").click();
+  await product(desktop).fill("Lantern");
+  await button(desktop, "Save record").click();
+  const row = (p: Page, name: string) => p.getByRole("row").filter({ hasText: name });
+  await row(page, "Trail mug").locator(".apps-pick").click();
+  await row(page, "Lantern").locator(".apps-pick").click();
+  await button(page, "Bin").click();
+  await expect(page.getByText("The bin is empty")).toBeVisible();
+  await row(desktop, "Trail mug").getByRole("button", { name: "Edit", exact: true }).click();
+  await product(desktop).fill("Bottle");
+  await button(desktop, "Save record").click();
+  await expect(desktop.getByText("Bottle")).toBeVisible();
+  await button(page, "App chat").click();
+  const message = page.getByLabel("Message app agent");
+  const send = button(page, "Send app message");
+  await message.fill("Count");
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("Selection changed");
+  await button(page, "Close app chat").click();
+  await button(page, "App chat").click();
+  await expect(message).toHaveValue("Count");
+  await expect(send).toBeDisabled();
+  await expect(page.getByRole("alert")).toContainText("Selection changed");
+  await message.clear();
+  await message.fill("Count");
+  await expect(send).toBeDisabled();
+  await button(page, "Back to records").click();
+  await expect(row(page, "Lantern").locator(".apps-pick")).toHaveAttribute("aria-pressed", "true");
+  await row(page, "Bottle")
+    .getByRole("button", { name: /^Reselect/ })
+    .click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await send.click();
+  await expect(page.getByText(/2 records, 2 selected, 0 previous turns/)).toBeVisible();
 });
 
 test("builder previews, edits, recovers and restores designs separately from records", async ({
@@ -652,7 +927,12 @@ test("Open latest keeps edits to hidden fields separate across publication and r
   await expect(retained).toContainText("Store North");
   await expect(retained).toContainText("Trail mug");
   const original = (await retained.innerText()).match(/Row #[\da-f]+/)![0];
-  await expect(desktop.getByRole("row").filter({ hasText: "Steel mug" })).toContainText(original);
+  await expect(
+    desktop
+      .getByRole("row")
+      .filter({ hasText: "Steel mug" })
+      .getByText(/^Row #.*Revision /),
+  ).toContainText(original);
   const second = desktop.locator("summary").filter({ hasText: "App version 2" });
   await expect(second).toContainText(original);
   await expect(second).toContainText("Steel mug");
@@ -750,8 +1030,12 @@ test("discard identifies one of several unsaved prices for same-name records", a
   const first = north.filter({ hasText: "Revision 2" });
   const latest = north.filter({ hasText: "Revision 3" });
   const reference = async (store: string) => {
-    const marker = row(page, store).getByText(/Row #/);
+    const marker = row(page, store).getByText(/^Row #.*Revision /);
     await expect(marker).toBeVisible();
+    await expect(row(page, store).locator(".apps-pick")).toHaveAttribute(
+      "title",
+      (await marker.getAttribute("title"))!,
+    );
     return (await marker.innerText()).match(/Row #[\da-f]+/)![0];
   };
   const northId = await reference("North");
@@ -820,7 +1104,7 @@ test("a removed record leaves copyable changes and cannot update its replacement
   await expect(mug).not.toContainText(original);
   await expect(retained).toContainText("Not on this page");
   await button(page, "Bin").click();
-  await expect(mug).toContainText(original);
+  await expect(mug.getByText(/^Row #.*Revision /)).toContainText(original);
   await expect(retained).toContainText("In bin");
   await button(page, "Back to records").click();
   await button(page, "Edit").click();

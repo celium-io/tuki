@@ -14,6 +14,7 @@ pub enum WorkspaceErrorCode {
     DraftChanged,
     PlanChanged,
     PlanReviewExpired,
+    DiffReviewExpired,
     CommentDraftLimit,
     ModelPending,
     ModelChanged,
@@ -31,6 +32,9 @@ impl std::fmt::Display for WorkspaceErrorCode {
             Self::WhiteboardChanged => "Whiteboard changed. Read it again before editing.",
             Self::DraftChanged => "The draft changed. Check the shared text before editing again.",
             Self::PlanChanged => "The plan changed. Review the original steps again.",
+            Self::DiffReviewExpired => {
+                "Diff review expired. Check your draft and add any missing comments again."
+            }
             Self::PlanReviewExpired => {
                 "Plan review expired. Check your draft and add any missing comments again."
             }
@@ -404,6 +408,7 @@ mod tests {
             (DraftChanged, "draftChanged"),
             (PlanChanged, "planChanged"),
             (PlanReviewExpired, "planReviewExpired"),
+            (DiffReviewExpired, "diffReviewExpired"),
             (CommentDraftLimit, "commentDraftLimit"),
             (ModelPending, "modelPending"),
             (ModelChanged, "modelChanged"),

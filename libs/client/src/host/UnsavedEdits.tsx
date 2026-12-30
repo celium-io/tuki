@@ -53,9 +53,9 @@ export function RecoveredDrafts() {
 const copies = perHost(() => ({ next: 1 }));
 export function editSource(
   host: Host,
-  threadId: string,
+  threadId: string | null,
   detail?: string,
-  title = host.chats.getState().threads[threadId]?.title,
+  title = threadId && host.chats.getState().threads[threadId]?.title,
 ) {
   return {
     threadId,
@@ -82,6 +82,7 @@ export const useDiffDraft = editorDrafts<
 >();
 export const useCommitDraft = editorDrafts<LocalEdit & { message: string }>();
 export const useUnfinishedComment = editorDrafts<LocalEdit & { text: string }>();
+export const useTaskTitleDraft = editorDrafts<LocalEdit & { text: string }>();
 export const useHomePrompt = editorDrafts<{
   text: string;
   root: string;
@@ -97,6 +98,8 @@ export type QueueEdit = LocalEdit & {
   saving?: boolean;
 };
 export const useQueueEdit = editorDrafts<QueueEdit>();
+type Destination = { id: string; title: string };
+export const useShareNote = editorDrafts<LocalEdit & { text: string; destination: Destination }>();
 
 // A direction override in a name must not reorder the copy number or offline warning.
 function displayLabel(value: string) {
@@ -105,6 +108,7 @@ function displayLabel(value: string) {
 
 function Edit({
   source,
+  destination,
   label,
   text,
   discard,
@@ -112,6 +116,7 @@ function Edit({
   heading,
 }: {
   source?: LocalEdit["source"];
+  destination?: Destination;
   label: string;
   text: string;
   discard?: () => void;
@@ -119,14 +124,26 @@ function Edit({
   heading: string;
 }) {
   const host = useHost();
-  const currentTitle = (state: State) =>
-    !source || state.disconnected ? undefined : state.threads[source.threadId]?.title;
+  function currentTitle(state: State) {
+    if (!source) return undefined;
+    // A new task belongs to the project until the user confirms a destination.
+    if (source.threadId === null) return "Started in “" + source.title + "”";
+    return state.disconnected ? undefined : state.threads[source.threadId]?.title;
+  }
   const title = useChats(currentTitle);
+  const currentDestination = (state: State) =>
+    !destination || state.disconnected ? undefined : state.threads[destination.id]?.title;
+  const recipient = useChats(currentDestination);
   const target = displayLabel(
     [
       label,
       source && (title || "Saved as “" + source.title + "” (source unavailable)"),
       source?.detail,
+      destination &&
+        "To " +
+          (recipient || "saved as “" + destination.title + "” (destination unavailable)") +
+          " #" +
+          destination.id,
       multiple && source && "Copy " + source.copy,
     ]
       .filter(Boolean)
@@ -139,12 +156,13 @@ function Edit({
         <textarea readOnly dir="auto" rows={4} value={text} />
       </label>
       <DiscardCopy
-        key={JSON.stringify([heading, title, target])}
+        key={JSON.stringify([heading, title, recipient, target])}
         target={displayLabel(heading) + " · " + target}
         discard={
           discard &&
           (() => {
-            if (currentTitle(host.chats.getState()) === title) discard();
+            const state = host.chats.getState();
+            if (currentTitle(state) === title && currentDestination(state) === recipient) discard();
           })
         }
       />
@@ -178,8 +196,20 @@ function Edits({ label }: { label: string }) {
   const unfinished = useUnfinishedComment.useAll();
   const prompts = useHomePrompt.useAll();
   const project = useProjectLabel("distinct");
+  const tasks = useTaskTitleDraft.useAll();
   const queued = useQueueEdit.useAll();
+  const shares = useShareNote.useAll();
   const edits = [
+    ...tasks.map(({ key, value: { source, text }, discard }) => ({
+      key: "task" + key,
+      label: source.threadId === null ? "New task" : "Task title",
+      source: {
+        ...source,
+        detail: source.detail && "Last reviewed as “" + source.detail + "”",
+      },
+      text,
+      discard,
+    })),
     // One Home prompt per host. It has a project choice but no thread yet.
     ...prompts.map(({ key, value, discard }) => ({
       key,
@@ -193,6 +223,12 @@ function Edits({ label }: { label: string }) {
       source: value.source,
       text: value.text,
       discard: value.saving ? undefined : discard,
+    })),
+    ...shares.map(({ key, value, discard }) => ({
+      key: "share" + key,
+      label: "Message with files",
+      ...value,
+      discard,
     })),
     ...unfinished.map(({ key, value, discard }) => ({
       key: "unfinished" + key,
@@ -243,11 +279,13 @@ function Edits({ label }: { label: string }) {
 
 export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
   const count =
+    useTaskTitleDraft.useCount() +
     useHomePrompt.useCount() +
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
     useQueueEdit.useCount() +
+    useShareNote.useCount() +
     useUnfinishedComment.useCount();
   if (!count) return null;
   return (

@@ -19,7 +19,8 @@ import { useEditStart } from "./usePromptEditor";
 import { attachmentSize, moveFile } from "./promptText";
 import "./prompt-queue.css";
 import { perHost, useHost } from "../host/host";
-import { editSource, useQueueEdit, type QueueEdit } from "../host/UnsavedEdits";
+import { editSource, useQueueEdit, useShareNote, type QueueEdit } from "../host/UnsavedEdits";
+import { useDiscard } from "../host/editorDrafts";
 import { destinationName, ThreadDestination, useDestination } from "./ThreadDestination";
 
 type Queued = Conversation["queue"][number];
@@ -384,9 +385,23 @@ export function shareTargets(thread: Thread, threads: Record<string, Thread>) {
   );
 }
 
+export function shareKey(thread: Thread, target?: Thread) {
+  return JSON.stringify([
+    thread.workspace,
+    thread.id,
+    thread.provider,
+    thread.handoffPosition,
+    target?.id,
+    target?.provider,
+    target?.handoffPosition,
+  ]);
+}
+
 type ShareAction = Extract<ThreadAction, { type: "sendAttachments" }> & { share: AttachmentShare };
 type Attempt = {
   action: ShareAction;
+  panel: string;
+  retireNote: () => void;
   destination: string;
   handoffPosition?: number;
   provider: string;
@@ -404,6 +419,7 @@ export function ShareAttachments({
   files,
   layout,
   reading,
+  review,
   close,
 }: {
   thread: Thread;
@@ -411,27 +427,38 @@ export function ShareAttachments({
   files: string[];
   layout?: Thread["draftFiles"];
   reading: boolean;
+  review: () => void;
   close: (result?: string, returnFocus?: boolean) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const host = useHost();
   const threads = useChats((state) => state.threads);
   const source = threads[thread.id];
   const targets = shareTargets(thread, threads);
   const [error, setError] = useState("");
   const destination = useDestination(targets, () => setError(""));
   const target = destination.selected;
-  const [message, setMessage] = useState("");
-  const host = useHost();
+  // Reopen with current files and a fresh choice, even while an earlier share awaits a reply.
+  const [note, writeNote, currentNote] = useShareNote(shareKey(thread, target));
+  const message = note?.text ?? "";
+  function finish() {
+    if (currentNote() !== note) return;
+    writeNote(undefined, note);
+    close();
+  }
+  const panelId = useId();
   const store = shares(host);
   const attempt = useStore(store, (state) => state[thread.id]);
   const pending = !!attempt?.pending;
+  const submitting = pending && attempt.panel === panelId;
   const offline = useChats((state) => state.disconnected);
   const unavailable = !targets.length || !source || source.archived || thread.archived;
   const changed =
     JSON.stringify(layout) !== JSON.stringify(thread.draftFiles) ||
     files.length !== images.length ||
     files.some((file, i) => file !== images[i]?.id);
-  const disabled = pending || offline || reading || changed || unavailable || !target;
+  const disabled =
+    pending || offline || reading || changed || !images.length || unavailable || !target;
   const mounted = useRef<string | undefined>(undefined);
   useEffect(() => {
     mounted.current = thread.id;
@@ -440,7 +467,8 @@ export function ShareAttachments({
       mounted.current = undefined;
     };
   }, [store, thread.id]);
-  function clear(result?: string) {
+  function clear(delivered?: Attempt, result?: string) {
+    delivered?.retireNote();
     store.setState({ [thread.id]: undefined });
     if (mounted.current === thread.id && panel.current)
       close(result, !result || panel.current.contains(document.activeElement));
@@ -470,6 +498,7 @@ export function ShareAttachments({
     const total = next.action.attachmentIds.length;
     const count = total === 1 ? "1 file" : total + " files";
     clear(
+      next,
       next.action.text === null
         ? `Copied ${count} to the draft in ${next.destination}.`
         : `Queued ${count} for ${next.destination}.`,
@@ -478,6 +507,8 @@ export function ShareAttachments({
   const share = (text: string | null) => {
     if (!source || !target || disabled) return;
     return send({
+      panel: panelId,
+      retireNote: () => writeNote(undefined, note),
       destination: destinationName(targets, target),
       provider: source.provider,
       supportsReceipts: target.lastShare !== undefined,
@@ -579,7 +610,11 @@ export function ShareAttachments({
             </button>
           )}
           {!offline && (
-            <button className="soft-btn" disabled={pending} onClick={() => clear()}>
+            <button
+              className="soft-btn"
+              disabled={pending}
+              onClick={() => clear(confirmed ? attempt : undefined)}
+            >
               {confirmed ? "Done" : "I checked the destination"}
             </button>
           )}
@@ -603,7 +638,7 @@ export function ShareAttachments({
       <ThreadDestination
         label="Destination thread"
         destination={destination}
-        disabled={pending}
+        disabled={submitting}
         autoFocus={!changed}
       />
       <input
@@ -611,8 +646,20 @@ export function ShareAttachments({
         aria-label="Message with files"
         placeholder="Optional message for Send copy"
         value={message}
-        disabled={pending}
-        onChange={(e) => setMessage(e.target.value)}
+        disabled={submitting || !target}
+        onChange={(e) => {
+          if (!target) return;
+          const text = e.target.value;
+          writeNote(
+            text
+              ? {
+                  source: note?.source ?? editSource(host, thread.id, "#" + thread.id),
+                  destination: { id: target.id, title: target.title },
+                  text,
+                }
+              : undefined,
+          );
+        }}
       />
       <div className="row">
         <button className="soft-btn" disabled={disabled || !!message} onClick={() => share(null)}>
@@ -621,20 +668,63 @@ export function ShareAttachments({
         <button className="soft-btn" disabled={disabled} onClick={() => share(message.trim())}>
           Send copy
         </button>
-        <button
-          className="icon"
-          aria-label="Cancel sharing"
-          disabled={pending}
-          onClick={() => close()}
-        >
-          <X />
-        </button>
+        <CancelSharing
+          key={JSON.stringify([thread.title, target?.id, target?.title])}
+          dirty={!!note}
+          pending={pending}
+          finish={finish}
+        />
       </div>
       {changed && (
-        <small role="alert">Attachments changed. Reopen sharing to review the files.</small>
+        <small role="alert">
+          {reading
+            ? "Attachments changed. Wait for files to finish loading."
+            : images.length
+              ? "Attachments changed. Review the files below."
+              : "All files removed. Attach files to continue."}
+        </small>
+      )}
+      {changed && !reading && !!images.length && (
+        <>
+          <QueueFiles images={images} />
+          <button
+            key={JSON.stringify([images.map((file) => file.id), thread.draftFiles])}
+            className="soft-btn"
+            disabled={pending}
+            onClick={review}
+          >
+            Use these files
+          </button>
+        </>
       )}
       {pending && <small role="status">Sharing files…</small>}
       {target && error && <small role="alert">{error}</small>}
     </div>
+  );
+}
+
+// A rename or a lost destination must dismiss confirmation for the previous selection.
+function CancelSharing({
+  dirty,
+  pending,
+  finish,
+}: {
+  dirty: boolean;
+  pending: boolean;
+  finish: () => void;
+}) {
+  const guard = useDiscard(dirty, true);
+  return (
+    <>
+      <button
+        className="icon"
+        aria-label="Cancel sharing"
+        disabled={pending}
+        onClick={() => guard.confirm(finish)}
+      >
+        <X />
+      </button>
+      {guard.dialog}
+    </>
   );
 }

@@ -1,3 +1,4 @@
+import { sideChatLabels } from "./chatLabels.ts";
 import type { PendingBoard, Workflow, WorkflowRun } from "@tuki/protocol";
 import type { HostDirectory } from "./linkedHosts";
 import type { Thread } from "./model";
@@ -68,7 +69,10 @@ interface BoardRequest {
 export type AttentionItem = Thread | ReturnType<typeof waitingWorkflows>[number] | BoardRequest;
 
 function waitingThreads(threads: Record<string, Thread>) {
-  return Object.values(threads).filter((t) => t.waiting && !t.archived && !t.transient);
+  const waiting = Object.values(threads).filter((t) => t.waiting && !t.archived && !t.transient);
+  if (!waiting.some((t) => t.sideChat)) return waiting;
+  const labels = sideChatLabels(Object.entries(threads));
+  return waiting.map((t) => (t.sideChat ? { ...t, title: labels.get(t.id)! } : t));
 }
 
 export function attentionItems(
@@ -148,6 +152,7 @@ export function inboxItems(
       if (disconnected) offline.push(row.name);
       continue;
     }
+    const labels = sideChatLabels(row.threads);
     for (const [id, t] of row.threads) {
       if (!t.waiting || t.archived) continue;
       items.push({
@@ -156,7 +161,7 @@ export function inboxItems(
         name: row.name,
         control: row.control,
         id,
-        title: t.title,
+        title: labels.get(id) ?? t.title,
         updated: t.updated,
         sideChat: t.sideChat,
       });
