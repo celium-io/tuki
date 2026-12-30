@@ -1,4 +1,4 @@
-﻿import { expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
 import { test } from "../fixtures/scripted-workspace.ts";
 
