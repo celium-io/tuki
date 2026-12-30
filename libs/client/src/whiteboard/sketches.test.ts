@@ -19,6 +19,7 @@ const {
   bindSketchPairing,
   deleteSketch,
   forgetSketches,
+  hasBoardRecord,
   hasSketch,
   openSketch,
   sharedRecord,
@@ -71,6 +72,23 @@ beforeEach(() => {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: 100 * day });
 });
 afterEach(() => mock.timers.reset());
+
+test("side chat cleanup requires both board records to be absent on this device", () => {
+  put("map", 1);
+  assert.equal(hasBoardRecord(here, "map"), true, "keep the side chat with a private sketch");
+  assert.equal(hasBoardRecord(orchard, "map"), false);
+  assert.equal(hasBoardRecord(here, "guide"), false);
+  storage["tuki.sharedBoard.guide"] = "unreadable";
+  assert.equal(hasBoardRecord(here, "guide"), true);
+  deleteSketch(here, "map");
+  assert.equal(hasBoardRecord(here, "map"), false);
+  Object.defineProperty(storage, "getItem", {
+    value: () => {
+      throw new DOMException("Blocked");
+    },
+  });
+  assert.equal(hasBoardRecord(here, "map"), true);
+});
 
 test("edits are saved after a pause and when the board closes, for one thread and host", () => {
   const sketch = openSketch(here, "map", () => {});

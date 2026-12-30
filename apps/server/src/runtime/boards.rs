@@ -644,6 +644,8 @@ impl Hub {
                 return Err(STALE.into());
             }
             let claim = Arc::new(());
+            // Protect the thread before the first asynchronous join or publish.
+            thread.unused_side_chat_owner = std::sync::Weak::new();
             thread.board_binding = Arc::downgrade(&claim);
             Some(claim)
         } else {
