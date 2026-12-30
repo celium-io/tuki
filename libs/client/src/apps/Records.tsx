@@ -39,7 +39,9 @@ type Draft = {
   app: string;
   published: number;
   view: string;
-  record: string;
+  collection: string;
+  row?: AppRowKey;
+  context: { id: string; text: string }[];
   changes: Map<string, { label: string; value: string | boolean }>;
 };
 const useRecordDraft = editorDrafts<Draft>();
@@ -53,45 +55,106 @@ function initial(field: AppField, row?: AppRow) {
   return Array.isArray(value) ? value.join(", ") : String(value ?? "").replace(/\r\n?/g, "\n");
 }
 
-function UnsentRecords({ app }: { app: string }) {
-  const drafts = useRecordDraft.useAll().filter((item) => item.value.app === app);
-  const guard = useDiscard(!!drafts.length, true);
+// Keep only short hints from the form the user reviewed, never a whole row.
+function reviewedText(view: AppView, row?: AppRow) {
+  const hints: Draft["context"] = [];
+  if (!row) return hints;
+  for (const field of view.fields) {
+    if (field.kind.type !== "text") continue;
+    const value = String(initial(field, row)).trim();
+    if (!value) continue;
+    const text = (field === view.fields[0] ? value : field.label + " " + value)
+      .replace(/\p{Bidi_Control}/gu, "")
+      .replace(/\s+/g, " ");
+    hints.push({ id: field.id, text: text.length > 64 ? text.slice(0, 63) + "…" : text });
+    if (hints.length === 2) break;
+  }
+  return hints;
+}
+
+function rowLabel(row: AppRowKey) {
+  return "Row #" + row.id.slice(0, 8) + " · Revision " + row.revision;
+}
+
+function identity(draft: Draft, view: AppView) {
+  const visible = draft.context.filter(
+    ({ id }) =>
+      draft.collection === view.collection && view.fields.some((field) => field.id === id),
+  );
+  const description = draft.row ? visible.map(({ text }) => text).join(" · ") : "New record";
+  const source = [draft.row && rowLabel(draft.row), draft.view, "App version " + draft.published]
+    .filter(Boolean)
+    .join(" · ");
+  return { description, source, target: description ? description + " · " + source : source };
+}
+
+function UnsentRecords({
+  drafts,
+  view,
+  items,
+  trash,
+}: {
+  drafts: ReturnType<typeof useRecordDraft.useAll>;
+  view: AppView;
+  items?: AppRow[];
+  trash: boolean;
+}) {
+  const guard = useDiscard(false);
   return (
     <>
       {guard.dialog}
-      {drafts.map(({ key, value, discard }) => (
-        <details key={key} className="apps-diff">
-          <summary>
-            Unsaved record · {value.record} · {value.view} · Version {value.published}
-          </summary>
-          <p>
-            Only in this window. Reopen the same form to continue. If it changed, copy your edits
-            into the latest record.
-          </p>
-          <div className="apps-form">
-            {Array.from(value.changes, ([id, change]) => (
-              <label key={id}>
-                {change.label}
-                <textarea
-                  readOnly
-                  rows={2}
-                  dir="auto"
-                  value={
-                    change.value === true
-                      ? "Yes"
-                      : change.value === false
-                        ? "No"
-                        : change.value || "(cleared)"
-                  }
-                />
-              </label>
-            ))}
-          </div>
-          <button className="text-action" type="button" onClick={() => guard.confirm(discard)}>
-            Discard record edits
-          </button>
-        </details>
-      ))}
+      {drafts.map(({ key, value, discard }) => {
+        const { description, source, target } = identity(value, view);
+        const present =
+          value.collection === view.collection && items?.some((row) => row.id === value.row?.id);
+        return (
+          <details key={key} className="apps-diff">
+            <summary>
+              Unsaved record
+              {description && (
+                <>
+                  {" "}
+                  · <bdi>{description}</bdi>
+                </>
+              )}
+              <small title={value.row?.id}>
+                {source}
+                {value.row && items && (!present ? " · Not on this page" : trash && " · In bin")}
+              </small>
+            </summary>
+            <p>
+              Only in this window. Reopen the same form to continue. If it changed, copy your edits
+              into the latest record.
+            </p>
+            <div className="apps-form">
+              {Array.from(value.changes, ([id, change]) => (
+                <label key={id}>
+                  {change.label}
+                  <textarea
+                    readOnly
+                    rows={2}
+                    dir="auto"
+                    value={
+                      change.value === true
+                        ? "Yes"
+                        : change.value === false
+                          ? "No"
+                          : change.value || "(cleared)"
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+            <button
+              className="text-action"
+              type="button"
+              onClick={() => guard.confirm(discard, true, target)}
+            >
+              Discard record edits
+            </button>
+          </details>
+        );
+      })}
     </>
   );
 }
@@ -108,6 +171,12 @@ export function Records({ app, published, view, unavailable, selection, openLate
   const [trash, showBin] = useState(false);
   const [pages, setPages] = useState<AppRowKey[]>([]);
   const [editing, setEditing] = useState<AppRow | "new">();
+  const drafts = useRecordDraft.useAll(!editing).filter(({ value }) => value.app === app);
+  const retained = new Set(
+    drafts
+      .filter(({ value }) => value.collection === view.collection)
+      .map(({ value }) => value.row?.id),
+  );
   const target = { app, published, view: view.id };
   const host = useHost();
   const { data, notice } = usePage(
@@ -267,7 +336,14 @@ export function Records({ app, published, view, unavailable, selection, openLate
           )}
         </div>
       </div>
-      {!editing && <UnsentRecords app={app} />}
+      {!!drafts.length && (
+        <UnsentRecords
+          drafts={drafts}
+          view={view}
+          items={blocked ? undefined : data?.items}
+          trash={trash}
+        />
+      )}
       {!editing && blocked}
       {write.error && !editing && <p role="alert">{write.error}</p>}
       {data?.items.length === 0 && (
@@ -282,7 +358,16 @@ export function Records({ app, published, view, unavailable, selection, openLate
         <RecordLayout
           items={data.items}
           view={view}
-          cell={cell}
+          cell={(row, field) => {
+            const content = cell(row, field);
+            if (field !== view.fields[0] || !retained.has(row.id)) return content;
+            return (
+              <>
+                {content}
+                <small title={row.id}>{rowLabel(row)}</small>
+              </>
+            );
+          }}
           toggle={toggle}
           actions={hasRowActions ? actions : undefined}
         />
@@ -454,16 +539,30 @@ function Editor({
         field.kind.type === "money" ? field.label + " (" + field.kind.currency + ")" : field.label;
       changes.set(field.id, { label, value });
     }
-    const title = view.fields.find((f) => f.kind.type === "text");
-    const record = row ? String((title && initial(title, row)) || row.id) : "New record";
-    retain(changes.size ? { app, published, view: view.id, record, changes } : undefined);
+    retain(
+      changes.size
+        ? {
+            app,
+            published,
+            view: view.id,
+            collection: view.collection,
+            row: row && key(row),
+            context: draft?.context ?? reviewedText(view, row),
+            changes,
+          }
+        : undefined,
+    );
   }
   const dismiss = () => {
     if (!busy)
-      guard.confirm(() => {
-        retain(undefined, draft);
-        close();
-      });
+      guard.confirm(
+        () => {
+          retain(undefined, draft);
+          close();
+        },
+        !!draft,
+        draft && identity(draft, view).target,
+      );
   };
   return (
     <Dialog.Root open onOpenChange={(open) => !open && dismiss()}>

@@ -1,4 +1,4 @@
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 import { AppChatPanel } from "./AppChatPanel";
 import { AppBuilder } from "./AppBuilder";
 import type { AppDesign, AppChat, AppCommand, AppView } from "@tuki/protocol";
@@ -200,9 +200,26 @@ export const RejectedEdit = meta.story({
     await expect(title).toHaveValue("Enamel mug set");
     await userEvent.click(dialog.getByRole("button", { name: "Retry" }));
     await expect(save).toBeEnabled();
-    await userEvent.click(save);
-    await expect(await dialog.findByRole("alert")).toHaveTextContent("Record changed");
-    await expect(title).toHaveValue("Enamel mug set");
+    useChats.setState({ disconnected: true });
+    await userEvent.click(await dialog.findByRole("button", { name: "Keep edits and close" }));
+    const retained = await canvas.findByText(/Unsaved record/);
+    await userEvent.click(retained);
+    await userEvent.click(canvas.getByRole("button", { name: "Discard record edits" }));
+    const review = await within(document.body).findByRole("dialog", { name: "Discard changes?" });
+    await expect(review).toHaveTextContent("Enamel mug");
+    await expect(review).toHaveTextContent("Row #mug · Revision 1 · Gallery · App version 1");
+    await userEvent.click(within(review).getByRole("button", { name: "Keep editing" }));
+    useChats.setState({ disconnected: false });
+    const edit = canvas.getByRole("button", { name: "Edit" });
+    await waitFor(() => expect(edit).toBeEnabled());
+    await userEvent.click(edit);
+    const reopened = within(await within(document.body).findByRole("dialog"));
+    await expect(reopened.getByLabelText("Name")).toHaveValue("Enamel mug set");
+    const retry = reopened.getByRole("button", { name: "Save record" });
+    await expect(retry).toBeEnabled();
+    await userEvent.click(retry);
+    await expect(await reopened.findByRole("alert")).toHaveTextContent("Record changed");
+    await expect(reopened.getByLabelText("Name")).toHaveValue("Enamel mug set");
   },
 });
 
