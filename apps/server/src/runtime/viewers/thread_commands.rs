@@ -287,33 +287,65 @@ impl Hub {
                 }
                 return Ok(());
             }
-            SetArchived { .. } | DeleteThread => {
-                let change = if let SetArchived { archived } = action {
-                    history::Change::Archive(archived)
+            SetArchived {
+                archived: false, ..
+            } => {
+                return d
+                    .change_history(
+                        store,
+                        Some(v),
+                        &id,
+                        history::Change::Archive(false),
+                        None,
+                        Default::default(),
+                    )
+                    .await;
+            }
+            SetArchived {
+                archived: true,
+                ref review,
+            }
+            | DeleteThread { ref review } => {
+                let archive = matches!(action, SetArchived { .. });
+                if archive && t.meta.fields["archived"] == true {
+                    return Ok(());
+                }
+                let change = if archive {
+                    history::Change::Archive(true)
                 } else {
                     history::Change::Delete
                 };
-                if !d.needs_replacement(&id, &change) {
-                    return d.change_history(store, Some(v), &id, change, None).await;
-                }
+                let replace = d.needs_replacement(&id, &change);
                 drop(d);
-                let folder = projects::scratch_folder().await?;
-                let root = folder.root.clone();
-                let mut d = self.data.lock().await;
+                let scratch = if replace {
+                    Some(projects::scratch_folder().await?)
+                } else {
+                    None
+                };
+                let root = scratch.as_ref().map(|folder| folder.root.clone());
                 let result = async {
+                    let (mut data, impact, boards) = self
+                        .removal_impact(&id, archive, v.role.phone().is_some())
+                        .await?;
                     v.check_connected()?;
-                    let t = d.thread(&id)?;
+                    let t = data.thread(&id)?;
                     t.require_owner(&v.connection)?;
                     if handoff_position != t.handoff_position() {
                         return Err("The agent changed. Review this thread and try again.".into());
                     }
-                    d.change_history(store, Some(v), &id, change, Some(folder))
+                    if archive && t.meta.fields["archived"] == true {
+                        return Ok(());
+                    }
+                    if review.is_none() || review != &impact.review {
+                        return Err("This thread changed. Close and review it again.".into());
+                    }
+                    data.change_history(store, Some(v), &id, change, scratch, boards)
                         .await
                 }
                 .await;
-                // A job or another viewer can keep a thread active during folder creation.
-                if d.folder(&root).is_none() {
-                    drop(d);
+                if let Some(root) = root
+                    && self.data.lock().await.folder(&root).is_none()
+                {
                     let _ = tokio::fs::remove_dir(root).await;
                 }
                 return result;
@@ -380,8 +412,9 @@ impl Hub {
                 return Ok(());
             }
             StashPrompt { draft } => {
-                t.stash_prompt(draft)?;
+                t.stash_prompt(store, draft).await?;
                 v.previous.invalidate_draft(&id);
+                return Ok(());
             }
             AppendBrowserFeedback {
                 expected_provider,
@@ -422,7 +455,9 @@ impl Hub {
                 if v.selected != id {
                     return Err("Select this thread first.".into());
                 }
-                return t.append_comments(store, &draft, &feedback).await;
+                t.append_diff_comments(store, &draft, feedback).await?;
+                v.previous.invalidate_draft(&id);
+                return Ok(());
             }
             RestoreStashedPrompt { id, draft } => t.restore_prompt(&id, &draft)?,
             DeleteStashedPrompt { id } => t.delete_stashed_prompt(&id)?,

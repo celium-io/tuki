@@ -181,7 +181,11 @@ impl Hub {
                 let readings = v.host_resources(self, &root).await?;
                 return Ok(Reply::HostResources(readings));
             }
-            Cmd::ThreadImpact { thread_id, settle } => {
+            Cmd::ThreadImpact {
+                thread_id,
+                settle,
+                archive,
+            } => {
                 if settle == Some(true) {
                     let (_, impact) = self
                         .settlement(&thread_id, v.role.phone().is_some())
@@ -189,7 +193,10 @@ impl Hub {
                     v.check_connected()?;
                     return Ok(Reply::ThreadImpact(impact));
                 }
-                let impact = self.removal_impact(v, thread_id).await?;
+                let (_, impact, _) = self
+                    .removal_impact(&thread_id, archive == Some(true), v.role.phone().is_some())
+                    .await?;
+                v.check_connected()?;
                 return Ok(Reply::ThreadImpact(impact));
             }
             Cmd::TaskGraph { thread_id, root } => {

@@ -81,6 +81,28 @@ pub enum PlanCommentSource {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
+pub struct DiffComment {
+    pub id: String,
+    pub revision: u32,
+    pub feedback: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(untagged, deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum DiffFeedback {
+    // Git assistance and older viewers send one untracked string.
+    Text(String),
+    Review {
+        #[ts(optional)]
+        repository: Option<String>,
+        comments: Vec<DiffComment>,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct PlanComment {
     pub id: String,
     pub revision: u32,
@@ -153,8 +175,13 @@ pub enum ThreadAction {
     SelectThread,
     SetArchived {
         archived: bool,
+        #[ts(optional)]
+        review: Option<String>,
     },
-    DeleteThread,
+    DeleteThread {
+        #[ts(optional)]
+        review: Option<String>,
+    },
     ReturnToParent {
         child_id: String,
         answer_revision: String,
@@ -175,7 +202,7 @@ pub enum ThreadAction {
     },
     AppendDiffComments {
         draft: String,
-        feedback: String,
+        feedback: DiffFeedback,
         #[ts(optional)]
         tracked_id: Option<String>,
     },

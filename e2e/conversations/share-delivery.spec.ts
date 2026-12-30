@@ -72,6 +72,7 @@ for (const action of ["Send copy", "Copy to draft"]) {
         const share = async () => {
           await open();
           await page.getByLabel("Destination thread").selectOption({ index: 1 });
+          await expect(page.getByLabel("Message with files")).toHaveValue("");
           if (sending) await page.getByLabel("Message with files").fill(note);
           await button(page, action).click();
         };
@@ -135,6 +136,7 @@ for (const action of ["Send copy", "Copy to draft"]) {
         if (delivered) await button(page, "Done").click();
         else await retry.click();
         await expect(panel).toHaveCount(0);
+        await expect(button(page, "Unsaved edits")).toHaveCount(0);
         await expect(button(page, "Attach")).toBeFocused();
         if (!delivered)
           await expect(page.locator(".share-result")).toHaveText(

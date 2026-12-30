@@ -396,6 +396,16 @@ for (const mode of ["--user-data-dir", "TUKI_DATA_DIR", "both"]) {
   });
 }
 
+async function archive(viewer: Awaited<ReturnType<typeof connect>>, threadId: string) {
+  const { review } = await viewer.request({ type: "threadImpact", threadId, archive: true });
+  assert.ok(review);
+  await viewer.request({
+    type: "thread",
+    threadId,
+    action: { type: "setArchived", archived: true, review },
+  });
+}
+
 test("an archived scratch folder is never reused for a new conversation when a project goes offline", async (t) => {
   const main = await desktop("archived scratch");
   const project = join(root, "Temporary project");
@@ -415,11 +425,7 @@ test("an archived scratch folder is never reused for a new conversation when a p
   const { selected, threads } = snapshot;
   const old = threads[selected]!.workspace;
   await writeFile(join(old, "notes.md"), "Original file");
-  await first.request({
-    type: "thread",
-    threadId: selected,
-    action: { type: "setArchived", archived: true },
-  });
+  await archive(first, selected);
   await first.close();
   await rename(project, project + " moved");
 
@@ -485,11 +491,7 @@ test("a workspace override preserves the selected saved chat in that folder", as
   const reopened = await connect(t, main, { selected });
   assert.equal(reopened.view.selected, selected);
   assert.equal(reopened.view.threads[newer]!.draft, "Newer notes");
-  await reopened.request({
-    type: "thread",
-    threadId: selected,
-    action: { type: "setArchived", archived: true },
-  });
+  await archive(reopened, selected);
   await reopened.close();
   const fallback = await connect(t, main, { selected });
   assert.equal(fallback.view.selected, newer);

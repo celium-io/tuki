@@ -64,6 +64,83 @@ test("reviewing a diff cannot replace another viewer's text, drop attachments or
   assert.deepEqual(reopened.draftFiles, original.draftFiles);
 });
 
+test("diff comment receipts survive restart, changed drafts and mixed retries", async () => {
+  const { root } = await primary.request({ type: "projects" });
+  const id = await primary.request({
+    type: "newThread",
+    root,
+    provider: null,
+    draft: "Notes",
+    parentId: null,
+  });
+  const reviewer = thread(await connect(id), id);
+  const editor = thread(await connect(id), id);
+  const first = {
+    id: crypto.randomUUID(),
+    revision: 0,
+    feedback: "routes.txt:2 (working, added)\n> +Garden\nKeep this path",
+  };
+  const next = { ...first, id: crypto.randomUUID() };
+  const append = (draft: string, ...comments: import("@tuki/protocol").DiffComment[]) =>
+    ({
+      type: "appendDiffComments",
+      draft,
+      feedback: { repository: "garden", comments },
+    }) as const;
+  const block = "Repository: garden\n\n" + first.feedback;
+  await editor.act({
+    type: "attachImages",
+    images: [{ name: "map.txt", mimeType: "text/plain", data: "QQ==" }],
+    insertion: { draft: "Notes", at: 1 },
+  });
+  const read = async () => (await connect(id)).views[0];
+  const files = (await read()).threads[id]!.draftFiles;
+  await assert.rejects(reviewer.act(append("Old", first)), /draft changed/i);
+  await assert.rejects(reviewer.act(append("Notes", first, first)), /invalid/i);
+  await assert.rejects(reviewer.act(append("Notes", { ...first, revision: 1 })), /invalid/i);
+  await assert.rejects(reviewer.act(append("Notes", { ...first, id: "bad" })), /invalid/i);
+  const large = Array.from({ length: 257 }, () => ({ ...first, id: crypto.randomUUID() }));
+  await assert.rejects(reviewer.act(append("Notes", ...large)), /256 comments/);
+  await reviewer.act(append("Notes", first));
+  const saved = await read();
+  assert.equal(saved.threads[id]!.draft, "Notes\n\n" + block);
+  assert.equal(saved.threads[id]!.diffRevision, 1);
+  assert.ok(!JSON.stringify(saved).includes(first.id));
+  const edited = "Notes\n\n" + block + "\nUpdated from the phone";
+  await editor.act({ type: "setDraft", draft: edited, draftFiles: files });
+  await restartAfter(0);
+  const reopened = thread(await connect(id), id);
+  const before = reopened.client.views.length;
+  await reopened.act(append(edited, first));
+  const current = await read();
+  assert.equal(
+    current.threads[id]!.draft,
+    edited,
+    "A saved diff comment must not be appended twice",
+  );
+  assert.equal(
+    reopened.client.views.slice(before).findLast((v) => v.threads?.[id])?.threads?.[id]?.draft,
+    edited,
+  );
+  await assert.rejects(
+    reopened.act(append(edited, next, { ...first, feedback: "Changed" })),
+    /already used/i,
+  );
+  await reopened.act(append(edited, first, next));
+  const mixed = await read();
+  assert.equal(mixed.threads[id]!.draft, edited + "\n\n" + block);
+  assert.equal(mixed.threads[id]!.diffRevision, 2);
+  assert.deepEqual(mixed.threads[id]!.draftFiles, files);
+  assert.deepEqual(
+    mixed.outbox.images.map((image) => image.data),
+    ["QQ=="],
+  );
+  assert.deepEqual(mixed.outbox.queue, []);
+  await reopened.act({ type: "setDraft", draft: "" });
+  await reopened.act(append("", first, next));
+  assert.equal((await read()).threads[id]!.draft, "");
+});
+
 test("plan comment receipts survive restart and preserve another viewer's changes", async () => {
   const { root } = await primary.request({ type: "projects" });
   const id = await primary.request({
@@ -311,6 +388,15 @@ test("a paired phone can only append feedback in its selected conversation", asy
   const fresh = (await connect(id)).views[0].threads;
   assert.equal(fresh[side]!.draft, "Private note");
   assert.equal(fresh[id]!.draft, [draft, action.feedback].filter(Boolean).join("\n\n"));
+  const comment = { id: crypto.randomUUID(), revision: 0, feedback: "Keep this path" };
+  const review = { ...action, draft: fresh[id]!.draft, feedback: { comments: [comment] } };
+  await assert.rejects(thread(phone, side).act(review), /unavailable on a paired phone/);
+  await thread(phone, id).act(review);
+  await thread(phone, id).act(review);
+  const confirmed = phone.views.findLast((view) => view.threads?.[id])!.threads![id]!;
+  assert.equal(confirmed.diffRevision, 1);
+  assert.equal(confirmed.draft, review.draft + "\n\n" + comment.feedback);
+  assert.ok(!JSON.stringify(phone.views).includes(comment.id));
   const plan = {
     type: "appendPlanComments",
     draft: "Private note",
@@ -325,7 +411,7 @@ test("a paired phone can only append feedback in its selected conversation", asy
   } as const;
   await assert.rejects(thread(phone, side).actRaw(plan), /unavailable on a paired phone/);
   await assert.rejects(thread(desktop, side).actRaw(plan), /Select this thread first/);
-  const current = fresh[id]!.draft;
+  const current = confirmed.draft;
   await thread(phone, id).actRaw({ ...plan, draft: current });
   const after = (await connect(id)).views[0].threads;
   assert.equal(after[id]!.draft, current + "\n\n" + plan.comments[0].feedback);

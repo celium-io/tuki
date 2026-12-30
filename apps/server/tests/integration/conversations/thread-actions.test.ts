@@ -141,6 +141,146 @@ test("a ready subthread with a background job stays active when its parent moves
   assert.ok((await connect()).views[0].threads[child]?.archived);
 });
 
+test("an idle thread with a new exchange needs a new review even with an empty draft", async (t) => {
+  const editor = await connect();
+  const { root } = await editor.request({ type: "projects" });
+  const threadId = await editor.request({
+    type: "newThread",
+    root,
+    provider: "claude",
+    draft: "Trail",
+    parentId: null,
+  });
+  const { act } = thread(editor, threadId);
+  async function send(text: string) {
+    const start = editor.views.length;
+    await act({ type: "submit", text });
+    await t.waitFor(
+      () => {
+        assert.ok(
+          editor.views
+            .slice(start)
+            .some((v) =>
+              v.entries?.changed.some(
+                ([, entry]) => entry.type === "agent" && entry.text === "Received: " + text,
+              ),
+            ),
+        );
+        assert.equal(latestChat(editor, threadId)?.status, "ready");
+      },
+      { timeout: 15000 },
+    );
+  }
+  await send("Trail");
+  const reviewer = await connect();
+  const inspect = (archive: boolean) =>
+    reviewer.request({ type: "threadImpact", threadId, archive });
+  const deletion = await inspect(false);
+  const archive = await inspect(true);
+  await send("New route");
+  for (const action of [
+    { type: "setArchived", archived: true, review: archive.review },
+    { type: "deleteThread", review: deletion.review },
+  ] as const) {
+    await assert.rejects(reviewer.request({ type: "thread", threadId, action }), /review/i);
+  }
+  const view = (await connect(threadId)).views[0];
+  assert.equal(view.threads[threadId]?.draft, "");
+  assert.ok(!view.threads[threadId]?.archived);
+  assert.ok(
+    view.entries.changed.some(
+      ([, entry]) => entry.type === "agent" && entry.text === "Received: New route",
+    ),
+  );
+});
+
+test("removal requires the original review of this thread, action, attachments and side chats", async () => {
+  const editor = await connect();
+  const { root } = await editor.request({ type: "projects" });
+  const id = await editor.request({
+    type: "newThread",
+    root,
+    provider: null,
+    parentId: null,
+    draft: "Trail notes",
+  });
+  const edit = thread(editor, id);
+  const other = await connect(id);
+  const neighbor = await other.request({
+    type: "newThread",
+    root,
+    provider: null,
+    parentId: null,
+    draft: "Neighbor",
+  });
+  const inspect = async (archive = false) => {
+    const { review } = await other.request({
+      type: "threadImpact",
+      threadId: id,
+      archive,
+    });
+    assert.ok(review);
+    return review;
+  };
+  const remove = (review?: string, threadId = id) =>
+    other.request({
+      type: "thread",
+      threadId,
+      action: { type: "deleteThread", review },
+    });
+  const archive = (review?: string) =>
+    other.request({
+      type: "thread",
+      threadId: id,
+      action: { type: "setArchived", archived: true, review },
+    });
+  await assert.rejects(remove(), /review/i);
+  await assert.rejects(archive(), /review/i);
+  const original = await inspect();
+  await assert.rejects(archive(original), /review/i);
+  await assert.rejects(remove(original, neighbor), /review/i);
+  const image = { mimeType: "text/plain", name: "trail.txt", data: "YQ==" };
+  await edit.act({ type: "attachImages", images: [image] });
+  await assert.rejects(remove(original), /review/i);
+  const attached = await inspect();
+  const first = (await connect(id)).views[0].outbox.images[0]!;
+  await edit.act({ type: "removeImage", id: first.id });
+  await edit.act({ type: "attachImages", images: [image] });
+  await assert.rejects(remove(attached), /review/i);
+  const unchanged = await inspect();
+  const side = await editor.request({
+    type: "newSideChat",
+    parentId: id,
+    command: null,
+    draft: "Side",
+  });
+  await assert.rejects(remove(unchanged), /review/i);
+  const beforeSideEdit = await inspect(true);
+  await editor.request({ type: "watchThread", threadId: side });
+  await thread(editor, side).act({ type: "setDraft", draft: "Keep the map" });
+  await assert.rejects(archive(beforeSideEdit), /review/i);
+  const reviewed = await inspect(true);
+  const beforeArchive = await inspect();
+  await thread(other, neighbor).act({ type: "setDraft", draft: "Other route" });
+  await archive(reviewed);
+  await archive(reviewed);
+  const rows = (await connect(neighbor)).views[0].threads;
+  assert.equal(rows[side]?.archived, true);
+  assert.equal(rows[neighbor]?.draft, "Other route");
+  await edit.act({ type: "setArchived", archived: false });
+  await assert.rejects(archive(reviewed), /review/i);
+  await assert.rejects(remove(beforeArchive), /review/i);
+  const restored = (await connect(id)).views[0];
+  assert.equal(restored.threads[side]?.draft, "Keep the map");
+  assert.equal(restored.threads[id]?.draft, "Trail notes");
+  assert.equal(restored.outbox.images[0]?.data, image.data);
+  await remove(await inspect());
+  const remaining = (await connect(neighbor)).views[0].threads;
+  assert.equal(remaining[id], undefined);
+  assert.equal(remaining[side], undefined);
+  assert.equal(remaining[neighbor]?.draft, "Other route");
+});
+
 test("a second viewer cannot reuse a settlement after the task list changes", async () => {
   const editor = await connect();
   const { root } = await editor.request({ type: "projects" });
@@ -174,8 +314,21 @@ test("a second viewer cannot reuse a settlement after the task list changes", as
       edit: { action: "create", title },
     });
   const original = await inspect();
+  const { review } = await observer.request({
+    type: "threadImpact",
+    threadId,
+    archive: true,
+  });
   assert.deepEqual(original.repositories, []);
   await add("Check the route");
+  await assert.rejects(
+    observer.request({
+      type: "thread",
+      threadId,
+      action: { type: "setArchived", archived: true, review },
+    }),
+    /review/i,
+  );
   await assert.rejects(settle(original.revision), /review/i);
   const first = await inspect();
   assert.deepEqual(first.tasks, [{ threadId, title: "Check the route" }]);
@@ -213,6 +366,25 @@ test("finished descendants follow only their parent's own organization changes",
   const parent = await create(null, "Main");
   const child = await create(parent, "Finished");
   const grandchild = await create(child, "Also finished");
+  const { review } = await viewer.request({
+    type: "threadImpact",
+    threadId: parent,
+    archive: true,
+  });
+  await thread(viewer, grandchild).act({
+    type: "setDraft",
+    draft: "Keep this child active",
+  });
+  await assert.rejects(
+    viewer.request({
+      type: "thread",
+      threadId: parent,
+      action: { type: "setArchived", archived: true, review },
+    }),
+    /review/i,
+  );
+  assert.ok(!(await connect(parent)).views[0].threads[parent]?.archived);
+  await thread(viewer, grandchild).act({ type: "setDraft", draft: "" });
   const withSide = await create(parent, "Finished in the main chat");
   const side = await viewer.request({
     type: "newSideChat",
@@ -545,7 +717,11 @@ test("two viewers archiving the same conversation leave it archived", async () =
   const archive: WorkspaceCommand = {
     type: "thread",
     threadId,
-    action: { type: "setArchived", archived: true },
+    action: {
+      type: "setArchived",
+      archived: true,
+      review: (await primary.request({ type: "threadImpact", threadId, archive: true })).review,
+    },
   };
   await assert.rejects(
     primary.requestRaw({ ...archive, action: { type: "setArchived" } }),

@@ -62,7 +62,7 @@ Save or reset your edits, then choose **Edit app → History**.
 
 Choose **Add record**, enter details and select **Save record**. **Table**, **List** and **Gallery** share records. Toggle **Favorite** directly.
 
-<GuideShot src="/images/apps-gallery.png" width={961} height={779} alt="The gallery shows three items with built-in artwork. The enamel mug is marked as a favorite." />
+<GuideShot src="/images/apps-gallery.png" width={961} height={815} alt="The gallery shows three items with row numbers beside Select. The enamel mug is marked as a favorite." />
 
 Choose **Edit** or **Move to bin**. **Bin → Restore** brings a record back.
 
@@ -74,12 +74,16 @@ Turning off Apps preserves records. [Full profile backups](/guides/backups) incl
 
 ## App chat
 
-Choose **App chat** in a published app. Close chat on narrow screens to see records. Ordinary sign-in doesn’t enable app agents.
+Open **App chat** in a published app. Close chat on narrow screens to see records. Signing in doesn’t enable agents.
 
-Open **Read Only** to set permissions. **Ask First** reviews every batch. **Agent Decides** can request review. **Full Auto** skips prompts. **Custom** sets rules for creation, edits, flags and moving records to the bin.
+Open **Read Only** to set permissions. **Ask First** reviews every batch. **Agent Decides** can request review. **Full Auto** skips prompts. **Custom** sets rules per action.
 
-**Select** limits writes. Agents can still read the whole app. With a selection, creating records or changing others requires **Allow changes across the app for this message**. Otherwise app permissions apply throughout.
+**Select** limits changes to those records. Agents can still read everything. **Allow changes across the app for this message** or removing every selection permits app-wide changes.
 
-<GuideShot src="/images/apps-chat.png" width={1159} height={896} alt="A scripted test agent proposes marking the selected trail map as a favorite. The other two records are outside the selection." />
+<GuideShot src="/images/apps-chat.png" width={371} height={764} alt="Review changes names the South store mug. Next message still selects the North store mug." />
 
-Check changes before choosing **Approve changes**. **Decline** keeps records unchanged. Reviews expire after five minutes. Restoring a full backup recovers completed conversations and resets access to **Read Only**.
+Check the scope and row number under **Review changes** before choosing **Approve changes** or **Decline**. Reviews expire after five minutes.
+
+**Next message** applies only to your draft. For outdated picks, choose **Reselect** beside the current record.
+
+Restoring a backup recovers completed conversations and resets access to **Read Only**.

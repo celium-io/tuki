@@ -3,7 +3,8 @@ export type DiffLine = ChangedLine & {
   path: string;
   revision: "working" | "staged";
 };
-export type DiffComment = DiffLine & { comment: string };
+type CommentText = DiffLine & { comment: string; uncertain?: boolean };
+export type DiffComment = CommentText & { id: string; reviewRevision: number };
 
 // Only collapse the preamble of an ordinary single-file text diff.
 export function compactPatch(patch: string) {
@@ -70,7 +71,18 @@ export function lineLabel(line: ChangedLine) {
   return (line.text.startsWith("+") ? "added" : "removed") + " line " + line.number;
 }
 
-export function diffFeedback(comments: DiffComment[], repository?: string) {
+export function diffSubmission(notes: DiffComment[]) {
+  if (notes.length > 256) return { error: "Review up to 256 comments at a time." };
+  return {
+    comments: notes.map((note) => ({
+      id: note.id,
+      revision: note.reviewRevision,
+      feedback: diffFeedback([note]),
+    })),
+  };
+}
+
+export function diffFeedback(comments: CommentText[], repository?: string) {
   const feedback = comments.map(
     ({ path, revision, number, text, comment }) =>
       `${path}:${number} (${revision}, ${text.startsWith("+") ? "added" : "removed"})\n> ${text}\n${comment}`,
@@ -80,7 +92,11 @@ export function diffFeedback(comments: DiffComment[], repository?: string) {
 
 const utf8 = new TextEncoder();
 
-export function diffBudget(draft: string, feedback: string) {
+// Only the server knows which uncertain comments still need space.
+export function diffBudget(draft: string, notes: CommentText[], repository?: string) {
+  const fresh = notes.filter((note) => !note.uncertain);
+  if (!fresh.length) return 0;
+  const feedback = diffFeedback(fresh, repository);
   return 32_000 - utf8.encode(draft).length - (draft ? 2 : 0) - utf8.encode(feedback).length;
 }
 
@@ -93,14 +109,14 @@ export function diffSizeError(remaining: number) {
 // with a blank comment, replacing the edited note rather than counting it twice.
 export function validateDiffComment(
   draft: string,
-  notes: DiffComment[],
+  notes: CommentText[],
   line: DiffLine,
   repository?: string,
 ) {
-  const blank = { ...line, comment: "" };
+  const blank = { ...line, uncertain: false, comment: "" };
   const others = notes.filter((note) => note !== line);
-  const budget = diffBudget(draft, diffFeedback([...others, blank], repository));
-  const impossible = budget <= 0 && diffBudget("", diffFeedback([blank], repository)) <= 0;
+  const budget = diffBudget(draft, [...others, blank], repository);
+  const impossible = budget <= 0 && diffBudget("", [blank], repository) <= 0;
   return (comment: string) => {
     if (impossible)
       return "The quoted line and file details leave no room for a comment. Copy your note into the draft and refer to the line by number.";

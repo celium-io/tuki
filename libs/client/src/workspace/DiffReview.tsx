@@ -7,7 +7,7 @@ import type { RepositoryTarget } from "@tuki/protocol";
 import {
   changedLines,
   patchRows,
-  diffFeedback,
+  diffSubmission,
   diffBudget,
   diffSizeError,
   validateDiffComment,
@@ -18,7 +18,7 @@ import {
   type DiffComment,
 } from "./diffComments";
 import { checkoutDescription, checkoutDestination } from "./checkoutPath";
-import { useHost } from "../host/host";
+import { hasWorkspaceCode, useHost } from "../host/host";
 import { editSource, useDiffDraft } from "../host/UnsavedEdits";
 import { CommentForm, focusScrollableQuote, useCommentForm } from "../chat/CommentForm";
 import { useChats } from "../chat/state";
@@ -115,9 +115,7 @@ export function useDiffReview(
   const description = workspace && checkoutDescription(workspace, root);
   const folder = description && description + ".";
   const sizeError =
-    open === "review" && !checking
-      ? diffSizeError(diffBudget(message, diffFeedback(notes, folder)))
-      : undefined;
+    open === "review" && !checking ? diffSizeError(diffBudget(message, notes, folder)) : undefined;
   const mounted = useRef(false);
   const origin = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLElement>(null);
@@ -141,6 +139,13 @@ export function useDiffReview(
     };
   }, []);
 
+  function identity() {
+    return {
+      id: crypto.randomUUID(),
+      reviewRevision: host.chats.getState().threads[threadId]?.diffRevision ?? 0,
+    };
+  }
+
   function update(next: DiffComment[]) {
     write(
       next.length
@@ -155,8 +160,12 @@ export function useDiffReview(
   async function append() {
     const original = host.chats.getState().threads[threadId];
     if (!original || !draft || draft.saving || current() !== draft) return;
-    const feedback = diffFeedback(notes, folder);
-    if (diffBudget(original.draft, feedback) < 0) return;
+    const submission = diffSubmission(notes);
+    if (submission.error !== undefined) {
+      setError(submission.error);
+      return;
+    }
+    if (diffBudget(original.draft, notes, folder) < 0) return;
     const pending = { ...draft, saving: true };
     write(pending, draft);
     setError("");
@@ -212,7 +221,7 @@ export function useDiffReview(
           type: "appendDiffComments",
           ...(repository && { trackedId: repository.id }),
           draft: original.draft,
-          feedback,
+          feedback: { repository: folder, comments: submission.comments },
         },
       });
       write(undefined, pending);
@@ -220,7 +229,18 @@ export function useDiffReview(
         setOpen(undefined);
         added();
       }
-    } catch {
+    } catch (cause) {
+      if (hasWorkspaceCode(cause, "diffReviewExpired")) {
+        setError("This review expired. Check your draft and add any missing comments again.");
+        return;
+      }
+      if (hasWorkspaceCode(cause, "commentDraftLimit")) {
+        setError("Shorten the draft or remove a comment to fit the message.");
+        return;
+      }
+      if (saving) {
+        write({ ...draft, notes: notes.map((note) => ({ ...note, uncertain: true })) }, pending);
+      }
       setError(
         saving
           ? "Could not confirm the update. Check your draft before trying again. Your comments are still here."
@@ -406,14 +426,17 @@ export function useDiffReview(
                     validate={validateDiffComment(message, notes, open, folder)}
                     save={(comment) => {
                       if (editing) {
-                        const next = { ...editing, comment };
+                        const next =
+                          editing.comment === comment
+                            ? editing
+                            : { ...editing, ...identity(), uncertain: false, comment };
                         if (stale.has(editing))
                           setStale(new Set([...stale].map((n) => (n === editing ? next : n))));
                         update(notes.map((n) => (n === editing ? next : n)));
                         setOpen("review");
                         return;
                       }
-                      update([...notes, { ...open, comment }]);
+                      update([...notes, { ...open, ...identity(), comment }]);
                       setOpen(undefined);
                     }}
                   />

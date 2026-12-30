@@ -6,6 +6,8 @@ import {
   patchRows,
   changedLines,
   diffFeedback,
+  diffBudget,
+  diffSubmission,
   sameChange,
   validateDiffComment,
 } from "./diffComments.ts";
@@ -65,6 +67,30 @@ test("a stale hunk invalidates only its own comments, including when the selecte
   assert.equal(sameChange(before[0]!, before[1]!), false);
 });
 
+test("one diff submission fits the receipt window and preserves distinct IDs for identical notes", () => {
+  const line = changedLines(patch)[0]!;
+  const notes = Array.from({ length: 257 }, () => ({
+    ...line,
+    path: "routes",
+    revision: "working" as const,
+    comment: "Keep it.",
+    id: crypto.randomUUID(),
+    reviewRevision: 2,
+  }));
+  assert.ok(diffFeedback(notes).length < 32_000);
+  assert.deepEqual(diffSubmission(notes), { error: "Review up to 256 comments at a time." });
+  notes.pop();
+  const { comments } = diffSubmission(notes);
+  assert.ok(comments);
+  assert.deepEqual(
+    comments.map((item) => item.id),
+    notes.map((note) => note.id),
+  );
+  assert.ok(
+    comments.every((item) => item.revision === 2 && item.feedback === diffFeedback([notes[0]!])),
+  );
+});
+
 test("multiple comments append in review order, with file, revision, line, excerpt and feedback", () => {
   const lines = changedLines(patch);
   assert.equal(
@@ -98,6 +124,21 @@ test("diff comments count the entire formatted message in UTF-8, replacing an ed
     assert.match(validate(exact + "a")!, /1 byte over/);
     assert.match(validate(exact + "🌿")!, /4 bytes over/);
   }
+});
+
+test("an uncertain comment fits a full draft on retry but edits need space", () => {
+  const note = {
+    ...changedLines(patch)[1]!,
+    path: "routes",
+    revision: "working" as const,
+    comment: "Keep it.",
+    uncertain: true,
+  };
+  const full = "x".repeat(32_000);
+  assert.equal(diffBudget(full, [note], "garden"), 0);
+  assert.match(validateDiffComment(full, [note], note, "garden")("Replace it.")!, /over/);
+  const fresh = { ...note, uncertain: false };
+  assert.equal(diffBudget("Map", [note, fresh], "garden"), diffBudget("Map", [fresh], "garden"));
 });
 
 test("a long quote can leave no room even with an empty draft", () => {

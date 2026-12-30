@@ -302,6 +302,10 @@ fn workspace_allowed(
         Cmd::ThreadImpact {
             settle: Some(true), ..
         }
+        | Cmd::ThreadImpact {
+            archive: Some(true),
+            ..
+        }
         | Cmd::SaveDocument { .. }
         | Cmd::DiscardUnusedSideChat { .. } => true,
         Cmd::NewThread {
@@ -493,6 +497,7 @@ pub(in crate::runtime) fn filter_thread(summary: &mut Value) {
                 | "draftRevision"
                 | "draftFiles"
                 | "planRevision"
+                | "diffRevision"
                 | "updated"
                 | "handoffPosition"
                 | "restoredThrough"

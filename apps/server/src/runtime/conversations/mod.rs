@@ -5,6 +5,7 @@ pub(in crate::runtime) mod history;
 pub(super) mod idle;
 mod lifecycle;
 pub(in crate::runtime) mod new_thread;
+mod removal;
 mod search;
 mod settlement;
 pub(in crate::runtime) mod side_chat;
@@ -279,6 +280,10 @@ pub(super) struct Outbox {
     #[serde(skip_serializing)]
     pub plan_revision: u32,
     #[serde(skip_serializing)]
+    diff_receipts: VecDeque<(String, String)>,
+    #[serde(skip_serializing)]
+    pub diff_revision: u32,
+    #[serde(skip_serializing)]
     pub pending: Option<Pending>,
     #[serde(skip_serializing)]
     suggestion: Option<DraftSuggestion>,
@@ -341,6 +346,7 @@ pub(super) struct Thread {
     pub outbox_revision: u64,
     saved_outbox: Option<u64>,
     pub instance: u64,
+    archive_revision: String,
     pub transcript_revision: u64,
     pub changed_from: usize,
     dirty: Vec<usize>,
@@ -435,6 +441,7 @@ impl Thread {
             outbox_revision: 0,
             saved_outbox: None,
             instance: next_revision(),
+            archive_revision: uuid(),
             transcript_revision: 0,
             changed_from: 0,
             live: None,
@@ -476,6 +483,8 @@ impl Thread {
             "plan_receipts": self.outbox.plan_receipts,
             "last_share": self.outbox.last_share,
             "plan_revision": self.outbox.plan_revision,
+            "diff_receipts": self.outbox.diff_receipts,
+            "diff_revision": self.outbox.diff_revision,
             "queue": self.outbox.queue,
             "images": self.outbox.images,
             "pending": self.outbox.pending,

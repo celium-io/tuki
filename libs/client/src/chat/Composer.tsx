@@ -38,7 +38,7 @@ import { useViewerPreferences } from "../preferences/store";
 import { type Thread, type UserPrompt, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
 import { RecoveredDrafts } from "../host/UnsavedEdits";
-import { PromptQueue, ShareAttachments, shareTargets } from "./PromptQueue";
+import { PromptQueue, ShareAttachments, shareKey, shareTargets } from "./PromptQueue";
 import { preserveNewFocus } from "../app/focusPrompt";
 import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
 import { Question } from "./Question";
@@ -536,14 +536,22 @@ export function Composer({
   }, [speech, visible, inputId]);
   const localPicker = useState(false);
   const pickerVisibility = modelPicker ?? localPicker;
-  const [share, setShare] = useState<{
+  const [sharing, setSharing] = useState<{
     source: string;
     ids: string[];
     layout: Thread["draftFiles"];
   }>();
-  const sharing = share?.source === id ? share : undefined;
   const [shareResult, setShareResult] = useState<string>();
   useEffect(() => setShareResult(undefined), [id, thread.draftGeneration]);
+  if (sharing && sharing.source !== shareKey(thread)) setSharing(undefined);
+  function reviewFiles() {
+    setShareResult(undefined);
+    setSharing({
+      source: shareKey(thread),
+      ids: images.map((file) => file.id),
+      layout: thread.draftFiles,
+    });
+  }
   const canShare = useChats(
     (s) => !!images.length && !thread.archived && !!shareTargets(thread, s.threads).length,
   );
@@ -560,7 +568,7 @@ export function Composer({
   const attachMenu = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setTools((previous) => (previous?.id === id ? previous : undefined));
-    setShare(undefined);
+    setSharing(undefined);
     reviewReuse(undefined);
     setBoard((previous) => (previous?.id === id ? previous : undefined));
     if (secondary) return;
@@ -975,8 +983,9 @@ export function Composer({
               files={sharing.ids}
               layout={sharing.layout}
               reading={!!reading.length}
+              review={reviewFiles}
               close={(result, returnFocus = true) => {
-                setShare(undefined);
+                setSharing((current) => (current === sharing ? undefined : current));
                 setShareResult(result);
                 if (returnFocus) attachMenu.current?.focus();
               }}
@@ -1195,17 +1204,7 @@ export function Composer({
                   </Menu.Item>
                   <WhiteboardItem id={id} open={() => setBoard({ id })} />
                   {capabilities.shareAttachments && !!images.length && !sharing && (
-                    <Menu.Item
-                      disabled={!canShare || !!reading.length}
-                      onSelect={() => {
-                        setShareResult(undefined);
-                        setShare({
-                          source: id,
-                          ids: images.map((file) => file.id),
-                          layout: thread.draftFiles,
-                        });
-                      }}
-                    >
+                    <Menu.Item disabled={!canShare || !!reading.length} onSelect={reviewFiles}>
                       <Forward />
                       Share files
                     </Menu.Item>

@@ -1103,7 +1103,7 @@ test("worktrees offer setup and cleanup in the exact checkout with independent t
   assert.equal((await outcome(t, viewer, start.terminalId)).code, 0);
   assert.equal(existsSync(join(target.path, "proof")), true);
   assert.equal(existsSync(join(root, "proof")), false);
-  await viewer.request({ type: "thread", threadId: id, action: { type: "deleteThread" } });
+  await thread(viewer, id).act({ type: "deleteThread" });
   const remove = { type: "removeWorktree" as const, ...scope, target };
   await assert.rejects(parent.request(remove), /untracked|ignored/i);
   await assert.rejects(clean(inspect, { ...target, branch: "other" }), /changed/i);

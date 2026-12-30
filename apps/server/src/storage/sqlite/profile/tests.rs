@@ -198,6 +198,7 @@ fn rewinding_detaches_reused_positions_and_deleting_removes_only_owned_rows() ->
     })?;
     assert_eq!(read(&mut db, "t", None)?[1]["rewound"], true);
     db.execute(ArchiveThreads {
+        boards: Default::default(),
         ids: vec!["t".into()],
         owner: "t".into(),
         archived: true,
@@ -205,6 +206,7 @@ fn rewinding_detaches_reused_positions_and_deleting_removes_only_owned_rows() ->
     })?;
     assert_eq!(read(&mut db, "t", None)?.as_array().unwrap().len(), 2);
     db.execute(Remove {
+        boards: Default::default(),
         ids: vec!["t".into()],
         parent: None,
         replacement: None,

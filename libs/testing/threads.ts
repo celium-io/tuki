@@ -19,7 +19,23 @@ export function thread<
     views: View[];
   },
 >(client: T, threadId: string) {
-  const act = (action: ThreadAction) => client.request({ type: "thread", threadId, action });
+  // Simulate opening a fresh dialog for ordinary actions. Explicit reviews and raw
+  // requests pass through unchanged for stale and missing review tests.
+  async function act(action: ThreadAction) {
+    if (
+      (action.type === "deleteThread" || (action.type === "setArchived" && action.archived)) &&
+      action.review === undefined
+    ) {
+      const impact = (await client.request({
+        type: "threadImpact",
+        threadId,
+        archive: action.type === "setArchived",
+      })) as import("@tuki/protocol").ThreadImpact;
+      assert.ok(impact.review);
+      action = { ...action, review: impact.review };
+    }
+    return client.request({ type: "thread", threadId, action });
+  }
   async function call(t: TestContext, name?: string, args: object = {}) {
     const before = client.views.length;
     const text = "tuki:" + JSON.stringify({ name, arguments: args });
