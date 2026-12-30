@@ -135,6 +135,10 @@
   flex: 1;
   min-width: 0;
 }
+.phone-history:empty {
+  position: absolute;
+}
+.phone-history:not(:empty),
 .phone-list .phone-access {
   margin: 0 6px 8px;
   font-size: 14px;

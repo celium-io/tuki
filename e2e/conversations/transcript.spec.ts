@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "../fixtures/scripted-workspace.ts";
 import { peer } from "@tuki/testing/paths";
@@ -216,6 +216,85 @@ async function typeWhileStreaming(page: Page, dir: string, device: "Desktop" | "
 
 test.describe("paired phone", () => {
   test.use({ ignoreHTTPSErrors: true });
+  test("Share and Find wait for one complete conversation on a slow connection", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const loads: unknown[] = [];
+    const delayed: Array<() => void> = [];
+    let hold = false;
+    await phone.routeWebSocket("**/client", (socket) => {
+      const host = socket.connectToServer();
+      socket.onMessage((message) => {
+        const { command } = JSON.parse(String(message));
+        if (command?.type === "loadHistory") loads.push(command);
+        host.send(message);
+      });
+      host.onMessage((message) => {
+        if (hold) delayed.push(() => socket.send(message));
+        else socket.send(message);
+      });
+    });
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      const threadId = await seed(desktop, workspace.dir);
+      await button(phone, "Threads").tap();
+      await phone.getByRole("button", { name: /Field logs/ }).tap();
+      const earlier = button(phone, "Load earlier messages");
+      const share = button(phone, "Share conversation");
+      const find = button(phone, "Find in thread");
+      const search = phone.getByRole("searchbox", { name: "Find in thread" });
+      const status = phone.getByRole("status", { name: "Conversation history" });
+      let downloads = 0;
+      phone.on("download", () => downloads++);
+      for (const first of [earlier, share, find]) {
+        await expect(phone.getByText("Field log 9999")).toBeInViewport();
+        if (first === earlier)
+          await phone.locator(".transcript-scroll").evaluate((el) => el.scrollTo(0, 0));
+        else await button(phone, "Thread options").tap();
+        hold = true;
+        await first.tap();
+        if (first === earlier) await button(phone, "Thread options").tap();
+        await expect(status).toHaveText("Loading earlier messages\u2026");
+        await expect(status).toBeInViewport();
+        for (const action of [share, find]) {
+          await expect(action).toBeDisabled();
+          await action.tap({ force: true });
+        }
+        await expect.poll(() => delayed.length).toBeGreaterThan(0);
+        await expect(search).toHaveCount(0);
+        expect(downloads).toBe(first === find ? 1 : 0);
+        const download = first === share ? phone.waitForEvent("download") : undefined;
+        hold = false;
+        for (const deliver of delayed.splice(0)) deliver();
+        if (download) {
+          const file = await download;
+          const markdown = await readFile(await file.path(), "utf8");
+          expect(markdown).toContain("Field log 0");
+          expect(markdown).toContain("Field log 9999");
+        }
+        if (first !== find) {
+          await expect(share).toBeEnabled();
+          await expect(search).toHaveCount(0);
+        } else {
+          await search.fill("Sample:");
+          await expect(phone.locator(".thread-find output")).toHaveText("1 of 2");
+        }
+        await expect(status).toBeHidden();
+        await expect(phone.getByText(/History changed/)).toHaveCount(0);
+        expect(loads.splice(0)).toEqual([
+          { type: "loadHistory", threadId, before: 9900, all: first !== earlier },
+        ]);
+        expect(downloads).toBe(first === earlier ? 0 : 1);
+        if (first !== find) await phone.reload();
+      }
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
+
   test("loads pages without losing the reader and finds messages outside the window", async ({
     workspace,
     context,

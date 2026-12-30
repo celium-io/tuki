@@ -2,7 +2,7 @@ import { recoverable } from "../host/recovery";
 import { primaryRoot } from "../model/projects";
 import { ScheduleRuns } from "../app/ScheduleRuns";
 import { runLabel, scheduleRows } from "../model/automationHistory";
-import { memo, Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useState, useRef } from "react";
 import { RelativeTime, WakeTime } from "../app/RelativeTime";
 import { hasWork, hasDraft, threadUpdated } from "../model/model";
 import { Timeline, type TranscriptJump } from "../chat/Timeline";
@@ -342,11 +342,14 @@ function NavigationButton({
 
 function PhoneWorkspace({ origin, expires, forget, companion, browser = false }: PhoneProps) {
   const host = useHost();
-  const { dismissError, onNavigate, withHistory } = useChatActions();
+  const { cancelHistoryAction, dismissError, onNavigate, withHistory } = useChatActions();
   useAppearance();
   useButtonTooltips();
   const profiler = usePreferences((s) => s.labThreadProfiler);
   const [screen, setScreen] = useState<Screen>("chat");
+  useLayoutEffect(() => {
+    if (screen === "menu") return cancelHistoryAction;
+  }, [screen, cancelHistoryAction]);
   const [wide, setWide] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const measure = useCallback((element: HTMLDivElement | null) => {
@@ -377,6 +380,7 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
   const selected = useChats((s) => s.selected);
   const thread = useChats((s) => s.threads[selected]);
   const chat = useChats((s) => s.chats[selected]);
+  const loadingHistory = useChats((s) => s.loadingHistory?.has(selected));
 
   const screenDepth = screen === "forget" ? 2 : screen === "chat" ? 0 : 1;
   usePhoneBack(browser, screenDepth + (finding ? 1 : 0));
@@ -423,6 +427,7 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
     if (next === "threads" && wide) return setCollapsed(!collapsed);
     setScreen(next);
   };
+  const historyDisabled = !chat.entries.length || loadingHistory || !!disconnected;
   const inChat = screen === "chat";
   const split = wide && inChat && !collapsed;
   const showThreads = split || screen === "threads";
@@ -488,7 +493,7 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
         <div className="phone-list">
           {visits.previous && <button onClick={visits.previous}>Previous thread</button>}
           <button
-            disabled={!chat.entries.length}
+            disabled={historyDisabled}
             onClick={() =>
               withHistory(selected, () => {
                 find(true);
@@ -500,7 +505,7 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
           </button>
           {profiler && <button onClick={action("timeline")}>Timeline</button>}
           <button
-            disabled={!chat.entries.length}
+            disabled={historyDisabled}
             onClick={() =>
               withHistory(
                 selected,
@@ -513,6 +518,9 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
           >
             Share conversation
           </button>
+          <div className="phone-history" role="status" aria-label="Conversation history">
+            {loadingHistory && "Loading earlier messages…"}
+          </div>
           {!host.id && companion && <PhoneTools companion={companion} />}
           <small>{origin}</small>
           {expires && <small>Browser access expires {new Date(expires).toLocaleString()}</small>}

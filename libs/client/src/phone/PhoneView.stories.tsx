@@ -711,7 +711,22 @@ export const FindInHistory = meta.story({
       chats: { maps: { ...chat, historyStart: 2, entries: chat.entries.slice(1) } },
     });
     await userEvent.click(canvas.getByRole("button", { name: "Thread options" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Find in thread" }));
+    const find = canvas.getByRole("button", { name: "Find in thread" });
+    const exportChat = canvas.getByRole("button", { name: "Share conversation" });
+    request.mockRejectedValueOnce(new Error("History changed. Open the conversation again."));
+    await userEvent.click(exportChat);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("History changed");
+    await expect(share).not.toHaveBeenCalled();
+    await expect(exportChat).toBeEnabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss" }));
+    request.mockClear();
+    await userEvent.click(find);
+    await expect(canvas.getByRole("status", { name: "Conversation history" })).toHaveTextContent(
+      "Loading earlier messages",
+    );
+    await expect(find).toBeDisabled();
+    await expect(exportChat).toBeDisabled();
+    await userEvent.click(exportChat);
     await expect(request).toHaveBeenCalledExactlyOnceWith({
       type: "loadHistory",
       threadId: "maps",
@@ -1134,8 +1149,29 @@ export const Conversation = meta.story({
     await expect(canvas.queryByRole("region", { name: "Timeline" })).toBeNull();
     await userEvent.click(button("Thread options"));
     await expect(canvas.queryByRole("button", { name: "Timeline" })).toBeNull();
+    useChats.setState({
+      chats: { maps: { ...chat, historyStart: 1, entries: chat.entries.slice(1) } },
+    });
+    request.mockClear();
     await userEvent.click(button("Share conversation"));
-    await expect(share).toHaveBeenCalledWith(expect.stringContaining("All route checks passed."));
+    await expect(canvas.getByRole("status", { name: "Conversation history" })).toHaveTextContent(
+      "Loading earlier messages",
+    );
+    await userEvent.click(button("Back to chat"));
+    await expect(
+      await canvas.findByRole("button", { name: "Load earlier messages" }),
+    ).toBeDisabled();
+    await userEvent.click(button("Thread options"));
+    const retry = button("Share conversation");
+    await expect(retry).toBeDisabled();
+    useChats.setState({ chats: { maps: chat } });
+    await waitFor(() => expect(retry).toBeEnabled());
+    await expect(share).not.toHaveBeenCalled();
+    await userEvent.click(retry);
+    await expect(share).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("All route checks passed."),
+    );
+    await expect(request).toHaveBeenCalledTimes(1);
     await userEvent.click(button("Disconnect this device"));
     await userEvent.click(button("Cancel"));
     await expect(forget).not.toHaveBeenCalled();
