@@ -1,11 +1,12 @@
 import { expect, type Page } from "@playwright/test";
+import { join } from "node:path";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { linkedHosts, openLinkedHost } from "@tuki/testing/linked-hosts";
 import { peer } from "@tuki/testing/paths";
 import { freePort } from "@tuki/testing/phone-host";
 import { button, openPhone, openPairingHost } from "../fixtures/phone-browser.ts";
-import { test, type ScriptedWorkspace } from "../fixtures/scripted-workspace.ts";
+import { openBrowserViewer, test, type ScriptedWorkspace } from "../fixtures/scripted-workspace.ts";
 
 test.use({ ignoreHTTPSErrors: true, trace: "off" });
 
@@ -886,6 +887,200 @@ test("share a copy, edit it in the browser and reopen the untouched private sket
   await expect(picture(web)).toHaveCount(0);
 });
 
+async function blockSketchWrites(page: Page) {
+  const restore = await page.evaluateHandle(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name.startsWith("tuki.whiteboard.")) throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, name, value);
+    };
+    return () => {
+      Storage.prototype.setItem = write;
+    };
+  });
+  return () => restore.evaluate((restore) => restore());
+}
+
+for (const client of ["desktop", "web"]) {
+  test(`private edits survive a failed save on the shared board in ${client}`, async ({
+    page: web,
+    workspace,
+  }) => {
+    const frames = traffic(web);
+    const desktop = await workspace.open(peer);
+    await addThreads(workspace, desktop, [desktop, web]);
+    const page = client === "desktop" ? desktop : web;
+    await openBoard(desktop);
+    await draw(desktop);
+    await expect.poll(() => sketch(desktop, ids.map)).toEqual(drawn);
+    await button(desktop, "Share").click();
+    await button(desktop, "Create shared board").click();
+    await button(desktop, "Done").click();
+    if (page === web) {
+      await openBoard(web);
+      await draw(web);
+      await expect.poll(() => sketch(web, ids.map)).toEqual(drawn);
+    } else await button(page, "Private sketch").click();
+    await expect(button(page, "Open shared board")).toBeVisible();
+    const restore = await blockSketchWrites(page);
+    const text = "Private detour";
+    await board(page).locator("canvas.interactive").hover();
+    await paste(page, { text });
+    await expect(button(page, "Undo")).toBeEnabled();
+    await button(page, "Open shared board").click();
+    await expect(board(page).getByText("Shared board", { exact: true })).toBeVisible();
+    const alert = board(page).getByRole("alert");
+    await expect(alert).toContainText("private sketch is not saved");
+    if (page === web) {
+      await button(page, "Clear").click();
+      await expect(save(page)).toBeEnabled();
+      await button(page, "Close").click();
+      await button(page, "Discard and close").click();
+      await expect(button(page, "Discard private edits and close")).toBeVisible();
+      await button(page, "Keep editing").click();
+    }
+    await button(page, "Close").click();
+    await expect(button(page, "Discard private edits and close")).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("tuki-back", { cancelable: true })));
+    await expect(alert).toBeVisible();
+    expect(await sketch(page, ids.map)).toEqual(drawn);
+    await restore();
+    await button(page, "Retry save").click();
+    await expect(alert).toHaveCount(0);
+    await button(page, "Close").click();
+    await expect(board(page)).toHaveCount(0);
+    await openBoard(page, true);
+    await button(page, "Private sketch").click();
+    await expect(attachButton(page)).toBeEnabled();
+    expect(frames.some((frame) => frame.includes(text))).toBe(false);
+    expect(await sketch(page, ids.map)).toEqual([...drawn, text]);
+  });
+}
+
+test("an attached picture does not discard private edits when storage is blocked", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  await addThreads(workspace, desktop, [desktop, web]);
+  await openBoard(web);
+  await draw(web);
+  await expect.poll(() => sketch(web, ids.map)).toEqual(drawn);
+  const restore = await blockSketchWrites(web);
+  await paste(web, { text: "Footpath" });
+  await expect(board(web).getByRole("alert")).toContainText("not saved");
+  const canLeave = () =>
+    web.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canLeave()).toBe(false);
+  await attachButton(web).click();
+  await expect(picture(desktop)).toHaveCount(1);
+  await expect(board(web).getByRole("alert")).toContainText("Picture attached");
+  await button(web, "Close").click();
+  await button(web, "Keep editing").click();
+  await expect(board(web)).toBeVisible();
+  await button(web, "Close").click();
+  await restore();
+  await button(web, "Discard private edits and close").click();
+  await expect(board(web)).toHaveCount(0);
+  expect(await canLeave()).toBe(true);
+  await openBoard(web, true);
+  expect(await sketch(web, ids.map)).toEqual(drawn);
+  await expect(picture(desktop)).toHaveCount(1);
+});
+
+async function openWindowPair(workspace: ScriptedWorkspace, web: Page) {
+  const desktop = await workspace.open(peer);
+  const other = await web.context().newPage();
+  await other.route("https://models.dev/**", (route) => route.abort());
+  await openBrowserViewer(other, join(workspace.dir, "profile"));
+  await addThreads(workspace, desktop, [desktop, web, other]);
+  await openBoard(desktop);
+  await button(desktop, "Share").click();
+  await button(desktop, "Create shared board").click();
+  await button(desktop, "Done").click();
+  return { desktop, other };
+}
+
+test("a second window's sketch survives a blocked reload and an explicit choice", async ({
+  page: web,
+  workspace,
+}) => {
+  const { desktop, other } = await openWindowPair(workspace, web);
+  await openBoard(web);
+  await openBoard(other);
+  await draw(other);
+  await expect.poll(() => sketch(web, ids.map)).toEqual(drawn);
+  await draw(web, "Bridge");
+  await expect(board(web).getByRole("alert")).toContainText("changed in another window");
+  await button(web, "Open shared board").click();
+  await expect(board(web).getByRole("alert")).toContainText("private sketch changed");
+  await button(web, "Close").click();
+  await expect(button(web, "Discard private edits and close")).toBeVisible();
+  await button(web, "Private sketch").click();
+  const restore = await web.evaluateHandle(() => {
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (name) {
+      if (name.startsWith("tuki.whiteboard.")) throw new DOMException("Blocked", "SecurityError");
+      return read.call(this, name);
+    };
+    return () => {
+      Storage.prototype.getItem = read;
+    };
+  });
+  await button(web, "Open that version").click();
+  await expect(attachButton(web)).toBeEnabled();
+  await expect(board(web).getByRole("alert")).toContainText("blocked");
+  expect(await sketch(other, ids.map)).toEqual(drawn);
+  await restore.evaluate((restore) => restore());
+  await button(web, "Retry save").click();
+  await expect(button(web, "Keep this one")).toBeEnabled();
+  await button(web, "Open shared board").click();
+  await rectangle(web, 0.4, 0.5);
+  await expect(save(web)).toBeEnabled();
+  await expect(button(web, "Private sketch")).toBeDisabled();
+  await button(web, "Replace saved private sketch").click();
+  await expect.poll(() => sketch(other, ids.map)).toEqual(["rectangle", "Bridge", "arrow"]);
+  await expect(save(web)).toBeEnabled();
+  await saveBoard(web);
+  await expect(attachButton(desktop)).toBeEnabled({ timeout: 30_000 });
+  await button(web, "Close").click();
+  await expect(board(web)).toHaveCount(0);
+  await other.close();
+});
+
+test("a failed private copy leaves the other window's drawing usable", async ({
+  page: web,
+  workspace,
+}) => {
+  const { desktop, other } = await openWindowPair(workspace, web);
+  await openBoard(other);
+  await openShared(web);
+  await draw(other);
+  await expect.poll(() => sketch(web, ids.map)).toEqual(drawn);
+  await rectangle(web, 0.3, 0.3);
+  await rectangle(desktop, 0.6, 0.6);
+  await saveBoard(desktop);
+  await web.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  });
+  await button(web, "Copy my changes").click({ timeout: 15_000 });
+  const copyFailed = board(web).getByText(/Could not copy your changes/);
+  await expect(copyFailed).toBeVisible();
+  const restore = await blockSketchWrites(web);
+  await button(web, "Keep in private sketch").click();
+  await expect(board(web).getByText(/Could not save the private sketch/)).toBeVisible();
+  await expect(copyFailed).toHaveCount(0);
+  await button(web, "Discard mine and open latest").click();
+  await button(web, "Private sketch").click();
+  await expect(board(web).getByRole("alert")).toHaveCount(0);
+  await expect(attachButton(web)).toBeEnabled();
+  await expect(button(web, "Clear")).toBeEnabled();
+  await restore();
+  await button(web, "Close").click();
+  expect(await sketch(other, ids.map)).toEqual(drawn);
+  await other.close();
+});
+
 test("a sketch stays on its device until someone attaches a picture of it", async ({
   page: web,
   workspace,
@@ -1275,6 +1470,38 @@ test("keys pressed on the board never reach the workspace", async ({ page: web, 
 
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
+
+  test("Back keeps a private sketch open until storage recovers", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const { close } = await openPhone(workspace, phone);
+    try {
+      await phone.setViewportSize({ width: 320, height: 720 });
+      await openBoard(phone);
+      const restore = await blockSketchWrites(phone);
+      await rectangle(phone, 0.4, 0.5);
+      await expect(board(phone).getByRole("alert")).toContainText("not saved");
+      const depth = await phone.evaluate(() => history.state.tukiDepth);
+      await phone.goBack();
+      await expect(button(phone, "Discard private edits and close")).toBeInViewport();
+      await expect.poll(() => phone.evaluate(() => history.state?.tukiDepth)).toBe(depth);
+      await button(phone, "Keep editing").tap();
+      await phone.goBack();
+      await expect(button(phone, "Retry save")).toBeInViewport();
+      await restore();
+      await button(phone, "Retry save").tap();
+      await expect(board(phone).getByRole("alert")).toHaveCount(0);
+      await phone.goBack();
+      await expect(board(phone)).toHaveCount(0);
+      await openBoard(phone, true);
+      await expect(attachButton(phone)).toBeEnabled();
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
 
   test("disconnect protects private work until confirmed and retries only on request", async ({
     workspace,

@@ -221,7 +221,7 @@ pub(super) async fn call(
             {
                 return Err("Only viewers can change Lab features.".into());
             }
-            if patch.home_layout.is_some() {
+            if patch.home_layout.is_some() || patch.expected_home_layout.is_some() {
                 return Err("Only viewers can arrange Home.".into());
             }
             if patch.open_links_externally.is_some() {

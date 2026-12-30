@@ -49,6 +49,59 @@ impl super::Entry {
 }
 
 impl Thread {
+    // A later question with no answer must not fall back to an earlier turn.
+    pub(in crate::runtime) fn last_answer(&self) -> Option<(&str, String)> {
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        use sha2::{Digest, Sha256};
+
+        if self.meta.fields["archived"] == true || self.busy_including_scheduled_work() {
+            return None;
+        }
+        let entry = self
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.visible_message().is_some())?;
+        let ("agent", text) = entry.visible_message()? else {
+            return None;
+        };
+        if text.trim().is_empty() {
+            return None;
+        }
+        let identity = (
+            entry.position,
+            entry.revision,
+            &entry.fields["time"],
+            &self.meta.fields["title"],
+        );
+        let mut digest = Sha256::new();
+        digest.update(serde_json::to_vec(&identity).ok()?);
+        digest.update(text.as_bytes());
+        Some((text, URL_SAFE_NO_PAD.encode(digest.finalize())))
+    }
+
+    pub(in crate::runtime) fn reviewed_answer(
+        &self,
+        parent: &str,
+        revision: &str,
+    ) -> Result<String> {
+        if self.meta.fields["parentId"] != parent {
+            return Err("Open the original parent thread and try again.".into());
+        }
+        let Some((text, current)) = self.last_answer() else {
+            return Err(
+                "No finished answer available. Open the child thread and wait for a reply.".into(),
+            );
+        };
+        if current != revision {
+            return Err("The answer changed. Review the latest answer and try again.".into());
+        }
+        Ok(format!(
+            "From {}\n{text}",
+            string(&self.meta.fields["title"])?
+        ))
+    }
+
     pub(in crate::runtime) fn needs_attention(&self, phone: bool) -> bool {
         self.meta.fields["quotaPause"]["scheduled"] == false
             || !self.chat.permissions.is_empty()
@@ -476,40 +529,6 @@ impl Data {
                 )
             })
             .map(Thread::id)
-    }
-
-    pub(in crate::runtime) fn append_answer(
-        &mut self,
-        parent_id: &str,
-        child_id: &str,
-    ) -> Result<()> {
-        let child = self.thread(child_id)?;
-        if child.meta.fields["parentId"] != parent_id {
-            return Err("Unknown parent".into());
-        }
-        if child.busy() {
-            return Err("Wait for the answer to finish.".into());
-        }
-        let answer = child
-            .entries
-            .iter()
-            .rev()
-            .find(|e| e.fields["type"] == "agent")
-            .ok_or("No answer")?;
-        let text = format!(
-            "From {}\n{}",
-            string(&child.meta.fields["title"])?,
-            string(&answer.fields["text"])?
-        );
-        let parent = self.thread(parent_id)?;
-        parent.discard_layout();
-        parent.advance_draft();
-        let draft = &mut parent.meta.draft;
-        if !draft.is_empty() {
-            draft.push_str("\n\n");
-        }
-        draft.push_str(&text);
-        Ok(())
     }
 
     pub(in crate::runtime) async fn fork_thread(

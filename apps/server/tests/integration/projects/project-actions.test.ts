@@ -771,14 +771,24 @@ test("tracked Git changes, commits, local push, GitHub and isolated checkout all
       [repo],
     ),
   );
-  const query = { type: "query" as const, ...targetRepo, query: { type: "changes" } } as const;
+  const query = {
+    type: "query" as const,
+    ...targetRepo,
+    query: { type: "changes", staging: true },
+  } as const;
   await assert.rejects(peer.request({ ...query, root: foreign.root }), /changed/i);
   await assert.rejects(unrelated.viewer.request(query), /changed/i);
   writeFileSync(join(other.root, "one"), "content");
   const changes: WorkspacePage = await peer.request(query);
   assert.equal(changes.type, "changes");
   assert.equal(changes.changes[0]?.path, "one");
-  await peer.request({ type: "git", ...targetRepo, action: { type: "stage", path: "one" } });
+  const version = changes.changes[0].version;
+  assert.ok(version);
+  await peer.request({
+    type: "git",
+    ...targetRepo,
+    action: { type: "stage", path: "one", version },
+  });
   const document: WorkspacePage = await peer.request({
     type: "query",
     ...targetRepo,
@@ -957,6 +967,15 @@ test("untracking during Git status prevents a stale viewer from staging a file",
   // Same size but a distinct mtime forces status to read the file through the filter.
   writeFileSync(file, "modified");
   utimesSync(file, 1, 1);
+  const target = { threadId: scope.threadId, id: repo.id };
+  const list = await peer.request({
+    type: "query",
+    root,
+    target,
+    query: { type: "changes", staging: true },
+  });
+  const version = list.changes.find((row) => row.path === "file")?.version;
+  assert.ok(version);
   const waiting = join(root, "..", "waiting");
   const release = join(root, "..", "release");
   writeFileSync(
@@ -976,8 +995,8 @@ test("untracking during Git status prevents a stale viewer from staging a file",
   const stage = peer.request({
     type: "git",
     root,
-    target: { threadId: scope.threadId, id: repo.id },
-    action: { type: "stage", path: "file" },
+    target,
+    action: { type: "stage", path: "file", version },
   });
   try {
     await t.waitFor(() => assert.ok(existsSync(waiting)), { timeout: 8000 });
