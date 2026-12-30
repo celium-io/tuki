@@ -94,6 +94,23 @@ test("the builder stages only an editable design and recovery never rewinds reco
   await assert.rejects(point("missing"), /visible/);
   const enlarged = (await point("art")).definition!;
   assert.equal(enlarged.views[0]?.appearance?.imageSize, "large");
+  const phone = (text: string, field?: string, revision = 2) =>
+    build({
+      type: "suggest",
+      id: crypto.randomUUID(),
+      target: at(revision),
+      history: [],
+      text,
+      focus: { view: "List", screen: "phone", field },
+    });
+  const scoped = (await phone("Hide the artwork here")).definition!;
+  assert.deepEqual(scoped.views[0], {
+    ...definition.views[0],
+    phone: { layout: "list", hidden: ["art"] },
+  });
+  await assert.rejects(phone("Enlarge this artwork", "art"), /selected layout/);
+  await assert.rejects(phone("Rename everything"), /selected layout/);
+  await assert.rejects(phone("Hide the artwork here", "missing"), /visible/);
   assert.equal((await open(at(2))).draft, null);
   for (const change of [
     { corner: "title" },
@@ -121,7 +138,10 @@ test("the builder stages only an editable design and recovery never rewinds reco
   const proposal = await ask("Use a gallery", at(2));
   assert.equal(proposal.definition?.views[0]?.layout, "gallery");
   assert.equal((await open(at(2))).draft, null);
+  proposal.definition!.views[0]!.phone = scoped.views[0]!.phone;
   await build({ type: "save", target: at(2), definition: proposal.definition! }, other);
+  await assert.rejects(phone("Enlarge this artwork", "art", 3), /visible/);
+  await assert.rejects(phone("Hide the artwork here"), /changed/);
   await assert.rejects(build({ type: "save", target: at(2), definition }), /changed/);
   await assert.rejects(ask("Stale", at(2)), /failed/);
   await build({
@@ -197,6 +217,11 @@ test("the builder stages only an editable design and recovery never rewinds reco
   await assert.rejects(build({ type: "save", target: at(9), definition }), /stored field/);
   await build({ type: "save", target: at(9), definition: next });
   await publish(10);
+  await restartAfter(0);
+  const saved = (await open(at(11))).current!;
+  assert.deepEqual(saved.views[0]?.phone, { layout: "list", hidden: ["art"] });
+  assert.equal(saved.views[0]?.layout, "gallery");
+  assert.deepEqual(saved.views[0]?.fields, next.views[0]?.fields);
   const rows = await request({
     type: "apps",
     action: {

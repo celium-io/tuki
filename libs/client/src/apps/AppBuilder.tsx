@@ -18,22 +18,30 @@ import type {
   AppField,
   AppReceipt,
   AppRevision,
+  AppScreen,
   AppViewSpec,
 } from "@tuki/protocol";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 import { field, kind, types } from "./NewApp";
 import { sampleLayout, type PreviewTools } from "./Records";
-import { ViewInspector } from "./VisualDesigner";
+import { layoutSelect, ViewInspector } from "./VisualDesigner";
 import { usePage, useWrite } from "./requests";
 import {
   changes,
+  designKey,
   describeAction,
   fieldName,
   fieldsFor,
   moved,
   reviseView,
   visualView,
+  sizes,
+  sizeName,
+  screenView,
+  orderedFields,
+  setScreen,
+  reconcileScreens,
 } from "./design";
 
 type Props = {
@@ -46,6 +54,7 @@ export const useDesignDraft = editorDrafts<{
   revision: number | null;
   design: AppDesign;
   base: AppDesign | null;
+  layout?: { view: string; screen: AppScreen };
 }>();
 export const useBuilderPrompt = editorDrafts<{
   text: string;
@@ -65,12 +74,14 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   const [prompt, saveMessage, readMessage, moveMessage] = useBuilderPrompt(key);
   const message = prompt?.text;
   const [thread, setThread] = useState<AppBuilderMessage[]>([]);
+  const resume = local ? local.layout : prompt?.focus;
   const [panel, show] = useState<"edit" | "visual" | "chat" | "history" | "none">(
-    local || (initial && !message) ? "edit" : "chat",
+    local?.layout ? "visual" : local || (initial && !message) ? "edit" : "chat",
   );
   const [picked, pick] = useState(prompt?.focus?.field ?? "");
+  const [size, resize] = useState<AppScreen | undefined>(resume?.screen);
   const [before, compare] = useState(false);
-  type Step = { design: AppDesign | null; view: string; field: string };
+  type Step = { design: AppDesign | null; view: string; field: string; size?: AppScreen };
   const [past, setPast] = useState<Step[]>([]);
   const [future, setFuture] = useState<Step[]>([]);
   const inspector = useRef<HTMLDivElement>(null);
@@ -80,7 +91,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     setFuture([]);
     compare(false);
   }
-  const [viewId, select] = useState(prompt?.focus?.view ?? "");
+  const [viewId, select] = useState(resume?.view ?? prompt?.focus?.view ?? "");
   const [working, setWorking] = useState("");
   const [hint, setHint] = useState("");
   const write = useWrite();
@@ -89,6 +100,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     setHint("");
     setReceipt(app);
     clearHistory();
+    resize(undefined);
     pick("");
     select("");
     show("edit");
@@ -120,37 +132,48 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   const localBusy = write.busy || stale || !data;
   const busy = localBusy || !!notice;
   const view = design?.views.find((v) => v.id === viewId) ?? design?.views[0];
-  const visible = view && design ? fieldsFor(design, view) : [];
+  const visible =
+    view && design ? screenView({ ...view, fields: fieldsFor(design, view) }, size).fields : [];
   // Browsing a different view must not silently retarget an unsent request.
   const focus = prompt?.focus;
   const fieldId = panel === "chat" && prompt ? focus?.field : picked;
   const candidate = visible.find((f) => f.id === fieldId);
   const invalidFocus =
-    !!focus && (focus.revision !== revision || focus.view !== view?.id || !candidate);
+    !!prompt &&
+    (focus?.screen !== size ||
+      (!!focus &&
+        (focus.revision !== revision || focus.view !== view?.id || (!!focus.field && !candidate))));
   const selected = panel === "chat" && invalidFocus ? undefined : candidate;
   function selection(field: string) {
-    return field && view ? { view: view.id, field, revision } : undefined;
+    return (field || size) && view
+      ? { view: view.id, field: field || undefined, screen: size, revision }
+      : undefined;
   }
   function selectForChat(field: string) {
     pick(field);
     if (prompt) saveMessage({ text: prompt.text, focus: selection(field) });
   }
   const previous = base?.views.find((v) => v.id === view?.id);
-  const snapshot = { design, view: view?.id ?? "", field: picked };
-  function apply(next: AppDesign | null) {
+  const snapshot: Step = { design, view: view?.id ?? "", field: picked, size };
+  function apply(next: AppDesign | null, step = snapshot) {
     setHint("");
     compare(false);
     saveLocal(
-      !next || JSON.stringify(next) === JSON.stringify(base)
+      !next || designKey(next) === designKey(base)
         ? undefined
-        : { revision, design: next, base },
+        : {
+            revision,
+            design: next,
+            base,
+            layout: step.size ? { view: step.view, screen: step.size } : undefined,
+          },
     );
   }
   function edit(next: AppDesign, id?: string) {
     if (localBusy) return;
     setPast([...past.slice(-49), snapshot]);
     setFuture([]);
-    apply(next);
+    apply({ ...next, views: next.views.map((v) => reconcileScreens(next, v)) });
     if (id) {
       select(id);
       pick("");
@@ -161,10 +184,12 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     if (!step || localBusy) return;
     setPast(undo ? past.slice(0, -1) : [...past, snapshot]);
     setFuture(undo ? [...future, snapshot] : future.slice(0, -1));
-    apply(step.design);
+    apply(step.design, step);
+    resize(step.size);
     select(step.view);
     pick(step.field);
     if (!step.design) show("chat");
+    else if (step.size && (panel === "edit" || panel === "history")) show("visual");
     else if (panel === "history") show("edit");
   }
   function arrange(id: string) {
@@ -173,12 +198,30 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     compare(false);
     requestAnimationFrame(() => inspector.current?.focus());
   }
+  function customize(screen?: AppScreen) {
+    resize(screen);
+    arrange("");
+  }
   const tools: PreviewTools | undefined =
     design && view && !localBusy && !before
       ? {
           selected: selected?.id,
           pick: panel === "chat" ? selectForChat : arrange,
           move(from, to) {
+            if (size) {
+              const ids = orderedFields({ ...view, fields: fieldsFor(design, view) }, size).map(
+                (f) => f.id,
+              );
+              const order = moved(ids, ids.indexOf(from), ids.indexOf(to));
+              edit({
+                ...design,
+                views: design.views.map((v) =>
+                  v === view ? setScreen(v, size, { ...v[size], order }) : v,
+                ),
+              });
+              arrange(from);
+              return;
+            }
             const visual = visualView(design, view);
             const fields = moved(
               visual.fields,
@@ -214,12 +257,15 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
             id,
             text: message,
             history,
-            ...(selected && view ? { focus: { view: view.id, field: selected.id } } : {}),
+            ...((selected || size) && view
+              ? { focus: { view: view.id, field: selected?.id, screen: size } }
+              : {}),
           }),
         });
         if (active.current !== id || readLocal() !== local) return;
         const context =
-          selected && view ? view.id + " · " + fieldName(selected, visible) + " — " : "";
+          (size ? sizeName[size] + " · " + (selected ? "" : view!.id + " — ") : "") +
+          (selected && view ? view.id + " · " + fieldName(selected, visible) + " — " : "");
         setThread([...thread.slice(-49), { question: context + message, answer: reply.answer }]);
         saveMessage(undefined, prompt);
         if (reply.definition) {
@@ -247,6 +293,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
       clearHistory();
       setReceipt(result);
       if (action.type !== "save") {
+        resize(undefined);
         pick("");
         select("");
         show("edit");
@@ -314,6 +361,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                 guard.confirm(() => {
                   saveLocal(undefined, local);
                   clearHistory();
+                  resize(undefined);
                   pick("");
                   write.clear();
                   select("");
@@ -381,7 +429,11 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
             <button
               className="text-action"
               aria-pressed={panel === "edit"}
-              onClick={() => show(panel === "edit" ? "none" : "edit")}
+              disabled={write.busy}
+              onClick={() => {
+                resize(undefined);
+                show(panel === "edit" ? "none" : "edit");
+              }}
             >
               Edit design
             </button>
@@ -486,10 +538,13 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                   </button>
                 ))}
               </div>
+              {(size || sizes.some((s) => view[s] || previous?.[s])) && (
+                <ScreenPicker size={size} change={customize} busy={localBusy} />
+              )}
               {before && previous && base ? (
-                <Preview design={base} view={previous} />
+                <Preview design={base} view={previous} size={size} />
               ) : (
-                <Preview design={design} view={view} tools={tools} />
+                <Preview design={design} view={view} tools={tools} size={size} />
               )}
               {!!diff.length && (
                 <details className="apps-diff" open>
@@ -549,11 +604,17 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                 </button>
               )}
             </div>
-            {(selected || invalidFocus) && (
+            {(selected || size || invalidFocus) && (
               <div className="apps-bar">
-                {selected ? (
+                {!invalidFocus ? (
                   <span>
-                    Selected · {view?.id} / {fieldName(selected, visible)}
+                    Selected · {view?.id}
+                    {size && " / " + sizeName[size]}
+                    {selected && " / " + fieldName(selected, visible)}
+                  </span>
+                ) : size || focus?.screen ? (
+                  <span role="status">
+                    The layout selection changed. Choose Ask builder again or clear the selection.
                   </span>
                 ) : (
                   <span role="status">Select the field again or clear the selection.</span>
@@ -562,7 +623,11 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                   className="text-action"
                   disabled={write.busy}
                   aria-label="Clear builder selection"
-                  onClick={() => selectForChat("")}
+                  onClick={() => {
+                    resize(undefined);
+                    pick("");
+                    if (prompt) saveMessage({ text: prompt.text });
+                  }}
                 >
                   <X />
                 </button>
@@ -606,7 +671,9 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
         {panel === "visual" && data && design && view && (
           <div ref={inspector} className="apps-inspector" tabIndex={-1}>
             <ViewInspector
-              key={view.id}
+              key={JSON.stringify([view.id, size])}
+              screen={size}
+              customize={customize}
               design={design}
               view={view}
               field={picked}
@@ -623,6 +690,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
         )}
         {panel === "edit" && data && design && view && (
           <DesignForm
+            customize={customize}
             design={design}
             current={data.current}
             view={view}
@@ -648,19 +716,56 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   );
 }
 
+function ScreenPicker({
+  size,
+  change,
+  busy,
+}: {
+  size?: AppScreen;
+  change: (size?: AppScreen) => void;
+  busy: boolean;
+}) {
+  return (
+    <div className="apps-buttons apps-views" role="group" aria-label="Preview layout">
+      <button className="text-action" aria-pressed={!size} disabled={busy} onClick={() => change()}>
+        Shared
+      </button>
+      {sizes.map((s) => (
+        <button
+          key={s}
+          className="text-action"
+          aria-pressed={size === s}
+          disabled={busy}
+          onClick={() => change(s)}
+        >
+          {sizeName[s]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Preview({
   design,
   view,
   tools,
+  size,
 }: {
   design: AppDesign;
   view: AppViewSpec;
   tools?: PreviewTools;
+  size?: AppScreen;
 }) {
   const fields = fieldsFor(design, view);
   return (
-    <div className="apps-sample">
-      {sampleLayout({ ...view, fields }, tools)}
+    <div className="apps-sample" data-size={size}>
+      {size ? (
+        <div className="apps-preview-width">
+          {sampleLayout(screenView({ ...view, fields }, size), tools)}
+        </div>
+      ) : (
+        sampleLayout({ ...view, fields }, tools)
+      )}
       <p>
         Actions · {view.actions.map((a) => describeAction(a, fields)).join(", ") || "Read only"}
       </p>
@@ -668,6 +773,7 @@ function Preview({
   );
 }
 function DesignForm({
+  customize,
   design,
   view,
   current,
@@ -675,6 +781,7 @@ function DesignForm({
   busy,
   select,
 }: {
+  customize: (screen: AppScreen) => void;
   design: AppDesign;
   view: AppViewSpec;
   current: AppDesign | null;
@@ -752,16 +859,7 @@ function DesignForm({
         </label>
         <label>
           Layout for {view.id}
-          <select
-            value={view.layout}
-            onChange={(e) => update({ layout: e.target.value as AppViewSpec["layout"] })}
-          >
-            <option value="table">Table</option>
-            <option value="list">List</option>
-            <option value="gallery" disabled={!image}>
-              Gallery
-            </option>
-          </select>
+          {layoutSelect(view, image, customize, (layout) => update({ layout }))}
         </label>
         {!image && <small>Show an artwork field to use Gallery.</small>}
         <div className="apps-bar">
@@ -1080,6 +1178,7 @@ function VersionPreview({
   busy: boolean;
 }) {
   const { data, notice } = usePage(builder({ ...action, type: "previewVersion" }));
+  const [size, resize] = useState<AppScreen>();
   return (
     <>
       {notice}
@@ -1093,10 +1192,13 @@ function VersionPreview({
             app.
           </p>
           <small>Simulated data</small>
+          {data.views.some((v) => sizes.some((s) => v[s])) && (
+            <ScreenPicker size={size} change={resize} busy={busy} />
+          )}
           {data.views.map((v) => (
             <div key={v.id}>
               <h3>{v.id}</h3>
-              <Preview design={data} view={v} />
+              <Preview design={data} view={v} size={size} />
             </div>
           ))}
           <button

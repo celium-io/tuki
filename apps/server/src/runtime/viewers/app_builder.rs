@@ -136,15 +136,27 @@ impl Hub {
                     return Err("Check the builder message.".into());
                 }
                 let mut prompt = json!({"message":text, "history":history});
+                let mut scope = None;
                 if let Some(focus) = focus {
                     let source = self
                         .editor_source(target.as_ref().ok_or("Select a saved design.")?)
                         .await?;
                     let design = source.draft.or(source.current).ok_or("Missing design.")?;
-                    if !design.view(&focus.view)?.visible(&focus.field) {
+                    let view = design.view(&focus.view)?;
+                    let hidden = focus
+                        .screen
+                        .and_then(|s| view.screen(s))
+                        .and_then(|s| s.hidden.as_ref());
+                    if focus.field.as_ref().is_some_and(|field| {
+                        !view.visible(field) || hidden.is_some_and(|ids| ids.contains(field))
+                    }) || (focus.field.is_none() && focus.screen.is_none())
+                    {
                         return Err("Select a visible field.".into());
                     }
                     prompt["focus"] = json!(focus);
+                    if let Some(screen) = focus.screen {
+                        scope = Some((design, focus.view, screen));
+                    }
                 }
                 let role = match target {
                     None => Role::NewApp,
@@ -176,6 +188,10 @@ impl Hub {
                         _=stopped => Err("Builder request stopped.".into()),
                         answer=apps::suggest(&hub.app,role,prompt.to_string(),command) => {
                             let suggestion = answer.map_err(|_| "Builder request failed. Your draft is unchanged.")?;
+                            if let (Some((original, id, screen)), Some(proposed)) = (scope, &suggestion.definition)
+                                && !original.matches_screen_edit(proposed, &id, screen) {
+                                return Err("The suggestion changed more than the selected layout. Your draft is unchanged.".into());
+                            }
                             Ok(AppReply::Builder(BuilderReply::Suggest(suggestion)).into())
                         }
                     }

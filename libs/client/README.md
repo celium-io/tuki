@@ -64,6 +64,9 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- Use the records pane width for [app layouts](src/apps/design.ts), including in a split. Apply overrides only to the rendered fields. Keep the full view for editing, chat selection and permissions. Large square artwork once filled a whole desktop pane when a gallery contained one record. The [app journey](../../e2e/conversations/apps.spec.ts) checks its size and the same selection with chat open and closed.
+- Resume the layout saved with the local design. Using the unsent builder message's selection could show a phone preview beside shared editing controls. Check the active layout after resuming and after undo from History. Resetting and reapplying an override can change JSON key order, so [compare designs](src/apps/design.test.ts) independently of object key order and preserve array order.
+
 - Parse [exported Markdown](src/chat/threadMarkdown.ts) in the [export tests](src/chat/threadMarkdown.test.ts). Searching for a speaker’s name missed an unfinished code block that swallowed later turns. Check the headings and literal tool and HTML contents separately. The formatter loads on demand, so a click can finish before the file is ready. In the [phone conversation story](src/phone/PhoneView.stories.tsx), wait for one complete export before leaving the menu.
 
 - Use [clientPlugins()](scripts/build.ts) from `@tuki/client/build` in each Vite renderer and Storybook. The browser version of Remark’s entity decoder needs a document and stopped [search](src/chat/search.worker.ts) from starting in a worker. The shared build selects the DOM-free decoder. Search parses a whole reply off the UI thread. Splitting Markdown at a character limit loses formatting and can turn code into a false match. Test both cases in [visibleText.test.ts](src/chat/visibleText.test.ts) and check a highlighted phrase in the [built clients](../../e2e/conversations/readability.spec.ts).

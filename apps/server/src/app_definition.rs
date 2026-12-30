@@ -20,7 +20,7 @@ pub struct Definition(Document);
 pub(crate) use tuki_protocol::{AppAction as Action, AppFieldKind as Kind, AppViewSpec as View};
 use tuki_protocol::{
     AppCollection as Collection, AppDesign as Document, AppField as Field, AppLayout as Layout,
-    AppView,
+    AppScreen, AppView,
 };
 
 /// Locations use indices so that errors never repeat submitted values.
@@ -316,6 +316,33 @@ impl Definition {
             .ok_or_else(|| invalid("view", "unknown view"))
     }
 
+    /// A scoped suggestion may replace or reset exactly one override.
+    pub(crate) fn matches_screen_edit(
+        mut self,
+        proposed: &Document,
+        id: &str,
+        screen: AppScreen,
+    ) -> bool {
+        let Some((index, view)) = self
+            .0
+            .views
+            .iter_mut()
+            .enumerate()
+            .find(|(_, v)| v.id == id)
+        else {
+            return false;
+        };
+        let Some(next) = proposed.views.get(index) else {
+            return false;
+        };
+        match screen {
+            AppScreen::Desktop => view.desktop = next.desktop.clone(),
+            AppScreen::Tablet => view.tablet = next.tablet.clone(),
+            AppScreen::Phone => view.phone = next.phone.clone(),
+        }
+        &self.0 == proposed
+    }
+
     /// Include field metadata only for fields shown in each published view.
     pub(crate) fn visible_views(&self) -> Vec<AppView> {
         self.0
@@ -328,6 +355,9 @@ impl Definition {
                     collection: view.collection.clone(),
                     layout: view.layout,
                     appearance: view.appearance.clone(),
+                    desktop: view.desktop.clone(),
+                    tablet: view.tablet.clone(),
+                    phone: view.phone.clone(),
                     fields: view
                         .fields
                         .iter()
@@ -385,6 +415,9 @@ impl Definition {
                 collection: "items".into(),
                 layout,
                 appearance: None,
+                desktop: None,
+                tablet: None,
+                phone: None,
                 fields: fields.iter().map(|f| f.id.clone()).collect(),
                 actions: actions.clone(),
             })
@@ -551,6 +584,47 @@ impl ViewRules for View {
                 format!("{path}.layout"),
                 "gallery requires a visible image",
             ));
+        }
+        for (size, layout) in [
+            ("desktop", &self.desktop),
+            ("tablet", &self.tablet),
+            ("phone", &self.phone),
+        ] {
+            let Some(layout) = layout else { continue };
+            let location = format!("{path}.{size}");
+            if layout == &Default::default() {
+                return Err(invalid(location, "empty layout override"));
+            }
+            for ids in [&layout.order, &layout.hidden].into_iter().flatten() {
+                let mut seen = HashSet::new();
+                if ids.is_empty()
+                    || ids
+                        .iter()
+                        .any(|id| !visible.contains(id) || !seen.insert(id))
+                {
+                    return Err(invalid(location, "expected distinct view fields"));
+                }
+            }
+            let hidden = layout.hidden.as_deref().unwrap_or_default();
+            if hidden.len() == self.fields.len()
+                || self
+                    .actions
+                    .iter()
+                    .any(|a| matches!(a, Action::Toggle {field} if hidden.contains(field)))
+            {
+                return Err(invalid(
+                    location,
+                    "keep at least one field and all quick toggles",
+                ));
+            }
+            if layout.layout.unwrap_or(self.layout) == Layout::Gallery
+                && !self.fields.iter().any(|id| {
+                    !hidden.contains(id)
+                        && matches!(c.field(id).map(|f| &f.kind), Some(Kind::Image {}))
+                })
+            {
+                return Err(invalid(location, "gallery requires a visible image"));
+            }
         }
         if let Some(style) = &self.appearance {
             if let Some(field) = &style.corner
