@@ -409,7 +409,9 @@ function DetectedProviders({ choose }: { choose: () => void }) {
             onClick={() => {
               setPending(agent.id);
               void enable(agent)
-                .then((result) => setInstalled(host, result))
+                .then((result) => {
+                  if (result !== "cancelled") setInstalled(host, result);
+                })
                 .catch(host.report)
                 .finally(() => setPending(""));
             }}

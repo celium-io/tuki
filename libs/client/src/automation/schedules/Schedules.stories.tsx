@@ -157,7 +157,15 @@ export const EditTask = meta.story({
     await expect(canvas.getByLabelText("Project")).toBeDisabled();
     await expect(canvas.getByLabelText("Prompt")).toHaveValue(task.spec.prompt);
     await userEvent.click(canvas.getByRole("button", { name: "Sun" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Save changes" }));
+    const save = canvas.getByRole("button", { name: "Save changes" });
+    useChats.setState({ projects: [] });
+    await expect(
+      await canvas.findByRole("option", { name: root + " (unavailable)" }),
+    ).toBeDisabled();
+    await expect(save).toBeDisabled();
+    useChats.setState({ projects: [root] });
+    await canvas.findByRole("option", { name: /^trails / });
+    await userEvent.click(save);
     await expect(args.request).toHaveBeenCalledWith({
       type: "updateSchedule",
       id: task.id,
@@ -167,7 +175,7 @@ export const EditTask = meta.story({
   },
 });
 export const ProjectDefaults = meta.story({
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas, userEvent, args }) => {
     const create = await canvas.findByRole("button", { name: "New task" });
     const linked = "D:/projects/shop-docs";
     const tree = "D:/worktrees/shop-test";
@@ -207,9 +215,36 @@ export const ProjectDefaults = meta.story({
       await expect(canvas.getByLabelText("Project")).toHaveValue(linked);
       await expect(canvas.getByLabelText("Agent")).toHaveValue("codex");
       await expect(canvas.queryByRole("option", { name: "Small" })).toBeNull();
-      await userEvent.selectOptions(canvas.getByLabelText("Project"), tree);
+      const project = canvas.getByLabelText("Project");
+      await expect(project).not.toHaveTextContent(tree);
+      useChats.setState({ automatedWorktrees: [tree] });
+      await userEvent.selectOptions(
+        project,
+        await canvas.findByRole("option", { name: /shop-test/ }),
+      );
       await expect(canvas.queryByRole("option", { name: "Small" })).toBeNull();
       await expect(canvas.getByLabelText("Agent")).toHaveValue("claude");
+      const name = canvas.getByLabelText("Task name");
+      const prompt = canvas.getByLabelText("Prompt");
+      const createTask = canvas.getByRole("button", { name: "Create task" });
+      await userEvent.type(name, "Test report");
+      await userEvent.type(prompt, "Report failed tests");
+      await expect(createTask).toBeEnabled();
+      useChats.setState({ automatedWorktrees: [] });
+      await expect(
+        await canvas.findByRole("option", { name: tree + " (unavailable)" }),
+      ).toBeDisabled();
+      await expect(project).toHaveValue(tree);
+      await expect(createTask).toBeDisabled();
+      await userEvent.type(name, "{Enter}");
+      await expect(args.request).not.toHaveBeenCalled();
+      await expect(prompt).toHaveValue("Report failed tests");
+      useChats.setState({ automatedWorktrees: [tree] });
+      await expect(await canvas.findByRole("option", { name: /^Shop .*shop-test/ })).toBeEnabled();
+      await expect(createTask).toBeEnabled();
+      await userEvent.clear(name);
+      await userEvent.clear(prompt);
+      await userEvent.click(project);
     } finally {
       useModelPreviews.setState(previous, true);
       usePreferences.setState({ overrides });

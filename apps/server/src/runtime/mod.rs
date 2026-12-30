@@ -36,6 +36,9 @@ use axum::{
     routing::{get, post},
 };
 use conversations::Thread;
+pub(crate) use conversations::delegation::{
+    MAX_MODEL_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS, validate_task,
+};
 use conversations::{delegation, history, predictions};
 use preferences::LabFeature;
 pub(crate) use projects::worktrees;

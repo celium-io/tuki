@@ -44,7 +44,7 @@ test("detection runs no programs, grants no access and ignores unlaunchable file
     { id: "claude", name: "Claude Code", cli: false, adapter: true },
   ]);
   assert.equal(review.mock.callCount(), 0);
-  assert.equal(await providers.install(choice, review), undefined);
+  assert.equal(await providers.install(choice, review), null);
   assert.equal(review.mock.callCount(), 1);
   const cli = await program("claude" + bin);
   await assert.rejects(providers.install(choice, review), /Scan again/);
@@ -152,7 +152,7 @@ test("a CLI alone needs separate adapter approval and retains its binding across
       assert.match(fields["ACP adapter"] ?? "", /1\.0\.0/);
       return false;
     }),
-    undefined,
+    null,
   );
   assert.deepEqual(calls, [registryUrl]);
   assert.deepEqual(await readdir(dir), ["codex" + bin]);
