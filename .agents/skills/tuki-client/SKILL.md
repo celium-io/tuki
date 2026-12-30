@@ -7,6 +7,8 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+Home kept text across navigation but lost it silently on reload because its private store bypassed unsaved edits. Keep local text with the host's editor drafts even while its section is hidden. In the [Home prompt journey](../../../e2e/conversations/home-prompt.spec.ts), type after a real click or tap, dismiss the browser's reload warning and check the text and project. Check that an empty prompt, confirmed handoff, discard and revocation release the warning.
+
 Disconnect once erased private sketches without warning and left both buttons disabled when the reply stalled. Explain local loss before confirmation, bound the wait and never retry automatically. In the [phone whiteboard tests](../../../e2e/conversations/whiteboard.spec.ts), hold the request through Back and separately drop the reply after delivery. Check local storage, the synced draft and the other device’s access. Revocation and expiry must still clear local work.
 
 Resizing the sidebar or switching hosts once lost a pending disconnect. Keep it with the paired device. In the [workspace test](../../../e2e/pairing/workspace.spec.ts), check keyboard focus while both buttons are disabled and reach retry in a short window. Return from a [linked host](../../../e2e/pairing/hosts.spec.ts) before rejecting the request.

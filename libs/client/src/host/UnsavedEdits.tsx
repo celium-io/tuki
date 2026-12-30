@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { NotebookPen } from "lucide-react";
 import { planFeedback, type PlanComment } from "../chat/planComments";
+import { useProjectLabel } from "../preferences/store";
 import { diffFeedback, type DiffComment } from "../workspace/diffComments";
 import { editorDrafts, useDiscard } from "./editorDrafts";
 import type { Host } from "./host";
@@ -25,6 +26,12 @@ export const useDiffDraft = editorDrafts<{
 }>();
 export const useCommitDraft = editorDrafts<{ title: string; message: string }>();
 export const useUnfinishedComment = editorDrafts<{ title: string; text: string }>();
+export const useHomePrompt = editorDrafts<{
+  text: string;
+  root: string;
+  pending?: boolean;
+  error?: string;
+}>();
 
 // Keep recovery independent of the live thread list and the current Git index.
 function Edits({ label }: { label: string }) {
@@ -32,8 +39,17 @@ function Edits({ label }: { label: string }) {
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
+  const prompts = useHomePrompt.useAll();
+  const project = useProjectLabel("distinct");
   const guard = useDiscard(false);
   const edits = [
+    ...prompts.map(({ key, value, discard }) => ({
+      key,
+      label: "Home prompt",
+      title: value.root ? project(value.root) : "No Project",
+      text: value.text,
+      discard: value.pending ? undefined : discard,
+    })),
     ...unfinished.map(({ key, value, discard }) => ({
       key: "unfinished" + key,
       label: "Unfinished comment",
@@ -98,6 +114,7 @@ function Edits({ label }: { label: string }) {
 
 export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
   const count =
+    useHomePrompt.useCount() +
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
