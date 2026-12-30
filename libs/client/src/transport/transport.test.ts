@@ -2772,34 +2772,50 @@ test("a Markdown retry clears only the failure it started with", async () => {
   const host = createHost("garden", () => api);
   const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);
   const { saveMarkdown } = chatActions(host);
+  const one = {
+    id: "one",
+    workspace: "garden",
+    title: "Orchard",
+    provider: "claude",
+    updated: 0,
+    draft: "",
+  };
+  const two = { ...one, id: "two", title: "Garden" };
   const failure = (thread: string) => host.chats.getState().exportErrors?.get(thread);
   host.report("Project unavailable");
   api.exportThread = async () => {
     throw new Error("Internal file error");
   };
-  await saveMarkdown("one", "Orchard");
-  await saveMarkdown("two", "Garden");
+  await saveMarkdown(one, []);
+  await saveMarkdown(two, []);
   const first = failure("one");
   const other = failure("two");
   assert.ok(first && other);
   let finish!: (result: "saved") => void;
-  api.exportThread = () => new Promise<"saved">((resolve) => (finish = resolve));
-  const retry = saveMarkdown("one", "Orchard");
+  const started = new Promise<void>((ready) => {
+    api.exportThread = () =>
+      new Promise<"saved">((resolve) => {
+        finish = resolve;
+        ready();
+      });
+  });
+  const retry = saveMarkdown(one, []);
+  await started;
   api.exportThread = async () => "failed";
-  await saveMarkdown("one", "Orchard");
+  await saveMarkdown(one, []);
   const newer = failure("one");
   assert.ok(newer && newer !== first);
   finish("saved");
   await retry;
   assert.equal(failure("one"), newer);
   api.exportThread = async () => "canceled";
-  await saveMarkdown("one", "Orchard");
+  await saveMarkdown(one, []);
   assert.equal(failure("one"), newer);
   api.exportThread = async () => {};
-  await saveMarkdown("one", "Orchard");
+  await saveMarkdown(one, []);
   assert.equal(failure("one"), newer);
   api.exportThread = async () => "saved";
-  await saveMarkdown("one", "Orchard");
+  await saveMarkdown(one, []);
   assert.equal(failure("one"), undefined);
   assert.equal(failure("two"), other);
   assert.equal(host.chats.getState().error, "Project unavailable");
