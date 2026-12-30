@@ -315,7 +315,7 @@ test("builder previews, edits, recovers and restores designs separately from rec
       return request(command);
     };
   });
-  await click("Edit app");
+  await page.getByRole("button", { name: /Resume design.*Day trips/ }).click();
   await expect(page.getByRole("alert")).toContainText("Could not reopen design.");
   await expect(button(page, "Remove Item")).toHaveCount(0);
   await expect(page.getByLabel("Type of Item")).toHaveCount(0);
@@ -342,6 +342,180 @@ test("builder previews, edits, recovers and restores designs separately from rec
   await click("New app");
   await click("Describe your app");
   await expect(message).toHaveValue("");
+});
+
+test("local designs and unsent builder messages resume separately from template setup", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await enable(desktop);
+  await apps(page).click();
+  const click = (name: string) => button(page, name).click();
+  const message = page.getByLabel("Message builder");
+  const resume = page.getByRole("button", { name: /Resume design.*Reading club/ });
+  await click("New app");
+  await click("Describe your app");
+  await message.fill("Make a list");
+  await click("Send to builder");
+  await click("Edit design");
+  await page.getByLabel("App name").fill("Reading club");
+  await click("Add field");
+  const author = page.getByLabel("Field 3", { exact: true });
+  await author.fill("Author");
+  await click("Builder chat");
+  await message.fill("Add a calendar");
+  await click("All apps");
+  await expect(resume).toBeVisible();
+  await expect(page.getByText("Create your first app")).toHaveCount(0);
+  await expect(desktop.getByText("Create your first app")).toBeVisible();
+  await click("New app");
+  await page.getByRole("button", { name: /^Blank/ }).click();
+  await page.getByLabel("App name").fill("Garden");
+  await click("All apps");
+  await expect(button(page, "Resume setup")).toBeVisible();
+  await resume.press("Enter");
+  await expect(author).toHaveValue("Author");
+  await click("All apps");
+  await click("Resume setup");
+  await expect(page.getByLabel("App name")).toHaveValue("Garden");
+  await click("Save draft");
+  await click("All apps");
+  await resume.click();
+  await click("Save draft");
+  await expect(page.getByText("Draft saved")).toBeVisible();
+  await click("All apps");
+  await expect(resume).toHaveCount(0);
+  await expect(
+    desktop.getByRole("button", { name: /Reading club.*Unpublished draft/ }),
+  ).toBeVisible();
+  await expect(desktop.getByText(/Unsent|Resume builder/)).toHaveCount(0);
+  await desktop.getByRole("button", { name: /Reading club.*Unpublished draft/ }).press("Enter");
+  await button(desktop, "Edit app").click();
+  await expect(desktop.getByLabel("Field 3", { exact: true })).toHaveValue("Author");
+  await desktop.getByLabel("App name").fill("Book club");
+  await button(desktop, "All apps").click();
+  await expect(desktop.getByRole("button", { name: /Resume design.*Book club/ })).toBeVisible();
+  await expect(page.getByText(/Book club/)).toHaveCount(0);
+  await expect(page.getByText("Add a calendar")).toHaveCount(0);
+  await page.getByRole("button", { name: /Resume builder.*Reading club/ }).click();
+  await expect(message).toHaveValue("Add a calendar");
+  await message.fill("");
+  await click("All apps");
+  await expect(page.getByRole("button", { name: /Garden.*Unpublished draft/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Resume/ })).toHaveCount(0);
+});
+
+test("same-name apps keep published, draft and viewer-only designs distinct", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  await apps(page).click();
+  const click = (name: string) => button(page, name).click();
+  const name = page.getByLabel("App name");
+  for (const template of ["Inventory", "Shopping"]) {
+    await click("New app");
+    await page.getByRole("button", { name: new RegExp("^" + template) }).click();
+    await name.fill("Trail supplies");
+    await click("Save draft");
+    await click("Publish app");
+    await expect(button(page, "Add record")).toBeVisible();
+    await click("All apps");
+  }
+  const inventory = page.getByRole("button", {
+    name: /^Trail supplies.*Version 1.*Item.*Quantity/,
+  });
+  const shopping = page.getByRole("button", { name: /^Trail supplies.*Version 1.*Product.*Store/ });
+  await expect(shopping).toBeVisible();
+  await inventory.press("Enter");
+  await click("Add record");
+  await expect(page.getByLabel("Quantity", { exact: true })).toBeVisible();
+  await click("Cancel");
+  await click("Edit app");
+  await name.fill("Camping kit");
+  await click("Add field");
+  const field = page.getByLabel("Field 5", { exact: true });
+  await field.fill("Shelf");
+  await click("View published app");
+  await expect(page.getByRole("heading", { name: "Trail supplies" })).toBeVisible();
+  await page.getByRole("button", { name: /Resume design.*Camping kit/ }).click();
+  await expect(field).toHaveValue("Shelf");
+  await click("All apps");
+  await expect(desktop.getByText(/Camping kit/)).toHaveCount(0);
+  await page.getByRole("button", { name: /Resume design.*Camping kit/ }).click();
+  await click("Save draft");
+  await expect(page.getByText("Draft saved")).toBeVisible();
+  await name.fill("Weekend kit");
+  await click("All apps");
+  await shopping.click();
+  await click("Add record");
+  await expect(page.getByLabel("Store", { exact: true })).toBeVisible();
+  await click("Cancel");
+  await click("Edit app");
+  await name.fill("Camping kit");
+  await click("Save draft");
+  await expect(page.getByText("Draft saved")).toBeVisible();
+  await click("All apps");
+  const pane = page.locator(".personal-apps");
+  const review = page.getByRole("button", { name: /Review draft.*Camping kit.*Item.*Quantity/ });
+  await expect(review).toBeVisible();
+  await expect(desktop.getByRole("button", { name: /Review draft.*Camping kit/ })).toHaveCount(2);
+  await expect(desktop.getByText(/Weekend kit/)).toHaveCount(0);
+  await pane.evaluate((el) => (el.style.maxWidth = "340px"));
+  await expect(pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
+  await pane.evaluate((el) => (el.style.maxWidth = ""));
+  await page.setViewportSize({ width: 320, height: 780 });
+  await expect(pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
+  await review.press("Enter");
+  await expect(page.getByRole("heading", { name: "Camping kit" })).toBeVisible();
+  await expect(pane.locator(".apps-schema:visible").getByText("Shelf")).toBeVisible();
+  await click("All apps");
+  await page.getByRole("button", { name: /Resume design.*Weekend kit/ }).press("Enter");
+  await expect(name).toHaveValue("Weekend kit");
+  await click("Reset changes");
+  await click("Discard changes");
+  await expect(name).toHaveValue("Camping kit");
+  await click("All apps");
+  await expect(inventory).toBeVisible();
+  await expect(page.getByRole("button", { name: /Resume design/ })).toHaveCount(0);
+  await page
+    .getByRole("button", { name: /Review draft.*Camping kit.*Product.*Store/ })
+    .press("Enter");
+  await expect(page.getByRole("heading", { name: "Camping kit" })).toBeVisible();
+  await expect(page.getByText(/Shelf/)).toHaveCount(0);
+  await expect(pane.locator(".apps-schema:visible").getByText("Product")).toBeVisible();
+});
+
+test("All apps returns to the page with the unfinished design", async ({ workspace, page }) => {
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  await desktop.evaluate(async () => {
+    for (let index = 0; index < 51; index++) {
+      await window.tuki.remote.request({
+        type: "apps",
+        action: {
+          type: "createDraft",
+          name: "Collection " + index,
+          layout: "list",
+          fields: [{ id: "title", label: "Title", required: true, kind: { type: "text" } }],
+        },
+      });
+    }
+  });
+  await apps(page).click();
+  await button(page, "Next apps").click();
+  await expect(button(page, "Previous apps")).toBeVisible();
+  await page.getByRole("button", { name: /^Collection .*Unpublished draft/ }).click();
+  await button(page, "Edit app").click();
+  await page.getByLabel("App name").fill("Last collection");
+  await button(page, "All apps").click();
+  await expect(button(page, "Previous apps")).toBeVisible();
+  await page.getByRole("button", { name: /Resume design.*Last collection/ }).press("Enter");
+  await expect(page.getByLabel("App name")).toHaveValue("Last collection");
 });
 
 async function published(desktop: Page, page: Page) {
@@ -496,6 +670,11 @@ test("a stale design remains available to copy without authorizing a stale save"
   await expect(desktop.getByLabel("Unsaved design")).toHaveValue(/Travel kit local/);
   await expect(button(desktop, "Save draft")).toBeDisabled();
   await expect(button(desktop, "Publish app")).toHaveCount(0);
+  await button(desktop, "All apps").click();
+  await desktop.getByRole("button", { name: /Resume design.*Travel kit local/ }).click();
+  await expect(desktop.getByLabel("App name")).toHaveValue("Travel kit revised");
+  await expect(desktop.getByLabel("Unsaved design")).toHaveValue(/Travel kit local/);
+  await expect(button(desktop, "Save draft")).toBeDisabled();
   await button(desktop, "Reset changes").click();
   await button(desktop, "Keep editing").click();
   await expect(desktop.getByLabel("Unsaved design")).toHaveValue(/Travel kit local/);

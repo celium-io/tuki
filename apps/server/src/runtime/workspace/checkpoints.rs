@@ -75,6 +75,61 @@ pub(crate) struct WriteReview {
     before: Option<String>,
 }
 
+// Compare the reviewed bytes, not the rendered diff. Keep an unterminated
+// last line distinct so a missing final newline cannot look like a conversion.
+fn lines(mut text: &str) -> impl Iterator<Item = (&str, &str)> {
+    std::iter::from_fn(move || {
+        if text.is_empty() {
+            return None;
+        }
+        let Some(end) = text.find(['\r', '\n']) else {
+            return Some((std::mem::take(&mut text), ""));
+        };
+        let (line, rest) = text.split_at(end);
+        let (ending, next) = rest.split_at(if rest.starts_with("\r\n") { 2 } else { 1 });
+        text = next;
+        Some((line, ending))
+    })
+}
+
+fn line_ending_change(before: &str, after: &str) -> Option<String> {
+    fn style(text: &str) -> Option<&'static str> {
+        let mut endings = lines(text)
+            .map(|(_, end)| end)
+            .filter(|end| !end.is_empty());
+        let first = endings.next()?;
+        if endings.any(|end| end != first) {
+            return Some("mixed");
+        }
+        Some(match first {
+            "\r\n" => "CRLF",
+            "\r" => "CR",
+            _ => "LF",
+        })
+    }
+    if !before.contains('\r') && !after.contains('\r') {
+        return None;
+    }
+    let from = style(before)?;
+    let to = style(after)?;
+    if from == to {
+        return (from == "mixed"
+            && lines(before)
+                .map(|(_, e)| e)
+                .ne(lines(after).map(|(_, e)| e)))
+        .then(|| "Mixed line endings changed".to_owned());
+    }
+    fn content<'a>((line, end): (&'a str, &str)) -> (&'a str, bool) {
+        (line, end.is_empty())
+    }
+    let only = if lines(before).map(content).eq(lines(after).map(content)) {
+        " only"
+    } else {
+        ""
+    };
+    Some(format!("Line endings{only} · {from} → {to}"))
+}
+
 impl WriteReview {
     // Bind the decision to the original directory and exact bytes. Never follow
     // a link to produce a preview or fall back to truncation after a stale save.
@@ -162,6 +217,11 @@ impl WriteReview {
                 "Empty file."
             };
             format!("{label} {display}\n{status}")
+        } else if let Some(change) = before
+            .as_deref()
+            .and_then(|text| line_ending_change(text, &request.content))
+        {
+            format!("{label} {display}\n{change}\n{patch}")
         } else {
             format!("{label} {display}\n{patch}")
         };
@@ -295,6 +355,7 @@ pub(in crate::runtime) async fn command(
             preview: edit.preview.clone(),
             current: edit.after.clone(),
             restored: edit.before.clone(),
+            line_endings: line_ending_change(&edit.after, &edit.before),
         }));
     };
     if preview != edit.preview {
@@ -316,6 +377,30 @@ pub(in crate::runtime) async fn command(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguish_conversions_from_other_edits() {
+        for (before, after, summary) in [
+            ("a\r\nb\r\n", "a\nb\n", "Line endings only · CRLF → LF"),
+            ("a\nb", "a\r\nb", "Line endings only · LF → CRLF"),
+            ("a\rb\r", "a\nb\n", "Line endings only · CR → LF"),
+            ("a\r\nb\n", "a\nb\n", "Line endings only · mixed → LF"),
+            ("a\nb\r\n", "a\r\nb\n", "Mixed line endings changed"),
+            ("a\r\nb\r\n", "a\nb", "Line endings · CRLF → LF"),
+            ("a\r\nb\r\n", "a\nc\n", "Line endings · CRLF → LF"),
+        ] {
+            assert_eq!(line_ending_change(before, after).as_deref(), Some(summary));
+        }
+        for (before, after) in [
+            ("a\n", "b\n"),
+            ("a\r\n", "b\r\n"),
+            ("a\r\nb\n", "a\r\nc\n"),
+            ("", "a\r\n"),
+            ("a\r\n", "a\r\n"),
+        ] {
+            assert_eq!(line_ending_change(before, after), None);
+        }
+    }
 
     #[test]
     fn approvals_distinguish_files_in_different_roots() {
