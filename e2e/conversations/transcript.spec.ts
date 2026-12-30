@@ -450,7 +450,7 @@ test("A resize that clamps the end keeps following unless the reader scrolls", a
   await expect(jump).toBeVisible();
 });
 
-test("A shorter measured row followed by an append preserves the reader's choice", async ({
+test("A shorter measured row preserves follow across attachments and appends", async ({
   workspace,
 }) => {
   const page = await workspace.open(peer);
@@ -464,34 +464,37 @@ test("A shorter measured row followed by an append preserves the reader's choice
   await expect(latest).toBeInViewport();
   const scroll = page.locator(".transcript-scroll");
   const jump = button(page, "Jump to latest");
-  for (const scrollUp of [0, 600]) {
-    const { correction, gap } = await scroll.evaluate(async (el, scrollUp) => {
+  for (const change of ["attachment", "append", "scroll up"] as const) {
+    const { correction, gap } = await scroll.evaluate(async (el, change) => {
+      const box = el.parentElement!;
       const list = el.querySelector<HTMLElement>(".transcript")!;
       const message = el.querySelector<HTMLElement>('[data-position="9999"]')!;
       const settle = async () => {
         for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
       };
+      box.style.paddingBottom = "";
       message.style.paddingBottom = "36px";
       await settle();
       const previous = el.scrollTop;
       let correction = 0;
-      // Measure the shorter row, then simulate two estimated rows arriving
-      // before the browser delivers the resulting scroll to the chat.
+      // Before the scroll reaches the chat, an attachment can shrink the
+      // viewport or two new estimated rows can grow the list.
       el.addEventListener(
         "scroll",
         () => {
           correction = previous - el.scrollTop;
-          list.style.height = list.offsetHeight + 192 + "px";
-          if (scrollUp) el.scrollBy(0, -scrollUp);
+          if (change === "attachment") box.style.paddingBottom = "36px";
+          else list.style.height = list.offsetHeight + 192 + "px";
+          if (change === "scroll up") el.scrollBy(0, -600);
         },
         { capture: true, once: true },
       );
       message.style.paddingBottom = "";
       await settle();
       return { correction, gap: el.scrollHeight - el.clientHeight - el.scrollTop };
-    }, scrollUp);
+    }, change);
     expect(correction).toBeGreaterThan(30);
-    if (scrollUp) {
+    if (change === "scroll up") {
       expect(gap).toBeGreaterThan(300);
       await expect(jump).toBeVisible();
     } else {
