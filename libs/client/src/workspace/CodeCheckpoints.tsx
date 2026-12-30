@@ -3,9 +3,9 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { History, X } from "lucide-react";
 import { PatchExcerpt } from "./PatchExcerpt";
 import { useState } from "react";
-import type { CheckpointAction, CodeCheckpoint } from "@tuki/protocol";
+import type { CheckpointAction, CheckpointPreview, CodeCheckpoint } from "@tuki/protocol";
 
-type Selection = CodeCheckpoint & { preview: string; patch: string };
+type Selection = CodeCheckpoint & CheckpointPreview & { patch: string };
 
 export function CodeCheckpoints({
   threadId,
@@ -66,7 +66,7 @@ export function CodeCheckpoints({
       },
     );
     if (!patch) throw new Error("This edit is too large to preview. Review the file manually.");
-    setSelected({ ...item, patch, preview: result.preview });
+    setSelected({ ...item, ...result, patch });
   }
 
   async function restore(item: Selection) {
@@ -120,6 +120,7 @@ export function CodeCheckpoints({
               <strong>
                 <bdi>{selected.path}</bdi>
               </strong>
+              {selected.lineEndings && <p>{selected.lineEndings}</p>}
               <PatchExcerpt text={selected.patch} label="Restore preview" />
               <div className="row">
                 <button className="soft-btn" disabled={busy} onClick={() => setSelected(undefined)}>

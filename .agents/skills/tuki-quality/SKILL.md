@@ -146,6 +146,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Edit counts and file approvals
 
+- Identical-looking patch rows can hide a line-ending conversion. Compare the original and proposed text before rendering. Check both directions and cancellation in the [checkpoint journey](../../../e2e/conversations/code-checkpoints.spec.ts). Verify that a [chat-only phone](../../../apps/server/tests/integration/pairing/phones-workspace.test.ts) receives only additions, without the conversion summary. Include bare CR in redaction tests because the diff writer treats it as a row boundary.
+
 - In the [work summary journey](../../../e2e/conversations/work-summary.spec.ts), count distinct completed edit paths separately from Git paths. Preserve unknown counts. Check chat-only access, restart and refresh after commit. In the [background tool test](../../../apps/server/tests/integration/conversations/thread-actions.test.ts), finish an earlier tool during a new reply and verify only the original row gets credit.
 - Open **Run project** from the card on desktop and web. Distinguish it from generic actions by choosing **Use this address**. Check the local field and block untrusted commands.
 - In [approval tests](../../../apps/desktop/tests/agents/permissions.spec.ts), distinguish preview failure from denial in the agent reply and chat notice. Check the native path appears once. Use **Deny** for file creation and replacement, then check absence or unchanged bytes.
