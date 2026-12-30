@@ -19,6 +19,8 @@ A browser once asked for a fresh link after a proxy outage and kept that warning
 
 A delayed clipboard write once confirmed a replacement pairing code. Keep copy feedback separate from device errors and ignore late results after retry, refresh or expiry. In the [phone link journey](../../../e2e/pairing/phone-link.spec.ts), hold the first write in memory, replace the code and verify that only the new link pairs once. Keep test links out of traces and the system clipboard.
 
+Two projects with the same name once showed identical threads and file approvals on phones. Use the current host’s project labels with the distinguishing folder first where a picker can truncate the end. In the [paired journey](../../../e2e/pairing/phone.spec.ts), choose by visible label, verify the approved file’s contents and leave the other request pending.
+
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
 
 Clipped queue summaries and file counts once hid the difference between messages on touch screens. Keep review local to the queued ID and read file details from the current outbox. In the [queue journey](../../../e2e/conversations/queue-review.spec.ts), expand matching prefixes and different attachments, move one from the phone and check both the open details and delivered order in every viewer.
@@ -245,7 +247,11 @@ In the [pending lookup story](../../../libs/client/src/chat/PromptTools.stories.
 
 The suggestion list once consumed Enter with no match and ranked descriptions before command names. Use the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts) to check the inserted text and the actual reply. The [file reference test](../../../e2e/conversations/references.spec.ts) once read the old draft before Send finished. With no match, wait for the literal text in the agent reply and an empty composer before typing again. Check the single sent message from the other viewer after completing a matching reference.
 
-Keep the textarea native while typing. Rewriting its default value split undo into characters. Test undo after replacing a draft, including pasted files and the draft another viewer sees.
+Keep the textarea native while typing. Rewriting its default value split undo into characters. Assigning a new value let Chromium undo an IME replacement into another draft. Reset the edited textarea at draft boundaries. In the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts), replace one composition with another, edit from a second viewer and check Undo and Redo through reload. Check [Reuse prompt with a pasted file](../../../e2e/conversations/composer.spec.ts) and dismiss [Use original](../../../e2e/conversations/dictation.spec.ts) on replacement even when the button has focus.
+
+Send advances the draft generation even if the displayed text stays the same. Undo once restored deleted text after sending a [pinned phrase](../../../e2e/conversations/phrases.spec.ts) from an empty field. Check that case and hold the Send reply while replacing the message. Keep the next draft and its selection even if focus moves to **Attach**. Undo must leave the sent text out.
+
+After a synced replacement, find **Message** again. The [Application story](../../../libs/client/src/app/Application.stories.tsx) once tried to clear the detached textarea after cancelling Archive. Check the replacement text before clearing the current field and verify it empties.
 
 Selection and visibility differ. A hidden window or an inactive host can keep its connection open. Report only the visible main and side conversations, clear the report on host switches and check the unread dot from a second viewer in [turn state](../../../e2e/conversations/turn-state.spec.ts).
 

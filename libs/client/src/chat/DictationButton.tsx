@@ -38,11 +38,13 @@ let microphone: AbortController | undefined;
 
 export function DictationButton({
   inputId,
+  inputKey,
   threadId,
   addSpeech,
   disabled,
 }: {
   inputId: string;
+  inputKey?: number;
   threadId?: string;
   addSpeech?: ReturnType<typeof usePromptEditor>["addSpeech"];
   disabled?: boolean;
@@ -295,7 +297,11 @@ export function DictationButton({
     }),
   );
 
-  // The offer to undo ends once the message moves on.
+  // Retire the old Undo offer without interrupting an active recording.
+  useLayoutEffect(() => {
+    setState((current) => (current?.phase === "tidied" ? undefined : current));
+  }, [inputKey]);
+
   useEffect(() => {
     if (state?.phase !== "tidied") return;
     const input = document.getElementById(inputId);

@@ -49,7 +49,7 @@ export function useThreadVisits(
   const ready = useChats((s) => !!s.chats[s.selected] && !s.disconnected);
   useThreadVisibility(visible && ready ? selected : null, sideId);
   const transient = useChats((s) => s.threads[s.selected]?.transient);
-  const label = useProjectLabel();
+  const label = useProjectLabel(host.platform.phone ? "compact" : "name");
   useLayoutEffect(() => onNavigate(navigating), [onNavigate, navigating]);
   useLayoutEffect(() => {
     if (visible && ready) visit(host.chats.getState());
