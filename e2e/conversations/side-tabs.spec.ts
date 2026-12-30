@@ -276,6 +276,13 @@ test("same-name side chats keep their labels and drafts across menus and keyboar
   for (const index of [1, 0]) {
     await button(index ? "Side chats" : "Add tab").click();
     for (const label of labels) await expect(menu(label)).toHaveAttribute("title", label);
+    const choices = page.getByRole("menuitem", { name: / Side chat$/ });
+    await page.keyboard.press("Home");
+    await expect(page.getByRole("menuitem", { name: /New side chat/ })).toBeFocused();
+    await page.keyboard.press("s");
+    await expect(choices.first()).toBeFocused();
+    await page.keyboard.press("s");
+    await expect(choices.last()).toBeFocused();
     await menu(labels[index]!).click();
     await expect(editor).toHaveValue(drafts[index]!);
   }

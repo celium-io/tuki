@@ -615,6 +615,7 @@ export function SideMenu({
                 <Menu.Item
                   key={t.id}
                   title={panel.labelFor(t.id)}
+                  textValue={title(t) + " " + t.id}
                   onClick={(event) => {
                     if (event.ctrlKey || event.metaKey) void selectThread(t.id);
                     else open(t.id);
