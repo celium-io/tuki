@@ -93,6 +93,34 @@ impl Thread {
         Ok(())
     }
 
+    pub(in crate::runtime) async fn receive_share(
+        &mut self,
+        hub: &Arc<Hub>,
+        images: Vec<PromptImage>,
+        text: Option<String>,
+        share: Option<tuki_protocol::AttachmentShare>,
+    ) -> Result<()> {
+        // Older viewers have no retry identity. Preserve their one-shot behavior.
+        let Some(share) = share else {
+            return self.receive_files(hub, images, text, None).await;
+        };
+        let last = self.outbox.last_share.as_ref();
+        if !uuid::Uuid::parse_str(&share.id).is_ok_and(|key| key.to_string() == share.id)
+            || last.is_some_and(|saved| saved.id == share.id)
+            || last.map_or(0, |saved| saved.revision).checked_add(1) != Some(share.revision)
+        {
+            return Err("Check the destination before sharing these files again.".into());
+        }
+        // Both paths save the outbox before dispatch. A later share can replace
+        // the ID, but the revision still prevents a delayed retry from writing.
+        let previous = self.outbox.last_share.replace(share);
+        if let Err(error) = self.receive_files(hub, images, text, None).await {
+            self.outbox.last_share = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub(in crate::runtime) async fn receive_files(
         &mut self,
         hub: &Arc<Hub>,

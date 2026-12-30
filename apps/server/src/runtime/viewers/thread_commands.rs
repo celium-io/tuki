@@ -518,6 +518,7 @@ impl Hub {
                 return t.receive_files(self, images, None, insertion).await;
             }
             SendAttachments {
+                share,
                 target_id,
                 target_title,
                 source_files,
@@ -545,7 +546,7 @@ impl Hub {
                     return Err("Choose another active thread in this project.".into());
                 }
                 target.check_attachment_target(&target_provider, target_handoff_position)?;
-                return target.receive_files(self, images, text, None).await;
+                return target.receive_share(self, images, text, share).await;
             }
             Submit {
                 after_draft,

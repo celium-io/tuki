@@ -22,12 +22,12 @@ type Props = {
   setup: () => void;
   open: (screen: AppReceipt & { draft: boolean }) => void;
 };
-const useLocal = editorDrafts<{
+export const useDesignDraft = editorDrafts<{
   revision: number | null;
   design: AppDesign;
   base: AppDesign | null;
 }>();
-const usePrompt = editorDrafts<string>();
+export const useBuilderPrompt = editorDrafts<string>();
 type DesignWrite = Extract<AppBuilderAction, { type: "save" | "recover" | "restore" | "discard" }>;
 function builder<A extends AppBuilderAction>(action: A) {
   return { type: "builder" as const, action };
@@ -38,10 +38,12 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   const [receipt, setReceipt] = useState(initial);
   const target = receipt ? { app: receipt.id, revision: receipt.revision } : null;
   const key = target?.app ?? "new";
-  const [local, saveLocal, readLocal] = useLocal(key);
-  const [message, saveMessage, readMessage, moveMessage] = usePrompt(key);
+  const [local, saveLocal, readLocal] = useDesignDraft(key);
+  const [message, saveMessage, readMessage, moveMessage] = useBuilderPrompt(key);
   const [thread, setThread] = useState<AppBuilderMessage[]>([]);
-  const [panel, show] = useState<"edit" | "chat" | "history" | "none">(initial ? "edit" : "chat");
+  const [panel, show] = useState<"edit" | "chat" | "history" | "none">(
+    local || (initial && !message) ? "edit" : "chat",
+  );
   const [viewId, select] = useState("");
   const [working, setWorking] = useState("");
   const [hint, setHint] = useState("");
