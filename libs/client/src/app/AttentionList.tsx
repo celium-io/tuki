@@ -9,6 +9,7 @@ import { useChats, useChatActions } from "../chat/store";
 import { useSwitcher } from "../host/HostSwitcher";
 import { inboxItems, isWaiting, type InboxItem, type WorkflowGate } from "../model/attention";
 import { hasDraft, threadUpdated, type Thread } from "../model/model";
+import { projectLabels } from "../model/projects";
 import { useProjectLabel } from "../preferences/store";
 import "./attention-list.css";
 import { type Host, useHost } from "../host/host";
@@ -46,7 +47,13 @@ export function useInbox(
   );
 }
 
-function ComputerRequest({ item }: { item: Extract<InboxItem, { computer: string }> }) {
+function ComputerRequest({
+  item,
+  project,
+}: {
+  item: Extract<InboxItem, { computer: string }>;
+  project?: string;
+}) {
   const switcher = useSwitcher();
   const { computer, control, name, id, title, sideChat } = item;
   const readOnly = !!computer && !control;
@@ -64,6 +71,12 @@ function ComputerRequest({ item }: { item: Extract<InboxItem, { computer: string
         <small>
           {readOnly && "View only · "}
           <bdi>{name}</bdi>
+          {project && (
+            <>
+              {" "}
+              · <bdi>{project}</bdi>
+            </>
+          )}
           {sideChat && " · Side chat"}
         </small>
       </span>
@@ -88,7 +101,7 @@ function ComputerRequest({ item }: { item: Extract<InboxItem, { computer: string
   );
 }
 
-/** Project labels belong to the current host. Other hosts supply their own names. */
+/** Use each computer’s own folders and display names, even for matching paths. */
 export function ThreadList({
   label,
   empty,
@@ -107,6 +120,27 @@ export function ThreadList({
   const host = useHost();
   const { selectThread } = useChatActions();
   const project = useProjectLabel("distinct");
+  const home = useSwitcher()?.home ?? host;
+  const phone = host.platform.phone;
+  const directory = useStore(home.chats, (s) => (phone ? s.hosts : undefined));
+  const folders = useStore(home.chats, (s) => (phone && host.id ? s.projectFolders : undefined));
+  const titles = useStore(home.preferences, (s) =>
+    phone && host.id ? s.projectTitles : undefined,
+  );
+  const otherProjects = useMemo(() => {
+    const labels = new Map<string, ReturnType<typeof projectLabels>>();
+    if (!directory) return labels;
+    for (const item of items) {
+      if (!("computer" in item) || labels.has(item.computer)) continue;
+      const projects = item.computer ? directory.linked.get(item.computer)?.projects : folders;
+      if (projects)
+        labels.set(
+          item.computer,
+          projectLabels(projects, item.computer ? {} : (titles ?? {}), "compact"),
+        );
+    }
+    return labels;
+  }, [directory, folders, titles, items]);
   const selected = useChats((s) => s.selected);
   const threadButton = (t: Thread, run = false) => (
     <button
@@ -154,7 +188,11 @@ export function ThreadList({
       {!items.length && !offline?.length && <p role="status">{empty}</p>}
       {items.map((t) =>
         "computer" in t ? (
-          <ComputerRequest key={JSON.stringify([t.computer, t.id])} item={t} />
+          <ComputerRequest
+            key={JSON.stringify([t.computer, t.id])}
+            item={t}
+            project={otherProjects.get(t.computer)?.(t.workspace)}
+          />
         ) : "board" in t ? (
           <button
             key={t.board}

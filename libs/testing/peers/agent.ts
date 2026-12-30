@@ -74,7 +74,7 @@ const signInFolder =
 const accountFile = signInFolder && join(signInFolder, "sign-in.json");
 let pending, cwd, terminalId, instructions, stopGate;
 let currentModel = "demo";
-let modelTrace: string | undefined;
+let modelTrace = process.env.TUKI_TEST_MODEL_TRACE;
 let credentialCommand;
 let interruptedTab: string | undefined;
 const visual = `<!doctype html><body style="background:#091021;color:white;font:17px system-ui;padding:32px">
@@ -176,7 +176,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(id, {
       sessions: saved ? [{ ...saved, cwd: params.cwd }] : [],
     });
-  if (method === "session/set_title") reply(id, {});
+  if (method === "session/set_title") {
+    const log = join(cwd, "titles.jsonl");
+    if (existsSync(log)) appendFileSync(log, JSON.stringify(params.title) + "\n");
+    reply(id, { title: params.title.trim() });
+  }
   if (method === "session/set_config_option" && params.configId === "model") {
     const gate = join(cwd, ".hold-rejected-model");
     if (existsSync(gate)) {
@@ -822,6 +826,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       say("Session " + sessionId);
     } else if (
       text === "approval" ||
+      text === "read project file" ||
       text === "long approval" ||
       text === "hold checklist" ||
       text === "manage queue" ||
@@ -829,7 +834,12 @@ for await (const line of createInterface({ input: process.stdin })) {
     ) {
       pending = id;
       send({
-        id: text === "manage queue" ? "queue" : "ask",
+        id:
+          text === "manage queue"
+            ? "queue"
+            : text === "read project file"
+              ? "read-project-file"
+              : "ask",
         method: "session/request_permission",
         params: {
           sessionId,
@@ -1045,11 +1055,13 @@ for await (const line of createInterface({ input: process.stdin })) {
     say(response.isError ? toolText(response) : "Unexpected success");
     reply(pending, { stopReason: "end_turn" });
   }
-  if (id === "ask" && result?.outcome?.outcome === "selected") {
-    say("Permission: " + result.outcome.optionId);
+  if ((id === "ask" || id === "read-project-file") && result?.outcome?.outcome === "selected") {
+    if (id === "read-project-file" && result.outcome.optionId === "once")
+      say(readFileSync(join(cwd, "index.html"), "utf8"));
+    else say("Permission: " + result.outcome.optionId);
     reply(pending, { stopReason: "end_turn" });
   }
-  if (id === "ask" && result?.outcome?.outcome === "cancelled") {
+  if ((id === "ask" || id === "read-project-file") && result?.outcome?.outcome === "cancelled") {
     say("Permission cancelled");
     reply(pending, { stopReason: "end_turn" });
   }

@@ -510,13 +510,17 @@ export const RepositoryPicker = meta.story({
     await expect(await canvas.findByText("fix/trails")).toBeVisible();
     await expect(query).toHaveBeenLastCalledWith(
       path,
-      { type: "changes" },
+      { type: "changes", staging: true },
       { threadId: "map", id: "api" },
     );
     useChats.setState({ selected: "another-thread" });
     await expect(await canvas.findByText("main")).toBeVisible();
     await expect(canvas.getByLabelText("Git repository folder")).toHaveValue("");
-    await expect(query).toHaveBeenLastCalledWith(root, { type: "changes" }, undefined);
+    await expect(query).toHaveBeenLastCalledWith(
+      root,
+      { type: "changes", staging: true },
+      undefined,
+    );
   },
 });
 const queuedCheck = {

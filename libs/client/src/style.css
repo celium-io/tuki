@@ -884,7 +884,13 @@ kbd {
   padding: var(--gutter);
   outline: none;
 }
+.rename-dialog {
+  max-height: 70dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 .disconnect-dialog,
+.snooze-dialog,
 .settle-dialog {
   top: 50%;
   transform: translate(-50%, -50%);

@@ -5,6 +5,14 @@ export const merge: MutationSuite = {
   client: [
     {
       spec: "apps/server/tests/integration/workspace/workspace.test.ts",
+      file: "runtime/workspace/staging.rs",
+      from: "if version(path, old, new) != *expected {",
+      to: "if expected.is_empty() {",
+      pattern: "^staging checks the actual index blobs",
+      messages: ["Reject a different blob produced while staging"],
+    },
+    {
+      spec: "apps/server/tests/integration/workspace/workspace.test.ts",
       file: "runtime/workspace/repository.rs",
       from: "if !state.markers.is_empty()",
       to: "if false",

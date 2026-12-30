@@ -50,7 +50,11 @@ pub enum WorkspaceQuery {
     Files {
         path: String,
     },
-    Changes,
+    Changes {
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        staging: Option<bool>,
+    },
     DiffVersion {
         path: String,
         revision: FileRevision,
@@ -75,7 +79,7 @@ impl WorkspaceQuery {
     pub fn is_diff(&self) -> bool {
         matches!(
             self,
-            Self::Changes
+            Self::Changes { .. }
                 | Self::DiffVersion {
                     revision: FileRevision::Working | FileRevision::Staged,
                     ..
@@ -94,6 +98,7 @@ impl WorkspaceQuery {
 pub enum GitAction {
     Stage {
         path: String,
+        version: String,
     },
     Unstage {
         path: String,
@@ -107,6 +112,7 @@ pub enum GitAction {
     },
     StageAll {
         paths: Vec<String>,
+        versions: Vec<String>,
     },
     UnstageAll {
         paths: Vec<String>,
@@ -187,6 +193,9 @@ pub struct FileEntry {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct FileChange {
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
     pub path: String,
     pub status: String,
     pub revision: FileRevision,
@@ -242,6 +251,9 @@ pub enum WorkspacePage {
         #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         comparison: Option<FileComparison>,
+        #[ts(optional, rename = "stageVersion")]
+        #[serde(rename = "stageVersion", skip_serializing_if = "Option::is_none")]
+        stage_version: Option<String>,
     },
 }
 
