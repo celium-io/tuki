@@ -14,7 +14,16 @@ on:
     paths:
       - "Cargo.lock"
       - "**/Cargo.toml"
-      - "apps/cli/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "apps/cli/package.ts"
+      - "apps/cli/tests/package.test.ts"
+      - "apps/cli/src/host.rs"
+      - "apps/cli/src/main.rs"
+      - "apps/cli/src/service.rs"
+      - "apps/cli/src/service/unix.rs"
+      - "apps/cli/src/service/windows.rs"
+      - "apps/cli/src/update.rs"
       - "libs/packaging/*.ts"
       - "apps/desktop/packaging/**"
       - "apps/desktop/package.json"
@@ -22,9 +31,7 @@ on:
       - "apps/desktop/src/main/updates.ts"
       - "apps/web/host.ts"
       - ".github/quality/nightly.ts"
-      - ".github/quality/plan.ts"
-      - ".github/quality/title.ts"
-      - ".github/actions/**"
+      - ".github/actions/install-workspace/action.yml"
       - ".github/workflows/nightly.yml"
   workflow_dispatch:
 
@@ -43,6 +50,7 @@ env:
 
 jobs:
   plan:
+    name: package-plan
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
