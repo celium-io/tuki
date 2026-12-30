@@ -1,7 +1,9 @@
 //! Only the grant chooses the app and publication. A continuation keeps the
 //! original view, filters, order and page size for the lifetime of this request.
 use super::{DENIED, Grant};
-use crate::storage::{Operation, RecordFilter, RecordOperation, RecordQuery, RecordSort};
+use crate::storage::{
+    AppOperation, AppResult, RecordFilter, RecordOperation, RecordQuery, RecordSort,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -87,12 +89,12 @@ impl Grant {
         published: i64,
         view: String,
         operation: RecordOperation,
-    ) -> Result<Value, &'static str> {
+    ) -> Result<AppResult, &'static str> {
         let super::Role::Assistant { id, .. } = &self.role else {
             return Err(DENIED);
         };
         self.store
-            .run(Operation::Records {
+            .app(AppOperation::Records {
                 app: id.clone(),
                 published,
                 view,
@@ -104,14 +106,17 @@ impl Grant {
 
     pub(super) async fn get(&self, published: i64, args: Value) -> Result<Value, &'static str> {
         let Get { view, id } = parse(args)?;
-        let record = self
+        let AppResult::Row(record) = self
             .records(published, view, RecordOperation::Read { id })
-            .await?;
+            .await?
+        else {
+            return Err(DENIED);
+        };
         // Storage also serves views allowed to restore records from the bin.
-        if record["trashed"] != false {
+        if record.trashed {
             return Err(DENIED);
         }
-        Ok(record)
+        serde_json::to_value(record).map_err(|_| DENIED)
     }
 
     pub(super) async fn query(
@@ -127,7 +132,7 @@ impl Grant {
                 filters,
                 summary,
             } => {
-                return self
+                let AppResult::Data(summary) = self
                     .records(
                         published,
                         view,
@@ -136,7 +141,11 @@ impl Grant {
                             field: summary.field,
                         },
                     )
-                    .await;
+                    .await?
+                else {
+                    return Err(DENIED);
+                };
+                return Ok(summary);
             }
             Query::Page {
                 view,
@@ -153,19 +162,22 @@ impl Grant {
                 },
             ),
         };
-        let mut page = self
+        let AppResult::Rows { items, next } = self
             .records(
                 published,
                 view.clone(),
                 RecordOperation::List(query.clone()),
             )
-            .await?;
-        if !page["next"].is_null() {
-            query.after = Some(serde_json::from_value(page["next"].take()).map_err(|_| DENIED)?);
+            .await?
+        else {
+            return Err(DENIED);
+        };
+        let cursor = next.map(|key| {
+            query.after = Some(key);
             let cursor = uuid::Uuid::new_v4().to_string();
             pages.insert(cursor.clone(), (view, query));
-            page["next"] = Value::String(cursor);
-        }
-        Ok(page)
+            cursor
+        });
+        Ok(json!({"items":items,"next":cursor}))
     }
 }

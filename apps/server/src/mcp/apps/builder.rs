@@ -1,5 +1,5 @@
 //! The builder can stage a definition, never a publication or record operation.
-use super::{DENIED, Grant, Operation, Role};
+use super::{DENIED, Grant, Role};
 use crate::{app_definition::Definition, storage::app_writes::Plan};
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
@@ -37,32 +37,16 @@ impl Grant {
         let current = match &self.role {
             Role::NewApp => None,
             Role::Builder { id, revision } => {
-                let mut app = self
-                    .store
-                    .run(Operation::ReadApp { id: id.clone() })
-                    .await
-                    .map_err(|_| DENIED)?;
-                if app["revision"] != *revision || !self.allowed() {
+                let app = self.store.read_app(id.clone()).await.map_err(|_| DENIED)?;
+                if app.revision != *revision || !self.allowed() {
                     return Err(DENIED.into());
                 }
-                let published = if app["current"].is_null() {
-                    None
-                } else {
-                    let published = Definition::parse(app["current"].take().to_string().as_bytes())
-                        .map_err(|_| DENIED)?;
+                if let Some(published) = &app.current {
                     published
                         .check_successor(&candidate)
                         .map_err(|error| error.to_string())?;
-                    Some(published)
-                };
-                if app["draft"].is_null() {
-                    published
-                } else {
-                    Some(
-                        Definition::parse(app["draft"].take().to_string().as_bytes())
-                            .map_err(|_| DENIED)?,
-                    )
                 }
+                app.draft.or(app.current)
             }
             Role::Assistant { .. } => return Err(DENIED.into()),
         };

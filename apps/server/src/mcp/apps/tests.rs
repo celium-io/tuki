@@ -1,12 +1,12 @@
 use super::*;
 mod builder;
-mod writes;
+pub(crate) mod writes;
 use crate::storage::{AppChange, RecordOperation, sqlite::Sqlite};
 use tokio::sync::watch;
 use tuki_protocol::BrowserHost;
 
-fn definition(name: &str) -> Vec<u8> {
-    json!({"format":1,"name":name,"collections":[{"id":"plants","fields":[
+fn definition(name: &str) -> crate::app_definition::Definition {
+    crate::app_definition::Definition::parse(json!({"format":1,"name":name,"collections":[{"id":"plants","fields":[
         {"id":"species","label":"Species","required":true,"kind":{"type":"text"}},
         {"id":"cost","label":"Cost","required":false,"kind":{"type":"money","currency":"USD"}},
         {"id":"kept","label":"Kept","required":false,"kind":{"type":"boolean"}},
@@ -14,12 +14,12 @@ fn definition(name: &str) -> Vec<u8> {
     ]}],"views":[
         {"id":"catalog","collection":"plants","fields":["species","cost","kept"],"layout":"list","actions":[{"type":"create"},{"type":"delete"},{"type":"edit"},{"type":"toggle","field":"kept"}]},
         {"id":"cards","collection":"plants","fields":["species"],"layout":"table","actions":[]}
-    ]}).to_string().into_bytes()
+    ]}).to_string().as_bytes()).unwrap()
 }
 
 async fn change(store: &Store, id: &str, expected: i64, change: AppChange) {
     store
-        .run(Operation::ChangeApp {
+        .app_json(AppOperation::ChangeApp {
             id: id.into(),
             expected,
             change,
@@ -31,7 +31,7 @@ async fn change(store: &Store, id: &str, expected: i64, change: AppChange) {
 async fn profile() -> (Store, String) {
     let store = Store::new(Sqlite::open(std::path::Path::new(":memory:")).unwrap());
     let app = store
-        .run(Operation::CreateApp {
+        .app_json(AppOperation::CreateApp {
             definition: definition("Orchard"),
         })
         .await
@@ -39,7 +39,7 @@ async fn profile() -> (Store, String) {
     let id = app["id"].as_str().unwrap().to_owned();
     change(&store, &id, 1, AppChange::Publish).await;
     store
-        .run(Operation::Records {
+        .app_json(AppOperation::Records {
             app: id.clone(),
             published: 1,
             view: "catalog".into(),
@@ -142,11 +142,14 @@ async fn revoking_access_discards_an_in_flight_result() {
         resume: std::sync::mpsc::Receiver<()>,
     }
     impl Storage for (Option<HeldRead>, Arc<AtomicUsize>) {
-        fn execute(&mut self, op: Operation) -> Result<Value> {
+        fn execute(&mut self, _: crate::storage::Operation) -> Result<Value> {
+            unreachable!()
+        }
+        fn app(&mut self, op: AppOperation) -> Result<AppResult> {
             self.1.fetch_add(1, Ordering::Relaxed);
             assert!(matches!(
                 op,
-                Operation::Records {
+                AppOperation::Records {
                     operation: RecordOperation::List(_),
                     ..
                 }
@@ -154,7 +157,20 @@ async fn revoking_access_discards_an_in_flight_result() {
             let held = self.0.take().unwrap();
             held.started.send(()).unwrap();
             held.resume.recv_timeout(Duration::from_secs(15))?;
-            Ok(json!({"items":[{"fields":{"species":"Lemon"}}],"next":null}))
+            Ok(AppResult::Rows {
+                items: vec![crate::storage::ProjectedRow {
+                    row: tuki_protocol::AppRow {
+                        id: "held".into(),
+                        revision: 1,
+                        fields: std::collections::BTreeMap::from([(
+                            "species".into(),
+                            tuki_protocol::AppValue::Text("Lemon".into()),
+                        )]),
+                    },
+                    trashed: false,
+                }],
+                next: None,
+            })
         }
     }
     let (started, wait) = tokio::sync::oneshot::channel();
@@ -502,7 +518,7 @@ async fn result(grant: &Grant, name: &str, args: Value) -> Value {
 
 async fn record(store: &Store, id: &str, operation: RecordOperation) -> Value {
     store
-        .run(Operation::Records {
+        .app_json(AppOperation::Records {
             app: id.into(),
             published: 1,
             view: "catalog".into(),
@@ -648,7 +664,7 @@ async fn queries_reject_out_of_scope_and_malformed_arguments() {
     let access = assistant(&tools, &store, &id);
     let a = &access.grant;
     let other = store
-        .run(Operation::CreateApp {
+        .app_json(AppOperation::CreateApp {
             definition: definition("Second"),
         })
         .await

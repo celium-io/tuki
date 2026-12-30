@@ -23,7 +23,7 @@ export const appStorage: MutationSuite = {
     },
     {
       file: "mcp/apps/query.rs",
-      from: 'if record["trashed"] != false {',
+      from: "if record.trashed {",
       to: "if false {",
       test: "mcp::apps::tests::deleted_records_are_unavailable_even_to_views_with_delete",
       label: "active app record check",

@@ -9,7 +9,7 @@ const TOOL: &str = "app_propose_changes";
 
 async fn configure(store: &Store, id: &str, expected: i64, policy: Policy) {
     let value = store
-        .run(Operation::SetAppSettings {
+        .app_json(AppOperation::SetAppSettings {
             app: id.into(),
             expected,
             policy,
@@ -209,7 +209,7 @@ async fn a_review_expires_after_changes_to_the_row_policy_or_publication() {
     change(&store, &id, 3, AppChange::Publish).await;
     assert!(stale.approve().await.is_err());
     let current = store
-        .run(Operation::Records {
+        .app_json(AppOperation::Records {
             app: id,
             view: "catalog".into(),
             published: 2,
@@ -339,6 +339,7 @@ async fn queued_changes_check_shutdown_at_commit_without_repolling_the_caller() 
         Interruption::Shutdown,
         Interruption::Drop,
         Interruption::AfterCommit,
+        Interruption::ExpiredReview,
     ] {
         held_write(interruption).await;
     }
@@ -348,6 +349,7 @@ enum Interruption {
     Shutdown,
     Drop,
     AfterCommit,
+    ExpiredReview,
 }
 
 async fn held_write(interruption: Interruption) {
@@ -355,18 +357,33 @@ async fn held_write(interruption: Interruption) {
     use tokio::sync::oneshot;
     struct Held {
         db: Sqlite,
-        started: Option<oneshot::Sender<()>>,
+        expire_review: bool,
+        started: Option<oneshot::Sender<Instant>>,
         resume: std::sync::mpsc::Receiver<()>,
         done: Option<oneshot::Sender<()>>,
     }
     impl Storage for Held {
-        fn execute(&mut self, op: Operation) -> DbResult<Value> {
-            if !matches!(op, Operation::SubmitAppChanges(_)) {
-                return self.db.execute(op);
+        fn execute(&mut self, op: crate::storage::Operation) -> DbResult<Value> {
+            self.db.execute(op)
+        }
+        fn app(&mut self, op: AppOperation) -> DbResult<AppResult> {
+            let AppOperation::SubmitAppChanges(mut submission) = op else {
+                return self.db.app(op);
+            };
+            if self.expire_review && submission.reviewed.is_none() {
+                return self.db.app(AppOperation::SubmitAppChanges(submission));
             }
-            self.started.take().unwrap().send(()).unwrap();
+            self.started
+                .take()
+                .unwrap()
+                .send(submission.deadline)
+                .unwrap();
             self.resume.recv_timeout(Duration::from_secs(15))?;
-            let result = self.db.execute(op);
+            if self.expire_review {
+                // Model the deadline passing while the approval waits for the writer.
+                submission.deadline = Instant::now();
+            }
+            let result = self.db.app(AppOperation::SubmitAppChanges(submission));
             self.done.take().unwrap().send(()).unwrap();
             result
         }
@@ -376,26 +393,52 @@ async fn held_write(interruption: Interruption) {
     let (done, finished) = oneshot::channel();
     let store = Store::new(Held {
         db: Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
+        expire_review: matches!(interruption, Interruption::ExpiredReview),
         started: Some(started),
         resume,
         done: Some(done),
     });
     let app = store
-        .run(Operation::CreateApp {
+        .app_json(AppOperation::CreateApp {
             definition: definition("Park"),
         })
         .await
         .unwrap();
     let id = app["id"].as_str().unwrap();
     change(&store, id, 1, AppChange::Publish).await;
-    configure(&store, id, 0, Policy::FullAuto {}).await;
+    let policy = if matches!(interruption, Interruption::ExpiredReview) {
+        Policy::AskFirst {}
+    } else {
+        Policy::FullAuto {}
+    };
+    configure(&store, id, 0, policy).await;
     let (stop, shutdown) = watch::channel(false);
-    let mut request = Box::pin(propose(&store, id, json!([create()]), shutdown));
-    tokio::select! {
+    let original_deadline = std::cell::Cell::new(None);
+    let mut request = Box::pin(async {
+        let outcome = propose(&store, id, json!([create()]), shutdown).await?;
+        if let Outcome::Review(ticket) = outcome {
+            assert!(matches!(interruption, Interruption::ExpiredReview));
+            original_deadline.set(Some(ticket.deadline()));
+            return ticket.approve().await.map(Outcome::Applied);
+        }
+        Ok(outcome)
+    });
+    let submitted_deadline = tokio::select! {
         _=&mut request=>panic!("unexpected early completion"),
         ready=wait=>ready.unwrap(),
-    }
+    };
     match interruption {
+        Interruption::ExpiredReview => {
+            assert_eq!(original_deadline.get(), Some(submitted_deadline));
+            release.send(()).unwrap();
+            finished.await.unwrap();
+            assert!(request.await.is_err());
+            assert_eq!(
+                rows(&store, id).await,
+                json!([]),
+                "expired approval committed a row"
+            );
+        }
         Interruption::Shutdown => {
             stop.send_replace(true);
             release.send(()).unwrap();
@@ -424,4 +467,17 @@ async fn held_write(interruption: Interruption) {
             assert_eq!(rows(&store, id).await, saved);
         }
     }
+}
+
+pub(crate) async fn pending_review() -> (Box<Review>, watch::Sender<bool>) {
+    let (store, id) = profile().await;
+    configure(&store, &id, 0, Policy::AskFirst {}).await;
+    let (stop, shutdown) = watch::channel(false);
+    let Outcome::Review(ticket) = propose(&store, &id, json!([create()]), shutdown)
+        .await
+        .unwrap()
+    else {
+        panic!("review missing")
+    };
+    (ticket, stop)
 }

@@ -273,6 +273,20 @@ function checkSource(file: string, source: string) {
   if (file.startsWith("apps/server/src/runtime/agents/")) {
     assert.doesNotMatch(source, /\bviewers::thread_commands\b/, "Share actions on Thread");
   }
+  if (file.endsWith("/viewers/app_chat.rs")) {
+    assert.doesNotMatch(
+      source,
+      /\b(?:ChatTurn|SubmitAppChanges|SaveAppExchange)\b|\bapp_chats\.(?:insert|remove)\(/,
+      "Keep turn ownership and saves in runtime/apps",
+    );
+  }
+  if (file.endsWith("/viewers/app_chat.rs") || file.startsWith("apps/server/src/runtime/apps/")) {
+    assert.doesNotMatch(
+      source,
+      /\bRecordOperation::Read\b/,
+      "Check the entire app selection in one storage operation",
+    );
+  }
   if (file.endsWith("/viewers/thread_commands.rs")) {
     assert.doesNotMatch(
       source,
@@ -704,6 +718,8 @@ test("the boundary check rejects platform code, private imports and client-aware
       "viewers::thread_commands::answer(t);",
     ],
     ["apps/server/src/runtime/viewers/thread_commands.rs", "t.chat.paused = false;"],
+    ["apps/server/src/runtime/viewers/app_chat.rs", "data.app_chats.insert(app, turn);"],
+    ["apps/server/src/runtime/apps/request.rs", "RecordOperation::Read { id: row.id }"],
     [
       "apps/server/src/runtime/conversations/lifecycle.rs",
       "hub.receive(&id, generation, json!(event)).await?;",
