@@ -287,7 +287,9 @@ export function OrganizationItems({
       {!t.archived && (
         <>
           {t.organization && (
-            <Menu.Item onSelect={() => void setOrganization(t, { type: "active" })}>
+            <Menu.Item
+              onSelect={() => void setOrganization(t, { type: "active" }).catch(host.report)}
+            >
               <Inbox />
               {t.organization.type === "settled" ? "Reopen" : "Wake now"}
             </Menu.Item>
@@ -309,7 +311,7 @@ export function OrganizationItems({
                 void setOrganization(t, {
                   type: "snoozed",
                   until: Date.now() + hours * 3600000,
-                })
+                }).catch(host.report)
               }
             >
               <CalendarClock />
@@ -326,7 +328,9 @@ export function OrganizationItems({
                   wake.getDate() + (day === "tomorrow" ? 1 : 7 - ((wake.getDay() + 6) % 7)),
                 );
                 wake.setHours(9, 0, 0, 0);
-                void setOrganization(t, { type: "snoozed", until: wake.getTime() });
+                void setOrganization(t, { type: "snoozed", until: wake.getTime() }).catch(
+                  host.report,
+                );
               }}
             >
               <CalendarClock />

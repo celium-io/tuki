@@ -885,6 +885,7 @@ kbd {
   outline: none;
 }
 .disconnect-dialog,
+.snooze-dialog,
 .settle-dialog {
   top: 50%;
   transform: translate(-50%, -50%);

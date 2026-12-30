@@ -1,4 +1,4 @@
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 import { AppChatPanel } from "./AppChatPanel";
 import { AppBuilder } from "./AppBuilder";
 import type { AppDesign, AppChat, AppCommand, AppView } from "@tuki/protocol";
@@ -112,19 +112,36 @@ export const Setup = meta.story({
 export const PublishPending = meta.story({
   beforeEach() {
     request
-      .mockResolvedValueOnce([
-        { id: "kit", name: "Weekend kit", hasDraft: true, revision: 3, published: null },
-      ])
+      .mockResolvedValueOnce(
+        ["12345678-a", "12345678-b"].map((id) => ({
+          id,
+          name: "Weekend kit",
+          hasDraft: true,
+          draftName: "Weekend kit",
+          fieldLabels: ["Name", "Artwork"],
+          revision: 3,
+          published: null,
+        })),
+      )
       .mockResolvedValueOnce({ name: "Weekend kit", views: [view] })
       .mockReturnValue(new Promise(() => {}));
   },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(await canvas.findByRole("button", { name: /Weekend kit/ }));
+    await expect(
+      await canvas.findByRole("button", { name: /Weekend kit.*Name.*Artwork.*#12345678-a/ }),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Weekend kit.*Name.*Artwork.*#12345678-b/ }),
+    );
     const publish = await canvas.findByRole("button", { name: "Publish app" });
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "apps",
+      action: { type: "open", app: "12345678-b", revision: 3, draft: true },
+    });
     await userEvent.click(publish);
     await expect(request).toHaveBeenLastCalledWith({
       type: "apps",
-      action: { type: "publish", app: "kit", revision: 3 },
+      action: { type: "publish", app: "12345678-b", revision: 3 },
     });
     await expect(publish).toBeDisabled();
   },
@@ -168,7 +185,15 @@ export const RejectedEdit = meta.story({
     request.mockImplementation(async (command) => {
       const { action } = command as { action: AppCommand };
       if (action.type === "list") {
-        const kit = { id: "kit", name: "Weekend kit", published: 1, revision: 2, hasDraft: false };
+        const kit = {
+          id: "kit",
+          name: "Weekend kit",
+          published: 1,
+          revision: 2,
+          hasDraft: false,
+          draftName: null,
+          fieldLabels: ["Name", "Artwork"],
+        };
         if (!opens) return [kit];
         if (!action.after)
           return Array.from({ length: 50 }, (_, i) => ({ ...kit, id: "app-" + i }));
@@ -200,9 +225,26 @@ export const RejectedEdit = meta.story({
     await expect(title).toHaveValue("Enamel mug set");
     await userEvent.click(dialog.getByRole("button", { name: "Retry" }));
     await expect(save).toBeEnabled();
-    await userEvent.click(save);
-    await expect(await dialog.findByRole("alert")).toHaveTextContent("Record changed");
-    await expect(title).toHaveValue("Enamel mug set");
+    useChats.setState({ disconnected: true });
+    await userEvent.click(await dialog.findByRole("button", { name: "Keep edits and close" }));
+    const retained = await canvas.findByText(/Unsaved record/);
+    await userEvent.click(retained);
+    await userEvent.click(canvas.getByRole("button", { name: "Discard record edits" }));
+    const review = await within(document.body).findByRole("dialog", { name: "Discard changes?" });
+    await expect(review).toHaveTextContent("Enamel mug");
+    await expect(review).toHaveTextContent("Row #mug · Revision 1 · Gallery · App version 1");
+    await userEvent.click(within(review).getByRole("button", { name: "Keep editing" }));
+    useChats.setState({ disconnected: false });
+    const edit = canvas.getByRole("button", { name: "Edit" });
+    await waitFor(() => expect(edit).toBeEnabled());
+    await userEvent.click(edit);
+    const reopened = within(await within(document.body).findByRole("dialog"));
+    await expect(reopened.getByLabelText("Name")).toHaveValue("Enamel mug set");
+    const retry = reopened.getByRole("button", { name: "Save record" });
+    await expect(retry).toBeEnabled();
+    await userEvent.click(retry);
+    await expect(await reopened.findByRole("alert")).toHaveTextContent("Record changed");
+    await expect(reopened.getByLabelText("Name")).toHaveValue("Enamel mug set");
   },
 });
 
