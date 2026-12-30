@@ -231,6 +231,9 @@ test("TypeScript checks cover their own programs and the Rust browser build decl
   for (const input of [
     ".github/quality/**/*.ts",
     ".agents/skills/tuki-docs/scripts/*.ts",
+    "e2e/fixtures/desktop-window.ts",
+    "e2e/fixtures/phone-browser.ts",
+    "e2e/fixtures/scripted-workspace.ts",
     "/apps/docs/moved.ts",
     "/apps/docs/sidebar.ts",
     "/tsconfig.base.json",

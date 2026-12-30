@@ -28,6 +28,18 @@ interface Desktop {
   relaunch(): Promise<Page>;
 }
 
+export async function deleteReviewedThread(desktop: Page, id: string) {
+  await desktop.evaluate(async (threadId) => {
+    const { review } = await window.tuki.remote.request({ type: "threadImpact", threadId });
+    if (!review) throw new Error("Missing deletion review");
+    await window.tuki.remote.request({
+      type: "thread",
+      threadId,
+      action: { type: "deleteThread", review },
+    });
+  }, id);
+}
+
 export async function runShellCommand(page: Page, command: string) {
   // xterm creates its input before the host shell has printed its first prompt.
   await expect(page.locator(".xterm-rows").first()).toContainText(/\S/);

@@ -302,7 +302,7 @@ tasks:
       - "libs/client/src/whiteboard/{shapes,shared,sketches}.ts"
       - "libs/client/src/whiteboard/{shared,sketches}.test.ts"
       - "libs/client/src/host/{host,preferences}.ts"
-      - "libs/client/src/model/{activity,attention,automationHistory,home,model}.ts"
+      - "libs/client/src/model/{activity,attention,automationHistory,chatLabels,home,model}.ts"
       - "libs/client/src/platform/preferences.ts"
   verify:
     deps:
@@ -511,6 +511,7 @@ tasks:
       - "/apps/website/package.json"
       - "/apps/docs/moved.ts"
       - "/apps/docs/sidebar.ts"
+      - "e2e/fixtures/desktop-window.ts"
       - "e2e/fixtures/scripted-workspace.ts"
       - "e2e/fixtures/phone-browser.ts"
       - "e2e/run.ts"

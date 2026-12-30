@@ -89,7 +89,12 @@ test("the same side chat code identifies each approval and each answer", async (
     await expect(phone.locator(".message.agent")).toContainText("Permission: deny");
     await expect(inbox(web).getByRole("button")).toHaveCount(1);
     await expect(inbox(web).getByRole("button", { name: labels[1]! })).toBeVisible();
-    await desktop.getByRole("tab", { name: labels[1]! }).click();
+    const selected = desktop.getByRole("tab", {
+      selected: true,
+      name: "Needs attention " + labels[1],
+      exact: true,
+    });
+    await expect(selected).toBeInViewport();
     await button(desktop, "Allow once").click();
     await expect(desktop.locator(".side-view .message.agent")).toContainText("Permission: once");
     await button(phone, "Threads").tap();

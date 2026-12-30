@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { githubPeer, peer } from "@tuki/testing/paths";
-import { deleteReviewedThread, test } from "../fixtures/scripted-workspace.ts";
+import { deleteReviewedThread } from "../fixtures/desktop.ts";
+import { test } from "../fixtures/scripted-workspace.ts";
 
 const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });
 const field = (p: Page, name: string) => p.getByRole("textbox", { name, exact: true });
