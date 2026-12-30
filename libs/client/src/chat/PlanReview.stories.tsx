@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useLayoutEffect, type ReactElement } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { flushSync } from "react-dom";
 import { createStore, useStore } from "zustand";
@@ -15,7 +15,7 @@ import {
 } from "../../.storybook/workspace";
 import { Chat } from "../app/WorkArea";
 import { UpdateSettings } from "../app/DesktopUpdates";
-import { UnsavedEdits } from "../host/UnsavedEdits";
+import { editSource, UnsavedEdits, usePlanDraft } from "../host/UnsavedEdits";
 import { ViewerEdits } from "../host/HostSwitcher";
 import { CommentForm, useCommentForm } from "./CommentForm";
 import { setInstalled } from "../agents/agents";
@@ -146,16 +146,52 @@ export const AddComment = meta.story({
     await userEvent.click(await ui().findByRole("button", { name: "Comment on step 2" }));
     const input = ui().getByRole("textbox", { name: "Comment" });
     await expect(input).toHaveFocus();
+    const paste = "駅".repeat(11000);
+    await userEvent.paste(paste);
+    await expect(input).toHaveValue(paste);
+    await expect(input).toHaveAccessibleDescription(/Shorten this comment/);
+    await expect(button("Add comment")).toBeDisabled();
+    await userEvent.clear(input);
     await userEvent.type(input, "Include the integration tests.");
+    await expect(button("Add comment")).toBeEnabled();
     await expect(ui().getByRole("dialog")).toHaveTextContent("Run the Rust tests");
     await expect(request).not.toHaveBeenCalled();
   },
 });
+const oversized = "Check the route. ".repeat(2000);
+function EarlierReview() {
+  const [, write] = usePlanDraft(original.id);
+  useLayoutEffect(() => {
+    write({
+      source: editSource(host, original.id),
+      notes: [{ plan, index: 1, comment: oversized, id: crypto.randomUUID(), revision: 0 }],
+    });
+  }, [write]);
+  return <Conversation />;
+}
+
 export const ReviewComments = meta.story({
-  play: async ({ userEvent }) => {
-    await add(userEvent, 2, "Include the integration tests.");
+  play: async ({ mount, userEvent }) => {
+    await mount(
+      <HostContext.Provider value={host}>
+        <EarlierReview />
+      </HostContext.Provider>,
+    );
     await add(userEvent, 3, "List any skipped tests.");
     await userEvent.click(button("Review comments (2)"));
+    await expect(button("Add to draft")).toBeDisabled();
+    await expect(ui().getByRole("alert")).toHaveTextContent("Shorten this comment");
+    await userEvent.click(button("Edit comment on step 2, comment 1 of 2"));
+    const input = ui().getByRole("textbox", { name: "Comment" });
+    await expect(input).toHaveValue(oversized);
+    await expect(button("Save comment")).toBeDisabled();
+    await userEvent.clear(input);
+    await userEvent.type(input, "Include the integration tests.");
+    await userEvent.click(button("Save comment"));
+    await expect(ui().getByRole("heading", { name: "Review comments" })).toHaveFocus();
+    await userEvent.click(button("Back"));
+    await userEvent.click(button("Review comments (2)"));
+    await expect(ui().getByText("Include the integration tests.")).toBeVisible();
     await expect(button("Add to draft")).toBeEnabled();
     await expect(ui().getByText("List any skipped tests.")).toBeVisible();
     await expect(request).not.toHaveBeenCalled();
@@ -355,16 +391,24 @@ export const LostReply = meta.story({
     await add(userEvent, 2, "Include the integration tests.");
     await userEvent.click(button("Review comments (2)"));
     const feedback = "Plan step 2\n> Run the Rust tests\nInclude the integration tests.";
+    request.mockRejectedValueOnce(
+      Object.assign(new Error("Too long."), { code: "commentDraftLimit" }),
+    );
+    await userEvent.click(button("Add to draft"));
+    await expect(await ui().findByRole("alert")).toHaveTextContent("Shorten the draft");
+    await expect(ui().getAllByRole("button", { name: /Edit comment on step 2/ })).toHaveLength(1);
+    await expect(button("Edit comment on step 2, comment 2 of 2")).toBeEnabled();
     // The first paragraph already occurs in the draft. A failed save must
     // still allow a retry of this shorter note.
     request.mockRejectedValueOnce(new Error("Disconnected before saving"));
     await userEvent.click(button("Add to draft"));
     await expect(await ui().findByRole("alert")).toHaveTextContent("Could not confirm");
-    await expect(request).toHaveBeenCalledTimes(2);
+    await expect(request).toHaveBeenCalledTimes(3);
     const second = submitted(1)[1]!;
     await expect(second.id).not.toBe(first.id);
     const comments = [first, { id: second.id, revision: 1, source: first.source, feedback }];
     await expect(submitted(1)).toEqual(comments);
+    await expect(submitted(2)).toEqual(comments);
     // The server appends only the new note. A different viewer then edits
     // both ends of the draft and changes the earlier copy.
     const earlier = saved.replace("integration tests", "unit tests");
@@ -382,7 +426,7 @@ export const LostReply = meta.story({
       action: { type: "appendPlanComments", draft: saved, comments },
     });
     await userEvent.click(button("Add to draft"));
-    await expect(request).toHaveBeenCalledTimes(4);
+    await expect(request).toHaveBeenCalledTimes(5);
     await expect(request).toHaveBeenLastCalledWith({
       type: "thread",
       threadId: original.id,

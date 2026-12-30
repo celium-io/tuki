@@ -9,6 +9,9 @@ import { CommentForm, useCommentForm } from "./CommentForm";
 import { inCurrentSession, type Entry, type Thread } from "./history";
 import {
   planFeedback,
+  planCommentBudget,
+  planCommentError,
+  planReviewSize,
   samePlan,
   planQuote,
   planLabel,
@@ -18,6 +21,7 @@ import {
 import { useChats } from "./state";
 
 const empty: PlanReviewDraft = { notes: [] };
+type Note = PlanReviewDraft["notes"][number];
 
 function currentStep(thread: Thread, entries: Entry[], note: PlanComment, requestId?: string) {
   if ("quote" in note) {
@@ -45,8 +49,10 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
   const [review, write, latestReview] = usePlanDraft(id);
   const { notes, saving, error } = review ?? empty;
   const discard = useCommentForm();
-  const [open, setOpen] = useState<Step | "review">();
-  const [accepted, accept] = useState<PlanComment[]>([]);
+  const [open, setOpen] = useState<Step | Note | "review">();
+  const editing = open && open !== "review" && "comment" in open ? open : undefined;
+  const budget = open && open !== "review" ? planCommentBudget(open) : 0;
+  const [accepted, accept] = useState<string[]>([]);
   const origin = useRef<HTMLElement | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const selected = useChats((s) => s.selected === id);
@@ -55,8 +61,13 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
   const stale = reviewing
     ? notes.filter((note) => !currentStep(thread, entries, note, requestId))
     : [];
-  const confirmed = stale.every((note) => accepted.includes(note));
-  const blocked = saving || !confirmed || thread.archived;
+  const confirmed = stale.every((note) => accepted.includes(note.id));
+  // The draft patch can arrive before the reply for this batch.
+  const size = reviewing && !saving ? planReviewSize(thread.draft, notes) : undefined;
+  const blocked = saving || !confirmed || thread.archived || !!size?.invalid || !!size?.over;
+  useLayoutEffect(() => {
+    if (reviewing && document.activeElement === document.body) title.current?.focus();
+  }, [reviewing]);
   useLayoutEffect(() => {
     // Disabling the focused button can leave Tab navigating behind the dialog.
     if (
@@ -80,7 +91,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
   }
 
   async function append() {
-    if (!confirmed || !review || review.saving || latestReview() !== review) return;
+    if (blocked || !review || latestReview() !== review) return;
     if (notes.length > 256) {
       update({ notes, error: "Review up to 256 comments at a time." });
       return;
@@ -90,7 +101,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
       return {
         id: note.id,
         revision: note.revision,
-        source: accepted.includes(note)
+        source: accepted.includes(note.id)
           ? { type: "reviewed" }
           : typeof source === "string"
             ? { type: "pending", id: source }
@@ -98,15 +109,12 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
         feedback: planFeedback(note),
       };
     });
-    if (comments.some(({ feedback }) => new TextEncoder().encode(feedback).length > 32000)) {
-      update({ notes, error: "Shorten the comment to fit the message." });
-      return;
-    }
-    const pending = { ...review, saving: true };
+    const pending = { notes, source: review.source, saving: true };
     write(pending, review);
     function finish(next: PlanReviewDraft) {
       update(next, pending);
     }
+    let submitted = false;
     try {
       const draft = host.chats.getState().threads[id]?.draft;
       await host.platform.remote.syncDraft(id);
@@ -129,13 +137,14 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
       if (
         notes.some(
           (note) =>
-            !accepted.includes(note) &&
+            !accepted.includes(note.id) &&
             !currentStep(current, latest, note, state.chats[id]?.permissions[0]?.requestId),
         )
       ) {
         finish({ notes });
         return;
       }
+      submitted = true;
       await host.platform.remote.request({
         type: "thread",
         threadId: id,
@@ -145,15 +154,20 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
       finish(empty);
       close();
     } catch (cause) {
+      const draftLimit = hasWorkspaceCode(cause, "commentDraftLimit");
+      const reason = hasWorkspaceCode(cause, "planReviewExpired")
+        ? "This review expired. Check your draft and add any missing comments again."
+        : hasWorkspaceCode(cause, "planChanged")
+          ? "The plan changed. Review the original steps again."
+          : draftLimit
+            ? "Shorten the draft or remove a comment to fit the message. Check the draft before removing a comment with an unconfirmed save."
+            : undefined;
       finish({
-        notes,
-        error: hasWorkspaceCode(cause, "planReviewExpired")
-          ? "This review expired. Check your draft and add any missing comments again."
-          : hasWorkspaceCode(cause, "planChanged")
-            ? "The plan changed. Review the original steps again."
-            : hasWorkspaceCode(cause, "commentDraftLimit")
-              ? "Shorten the draft or remove a comment to fit the message."
-              : "Could not confirm the update. Check your draft before trying again. Your comments are still here.",
+        notes: submitted && !reason ? notes.map((note) => ({ ...note, uncertain: true })) : notes,
+        draftLimit,
+        error:
+          reason ??
+          "Could not confirm the update. Check your draft before trying again. Your comments are still here.",
       });
     }
   }
@@ -171,7 +185,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
         <Dialog.Root
           open={!!open && (!reviewing || !!notes.length)}
           onOpenChange={() => {
-            if (!saving) discard.confirm(close);
+            if (!saving) discard.confirm(editing ? () => setOpen("review") : close);
           }}
         >
           {open && (
@@ -193,7 +207,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                 onInteractOutside={(event) => event.preventDefault()}
               >
                 <Dialog.Title ref={title} tabIndex={-1}>
-                  {reviewing ? "Review comments" : "Add a comment"}
+                  {reviewing ? "Review comments" : editing ? "Edit comment" : "Add a comment"}
                 </Dialog.Title>
                 <Dialog.Description>
                   {reviewing
@@ -202,7 +216,13 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                 </Dialog.Description>
                 {reviewing ? (
                   <>
-                    {notes.map((note) => (
+                    {size?.over && (
+                      <p role="alert">
+                        The draft and comments exceed 32,000 bytes. Shorten the draft or edit a
+                        comment.
+                      </p>
+                    )}
+                    {notes.map((note, index) => (
                       <div className="ws-review-note" key={note.id}>
                         <button
                           className="ws-action"
@@ -221,7 +241,25 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                         </button>
                         <small>{planLabel(note)}</small>
                         <code dir="auto">{planQuote(note)}</code>
-                        <div dir="auto">{note.comment}</div>
+                        {size?.errors[index] && <p role="alert">{size.errors[index]}</p>}
+                        {(size?.over || size?.errors[index] || review?.draftLimit) &&
+                          !note.uncertain && (
+                            <button
+                              className="soft-btn plan-comment-edit"
+                              aria-label={
+                                "Edit comment on " +
+                                ("quote" in note ? "plan line " : "step ") +
+                                (note.index + 1) +
+                                `, comment ${index + 1} of ${notes.length}`
+                              }
+                              onClick={() => setOpen(note)}
+                            >
+                              Edit
+                            </button>
+                          )}
+                        <div className="plan-comment-text" dir="auto">
+                          {note.comment}
+                        </div>
                         {stale.includes(note) && <p>This plan changed or is no longer visible.</p>}
                       </div>
                     ))}
@@ -231,7 +269,9 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                           type="checkbox"
                           disabled={saving}
                           checked={confirmed}
-                          onChange={(event) => accept(event.target.checked ? stale : [])}
+                          onChange={(event) =>
+                            accept(event.target.checked ? stale.map((note) => note.id) : [])
+                          }
                         />
                         Include the original steps from the earlier plan
                       </label>
@@ -256,7 +296,20 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                     threadId={id}
                     detail={planLabel(open)}
                     quote={planQuote(open)}
+                    initial={editing?.comment}
+                    validate={(comment) => planCommentError(budget, comment)}
                     save={(comment) => {
+                      if (latestReview() !== review || saving || thread.archived) return false;
+                      if (editing) {
+                        accept([]);
+                        update({
+                          notes: notes.map((note) =>
+                            note === editing ? { ...note, comment } : note,
+                          ),
+                        });
+                        setOpen("review");
+                        return;
+                      }
                       const note = {
                         ...open,
                         comment,

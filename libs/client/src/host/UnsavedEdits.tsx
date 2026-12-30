@@ -24,8 +24,13 @@ export function editSource(
 }
 
 type LocalEdit = { source: ReturnType<typeof editSource> };
-type Note = PlanComment & { id: string; revision: number };
-export type PlanReviewDraft = { notes: Note[]; saving?: boolean; error?: string };
+type Note = PlanComment & { id: string; revision: number; uncertain?: boolean };
+export type PlanReviewDraft = {
+  notes: Note[];
+  saving?: boolean;
+  error?: string;
+  draftLimit?: boolean;
+};
 export const usePlanDraft = editorDrafts<PlanReviewDraft & LocalEdit>();
 export const useDiffDraft = editorDrafts<
   LocalEdit & {
