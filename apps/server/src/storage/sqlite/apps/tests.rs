@@ -228,6 +228,8 @@ fn publish_and_restore_append_versions_without_rewriting_history() -> Result<()>
         .unwrap();
     assert_eq!(summary["name"], "Orchard");
     assert_eq!(summary["hasDraft"], true);
+    assert_eq!(summary["draftName"], "Nursery");
+    assert_eq!(summary["fieldLabels"], json!(["Species"]));
     assert_eq!(summary["created"], draft["created"]);
     assert!(summary.get("draft").is_none());
     drop(db);

@@ -224,10 +224,14 @@ fn create(db: &Connection, draft: &Definition) -> Result<AppReceipt> {
 
 fn list(db: &Connection, after: Option<String>) -> Result<Vec<CatalogEntry>> {
     let mut stmt = db.prepare(
-        "SELECT id,name,revision,published,draft IS NOT NULL,created
-        FROM apps WHERE id > ? ORDER BY id LIMIT 50",
+        "SELECT a.id,a.name,a.revision,a.published,json_extract(a.draft,'$.name'),a.created,
+            json_extract(coalesce(v.definition,a.draft),'$.collections[0].fields[0].label'),
+            json_extract(coalesce(v.definition,a.draft),'$.collections[0].fields[1].label')
+        FROM apps a LEFT JOIN app_versions v ON v.app=a.id AND v.version=a.published
+        WHERE a.id > ? ORDER BY a.id LIMIT 50",
     )?;
     let rows = stmt.query_map([after.unwrap_or_default()], |r| {
+        let draft_name: Option<String> = r.get(4)?;
         Ok(CatalogEntry {
             created: r.get(5)?,
             summary: AppSummary {
@@ -235,7 +239,12 @@ fn list(db: &Connection, after: Option<String>) -> Result<Vec<CatalogEntry>> {
                 name: r.get(1)?,
                 revision: r.get(2)?,
                 published: r.get(3)?,
-                has_draft: r.get(4)?,
+                has_draft: draft_name.is_some(),
+                draft_name,
+                field_labels: [r.get::<_, Option<String>>(6)?, r.get(7)?]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
             },
         })
     })?;

@@ -112,19 +112,36 @@ export const Setup = meta.story({
 export const PublishPending = meta.story({
   beforeEach() {
     request
-      .mockResolvedValueOnce([
-        { id: "kit", name: "Weekend kit", hasDraft: true, revision: 3, published: null },
-      ])
+      .mockResolvedValueOnce(
+        ["12345678-a", "12345678-b"].map((id) => ({
+          id,
+          name: "Weekend kit",
+          hasDraft: true,
+          draftName: "Weekend kit",
+          fieldLabels: ["Name", "Artwork"],
+          revision: 3,
+          published: null,
+        })),
+      )
       .mockResolvedValueOnce({ name: "Weekend kit", views: [view] })
       .mockReturnValue(new Promise(() => {}));
   },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(await canvas.findByRole("button", { name: /Weekend kit/ }));
+    await expect(
+      await canvas.findByRole("button", { name: /Weekend kit.*Name.*Artwork.*#12345678-a/ }),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Weekend kit.*Name.*Artwork.*#12345678-b/ }),
+    );
     const publish = await canvas.findByRole("button", { name: "Publish app" });
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "apps",
+      action: { type: "open", app: "12345678-b", revision: 3, draft: true },
+    });
     await userEvent.click(publish);
     await expect(request).toHaveBeenLastCalledWith({
       type: "apps",
-      action: { type: "publish", app: "kit", revision: 3 },
+      action: { type: "publish", app: "12345678-b", revision: 3 },
     });
     await expect(publish).toBeDisabled();
   },
@@ -168,7 +185,17 @@ export const RejectedEdit = meta.story({
     request.mockImplementation(async (command) => {
       const { action } = command as { action: AppCommand };
       if (action.type === "list")
-        return [{ id: "kit", name: "Weekend kit", published: 1, revision: 2, hasDraft: false }];
+        return [
+          {
+            id: "kit",
+            name: "Weekend kit",
+            published: 1,
+            revision: 2,
+            hasDraft: false,
+            draftName: null,
+            fieldLabels: ["Name", "Artwork"],
+          },
+        ];
       if (action.type === "open") {
         if (++opens === 2) throw Error("Could not refresh app.");
         return { name: "Weekend kit", views: [{ ...view, layout: "list" }] };
