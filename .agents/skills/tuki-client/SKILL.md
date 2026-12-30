@@ -7,6 +7,8 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+Closing Attach once skipped the file destination, and changing threads in the picker left the previous limit error visible. In the [file sharing journey](../../../e2e/conversations/file-destinations.spec.ts), follow focus by keyboard through rejection and cancellation. Hold the reply while typing elsewhere and verify the confirmed destination and file count against a second viewer. A saved queue entry confirms queuing only.
+
 Disconnect once erased private sketches without warning and left both buttons disabled when the reply stalled. Explain local loss before confirmation, bound the wait and never retry automatically. In the [phone whiteboard tests](../../../e2e/conversations/whiteboard.spec.ts), hold the request through Back and separately drop the reply after delivery. Check local storage, the synced draft and the other device’s access. Revocation and expiry must still clear local work.
 
 Resizing the sidebar or switching hosts once lost a pending disconnect. Keep it with the paired device. In the [workspace test](../../../e2e/pairing/workspace.spec.ts), check keyboard focus while both buttons are disabled and reach retry in a short window. Return from a [linked host](../../../e2e/pairing/hosts.spec.ts) before rejecting the request.

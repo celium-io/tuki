@@ -93,6 +93,7 @@ export const ShareFiles = meta.story({
     await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled", "true"));
     await userEvent.click(button);
     const select = canvas.getByLabelText("Destination thread");
+    await expect(select).toHaveFocus();
     await expect(canvas.getAllByRole("option")).toHaveLength(2);
     await expect(canvas.getByRole("option", { name: "Review notes (Codex)" })).toBeVisible();
     await expect(canvas.getByText("Send copy")).toBeDisabled();
@@ -107,7 +108,22 @@ export const ShareFiles = meta.story({
     await expect(canvas.getByText("Send copy")).toBeDisabled();
     await expect(canvas.getByText("Copy to draft")).toBeDisabled();
     await userEvent.selectOptions(select, "other");
+    let finish!: () => void;
+    request.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
     await userEvent.click(canvas.getByText("Copy to draft"));
+    await expect(canvas.getByText("Sharing files…")).toBeVisible();
+    await expect(select).toBeDisabled();
+    await expect(canvas.getByRole("group", { name: "Share files" })).toHaveFocus();
+    finish();
+    await expect(
+      await canvas.findByText("Copied 1 file to the draft in Review notes."),
+    ).toHaveAttribute("role", "status");
+    await expect(canvas.getByLabelText("Attach")).toHaveFocus();
     const action = {
       type: "sendAttachments" as const,
       targetId: "other",
@@ -126,12 +142,16 @@ export const ShareFiles = meta.story({
     await userEvent.type(canvas.getByLabelText("Message with files"), "Look");
     await expect(canvas.getByText("Copy to draft")).toBeDisabled();
     await userEvent.click(canvas.getByText("Send copy"));
+    await expect(await canvas.findByText("Queued 1 file for Review notes.")).toBeVisible();
     await expect(request).toHaveBeenCalledWith({
       ...threadCommand({ ...action, text: "Look" }),
       handoffPosition: 4,
     });
     await userEvent.click(await openShare());
     await expect(canvas.getByLabelText("Message with files")).toHaveValue("");
+    await expect(canvas.getByLabelText("Destination thread")).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await expect(canvas.getByRole("button", { name: /chart\.png/ })).toHaveFocus();
   },
 });
 export const ChangedAttachments = meta.story({
@@ -200,6 +220,12 @@ export const ShareFilesFailed = meta.story({
     await expect(canvas.getByText("Send copy")).toBeEnabled();
     await expect(target).toHaveValue("other");
     await expect(message).toHaveValue("Read this");
+    await userEvent.tab();
+    await expect(target).toHaveFocus();
+    await userEvent.tab();
+    await expect(message).toHaveFocus();
+    await userEvent.tab();
+    await expect(canvas.getByText("Send copy")).toHaveFocus();
     await expect(canvas.getByText("notes.txt")).toBeVisible();
   },
 });

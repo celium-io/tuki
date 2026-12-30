@@ -1,5 +1,5 @@
 import { startingFirstSend } from "../model/state";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpToLine, ChevronDown, Pencil, X } from "lucide-react";
 import type { ThreadAction } from "@tuki/protocol";
 import type { Thread } from "./history";
@@ -9,7 +9,7 @@ import { useEditStart } from "./usePromptEditor";
 import { moveFile } from "./promptText";
 import "./prompt-queue.css";
 import { useHost } from "../host/host";
-import { ThreadDestination, useDestination } from "./ThreadDestination";
+import { destinationName, ThreadDestination, useDestination } from "./ThreadDestination";
 
 type Queued = Conversation["queue"][number];
 
@@ -299,14 +299,15 @@ export function ShareAttachments({
   files: string[];
   layout?: Thread["draftFiles"];
   reading: boolean;
-  close: () => void;
+  close: (result?: string, returnFocus?: boolean) => void;
 }) {
+  const panel = useRef<HTMLDivElement>(null);
   const threads = useChats((state) => state.threads);
   const targets = shareTargets(thread, threads);
-  const destination = useDestination(targets);
+  const { run, pending, error, setError } = useCommand(thread.id);
+  const destination = useDestination(targets, () => setError(""));
   const target = destination.selected;
   const [message, setMessage] = useState("");
-  const { run, pending, error } = useCommand(thread.id);
   const unavailable = !targets.length || thread.archived;
   const changed =
     JSON.stringify(layout) !== JSON.stringify(thread.draftFiles) ||
@@ -315,6 +316,10 @@ export function ShareAttachments({
   const disabled = pending || reading || changed || unavailable || !target;
   const share = (text: string | null) => {
     if (!target || disabled) return;
+    // All the controls become disabled while the server saves the copy.
+    panel.current?.focus();
+    const name = destinationName(targets, target);
+    const count = files.length === 1 ? "1 file" : files.length + " files";
     return run(
       {
         type: "sendAttachments",
@@ -326,12 +331,35 @@ export function ShareAttachments({
         targetHandoffPosition: target.handoffPosition,
         text,
       },
-      close,
+      () => {
+        if (!panel.current) return;
+        const result =
+          text === null
+            ? `Copied ${count} to the draft in ${name}.`
+            : `Queued ${count} for ${name}.`;
+        close(result, panel.current.contains(document.activeElement));
+      },
     );
   };
   return (
-    <div className="share-panel" role="group" aria-label="Share files">
-      <ThreadDestination label="Destination thread" destination={destination} disabled={pending} />
+    <div
+      ref={panel}
+      tabIndex={-1}
+      className="share-panel"
+      role="group"
+      aria-label="Share files"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.stopPropagation();
+        if (!pending) close();
+      }}
+    >
+      <ThreadDestination
+        label="Destination thread"
+        destination={destination}
+        disabled={pending}
+        autoFocus={!changed}
+      />
       <input
         dir="auto"
         aria-label="Message with files"
@@ -347,14 +375,20 @@ export function ShareAttachments({
         <button className="soft-btn" disabled={disabled} onClick={() => share(message.trim())}>
           Send copy
         </button>
-        <button className="icon" aria-label="Cancel sharing" disabled={pending} onClick={close}>
+        <button
+          className="icon"
+          aria-label="Cancel sharing"
+          disabled={pending}
+          onClick={() => close()}
+        >
           <X />
         </button>
       </div>
       {changed && (
         <small role="alert">Attachments changed. Reopen sharing to review the files.</small>
       )}
-      {error && <small role="alert">{error}</small>}
+      {pending && <small role="status">Sharing files…</small>}
+      {target && error && <small role="alert">{error}</small>}
     </div>
   );
 }
