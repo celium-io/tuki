@@ -21,7 +21,7 @@ import { ThreadDestination, useDestination } from "../chat/ThreadDestination";
 import { useChatActions } from "../chat/store";
 import { useHost } from "../host/host";
 import { useDiscard } from "../host/editorDrafts";
-import { useTaskTitleDraft } from "../host/UnsavedEdits";
+import { editSource, useTaskTitleDraft } from "../host/UnsavedEdits";
 import { useProjectLabel } from "../preferences/store";
 import { DependencyGraph, stages, taskState, useTaskGraph } from "./TaskDependencies";
 import { ProjectResourcesPanel, ThreadReading, useReadings } from "./ProjectReadings";
@@ -221,16 +221,18 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const guard = useDiscard(!!draft, true);
   const title = draft?.text ?? task?.title ?? "";
   function setTitle(text: string) {
-    writeDraft(
-      text === (task?.title ?? "")
-        ? undefined
-        : { title: draft?.title ?? task?.title ?? label(current), text },
-    );
+    if (text === (task?.title ?? "")) return writeDraft(undefined);
+    const origin =
+      draft?.source ??
+      (task
+        ? editSource(host, task.childId, task.title)
+        : editSource(host, null, undefined, label(current)));
+    writeDraft({ source: origin, text });
   }
   const stale =
     mode === "delete"
       ? revision !== graph?.revision
-      : mode === "rename" && draft && draft.title !== task?.title;
+      : mode === "rename" && draft && draft.source.detail !== task?.title;
   const invalidRename = mode === "rename" && (!draft || !title.trim());
   const start = items.reduce((a, t) => (t.time ? Math.min(a, t.time) : a), now);
   const end = items.reduce((a, t) => Math.max(a, t.time + (elapsed(t, now) ?? 0)), start + 1000);
@@ -673,7 +675,10 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                               type="button"
                               disabled={disabled}
                               onClick={() =>
-                                writeDraft({ title: task.title, text: draft.text }, draft)
+                                writeDraft(
+                                  { ...draft, source: { ...draft.source, detail: task.title } },
+                                  draft,
+                                )
                               }
                             >
                               Keep my title

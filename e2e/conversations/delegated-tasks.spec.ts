@@ -665,11 +665,26 @@ test("manual task titles survive unrelated updates, a rejected save and a compet
   await other.button("Delete task").click();
   await expect(web.card("Rotate seedlings")).toHaveCount(0);
   await expect(web.card("Bed plan west")).toContainText("Completed");
+  await web.card("Bed plan west").click();
+  await web.rename(text);
+  await web.button("Close task").click();
   await web.button("Unsaved edits").click();
-  await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue(text);
-  await web.button("Discard local copy").click();
+  const copies = page.getByRole("dialog", { name: "Unsaved edits" });
+  const removed = "Task title · Garden plan · Last reviewed as “Rotate seedlings”";
+  const neighbor = "Task title · Garden plan · Last reviewed as “Bed plan west”";
+  await expect(copies.getByRole("textbox", { name: removed })).toHaveValue(text);
+  await expect(copies.getByRole("textbox", { name: neighbor })).toHaveValue(text);
+  await copies
+    .getByRole("button", { name: "Discard local copy · Unsaved edits · " + removed })
+    .click();
+  await expect(page.getByRole("dialog", { name: "Discard changes?" })).toContainText(removed);
   await web.button("Discard changes").click();
-  await expect(web.button("Unsaved edits")).toHaveCount(0);
+  await expect(copies.getByRole("textbox", { name: removed })).toHaveCount(0);
+  await expect(copies.getByRole("textbox", { name: neighbor })).toHaveValue(text);
+  await copies.getByRole("button", { name: "Close", exact: true }).click();
+  await web.card("Bed plan west").click();
+  await web.button("Rename").click();
+  await expect(web.title).toHaveValue(text);
 });
 
 test("manual task titles stay local across dismissal and blocker navigation", async ({
@@ -707,10 +722,13 @@ test("manual task titles stay local across dismissal and blocker navigation", as
   await expect(button("Create task")).toBeDisabled();
   await button("Close task").click();
   await button("Unsaved edits").click();
-  await button("Discard local copy").click();
+  const discard = page.getByRole("button", {
+    name: /^Discard local copy · Unsaved edits · New task · Started in “.+”$/,
+  });
+  await discard.click();
   await button("Keep editing").click();
   await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue("  New bed  ");
-  await button("Discard local copy").click();
+  await discard.click();
   await button("Discard changes").click();
   await expect(button("Unsaved edits")).toHaveCount(0);
   expect(await canLeave()).toBe(true);
