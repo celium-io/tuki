@@ -1,4 +1,7 @@
 import { HostName } from "../host/HostSwitcher";
+import { ExpandedReview } from "./ExpandedReview";
+import { Expand } from "lucide-react";
+import type { QuestionDraft } from "./questionDrafts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ServerMessage } from "@tuki/protocol";
 import { useChatActions } from "./store";
@@ -145,8 +148,10 @@ export function Question({
   id,
   request,
   onAnswer,
+  draft,
 }: {
   id: string;
+  draft?: QuestionDraft;
   onAnswer?: (action: string, content: string | null) => void;
   request: Extract<ServerMessage, { type: "question" }>;
 }) {
@@ -158,25 +163,44 @@ export function Question({
   const host = secureHost(request.url);
   const fields = Object.entries(schema?.properties ?? {});
   const [error, setError] = useState("");
-  const { send, notice, disabled } = useReply();
+  const { send, notice, disabled, pending } = useReply(undefined, draft?.reply);
+  const [expanded, setExpanded] = useState(false);
+  const expand = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const [progress, setProgress] = useState({ total: 0, remaining: [] as string[] });
   const [confirming, confirm] = useState(false);
   useLayoutEffect(() => {
-    if (form.current && schema) setProgress(questionProgress(schema, answers(form.current)));
-  }, [schema]);
+    if (!form.current || !schema) return;
+    if (draft?.answers) {
+      for (const control of form.current.elements) {
+        if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement))
+          continue;
+        const name = control.name.slice(1);
+        if (control instanceof HTMLInputElement && ["radio", "checkbox"].includes(control.type))
+          control.checked = draft.answers.getAll(name).includes(control.value);
+        else control.value = String(draft.answers.get(name) ?? "");
+      }
+    }
+    setProgress(questionProgress(schema, answers(form.current)));
+  }, [schema, draft, expanded]);
   const respond = (action: string, content: string | null = null) =>
-    void send(() =>
-      onAnswer ? onAnswer(action, content) : answer(id, request.requestId, action, content),
-    );
-  return (
+    void send(async () => {
+      if (onAnswer) return onAnswer(action, content);
+      await answer(id, request.requestId, action, content);
+      if (draft) draft.answers = undefined;
+    });
+  const card = (
     <form
       className="approval question"
+      autoComplete="off"
       ref={form}
       onChange={(event) => {
         setError("");
         confirm(false);
-        if (schema) setProgress(questionProgress(schema, answers(event.currentTarget)));
+        const data = answers(event.currentTarget);
+        if (draft) draft.answers = data;
+        if (schema) setProgress(questionProgress(schema, data));
       }}
       onSubmit={(e) => {
         e.preventDefault();
@@ -209,7 +233,19 @@ export function Question({
         }
       }}
     >
-      <div className="request-body">
+      {draft && !expanded && (
+        <button
+          type="button"
+          className="approval-expand"
+          ref={expand}
+          aria-label="Expand questions"
+          title="Expand questions"
+          onClick={() => setExpanded(true)}
+        >
+          <Expand size={16} />
+        </button>
+      )}
+      <div className="request-body" ref={body} inert={pending} tabIndex={expanded ? -1 : undefined}>
         <HostName />
         <small>
           {request.owner ? (
@@ -288,5 +324,17 @@ export function Question({
         )}
       </div>
     </form>
+  );
+  if (!expanded) return card;
+  return (
+    <ExpandedReview
+      title="Answer questions"
+      closeLabel="Close questions"
+      body={body}
+      expand={expand}
+      onOpenChange={setExpanded}
+    >
+      {card}
+    </ExpandedReview>
   );
 }

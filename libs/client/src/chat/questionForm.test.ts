@@ -54,6 +54,17 @@ function formError(...args: Parameters<typeof formAnswer>) {
 const min = -(1n << 63n);
 const max = (1n << 63n) - 1n;
 
+test("restored answers still enforce string length in Unicode code points", () => {
+  const schema = { properties: { note: { type: "string", minLength: 3, maxLength: 3 } } };
+  const data = new FormData();
+  data.set("note", "ab");
+  assert.match(formError(schema, data), /note/);
+  data.set("note", "ab🌻");
+  assert.deepEqual(formAnswer(schema, data), { content: '{"note":"ab🌻"}' });
+  data.set("note", "abcd");
+  assert.match(formError(schema, data), /note/);
+});
+
 test("ACP integer defaults, inclusive bounds and submitted JSON round-trip exactly", async () => {
   await fc.assert(
     fc.property(fc.bigInt({ min, max }), (value) => {

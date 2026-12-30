@@ -1,5 +1,6 @@
 import { patchHosts } from "../model/linkedHosts";
 import { moveFile } from "../chat/promptText";
+import { questionDrafts } from "../chat/questionDrafts";
 import type { Native, View } from "../platform/view";
 import { patchChat } from "../model/snapshots";
 import { setInstalled } from "../agents/agents";
@@ -121,6 +122,7 @@ export function reconcileViews(
     }
     if (initial || view.jobs) changes.jobs = view.jobs ?? [];
     if (initial || view.appsRevision) changes.appsRevision = view.appsRevision;
+    if (initial || view.gitRevisions) changes.gitRevisions = view.gitRevisions;
     if (initial || view.resourceRevision) changes.resourceRevision = view.resourceRevision;
     if (initial || view.taskGraphRevision !== undefined)
       changes.taskGraphRevision = view.taskGraphRevision;
@@ -163,6 +165,8 @@ export function reconcileViews(
       }
     }
     changes.chats = chats;
+    if (changes.threads || view.chat || view.side?.chat)
+      questionDrafts(host).reconcile(changes.threads ?? state.threads, chats);
     host.chats.setState(changes);
     if (
       native?.runningWork &&
