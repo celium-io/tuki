@@ -1,7 +1,7 @@
 import { expect } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Composer } from "./Composer";
-import { PromptQueue } from "./PromptQueue";
+import { PromptQueue, ResumeQueueButton } from "./PromptQueue";
 import { useChats } from "./store";
 import {
   setupWorkspace,
@@ -218,6 +218,28 @@ export const PausedQueue = meta.story({
     await expect(request).toHaveBeenCalledExactlyOnceWith(
       threadCommand({ type: "resumeQueue", revision: "reviewed" }),
     );
+  },
+});
+export const PhoneHandoffResume = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    useChats.setState({
+      threads: { demo: { ...thread, handoffPosition: 3 } },
+      chats: { demo: { ...chat, paused: true, queue: [queued] } },
+    });
+  },
+  render: () => <ResumeQueueButton threadId={thread.id} onClick={noop} />,
+  play: async ({ canvas }) => {
+    const resume = canvas.getByRole("button", { name: "Resume queue" });
+    await expect(resume).not.toHaveAccessibleDescription();
+    useChats.setState({
+      chats: {
+        demo: { ...chat, paused: true, queue: [queued], resumeHistoryRecipient: "Codex · Work" },
+      },
+    });
+    const notice = "Resuming sends queued messages and conversation history to Codex · Work.";
+    await expect(await canvas.findByText(notice)).toBeVisible();
+    await expect(resume).toHaveAccessibleDescription(notice);
   },
 });
 export const StaleQueueEdit = meta.story({

@@ -1,4 +1,5 @@
 import { Question } from "./Question";
+import { ResumeQueueButton } from "./PromptQueue";
 import { ModelProviders } from "./SessionDialogs";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
@@ -116,15 +117,13 @@ export function AgentAccount({ thread, close }: { thread: Thread; close: () => v
               )}
               {signedIn && queueRevision && reviewed === queueRevision && (
                 <p>
-                  <button
-                    className="soft-btn"
+                  <ResumeQueueButton
+                    threadId={thread.id}
                     onClick={() => {
                       void resumeQueue(thread, queueRevision);
                       close();
                     }}
-                  >
-                    Resume queue
-                  </button>
+                  />
                 </p>
               )}
               {account?.quota.map((line, index) => (

@@ -1,14 +1,16 @@
 import { startingFirstSend } from "../model/state";
-import { useId, useState } from "react";
+import { createStore, useStore } from "zustand";
+import { ReplyLost } from "../platform/platform";
+import { useEffect, useId, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpToLine, ChevronDown, Pencil, X } from "lucide-react";
-import type { ThreadAction } from "@tuki/protocol";
+import type { AttachmentShare, ThreadAction } from "@tuki/protocol";
 import type { Thread } from "./history";
 import { busy, type Conversation, useChats, useChatActions } from "./store";
 import { effortOption, modelName } from "./modelChoices";
 import { useEditStart } from "./usePromptEditor";
 import { moveFile } from "./promptText";
 import "./prompt-queue.css";
-import { useHost } from "../host/host";
+import { perHost, useHost } from "../host/host";
 import { ThreadDestination, useDestination } from "./ThreadDestination";
 
 type Queued = Conversation["queue"][number];
@@ -73,6 +75,36 @@ function focusQueueEditor(input: HTMLTextAreaElement | null) {
   if (!input) return;
   input.focus({ preventScroll: true });
   input.scrollIntoView({ block: "center" });
+}
+
+export function ResumeQueueButton({
+  threadId,
+  disabled,
+  onClick,
+}: {
+  threadId: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const noteId = useId();
+  const destination = useChats((state) => state.chats[threadId]?.resumeHistoryRecipient);
+  return (
+    <>
+      {destination && (
+        <span className="queue-handoff" id={noteId}>
+          Resuming sends queued messages and conversation history to {destination}.
+        </span>
+      )}
+      <button
+        className="soft-btn"
+        aria-describedby={destination ? noteId : undefined}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        Resume queue
+      </button>
+    </>
+  );
 }
 
 export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
@@ -275,8 +307,8 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
       )}
       {error && <small role="alert">{error}</small>}
       {!busy(chat) && !chat.uncertainPrompt && !!queue.length && (
-        <button
-          className="soft-btn"
+        <ResumeQueueButton
+          threadId={id}
           disabled={pending || !!edit}
           onClick={() => {
             if (!chat.queueRevision) {
@@ -285,9 +317,7 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
             }
             void run({ type: "resumeQueue", revision: chat.queueRevision });
           }}
-        >
-          Resume queue
-        </button>
+        />
       )}
     </section>
   );
@@ -303,6 +333,19 @@ export function shareTargets(thread: Thread, threads: Record<string, Thread>) {
       !other.worktreeProposal,
   );
 }
+
+type ShareAction = Extract<ThreadAction, { type: "sendAttachments" }> & { share: AttachmentShare };
+type Attempt = {
+  action: ShareAction;
+  handoffPosition?: number;
+  provider: string;
+  supportsReceipts: boolean;
+  pending: boolean;
+  recovering: boolean;
+};
+
+// A viewer can leave and reopen the panel while its reply is in flight.
+const shares = perHost(() => createStore<Record<string, Attempt | undefined>>(() => ({})));
 
 export function ShareAttachments({
   thread,
@@ -320,22 +363,67 @@ export function ShareAttachments({
   close: () => void;
 }) {
   const threads = useChats((state) => state.threads);
+  const source = threads[thread.id];
   const targets = shareTargets(thread, threads);
   const destination = useDestination(targets);
   const target = destination.selected;
   const [message, setMessage] = useState("");
-  const { run, pending, error } = useCommand(thread.id);
-  const unavailable = !targets.length || thread.archived;
+  const host = useHost();
+  const store = shares(host);
+  const attempt = useStore(store, (state) => state[thread.id]);
+  const pending = !!attempt?.pending;
+  const offline = useChats((state) => state.disconnected);
+  const [error, setError] = useState("");
+  const unavailable = !targets.length || !source || source.archived || thread.archived;
   const changed =
     JSON.stringify(layout) !== JSON.stringify(thread.draftFiles) ||
     files.length !== images.length ||
     files.some((file, i) => file !== images[i]?.id);
-  const disabled = pending || reading || changed || unavailable || !target;
+  const disabled = pending || offline || reading || changed || unavailable || !target;
+  const mounted = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    mounted.current = thread.id;
+    return () => {
+      mounted.current = undefined;
+    };
+  }, [thread.id]);
+  function clear() {
+    store.setState({ [thread.id]: undefined });
+    if (mounted.current === thread.id) close();
+  }
+  async function send(next: Attempt) {
+    if (store.getState()[thread.id]?.pending) return;
+    setError("");
+    store.setState({ [thread.id]: { ...next, pending: true } });
+    try {
+      await host.platform.remote.request({
+        type: "thread",
+        threadId: thread.id,
+        handoffPosition: next.handoffPosition,
+        action: next.action,
+      });
+    } catch (e) {
+      const lost = e instanceof ReplyLost;
+      store.setState({
+        [thread.id]:
+          lost || next.recovering ? { ...next, pending: false, recovering: true } : undefined,
+      });
+      if (!lost) setError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    clear();
+  }
   const share = (text: string | null) => {
-    if (!target || disabled) return;
-    return run(
-      {
+    if (!source || !target || disabled) return;
+    return send({
+      provider: source.provider,
+      supportsReceipts: target.lastShare !== undefined,
+      handoffPosition: source.handoffPosition,
+      pending: true,
+      recovering: false,
+      action: {
         type: "sendAttachments",
+        share: { id: crypto.randomUUID(), revision: (target.lastShare?.revision ?? 0) + 1 },
         attachmentIds: files,
         sourceFiles: layout ?? [],
         targetId: target.id,
@@ -344,9 +432,92 @@ export function ShareAttachments({
         targetHandoffPosition: target.handoffPosition,
         text,
       },
-      close,
-    );
+    });
   };
+  if (attempt?.recovering) {
+    const { action } = attempt;
+    const original = targets.find((item) => item.id === action.targetId);
+    const current = threads[action.targetId];
+    const saved = current?.lastShare;
+    const renamed = current && current.title !== action.targetTitle;
+    const identify =
+      !original ||
+      renamed ||
+      targets.some(
+        (item) => item.id !== action.targetId && item.title.trim() === action.targetTitle?.trim(),
+      );
+    const confirmed = saved?.id === action.share.id && saved.revision === action.share.revision;
+    const retry =
+      !offline &&
+      !unavailable &&
+      !reading &&
+      !changed &&
+      attempt.supportsReceipts &&
+      saved !== undefined &&
+      (saved?.revision ?? 0) + 1 === action.share.revision &&
+      original &&
+      original.title === action.targetTitle &&
+      original.provider === action.targetProvider &&
+      original.handoffPosition === action.targetHandoffPosition &&
+      source?.provider === attempt.provider &&
+      source.handoffPosition === attempt.handoffPosition &&
+      JSON.stringify(files) === JSON.stringify(action.attachmentIds) &&
+      JSON.stringify(layout ?? []) === JSON.stringify(action.sourceFiles);
+    const copy = action.text === null;
+    return (
+      <div className="share-panel" role="group" aria-label="Share files">
+        <small role="status" style={{ overflowWrap: "anywhere" }}>
+          <strong>
+            {!confirmed && (copy ? "Copy to draft · " : "Send copy · ")}
+            <bdi>{action.targetTitle || "Untitled thread"}</bdi>
+            {renamed && (
+              <>
+                {" "}
+                (now <bdi>{current.title || "Untitled thread"}</bdi>)
+              </>
+            )}
+            {identify && (
+              <>
+                {" "}
+                · <bdi>#{action.targetId}</bdi>
+              </>
+            )}
+          </strong>
+          {" · "}
+          {confirmed
+            ? copy
+              ? "Files copied to draft."
+              : "Files accepted. Check the queue or conversation."
+            : offline
+              ? "Connection lost. Waiting to check delivery…"
+              : retry
+                ? "Delivery unconfirmed. You can retry this share safely."
+                : "Delivery unconfirmed. Check the destination before sharing again."}
+        </small>
+        {action.text && (
+          <input aria-label="Message with files" dir="auto" value={action.text} readOnly />
+        )}
+        <div className="row">
+          {retry && (
+            <button className="soft-btn" disabled={pending} onClick={() => send(attempt)}>
+              {copy ? "Retry copy to draft" : "Retry send"}
+            </button>
+          )}
+          {!offline && (
+            <button className="soft-btn" disabled={pending} onClick={clear}>
+              {confirmed ? "Done" : "I checked the destination"}
+            </button>
+          )}
+          {!confirmed && (
+            <button className="icon" aria-label="Close sharing" disabled={pending} onClick={close}>
+              <X />
+            </button>
+          )}
+        </div>
+        {error && <small role="alert">{error}</small>}
+      </div>
+    );
+  }
   return (
     <div className="share-panel" role="group" aria-label="Share files">
       <ThreadDestination label="Destination thread" destination={destination} disabled={pending} />

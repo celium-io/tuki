@@ -877,6 +877,15 @@ test("a message shows while the agent starts and says what it waits for", async 
   const held = await show({ ...first.chat, paused: true }, [{ id: "q", text: "Add peas" }]);
   assert.equal(held.held, 1);
   assert.equal(held.messages.at(-1)?.role, "agent");
+  const handoff = await show(
+    { ...first.chat, paused: true, resumeHistoryRecipient: "Codex · Work" },
+    [{ id: "q", text: "Add peas" }],
+  );
+  assert.deepEqual(handoff.messages.at(-1), {
+    role: "notice",
+    text: "Sending waiting messages shares conversation history with Codex · Work.",
+  });
+  assert.equal((await show(first.chat)).messages.at(-1)?.role, "agent");
   h.last().receive({
     view: { selected: "garden", threads: { garden: { ...summary, waiting: true } } },
   });

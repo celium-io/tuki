@@ -230,6 +230,7 @@ test("another agent can take a message that was never delivered", async (t) => {
   assert.equal(w.provider(), "codex");
   assert.equal(failure(w) ?? null, null);
   assert.equal(ready.paused, true, "Switching must not send the message");
+  assert.equal(ready.resumeHistoryRecipient, undefined, "No previous conversation to share");
   assert.equal(w.requests(".codex").length, 0);
   // A window that still shows the first agent cannot send to the second.
   await assert.rejects(
@@ -291,14 +292,25 @@ test("switching with history keeps the queue paused until it is resumed", async 
     model: null,
     handoff: true,
   });
-  await w.wait((c) => c.status === "ready");
+  const switched = await w.wait((c) => c.status === "ready");
+  assert.equal(
+    switched.resumeHistoryRecipient,
+    "Codex",
+    "Resume must disclose the pending history transfer",
+  );
   await assert.rejects(
     previous.request({ type: "resumeQueue", revision: previous.initial.outbox.queueRevision! }),
     /The agent changed/,
   );
+  const other = await w.otherViewer();
+  assert.equal(other.initial.chat.resumeHistoryRecipient, "Codex");
+  assert.equal(other.initial.threads[other.initial.selected]?.provider, "codex");
   assert.equal(w.requests(".codex").length, 0);
-  await w.resume();
+  await other.request({ type: "resumeQueue", revision: other.initial.outbox.queueRevision! });
+  other.close();
   await t.waitFor(() => assert.equal(w.requests(".codex").length, 1), slow);
+  const sent = await w.wait((c) => c.status === "ready" && !c.queue.length);
+  assert.equal(sent.resumeHistoryRecipient, undefined);
   const text = w
     .requests(".codex")[0]
     .prompt.map((part: { text?: string }) => part.text)
