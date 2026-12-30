@@ -107,6 +107,11 @@ struct WatchUpdate: Decodable {
         let title: String
         let optional: Bool
         let options: [Option]?
+        struct Custom: Decodable {
+            let name: String
+            let title: String
+        }
+        let custom: Custom?
     }
     struct Ask: Decodable {
         let id: String
@@ -246,10 +251,16 @@ struct WatchState {
     }
 
     // Dictation can finish after another viewer has answered or the watch has moved on.
-    mutating func answer(_ value: String, to prompt: WatchPrompt, field name: String) {
-        guard !busy, prompt == detail?.prompt, name == field?.name, let ask = detail?.ask else { return }
+    mutating func answer(_ value: String?, to prompt: WatchPrompt, field name: String) {
+        guard !busy, prompt == detail?.prompt, let field, let ask = detail?.ask,
+              name == field.name || name == field.custom?.name else { return }
+        if let value {
+            guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        } else if !field.optional || name != field.name { return }
         var next = given
-        next[name] = value
+        // Mark the choice complete even when the answer uses its custom key.
+        next[field.name] = ""
+        next[name] = value ?? ""
         if ask.fields.allSatisfy({ next[$0.name] != nil }) {
             answers = [:]
             answering = nil

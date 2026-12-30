@@ -1,4 +1,4 @@
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import type { PinnedPhrase } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { localCapabilities } from "../platform/platform";
@@ -54,7 +54,7 @@ function Editor() {
 const meta = preview.meta({
   title: "Workspace/Pinned phrases",
   component: PinnedPhrases,
-  args: { draft: "", onUse: fn() },
+  args: { draft: "", action: () => "Send" as const, onUse: fn() },
   render: () => <Editor />,
   beforeEach() {
     const previous = window.tuki;
@@ -93,6 +93,14 @@ const pickIcon = async (trigger: HTMLElement, name: string, color: string) => {
 const manager = async () =>
   within(await within(document.body).findByRole("dialog", { name: "Pinned phrases" }));
 
+async function confirmPhrase(action: "Insert" | "Send") {
+  const review = within(
+    await within(document.body).findByRole("dialog", { name: "Pinned phrase 1" }),
+  );
+  await expect(request).not.toHaveBeenCalled();
+  await userEvent.click(review.getByRole("button", { name: action + " phrase" }));
+}
+
 export const Send = meta.story({
   play: async ({ canvas, userEvent }) => {
     const button = canvas.getByRole("button", { name: sentence });
@@ -102,6 +110,7 @@ export const Send = meta.story({
     const box = document.querySelector(".composer")!.getBoundingClientRect();
     await expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(box.left);
     await userEvent.click(button);
+    await confirmPhrase("Send");
     await expect(request).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         type: "thread",
@@ -135,6 +144,7 @@ export const AddToDraft = meta.story({
     request.mockClear();
     const button = canvas.getByRole("button", { name: sentence });
     await userEvent.click(button);
+    await confirmPhrase("Insert");
     await expect(input).toHaveValue("Fix the route " + sentence);
     await expect(input).toHaveFocus();
     await expect(request).not.toHaveBeenCalled();
@@ -148,6 +158,7 @@ export const Offline = meta.story({
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: sentence }));
+    await confirmPhrase("Insert");
     await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue(sentence);
     await expect(request).not.toHaveBeenCalled();
     await expect(canvas.getByRole("button", { name: "Send message" })).toBeDisabled();
@@ -160,6 +171,7 @@ export const SideChatCommand = meta.story({
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "/side Explain this" }));
+    await confirmPhrase("Insert");
     await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue(
       "/side Explain this",
     );
@@ -332,7 +344,10 @@ export const AllShortcutsUsed = meta.story({
     const scroll = column.querySelector(".phrase-list")!;
     await expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
     await expect(column.getBoundingClientRect().height).toBeLessThan(200);
-    const last = canvas.getByRole("button", { name: "Check section 9", hidden: true });
+    const last = canvas.getByRole("button", {
+      name: "Pinned phrase 9, Check section 9",
+      hidden: true,
+    });
     last.scrollIntoView({ block: "nearest" });
     await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       scroll.getBoundingClientRect().bottom,
@@ -389,7 +404,15 @@ export const Phone = meta.story({
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
     const button = canvas.getByRole("button", { name: sentence });
     await userEvent.click(button);
+    await confirmPhrase("Send");
     await expect(request).toHaveBeenCalledOnce();
-    await userEvent.unhover(button);
+    // Focus returns to the icon. Enter may reopen the preview, never repeat the send.
+    await waitFor(() => expect(button).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+    const preview = await within(document.body).findByRole("dialog", { name: "Pinned phrase 1" });
+    await expect(preview).toHaveTextContent(sentence);
+    await userEvent.click(row);
+    await expect(preview).not.toBeInTheDocument();
+    await expect(request).toHaveBeenCalledOnce();
   },
 });

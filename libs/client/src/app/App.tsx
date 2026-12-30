@@ -2,6 +2,7 @@ import { recoverable } from "../host/recovery";
 import { WorkspaceAccess, useWorkspaceAlerts } from "./WorkspaceAlerts";
 import {
   Suspense,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -27,7 +28,10 @@ import {
   Plus,
   Search,
   Settings2,
+  X,
 } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { disconnectWarning, useDisconnect } from "../phone/useDisconnect";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { FilePicker } from "../FilePicker";
 import { browser, type BrowserSession } from "../browser/client";
@@ -115,13 +119,21 @@ export function App() {
   // The portal stays mounted on the signed-in host even when its pane is detached.
   const [terminalHost] = useState(() => document.createElement("div"));
   const [panel, setPanel] = useState<ShellPanel>();
+  const { pairedHost } = useHost().platform;
+  const workspace = (
+    <HostSwitcher>
+      <WorkspaceAccess>
+        <ConnectedWorkspace terminalHost={terminalHost} showTerminal={setPanel} />
+      </WorkspaceAccess>
+    </HostSwitcher>
+  );
   return (
     <>
-      <HostSwitcher>
-        <WorkspaceAccess>
-          <ConnectedWorkspace terminalHost={terminalHost} showTerminal={setPanel} />
-        </WorkspaceAccess>
-      </HostSwitcher>
+      {pairedHost ? (
+        <DisconnectWorkspace {...pairedHost}>{workspace}</DisconnectWorkspace>
+      ) : (
+        workspace
+      )}
       <Terminals
         host={terminalHost}
         workspace={panel?.workspace ?? ""}
@@ -130,6 +142,67 @@ export function App() {
         toggleTerminal={() => panel?.close()}
       />
     </>
+  );
+}
+
+function focusDisconnectStatus(element: HTMLParagraphElement | null) {
+  element?.focus();
+}
+
+// The sidebar can disappear during a resize. Keep the request and dialog with the device.
+function DisconnectWorkspace({
+  children,
+  origin,
+  forget,
+  expires,
+}: {
+  children: ReactNode;
+  expires?: number;
+  origin: string;
+  forget: () => Promise<void>;
+}) {
+  const disconnect = useDisconnect(forget);
+  return (
+    <Dialog.Root onOpenChange={disconnect.reset}>
+      {children}
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content
+          className="dialog disconnect-dialog"
+          onKeyDown={(e) => e.stopPropagation()}
+          onEscapeKeyDown={(e) => disconnect.pending && e.preventDefault()}
+          onInteractOutside={(e) => disconnect.pending && e.preventDefault()}
+        >
+          <Dialog.Title>Disconnect this device?</Dialog.Title>
+          <Dialog.Description>
+            {disconnectWarning} You’ll need a new pairing link to reconnect to {origin}.
+            {expires && " Browser access expires " + new Date(expires).toLocaleString() + "."}
+          </Dialog.Description>
+          {(disconnect.pending || disconnect.error) && (
+            <p
+              key={disconnect.pending ? "pending" : "failed"}
+              role={disconnect.pending ? "status" : "alert"}
+              tabIndex={disconnect.pending ? 0 : -1}
+              ref={focusDisconnectStatus}
+            >
+              {disconnect.error ?? "Waiting for your computer to confirm."}
+            </p>
+          )}
+          <div className="row">
+            <Dialog.Close className="soft-btn" disabled={disconnect.pending}>
+              Cancel
+            </Dialog.Close>
+            <button
+              className="primary-btn"
+              disabled={disconnect.pending}
+              onClick={disconnect.confirm}
+            >
+              {disconnect.label}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
@@ -146,6 +219,7 @@ function ConnectedWorkspace({
   const {
     addProject,
     chooseProject,
+    dismissExportError,
     attachImages,
     continueThread,
     disconnect,
@@ -156,6 +230,7 @@ function ConnectedWorkspace({
     returnToParent,
     selectMessage,
     selectThread,
+    saveMarkdown,
     setDraft,
     stop,
     subthread,
@@ -163,6 +238,7 @@ function ConnectedWorkspace({
   } = useChatActions();
   const { manageHost, terminal: canOpenTerminal } = host.platform.capabilities;
   const selected = useChats((s) => s.selected);
+  const exportError = useChats((s) => s.exportErrors?.has(selected));
   const disconnected = useChats((s) => s.disconnected);
   const thread = useChats((s) => s.threads[selected]);
   const chat = useChats((s) => s.chats[selected]);
@@ -209,13 +285,7 @@ function ConnectedWorkspace({
     if (view?.id === "home" && compact && panel.active) setSide(undefined);
     showChat();
   }
-  const sidebarButton = useRef<HTMLButtonElement>(null);
   const sidebarLabel = side ? "Close thread sidebar" : "Open thread sidebar";
-  const wasDetails = useRef(false);
-  useLayoutEffect(() => {
-    if (!side && wasDetails.current) sidebarButton.current?.focus();
-    wasDetails.current = side === "details" || side === "timeline";
-  }, [side]);
   const sideThread = watching ? panel.threads[watching] : undefined;
   const sideChat = useChats((s) => (watching ? s.chats[watching] : undefined));
   const [attachTo, setAttachTo] = useState<string>();
@@ -452,7 +522,7 @@ function ConnectedWorkspace({
         find(owner);
       else if (event.key === "Escape" && finding) closeSearch();
       else if (event.key === "Escape" && (side === "details" || side === "timeline") && inSide)
-        setSide(undefined);
+        panel.dismiss();
       else if (mod && event.code === "KeyP") setPalette("open");
       else if (mod && event.shiftKey && event.code === "KeyN") {
         if (canCreate) void panel.create();
@@ -492,9 +562,10 @@ function ConnectedWorkspace({
   function exportChat() {
     if (thread)
       withHistory(thread.id, (history) => {
-        void host.platform
-          .exportThread(threadMarkdown(thread, history.entries, host.agents.getState().all))
-          .catch(host.report);
+        void saveMarkdown(
+          thread.id,
+          threadMarkdown(thread, history.entries, host.agents.getState().all),
+        );
       });
   }
   const providerEnabled = agents.some((a) => a.id === thread.provider);
@@ -792,7 +863,7 @@ function ConnectedWorkspace({
                   data-quick-active={
                     terminal || side === "files" || side === "changes" || side === "browser"
                   }
-                  ref={sidebarButton}
+                  ref={panel.sidebarButton}
                   aria-controls={side ? "tools" : undefined}
                   aria-expanded={!!side}
                   aria-label={sidebarLabel}
@@ -803,6 +874,16 @@ function ConnectedWorkspace({
                 </button>
               </header>
               {errorStrip}
+              {exportError && (
+                <div className="error-strip" role="alert">
+                  Couldn’t save the Markdown file. Choose a folder you can write to and try again.
+                  <IconButton
+                    title="Dismiss export warning"
+                    icon={X}
+                    run={() => dismissExportError(selected)}
+                  />
+                </div>
+              )}
               {manageHost && <BrowserStartup />}
               {manageHost && chat?.agentMessageRequest && (
                 <AgentMessageApproval

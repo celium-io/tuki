@@ -112,19 +112,36 @@ export const Setup = meta.story({
 export const PublishPending = meta.story({
   beforeEach() {
     request
-      .mockResolvedValueOnce([
-        { id: "kit", name: "Weekend kit", hasDraft: true, revision: 3, published: null },
-      ])
+      .mockResolvedValueOnce(
+        ["12345678-a", "12345678-b"].map((id) => ({
+          id,
+          name: "Weekend kit",
+          hasDraft: true,
+          draftName: "Weekend kit",
+          fieldLabels: ["Name", "Artwork"],
+          revision: 3,
+          published: null,
+        })),
+      )
       .mockResolvedValueOnce({ name: "Weekend kit", views: [view] })
       .mockReturnValue(new Promise(() => {}));
   },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(await canvas.findByRole("button", { name: /Weekend kit/ }));
+    await expect(
+      await canvas.findByRole("button", { name: /Weekend kit.*Name.*Artwork.*#12345678-a/ }),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Weekend kit.*Name.*Artwork.*#12345678-b/ }),
+    );
     const publish = await canvas.findByRole("button", { name: "Publish app" });
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "apps",
+      action: { type: "open", app: "12345678-b", revision: 3, draft: true },
+    });
     await userEvent.click(publish);
     await expect(request).toHaveBeenLastCalledWith({
       type: "apps",
-      action: { type: "publish", app: "kit", revision: 3 },
+      action: { type: "publish", app: "12345678-b", revision: 3 },
     });
     await expect(publish).toBeDisabled();
   },
@@ -167,10 +184,25 @@ export const RejectedEdit = meta.story({
     let opens = 0;
     request.mockImplementation(async (command) => {
       const { action } = command as { action: AppCommand };
-      if (action.type === "list")
-        return [{ id: "kit", name: "Weekend kit", published: 1, revision: 2, hasDraft: false }];
+      if (action.type === "list") {
+        const kit = {
+          id: "kit",
+          name: "Weekend kit",
+          published: 1,
+          revision: 2,
+          hasDraft: false,
+          draftName: null,
+          fieldLabels: ["Name", "Artwork"],
+        };
+        if (!opens) return [kit];
+        if (!action.after)
+          return Array.from({ length: 50 }, (_, i) => ({ ...kit, id: "app-" + i }));
+        return action.after === "app-49" ? [{ ...kit, revision: 3 }] : [];
+      }
       if (action.type === "open") {
-        if (++opens === 2) throw Error("Could not refresh app.");
+        opens++;
+        if (action.revision !== 3) throw Error("App changed.");
+        if (opens === 3) throw Error("Could not refresh app.");
         return { name: "Weekend kit", views: [{ ...view, layout: "list" }] };
       }
       if (action.type === "records" && action.change.type === "list") return page;
@@ -179,6 +211,7 @@ export const RejectedEdit = meta.story({
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: /Weekend kit/ }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Open latest" }));
     await userEvent.click(await canvas.findByRole("button", { name: "Edit" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
     const title = dialog.getByLabelText("Name");
