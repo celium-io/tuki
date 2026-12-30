@@ -828,6 +828,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     } else if (
       (sideTrace && text.endsWith("approval")) ||
       text === "approval" ||
+      text === "read project file" ||
       text === "long approval" ||
       text === "hold checklist" ||
       text === "manage queue" ||
@@ -835,7 +836,12 @@ for await (const line of createInterface({ input: process.stdin })) {
     ) {
       pending = id;
       send({
-        id: text === "manage queue" ? "queue" : "ask",
+        id:
+          text === "manage queue"
+            ? "queue"
+            : text === "read project file"
+              ? "read-project-file"
+              : "ask",
         method: "session/request_permission",
         params: {
           sessionId,
@@ -1051,12 +1057,14 @@ for await (const line of createInterface({ input: process.stdin })) {
     say(response.isError ? toolText(response) : "Unexpected success");
     reply(pending, { stopReason: "end_turn" });
   }
-  if (id === "ask" && result?.outcome?.outcome === "selected") {
+  if ((id === "ask" || id === "read-project-file") && result?.outcome?.outcome === "selected") {
     traceSide({ decision: result.outcome.optionId });
-    say("Permission: " + result.outcome.optionId);
+    if (id === "read-project-file" && result.outcome.optionId === "once")
+      say(readFileSync(join(cwd, "index.html"), "utf8"));
+    else say("Permission: " + result.outcome.optionId);
     reply(pending, { stopReason: "end_turn" });
   }
-  if (id === "ask" && result?.outcome?.outcome === "cancelled") {
+  if ((id === "ask" || id === "read-project-file") && result?.outcome?.outcome === "cancelled") {
     say("Permission cancelled");
     reply(pending, { stopReason: "end_turn" });
   }

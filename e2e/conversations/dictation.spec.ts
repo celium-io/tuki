@@ -145,7 +145,7 @@ test("dictation is tidied and spells names from the chat and the user's own word
   workspace,
 }) => {
   await fakeRecognizer(web);
-  await workspace.open(peer);
+  const desktop = await workspace.open(peer);
   const say = async (words: string) => {
     await web.evaluate(
       (value) => ((window as unknown as { speech: Speech }).speech.words = value),
@@ -172,6 +172,17 @@ test("dictation is tidied and spells names from the chat and the user's own word
   await web.keyboard.press("ControlOrMeta+KeyZ");
   await expect(input(web)).toHaveValue(spoken);
   await expect(web.getByRole("dialog", { name: "Dictation" })).toHaveCount(0);
+
+  // A synced replacement can share the cleaned prefix without owning this recording.
+  await say("Um, check the trail");
+  await expect(input(desktop)).toHaveValue("Check the trail");
+  const original = web.getByRole("button", { name: "Use original" });
+  await original.focus();
+  await expect(original).toBeFocused();
+  await input(desktop).fill("Check the trail tomorrow");
+  await expect(input(web)).toHaveValue("Check the trail tomorrow");
+  await expect(original).toHaveCount(0, { timeout: 3000 });
+  await expect(input(desktop)).toHaveValue("Check the trail tomorrow");
 
   // Sending accepts the tidied text and withdraws the offer to undo it.
   await say("Um, say hello to the team");

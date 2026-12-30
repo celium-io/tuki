@@ -7,6 +7,7 @@ import { useSwitcher } from "./HostSwitcher";
 import { ChevronDown, Folder, Monitor } from "lucide-react";
 import type { HostStatus, HostThread } from "@tuki/protocol";
 import { useChats } from "../chat/store";
+import { projectLabels } from "../model/projects";
 import type { LinkedHost } from "../model/linkedHosts";
 import "./linkedProjects.css";
 
@@ -20,23 +21,22 @@ export const hostStatus = {
 } satisfies Record<HostStatus, string>;
 
 function projectGroups(host: LinkedHost, search: string) {
+  const label = projectLabels(host.projects, {});
   const folders = new Map(host.projects.map((p) => [p.root, p.id ?? ""]));
-  const groups = new Map<string, { title: string; rows: [string, HostThread][] }>();
+  const groups = new Map<string, { title: string; rows: [string, HostThread, string][] }>();
   for (const project of host.projects)
     if (project.primary && project.id)
-      groups.set(project.id, { title: project.title || project.name, rows: [] });
+      groups.set(project.id, { title: label(project.root), rows: [] });
   const labels = sideChatLabels(host.threads);
   const query = search.trim().toLowerCase();
   for (const [id, thread] of host.threads) {
     const title = labels.get(id) ?? thread.title;
     const key = folders.get(thread.workspace) ?? thread.workspace;
-    const group = groups.get(key) ?? { title: key ? thread.workspace : "No Project", rows: [] };
-    if (
-      query &&
-      ![host.name, group.title, title].some((text) => text.toLowerCase().includes(query))
-    )
+    const project = key ? label(thread.workspace) : "No Project";
+    const group = groups.get(key) ?? { title: project, rows: [] };
+    if (query && ![host.name, project, title].some((text) => text.toLowerCase().includes(query)))
       continue;
-    group.rows.push([id, title === thread.title ? thread : { ...thread, title }]);
+    group.rows.push([id, title === thread.title ? thread : { ...thread, title }, project]);
     groups.set(key, group);
   }
   return Array.from(groups).filter(([, group]) => !query || group.rows.length);
@@ -85,7 +85,7 @@ const HostProjects = memo(function HostProjects({
           {rows.length === 0 && <small>No threads</small>}
           {rows
             .sort(([, a], [, b]) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated)
-            .map(([id, t]) => {
+            .map(([id, t, project]) => {
               const label = t.archived
                 ? "Archived"
                 : connected && t.waiting
@@ -103,12 +103,14 @@ const HostProjects = memo(function HostProjects({
               return canOpen ? (
                 <button
                   className="linked-thread"
+                  aria-description={host.name + " · " + project}
                   key={id}
                   onClick={() => switcher.open(hostId, id)}
                 >
                   <bdi title={t.title}>
                     {t.sideChat && "Side chat · "}
                     {t.title || "New thread"}
+                    {project !== title && <small>{project}</small>}
                   </bdi>
                   {t.unread && <i aria-label="Unread" />}
                   <small>
@@ -121,6 +123,7 @@ const HostProjects = memo(function HostProjects({
                   <bdi title={t.title}>
                     {t.sideChat && "Side chat · "}
                     {t.title || "New thread"}
+                    {project !== title && <small>{project}</small>}
                   </bdi>
                   {t.unread && <i aria-label="Unread" />}
                   <small>
