@@ -53,7 +53,7 @@ const illustratedSections: Record<string, string[]> = {
   ],
   "guides/activity": ["read-the-totals", "follow-a-turn"],
   "guides/messages": ["add-files-pull-requests-and-skills", "follow-the-work", "read-a-reply"],
-  "guides/plans": ["decline-a-proposed-plan", "if-the-plan-changed"],
+  "guides/plans": ["recover-unsaved-edits", "decline-a-proposed-plan", "if-the-plan-changed"],
   "guides/dictation": [
     "return-to-a-recording-on-windows",
     "choose-how-it-listens",

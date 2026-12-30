@@ -149,6 +149,70 @@ test("commit draft survives Files and switching threads", async ({ workspace }) 
   await expect(msg).toHaveValue("Describe the route");
 });
 
+test("an unstaged commit message can be recovered after another viewer deletes its thread", async ({
+  workspace,
+  page,
+}) => {
+  const git = (...args: string[]) => execFileSync("git", ["-C", workspace.dir, ...args]);
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(workspace.dir, "map.txt"), "Trail");
+  git("add", "map.txt");
+  const desktop = await workspace.open(peer);
+  const threadId = crypto.randomUUID();
+  await desktop.evaluate(
+    (thread) =>
+      window.tuki.remote.request({
+        type: "importThread",
+        data: { thread, entries: [], usage: [] },
+      }),
+    {
+      id: threadId,
+      title: "Trail map",
+      workspace: workspace.dir,
+      provider: "claude",
+      updated: Date.now(),
+    },
+  );
+  const row = page
+    .getByRole("navigation", { name: "Projects" })
+    .getByText("Trail map", { exact: true });
+  await row.click();
+  await expect(page.locator(".center .crumb strong")).toHaveText("Trail map");
+  await button(page, "Changes").click();
+  const message = field(page, "Commit message");
+  await message.fill("Describe the route");
+  await button(page, "Unstage map.txt").click();
+  await expect(message).toHaveCount(0);
+  await button(page, "Changes").click();
+  const canLeave = () =>
+    page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canLeave()).toBe(false);
+  await expect(button(desktop, "Unsaved edits")).toHaveCount(0);
+  await button(page, "Unsaved edits").click();
+  const recovered = page.getByRole("dialog").getByRole("textbox");
+  await expect(recovered).toHaveValue("Describe the route");
+  await button(page, "Close").click();
+  await desktop.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({
+        type: "thread",
+        threadId,
+        action: { type: "deleteThread" },
+      }),
+    threadId,
+  );
+  await expect(row).toHaveCount(0);
+  await button(page, "Unsaved edits").click();
+  await expect(recovered).toHaveValue("Describe the route");
+  await button(page, "Discard local copy").click();
+  await keep(page);
+  await expect(recovered).toHaveValue("Describe the route");
+  await button(page, "Discard local copy").click();
+  await button(page, "Discard changes").click();
+  await expect(button(page, "Unsaved edits")).toHaveCount(0);
+  expect(await canLeave()).toBe(true);
+});
+
 test("HTML source survives preview, Files and a second browser tab", async ({ workspace }) => {
   writeFileSync(join(workspace.dir, "index.html"), "<h1>Original</h1>");
   const p = await workspace.open(peer);

@@ -34,7 +34,9 @@ function Controls({
   const [error, setError] = useState("");
   function run(action: UpdateAction) {
     if (action === "restart" && hasUnsavedEdits())
-      return setError("Save or discard your edits before restarting.");
+      return setError(
+        "Save or discard your edits before restarting. For review comments and commit messages, check Unsaved edits in the sidebar.",
+      );
     setError("");
     void updates.run(action, state.version).catch((reason: unknown) => {
       setError(reason instanceof Error ? reason.message : "Unable to update Tuki.");
