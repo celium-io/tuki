@@ -248,6 +248,9 @@ test("closing the last tab restores the sidebar button only for the viewer who c
   await main.fill("Route plan");
   await main.press("Enter");
   await expect(main).toHaveValue("");
+  // While the first prompt is queued, Tab reaches its review button before Copy.
+  for (const page of [web, desktop])
+    await expect(page.getByText("Received: Route plan", { exact: true })).toBeVisible();
   await main.fill("/side Route options");
   await main.press("Enter");
   await expect(web.getByRole("button", { name: "Add to chat" })).toBeEnabled();
