@@ -111,7 +111,11 @@ export const ReviewQueue = meta.story({
     const review = canvas.getByRole("button", { name: /Review queued prompt 1,/ });
     await userEvent.click(review);
     await expect(canvas.getByRole("listitem")).toHaveTextContent("North.txt · text/plain · 1 byte");
-    await userEvent.click(canvas.getByRole("button", { name: /Review queued prompt 2,/ }));
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "Review queued prompt 2, Attachment South.txt, Pasted image",
+      }),
+    );
     await expect(review).toHaveAttribute("aria-expanded", "false");
     const files = canvas.getAllByRole("listitem");
     await expect(files[0]).toHaveTextContent("South.txt · text/plain · 2 bytes");

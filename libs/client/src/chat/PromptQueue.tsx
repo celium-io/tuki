@@ -129,19 +129,13 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
               {!sending && <small>{index + 1}</small>}
               <button
                 className="queue-summary"
-                aria-label={[
-                  "Review queued prompt " + (index + 1),
-                  item.text || "Attachment",
-                  files,
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
+                aria-label={`Review queued prompt ${index + 1}, ${item.text || "Attachment"}${files ? " " + files : ""}`}
                 aria-expanded={open}
                 onClick={() => setReview(open ? undefined : item.id)}
               >
                 <span dir="auto" title={item.text}>
                   {item.text || "Attachment"}
-                </span>
+                </span>{" "}
                 {files && <small dir="auto">{files}</small>}
                 <ChevronDown />
               </button>
