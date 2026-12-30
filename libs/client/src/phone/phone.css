@@ -135,6 +135,11 @@
   flex: 1;
   min-width: 0;
 }
+.phone-disconnect p {
+  margin: 6px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .phone-list .phone-access {
   margin: 0 6px 8px;
   font-size: 14px;

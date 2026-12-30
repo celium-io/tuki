@@ -426,7 +426,7 @@ export const SavedText = meta.story({
       threadId: thread.id,
       action: { type: "restoreStashedPrompt", id: "one", draft: thread.draft },
     });
-    await userEvent.click(canvas.getByLabelText("Delete stashed prompt"));
+    await userEvent.click(canvas.getByLabelText("Delete stashed prompt 1"));
     await expect(request).toHaveBeenCalledTimes(2);
     await userEvent.click(canvas.getByText("Delete"));
     await expect(request).toHaveBeenLastCalledWith({
@@ -444,14 +444,23 @@ export const EmptyStash = meta.story({
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("region", { name: "Stash" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Stash text" })).toBeDisabled();
-    await expect(canvas.queryByRole("button", { name: "Add to draft" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: /^Add to draft/ })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: /^Delete stashed prompt/ })).toBeNull();
   },
 });
 
 export const ReviewStashDeletion = meta.story({
   render: (args) => <PromptTools {...args} panel="Stash" />,
   play: async ({ canvas, userEvent }) => {
-    const review = () => userEvent.click(canvas.getByLabelText("Delete stashed prompt"));
+    const toggle = canvas.getByRole("button", { name: "List the open issues" });
+    toggle.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(canvas.getByText("List the open issues", { selector: "pre" })).toBeVisible();
+    await userEvent.keyboard(" ");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(setDraft).not.toHaveBeenCalled();
+    const review = () => userEvent.click(canvas.getByLabelText("Delete stashed prompt 1"));
     await review();
     await userEvent.click(canvas.getByText("Cancel"));
     await expect(canvas.getByText("Add to draft")).toBeEnabled();

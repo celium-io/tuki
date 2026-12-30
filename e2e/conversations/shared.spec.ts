@@ -262,9 +262,9 @@ async function checkPromptTools(desktop: Page, web: Page) {
   await expect(prompt(desktop)).toHaveValue("");
   await menu(web, "Stash, 1 saved");
   await expect(web.locator(".stash-title")).toHaveText(formatted);
-  await button(web, "Add to draft").click();
+  await button(web, "Add to draft, prompt 1").click();
   await expect(prompt(desktop)).toHaveValue(formatted);
-  await button(web, "Delete stashed prompt").click();
+  await button(web, "Delete stashed prompt 1").click();
   await button(web, "Delete").click();
   await expect(desktop.locator(".stash-title")).toHaveCount(0);
   await expect(desktop.getByRole("region", { name: "Stash" })).toBeVisible();

@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { Trash2, X } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown, Trash2, X } from "lucide-react";
 import type { StashedPrompt, ThreadAction } from "@tuki/protocol";
 import type { Thread } from "./history";
 import { useChatActions } from "./store";
@@ -28,9 +28,13 @@ export function PromptTools({
   const host = useHost();
   const { setDraft } = useChatActions();
   const [busy, setBusy] = useState(false);
-  const [deleting, setDeleting] = useState<string>();
+  const stashId = useId();
+  const [review, setReview] = useState<{ id: string; mode: "preview" | "delete" }>();
+  const reviewed = useRef<HTMLDivElement>(null);
   const [result, setResult] = useState<{ message: string; link?: string }>();
   const copyRequest = useRef(0);
+  const input = () => document.getElementById(inputId) as HTMLTextAreaElement | null;
+
   useLayoutEffect(() => {
     if (panel !== "Prompt link") return;
     setResult(undefined);
@@ -38,7 +42,10 @@ export function PromptTools({
       copyRequest.current++;
     };
   }, [panel, draft, draftGeneration]);
-  const input = () => document.getElementById(inputId) as HTMLTextAreaElement | null;
+
+  useLayoutEffect(() => {
+    reviewed.current?.scrollIntoView({ block: "nearest" });
+  }, [review]);
 
   function append(text: string) {
     setDraft(id, draft ? draft + "\n\n" + text : text);
@@ -49,7 +56,7 @@ export function PromptTools({
     setBusy(true);
     try {
       await host.platform.remote.request({ type: "thread", threadId: id, handoffPosition, action });
-      setDeleting(undefined);
+      setReview(undefined);
       input()?.focus();
     } catch (error) {
       host.report(error);
@@ -121,45 +128,82 @@ export function PromptTools({
             </button>
             <small>Saved in this thread. Attachments stay in the draft.</small>
           </div>
-          {stash.map((item) => (
-            <div className="row" key={item.id}>
-              <span className="stash-title" title={item.text} dir="auto">
-                {item.text}
-              </span>
-              {deleting === item.id ? (
-                <>
-                  <button
-                    className="text-action"
-                    disabled={busy}
-                    onClick={() => void edit({ type: "deleteStashedPrompt", id: item.id })}
-                  >
-                    Delete
-                  </button>
-                  <button className="text-action" onClick={() => setDeleting(undefined)}>
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    className="text-action"
-                    disabled={busy}
-                    onClick={() => void edit({ type: "restoreStashedPrompt", id: item.id, draft })}
-                  >
-                    Add to draft
-                  </button>
-                  <button
-                    className="icon"
-                    disabled={busy}
-                    aria-label="Delete stashed prompt"
-                    onClick={() => setDeleting(item.id)}
-                  >
-                    <Trash2 />
-                  </button>
-                </>
-              )}
-            </div>
-          ))}
+          {stash.map((item, index) => {
+            const mode = review?.id === item.id ? review.mode : undefined;
+            const textId = `${stashId}-${item.id}`;
+            return (
+              <div className="row stash-row" key={item.id} ref={mode ? reviewed : undefined}>
+                {mode === "delete" ? (
+                  <>
+                    <pre id={textId} dir="auto">
+                      {item.text}
+                    </pre>
+                    <div className="stash-actions">
+                      <button
+                        className="text-action"
+                        aria-describedby={textId}
+                        disabled={busy}
+                        onClick={() => void edit({ type: "deleteStashedPrompt", id: item.id })}
+                      >
+                        Delete
+                      </button>
+                      <button
+                        className="text-action"
+                        aria-describedby={textId}
+                        onClick={() => setReview(undefined)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      className="stash-toggle"
+                      aria-expanded={mode === "preview"}
+                      onClick={() => setReview(mode ? undefined : { id: item.id, mode: "preview" })}
+                    >
+                      {mode ? (
+                        "Hide prompt"
+                      ) : (
+                        <span id={textId} className="stash-title" dir="auto">
+                          {item.text}
+                        </span>
+                      )}
+                      <ChevronDown aria-hidden="true" />
+                    </button>
+                    <div className="stash-actions">
+                      <button
+                        className="text-action"
+                        aria-label={`Add to draft, prompt ${index + 1}`}
+                        aria-describedby={textId}
+                        disabled={busy}
+                        onClick={() =>
+                          void edit({ type: "restoreStashedPrompt", id: item.id, draft })
+                        }
+                      >
+                        Add to draft
+                      </button>
+                      <button
+                        className="icon"
+                        disabled={busy}
+                        aria-label={`Delete stashed prompt ${index + 1}`}
+                        aria-describedby={textId}
+                        onClick={() => setReview({ id: item.id, mode: "delete" })}
+                      >
+                        <Trash2 />
+                      </button>
+                    </div>
+                    {mode && (
+                      <pre id={textId} dir="auto">
+                        {item.text}
+                      </pre>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
         </>
       )}
       {panel === "Prompt link" && (
