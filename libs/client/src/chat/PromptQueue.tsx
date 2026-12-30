@@ -325,7 +325,6 @@ export function ShareAttachments({
   // Only the note survives navigation. Reopening must start with current files and a fresh choice.
   const [note, writeNote, currentNote] = useShareNote(shareKey(thread, target));
   const message = note?.text ?? "";
-  const guard = useDiscard(!!note, true);
   function finish() {
     if (currentNote() !== note) return;
     writeNote(undefined, note);
@@ -384,14 +383,12 @@ export function ShareAttachments({
         <button className="soft-btn" disabled={disabled} onClick={() => share(message.trim())}>
           Send copy
         </button>
-        <button
-          className="icon"
-          aria-label="Cancel sharing"
-          disabled={pending}
-          onClick={() => guard.confirm(finish)}
-        >
-          <X />
-        </button>
+        <CancelSharing
+          key={JSON.stringify([thread.title, target?.id, target?.title])}
+          dirty={!!note}
+          pending={pending}
+          finish={finish}
+        />
       </div>
       {changed && (
         <small role="alert">
@@ -415,8 +412,33 @@ export function ShareAttachments({
           </button>
         </>
       )}
-      {guard.dialog}
       {error && <small role="alert">{error}</small>}
     </div>
+  );
+}
+
+// A rename or a lost destination must dismiss confirmation for the previous selection.
+function CancelSharing({
+  dirty,
+  pending,
+  finish,
+}: {
+  dirty: boolean;
+  pending: boolean;
+  finish: () => void;
+}) {
+  const guard = useDiscard(dirty, true);
+  return (
+    <>
+      <button
+        className="icon"
+        aria-label="Cancel sharing"
+        disabled={pending}
+        onClick={() => guard.confirm(finish)}
+      >
+        <X />
+      </button>
+      {guard.dialog}
+    </>
   );
 }

@@ -237,10 +237,13 @@ test("a late share reply cannot close a reopened panel or erase an identical new
   await expect(target(page)).toHaveValue("");
   await target(page).selectOption({ label: "Final review (Claude Code)" });
   await expect(note(page)).toHaveValue("Review this");
+  await button(page, "Cancel sharing").click();
+  await expect(confirmation).toBeVisible();
   await button(desktop, "Thread menu").click();
   await desktop.getByRole("menuitem", { name: "Archive", exact: true }).click();
   await desktop.getByRole("dialog").getByRole("button", { name: "Archive", exact: true }).click();
   await expect(target(page)).toHaveValue("");
+  await expect(confirmation).toHaveCount(0);
   await expect(note(page)).toHaveValue("");
   await expect(button(page, "Send copy")).toBeDisabled();
   await button(page, "Unsaved edits").click();
