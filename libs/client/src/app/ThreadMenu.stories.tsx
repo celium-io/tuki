@@ -364,9 +364,20 @@ export const RenameThread = meta.story({
     await userEvent.clear(input);
     await expect(save).toBeDisabled();
     await userEvent.type(input, "  Project review  ");
+    const updated = { ...thread, title: "Map review" };
+    useChats.setState({ threads: { [thread.id]: updated } });
+    await expect(await ui.findByRole("alert")).toHaveTextContent(updated.title);
+    await expect(input).toHaveValue("  Project review  ");
+    await expect(save).toBeDisabled();
+    await userEvent.click(ui.getByRole("button", { name: "Keep editing" }));
+    await expect(input).toHaveFocus();
     await userEvent.click(save);
     await expect(request).toHaveBeenCalledWith(
-      threadCommand({ type: "renameThread", title: "Project review" }),
+      threadCommand({
+        type: "renameThread",
+        expectedTitle: updated.title,
+        newTitle: "Project review",
+      }),
     );
   },
 });

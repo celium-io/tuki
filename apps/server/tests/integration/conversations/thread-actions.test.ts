@@ -16,6 +16,33 @@ import {
 
 useServer();
 
+test("rename checks the reviewed title before changing one of two matching threads", async () => {
+  const { root } = await primary.request({ type: "projects" });
+  const create = (draft: string) =>
+    primary.request({ type: "newThread", root, provider: "claude", draft, parentId: null });
+  const id = await create("Map");
+  const neighbor = await create("Legend");
+  const reader = await connect(id);
+  const { act, actRaw } = thread(reader, id);
+  const expectedTitle = reader.views[0].threads[id]!.title;
+  assert.equal(reader.views[0].threads[neighbor]!.title, expectedTitle);
+  const rename = { type: "renameThread", expectedTitle, newTitle: "Green" } as const;
+  await thread(primary, id).act(rename);
+  await assert.rejects(
+    act({ ...rename, newTitle: "Gold" }),
+    /title changed/,
+    "Reject a rename based on a superseded title",
+  );
+  await assert.rejects(actRaw({ type: "renameThread", title: "Legacy" }));
+  await assert.rejects(actRaw({ type: "renameThread", newTitle: "Missing review" }));
+  await restartAfter(Date.now());
+  const { threads } = (await connect(id)).views[0];
+  assert.equal(threads[id]?.title, "Green");
+  assert.equal(threads[id]?.draft, "Map");
+  assert.equal(threads[neighbor]?.title, expectedTitle);
+  assert.equal(threads[neighbor]?.draft, "Legend");
+});
+
 test("a ready subthread with a background job stays active when its parent moves", async (t) => {
   const data = mkdtempDisposableSync(join(tmpdir(), "tuki-running-child-"));
   t.after(async () => {

@@ -213,7 +213,8 @@ pub enum ThreadAction {
         setup: SessionSetup,
     },
     RenameThread {
-        title: String,
+        expected_title: String,
+        new_title: String,
     },
     SelectModel {
         from: String,

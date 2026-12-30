@@ -41,7 +41,11 @@ for (const [cursorId, prompt, excerpt] of [
       await t.waitFor(() => assert.equal(latestChat(primary, id)?.status, "ready"), {
         timeout: 15000,
       });
-      await thread(primary, id).act({ type: "renameThread", title: "Next steps" });
+      await thread(primary, id).act({
+        type: "renameThread",
+        expectedTitle: `Fork of ${prompt}`,
+        newTitle: "Next steps",
+      });
       async function verify() {
         const view = (await connect(id)).views[0];
         assert.deepEqual(view.threads[id]?.forkOrigin, {
