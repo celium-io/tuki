@@ -743,7 +743,7 @@ export function BrowserPanel({
             phone={phone && !locked}
             locked={locked}
             desktopUrl={state.host === "desktop" ? tab!.url : undefined}
-            desktopLoading={state.host === "desktop" && tab!.loading}
+            loading={tab!.loading}
             zoom={zoom}
             onError={report}
           />

@@ -6,6 +6,7 @@ import {
   type Locator,
 } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -20,8 +21,10 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { platform } from "../../src/main/registry.ts";
+import { workspaceWindow } from "../../../../e2e/fixtures/desktop-window.ts";
 import { desktopOptions } from "../../../../e2e/fixtures/scripted-workspace.ts";
 import { peer } from "@tuki/testing/paths";
+import type { RunningWebHost } from "@tuki/protocol";
 
 async function reviewAfter(app: ElectronApplication, button: Locator) {
   const [review] = await Promise.all([app.waitForEvent("window"), button.click()]);
@@ -90,19 +93,30 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
       { mode: 0o755 },
     );
     app = await electron.launch(desktopOptions(env));
-    const page = await app.firstWindow();
+    const page = await workspaceWindow(app);
     let reviews = 0;
     app.on("window", () => reviews++);
-    const review = await app.evaluateHandle(() => {
-      const state = { network: 0, finish: () => {} };
-      globalThis.fetch = async (url) => {
-        if (url === "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json")
-          return Response.json({ agents: [] });
-        state.network++;
-        throw new Error("Unexpected network access");
-      };
-      return state;
-    });
+    const descriptor = join(profile, "web.json");
+    const host: RunningWebHost | undefined = existsSync(descriptor)
+      ? JSON.parse(await readFile(descriptor, "utf8"))
+      : undefined;
+    const review = await app.evaluateHandle(
+      (_electron, probe) => {
+        const state = { network: 0, finish: () => {} };
+        const request = globalThis.fetch;
+        globalThis.fetch = async (url, init) => {
+          // Reloads revalidate the fixture's browser host independently of agent setup.
+          if (url === probe && init?.method === "HEAD" && init.redirect === "error")
+            return request(url, init);
+          if (url === "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json")
+            return Response.json({ agents: [] });
+          state.network++;
+          throw new Error("Unexpected network access");
+        };
+        return state;
+      },
+      host ? `http://127.0.0.1:${host.port}/` : null,
+    );
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const records = () => page.evaluate(() => window.tuki.agents.list());
     const cards = page.getByRole("region", { name: "Codex", exact: true });
@@ -268,7 +282,8 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
     await review.evaluate(
       (s, { platform, archive, payload, sha256 }) => {
         let failed = false;
-        globalThis.fetch = async (url) => {
+        const beforeInstall = globalThis.fetch;
+        globalThis.fetch = async (url, init) => {
           if (url === "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json")
             return Response.json({
               agents: [
@@ -280,7 +295,7 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
                 },
               ],
             });
-          if (url !== archive) throw new Error("Unexpected request");
+          if (url !== archive) return beforeInstall(url, init);
           s.network++;
           if (!failed) {
             failed = true;
@@ -362,7 +377,7 @@ test("Electron reviews automatic updates, checks at startup, and cleans only ret
   let app;
   try {
     app = await electron.launch(desktopOptions(env));
-    const page = await app.firstWindow();
+    const page = await workspaceWindow(app);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const payload = "fixture only";
     const sha256 = createHash("sha256").update(payload).digest("hex");
@@ -406,6 +421,20 @@ test("Electron reviews automatic updates, checks at startup, and cleans only ret
     const install = await reviewAfter(app, button("Install"));
     await install.getByRole("button", { name: "Trust and enable" }).click();
     const card = page.getByRole("region", { name: "Managed agent" });
+    await expect(page.getByText("Managed agent 1.0.0 installed.")).toBeVisible();
+    const records = () => page.evaluate(() => window.tuki.agents.list());
+    const initial = await records();
+    await registry.evaluate((state) => {
+      state.version = "1.1.0";
+    });
+    await button("Refresh").click();
+    const manual = await reviewAfter(app, button("Update"));
+    await manual.getByRole("button", { name: "Cancel" }).click();
+    await expect(button("Update")).toBeEnabled();
+    await expect(card).toContainText("1.1.0 available");
+    await expect(page.getByText("Managed agent 1.1.0 installed.")).toHaveCount(0);
+    expect(await records()).toEqual(initial);
+    expect(await readdir(base)).toEqual([initial[0]!.installId]);
     const automatic = page.getByRole("menuitemcheckbox", { name: "Automatic updates" });
     await openOptions(card);
     await expect(automatic).toBeEnabled();
@@ -422,17 +451,13 @@ test("Electron reviews automatic updates, checks at startup, and cleans only ret
     await expect(automatic).toBeChecked();
     await expect(automatic).toBeEnabled();
     const [old] = await readdir(base);
-    const records = () => page.evaluate(() => window.tuki.agents.list());
-    await registry.evaluate((state) => {
-      state.version = "1.1.0";
-    });
     await page.reload();
     await open();
     await expect
       .poll(records)
       .toMatchObject([{ id: "registry-managed", version: "1.1.0", enabled: true }]);
     await expect(card).toContainText("Updates automatically");
-    expect(reviews).toBe(3);
+    expect(reviews).toBe(4);
     await registry.dispose();
     const installId = (await records())[0]?.installId;
     if (!installId) throw new Error("Missing managed install after update");

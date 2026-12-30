@@ -7,7 +7,9 @@ for (const version of ["1", "2"]) {
   test(
     "ACP v" + version + " sends exact form answers from desktop and web",
     async ({ workspace, page: web }) => {
-      const desktop = await workspace.open("question.ts", { TUKI_TEST_QUESTIONS: version });
+      const desktop = await workspace.open(`${import.meta.dirname}/../fixtures/question.ts`, {
+        TUKI_TEST_QUESTIONS: version,
+      });
       const input = desktop.getByRole("textbox", { name: "Message", exact: true });
       await input.fill("Prepare reports");
       await input.press("Enter");

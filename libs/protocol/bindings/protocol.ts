@@ -280,7 +280,7 @@ width: number, height: number, };
 
 export type GitAction = { "type": "stage", path: string, } | { "type": "unstage", path: string, } | { "type": "commit", message: string, snapshot: string, job?: string, } | { "type": "stageAll", paths: Array<string>, } | { "type": "unstageAll", paths: Array<string>, } | { "type": "reviewDiscard", path: string, } | { "type": "discard", path: string, version: string, };
 
-export type GitOperation = { "type": "merge", source: string, job?: string, } | { "type": "abortMerge" } | { "type": "resolveConflict", path: string, choice: ConflictChoice, } | { "type": "completeMerge", allowMarkers?: boolean, job?: string, } | { "type": "fetch", remote: string, } | { "type": "push", remote: string, job?: string, } | { "type": "pull", remote: string, } | { "type": "createBranch", name: string, from: string, } | { "type": "switchBranch", name: string, } | { "type": "renameBranch", name: string, } | { "type": "deleteBranch", name: string, } | { "type": "addRemote", name: string, url: string, } | { "type": "setRemote", name: string, url: string, } | { "type": "removeRemote", name: string, };
+export type GitOperation = { "type": "merge", source: string, job?: string, } | { "type": "abortMerge" } | { "type": "resolveConflict", path: string, choice: ConflictChoice, } | { "type": "completeMerge", allowMarkers?: boolean, job?: string, } | { "type": "fetch", remote: string, job?: string, } | { "type": "push", remote: string, job?: string, } | { "type": "pull", remote: string, job?: string, } | { "type": "createBranch", name: string, from: string, } | { "type": "switchBranch", name: string, } | { "type": "renameBranch", name: string, } | { "type": "deleteBranch", name: string, } | { "type": "addRemote", name: string, url: string, } | { "type": "setRemote", name: string, url: string, } | { "type": "removeRemote", name: string, };
 
 export type GitProgress = "merge" | "rebase" | "cherryPick" | "revert" | "apply" | "conflicts";
 
@@ -619,7 +619,7 @@ export type RemoteChoices = { agents: { [key in string]: Array<string> }, tools:
  */
 export type RemoteRun = { host: string, branch: string, title: string, message: string, provider: string, model?: string, os?: string, tools?: Array<string>, minMemoryMb?: number, };
 
-export type RepositoryAction = { "type": "initialize" } | { "type": "inspect" } | { "type": "history", commit?: string, snapshot: string, source: string | null, incoming: boolean, skip: number, path: string | null, } | { "type": "clone", url: string, folder: string, } | { "type": "update", snapshot: string, operation: GitOperation, };
+export type RepositoryAction = { "type": "initialize" } | { "type": "inspect" } | { "type": "history", commit?: string, snapshot: string, source: string | null, incoming: boolean, skip: number, path: string | null, } | { "type": "clone", url: string, folder: string, job?: string, } | { "type": "update", snapshot: string, operation: GitOperation, };
 
 export type RepositoryHistory = { commits: Array<HistoryCommit>, more: boolean, files: Array<string>, patch: string | null, };
 
@@ -641,6 +641,11 @@ export type ReviewedDraft = { draft: string, files: Array<DraftFile>, attachment
  * Private profile descriptor for local launchers. Never print or export it.
  */
 export type RunningServer = { pid: number, port: number, remotePort: number | null, launcherPid: number | null, token: string, clientToken: string, serverVersion: string, protocolVersion: number, };
+
+/**
+ * The local listener in web.json. A standalone launcher can itself be the host.
+ */
+export type RunningWebHost = { pid: number, serverPid: number, launcherPid: number | null, apiPort: number, instanceId?: string | null, port: number, phoneUnavailable: boolean, };
 
 export type ScheduleCreator = { threadId: string, provider: string, pending: boolean, };
 
@@ -749,6 +754,11 @@ export type VerificationTarget = { linkRevision: string, scope: VerificationScop
 export type ViewerHandshake = { token: string, target?: HostTarget | null, selected?: string | null, watching?: string | null, lastSaved?: string | null, } | { version: number, device: string, target?: HostTarget | null, selected?: string | null, watching?: string | null, lastSaved?: string | null, } | { version: number, cookie: true, target?: HostTarget | null, selected?: string | null, watching?: string | null, lastSaved?: string | null, } | PhonePairing;
 
 export type ViewerSelection = { target?: HostTarget | null, selected?: string | null, watching?: string | null, lastSaved?: string | null, };
+
+/**
+ * First line on the web child's stdout.
+ */
+export type WebHostReady = { port: number, phoneUnavailable: boolean, };
 
 export type WorkEdit = { "action": "create", title: string, } | { "action": "rename", taskId: string, title: string, } | { "action": "delete", taskId: string, } | { "action": "update", taskId: string, status: WorkStatus, };
 

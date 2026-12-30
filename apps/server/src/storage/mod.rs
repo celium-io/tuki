@@ -43,7 +43,7 @@ pub(crate) fn check_profile_id(id: &str) -> Result<()> {
 
 /// Only a published app can discard a draft or restore an earlier version.
 pub enum AppChange {
-    SaveDraft(Vec<u8>),
+    SaveDraft(crate::app_definition::Definition),
     DiscardDraft,
     RecoverDraft { revision: i64 },
     Publish,
@@ -116,18 +116,9 @@ pub struct RecordSort {
     pub descending: bool,
 }
 
-#[derive(Clone, Deserialize)]
-pub struct RecordCursor {
-    pub id: String,
-    pub revision: i64,
-}
+pub use tuki_protocol::AppRowKey as RecordCursor;
 
-pub enum Operation {
-    AppChatHistory {
-        app: String,
-        published: i64,
-        before: Option<String>,
-    },
+pub enum AppOperation {
     SaveAppExchange {
         app: String,
         published: i64,
@@ -149,7 +140,7 @@ pub enum Operation {
         operation: RecordOperation,
     },
     CreateApp {
-        definition: Vec<u8>,
+        definition: crate::app_definition::Definition,
     },
     Apps {
         after: Option<String>,
@@ -177,6 +168,62 @@ pub enum Operation {
         expected: i64,
         change: AppChange,
     },
+    Chat {
+        target: tuki_protocol::AppTarget,
+        before: Option<String>,
+        selection: Vec<tuki_protocol::AppRowKey>,
+        revision: Option<i64>,
+    },
+    CheckView(tuki_protocol::AppTarget),
+}
+
+#[derive(Serialize)]
+pub struct CatalogEntry {
+    #[serde(flatten)]
+    pub summary: tuki_protocol::AppSummary,
+    pub created: i64,
+}
+
+#[derive(Serialize)]
+pub struct ProjectedRow {
+    #[serde(flatten)]
+    pub row: tuki_protocol::AppRow,
+    pub trashed: bool,
+}
+
+#[derive(Serialize)]
+pub struct AppDocument {
+    pub id: String,
+    pub created: i64,
+    pub revision: i64,
+    pub published: Option<i64>,
+    pub current: Option<crate::app_definition::Definition>,
+    pub draft: Option<crate::app_definition::Definition>,
+}
+
+#[cfg_attr(test, derive(Serialize), serde(untagged))]
+pub enum AppResult {
+    Catalog(Vec<CatalogEntry>),
+    Document(AppDocument),
+    Receipt(tuki_protocol::AppReceipt),
+    Settings(app_writes::Settings),
+    Chat {
+        settings: app_writes::Settings,
+        history: Vec<tuki_protocol::AppExchange>,
+    },
+    Rows {
+        items: Vec<ProjectedRow>,
+        next: Option<tuki_protocol::AppRowKey>,
+    },
+    Row(ProjectedRow),
+    Applied(app_writes::Applied),
+    Review(app_writes::Preview),
+    Definition(crate::app_definition::Definition),
+    Data(Value),
+    Done,
+}
+
+pub enum Operation {
     ReadBoard {
         thread: String,
     },
@@ -370,6 +417,7 @@ pub enum Operation {
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub trait Storage: Send {
     fn execute(&mut self, op: Operation) -> Result<Value>;
+    fn app(&mut self, op: AppOperation) -> Result<AppResult>;
 }
 
 #[derive(Clone)]
@@ -379,13 +427,42 @@ impl Store {
         Self(Arc::new(Mutex::new(Box::new(db))))
     }
     pub async fn run(&self, op: Operation) -> Result<Value> {
+        self.with(move |db| db.execute(op)).await
+    }
+
+    pub async fn app(&self, op: AppOperation) -> Result<AppResult> {
+        self.with(move |db| db.app(op)).await
+    }
+
+    pub(crate) async fn read_app(&self, id: String) -> Result<AppDocument> {
+        let AppResult::Document(app) = self.app(AppOperation::ReadApp { id }).await? else {
+            return Err("Missing app document".into());
+        };
+        Ok(app)
+    }
+
+    async fn with<T: Send + 'static>(
+        &self,
+        run: impl FnOnce(&mut dyn Storage) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         let inner = self.0.clone();
         tokio::task::spawn_blocking(move || {
-            inner
-                .lock()
-                .map_err(|_| "storage lock poisoned")?
-                .execute(op)
+            let mut db = inner.lock().map_err(|_| "storage lock poisoned")?;
+            run(db.as_mut())
         })
         .await?
+    }
+}
+
+#[cfg(test)]
+impl Store {
+    pub(crate) async fn app_json(&self, op: AppOperation) -> Result<Value> {
+        Ok(serde_json::to_value(self.app(op).await?)?)
+    }
+}
+#[cfg(test)]
+impl sqlite::Sqlite {
+    pub(crate) fn app_json(&mut self, op: AppOperation) -> Result<Value> {
+        Ok(serde_json::to_value(self.app(op)?)?)
     }
 }

@@ -136,7 +136,7 @@ const inputs = new Map<string, string[]>([
   [schedules, ["workflows"]],
   [capacity, ["workflows"]],
   [workflowActions, ["workflows"]],
-  ["apps/server/tests/failures.ts", ["failures"]],
+  ["libs/testing/peers/failures.ts", ["failures"]],
   ["apps/server/src/agent/failure.rs", ["failures"]],
   ["apps/server/src/runtime/conversations/failure.rs", ["failures"]],
   ["apps/server/src/runtime/automation/schedules.rs", ["workflows", "predictions"]],
@@ -161,21 +161,25 @@ const inputs = new Map<string, string[]>([
   ["apps/server/tests/websocket/providers.rs", ["providers"]],
   ["apps/server/tests/websocket/sessions.rs", ["sessions"]],
   ["apps/server/src/session/commands.rs", rust],
-  ["apps/server/tests/prompt.ts", ["prompt"]],
-  ["apps/server/tests/steering.ts", ["steering"]],
+  ["libs/testing/peers/capabilities.ts", rust],
+  ["libs/testing/peers/prompt.ts", ["prompt", "failures"]],
+  ["libs/testing/peers/steering.ts", ["steering"]],
   ["apps/server/src/agent/steering.rs", ["steering"]],
   ["apps/server/src/runtime/projects/removal.rs", ["projects", "worktrees", "delegation"]],
   ["apps/server/src/runtime/conversations/task/graph.rs", ["delegation"]],
   ["apps/server/src/runtime/conversations/work.rs", ["delegation"]],
   ["apps/server/src/runtime/conversations/history.rs", ["delegation", "worktrees"]],
-  ["apps/server/tests/session-options.ts", ["session-options", "delegation"]],
+  [
+    "libs/testing/peers/session-options.ts",
+    ["session-options", "delegation", "session-actions", "workflows"],
+  ],
   [
     "apps/server/src/runtime/conversations/next_model.rs",
     ["prompt", "session-options", "delegation"],
   ],
-  ["apps/server/tests/suggestions.ts", ["prompt"]],
-  ["apps/server/tests/predictions.ts", ["predictions"]],
-  ["apps/server/tests/own-suggestions.ts", ["predictions"]],
+  ["libs/testing/peers/suggestions.ts", ["prompt"]],
+  ["libs/testing/peers/predictions.ts", ["predictions"]],
+  ["libs/testing/peers/own-suggestions.ts", ["predictions", "projects", "delegation"]],
   ["apps/server/src/agent/predict.rs", ["predictions"]],
   ["apps/server/src/agent/preview/reopen.rs", ["predictions"]],
   ["apps/server/src/runtime/conversations/suggestions.rs", ["reply-suggestions"]],
@@ -243,11 +247,12 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/suggestions.rs", ["prompt"]],
 ]);
 
+export const mutationTool = /^\.github\/quality\/(?:run-mutations|mutations|mutation-target)\.ts$/;
+
 function casesFor(path: string) {
   const cases = inputs.get(path);
   if (cases) return cases;
-  if ([".github/quality/run-mutations.ts", ".github/quality/mutation-target.ts"].includes(path))
-    return shards.flat();
+  if (mutationTool.test(path)) return shards.flat();
   if (path.startsWith("apps/server/tests/integration/")) return [];
   if (path.startsWith("apps/server/")) {
     // Browser-only tests do not participate in the WebSocket or Node suites.

@@ -28,6 +28,7 @@ Quality runs this check on the PR. To tune a page or reproduce a failure, run `m
 
 | Path | Purpose |
 | --- | --- |
+| `tests/preview.ts`, `tests/visuals.ts` | Browser journeys and required illustrations for each guide |
 | `src/content/docs/` | The guides. Each `.mdx` file's path is its URL. |
 | `sidebar.ts` | Navigation. Every guide appears here once. |
 | `moved.ts` | Sections that moved to another page or heading. The page title forwards old links. |
@@ -49,14 +50,14 @@ Quality runs this check on the PR. To tune a page or reproduce a failure, run `m
 - `public/_headers` allows inline scripts only because `csp.ts` narrows them to each page's own scripts. Keep both in place.
 - Both policies allow the plain and versioned Cloudflare Web Analytics beacon. Cloudflare injects the script in production.
 - Put a `GuideShot` next to each key UI action. Supply its pixel dimensions, useful alt text and an optional caption. Readers can open the original at full size. Use `GuideFlow` for a sequence that spans screens.
-- Run `moon run docs:performance --force` to check visual coverage. New pages require a visible example by default. Register key sections of longer guides in `illustratedSections` in the [preview check](../../.agents/skills/tuki-docs/scripts/check-preview.ts). Keep exceptions limited to text references, troubleshooting and downloads.
+- Run `moon run docs:performance --force` to check visual coverage. New pages require a visible example by default. Register key sections of longer guides in `illustratedSections` in the [preview check](tests/visuals.ts). Keep exceptions limited to text references, troubleshooting and downloads.
 - Keep the desktop and paired phone captures at full resolution for the zoom dialog. The watch is a labeled illustration. Astro encodes them as lossless WebP and generates smaller thumbnails for the guide links. Check the dialog in portrait and landscape with reduced motion on and off.
 - Use fictional projects and accounts in examples and screenshots. Inspect each image before committing it.
 - Follow the [Tuki docs skill](../../.agents/skills/tuki-docs/SKILL.md) for tone, screenshots and preview checks.
 
 ## Publishing
 
-Run the [Docs workflow](../../.github/workflows/docs.yml) manually on `main` to publish to docs.tuki.run. To also publish pushes that change `apps/docs/`, set the repository variable `DOCS_AUTO_DEPLOY` to `true`. Website-only changes and shared lockfile updates never trigger a docs deployment. It uses the same Cloudflare secrets as the website. Pull requests are only checked. See the [website publishing setup](../website/README.md#publishing) for the token's scope.
+Run the [Docs workflow](../../.github/workflows/docs.yml) manually on `main` to publish to docs.tuki.run. To also publish pushes that change `apps/docs/`, set the repository variable `DOCS_AUTO_DEPLOY` to `true`. Changes limited to preview tests, the website or the shared lockfile never trigger a docs deployment. It uses the same Cloudflare secrets as the website. Pull requests are only checked. See the [website publishing setup](../website/README.md#publishing) for the token's scope.
 
 ## Related docs
 

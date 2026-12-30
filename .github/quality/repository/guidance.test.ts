@@ -106,7 +106,7 @@ test("the regression index and quality skill point to the tests behind the check
   const path = ".agents/skills/tuki-quality/SKILL.md";
   const quality = await readFile(new URL(path, root), "utf8");
   const agents = quality.match(/^\| Scripted agents .*$/m)?.[0] ?? "";
-  assert.ok(hasGuideLink(agents, path, "apps/server/tests/display.ts"));
+  assert.ok(hasGuideLink(agents, path, "e2e/fixtures/display.ts"));
   assert.ok(hasGuideLink(agents, path, "libs/testing/peers/agent.ts"));
   for (const owner of ["server", "testing", "e2e"])
     assert.ok(agents.includes(owner + ":typecheck"));
@@ -274,7 +274,8 @@ test("contributors leave the full checks to GitHub Actions and require every gat
   assert.ok(hasGuideLink(merging, "AGENTS.md", "CONTRIBUTING.md#sign-off"));
   assert.ok(hasGuideLink(merging, "AGENTS.md", "CONTRIBUTING.md#ai-assistance"));
   assert.match(merging, /exact PR head/i);
-  assert.match(merging, /skipped .*coverage.*mutations.*plan explicitly/i);
+  assert.match(merging, /skipped .*coverage.*plan explicitly/i);
+  assert.match(merging, /skipped .*mutations.*successful selected shards confirmed by .verify./i);
   assert.match(merging, /do not push a merge of `main` only to catch up/i);
   assert.match(merging, /git merge-tree --write-tree/, "Review the combined tree locally");
   assert.match(merging, /integrate `main`, push and wait for new checks when/i);

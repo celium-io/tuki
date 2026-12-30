@@ -31,7 +31,12 @@ import { activity, activityTitle } from "../model/activity";
 import { useChats, useChatActions } from "../chat/store";
 import { basename, threadMarkdown } from "../chat/history";
 import { useAppearance } from "../preferences/appearance";
-import { usePreferences, useProjectIcon, useProjectLabel } from "../preferences/store";
+import {
+  usePreferences,
+  useProjectIcon,
+  useProjectChoices,
+  useProjectLabel,
+} from "../preferences/store";
 import { useButtonTooltips } from "../app/useButtonTooltips";
 import { useThreadVisits } from "../app/useThreadVisits";
 import { browserName } from "./browserName";
@@ -39,7 +44,7 @@ import { pairingLink } from "./phoneLink";
 import mark from "../marks/tuki.svg";
 import { ExpiryWarning } from "./Expiry";
 import { useHost } from "../host/host";
-import { HostSwitcher, HostPicker } from "../host/HostSwitcher";
+import { HostSwitcher, HostPicker, ViewerEdits } from "../host/HostSwitcher";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
 import { useProviderName } from "../agents/agents";
 
@@ -574,7 +579,7 @@ const ThreadList = memo(function ThreadList({
   const providerName = useProviderName();
   const home = usePreferences((s) => s.labHome);
   const selected = useChats((s) => s.selected);
-  const projects = useChats((s) => s.projects);
+  const projects = useProjectChoices();
   const projectFolders = useChats((s) => s.projectFolders);
   const threads = useChats((s) => s.threads);
   const requests = useInbox(threads);
@@ -651,6 +656,7 @@ const ThreadList = memo(function ThreadList({
           Inbox{waiting.length > 0 && <b>{waiting.length}</b>}
         </button>
       </div>
+      <ViewerEdits />
       {inbox ? (
         <AttentionList
           {...requests}

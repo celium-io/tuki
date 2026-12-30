@@ -23,7 +23,7 @@ import { useWorkspaceOperation } from "./useWorkspaceOperation";
 import { useWorkspacePage, type Workspace, errorText } from "./useWorkspacePage";
 import { useDocument, htmlFile } from "./useDocument";
 import { useChats } from "../chat/store";
-import { editorDrafts } from "../host/editorDrafts";
+import { gitEditTitle, useCommitDraft } from "../host/UnsavedEdits";
 import type { Change, GitAction, WorkspaceQuery } from "../platform/workspace";
 import { Commit, StageButton } from "./SourceControl";
 import { CodeCheckpoints } from "./CodeCheckpoints";
@@ -451,8 +451,6 @@ function Files(props: WorkspacePanelProps) {
   );
 }
 
-const useCommitDraft = editorDrafts<string>();
-
 function Changes(
   props: WorkspacePanelProps & { repository?: RepositoryTarget; picker: React.ReactNode },
 ) {
@@ -481,8 +479,11 @@ function Changes(
   const { path, query, page, error, revision, patch, reload, setNotice, working, setBusy } =
     workspace;
   const commitKey = JSON.stringify([threadId, root, repository?.id]);
-  const [message = "", writeMessage] = useCommitDraft(commitKey);
-  const setMessage = (text: string) => writeMessage(text || undefined);
+  const [commit, writeMessage] = useCommitDraft(commitKey);
+  const message = commit?.message ?? "";
+  function setMessage(text: string) {
+    writeMessage(text ? { title: gitEditTitle(host, threadId, root), message: text } : undefined);
+  }
   const list = useRef<HTMLDivElement>(null);
   const focusRow = useRef<{ top: number; index: number } | undefined>(undefined);
   const job = useGitJob(commitKey, (result) => {
@@ -515,7 +516,7 @@ function Changes(
         const id = job.start();
         try {
           await host.platform.workspace.git(root, { ...action, job: id }, repository);
-          writeMessage(undefined, message);
+          writeMessage(undefined, commit);
           job.finish({ text: "Created local commit." });
         } catch (reason) {
           job.finish({ text: errorText(reason), error: true });

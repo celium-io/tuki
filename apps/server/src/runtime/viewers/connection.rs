@@ -4,6 +4,59 @@ use crate::runtime::{
     Response, StartupThread, State, StatusCode, Value, Viewer, ViewerHandshake, ViewerRole,
     WebSocket, WebSocketUpgrade, WorkspaceUpdate, available, json, mpsc, phones,
 };
+use tuki_protocol::{GitAction, GitOperation, RepositoryAction, WorkspaceCommand as Cmd};
+
+struct GitJob {
+    request: Value,
+    key: Option<String>,
+    cancelled: &'static str,
+}
+
+impl GitJob {
+    // Older clients omit the cancellation key. They still need a responsive socket.
+    fn for_command(command: &Cmd, request: &mut Value) -> Option<Self> {
+        use GitOperation::*;
+        let (key, cancelled) = match command {
+            Cmd::Repository {
+                action: RepositoryAction::Clone { job, .. },
+                ..
+            } => (
+                job,
+                "Clone cancelled. Check the destination folder for partial files before retrying.",
+            ),
+            Cmd::Repository {
+                action:
+                    RepositoryAction::Update {
+                        operation: Pull { job, .. } | Fetch { job, .. },
+                        ..
+                    },
+                ..
+            } => (
+                job,
+                "Git cancelled. Remote branches may have updated. Check the checkout before retrying.",
+            ),
+            Cmd::Git {
+                action: GitAction::Commit { job, .. },
+                ..
+            }
+            | Cmd::Repository {
+                action:
+                    RepositoryAction::Update {
+                        operation: Push { job, .. } | Merge { job, .. } | CompleteMerge { job, .. },
+                        ..
+                    },
+                ..
+            } if job.is_some() => (job, "Git cancelled. Check the repository before retrying."),
+            _ => return None,
+        };
+        Some(Self {
+            request: request.take(),
+            key: key.clone(),
+            cancelled,
+        })
+    }
+}
+
 fn failure(id: &Value, error: &(dyn std::error::Error + 'static)) -> Value {
     json!(tuki_protocol::WorkspaceFailure {
         id: id.clone(),
@@ -171,9 +224,8 @@ pub(super) async fn session(
     let mut reply_after_view: Option<Value> = None;
     let mut steering_id = None;
     // Dropping the set on disconnect aborts the child and its Git process group.
-    let mut git_tasks = tokio::task::JoinSet::new();
-    let mut git_job: Option<(Value, String)> = None;
-    use tuki_protocol::{GitAction, GitOperation, RepositoryAction, WorkspaceCommand as Cmd};
+    let mut git_tasks = tokio::task::JoinSet::<crate::runtime::Result<Value>>::new();
+    let mut git_job: Option<GitJob> = None;
     let mut remote_id = None;
     let mut comparison: Option<(Value, String, super::PendingReply)> = None;
     let mut boards = tokio::task::JoinSet::new();
@@ -206,10 +258,12 @@ pub(super) async fn session(
             }
             // Complete checkout validation before handling another command on this
             // socket. A suspended validation can hold the very lock that command needs.
-            while let Some(id) = viewer
-                .pending_actions
-                .iter_mut()
-                .find_map(|(id, pending)| pending.ticket.admitted().then(|| id.clone()))
+            // Revalidation may need the checkout lock. Resume after the job releases it.
+            while git_job.is_none()
+                && let Some(id) = viewer
+                    .pending_actions
+                    .iter_mut()
+                    .find_map(|(id, pending)| pending.ticket.admitted().then(|| id.clone()))
             {
                 let pending = viewer.pending_actions.remove(&id).expect("pending action");
                 let size = pending.size;
@@ -298,11 +352,12 @@ pub(super) async fn session(
                 if !send(&mut ws, reply).await { break }
             }
             Some(result) = git_tasks.join_next() => {
-                let (id, _) = git_job.take().expect("pending Git action");
+                let id = git_job.take().expect("pending Git action").request;
+                refresh |= !viewer.pending_actions.is_empty();
                 if viewer.check_connected().is_err() { continue; }
                 let reply = match result {
                     Ok(Ok(value)) => json!({"id":id,"value":value}),
-                    Ok(Err(message)) => json!({"id":id,"error":message}),
+                    Ok(Err(error)) => failure(&id, error.as_ref()),
                     Err(_) => json!({"id":id,"error":"Git stopped. Check the repository before retrying."}),
                 };
                 if !send(&mut ws, reply).await { break }
@@ -331,36 +386,34 @@ pub(super) async fn session(
                 // A cancellable action belongs only to the requesting socket. Keep receiving
                 // commands while Git runs, including revocation and a matching cancellation.
                 match &command {
-                    Ok(Cmd::CancelGit { job }) if git_job.as_ref().is_some_and(|(_, key)| key == job) => {
-                        let (id, _) = git_job.take().expect("pending Git action");
+                    Ok(Cmd::CancelGit { job }) if git_job.as_ref().and_then(|pending| pending.key.as_ref()) == Some(job) => {
+                        let pending = git_job.take().expect("pending Git action");
                         git_tasks.shutdown().await;
-                        let cancelled = json!({"id":id,"error":"Git cancelled. Check the repository before retrying."});
+                        refresh |= !viewer.pending_actions.is_empty();
+                        let cancelled = json!({"id":pending.request,"error":pending.cancelled});
                         if !send(&mut ws, cancelled).await || !send(&mut ws, json!({"id":req["id"],"value":null})).await {
                             break;
                         }
                         continue;
                     }
                     Ok(Cmd::Git { .. } | Cmd::Repository { .. }) if git_job.is_some() => {
-                        let busy = json!({"id":req["id"],"error":"Wait for Git to finish or cancel the running operation."});
+                        let busy = json!({"id":req["id"],"error":crate::runtime::workspace::GitBusy.to_string()});
                         if !send(&mut ws, busy).await { break }
                         continue;
                     }
-                    Ok(Cmd::Git { action: GitAction::Commit { job: Some(job), .. }, .. }
-                        | Cmd::Repository { action: RepositoryAction::Update {
-                            operation: GitOperation::Push { job: Some(job), .. } | GitOperation::Merge { job: Some(job), .. } | GitOperation::CompleteMerge {job:Some(job), ..}, ..
-                        }, .. }) => {
-                        if uuid::Uuid::parse_str(job).is_err() {
-                            if !send(&mut ws, json!({"id":req["id"],"error":"Invalid Git operation ID."})).await { break }
+                    Ok(action) if let Some(pending) = GitJob::for_command(action, &mut req["id"]) => {
+                        if pending.key.as_ref().is_some_and(|key| uuid::Uuid::parse_str(key).is_err()) {
+                            if !send(&mut ws, json!({"id":pending.request,"error":"Invalid Git operation ID."})).await { break }
                             continue;
                         }
-                        git_job = Some((req["id"].take(), job.clone()));
+                        git_job = Some(pending);
                         let action = command.expect("parsed Git action");
                         let mut caller = Viewer::new(viewer.role.clone(), viewer.output.clone(), viewer.selected.clone(), None);
                         let hub = h.clone();
                         // Other commands on this socket may also need the checkout lock.
                         // Drive Git independently so it can finish and release the lock.
                         git_tasks.spawn(async move {
-                            hub.command(&mut caller, action).await.map_err(|e| e.to_string())
+                            hub.command(&mut caller, action).await
                         });
                         continue;
                     }
@@ -376,7 +429,9 @@ pub(super) async fn session(
                 let result = match command {
                     Ok(command) => tokio::select! {
                         _ = shutdown.wait_for(|stop| *stop) => break,
-                        result = h.command(&mut viewer, command) => result,
+                        result = crate::runtime::workspace::GIT_JOB_PENDING.scope(
+                            git_job.is_some(), h.command(&mut viewer, command)
+                        ) => result,
                     },
                     Err(_) if sensitive => Err("Invalid credential response.".into()),
                     Err(_) if viewer.role.phone().is_some() => Err("Invalid phone command.".into()),
@@ -423,6 +478,7 @@ pub(super) async fn session(
             }
         }
     }
+    drop(git_tasks);
     if let Some(task) = folder_check {
         task.abort();
     }

@@ -1,10 +1,12 @@
 use super::{Value, json, tool};
+use crate::runtime::delegation::{MAX_MODEL_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS};
 
 pub(in crate::runtime::agents::agent_tools) fn definitions() -> Vec<Value> {
     let id = json!({"type":"string","minLength":1,"maxLength":128});
     let limit = json!({"type":"integer","minimum":1,"maximum":100,"default":20});
-    let title = json!({"type":"string","minLength":1,"maxLength":120});
-    let message = json!({"type":"string","minLength":1,"maxLength":32000});
+    let title = json!({"type":"string","minLength":1,"maxLength":MAX_TITLE_CHARS});
+    let message = json!({"type":"string","minLength":1,"maxLength":MAX_TASK_CHARS});
+    let model = json!({"type":"string","minLength":1,"maxLength":MAX_MODEL_CHARS});
     let contract = crate::mcp::output_schema();
     let mut launch = crate::mcp::delegate_definition(true)["inputSchema"].take();
     let properties = launch["properties"]
@@ -59,7 +61,7 @@ pub(in crate::runtime::agents::agent_tools) fn definitions() -> Vec<Value> {
         tool(
             "tuki_thread_launch",
             "Start a linked thread in the same project with independent permissions. Returns a taskId for task_wait or task_status.",
-            json!({"title":title,"message":message,"provider":id,"model":id,"outputSchema":contract}),
+            json!({"title":title,"message":message,"provider":id,"model":model,"outputSchema":contract}),
             &["title", "message"],
         ),
         tool(
@@ -121,7 +123,7 @@ pub(in crate::runtime::agents::agent_tools) fn definitions() -> Vec<Value> {
         definitions.extend([
             tool("tuki_remote_hosts","List connected computers with control access. Use an ID only when authorized to send project work there.",json!({}),&[]),
             tool("tuki_run_remote","Delegate on a linked computer by ID, or use auto only when authorized. Starts an isolated branch at this project's committed HEAD. Push the commit first. A live parent receives a completion notice for an unread result. Never retry an uncertain launch.",json!({
-                "host":id,"title":title,"branch":id,"provider":id,"model":id,"message":message,
+                "host":id,"title":title,"branch":id,"provider":id,"model":model,"message":message,
                 "os":{"enum":["macos","windows","linux"]},"minMemoryMb":{"type":"integer","minimum":0},
                 "tools":{"type":"array","items":{"enum":["git","node","pnpm","cargo","rustc","xcodebuild","python","python3","docker","go","java","swift"]},"maxItems":12}
             }),&["host","branch","provider","title","message"]),

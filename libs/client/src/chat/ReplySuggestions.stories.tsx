@@ -39,7 +39,15 @@ const meta = preview.meta({
     host.chats.setState({
       selected: thread.id,
       chats: { [thread.id]: { ...chat, entries: [list.entry] } },
+      projects: [root, "/projects/maps", "/trees/old-route"],
       projectFolders: [
+        {
+          root: "/trees/old-route",
+          primary: false,
+          id: "trails",
+          name: "Trail map",
+          kind: "worktree",
+        },
         { root, primary: true, id: "trails", name: "Trail map", kind: "external" },
         { root: "/projects/maps", primary: true, id: "maps", name: "Maps", kind: "external" },
       ],
@@ -71,6 +79,7 @@ async function review(user: Pick<typeof userEvent, "click">) {
 export const Review = meta.story({
   play: async ({ userEvent }) => {
     await review(userEvent);
+    await expect(ui().getByLabelText("Project")).not.toHaveTextContent("/trees/old-route");
     await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeEnabled();
     const original = host.chats.getState().chats;
     const second = ui().getByRole("checkbox", { name: "2. Show nearby parks" });

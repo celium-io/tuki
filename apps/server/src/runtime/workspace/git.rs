@@ -120,6 +120,8 @@ pub(super) async fn ls_files(
 ) -> Result<bool> {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let mut cmd = command(root, args, false);
+    // Settlement must stay local. Older Git versions reject --no-lazy-fetch.
+    cmd.env("GIT_NO_LAZY_FETCH", "1");
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
     let mut child = cmd.kill_on_drop(true).spawn()?;
@@ -188,7 +190,7 @@ pub(super) async fn bytes(
     command.wrap(KillOnDrop);
     #[cfg(windows)]
     command.wrap(process_wrap::tokio::CreationFlags(0x08000000));
-    if long {
+    if long || network || args[0] == "merge" {
         #[cfg(windows)]
         command.wrap(process_wrap::tokio::JobObject);
         #[cfg(unix)]

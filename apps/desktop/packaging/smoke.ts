@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { promptPeer } from "@tuki/testing/paths";
 import { execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -25,6 +26,7 @@ import {
   type Page,
   type ElectronApplication,
 } from "@playwright/test";
+import { workspaceWindow } from "../../../e2e/fixtures/desktop-window.ts";
 import { verifyFFmpeg } from "./ffmpeg.ts";
 import { existingServer } from "../src/main/launcher.ts";
 import desktop from "../package.json" with { type: "json" };
@@ -236,10 +238,7 @@ const manifest = {
   files: ["prompt.js"],
 };
 writeFileSync(join(cwd, "package.json"), JSON.stringify(manifest));
-writeFileSync(
-  join(cwd, "prompt.js"),
-  stripTypeScriptTypes(readFileSync("../server/tests/prompt.ts", "utf8")),
-);
+writeFileSync(join(cwd, "prompt.js"), stripTypeScriptTypes(readFileSync(promptPeer, "utf8")));
 const tar = readFileSync(join(cwd, npm("pack", "--silent", "--offline")));
 await using registry = createServer((req, res) => {
   if (req.url === "/peer.tgz") return res.end(tar);
@@ -338,7 +337,7 @@ async function launch<T>(
         false,
       );
     } else assert.equal(menu, undefined);
-    const page = await app.firstWindow({ timeout: 20000 });
+    const page = await workspaceWindow(app, 20_000);
     const review = page.getByRole("dialog", { name: "Context Unifier" });
     if (expectReview) {
       await expect(review.getByText("Off", { exact: true })).toBeVisible();

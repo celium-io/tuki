@@ -1,10 +1,11 @@
-import { mutationShards } from "./mutations.ts";
+import { mutationShards, mutationTool } from "./mutations.ts";
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
 const staticTasks = ["client", "web", "desktop", "e2e", "testing", "packaging", "root"].flatMap(
   (project) => ["format", "lint", "typecheck"].map((task) => project + ":" + task),
 );
+const relayChecks = ["push-relay:format", "push-relay:lint", "push-relay:typecheck"];
 const mobileChecks = ["mobile:format", "mobile:lint", "mobile:typecheck"];
 const serverChecks = ["server:typecheck", "server:format-ts", "server:lint-ts"];
 
@@ -50,6 +51,7 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
     "cli:lint-ts",
     "cli:typecheck",
     ...staticTasks,
+    ...relayChecks,
     ...mobileChecks,
     "mobile:build",
   ].filter(has);
@@ -66,6 +68,8 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
     "cli:test-startup",
     "desktop:test",
     "desktop:test-startup",
+    "push-relay:test",
+    "push-relay:test-deployment",
     "mobile:test",
     "testing:test",
     "e2e:test",
@@ -99,6 +103,7 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
   const ui = has("desktop:coverage-ui");
   return {
     groups,
+    licenses: has("root:licenses-rust") || has("root:licenses-js"),
     sites: ["docs", "website"].filter((site) => has(site + ":performance")),
     coverage: server ? (ui ? "both" : "server") : ui ? "ui" : "none",
     mutations: mutationShards(paths),
@@ -108,20 +113,27 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
 }
 
 const readme =
-  /^(?:(?:apps\/(?:cli|desktop|docs|mobile|server(?:\/notifications)?|web|website)\/|libs\/(?:client|packaging|protocol|testing)\/|e2e\/)?README|DEVELOPMENT)\.md$/;
+  /^(?:(?:apps\/(?:cli|desktop|docs|mobile|push-relay|server|web|website)\/|libs\/(?:client|packaging|protocol|testing)\/|e2e\/)?README|DEVELOPMENT)\.md$/;
 const skill = /^\.agents\/skills\/tuki-(?:client|design|docs|moon|quality|readme)\/SKILL\.md$/;
 const guidance =
   /^(?:AGENTS|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|GOVERNANCE|SECURITY|\.github\/pull_request_template)\.md$/;
 const docsTool =
-  /^\.agents\/skills\/tuki-docs\/scripts\/(?:capture|capture-workspace|compose-workspace|check-preview)\.ts$/;
+  /^\.agents\/skills\/tuki-docs\/scripts\/(?:capture|capture-workspace|compose-workspace)\.ts$/;
+const sitePreview = /^apps\/(?:docs\/tests\/(?:preview|visuals)|website\/tests\/preview)\.ts$/;
+const sharedPreview = /^\.github\/quality\/site-preview\.ts$/;
 const ruleTest =
   /^\.github\/quality\/(?:boundaries|check|plan|repository\/(?:coverage|documentation|guidance|moon|workflows))\.test\.ts$/;
+const cliRust = /^apps\/cli\/(?:src\/.+|tests\/arguments)\.rs$/;
+const cliTest = /^apps\/cli\/tests\/(?:host\.test|journey|package\.test)\.ts$/;
+const smoke = /^apps\/desktop\/packaging\/smoke\.ts$/;
 const source =
   /^(?:apps\/(?:server|desktop)\/(?:src|tests)|libs\/client\/src)\/.+\.(?:rs|sql|js|mjs|cjs|tsx?|css|html|svg|png|json)$/;
 const storybook = /^libs\/client\/\.storybook\/(?:.+\.tsx?|storybook\.lock)$/;
 const testSource =
   /^(?:libs\/testing\/(?:peers\/)?[^/]+|e2e\/(?:.+\.spec|fixtures\/[^/]+|playwright\.config|run)|(?:libs\/client\/src\/.+|apps\/desktop\/src\/.+|apps\/web\/(?:tests\/integration\/[^/]+|tests\/launcher|host))\.test)\.ts$/;
 const web = /^apps\/web\/(?:main\.tsx|(?:host|start|phone)\.ts|index\.html|public\/.+)$/;
+const relay =
+  /^apps\/push-relay\/(?:relay(?:\.test)?\.ts|tests\/(?:deployment\.test|receiver)\.ts|package(?:-lock)?\.json)$/;
 const mobile =
   /^apps\/mobile\/(?:[^/]+\.(?:ts|css|html)|tests\/(?:integration\/)?[^/]+\.test\.ts)$/;
 const native = /^apps\/mobile\/(?:android|ios)\/.+$/;
@@ -145,12 +157,34 @@ function covered(path: string, has: HasTask) {
   const stories = has("desktop:test-storybook") && has("desktop:coverage-ui");
   const storyBuilds = has("client:build-storybook") && has("client:build-storybook-coverage");
   const tooling = ["root:format", "root:lint", "root:typecheck"].every(has);
-  if (docsTool.test(path))
+  if (mutationTool.test(path))
     return (
       tooling &&
-      (!path.endsWith("/check-preview.ts") ||
-        (has("docs:performance") && has("website:performance")))
+      coverage &&
+      has("root:mutations") &&
+      (!path.endsWith("/mutation-target.ts") ||
+        (has("root:test-mutation-cache") && has("root:verify-backend"))) &&
+      has("root:test-quality") &&
+      has("root:test-repository")
     );
+  if (cliRust.test(path))
+    return (
+      ["cli:format", "cli:lint", "cli:test", "root:verify-backend"].every(has) &&
+      coverage &&
+      (path.startsWith("apps/cli/tests/") || (has("cli:build") && cliStartup))
+    );
+  if (cliTest.test(path))
+    return (
+      ["cli:format-ts", "cli:lint-ts", "cli:typecheck", "cli:test-package"].every(has) && cliStartup
+    );
+  if (smoke.test(path))
+    return ["desktop:format", "desktop:lint", "desktop:typecheck", "desktop:test-package"].every(
+      has,
+    );
+  if (docsTool.test(path)) return tooling;
+  if (sharedPreview.test(path))
+    return tooling && coverage && has("docs:performance") && has("website:performance");
+  if (sitePreview.test(path)) return tooling && has(path.split("/")[1] + ":performance");
   if (skill.test(path) || guidance.test(path)) {
     const quality = path === "AGENTS.md" || /tuki-(?:client|moon)\//.test(path);
     return coverage && has("root:test-repository") && (!quality || has("root:test-quality"));
@@ -172,6 +206,19 @@ function covered(path: string, has: HasTask) {
   }
   if (path.startsWith("apps/mobile/tests/integration/"))
     return mobileIntegration && mobileChecks.every(has);
+  if (relay.test(path)) {
+    const deployment = has("push-relay:test-deployment");
+    if (path.endsWith(".json") && !has("root:licenses-js")) return false;
+    if (path.endsWith("package-lock.json")) return deployment;
+    if (!relayChecks.every(has)) return false;
+    if (path.endsWith("relay.test.ts")) return has("push-relay:test");
+    if (path.endsWith("deployment.test.ts")) return deployment;
+    return (
+      has("server:integration-pairing") &&
+      coverage &&
+      (path.endsWith("receiver.ts") || (deployment && has("push-relay:test")))
+    );
+  }
   if (mobile.test(path))
     return (
       mobileChecks.every(has) &&
@@ -212,20 +259,51 @@ function covered(path: string, has: HasTask) {
       return false;
     if (/^libs\/testing\/(?:server|viewer)\.ts$/.test(path) && !browser) return false;
     if (/^libs\/testing\/(?:workspace-rpc|server|viewer|threads|workspace)\.ts$/.test(path))
-      return integration && desktopStartup && has("web:typecheck") && has("mobile:typecheck");
+      return (
+        integration &&
+        desktopStartup &&
+        cliStartup &&
+        has("web:typecheck") &&
+        has("mobile:typecheck")
+      );
     if (path === "libs/testing/paths.ts" || path === "libs/testing/server-environment.ts")
       return (
         integration &&
+        cliStartup &&
         desktopStartup &&
         browser &&
         webStartup &&
         has("web:typecheck") &&
         has("mobile:typecheck")
       );
+    if (path === "libs/testing/peers/capabilities.ts")
+      return integration && desktopStartup && browser && has("root:verify-backend");
+    if (path === "libs/testing/peers/session-options.ts")
+      return (
+        coverage &&
+        browser &&
+        ["agents", "projects", "workflows"].every((area) => has("server:integration-" + area))
+      );
+    if (path === "libs/testing/peers/own-suggestions.ts")
+      return (
+        coverage && has("server:integration-projects") && has("server:integration-conversations")
+      );
+    if (/\/peers\/(?:failures|predictions|prompt|steering|suggestions)\.ts$/.test(path))
+      return (
+        coverage &&
+        browser &&
+        has("server:integration-conversations") &&
+        (!path.endsWith("/prompt.ts") ||
+          (cliStartup && has("cli:test-package") && has("desktop:test-package")))
+      );
     if (path === "libs/testing/peers/app.ts") return has("server:integration-workspace") && browser;
     if (/\/peers\/(?:agent|github)\.ts$/.test(path))
       return integration && desktopStartup && browser;
-    return /\/(?:browser-flow|desktop|phone-browser|scripted-workspace)\.ts$/.test(path) && browser;
+    return (
+      /^e2e\/fixtures\/(?:account|display|question|browser-flow|desktop|phone-browser|scripted-workspace)\.ts$/.test(
+        path,
+      ) && browser
+    );
   }
   if (path.startsWith("libs/client/") && testSource.test(path))
     return has("client:typecheck") && has("client:test") && coverage;
@@ -252,12 +330,11 @@ function covered(path: string, has: HasTask) {
     );
   if (path.startsWith("apps/server/")) {
     return (
-      (path !== "apps/server/tests/prompt.ts" || cliStartup) &&
       (!path.startsWith("apps/server/src/") || (cliStartup && webStartup)) &&
       has("root:verify-backend") &&
       coverage &&
       has("root:mutations") &&
-      (/^apps\/server\/tests\/.+\.rs$/.test(path) ||
+      (/^apps\/server\/tests\/(?:.+\.rs|agent\.ts|extensions\.ts)$/.test(path) ||
         ((featureSuites(path) ?? integrations).every(has) && desktopStartup && browser))
     );
   }
@@ -310,6 +387,9 @@ function affectedTasks(paths: string[], cwd: string) {
     "LC_ALL",
     "RUNNER_OS",
     "RUNNER_ARCH",
+    "GITHUB_ACTIONS",
+    "RUNNER_ENVIRONMENT",
+    "TUKI_TEST_INSTALLER",
     "TUKI_CHECK_RUNTIME",
     "TUKI_MOBILE_PUSH",
     "TUKI_COVERAGE",
@@ -333,6 +413,7 @@ function affectedTasks(paths: string[], cwd: string) {
 
 // These modules live under src but are only compiled under #[cfg(test)].
 const rustTests = new Set([
+  "apps/cli/src/agents/tests.rs",
   "apps/cli/src/service/tests.rs",
   "apps/cli/src/update/tests.rs",
   "apps/server/src/app_definition/tests.rs",
@@ -354,14 +435,17 @@ function nonShippingPath(path: string) {
   return (
     readme.test(path) ||
     guidance.test(path) ||
+    sitePreview.test(path) ||
+    sharedPreview.test(path) ||
     guide.test(path) ||
     site.test(path) ||
     mobile.test(path) ||
     native.test(path) ||
-    /^apps\/server\/notifications\/relay(?:\.test)?\.ts$/.test(path) ||
+    relay.test(path) ||
     testSource.test(path) ||
     /^apps\/(cli|desktop|server)\/tests\//.test(path) ||
     storybook.test(path) ||
+    path === "libs/testing/npm-packages.json" ||
     path === "apps/desktop/packaging/smoke.ts"
   );
 }
@@ -407,9 +491,10 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
     return select(() => true, undefined, reuse);
   }
   if (!base || !head || ![base, head].every((sha) => /^[0-9a-f]{40}$/.test(sha)))
-    return full("no PR comparison");
+    return full("no verified comparison");
   const options = { cwd, encoding: "utf8", stdio: "pipe" } as const;
   try {
+    execFileSync("git", ["merge-base", "--is-ancestor", base, head], options);
     const diff = execFileSync(
       "git",
       ["diff", "--name-status", "--no-renames", "-z", base, head],
@@ -425,6 +510,12 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
         return full("move, deletion or ambiguous path");
       // The always-on repository job already runs the README assertions.
       if (readme.test(path)) continue;
+      if (
+        /(^|\/)(?:package\.json|Cargo\.toml|Cargo\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|deny\.toml)$/.test(
+          path,
+        )
+      )
+        return full("dependency or license input");
       // These inputs require all tests but cannot change untracked client
       // tooling. Check every path before permitting archive reuse.
       if (/^libs\/protocol\/(?:src\/.+\.rs|bindings\/.+\.ts)$/.test(path)) {
@@ -433,10 +524,15 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
       }
       if (
         ![
+          cliRust,
+          cliTest,
+          smoke,
+          mutationTool,
           source,
           testSource,
           storybook,
           web,
+          relay,
           mobile,
           native,
           guide,
@@ -444,6 +540,8 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
           skill,
           guidance,
           docsTool,
+          sitePreview,
+          sharedPreview,
           ruleTest,
         ].some((pattern) => pattern.test(path))
       )

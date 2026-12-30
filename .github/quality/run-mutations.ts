@@ -347,6 +347,17 @@ exerciseNodeMutation({
   root: "apps/web",
   file: "host.ts",
   spec: "host.test.ts",
+  name: "a paired listener keeps its configured port when it matches the saved local port",
+  from: "phoneUnavailable: current.phoneUnavailable,",
+  to: "phoneUnavailable: false,",
+  message: "reuse must preserve the phone outage",
+});
+
+exerciseNodeMutation({
+  group: "web-host",
+  root: "apps/web",
+  file: "host.ts",
+  spec: "host.test.ts",
   name: "the local web port survives restarts and a temporary conflict",
   from: "if (!preferred) {",
   to: "{",
@@ -643,6 +654,7 @@ for (const path of [
   "apps/server/build.rs",
   "apps/server/src",
   "apps/server/tests",
+  "libs/testing/peers/capabilities.ts",
   "libs/protocol/Cargo.toml",
   "libs/protocol/src",
 ])
@@ -829,7 +841,7 @@ if (selected("app-storage")) {
 
   const query = join(copy.path, "apps/server/src/mcp/apps/query.rs");
   const lookup = readFileSync(query, "utf8");
-  const active = 'if record["trashed"] != false {';
+  const active = "if record.trashed {";
   const deleted = "mcp::apps::tests::deleted_records_are_unavailable_even_to_views_with_delete";
   const visibility = "active app record check";
   assert.equal(lookup.split(active).length, 2, "Update mutation target for " + visibility);
@@ -1557,7 +1569,7 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
-  file: "runtime/conversations/queue.rs",
+  file: "runtime/conversations/queue/dispatch.rs",
   from: "prompt: self.outgoing_prompt(queued.prompt.clone(), position),",
   to: 'prompt: Prompt { text: "stale draft".into(), ..queued.prompt.clone() },',
   suite: "prompt",
@@ -1695,7 +1707,7 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
-  file: "runtime/conversations/queue.rs",
+  file: "runtime/conversations/queue/submit.rs",
   from: "(None, None) => None,",
   to: "(None, _) => None,",
   suite: "prompt",
@@ -1707,7 +1719,7 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
-  file: "runtime/conversations/queue.rs",
+  file: "runtime/conversations/queue/submit.rs",
   from: "draft.provider != self.meta.provider || draft.handoff != self.handoff_position()",
   to: "false",
   suite: "prompt",
@@ -1861,7 +1873,7 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
-  file: "runtime/conversations/queue.rs",
+  file: "runtime/conversations/queue/submit.rs",
   from: /self\.chat\s*\.next_model\s*\.clone\(\)\s*\.or_else\(\|\| self\.queued_selection\(\)\),/,
   to: "None,",
   suite: "session-options",
@@ -1929,12 +1941,21 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
-  file: "runtime/conversations/queue.rs",
+  file: "runtime/conversations/queue/attachments.rs",
   from: /self\.outbox_mut\(\)\.queue\.pop_back\(\);(?=\s+return Err\(error\);\s+\}\s+return Ok)/,
   to: "",
   suite: "queue",
   pattern: "^a rejected attachment write cannot append a queued send or change a draft$",
   messages: ["Rejected copy must leave the original queue intact"],
+});
+
+exerciseClientMutation({
+  file: "runtime/conversations/queue/submit.rs",
+  from: "self.meta.draft_generation = generation;",
+  to: "",
+  suite: "queue",
+  pattern: "^a rejected attachment write cannot append a queued send or change a draft$",
+  messages: ["A refused queued send must leave the draft generation available for retry"],
 });
 
 exerciseClientMutation({
@@ -1947,7 +1968,7 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
-  file: "runtime/conversations/queue.rs",
+  file: "runtime/conversations/queue/review.rs",
   from: "|| !self.outbox.images.iter().map(|item| &item.id).eq(ids)",
   to: "",
   suite: "diff-comments",
@@ -1956,7 +1977,7 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
-  file: "runtime/conversations/queue.rs",
+  file: "runtime/conversations/queue/review.rs",
   from: "self.outbox_mut().images.pop();",
   to: "",
   suite: "diff-comments",
@@ -1965,7 +1986,7 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
-  file: "runtime/conversations/queue.rs",
+  file: "runtime/conversations/queue/review.rs",
   from: "find(|(key, _)| key == &id)",
   to: "find(|_| false)",
   suite: "diff-comments",
@@ -1974,7 +1995,7 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
-  file: "runtime/conversations/queue.rs",
+  file: "runtime/conversations/queue/review.rs",
   from: "current.as_ref() == Some(&version)",
   to: "true || current.as_ref() == Some(&version)",
   suite: "diff-comments",
@@ -1992,7 +2013,7 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
-  file: "runtime/conversations/queue.rs",
+  file: "runtime/conversations/queue/submit.rs",
   from: ".map(|f| f.at)",
   to: ".map(|_| end)",
   suite: "queue",

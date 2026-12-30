@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { serverTests } from "@tuki/testing/paths";
+import { peersDir } from "@tuki/testing/paths";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import type { ScheduleSpec, ScheduledTask } from "@tuki/protocol";
@@ -444,7 +444,7 @@ test("scheduled runs confirm the saved model before dispatch and fail unsent on 
         name: "Scheduled review",
         enabled: true,
         version: "1",
-        command: [process.execPath, join(serverTests, "session-options.ts"), "v2-" + scenario],
+        command: [process.execPath, join(peersDir, "session-options.ts"), "v2-" + scenario],
         env: {},
       },
     });

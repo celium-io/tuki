@@ -331,6 +331,7 @@ export const NoLocalProviders = meta.story({
     scan.mockRejectedValueOnce(new Error("Search interrupted"));
     window.tuki.agents.detect = scan;
     window.tuki.agents.useDetected = fn();
+    window.tuki.agents.install = fn(window.tuki.agents.install).mockResolvedValueOnce("cancelled");
   },
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
@@ -339,7 +340,10 @@ export const NoLocalProviders = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Refresh" }));
     await expect(window.tuki.agents.detect).toHaveBeenCalledTimes(2);
     await expect(canvas.getByText(/Add an agent below/)).toBeVisible();
-    await expect(await canvas.findByRole("button", { name: "Install" })).toBeEnabled();
+    await userEvent.click(await canvas.findByRole("button", { name: "Install" }));
+    await expect(window.tuki.agents.install).toHaveBeenCalledWith("example", "1.2.0");
+    await expect(canvas.getByRole("button", { name: "Install" })).toBeEnabled();
+    await expect(canvas.queryByText("Example 1.2.0 installed.")).toBeNull();
     await expect(canvas.queryByRole("alert")).toBeNull();
   },
 });
@@ -404,16 +408,25 @@ export const BackgroundInstallation = meta.story({
 
 export const UpdateRetry = meta.story({
   beforeEach() {
-    window.tuki.agents.install = fn(window.tuki.agents.install).mockRejectedValueOnce(
-      new Error("The update was interrupted."),
-    );
+    window.tuki.agents.install = fn(window.tuki.agents.install)
+      .mockResolvedValueOnce("cancelled")
+      .mockRejectedValueOnce(new Error("The update was interrupted."));
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Update" }));
+    await expect(window.tuki.agents.install).toHaveBeenCalledExactlyOnceWith(
+      "example",
+      "1.2.0",
+      agent.revision,
+    );
+    await expect(canvas.getByText(/1.2.0 available/)).toBeVisible();
+    await expect(canvas.queryByText("Example 1.2.0 installed.")).toBeNull();
+    await expect(canvas.queryByRole("alert")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Update" }));
     await expect(await canvas.findByRole("alert")).toHaveTextContent("The update was interrupted.");
     await expect(canvas.getByText(/1.2.0 available/)).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Update" }));
-    await expect(window.tuki.agents.install).toHaveBeenCalledTimes(2);
+    await expect(window.tuki.agents.install).toHaveBeenCalledTimes(3);
     await expect(window.tuki.agents.install).toHaveBeenLastCalledWith(
       "example",
       "1.2.0",

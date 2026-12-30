@@ -5,14 +5,17 @@ import { alertMode } from "../transport/notifications";
 import { linkedAlert } from "../model/linkedHosts";
 import { useStore } from "zustand";
 import { HostContext, useHost, type Host } from "./host";
+import { UnsavedEdits } from "./UnsavedEdits";
 import type { HostDirectory, LinkedHost } from "../model/linkedHosts";
 
 type Session = ReturnType<NonNullable<Host["openLink"]>> & {
   revision: string;
+  name: string;
   opening?: { thread?: string };
 };
 type Switcher = {
   home: Host;
+  offlineEdits?: ReactNode;
   directory?: HostDirectory;
   hidden: Set<string>;
   hide: (id: string) => void;
@@ -213,7 +216,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
             setActive((old) => (old === connection.host ? home : old));
             setEnded({ id, name: home.chats.getState().hosts?.linked.get(id)?.name ?? row.name });
           });
-          session = { ...connection, revision, opening: { thread } };
+          session = { ...connection, name: row.name, revision, opening: { thread } };
           sessions.current.set(id, session);
         }
         try {
@@ -290,8 +293,26 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
     });
   }
 
+  // An offline viewer still owns its private edits but cannot be selected.
+  // Offer only local recovery, scoped to the same control grant.
+  const offlineEdits =
+    shown === home &&
+    Array.from(sessions.current, ([id, session]) => {
+      const row = directory?.linked.get(id);
+      if (
+        row
+          ? row.control !== session.revision || row.status === "ended" || row.status === "replaced"
+          : !disconnected
+      )
+        return null;
+      return (
+        <HostContext key={id} value={session.host}>
+          <LinkedEdits name={row?.name ?? session.name} available={row?.status === "connected"} />
+        </HostContext>
+      );
+    });
   return (
-    <Switch value={{ home, directory, hidden, hide, open, pending }}>
+    <Switch value={{ home, directory, hidden, hide, open, pending, offlineEdits }}>
       <HostContext key={shown.id} value={shown}>
         {children}
       </HostContext>
@@ -328,6 +349,22 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
         </div>
       )}
     </Switch>
+  );
+}
+
+function LinkedEdits({ name, available }: { name: string; available: boolean }) {
+  const disconnected = useStore(useHost().chats, (state) => state.disconnected);
+  if (available && !disconnected) return null;
+  return <UnsavedEdits label={"Unsaved edits · " + name} />;
+}
+
+export function ViewerEdits() {
+  const state = useSwitcher();
+  return (
+    <>
+      <UnsavedEdits />
+      {state?.offlineEdits}
+    </>
   );
 }
 

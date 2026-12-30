@@ -1,5 +1,5 @@
 import { recoverable } from "../host/recovery";
-import { ExpiryWarning } from "../phone/Expiry";
+import { WorkspaceAccess, useWorkspaceAlerts } from "./WorkspaceAlerts";
 import {
   Suspense,
   useCallback,
@@ -27,7 +27,6 @@ import {
   Plus,
   Search,
   Settings2,
-  X,
 } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { FilePicker } from "../FilePicker";
@@ -36,7 +35,6 @@ import { restoreFiles } from "../workspace/fileTabs";
 import { WorkspacePanel } from "../workspace";
 import { AgentMessageApproval } from "../workspace/AgentMessageApproval";
 import { GithubApproval } from "../workspace/GithubApproval";
-import { AgentChanges } from "./AgentChanges";
 import { PreferencesPage, usePreferences } from "../preferences";
 import { useAppearance } from "../preferences/appearance";
 import { phraseSlot, pressPhrase } from "../chat/phraseKeys";
@@ -120,7 +118,9 @@ export function App() {
   return (
     <>
       <HostSwitcher>
-        <Workspace terminalHost={terminalHost} showTerminal={setPanel} />
+        <WorkspaceAccess>
+          <ConnectedWorkspace terminalHost={terminalHost} showTerminal={setPanel} />
+        </WorkspaceAccess>
       </HostSwitcher>
       <Terminals
         host={terminalHost}
@@ -130,32 +130,6 @@ export function App() {
         toggleTerminal={() => panel?.close()}
       />
     </>
-  );
-}
-
-function Workspace(props: React.ComponentProps<typeof ConnectedWorkspace>) {
-  const drafts = useChats((s) => s.expiredDrafts);
-  const selected = useChats((s) => s.selected);
-  if (!drafts) return <ConnectedWorkspace {...props} />;
-  return (
-    <main className="expired-viewer">
-      <h1>This link has expired</h1>
-      <p role="alert">
-        Copy any unsent text below, then open a fresh link from the computer running Tuki. Changes
-        in this tab can no longer be saved.
-      </p>
-      {drafts.map((t) => (
-        <label key={t.id}>
-          {t.title}
-          <textarea
-            aria-label={t.id === selected ? "Message" : t.title}
-            readOnly
-            value={t.draft}
-            rows={4}
-          />
-        </label>
-      ))}
-    </main>
   );
 }
 
@@ -175,7 +149,6 @@ function ConnectedWorkspace({
     attachImages,
     continueThread,
     disconnect,
-    dismissError,
     forkThread,
     listSessions,
     newScratch,
@@ -190,13 +163,6 @@ function ConnectedWorkspace({
   } = useChatActions();
   const { manageHost, terminal: canOpenTerminal } = host.platform.capabilities;
   const selected = useChats((s) => s.selected);
-  const error = useChats((s) => s.error);
-  const warning = useChats((s) => s.hostWarning);
-  const [backupError, setBackupError] = useState<string>();
-  useEffect(() => {
-    setBackupError(undefined);
-    return host.platform.backups?.onDailyError?.(setBackupError);
-  }, [host]);
   const disconnected = useChats((s) => s.disconnected);
   const thread = useChats((s) => s.threads[selected]);
   const chat = useChats((s) => s.chats[selected]);
@@ -212,6 +178,7 @@ function ConnectedWorkspace({
   const navigation = useNavigation(selected, !!manageHost);
   const { page, setPage, view, heading, showProjects, setShowProjects, showChat, navigate } =
     navigation;
+  const { error, errorStrip } = useWorkspaceAlerts(() => setPage("settings"));
   const size = useSyncExternalStore(subscribeLayout, layoutSize);
   const compact = size === "compact";
   const panel = useSidePanel(selected, compact && !!host.id);
@@ -314,7 +281,8 @@ function ConnectedWorkspace({
         break;
     }
   }, [start, thread, setWorktrees, panel.create, forkThread, continueThread]);
-  const folds = useState<string[]>([]);
+  const [folded, setFolded] = useState<string[]>([]);
+  const folds = useMemo(() => [folded, setFolded] as const, [folded]);
   const [sidebar, setSidebar] = useState(true);
   const openBeside = useCallback(
     (id: string) => {
@@ -534,36 +502,6 @@ function ConnectedWorkspace({
     ? agents.filter((a) => a.id !== thread.provider)
     : [];
   const canRunActions = manageHost && canCreate && !scratch && !thread.worktreeProposal;
-  const errorStrip = (
-    <>
-      {manageHost && <AgentChanges />}
-      <ExpiryWarning expires={host.platform.pairedHost?.expires} />
-      {warning && (
-        <div className="error-strip" role="alert">
-          {warning}
-        </div>
-      )}
-      {backupError && (
-        <div className="error-strip" role="alert">
-          {backupError}
-          <button className="soft-btn" onClick={() => setPage("settings")}>
-            Settings
-          </button>
-          <IconButton
-            title="Dismiss backup warning"
-            icon={X}
-            run={() => setBackupError(undefined)}
-          />
-        </div>
-      )}
-      {error && (
-        <div className="error-strip" role="alert">
-          {error}
-          <IconButton title="Dismiss" icon={X} run={dismissError} />
-        </div>
-      )}
-    </>
-  );
   const onRunProject =
     canRunActions && !host.id && host.platform.capabilities.openLinks
       ? () => setProjectActions({ threadId: selected, root: thread.workspace, launch: true })

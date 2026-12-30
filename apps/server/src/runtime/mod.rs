@@ -1,5 +1,6 @@
 //! Shared state and coordination for long-lived sessions and independent viewers.
 mod agents;
+mod apps;
 mod automation;
 mod backup;
 mod boards;
@@ -36,6 +37,9 @@ use axum::{
     routing::{get, post},
 };
 use conversations::Thread;
+pub(crate) use conversations::delegation::{
+    MAX_MODEL_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS, validate_task,
+};
 use conversations::{delegation, history, predictions};
 use preferences::LabFeature;
 pub(crate) use projects::worktrees;
@@ -111,7 +115,7 @@ impl Drop for RemoteTask {
 struct Data {
     jobs: Arc<Jobs>,
     apps_revision: String,
-    app_chats: HashMap<String, viewers::app_chat::Turn>,
+    app_chats: HashMap<String, apps::Turn>,
     resource_revision: String,
     startup_thread: Option<StartupThread>,
     action_reviews: HashMap<String, project_actions::Review>,
