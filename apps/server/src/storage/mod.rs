@@ -282,6 +282,16 @@ pub enum Operation {
         data: Option<tuki_protocol::ProjectResource>,
         previous: Option<String>,
     },
+    HomeDraft {
+        request: String,
+        fingerprint: String,
+    },
+    CreateHomeDraft {
+        request: String,
+        fingerprint: String,
+        thread: Value,
+        folder: Option<tuki_protocol::ProjectFolder>,
+    },
     RegisterFolder {
         folder: tuki_protocol::ProjectFolder,
         thread: Option<Value>,

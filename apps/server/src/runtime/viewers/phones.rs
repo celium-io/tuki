@@ -375,6 +375,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         | Cmd::Phones {
             action: PhoneAction::Forget,
         }
+        | Cmd::OpenHomeDraft { .. }
         | Cmd::NewScratch { .. }
         | Cmd::NewThread {
             parent_id: None, ..

@@ -13,6 +13,7 @@ import { flushSync } from "react-dom";
 import { createStore } from "zustand";
 import { ArrowDown, ArrowUp, Eye, EyeOff, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { HomePlacement, HomeSection } from "@tuki/protocol";
+import { ReplyLost } from "../platform/platform";
 import { primaryRoot } from "../model/projects";
 import { arrangeHome, homeSections, homeThreads, moveSection } from "../model/home";
 import { useChats, useChatActions } from "../chat/store";
@@ -40,10 +41,10 @@ const useLayoutSave = hostStore(layoutSave);
 
 function NewPrompt() {
   const host = useHost();
-  const { draftThread } = useChatActions();
+  const { openHomeDraft } = useChatActions();
   const id = useId();
-  const [draft, write] = useHomePrompt("home");
-  const { text = "", pending, error } = draft ?? {};
+  const [draft, write, currentDraft] = useHomePrompt("home");
+  const { text = "", pending, error, submission } = draft ?? {};
   const blank = useBlankPrompt();
   const projects = useProjectChoices();
   const current = useChats((s) => s.threads[s.selected]?.workspace);
@@ -56,23 +57,33 @@ function NewPrompt() {
     draft?.root ?? blank.root ?? (current && projects.includes(current) ? current : "");
   const closed = chosen !== "" && !projects.includes(chosen);
   const ready = !!text.trim() && !pending && !disconnected && !closed;
+  const retry = submission?.text === text && submission.root === chosen;
   function edit(text: string, root: string) {
     if (pending) return;
     if (!text || blank.root !== undefined)
       blankPrompt(host).setState({ root: text ? undefined : root });
-    write(text ? { text, root } : undefined);
+    write(text ? { text, root, submission } : undefined);
   }
   async function start() {
-    if (!ready || !draft) return;
+    if (!ready || !draft || currentDraft() !== draft) return;
+    const attempt = retry ? submission : { text, root: chosen, requestId: crypto.randomUUID() };
     const opening = { text, root: chosen, pending: true };
-    write(opening);
+    write(opening, draft);
     try {
-      const thread = await draftThread(chosen || undefined, text);
-      if (typeof thread !== "string" || !thread.trim())
-        throw new Error("Check your threads. Tuki couldn't confirm which thread opened.");
+      const thread = await openHomeDraft(chosen || null, text, attempt.requestId);
+      if (typeof thread !== "string" || !thread.trim()) throw new ReplyLost();
       write(undefined, opening);
     } catch (reason) {
-      write({ text, root: chosen, error: message(reason) }, opening);
+      const lost = reason instanceof ReplyLost;
+      write(
+        {
+          text,
+          root: chosen,
+          error: lost ? "Tuki couldn’t confirm whether the thread opened." : message(reason),
+          submission: lost ? attempt : retry ? { ...attempt, refused: true } : undefined,
+        },
+        opening,
+      );
     }
   }
   return (
@@ -118,16 +129,29 @@ function NewPrompt() {
           ))}
         </select>
         <button className="primary-btn" disabled={!ready}>
-          {pending ? "Opening…" : "Open thread"}
+          {pending ? "Opening…" : retry ? "Retry opening" : "Open thread"}
         </button>
       </div>
       <small id={id}>
-        Your prompt opens in a new thread. Nothing is sent until you press Send.
+        {submission && !pending
+          ? retry
+            ? "Retry opens the original thread if it exists. Nothing is sent."
+            : "You changed the prompt or project. Open thread starts a separate draft."
+          : "Your prompt opens in a new thread. Nothing is sent until you press Send."}
       </small>
       {closed ? (
         <p role="alert">Choose another project or No Project to open this prompt.</p>
       ) : (
         error && <p role="alert">{error}</p>
+      )}
+      {retry && submission.refused && !pending && (
+        <button
+          type="button"
+          className="soft-btn"
+          onClick={() => write({ text, root: chosen }, draft)}
+        >
+          Use as a new prompt
+        </button>
       )}
     </form>
   );
