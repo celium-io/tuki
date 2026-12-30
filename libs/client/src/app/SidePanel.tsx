@@ -38,6 +38,7 @@ import {
 import { ariaKeys, menuKeys } from "../platform/keys";
 import { ShortcutLabel } from "../ShortcutLabel";
 import { IconButton } from "./IconButton";
+import { preserveNewFocus } from "./focusPrompt";
 import { TaskDependencies, taskLabels } from "./TaskDependencies";
 import { Activity } from "../chat/Timeline";
 import { useAgents } from "../agents/agents";
@@ -48,6 +49,8 @@ import { Github } from "../workspace/Github";
 import { busy, useChats, type Conversation, useChatActions } from "../chat/store";
 import "./side-panel.css";
 import { hostKey, useHost, type Host } from "../host/host";
+import { hasWork } from "../model/model";
+import { hasBoardRecord } from "../whiteboard/sketches";
 
 const tools = {
   details: "Thread details",
@@ -127,7 +130,7 @@ function withoutTimelines(layouts: Record<string, Layout>) {
 
 export function useSidePanel(selected: string, startInChat = false) {
   const host = useHost();
-  const { closeSideChat, newSideChat, watchThread } = useChatActions();
+  const { discardUnusedSideChat, newSideChat, watchThread } = useChatActions();
   const threads = useChats((s) => s.threads);
   const scratch = useFolder(threads[selected]?.workspace)?.kind === "scratch";
   const profiler = usePreferences((s) => s.labThreadProfiler);
@@ -155,6 +158,13 @@ export function useSidePanel(selected: string, startInChat = false) {
       threads[id]?.workspace === threads[selected]?.workspace);
   const tabs = layout.tabs.filter(visible);
   const active = layout.active && tabs.includes(layout.active) ? layout.active : undefined;
+  const sidebarButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<string | null>(null);
+  // In compact layouts the opener is hidden until the panel has actually closed.
+  useLayoutEffect(() => {
+    if (!active && returnFocus.current === selected) sidebarButton.current?.focus();
+    returnFocus.current = null;
+  }, [active, selected]);
   const watching = active && !isTool(active) ? active : null;
   const previous = useRef<string | null>(null);
   useEffect(() => {
@@ -202,19 +212,31 @@ export function useSidePanel(selected: string, startInChat = false) {
     },
     [host, selected, handoffPosition, newSideChat, open],
   );
+  function dismiss() {
+    returnFocus.current = selected;
+    open();
+  }
   function close(id: string) {
     const next = tabs.filter((tab) => tab !== id);
-    const neighbor = next[Math.min(tabs.indexOf(id), next.length - 1)];
+    if (!next.length) returnFocus.current = selected;
+    const target = active === id ? next[Math.min(tabs.indexOf(id), next.length - 1)] : active;
     setLayouts((all) => ({
       ...all,
-      [selected]: { tabs: next, active: active === id ? neighbor : active },
+      [selected]: { tabs: next, active: target },
     }));
-    if (threads[id]?.sideChat) void closeSideChat(id);
+    const thread = threads[id];
+    if (thread?.sideChat && !hasWork(thread) && !hasBoardRecord(host, id))
+      void discardUnusedSideChat(id);
+    return target;
   }
   const saved = Object.values(threads)
     .filter((t) => t.sideChat && t.parentId === selected && !t.archived)
     .sort((a, b) => b.updated - a.updated);
+  const labels = panelLabels(saved, tabs, threads);
   return {
+    sidebarButton,
+    dismiss,
+    labelFor: (id: string) => (isTool(id) ? tools[id] : labels.get(id)!),
     tabs,
     active,
     watching,
@@ -232,6 +254,34 @@ export function useSidePanel(selected: string, startInChat = false) {
 type Panel = ReturnType<typeof useSidePanel>;
 function title(t: Thread) {
   return t.sideChat && t.title === "New thread" ? "Side chat" : t.title;
+}
+
+const panelActions = new Set([...Object.values(tools), "New side chat", "Project actions"]);
+
+function panelLabels(saved: Thread[], tabs: string[], threads: Record<string, Thread>) {
+  const labels = new Map<string, string>();
+  if (!saved.length && tabs.every(isTool)) return labels;
+  const groups = new Map<string, string[]>();
+  for (const id of new Set([...saved.map((chat) => chat.id), ...tabs])) {
+    if (isTool(id)) continue;
+    const name = title(threads[id]!);
+    labels.set(id, name);
+    const group = groups.get(name);
+    if (group) group.push(id);
+    else groups.set(name, [id]);
+  }
+  for (const [name, ids] of groups) {
+    if (ids.length === 1 && !panelActions.has(name)) continue;
+    // Keep the distinguishing part visible when the title is truncated.
+    let length = 4;
+    while (new Set(ids.map((id) => id.slice(0, length))).size < ids.length) length++;
+    for (const id of ids) {
+      let label = "#" + id.slice(0, length) + " " + name;
+      while (groups.has(label)) label = "#" + label;
+      labels.set(id, label);
+    }
+  }
+  return labels;
 }
 
 function ChatIcon({ thread }: { thread: Thread }) {
@@ -458,7 +508,7 @@ export function ThreadDetails({ panel }: { panel: Panel }) {
           {saved.map((side) => (
             <button key={side.id} className="detail-link" onClick={() => open(side.id)}>
               <ChatIcon thread={side} />
-              <span dir="auto">{title(side)}</span>
+              <span dir="auto">{panel.labelFor(side.id)}</span>
             </button>
           ))}
         </section>
@@ -524,10 +574,7 @@ export function SideMenu({
           className="popup side-menu"
           sideOffset={6}
           align="end"
-          onCloseAutoFocus={(event) => {
-            // The menu can finish closing after an arrow key already moved focus.
-            if (document.activeElement?.matches(".panel-tab")) event.preventDefault();
-          }}
+          onCloseAutoFocus={preserveNewFocus}
         >
           <Menu.Item
             aria-keyshortcuts={ariaKeys("Ctrl+Shift+N")}
@@ -569,14 +616,15 @@ export function SideMenu({
               {saved.map((t) => (
                 <Menu.Item
                   key={t.id}
-                  title={title(t)}
+                  title={panel.labelFor(t.id)}
+                  textValue={title(t) + " " + t.id}
                   onClick={(event) => {
                     if (event.ctrlKey || event.metaKey) void selectThread(t.id);
                     else open(t.id);
                   }}
                 >
                   <ChatIcon thread={t} />
-                  <span dir="auto">{title(t)}</span>
+                  <span dir="auto">{panel.labelFor(t.id)}</span>
                 </Menu.Item>
               ))}
             </>
@@ -588,9 +636,15 @@ export function SideMenu({
 }
 
 export function PanelTabs({ panel }: { panel: Panel }) {
-  const { tabs, active, threads, close, open } = panel;
+  const { tabs, active, threads, close, open, labelFor } = panel;
   const strip = useRef<HTMLDivElement>(null);
-  const labelFor = (id: string) => (isTool(id) ? tools[id] : title(threads[id]!));
+  function focusTab(index: number) {
+    strip.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
+  }
+  function closeTab(id: string) {
+    const target = close(id);
+    if (target) focusTab(tabs.indexOf(target));
+  }
   useLayoutEffect(() => {
     if (active === "details" || active === "timeline")
       strip.current
@@ -623,18 +677,16 @@ export function PanelTabs({ panel }: { panel: Panel }) {
                 tabIndex={id === active ? 0 : -1}
                 onClick={() => open(id)}
                 onKeyDown={(e) => {
-                  const buttons = strip.current?.querySelectorAll<HTMLElement>('[role="tab"]');
                   if (e.key === "Delete") {
                     e.preventDefault();
-                    (buttons?.[index + 1] ?? buttons?.[index - 1])?.focus();
-                    close(id);
+                    closeTab(id);
                     return;
                   }
                   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
                   e.preventDefault();
                   const next =
                     (index + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-                  buttons?.[next]?.focus();
+                  focusTab(next);
                   open(tabs[next]);
                 }}
               >
@@ -646,12 +698,16 @@ export function PanelTabs({ panel }: { panel: Panel }) {
         </div>
         {tabs.map((id, index) => (
           <div key={id} className="panel-tab-close" style={{ gridColumn: index + 1 }}>
-            <IconButton icon={X} title={"Close " + labelFor(id) + " tab"} run={() => close(id)} />
+            <IconButton
+              icon={X}
+              title={"Close " + labelFor(id) + " tab"}
+              run={() => closeTab(id)}
+            />
           </div>
         ))}
       </div>
       <SideMenu panel={panel} mode="add" />
-      <IconButton icon={PanelRightClose} title="Close panel" run={() => open()} />
+      <IconButton icon={PanelRightClose} title="Close panel" run={panel.dismiss} />
     </div>
   );
 }

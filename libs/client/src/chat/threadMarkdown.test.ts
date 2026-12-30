@@ -5,7 +5,7 @@ import { toString } from "mdast-util-to-string";
 import { createHost } from "../host/host.ts";
 import type { Entry, Thread } from "../model/model.ts";
 import type { Platform } from "../platform/platform.ts";
-import { saveMarkdown } from "./history.ts";
+import { exportMarkdown } from "./history.ts";
 import { threadMarkdown } from "./threadMarkdown.ts";
 
 const thread: Thread = {
@@ -55,8 +55,8 @@ test("a revoked host cannot finish sharing after the formatter loads", async () 
       }) as Platform,
   );
   const entries: Entry[] = [{ ...row, type: "agent", text: "```js\nlet blue = 1" }];
-  await saveMarkdown(host, thread, entries);
-  const pending = saveMarkdown(host, thread, entries);
+  await exportMarkdown(host, thread, entries);
+  const pending = exportMarkdown(host, thread, entries);
   host.lifetime.abort();
   await pending;
   assert.deepEqual(files, ["# Examples\n\n## Claude Code\n\n```js\nlet blue = 1\n```"]);

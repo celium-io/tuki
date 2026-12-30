@@ -1,4 +1,5 @@
-import { delegationNotice, type Thread } from "../model/model";
+import { delegationNotice, type Entry, type Thread } from "../model/model";
+import { exportMarkdown } from "./history";
 import type { Conversation } from "../model/state";
 import type { Provider } from "../platform/session";
 import type {
@@ -87,6 +88,22 @@ export const chatActions = perHost((host: Host) => {
         check();
       })
       .catch(report);
+  }
+  function dismissExportError(threadId: string) {
+    const exportErrors = new Map(host.chats.getState().exportErrors);
+    exportErrors.delete(threadId);
+    host.chats.setState({ exportErrors });
+  }
+  async function saveMarkdown(thread: Thread, entries: Entry[]) {
+    const threadId = thread.id;
+    const previous = host.chats.getState().exportErrors?.get(threadId);
+    const result = await exportMarkdown(host, thread, entries).catch(() => "failed");
+    const { exportErrors } = host.chats.getState();
+    if (result === "failed") {
+      host.chats.setState({ exportErrors: new Map(exportErrors).set(threadId, Symbol()) });
+    } else if (result === "saved" && previous && exportErrors?.get(threadId) === previous) {
+      dismissExportError(threadId);
+    }
   }
   async function addProject(root: string) {
     navigating();
@@ -244,8 +261,8 @@ export const chatActions = perHost((host: Host) => {
   function watchThread(threadId: string | null) {
     return host.platform.remote.request({ type: "watchThread", threadId }).catch(report);
   }
-  function closeSideChat(threadId: string) {
-    return host.platform.remote.request({ type: "closeSideChat", threadId }).catch(report);
+  function discardUnusedSideChat(threadId: string) {
+    return host.platform.remote.request({ type: "discardUnusedSideChat", threadId }).catch(report);
   }
   function subthread(parent: Thread, draft = "") {
     newThread(parent.workspace, parent.provider, draft, parent.id);
@@ -526,6 +543,8 @@ export const chatActions = perHost((host: Host) => {
   return {
     loadHistory,
     withHistory,
+    saveMarkdown,
+    dismissExportError,
     addProject,
     chooseProject,
     pendingPaste,
@@ -547,7 +566,7 @@ export const chatActions = perHost((host: Host) => {
     continueThread,
     newSideChat,
     watchThread,
-    closeSideChat,
+    discardUnusedSideChat,
     subthread,
     forkThread,
     get pendingSelection() {

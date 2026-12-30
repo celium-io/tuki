@@ -82,7 +82,7 @@ export function promptSearchText(entry: UserPrompt) {
     .join("");
 }
 
-export async function saveMarkdown(host: Host, thread: Thread, entries: Entry[]) {
+export async function exportMarkdown(host: Host, thread: Thread, entries: Entry[]) {
   const agents = host.agents.getState().all;
   const { threadMarkdown } = await import("./threadMarkdown.ts");
   if (host.lifetime.signal.aborted) return;
