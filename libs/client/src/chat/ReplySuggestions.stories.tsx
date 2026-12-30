@@ -1,5 +1,5 @@
 import { expect, within, type userEvent } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import {
   chat,
   entry,
@@ -39,7 +39,15 @@ const meta = preview.meta({
     host.chats.setState({
       selected: thread.id,
       chats: { [thread.id]: { ...chat, entries: [list.entry] } },
+      projects: [root, "/projects/maps", "/trees/old-route"],
       projectFolders: [
+        {
+          root: "/trees/old-route",
+          primary: false,
+          id: "trails",
+          name: "Trail map",
+          kind: "worktree",
+        },
         { root, primary: true, id: "trails", name: "Trail map", kind: "external" },
         { root: "/projects/maps", primary: true, id: "maps", name: "Maps", kind: "external" },
       ],
@@ -71,6 +79,12 @@ async function review(user: Pick<typeof userEvent, "click">) {
 export const Review = meta.story({
   play: async ({ userEvent }) => {
     await review(userEvent);
+    const project = ui().getByLabelText("Project");
+    await checked(expect(project).not.toHaveTextContent("/trees/old-route"), {
+      roots: Array.from(project.querySelectorAll("option"), (option) => option.value).filter(
+        Boolean,
+      ),
+    });
     await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeEnabled();
     const original = host.chats.getState().chats;
     const second = ui().getByRole("checkbox", { name: "2. Show nearby parks" });

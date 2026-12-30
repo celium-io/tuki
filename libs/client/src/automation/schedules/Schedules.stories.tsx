@@ -1,5 +1,5 @@
-import { expect, fn, spyOn } from "storybook/test";
-import preview from "../../../.storybook/preview";
+import { expect, fn, mocked, spyOn } from "storybook/test";
+import preview, { checked } from "../../../.storybook/preview";
 // The app loads these styles before the page. Equal rules depend on the order.
 import "../../preferences/preferences.css";
 import { Schedules } from "./Schedules";
@@ -157,7 +157,15 @@ export const EditTask = meta.story({
     await expect(canvas.getByLabelText("Project")).toBeDisabled();
     await expect(canvas.getByLabelText("Prompt")).toHaveValue(task.spec.prompt);
     await userEvent.click(canvas.getByRole("button", { name: "Sun" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Save changes" }));
+    const save = canvas.getByRole("button", { name: "Save changes" });
+    useChats.setState({ projects: [] });
+    await expect(
+      await canvas.findByRole("option", { name: root + " (unavailable)" }),
+    ).toBeDisabled();
+    await expect(save).toBeDisabled();
+    useChats.setState({ projects: [root] });
+    await canvas.findByRole("option", { name: /^trails / });
+    await userEvent.click(save);
     await expect(args.request).toHaveBeenCalledWith({
       type: "updateSchedule",
       id: task.id,
@@ -167,7 +175,7 @@ export const EditTask = meta.story({
   },
 });
 export const ProjectDefaults = meta.story({
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas, userEvent, args }) => {
     const create = await canvas.findByRole("button", { name: "New task" });
     const linked = "D:/projects/shop-docs";
     const tree = "D:/worktrees/shop-test";
@@ -207,9 +215,41 @@ export const ProjectDefaults = meta.story({
       await expect(canvas.getByLabelText("Project")).toHaveValue(linked);
       await expect(canvas.getByLabelText("Agent")).toHaveValue("codex");
       await expect(canvas.queryByRole("option", { name: "Small" })).toBeNull();
-      await userEvent.selectOptions(canvas.getByLabelText("Project"), tree);
+      const project = canvas.getByLabelText<HTMLSelectElement>("Project");
+      await checked(expect(project).not.toHaveTextContent(tree), {
+        roots: Array.from(project.querySelectorAll("option"), (option) => option.value),
+      });
+      useChats.setState({ automatedWorktrees: [tree] });
+      await userEvent.selectOptions(
+        project,
+        await canvas.findByRole("option", { name: /shop-test/ }),
+      );
       await expect(canvas.queryByRole("option", { name: "Small" })).toBeNull();
       await expect(canvas.getByLabelText("Agent")).toHaveValue("claude");
+      const name = canvas.getByLabelText("Task name");
+      const prompt = canvas.getByLabelText<HTMLTextAreaElement>("Prompt");
+      const createTask = canvas.getByRole<HTMLButtonElement>("button", { name: "Create task" });
+      await userEvent.type(name, "Test report");
+      await userEvent.type(prompt, "Report failed tests");
+      await checked(expect(createTask).toBeEnabled(), { available: !createTask.disabled });
+      useChats.setState({ automatedWorktrees: [] });
+      const unavailable = await canvas.findByRole<HTMLOptionElement>("option", {
+        name: tree + " (unavailable)",
+      });
+      await checked(expect(unavailable).toBeDisabled(), { unavailable: unavailable.disabled });
+      await checked(expect(project).toHaveValue(tree), { selected: project.value });
+      await checked(expect(createTask).toBeDisabled(), { blocked: createTask.disabled });
+      await userEvent.type(name, "{Enter}");
+      await checked(expect(args.request).not.toHaveBeenCalled(), {
+        requests: mocked(args.request).mock.calls,
+      });
+      await checked(expect(prompt).toHaveValue("Report failed tests"), { retained: prompt.value });
+      useChats.setState({ automatedWorktrees: [tree] });
+      await expect(await canvas.findByRole("option", { name: /^Shop .*shop-test/ })).toBeEnabled();
+      await checked(expect(createTask).toBeEnabled(), { restored: !createTask.disabled });
+      await userEvent.clear(name);
+      await userEvent.clear(prompt);
+      await userEvent.click(project);
     } finally {
       useModelPreviews.setState(previous, true);
       usePreferences.setState({ overrides });

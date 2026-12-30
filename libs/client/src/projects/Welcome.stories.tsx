@@ -1,5 +1,5 @@
 import { expect, within, waitFor } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { App } from "../app/App";
 import { usePreferences } from "../preferences/store";
 import { useChats } from "../chat/store";
@@ -198,14 +198,20 @@ const trailsFolder = {
   primary: true,
   kind: "external",
 } as const;
+const unused = {
+  ...trailsFolder,
+  root: "D:/trees/old-route",
+  primary: false,
+  kind: "worktree",
+} as const;
 const projectMenu = { name: "New thread in project" };
 
 export const ProjectChoice = meta.story({
   beforeEach() {
     const other = { ...trailsFolder, id: "park", root: "D:/park/trails" };
     useChats.setState({
-      projects: [other.root, root],
-      projectFolders: [scratchFolder, other, trailsFolder],
+      projects: [other.root, root, unused.root],
+      projectFolders: [scratchFolder, other, trailsFolder, unused],
       threads: { demo: { ...thread, workspace: scratchFolder.root, transient: true } },
       chats: { demo: { ...chat, entries: [] } },
     });
@@ -220,6 +226,8 @@ export const ProjectChoice = meta.story({
     await expect(canvas.getByText("Trails · park")).toBeVisible();
     await expect(canvas.getByText("Trails · projects")).toBeVisible();
     await expect(within(menu).getByText("D:/park/trails")).toBeVisible();
+    const choices = within(menu).getAllByRole("menuitemradio");
+    await checked(expect(choices).toHaveLength(3), { roots: choices.map((item) => item.title) });
     await expect(within(menu).queryByText(projectMenu.name)).toBeNull();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
@@ -229,16 +237,19 @@ export const ProjectChoice = meta.story({
     await expect(current).toBeChecked();
     await userEvent.click(current);
     await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
-    await expect(request).not.toHaveBeenCalled();
+    await checked(expect(request).not.toHaveBeenCalled(), { beforeChoice: request.mock.calls });
     await userEvent.click(trigger);
     await userEvent.click(await page.findByRole("menuitemradio", { name: "Trails " + root }));
-    await expect(request).toHaveBeenCalledExactlyOnceWith({
-      type: "newThread",
-      root,
-      provider: null,
-      draft: "",
-      parentId: null,
-    });
+    await checked(
+      expect(request).toHaveBeenCalledExactlyOnceWith({
+        type: "newThread",
+        root,
+        provider: null,
+        draft: "",
+        parentId: null,
+      }),
+      { created: request.mock.calls },
+    );
     useChats.setState({
       selected: "next",
       threads: { next: { ...thread, id: "next", title: "New thread", transient: true } },
@@ -303,8 +314,8 @@ export const PhoneProjectMenu = meta.story({
       name: longProjectName,
     };
     useChats.setState({
-      projects: [root, other.root],
-      projectFolders: [trailsFolder, other],
+      projects: [root, other.root, unused.root],
+      projectFolders: [trailsFolder, other, unused],
       threads: { demo: { ...thread, draft: "Check the trail map" } },
       chats: { demo: { ...chat, entries: [] } },
     });
@@ -318,6 +329,8 @@ export const PhoneProjectMenu = meta.story({
     await expect(within(menu).getByRole("menuitemradio", { name: "Trails" })).toBeChecked();
     await expect(within(menu).getByRole("menuitemradio", { name: longProjectName })).toBeVisible();
     await expect(within(menu).getByText("🚀")).toBeVisible();
+    const choices = within(menu).getAllByRole("menuitemradio");
+    await checked(expect(choices).toHaveLength(3), { roots: choices.map((item) => item.title) });
     await expect(menu.scrollWidth).toBeLessThanOrEqual(menu.clientWidth);
     await expect(menu.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
     await expect(menu.getBoundingClientRect().right).toBeLessThanOrEqual(innerWidth);

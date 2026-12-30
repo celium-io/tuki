@@ -240,6 +240,7 @@ const required = new Set([
   "workspace-phone--live-timeline",
   "workspace-phone--organized-threads",
   "workspace-phone--speaking",
+  "workspace-phone--thread-list",
   "workspace-phone--watch-access",
   "workspace-phone--watch-failure",
   "workspace-phone--watch-pending",
@@ -266,6 +267,7 @@ const required = new Set([
   "workspace-repository--review-merge",
   "workspace-repository--staged-markers",
   "workspace-scheduled-tasks--created-by-agent",
+  "workspace-scheduled-tasks--project-defaults",
   "workspace-scheduled-tasks--waiting-for-agent",
   "workspace-scheduled-tasks--waiting-for-slot",
   "workspace-terminal--no-matches",
@@ -373,6 +375,55 @@ function onlyCommand(calls: unknown) {
 // Check transient results and submitted arguments independently of the final screenshot.
 export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
   switch (id) {
+    case "workspace-scheduled-tasks--project-defaults":
+      assert.deepEqual(
+        result,
+        {
+          roots: ["D:/projects/trails", "D:/projects/shop-docs"],
+          available: true,
+          unavailable: true,
+          selected: "D:/worktrees/shop-test",
+          blocked: true,
+          requests: [],
+          retained: "Report failed tests",
+          restored: true,
+        },
+        "Block the unavailable checkout without losing the task draft",
+      );
+      break;
+    case "chat-reply-suggestions--review":
+      assert.deepEqual(result.roots, ["D:/projects/trails", "/projects/maps"]);
+      break;
+    case "workspace-client--phone-project-menu":
+      assert.deepEqual(result.roots, ["", "D:/projects/trails", "D:/projects/woods"]);
+      break;
+    case "workspace-client--project-choice":
+    case "workspace-phone--thread-list": {
+      const phone = id === "workspace-phone--thread-list";
+      if (phone) {
+        assert.equal(result.automated, "D:/trees/forecast");
+        assert.deepEqual(result.remaining, ["D:/projects/trails", "D:/projects/atlas"]);
+      } else {
+        assert.deepEqual(result.roots, ["", "D:/park/trails", "D:/projects/trails"]);
+        assert.deepEqual(
+          result.beforeChoice,
+          [],
+          "Cancelling or keeping the current project does nothing",
+        );
+      }
+      assert.deepEqual(
+        onlyCommand(result.created),
+        {
+          type: "newThread",
+          root: phone ? "D:/projects/atlas" : "D:/projects/trails",
+          provider: null,
+          draft: "",
+          parentId: null,
+        },
+        "Open only the selected project",
+      );
+      break;
+    }
     case "workspace-client--first-prompt":
       assert.partialDeepStrictEqual(
         onlyCommand(result.firstPrompt),

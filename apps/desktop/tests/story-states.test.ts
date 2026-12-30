@@ -2,6 +2,60 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkStoryOutcome, checkStoryAssertions, checkPhoneLayout } from "./story-states.ts";
 
+test("an unavailable checkout blocks Enter and keeps the task until it returns", () => {
+  const id = "workspace-scheduled-tasks--project-defaults";
+  const outcome = {
+    roots: ["D:/projects/trails", "D:/projects/shop-docs"],
+    available: true,
+    unavailable: true,
+    selected: "D:/worktrees/shop-test",
+    blocked: true,
+    requests: [],
+    retained: "Report failed tests",
+    restored: true,
+  };
+  checkStoryOutcome(id, outcome);
+  for (const change of [
+    { selected: outcome.roots[0] },
+    { blocked: false },
+    { requests: [[{ type: "createSchedule" }]] },
+    { retained: "" },
+    { restored: undefined },
+  ]) {
+    assert.throws(() => checkStoryOutcome(id, { ...outcome, ...change }), /Block the unavailable/);
+  }
+});
+
+test("a project with the same name cannot replace the chosen folder", () => {
+  const id = "workspace-client--project-choice";
+  const root = "D:/projects/trails";
+  const other = "D:/park/trails";
+  const command = { type: "newThread", root, provider: null, draft: "", parentId: null };
+  const outcome = { roots: ["", other, root], beforeChoice: [], created: [[command]] };
+  checkStoryOutcome(id, outcome);
+  for (const change of [
+    { roots: ["", "D:/trees/old-route", root] },
+    { beforeChoice: [[command]] },
+    { created: [[{ ...command, root: other }]] },
+  ]) {
+    assert.throws(() => checkStoryOutcome(id, { ...outcome, ...change }), assert.AssertionError);
+  }
+  const phone = "workspace-phone--thread-list";
+  const automated = "D:/trees/forecast";
+  const atlas = "D:/projects/atlas";
+  const selected = {
+    automated,
+    remaining: [root, atlas],
+    created: [[{ ...command, root: atlas }]],
+  };
+  checkStoryOutcome(phone, selected);
+  assert.throws(
+    () => checkStoryOutcome(phone, { ...selected, remaining: [root, automated] }),
+    assert.AssertionError,
+  );
+  assert.throws(() => checkStoryOutcome(phone, { ...selected, created: [[command]] }), /Open only/);
+});
+
 test("comparison retry attaches the original frames together and in order", () => {
   const id = "workspace-browser--comparison-retry";
   const before = { name: "Before.png", mimeType: "image/png", frame: "before" };
