@@ -68,7 +68,7 @@ export const ApplyingModel = meta.story({
   },
   render: () => <CurrentConversation />,
   play: async ({ canvas, canvasElement, userEvent }) => {
-    await userEvent.click(canvas.getAllByLabelText("Edit queued prompt")[1]!);
+    await userEvent.click(canvas.getByRole("button", { name: "Edit queued prompt, 2" }));
     const edit = canvas.getByLabelText("Queued message");
     await userEvent.type(edit, " later");
     const trigger = canvas.getByRole("button", { name: /^Select model,/ });
@@ -95,7 +95,10 @@ export const ApplyingModel = meta.story({
     await expect(canvas.getByText("Save edit")).toBeDisabled();
     await userEvent.click(canvas.getByText("Cancel edit"));
     const queue = within(canvas.getByRole("region", { name: "Queued messages" }));
-    for (const action of queue.getAllByRole("button")) await expect(action).toBeDisabled();
+    for (const action of queue.getAllByRole("button")) {
+      if (action.hasAttribute("aria-expanded")) await expect(action).toBeEnabled();
+      else await expect(action).toBeDisabled();
+    }
     await expect(queue.queryByText("Resume queue")).toBeNull();
     await expect(canvas.queryByLabelText("Stop")).toBeNull();
     await userEvent.type(canvas.getByLabelText("Message"), "Follow up");

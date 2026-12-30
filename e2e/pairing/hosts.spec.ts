@@ -650,8 +650,21 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await expect(output).toContainText("shell-after-switch");
       await button(desktop, "Terminal").click();
       await expect(button(desktop, "Allow once")).toHaveCount(0);
+      // Returning home remounts the workspace, but the disconnect belongs to the device.
+      const held = Promise.withResolvers<void>();
+      await phone.route("**/pair", async (route) => {
+        await held.promise;
+        await route.abort();
+      });
+      await button(phone, "Thread options").click();
+      await button(phone, "Disconnect this device").click();
+      await button(phone, "Disconnect").click();
+      await expect(button(phone, "Disconnecting…")).toBeDisabled();
       await phone.evaluate(() => window.dispatchEvent(new Event("tuki-show-chat")));
+      held.resolve();
       await expect(phone.getByLabel("Active host")).toHaveValue("");
+      await expect(button(phone, "Try again")).toBeEnabled();
+      await button(phone, "Cancel").click();
       await expect(phone.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
         "Stay on Desk",
       );
