@@ -1,6 +1,6 @@
 import { WebLink } from "../WebLink";
 import { useDiscard } from "../host/editorDrafts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ThreadImpact } from "@tuki/protocol";
 import { useHost } from "../host/host";
 import { useChats } from "../chat/state";
@@ -430,53 +430,150 @@ function CheckoutEvidence({ repo }: { repo: import("@tuki/protocol").SettlementR
   );
 }
 
+// datetime-local accepts wall times that the local clock skips. Compare the
+// selected fields in UTC with the fields at the instant Date actually chose.
+function wakeTime(date: string) {
+  const local = new Date(date);
+  const until = local.getTime();
+  const wallTime = Date.parse(date + "Z");
+  const minute = 60_000;
+  if (!Number.isFinite(until) || until - local.getTimezoneOffset() * minute !== wallTime)
+    return { error: "This local time doesn’t exist. Choose another time." };
+
+  // Date chooses the first occurrence. Check the next offset too, including
+  // transitions shorter than an hour.
+  const next = new Date(until + 24 * 60 * minute);
+  const later = new Date(wallTime + next.getTimezoneOffset() * minute);
+  const repeated = later > local && later.getTimezoneOffset() === next.getTimezoneOffset();
+  const label = local.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "longOffset",
+  });
+  return {
+    until,
+    label: repeated
+      ? "This time occurs twice. Using the first occurrence, " + label
+      : "Wakes " + label,
+  };
+}
+
+function snoozeNotice(reviewed: Thread, current: Thread | undefined, failed: boolean) {
+  if (!current || current.archived) return `“${reviewed.title}” is no longer available to snooze.`;
+  if (current.waiting) return `Answer the pending request in “${current.title}” first.`;
+  if (
+    reviewed.title !== current.title ||
+    reviewed.organizationRevision !== current.organizationRevision ||
+    reviewed.handoffPosition !== current.handoffPosition
+  ) {
+    const change =
+      reviewed.title === current.title
+        ? `“${reviewed.title}” changed.`
+        : `“${reviewed.title}” was renamed to “${current.title}”.`;
+    const state = current.organization;
+    if (state?.type === "snoozed")
+      return change + " It’s now snoozed until " + new Date(state.until).toLocaleString() + ".";
+    return change + (state?.type === "settled" ? " It’s now settled." : " It’s now active.");
+  }
+  if (failed)
+    return `Couldn’t confirm snooze for “${reviewed.title}”. Check the thread and try again.`;
+}
+
 function SnoozeDialog({ thread, close }: { thread: Thread; close: () => void }) {
   const { setOrganization } = useChatActions();
+  const current = useChats((s) => s.threads[thread.id]);
+  const [reviewed, setReviewed] = useState(thread);
+  const input = useRef<HTMLInputElement>(null);
   const [date, setDate] = useState("");
   const [expired, setExpired] = useState(false);
-  const until = Date.parse(date);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const wake = useMemo(() => (date ? wakeTime(date) : undefined), [date]);
+  const error =
+    wake?.error ||
+    (expired || (wake?.until !== undefined && wake.until <= Date.now())
+      ? "Choose a future date and time."
+      : "");
+  const notice = snoozeNotice(reviewed, current, failed);
+  const blocked = saving || !!notice || !!error || !wake?.until;
+
+  function submit() {
+    if (blocked || !wake?.until) return;
+    if (wake.until <= Date.now()) return setExpired(true);
+    setSaving(true);
+    void setOrganization(reviewed, { type: "snoozed", until: wake.until }).then(close, () => {
+      setSaving(false);
+      setFailed(true);
+    });
+  }
+
   return (
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open && !saving) close();
       }}
     >
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog">
+        <Dialog.Content className="dialog snooze-dialog">
           <Dialog.Title>Snooze thread</Dialog.Title>
           <Dialog.Description>
-            Choose when “{thread.title}” returns to Projects in your local time.
+            {notice
+              ? "Check the thread and your local wake time."
+              : `Choose when “${reviewed.title}” returns to Projects in your local time.`}
           </Dialog.Description>
           <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!(until > Date.now())) return setExpired(true);
-              void setOrganization(thread, { type: "snoozed", until });
-              close();
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit();
             }}
           >
             <label>
               Wake date and time
               <input
+                ref={input}
                 type="datetime-local"
                 required
+                disabled={saving}
+                aria-invalid={!!error}
+                aria-describedby={date ? "wake-time" : undefined}
                 value={date}
-                onChange={(e) => {
+                onChange={(event) => {
                   setExpired(false);
-                  setDate(e.target.value);
+                  setDate(event.target.value);
                 }}
               />
             </label>
-            {(expired || (date && !(until > Date.now()))) && (
-              <p role="alert">Choose a future date and time.</p>
+            {date && (
+              <p id="wake-time" role={error ? "alert" : "status"}>
+                {error || wake?.label}
+              </p>
+            )}
+            {!saving && notice && <p role="alert">{notice}</p>}
+            {!saving && notice && current && !current.archived && !current.waiting && (
+              <button
+                type="button"
+                className="soft-btn"
+                onClick={() => {
+                  setReviewed(current);
+                  setFailed(false);
+                  input.current?.focus();
+                }}
+              >
+                Review changes
+              </button>
             )}
             <div className="row">
-              <Dialog.Close type="button" className="soft-btn">
+              <Dialog.Close type="button" disabled={saving} className="soft-btn">
                 Cancel
               </Dialog.Close>
-              <button className="primary-btn">Snooze</button>
+              <button type="submit" disabled={blocked} className="primary-btn">
+                {saving ? "Saving…" : "Snooze"}
+              </button>
             </div>
           </form>
         </Dialog.Content>

@@ -189,7 +189,11 @@ export const chatActions = perHost((host: Host) => {
     });
   }
   const setOrganization = (thread: Thread, state: import("@tuki/protocol").ThreadOrganization) =>
-    action(thread, { type: "setOrganization", state, revision: thread.organizationRevision ?? "" });
+    requestAction(thread, {
+      type: "setOrganization",
+      state,
+      revision: thread.organizationRevision ?? "",
+    });
   const setPinned = (id: string, pinned: boolean) => action(id, { type: "pin", pinned });
   const setSetup = (thread: Thread, setup: Thread["setup"]) =>
     host.platform.remote.request({

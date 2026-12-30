@@ -1,4 +1,4 @@
-import { expect, within, waitFor } from "storybook/test";
+import { expect, fireEvent, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { OrganizationItems, ThreadStarts } from "./Sidebar";
@@ -135,8 +135,29 @@ export const ThreadMenu = meta.story({
       "true",
     );
 
+    await userEvent.click(popup.getByRole("menuitem", { name: "Snooze until…" }));
+    const snooze = within(await page.findByRole("dialog"));
+    const input = snooze.getByLabelText("Wake date and time");
+    await expect(input).toHaveFocus();
+    const date = "2099-04-04T11:00";
+    await fireEvent.change(input, { target: { value: date } });
+    let reject!: (reason: Error) => void;
+    request.mockReturnValueOnce(
+      new Promise<never>((_, fail) => {
+        reject = fail;
+      }),
+    );
+    await userEvent.click(snooze.getByRole("button", { name: "Snooze" }));
+    await expect(snooze.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    await expect(input).toBeDisabled();
+    reject(new Error("Host offline"));
+    await expect(await snooze.findByRole("alert")).toHaveTextContent(thread.title);
+    await expect(input).toHaveValue(date);
+    await userEvent.click(snooze.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(trigger);
     request.mockResolvedValueOnce(settlement);
-    await userEvent.click(popup.getByRole("menuitem", { name: "Settle" }));
+    await userEvent.click(await page.findByRole("menuitem", { name: "Settle" }));
     let dialog = within(await page.findByRole("dialog"));
     await expect(await dialog.findByRole("button", { name: "Settle anyway" })).toBeEnabled();
     await expect(dialog.getByRole("link", { name: "example/trails#42" })).toHaveAttribute(
