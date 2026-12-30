@@ -56,6 +56,8 @@ test("personal apps separate draft publication from row revisions and survive re
     name: create.name,
     revision: 1,
     hasDraft: true,
+    draftName: create.name,
+    fieldLabels: ["Title", "Favorite"],
     published: null,
   });
   const open = { type: "open", app: id, draft: true, revision: 1 } as const;
@@ -73,6 +75,9 @@ test("personal apps separate draft publication from row revisions and survive re
   await assert.rejects(rows({ ...add, fields: { hidden: "Forbidden" } }), /hidden/);
   await assert.rejects(app({ type: "records", target: { ...target, published: 2 }, change: add }));
   assert.equal(await rows(add), null);
+  assert.deepEqual(await app(list, other), [
+    { ...draft, revision: 2, published: 1, hasDraft: false, draftName: null },
+  ]);
   const page = await read();
   assert.equal(page.items.length, 1);
   const row = { id: page.items[0]!.id, revision: 1 };
