@@ -494,6 +494,7 @@ export const DisconnectWorkspace = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Disconnect this device" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
     await expect(dialog.getByText(/workshop.example/)).toBeVisible();
+    await expect(dialog.getByText(/permanently deletes private sketches/)).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Disconnect" })).toBeEnabled();
     // Move focus away from Cancel so its delayed tooltip doesn't cover the host.
     await userEvent.click(dialog.getByRole("heading"));
@@ -503,15 +504,21 @@ export const DisconnectWorkspace = meta.story({
 export const DisconnectWorkspaceFailed = meta.story({
   beforeEach() {
     workspaceGrant();
-    pairedHost.forget.mockRejectedValueOnce(new Error("Private network details"));
   },
   render: () => <App />,
   play: async ({ canvas, userEvent }) => {
+    const held = Promise.withResolvers<void>();
+    pairedHost.forget.mockReturnValueOnce(held.promise);
     await userEvent.click(await canvas.findByRole("button", { name: "Disconnect this device" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
     await userEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
+    await userEvent.keyboard("{Escape}");
+    await expect(dialog.getByRole("button", { name: "Disconnecting…" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    held.reject(new Error("Private network details"));
     const alert = await dialog.findByRole("alert");
-    await expect(alert).toHaveTextContent("Revoke this device on the host.");
+    await expect(alert).toHaveTextContent("Check Phone access on your computer.");
+    await expect(dialog.getByRole("button", { name: "Try again" })).toBeEnabled();
     await expect(dialog.queryByText(/Private network/)).toBeNull();
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
     await expect(pairedHost.forget).toHaveBeenCalledOnce();

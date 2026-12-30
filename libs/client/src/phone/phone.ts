@@ -252,9 +252,14 @@ export async function startPhone(options: Options) {
     active = true;
     async function forget() {
       if (options.cookie) {
-        const response = await fetch("/pair", { method: "DELETE", redirect: "error" });
-        if (!response.ok)
-          throw new Error("Unable to remove this device. Revoke it on your computer.");
+        const response = await fetch("/pair", {
+          method: "DELETE",
+          redirect: "error",
+          signal: AbortSignal.timeout(15000),
+        });
+        if (response.status !== 204) throw new Error("Disconnect not confirmed.");
+        // The socket can end this pairing before the HTTP reply arrives.
+        if (generation !== attempt) return;
       } else {
         await api.remote.request({ type: "phones", action: "forget" });
         await options.save(null);

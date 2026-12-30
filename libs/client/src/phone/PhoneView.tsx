@@ -24,6 +24,7 @@ import {
   Activity,
 } from "lucide-react";
 import { usePhoneBack } from "./usePhoneBack";
+import { disconnectWarning, useDisconnect } from "./useDisconnect";
 import { AttentionList, useInbox } from "../app/AttentionList";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { WorkspacePanel } from "../workspace";
@@ -296,10 +297,11 @@ type PhoneProps = {
   forget: () => Promise<void>;
   companion?: PhoneCompanion;
 };
-export function Phone(props: PhoneProps) {
+export function Phone({ forget, ...props }: PhoneProps) {
+  const disconnect = useDisconnect(forget);
   return (
     <HostSwitcher>
-      <PhoneWorkspace {...props} />
+      <PhoneWorkspace {...props} disconnect={disconnect} />
     </HostSwitcher>
   );
 }
@@ -340,13 +342,20 @@ function NavigationButton({
   );
 }
 
-function PhoneWorkspace({ origin, expires, forget, companion, browser = false }: PhoneProps) {
+function PhoneWorkspace({
+  origin,
+  expires,
+  disconnect,
+  companion,
+  browser = false,
+}: Omit<PhoneProps, "forget"> & { disconnect: ReturnType<typeof useDisconnect> }) {
   const host = useHost();
   const { dismissError, onNavigate, withHistory } = useChatActions();
   useAppearance();
   useButtonTooltips();
   const profiler = usePreferences((s) => s.labThreadProfiler);
-  const [screen, setScreen] = useState<Screen>("chat");
+  const leaving = browser && disconnect.pending;
+  const [screen, setScreen] = useState<Screen>(leaving ? "forget" : "chat");
   const [wide, setWide] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const measure = useCallback((element: HTMLDivElement | null) => {
@@ -372,14 +381,13 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
     setJump(target);
     setScreen("chat");
   }, []);
-  const [leaving, setLeaving] = useState(false);
   const closeSearch = useCallback(() => find(false), []);
   const selected = useChats((s) => s.selected);
   const thread = useChats((s) => s.threads[selected]);
   const chat = useChats((s) => s.chats[selected]);
 
   const screenDepth = screen === "forget" ? 2 : screen === "chat" ? 0 : 1;
-  usePhoneBack(browser, screenDepth + (finding ? 1 : 0));
+  usePhoneBack(browser, screenDepth + (finding ? 1 : 0), leaving);
   const projectFolders = useChats((s) => s.projectFolders);
   const error = useChats((s) => s.error);
   const disconnected = useChats((s) => s.disconnected);
@@ -388,7 +396,7 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
   const icon = useProjectIcon();
   const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
   useEffect(() => {
-    setScreen((current) => (current === "home" ? current : "chat"));
+    setScreen((current) => (current === "home" || current === "forget" ? current : "chat"));
     find(false);
   }, [selected]);
   useEffect(() => {
@@ -397,6 +405,7 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
   useEffect(() => {
     function back(e: Event) {
       if (e.defaultPrevented) return;
+      if (leaving) return e.preventDefault();
       if (screen === "forget") setScreen("menu");
       else if (screen !== "chat") setScreen("chat");
       else if (finding) find(false);
@@ -404,6 +413,7 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
       e.preventDefault();
     }
     function reveal() {
+      if (leaving) return;
       setScreen("chat");
       find(false);
     }
@@ -417,7 +427,7 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
       window.removeEventListener("tuki-back", back);
       window.removeEventListener("tuki-show-chat", reveal);
     };
-  }, [screen, finding, selected, onNavigate]);
+  }, [screen, finding, selected, onNavigate, leaving]);
   if (!thread || !chat) return <p role="status">{error ?? "Opening Tuki…"}</p>;
   const action = (next: Screen) => () => {
     if (next === "threads" && wide) return setCollapsed(!collapsed);
@@ -439,12 +449,14 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
     <div ref={measure} className="center phone" data-split={split}>
       {visits.preview}
       <header className="topbar">
-        <NavigationButton
-          selected={inChat ? selected : undefined}
-          expanded={wide ? split : undefined}
-          onClick={action(inChat ? "threads" : "chat")}
-        />
-        <HostPicker />
+        {!leaving && (
+          <NavigationButton
+            selected={inChat ? selected : undefined}
+            expanded={wide ? split : undefined}
+            onClick={action(inChat ? "threads" : "chat")}
+          />
+        )}
+        {!leaving && <HostPicker />}
         <div className="phone-title">
           {inChat && (
             <div className="phone-project">
@@ -516,25 +528,26 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
           {!host.id && companion && <PhoneTools companion={companion} />}
           <small>{origin}</small>
           {expires && <small>Browser access expires {new Date(expires).toLocaleString()}</small>}
-          <button onClick={action("forget")}>Disconnect this device</button>
+          <button
+            onClick={() => {
+              disconnect.reset();
+              setScreen("forget");
+            }}
+          >
+            Disconnect this device
+          </button>
         </div>
       )}
       {screen === "forget" && (
-        <div className="phone-list">
+        <div className="phone-list phone-disconnect">
+          <p>{disconnectWarning}</p>
           <p>You’ll need a new pairing link to reconnect to {origin}.</p>
-          <button
-            disabled={leaving}
-            onClick={() => {
-              setLeaving(true);
-              void forget().catch((e) => {
-                setLeaving(false);
-                host.report(e);
-              });
-            }}
-          >
-            Disconnect
+          {disconnect.pending && <p role="status">Waiting for your computer to confirm.</p>}
+          {disconnect.error && <p role="alert">{disconnect.error}</p>}
+          <button className="danger" disabled={disconnect.pending} onClick={disconnect.confirm}>
+            {disconnect.label}
           </button>
-          <button disabled={leaving} onClick={action("chat")}>
+          <button disabled={disconnect.pending} onClick={action("chat")}>
             Cancel
           </button>
         </div>

@@ -49,6 +49,7 @@ import {
 } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import * as Dialog from "@radix-ui/react-dialog";
+import { disconnectWarning, useDisconnect } from "../phone/useDisconnect";
 import { type Thread } from "../chat/history";
 import { usePreferences, useProjectLabel } from "../preferences/store";
 import { useEnabledFeatures, type WorkspaceView } from "../preferences/lab";
@@ -937,10 +938,9 @@ function DisconnectWorkspace({
   origin: string;
   forget: () => Promise<void>;
 }) {
-  const [leaving, setLeaving] = useState(false);
-  const [error, setError] = useState(false);
+  const disconnect = useDisconnect(forget);
   return (
-    <Dialog.Root onOpenChange={() => setError(false)}>
+    <Dialog.Root onOpenChange={disconnect.reset}>
       <span className="workspace-host" title={origin}>
         {new URL(origin).host}
       </span>
@@ -953,29 +953,29 @@ function DisconnectWorkspace({
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog" onKeyDown={(e) => e.stopPropagation()}>
+        <Dialog.Content
+          className="dialog"
+          onKeyDown={(e) => e.stopPropagation()}
+          onEscapeKeyDown={(e) => disconnect.pending && e.preventDefault()}
+          onInteractOutside={(e) => disconnect.pending && e.preventDefault()}
+        >
           <Dialog.Title>Disconnect this device?</Dialog.Title>
           <Dialog.Description>
-            You’ll need a new pairing link to reconnect to {origin}.
+            {disconnectWarning} You’ll need a new pairing link to reconnect to {origin}.
             {expires && " Browser access expires " + new Date(expires).toLocaleString() + "."}
           </Dialog.Description>
-          {error && <p role="alert">Unable to disconnect. Revoke this device on the host.</p>}
+          {disconnect.pending && <p role="status">Waiting for your computer to confirm.</p>}
+          {disconnect.error && <p role="alert">{disconnect.error}</p>}
           <div className="row">
-            <Dialog.Close className="soft-btn" disabled={leaving}>
+            <Dialog.Close className="soft-btn" disabled={disconnect.pending}>
               Cancel
             </Dialog.Close>
             <button
               className="primary-btn"
-              disabled={leaving}
-              onClick={() => {
-                setLeaving(true);
-                void forget().catch(() => {
-                  setLeaving(false);
-                  setError(true);
-                });
-              }}
+              disabled={disconnect.pending}
+              onClick={disconnect.confirm}
             >
-              Disconnect
+              {disconnect.label}
             </button>
           </div>
         </Dialog.Content>
