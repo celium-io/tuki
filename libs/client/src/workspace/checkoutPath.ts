@@ -1,3 +1,6 @@
+import type { RepositoryTarget } from "@tuki/protocol";
+import type { Host } from "../host/host";
+
 // These are host paths, even when the browser runs on another OS. Never put a
 // drive, network share or absolute folder in a draft shared with other viewers.
 export function checkoutPath(workspace: string, root: string): string | undefined {
@@ -23,4 +26,29 @@ export function checkoutPath(workspace: string, root: string): string | undefine
   const down = to.slice(common);
   if (common === from.length) return down.length ? "./" + down.join("/") : undefined;
   return [...from.slice(common).map(() => ".."), ...down].join("/");
+}
+
+export function checkoutDestination(
+  host: Host,
+  threadId: string,
+  workspace: string,
+  root: string,
+  target?: RepositoryTarget,
+): { error: string } | { description?: string } {
+  const current = target
+    ? host.preferences
+        .getState()
+        .trackedRepositories[workspace]?.find((repo) => repo.id === target.id)?.path
+    : workspace;
+  if (current !== root || (target && target.threadId !== threadId))
+    return { error: "Select the repository again in Changes." };
+  if (!target) return {};
+  const path = checkoutPath(workspace, root);
+  if (!path)
+    return {
+      error: "Can't share a safe relative path. Open a conversation in that repository instead.",
+    };
+  return {
+    description: `${JSON.stringify(path)} relative to the session's starting folder. If you cannot access it, stop and ask me`,
+  };
 }

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { RepositoryTarget } from "@tuki/protocol";
 import { useHost } from "../host/host";
-import { checkoutPath } from "./checkoutPath";
+import { checkoutDestination } from "./checkoutPath";
 
 export function GitHelp({
   threadId,
@@ -28,26 +28,14 @@ export function GitHelp({
       setError("Select this thread first.");
       return;
     }
-    const current = target
-      ? host.preferences
-          .getState()
-          .trackedRepositories[thread.workspace]?.find((repo) => repo.id === target.id)?.path
-      : thread.workspace;
-    if (current !== root || (target && target.threadId !== threadId)) {
-      setError("Select the repository again in Changes.");
+    const checkout = checkoutDestination(host, threadId, thread.workspace, root, target);
+    if ("error" in checkout) {
+      setError(checkout.error);
       return;
     }
-    let destination = "this checkout";
-    if (target) {
-      const path = checkoutPath(thread.workspace, root);
-      if (!path) {
-        setError(
-          "Can't share a safe relative path. Open a conversation in that repository instead.",
-        );
-        return;
-      }
-      destination = `the checkout ${JSON.stringify(path)} relative to the session's starting folder. If you cannot access it, stop and ask me`;
-    }
+    const destination = checkout.description
+      ? "the checkout " + checkout.description
+      : "this checkout";
     const feedback = failure
       ? "Investigate the failed commit in " +
         destination +

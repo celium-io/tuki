@@ -13,6 +13,7 @@ import {
   type ChangedLine,
   type DiffComment,
 } from "./diffComments";
+import { checkoutDestination } from "./checkoutPath";
 import { useHost } from "../host/host";
 import { gitEditTitle, useDiffDraft } from "../host/UnsavedEdits";
 import { CommentForm, useCommentForm } from "../chat/CommentForm";
@@ -149,24 +150,16 @@ export function useDiffReview(
       if (outdated.size) return;
       const state = host.chats.getState();
       const thread = state.threads[threadId];
-      const currentRoot =
-        thread && repository
-          ? host.preferences
-              .getState()
-              .trackedRepositories[thread.workspace]?.find((item) => item.id === repository.id)
-              ?.path
-          : thread?.workspace;
-      if (
-        state.disconnected ||
-        !thread ||
-        state.selected !== threadId ||
-        thread.archived ||
-        currentRoot !== root
-      ) {
+      if (state.disconnected || !thread || state.selected !== threadId || thread.archived) {
         setError("Reopen Changes in this thread and try again.");
         return;
       }
-      const feedback = diffFeedback(notes, repository ? root.split(/[/\\]/).at(-1) : undefined);
+      const checkout = checkoutDestination(host, threadId, thread.workspace, root, repository);
+      if ("error" in checkout) {
+        setError(checkout.error);
+        return;
+      }
+      const feedback = diffFeedback(notes, checkout.description && checkout.description + ".");
       const message = original.draft;
       if (
         new TextEncoder().encode(message ? message + "\n\n" + feedback : feedback).length > 32000
@@ -179,7 +172,12 @@ export function useDiffReview(
         type: "thread",
         threadId,
         handoffPosition: original.handoffPosition,
-        action: { type: "appendDiffComments", draft: message, feedback },
+        action: {
+          type: "appendDiffComments",
+          ...(repository && { trackedId: repository.id }),
+          draft: message,
+          feedback,
+        },
       });
       write(undefined, pending);
       if (mounted.current) {
