@@ -22,6 +22,7 @@ import { browser } from "../browser/client";
 import { localHost } from "../host/host";
 import { useFormDiscard } from "../host/editorDrafts";
 import { ViewerEdits } from "../host/HostSwitcher";
+import { RecoveredDrafts } from "../host/UnsavedEdits";
 
 const meta = preview.meta({
   title: "Workspace/Client",
@@ -107,12 +108,43 @@ export const Application = meta.story({
       <WorkspaceAccess>
         <UpdateButton updates={manual} />
         <UpdateSettings updates={manual} />
+        <RecoveredDrafts />
       </WorkspaceAccess>,
     );
     await expect(await preview.findByRole("button", { name: "Update available" })).toBeVisible();
     await expect(preview.queryByRole("checkbox")).toBeNull();
     await userEvent.click(preview.getByRole("button", { name: "Download from GitHub" }));
     await expect(updateRun).toHaveBeenCalledWith("notes", "0.1.0-nightly.20261002.2");
+
+    const dismiss = fn((id: string) => {
+      useChats.setState((state) => ({
+        recoveredDrafts: state.recoveredDrafts?.filter((copy) => copy.id !== id),
+      }));
+    });
+    window.tuki.remote.dismissRecovered = dismiss;
+    useChats.setState({
+      recoveredDrafts: [
+        { id: "map", threadId: thread.id, text: "Check the crossing" },
+        { id: "bridge", threadId: "removed", text: "Check the crossing" },
+      ],
+    });
+    const source = await preview.findByText(thread.title);
+    await userEvent.click(source);
+    const opened = within(source.closest("details")!);
+    await expect(opened.getByText("Check the crossing")).toBeVisible();
+    await userEvent.click(opened.getByRole("button", { name: /Discard local copy.*1 of 2/ }));
+    await expect(dismiss).not.toHaveBeenCalled();
+    await userEvent.click(
+      await within(document.body).findByRole("button", { name: "Discard changes" }),
+    );
+    await checked(expect(dismiss.mock.calls).toEqual([["map"]]), {
+      discardedCopies: dismiss.mock.calls,
+    });
+    const remaining = (await preview.findByText(/Source unavailable/)).closest("details");
+    await checked(expect(remaining).toHaveProperty("open", false), {
+      neighborOpen: remaining?.open,
+    });
+
     useChats.setState({
       expiredDrafts: [
         { id: thread.id, title: thread.title, draft: "Review the trail map" },
@@ -126,6 +158,9 @@ export const Application = meta.story({
     // Storybook keeps the interaction log from the last mount.
     const canvas = await mount(<App />);
     await expect(await canvas.findByRole("heading", expired)).toBeVisible();
+    await userEvent.click(canvas.getByText(/Source unavailable/));
+    const copy = canvas.getByText("Check the crossing");
+    await checked(expect(copy).toBeVisible(), { expiredCopy: copy.textContent });
     const hidden = canvas.queryByText("Ready for review.");
     await checked(expect(hidden).toBeNull(), { exposed: !!hidden });
     const main = canvas.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
@@ -134,7 +169,7 @@ export const Application = meta.story({
     await checked(expect(side).toHaveValue("Check the bridge"), { expiredSide: side.value });
     await checked(expect(main).toHaveAttribute("readonly"), { mainLocked: main.readOnly });
     await checked(expect(side).toHaveAttribute("readonly"), { sideLocked: side.readOnly });
-    useChats.setState({ expiredDrafts: undefined });
+    useChats.setState({ expiredDrafts: undefined, recoveredDrafts: undefined });
     await expect(await canvas.findByText("Ready for review.")).toBeVisible();
     const expiredHeading = canvas.queryByRole("heading", expired);
     await checked(expect(expiredHeading).not.toBeInTheDocument(), {
