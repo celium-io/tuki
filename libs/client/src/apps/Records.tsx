@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { useFormDiscard } from "../host/editorDrafts";
+import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import {
   Boxes,
   Coffee,
@@ -15,7 +15,7 @@ import {
   Sun,
   Trash2,
 } from "lucide-react";
-import type { AppField, AppRecords, AppRow, AppRowKey, AppValue, AppView } from "@tuki/protocol";
+import type { AppField, AppRecords, AppRow, AppRowKey, AppSummary, AppView } from "@tuki/protocol";
 import type { Picked } from "./AppChatPanel";
 import { useHost } from "../host/host";
 import { usePage, useWrite } from "./requests";
@@ -35,40 +35,111 @@ function key(row: AppRow): AppRowKey {
   return { id: row.id, revision: row.revision };
 }
 
+type Draft = {
+  app: string;
+  published: number;
+  view: string;
+  record: string;
+  changes: Map<string, { label: string; value: string | boolean }>;
+};
+const useRecordDraft = editorDrafts<Draft>();
+// A form can reopen while its original request still owns the save.
+const usePendingSave = editorDrafts<true>();
+
+function initial(field: AppField, row?: AppRow) {
+  const value = row && Object.hasOwn(row.fields, field.id) ? row.fields[field.id] : undefined;
+  if (field.kind.type === "boolean") return value === true;
+  if (field.kind.type === "money" && typeof value === "number") return formatAmount(value);
+  return Array.isArray(value) ? value.join(", ") : String(value ?? "").replace(/\r\n?/g, "\n");
+}
+
+function UnsentRecords({ app }: { app: string }) {
+  const drafts = useRecordDraft.useAll().filter((item) => item.value.app === app);
+  const guard = useDiscard(!!drafts.length, true);
+  return (
+    <>
+      {guard.dialog}
+      {drafts.map(({ key, value, discard }) => (
+        <details key={key} className="apps-diff">
+          <summary>
+            Unsaved record · {value.record} · {value.view} · Version {value.published}
+          </summary>
+          <p>
+            Only in this window. Reopen the same form to continue. If it changed, copy your edits
+            into the latest record.
+          </p>
+          <div className="apps-form">
+            {Array.from(value.changes, ([id, change]) => (
+              <label key={id}>
+                {change.label}
+                <textarea
+                  readOnly
+                  rows={2}
+                  dir="auto"
+                  value={
+                    change.value === true
+                      ? "Yes"
+                      : change.value === false
+                        ? "No"
+                        : change.value || "(cleared)"
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          <button className="text-action" type="button" onClick={() => guard.confirm(discard)}>
+            Discard record edits
+          </button>
+        </details>
+      ))}
+    </>
+  );
+}
+
 type Props = {
+  openLatest?: (app: AppSummary) => void;
   app: string;
   published: number;
   view: AppView;
   unavailable?: ReactNode;
   selection?: { picked: Picked[]; pick: (rows: Picked[]) => void };
 };
-export function Records({ app, published, view, unavailable, selection }: Props) {
+export function Records({ app, published, view, unavailable, selection, openLatest }: Props) {
   const [trash, showBin] = useState(false);
   const [pages, setPages] = useState<AppRowKey[]>([]);
   const [editing, setEditing] = useState<AppRow | "new">();
   const target = { app, published, view: view.id };
   const host = useHost();
-  const { data, notice } = usePage({
-    type: "records",
-    target,
-    change: { type: "list", trash, after: pages.at(-1) ?? null },
-  });
+  const { data, notice } = usePage(
+    {
+      type: "records",
+      target,
+      change: { type: "list", trash, after: pages.at(-1) ?? null },
+    },
+    openLatest,
+  );
   const write = useWrite();
   const can = (type: AppView["actions"][number]["type"]) =>
     view.actions.some((a) => a.type === type);
-  function change(input: AppRecords | (() => AppRecords)) {
-    void write.run(async () => {
+  function change(input: AppRecords | (() => AppRecords), saved?: () => void) {
+    return write.run(async () => {
       const action = typeof input === "function" ? input() : input;
       await host.platform.remote.request({
         type: "apps",
         action: { type: "records", target, change: action },
       });
+      saved?.();
       setEditing(undefined);
       if (action.type === "create" || action.type === "delete" || action.type === "restore")
         setPages([]);
     });
   }
   const blocked = unavailable || notice;
+  const changed =
+    editing &&
+    editing !== "new" &&
+    data &&
+    !data.items.some((row) => row.id === editing.id && row.revision === editing.revision);
   const busy = write.busy || !!blocked;
   function toggle(field: AppField) {
     return !trash && view.actions.some((a) => a.type === "toggle" && a.field === field.id);
@@ -196,6 +267,7 @@ export function Records({ app, published, view, unavailable, selection }: Props)
           )}
         </div>
       </div>
+      {!editing && <UnsentRecords app={app} />}
       {!editing && blocked}
       {write.error && !editing && <p role="alert">{write.error}</p>}
       {data?.items.length === 0 && (
@@ -237,11 +309,16 @@ export function Records({ app, published, view, unavailable, selection }: Props)
       </div>
       {editing && (
         <Editor
+          app={app}
+          published={published}
           view={view}
           row={editing === "new" ? undefined : editing}
           busy={write.busy}
           error={write.error}
-          blocked={blocked}
+          blocked={
+            blocked ||
+            (changed && <p role="alert">Record changed. Reopen it to see the latest values.</p>)
+          }
           close={() => {
             setEditing(undefined);
             write.clear();
@@ -345,6 +422,8 @@ export function sampleLayout(view: AppView) {
 }
 
 function Editor({
+  app,
+  published,
   view,
   row,
   busy,
@@ -354,16 +433,37 @@ function Editor({
   save,
 }: {
   view: AppView;
+  app: string;
+  published: number;
   row: AppRow | undefined;
   busy: boolean;
   error: string;
   blocked: ReactNode;
   close: () => void;
-  save: (change: () => AppRecords) => void;
+  save: (change: () => AppRecords, saved: () => void) => Promise<void>;
 }) {
-  const guard = useFormDiscard();
+  const draftKey = JSON.stringify([app, published, view.id, row && key(row)]);
+  const [draft, retain] = useRecordDraft(draftKey);
+  const [pending, markPending] = usePendingSave(draftKey);
+  const guard = useDiscard(!!draft, true);
+  function remember(field: AppField, value: string | boolean) {
+    const changes = new Map(draft?.changes);
+    if (value === initial(field, row)) changes.delete(field.id);
+    else {
+      const label =
+        field.kind.type === "money" ? field.label + " (" + field.kind.currency + ")" : field.label;
+      changes.set(field.id, { label, value });
+    }
+    const title = view.fields.find((f) => f.kind.type === "text");
+    const record = row ? String((title && initial(title, row)) || row.id) : "New record";
+    retain(changes.size ? { app, published, view: view.id, record, changes } : undefined);
+  }
   const dismiss = () => {
-    if (!busy) guard.confirm(close);
+    if (!busy)
+      guard.confirm(() => {
+        retain(undefined, draft);
+        close();
+      });
   };
   return (
     <Dialog.Root open onOpenChange={(open) => !open && dismiss()}>
@@ -375,13 +475,16 @@ function Editor({
           onKeyDown={(e) => e.stopPropagation()}
         >
           <form
-            {...guard.form}
             className="apps-form"
             onSubmit={(e) => {
               e.preventDefault();
-              if (blocked) return;
+              if (blocked || pending) return;
               const data = new FormData(e.currentTarget);
-              save(() => edit(view.fields, data, row));
+              markPending(true);
+              void save(
+                () => edit(view.fields, data, row),
+                () => retain(undefined, draft),
+              ).finally(() => markPending(undefined));
             }}
           >
             <Dialog.Title>{row ? "Edit record" : "Add record"}</Dialog.Title>
@@ -390,16 +493,23 @@ function Editor({
                 <Field
                   key={f.id}
                   field={f}
-                  value={row && Object.hasOwn(row.fields, f.id) ? row.fields[f.id] : undefined}
+                  original={initial(f, row)}
+                  value={draft?.changes.get(f.id)?.value}
+                  change={(value) => remember(f, value)}
                 />
               ))}
               {blocked}
               {error && <p role="alert">{error}</p>}
               <div className="apps-end">
+                {draft && blocked && (
+                  <button className="soft-btn" type="button" onClick={close}>
+                    Keep edits and close
+                  </button>
+                )}
                 <button className="soft-btn" type="button" onClick={dismiss}>
                   Cancel
                 </button>
-                <button className="primary-btn" disabled={!!blocked}>
+                <button className="primary-btn" disabled={!!blocked || pending}>
                   Save record
                 </button>
               </div>
@@ -412,13 +522,34 @@ function Editor({
   );
 }
 
-function Field({ field, value }: { field: AppField; value: AppValue | undefined }) {
+function Field({
+  field,
+  original,
+  value = original,
+  change,
+}: {
+  field: AppField;
+  original: string | boolean;
+  value?: string | boolean;
+  change: (value: string | boolean) => void;
+}) {
   const { id, label, kind, required } = field;
-  const input = { name: id, required };
+  const input = {
+    name: id,
+    required,
+    value: String(value),
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+      change(e.target.value),
+  };
   if (kind.type === "boolean")
     return (
       <label className="apps-check">
-        <input type="checkbox" name={id} defaultChecked={value === true} />
+        <input
+          type="checkbox"
+          name={id}
+          checked={value === true}
+          onChange={(e) => change(e.target.checked)}
+        />
         {label}
       </label>
     );
@@ -426,9 +557,11 @@ function Field({ field, value }: { field: AppField; value: AppValue | undefined 
     return (
       <label>
         {label}
-        <select {...input} defaultValue={String(value ?? "")}>
+        <select {...input}>
           <option value="">No artwork</option>
-          {value && !Object.hasOwn(artwork, String(value)) && <option>{String(value)}</option>}
+          {original && !Object.hasOwn(artwork, String(original)) && (
+            <option>{String(original)}</option>
+          )}
           {Object.keys(artwork).map((id) => (
             <option key={id} value={id}>
               {id === "ShoppingBag" ? "Shopping bag" : id}
@@ -442,14 +575,14 @@ function Field({ field, value }: { field: AppField; value: AppValue | undefined 
       <label>
         {label}
         <small>Record IDs, separated by commas</small>
-        <input {...input} defaultValue={Array.isArray(value) ? value.join(", ") : ""} />
+        <input {...input} />
       </label>
     );
-  if (kind.type === "text" && (!required || /[\r\n]/.test(String(value ?? ""))))
+  if (kind.type === "text" && (!required || /[\r\n]/.test(String(original))))
     return (
       <label>
         {label}
-        <textarea {...input} rows={2} dir="auto" defaultValue={String(value ?? "")} />
+        <textarea {...input} rows={2} dir="auto" />
       </label>
     );
   const price = kind.type === "money";
@@ -461,9 +594,6 @@ function Field({ field, value }: { field: AppField; value: AppValue | undefined 
         {...input}
         dir="auto"
         inputMode={price ? "decimal" : kind.type === "integer" ? "numeric" : "text"}
-        defaultValue={
-          price && typeof value === "number" ? formatAmount(value) : String(value ?? "")
-        }
       />
     </label>
   );
