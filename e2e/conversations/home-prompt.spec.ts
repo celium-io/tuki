@@ -88,6 +88,7 @@ test("a hidden or disabled Home leaves a private copy until confirmed discard", 
   await page.reload();
   await button(page, "Home").click();
   await prompt(page).fill(text);
+  await project(page).selectOption("");
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(
     "morning crossings",
   );
@@ -103,22 +104,26 @@ test("a hidden or disabled Home leaves a private copy until confirmed discard", 
   await toggleHome(desktop, false);
   await expect(button(page, "Home")).toHaveCount(0);
   await edits(page).click();
-  const copy = page.getByRole("textbox", { name: "Home prompt · " + basename(workspace.dir) });
+  const copy = page.getByRole("textbox", { name: "Home prompt · No Project" });
   await expect(copy).toHaveValue(text);
   await button(page, "Discard local copy").click();
   await button(page, "Keep editing").click();
   await expect(copy).toHaveValue(text);
   expect(await canLeave(page)).toBe(false);
-  await button(page, "Discard local copy").click();
-  await button(page, "Discard changes").click();
-  await expect(edits(page)).toHaveCount(0);
-  expect(await canLeave(page)).toBe(true);
+  await button(page, "Close").click();
   await toggleHome(desktop, true);
   await button(desktop, "Home").click();
   await button(desktop, "Customize Home").click();
   await button(desktop, "Show New prompt").click();
   await button(desktop, "Done").click();
   await button(page, "Home").click();
+  await expect(prompt(page)).toHaveValue(text);
+  await expect(project(page)).toHaveValue("");
+  await edits(page).click();
+  await button(page, "Discard local copy").click();
+  await button(page, "Discard changes").click();
+  await expect(edits(page)).toHaveCount(0);
+  expect(await canLeave(page)).toBe(true);
   await expect(prompt(page)).toHaveValue("");
   expect(frames).toBeGreaterThan(0);
   expect(unexpected).toEqual([]);
@@ -145,6 +150,9 @@ test("a pending or rejected open keeps the Home copy", async ({ workspace, page 
   const fail = await reject.promise;
   await button(page, "Back to chat").click();
   await edits(page).click();
+  await expect(
+    page.getByRole("textbox", { name: "Home prompt · " + basename(workspace.dir) }),
+  ).toHaveValue(text);
   await expect(button(page, "Discard local copy")).toBeDisabled();
   expect(await canLeave(page)).toBe(false);
   fail();
