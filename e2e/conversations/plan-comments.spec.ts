@@ -109,6 +109,15 @@ test("unsaved comments follow the thread through matching names and a rename dur
         await expect(button(p, "Discard local copy · Unsaved edits · " + name)).toBeEnabled();
       }
     }
+    await rename("Bridge\u202e");
+    const bridge = "Plan comments · Bridge · Copy 2";
+    await expect(dialog(phone).getByRole("textbox", { name: bridge, exact: true })).toHaveValue(
+      note,
+    );
+    await button(phone, "Discard local copy · Unsaved edits · " + bridge).tap();
+    await expect(confirm(phone)).toContainText(bridge);
+    await rename("Bridge");
+    await expect(confirm(phone)).toHaveCount(0);
     await phone.setViewportSize({ width: 320, height: 640 });
     const longTitle = "Bridge".repeat(20);
     await rename(longTitle);

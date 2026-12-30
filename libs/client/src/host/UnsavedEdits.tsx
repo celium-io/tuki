@@ -36,6 +36,11 @@ export const useDiffDraft = editorDrafts<
 export const useCommitDraft = editorDrafts<LocalEdit & { message: string }>();
 export const useUnfinishedComment = editorDrafts<LocalEdit & { text: string }>();
 
+// A direction override in a name must not reorder the copy number or offline warning.
+function displayLabel(value: string) {
+  return value.replace(/\p{Bidi_Control}/gu, "");
+}
+
 function Edit({
   source,
   label,
@@ -54,14 +59,16 @@ function Edit({
   const currentTitle = (state: State) =>
     state.disconnected ? undefined : state.threads[source.threadId]?.title;
   const title = useChats(currentTitle);
-  const target = [
-    label,
-    title || "Saved as “" + source.title + "” (source unavailable)",
-    source.detail,
-    multiple && "Copy " + source.copy,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const target = displayLabel(
+    [
+      label,
+      title || "Saved as “" + source.title + "” (source unavailable)",
+      source.detail,
+      multiple && "Copy " + source.copy,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
   return (
     <div className="ws-review-note">
       <label>
@@ -69,8 +76,8 @@ function Edit({
         <textarea readOnly dir="auto" rows={4} value={text} />
       </label>
       <DiscardCopy
-        key={target}
-        target={heading + " · " + target}
+        key={JSON.stringify([heading, title, target])}
+        target={displayLabel(heading) + " · " + target}
         discard={
           discard &&
           (() => {
