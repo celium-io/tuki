@@ -246,6 +246,14 @@ export const home: MutationSuite = {
       pattern: "^viewers share one arrangement",
       messages: ["A repeated section must be refused"],
     },
+    {
+      spec: homeClientTest,
+      file: shared.preferences,
+      from: 'self.preferences["homeLayout"] != serde_json::to_value(expected)?',
+      to: 'false && self.preferences["homeLayout"] != serde_json::to_value(expected)?',
+      pattern: "^viewers share one arrangement",
+      messages: ["A stale layout must reject the entire patch"],
+    },
   ],
   dependencies: [
     "libs/testing/phone-host.ts",

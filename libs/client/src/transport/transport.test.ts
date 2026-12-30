@@ -2768,6 +2768,40 @@ async function openHost(remote: Platform["remote"], title: string, pairing?: str
   return ws;
 }
 
+test("an answer retry dismisses only its own previous warning", async () => {
+  const host = createHost("garden", () => api);
+  const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);
+  setWindow({ tuki: api });
+  const ws = await openHost(api.remote, "Garden");
+  const parent = { ...host.chats.getState().threads.id!, draftRevision: 1 };
+  function copy(id = "side") {
+    const done = chatActions(host).returnToParent(parent, {
+      ...parent,
+      id,
+      answerRevision: "lake",
+    });
+    const ticket = ws.last.id;
+    return async (error?: string) => {
+      ws.receive({ id: ticket, error, value: null });
+      await done;
+    };
+  }
+  await copy()("Changed");
+  await copy("other")();
+  assert.equal(host.chats.getState().error, "Error: Changed");
+  const retry = copy();
+  await copy()("Changed");
+  await retry();
+  assert.equal(host.chats.getState().error, "Error: Changed");
+  await copy()();
+  assert.equal(host.chats.getState().error, undefined);
+  await copy()("Changed");
+  const pending = copy();
+  host.report("Cannot save draft");
+  await pending();
+  assert.equal(host.chats.getState().error, "Cannot save draft");
+});
+
 test("a Markdown retry clears only the failure it started with", async () => {
   const host = createHost("garden", () => api);
   const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);
@@ -4280,6 +4314,60 @@ for (const action of [
     await pending;
   });
 
+test("returning an answer waits for this draft only and preserves the reviewed child", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { owner, ws, api } = await openDraftPhone();
+  const actions = chatActions(owner);
+  const command = {
+    type: "thread",
+    threadId: "id",
+    action: {
+      type: "returnToParent",
+      childId: "side",
+      answerRevision: "lake",
+      draftRevision: 0,
+      reviewed: { draft: "@", files: [], attachmentIds: [], provider: "codex" },
+      mentionAt: 0,
+    },
+  } satisfies WorkspaceCommand;
+  actions.setDraft("id", "@");
+  const first = api.remote.request(command);
+  const save = ws.last;
+  assert.equal(save.command?.action?.type, "setDraft");
+  actions.setDraft("id", "@r");
+  ws.receive({ id: save.id, value: null });
+  await assert.rejects(first, /Check your draft/);
+  assert.equal(ws.last.command?.action?.draft, "@r");
+  const second = api.remote.request({
+    ...command,
+    action: { ...command.action, reviewed: { ...command.action.reviewed, draft: "@r" } },
+  });
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: {
+        id: { id: "id", draft: "@r", draftGeneration: 3, draftRevision: 2 },
+        side: { id: "side", answerRevision: "summit" },
+      },
+    },
+  });
+  ws.receive({ id: ws.last.id, value: null });
+  await tick();
+  assert.deepEqual(ws.last.command?.action, {
+    ...command.action,
+    reviewed: { ...command.action.reviewed, draft: "@r" },
+    draftRevision: 2,
+  });
+  actions.setDraft("id", "New notes");
+  ws.receive({ id: ws.last.id, error: "The answer changed." });
+  await assert.rejects(second, /answer changed/);
+  assert.equal(owner.chats.getState().threads.id?.draft, "New notes");
+  assert.equal(
+    ws.sent.filter((frame) => frame.command?.action?.type === "returnToParent").length,
+    1,
+  );
+});
+
 test("a side chat cannot consume a matching command after a competing edit", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { owner, ws } = await openDraftPhone();
@@ -4390,3 +4478,70 @@ for (const order of ["view first", "send reply first", "both replies first"] as 
         assert.equal(api.remote.canReload?.(), true);
       },
     );
+
+test("only a still-live question keeps local answers across selection and reconnect", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { questionDrafts } = await import("../chat/questionDrafts.ts");
+  const host = createHost("", (): Platform => api);
+  const api = platform(async () => ({ url: "mock", token: "fixture" }), undefined, undefined, host);
+  setWindow({ tuki: api });
+  const start = api.remote.start();
+  await tick();
+  const first = currentSocket();
+  const question = {
+    type: "question",
+    requestId: "same",
+    message: "Choose",
+    schema: "{}",
+    url: null,
+  };
+  const thread = { draft: "", waiting: true, sessionId: "walk" };
+  const view = {
+    selected: "a",
+    threads: { a: thread, b: thread },
+    chat: { permissions: [question] },
+    outbox: { images: [], queue: [] },
+  };
+  first.open();
+  first.receive({ view });
+  await start;
+  const drafts = questionDrafts(host);
+  const original = drafts.get("a");
+  assert.ok(original);
+  original.answers = new FormData();
+  original.answers.set("route", "Hill");
+  first.receive({ view: { ...view, selected: "b" } });
+  assert.equal(drafts.get("b")?.answers, undefined);
+  assert.equal(questionDrafts(localHost).get("a"), undefined);
+  first.close();
+  t.mock.timers.tick(250);
+  await tick();
+  const next = currentSocket();
+  next.open();
+  next.receive({ view });
+  assert.equal(drafts.get("a")?.answers?.get("route"), "Hill");
+  assert.equal(next.sent.length, 1);
+  next.receive({
+    view: { selected: "a", chat: { permissions: [{ ...question, message: "New" }] } },
+  });
+  assert.notEqual(drafts.get("a"), original);
+  assert.equal(drafts.get("a")?.answers, undefined);
+  next.receive({
+    view: {
+      selected: "a",
+      chat: { permissions: [] },
+      threads: { b: { ...thread, waiting: false } },
+    },
+  });
+  assert.equal(drafts.get("a"), undefined);
+  assert.equal(drafts.get("b"), undefined);
+  next.receive({ view });
+  assert.equal(drafts.get("a")?.answers, undefined);
+  next.receive({
+    view: { ...view, chat: { permissions: [{ ...question, url: "https://example.org" }] } },
+  });
+  assert.equal(drafts.get("a"), undefined);
+  next.receive({ view });
+  host.lifetime.abort();
+  assert.equal(drafts.get("a"), undefined);
+});

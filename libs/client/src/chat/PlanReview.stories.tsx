@@ -179,6 +179,7 @@ export const ReviewComments = meta.story({
     );
     await add(userEvent, 3, "List any skipped tests.");
     await userEvent.click(button("Review comments (2)"));
+    await expect(ui().getByRole("heading", { name: "Review comments" })).toHaveFocus();
     await expect(button("Add to draft")).toBeDisabled();
     await expect(ui().getByRole("alert")).toHaveTextContent("Shorten this comment");
     await userEvent.click(button("Edit comment on step 2, comment 1 of 2"));
@@ -194,6 +195,19 @@ export const ReviewComments = meta.story({
     await expect(ui().getByText("Include the integration tests.")).toBeVisible();
     await expect(button("Add to draft")).toBeEnabled();
     await expect(ui().getByText("List any skipped tests.")).toBeVisible();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+export const RemoveComment = meta.story({
+  tags: ["phone"],
+  play: async ({ userEvent }) => {
+    await add(userEvent, 2, "Include the integration tests.");
+    await add(userEvent, 2, "List any skipped tests.");
+    await userEvent.click(button("Review comments (2)"));
+    await userEvent.click(button("Remove comment 2 on step 2"));
+    await expect(ui().getByRole("dialog")).toHaveAccessibleDescription("List any skipped tests.");
+    await expect(button("Keep comment")).toHaveFocus();
+    await expect(button("Remove comment")).toBeEnabled();
     await expect(request).not.toHaveBeenCalled();
   },
 });
@@ -231,7 +245,7 @@ export const Adding = meta.story({
     request.mockImplementationOnce(() => new Promise<void>(() => {}));
     await userEvent.click(button("Add to draft"));
     await expect(button("Adding…")).toBeDisabled();
-    await expect(button("Remove comment on step 2")).toBeDisabled();
+    await expect(button("Remove comment 1 on step 2")).toBeDisabled();
   },
 });
 export const Retry = meta.story({
@@ -453,8 +467,12 @@ export const OtherThread = meta.story({
     host.chats.setState({ selected: original.id });
     await userEvent.click(await ui().findByRole("button", { name: "Review comments (1)" }));
     await expect(ui().getByText("Include the integration tests.")).toBeVisible();
-    await userEvent.click(button("Remove comment on step 2"));
+    await userEvent.click(button("Remove comment 1 on step 2"));
+    await expect(button("Keep comment")).toHaveFocus();
+    await userEvent.click(button("Remove comment"));
     await expect(ui().queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(ui().getByRole("textbox", { name: "Message" })).toHaveFocus());
+    await expect(ui().getByRole("textbox", { name: "Message" })).toHaveValue(original.draft);
     await expect(request).not.toHaveBeenCalled();
   },
 });

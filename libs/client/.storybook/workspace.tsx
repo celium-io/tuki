@@ -124,7 +124,7 @@ export const changes: Extract<WorkspacePage, { type: "changes" }> = {
   snapshot: "a".repeat(64),
   changes: [
     { revision: "staged", path: "src/app.ts", status: "M" },
-    { revision: "working", path: "src/test.ts", status: "M" },
+    { revision: "working", path: "src/test.ts", status: "M", version: "test" },
   ],
 };
 export const noop = () => undefined;
