@@ -17,6 +17,8 @@ A browser once asked for a fresh link after a proxy outage and kept that warning
 
 A delayed clipboard write once confirmed a replacement pairing code. Keep copy feedback separate from device errors and ignore late results after retry, refresh or expiry. In the [phone link journey](../../../e2e/pairing/phone-link.spec.ts), hold the first write in memory, replace the code and verify that only the new link pairs once. Keep test links out of traces and the system clipboard.
 
+A manual prompt link once exposed text removed from the draft. In [shared chat](../../../e2e/conversations/shared.spec.ts), clear the draft from another viewer and check both the URL and instructions disappear. In [Prompt tools](../../../libs/client/src/chat/PromptTools.stories.tsx), delay the host address and clipboard reply across edits. Check the clipboard calls as well as the visible result. Only an explicit copy can write the revised text.
+
 Two projects with the same name once showed identical threads and file approvals on phones. Use the current host’s project labels with the distinguishing folder first where a picker can truncate the end. In the [paired journey](../../../e2e/pairing/phone.spec.ts), choose by visible label, verify the approved file’s contents and leave the other request pending.
 
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
