@@ -120,9 +120,10 @@ export function LineComment({
 
 // Reloading a pull after a successful post unmounts all of its discussions.
 // Keep other replies in the panel, scoped to the comment the user read.
-const useReplies = editorDrafts<Map<string, { target: Target; text: string }>>();
-export function useReviewReplies(repo: string | undefined, scope = "") {
-  const [drafts = new Map<string, { target: Target; text: string }>(), write, read] = useReplies(
+type Reply = { target: Target; text: string; base?: string };
+const useReplies = editorDrafts<Map<string, Reply>>();
+export function useReviewReplies(repo: string | undefined, scope = "", base?: string) {
+  const [drafts = new Map<string, Reply>(), write, read] = useReplies(
     JSON.stringify([scope, repo]),
   );
   const [active, setActive] = useState<string>();
@@ -130,26 +131,35 @@ export function useReviewReplies(repo: string | undefined, scope = "") {
     JSON.stringify([
       target.id,
       target.head,
+      base,
       target.threadId,
       target.updatedAt,
       target.path,
       target.originalBody,
     ]);
+  function discard(id: string) {
+    const next = new Map(read());
+    if (next.get(id) !== drafts.get(id)) return;
+    if (active === id) setActive(undefined);
+    next.delete(id);
+    write(next.size ? next : undefined);
+  }
   return {
     earlier({ item, reviewThreads }: GithubDetail) {
-      return Array.from(drafts.values()).flatMap(({ target, text }) => {
+      return Array.from(drafts).flatMap(([id, { target, text, base: originalBase }]) => {
         if (target.id !== item.id) return [];
         const thread = reviewThreads?.find((t) => t.id === target.threadId);
         if (
           item.state === "open" &&
           thread &&
           target.head === item.head &&
+          originalBase === base &&
           thread.updatedAt === target.updatedAt &&
           target.path === thread.path &&
           target.originalBody === thread.comments[0]?.body
         )
           return [];
-        return [{ text, discard: () => this.set(target) }];
+        return [{ text, discard: () => discard(id) }];
       });
     },
     get(target: Target) {
@@ -157,11 +167,11 @@ export function useReviewReplies(repo: string | undefined, scope = "") {
       return drafts.get(key(target))?.text;
     },
     set(target: Target, text?: string) {
+      if (text === undefined) return discard(key(target));
       const next = new Map(read());
-      if (text === undefined && next.get(key(target)) !== drafts.get(key(target))) return;
       setActive(text === "" ? key(target) : undefined);
       if (!text) next.delete(key(target));
-      else next.set(key(target), { target, text });
+      else next.set(key(target), { target, text, base });
       write(next.size ? next : undefined);
     },
   };
