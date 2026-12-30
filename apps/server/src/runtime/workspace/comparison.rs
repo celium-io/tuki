@@ -128,6 +128,13 @@ pub(super) async fn preview(
         if data.len() > LIMIT {
             return Ok(None);
         }
+        let oid = super::staging::blob(root, path, &data).await?;
+        if !patch
+            .lines()
+            .any(|line| line.starts_with("index ") && line.contains(&format!("..{oid}")))
+        {
+            return Ok(None);
+        }
         Some(data)
     };
     Ok(compare(before.as_deref(), after.as_deref()))

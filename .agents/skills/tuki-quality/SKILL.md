@@ -154,6 +154,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
+- Stage once accepted a newer file at the same path. In the [index tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), change a reviewed blob, its staged base and the clean filter output. Compare the whole index and committed files. In [paired review](../../../e2e/conversations/work-summary.spec.ts), stage and unstage from another viewer with a diff open and check the count through zero.
+
 - In [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), hold Git open across a restart on Windows. Refresh until the access warning clears and the checkout is free before removing it.
 - Git can skip directories successfully. Force a warning and deep untracked file. Check Changes, delete preview and stale refusal preserve files and registration. For WSL, reopen both UNC spellings and compare identity, preferences, terminal directory and ownership advice.
 - Select the original project by workspace after opening a linked folder last. Compare its checkout list before and after linked project removal to catch stale selection.

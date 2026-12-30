@@ -18,8 +18,13 @@ import { reviewKey } from "./diffProgress";
 const root = "D:/projects/garden";
 const orchard = "D:/projects/orchard";
 const snapshot = "b".repeat(64);
-const working = { path: "routes.txt", revision: "working", status: "M" } as const;
-const extra = { path: "plan.txt", revision: "untracked", status: "?" } as const;
+const working = {
+  version: "routes",
+  path: "routes.txt",
+  revision: "working",
+  status: "M",
+} as const;
+const extra = { version: "plan", path: "plan.txt", revision: "untracked", status: "?" } as const;
 const changes: Extract<WorkspacePage, { type: "changes" }> = {
   type: "changes",
   branch: "main",
@@ -58,6 +63,7 @@ const query = fn(async (_root: string, q: WorkspaceQuery): Promise<WorkspacePage
         ...q,
         text: q.revision ? patch : contents,
         version: q.revision ? snapshot : undefined,
+        stageVersion: q.revision ? "open" : undefined,
       };
     case "diffVersion":
       return { ...q, version: snapshot };
@@ -672,7 +678,7 @@ export const Staging = meta.story({
     await expect(canvas.getByRole("button", { name: "Refresh" })).toBeDisabled();
     await expect(git).toHaveBeenCalledExactlyOnceWith(
       root,
-      { type: "stage", path: working.path },
+      { type: "stage", path: working.path, version: working.version },
       undefined,
     );
   },

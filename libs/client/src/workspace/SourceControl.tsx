@@ -11,10 +11,11 @@ interface Actions {
 export function StageButton({
   path,
   revision,
+  version,
   index,
   busy,
   run,
-}: { index?: number } & Pick<Change, "path" | "revision"> & Actions) {
+}: { index?: number } & Pick<Change, "path" | "revision" | "version"> & Actions) {
   const staged = revision === "staged";
   const name = (staged ? "Unstage " : "Stage ") + path;
   return (
@@ -23,8 +24,11 @@ export function StageButton({
       data-index={index}
       title={name}
       aria-label={name}
-      disabled={busy}
-      onClick={() => run({ type: staged ? "unstage" : "stage", path })}
+      disabled={busy || (!staged && !version)}
+      onClick={() => {
+        if (staged) run({ type: "unstage", path });
+        else if (version) run({ type: "stage", path, version });
+      }}
     >
       {staged ? <Minus size={15} /> : <Plus size={15} />}
     </button>

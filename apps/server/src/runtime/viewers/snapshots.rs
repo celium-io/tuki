@@ -39,6 +39,7 @@ pub(in crate::runtime) struct Previous {
     jobs_revision: Option<u64>,
     apps_revision: Option<String>,
     resource_revision: Option<String>,
+    git_revisions: Option<HashMap<String, String>>,
     task_signal: Option<u64>,
     hosts: Option<super::hosts::Sent>,
     projects: Option<Vec<String>>,
@@ -253,6 +254,26 @@ impl Hub {
             },
             ..Default::default()
         };
+        if !d.git_revisions.is_empty() || prev.git_revisions.is_some() {
+            let mut revisions = HashMap::new();
+            let mut include = |root: &str| {
+                if let Some(revision) = d.git_revisions.get(root) {
+                    revisions.insert(root.to_owned(), revision.clone());
+                }
+            };
+            include(&t.meta.workspace);
+            if !phone
+                && let Some(rows) =
+                    d.preferences["trackedRepositories"][&t.meta.workspace].as_array()
+            {
+                for row in rows {
+                    if let Some(root) = row["path"].as_str() {
+                        include(root);
+                    }
+                }
+            }
+            view.git_revisions = changed(&mut prev.git_revisions, revisions);
+        }
         // Only removing and reopening folders changes which durable threads are hidden.
         if view.project_folders.is_some() {
             let mut ids: Vec<_> = d.removed_threads().map(Thread::id).collect();

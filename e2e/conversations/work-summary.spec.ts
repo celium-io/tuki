@@ -141,8 +141,37 @@ test.describe("paired review", () => {
       await expect(page.getByRole("region", { name: "Git changes" })).toBeVisible();
       await expect(page.getByTitle("untracked.txt", { exact: true })).toBeDisabled();
       await expect(page.getByTitle("notes.txt", { exact: true })).toHaveCount(2);
+      await desktop.keyboard.press("Control+Shift+g");
+      const stage = (name: string) => desktop.getByRole("button", { name, exact: true });
+      await stage("Stage untracked.txt").click();
+      await expect(page.getByTitle("untracked.txt", { exact: true })).toBeEnabled();
+      await stage("Unstage notes.txt").click();
+      await expect(stage("Stage notes.txt")).toBeVisible();
+      await stage("Unstage untracked.txt").click();
+      await expect(page.getByTitle("notes.txt", { exact: true })).toHaveCount(1);
+      await expect(page.getByTitle("notes.txt", { exact: true })).toBeDisabled();
+      await expect(page.getByTitle("untracked.txt", { exact: true })).toBeDisabled();
+      await page.getByRole("button", { name: "Back to chat" }).tap();
+      const review = result.getByRole("button", { name: /Review changes/ });
+      await expect(review).toHaveCount(0);
+      await stage("Stage notes.txt").click();
+      await expect(stage("Unstage notes.txt")).toBeVisible();
+      await stage("Stage untracked.txt").click();
+      await expect(stage("Unstage untracked.txt")).toBeVisible();
+      expect(git("ls-files").toString().trim()).toBe("notes.txt\nuntracked.txt");
+      await expect(review).toHaveText("Review changes (2 available)");
+      await stage("Unstage untracked.txt").click();
+      await expect(stage("Stage untracked.txt")).toBeVisible();
+      await expect(review).toHaveText("Review changes (1 available)");
+      await review.tap();
+      await expect(page.getByTitle("notes.txt", { exact: true })).toBeEnabled();
       await page.getByRole("button", { name: "Next unread" }).tap();
-      await expect(page.locator(".ws-title")).toHaveText("Changes / notes.txt");
+      await expect(page.locator(".ws-title")).toHaveText("Staged / notes.txt");
+      await expect(page.getByText("0/1 reviewed")).toBeVisible();
+      await stage("Stage untracked.txt").click();
+      await expect(page.getByText("0/2 reviewed")).toBeVisible();
+      await page.getByRole("button", { name: "Next unread" }).tap();
+      await expect(page.locator(".ws-title")).toHaveText("Staged / untracked.txt");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         320,
       );
