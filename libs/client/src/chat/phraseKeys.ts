@@ -18,7 +18,13 @@ export function phraseSlot(event: Key, mac = onMac) {
   return digit ? Number(digit) : undefined;
 }
 
-// Use the visible button so the key and a click always do the same thing.
+// Number shortcuts use the phrase directly. Activating the button opens its preview.
+export function phraseShortcut(button: HTMLButtonElement | null, use: () => void) {
+  if (!button) return;
+  button.addEventListener("tuki:use-phrase", use);
+  return () => button.removeEventListener("tuki:use-phrase", use);
+}
+
 export function pressPhrase(inputId: string, slot: number) {
   const button = [inputId, "prompt", "side-prompt"]
     .map((id) =>
@@ -29,6 +35,6 @@ export function pressPhrase(inputId: string, slot: number) {
     )
     // A phone-width window shows one chat at a time.
     .find((candidate) => candidate?.checkVisibility());
-  button?.click();
+  button?.dispatchEvent(new Event("tuki:use-phrase"));
   return !!button;
 }
