@@ -17,6 +17,8 @@ A direct model change once left a rejection above every thread. Use the selected
 
 **Send copy** once bypassed a rejected model change because only the destination composer checked the rejection. Guard both sends when they enter the queue. In [the two-viewer test](../../../apps/server/tests/integration/agents/session-options.test.ts), try sending during selection and after rejection, then verify the draft copy and count prompts at the adapter.
 
+A local web reload once lost edits before the save and a second tap discarded an unopened copy. In [phone reliability](../../../e2e/pairing/phone-reliability.spec.ts), hold outgoing drafts and cancel a real reload. Check that the warning ends on acknowledgement or confirmed dismissal. Key copies by stable ID, resolve their source on the current host and repeat a tap at the same point in landscape. Verify the remaining text after reload and [repeat a stale dismissal](../../../libs/client/src/transport/transport.test.ts) with identical text in two threads.
+
 ## Choose the owner
 
 Start with the [shared client](../../../libs/client/README.md) and [shared state rules](../../../AGENTS.md#shared-state). Trace the action from the screen through the typed command, Rust authorization, durable change and resulting view. Keep one implementation of chat, composer, approvals, diffs and transport in `libs/client`. Adapt navigation to screen size. Keep native capabilities in the [mobile shell](../../../apps/mobile/README.md). A separate renderer needs a measured bottleneck, a comparison on the same device and explicit agreement on the trade-off.

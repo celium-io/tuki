@@ -46,6 +46,14 @@ test("an old web viewer offers recovery while a fresh link opens the restarted h
   page,
 }) => {
   await workspace.open(peer);
+  // Keep the last composer edit unacknowledged even on a slow shutdown.
+  await page.context().routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const action = JSON.parse(String(message)).command?.action;
+      if (action?.type !== "setDraft" || action.draft !== "Keep these notes") server.send(message);
+    });
+  });
   // A same-origin popup inherits this tab's session storage. Leave it open while
   // the fixture navigates the original tab away and stops the desktop host.
   const popup = page.waitForEvent("popup");
@@ -93,6 +101,6 @@ test("an old web viewer offers recovery while a fresh link opens the restarted h
   await expect(side).toHaveValue("Other notes");
   expect(
     await old.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))),
-  ).toBe(true);
+  ).toBe(false);
   await old.close();
 });

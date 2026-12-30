@@ -523,6 +523,9 @@ button.attachment:hover {
     min-height: 44px;
   }
 }
+details.queued summary {
+  overflow-wrap: anywhere;
+}
 details.queued pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

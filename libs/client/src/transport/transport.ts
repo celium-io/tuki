@@ -122,7 +122,11 @@ export function platform(
   const edits = pendingDrafts(
     send,
     (id) => connection.ready && !host.chats.getState().hiddenThreadIds?.has(id),
-    report,
+    (failed) => {
+      const warning = "Keep this tab open. Your device could not save unsynced text.";
+      if (failed) report(warning);
+      else if (host.chats.getState().error === warning) report(undefined);
+    },
     (threadId, message) => {
       if (message) {
         draftWarning = { threadId, message };
@@ -240,7 +244,7 @@ export function platform(
           !host.lifetime.signal.aborted &&
           latest?.draft !== attempted
         )
-          host.chats.setState({ recoveredDrafts: keepCopy(attempted) });
+          host.chats.setState({ recoveredDrafts: keepCopy(id, attempted) });
       }
       if (active && active !== edit) {
         const original = connection.socket;
@@ -335,8 +339,8 @@ export function platform(
           }
         : undefined,
       request,
-      dismissRecovered(value) {
-        host.chats.setState({ recoveredDrafts: dismissRecovered(value) });
+      dismissRecovered(copyId) {
+        host.chats.setState({ recoveredDrafts: dismissRecovered(copyId) });
       },
       setDraft,
       syncDraft,
