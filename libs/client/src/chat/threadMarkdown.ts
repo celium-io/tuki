@@ -1,10 +1,11 @@
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import type { PromptImage } from "@tuki/protocol";
 import { providerName } from "../agents/agents.ts";
 import { delegationNotice, type Thread, type Entry } from "../model/model.ts";
 import type { InstalledAgent } from "../platform/session";
 import { documentMarkdown } from "./documentMarkdown.ts";
-import { childMessages, promptParts, wakeLabel } from "./history.ts";
+import { childMessages, promptParts, type UserPrompt, wakeLabel } from "./history.ts";
 
 const markdown = unified().use(remarkParse);
 
@@ -13,15 +14,42 @@ function singleLine(text: string) {
   return text.replace(/[\r\n]+/g, " ");
 }
 
-function messageMarkdown(text: string) {
-  if (!/^ {0,3}(?:`{3}|~{3})/m.test(text)) return text;
+function closingFence(text: string) {
+  if (!/^ {0,3}(?:`{3}|~{3})/m.test(text)) return "";
   // Only an open top-level fence can consume the next heading as code.
   // Let CommonMark handle lists, quotes and examples inside longer fences.
-  const last = markdown.parse(text + "\n\n#").children.at(-1);
-  if (last?.type !== "code") return text;
-  const fence = text.slice(last.position!.start.offset).match(/^(?:`{3,}|~{3,})/)?.[0];
-  if (!fence) return text;
-  return text + (/[\r\n]$/.test(text) ? "" : "\n") + fence;
+  // A pasted byte order mark is ordinary text after the speaker heading.
+  const probe = "\n" + text + "\n\n#";
+  const last = markdown.parse(probe).children.at(-1);
+  if (last?.type !== "code") return "";
+  const fence = probe.slice(last.position!.start.offset).match(/^(?:`{3,}|~{3,})/)?.[0];
+  return fence ? (/[\r\n]$/.test(text) ? "" : "\n") + fence : "";
+}
+
+function messageMarkdown(text: string) {
+  return text + closingFence(text);
+}
+
+function attachment(file: PromptImage) {
+  return file.mimeType.startsWith("image/")
+    ? "![Attachment](data:" + singleLine(file.mimeType) + ";base64," + file.data + ")"
+    : documentMarkdown(file);
+}
+
+function promptMarkdown(entry: UserPrompt) {
+  if (!entry.images?.length) return messageMarkdown(entry.text);
+  if (!entry.fileOffsets) {
+    return [messageMarkdown(entry.text), ...entry.images.map(attachment)].join("\n\n");
+  }
+  const parts = promptParts(entry, entry.text.length);
+  // Preserve inline placement without feeding image bytes to the parser.
+  const probe = parts
+    .map((part) => (typeof part === "string" ? part : attachment({ ...part, data: "" })))
+    .join("");
+  return (
+    parts.map((part) => (typeof part === "string" ? part : attachment(part))).join("") +
+    closingFence(probe)
+  );
 }
 
 function literalBlock(text: string, language = "") {
@@ -48,7 +76,7 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
           entry.type === "work" && entry.text
             ? literalBlock(entry.text)
             : messageMarkdown(entry.text),
-          ...(entry.attachments ?? []).map((file) => "[" + file.mimeType + "]"),
+          ...(entry.attachments ?? []).map((file) => "[" + singleLine(file.mimeType) + "]"),
         ]
           .filter(Boolean)
           .join("\n\n");
@@ -61,7 +89,7 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
             [
               label && "**" + label + "**",
               messageMarkdown(text),
-              ...attachments.map((file) => "[" + file.mimeType + "]"),
+              ...attachments.map((file) => "[" + singleLine(file.mimeType) + "]"),
             ]
               .filter(Boolean)
               .join("\n\n"),
@@ -70,7 +98,7 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
           .filter(Boolean)
           .join("\n\n");
       case "media":
-        return "[" + entry.mimeType + "]";
+        return "[" + singleLine(entry.mimeType) + "]";
       case "handoff":
         provider = entry.to;
         return singleLine(
@@ -82,20 +110,7 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
         );
       case "user":
         if (delegationNotice(entry)) return "> " + wakeLabel(entry);
-        return (
-          "## You\n\n" +
-          messageMarkdown(
-            promptParts(entry, entry.text.length)
-              .map((part) => {
-                if (typeof part === "string") return part;
-                const attachment = part.mimeType.startsWith("image/")
-                  ? "![Attachment](data:" + part.mimeType + ";base64," + part.data + ")"
-                  : documentMarkdown(part);
-                return entry.fileOffsets ? attachment : "\n\n" + attachment;
-              })
-              .join(""),
-          )
-        );
+        return "## You\n\n" + promptMarkdown(entry);
       case "visual":
         return "### " + singleLine(entry.title) + "\n\n" + literalBlock(entry.html, "html");
       case "plan":

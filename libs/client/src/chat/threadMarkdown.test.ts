@@ -74,6 +74,31 @@ test("an interrupted example ends before the next speaker", () => {
   assert.equal(code.value, "let blue = 1");
 });
 
+test("a pasted byte order mark cannot shift the fence or start a new document", () => {
+  const text = "\uFEFFExample\n```js\nlet blue = 1";
+  const { body } = exported({ ...row, type: "agent", text });
+  assert.equal(toString(body.at(-1)!), "let blue = 1");
+  exported({ ...row, type: "user", text: "\uFEFF```js\nexample\n```" });
+});
+
+test("attachment metadata cannot open a fence", () => {
+  exported({ ...row, type: "media", mimeType: "image/png\n~~~", data: "" });
+});
+
+test("a trailing attachment stays outside interrupted code and inline files keep their offsets", () => {
+  const images = [{ mimeType: "image/png", data: "AQID" }];
+  const text = "Example\n```js\nlet blue = 1";
+  const trailing = exported({ ...row, type: "user", text, images });
+  const image = trailing.body.at(-1)!;
+  assert.equal(image.type, "paragraph");
+  assert.equal(image.children[0]?.type, "image");
+  const inline = exported({ ...row, type: "user", text, images, fileOffsets: [7] });
+  assert.ok(inline.source.includes("Example![Attachment](data:image/png;base64,AQID)\n```js"));
+  assert.equal(toString(inline.body.at(-1)!), "let blue = 1");
+  // A plain word between angle brackets would form an HTML block.
+  exported({ ...row, type: "user", text: "<>\n```js\nlet blue = 1", images, fileOffsets: [1] });
+});
+
 test("a shorter fence or another marker cannot end an interrupted example", () => {
   for (const type of ["user", "agent", "thought"] as const) {
     const text = "  ~~~~~md\r\n  ~~~~\r\n  ```\r\n  ## Example\r\n";
