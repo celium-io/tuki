@@ -17,6 +17,8 @@ A browser once asked for a fresh link after a proxy outage and kept that warning
 
 A delayed clipboard write once confirmed a replacement pairing code. Keep copy feedback separate from device errors and ignore late results after retry, refresh or expiry. In the [phone link journey](../../../e2e/pairing/phone-link.spec.ts), hold the first write in memory, replace the code and verify that only the new link pairs once. Keep test links out of traces and the system clipboard.
 
+Two projects with the same name once showed identical threads and file approvals on phones. Use the current host’s project labels with the distinguishing folder first where a picker can truncate the end. In the [paired journey](../../../e2e/pairing/phone.spec.ts), choose by visible label, verify the approved file’s contents and leave the other request pending.
+
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
 
 Clipped queue summaries and file counts once hid the difference between messages on touch screens. Keep review local to the queued ID and read file details from the current outbox. In the [queue journey](../../../e2e/conversations/queue-review.spec.ts), expand matching prefixes and different attachments, move one from the phone and check both the open details and delivered order in every viewer.
