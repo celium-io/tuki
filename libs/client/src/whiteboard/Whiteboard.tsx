@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { LoaderCircle } from "lucide-react";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Thread } from "../chat/history";
+import { useUnsavedWarning } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 import type { Board, Refusal } from "./Editor";
 import { addCopies, clipboardText } from "./shapes";
@@ -86,6 +87,7 @@ export function Whiteboard({
   }
   const [discard, setDiscard] = useState<"close" | "attached">();
   const [problem, setProblem] = useState<Problem>();
+  useUnsavedWarning(!!problem);
   const [sketch] = useState(() => openSketch(host, thread.id, setProblem));
   const [editor, setEditor] = useState<typeof import("./Editor")>();
   const [failure, setFailure] = useState<
@@ -175,8 +177,9 @@ export function Whiteboard({
     // Another window can have saved a newer private sketch.
     if (sketch.flush() || !sketch.reload()) return setFailure("keep");
     // Drawing does not render this component, so its copy of the scene can be old.
-    if (!sketch.saveCopy(addCopies(sketch.elements, server.state.scene))) return setFailure("keep");
+    const saved = sketch.saveCopy(addCopies(sketch.elements, server.state.scene));
     openSketchAgain();
+    if (!saved) return setFailure("keep");
     showPrivate();
     server.discard();
   }
@@ -471,33 +474,28 @@ export function Whiteboard({
               <div className="whiteboard-notice row" role="alert">
                 {discard === "attached" && !dirty && "Picture attached to the draft. "}
                 {problem === "changed" ? (
-                  onShared ? (
+                  <>
                     <span>
-                      Your private sketch changed in another window. Open Private sketch to choose a
-                      version.
+                      {onShared
+                        ? "Your private sketch changed in another window. Choose which private version to keep."
+                        : "This sketch changed in another window. Discarding keeps that version."}
                     </span>
-                  ) : (
-                    <>
-                      <span>
-                        This sketch changed in another window. Discarding keeps that version.
-                      </span>
-                      <button
-                        type="button"
-                        className="soft-btn"
-                        onClick={() => {
-                          if (sketch.reload()) {
-                            setDiscard(undefined);
-                            openSketchAgain();
-                          }
-                        }}
-                      >
-                        Open that version
-                      </button>
-                      <button type="button" className="soft-btn" onClick={sketch.keep}>
-                        Keep this one
-                      </button>
-                    </>
-                  )
+                    <button
+                      type="button"
+                      className="soft-btn"
+                      onClick={() => {
+                        if (sketch.reload()) {
+                          setDiscard(undefined);
+                          openSketchAgain();
+                        }
+                      }}
+                    >
+                      {onShared ? "Discard my private edits" : "Open that version"}
+                    </button>
+                    <button type="button" className="soft-btn" onClick={sketch.keep}>
+                      {onShared ? "Replace saved private sketch" : "Keep this one"}
+                    </button>
+                  </>
                 ) : (
                   <>
                     <span>
@@ -555,7 +553,7 @@ export function Whiteboard({
                 Could not copy your changes. Check clipboard access.
               </div>
             )}
-            {failure === "keep" && (
+            {failure === "keep" && dirty && (
               <div className="whiteboard-notice row" role="alert">
                 Could not save the private sketch. Your changes are still on the shared board here.
               </div>

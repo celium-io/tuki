@@ -95,6 +95,14 @@ export function editorDrafts<T>() {
   return Object.assign(useDraft, { useAll, useCount });
 }
 
+export function useUnsavedWarning(dirty: boolean) {
+  useLayoutEffect(() => {
+    if (!dirty) return;
+    track(true);
+    return () => track(false);
+  }, [dirty]);
+}
+
 export function useDiscard(
   dirty: boolean,
   retained = false,
@@ -104,11 +112,7 @@ export function useDiscard(
   },
 ) {
   const [action, setAction] = useState<() => void>();
-  useLayoutEffect(() => {
-    if (!dirty || retained) return;
-    track(true);
-    return () => track(false);
-  }, [dirty, retained]);
+  useUnsavedWarning(dirty && !retained);
   function confirm(discard: () => void, changed = dirty) {
     if (changed) setAction(() => discard);
     else discard();

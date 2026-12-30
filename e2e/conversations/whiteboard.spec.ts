@@ -759,6 +759,9 @@ test("an attached picture does not discard private edits when storage is blocked
   const restore = await blockSketchWrites(web);
   await paste(web, { text: "Footpath" });
   await expect(board(web).getByRole("alert")).toContainText("not saved");
+  const canLeave = () =>
+    web.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canLeave()).toBe(false);
   await attachButton(web).click();
   await expect(picture(desktop)).toHaveCount(1);
   await expect(board(web).getByRole("alert")).toContainText("Picture attached");
@@ -769,18 +772,15 @@ test("an attached picture does not discard private edits when storage is blocked
   await restore();
   await button(web, "Discard private edits and close").click();
   await expect(board(web)).toHaveCount(0);
+  expect(await canLeave()).toBe(true);
   await openBoard(web, true);
   expect(await sketch(web, ids.map)).toEqual(drawn);
   await expect(picture(desktop)).toHaveCount(1);
 });
 
-test("a second window's sketch survives a blocked reload and an explicit choice", async ({
-  page: web,
-  workspace,
-  context,
-}) => {
+async function openWindowPair(workspace: ScriptedWorkspace, web: Page) {
   const desktop = await workspace.open(peer);
-  const other = await context.newPage();
+  const other = await web.context().newPage();
   await other.route("https://models.dev/**", (route) => route.abort());
   await openBrowserViewer(other, join(workspace.dir, "profile"));
   await addThreads(workspace, desktop, [desktop, web, other]);
@@ -788,6 +788,14 @@ test("a second window's sketch survives a blocked reload and an explicit choice"
   await button(desktop, "Share").click();
   await button(desktop, "Create shared board").click();
   await button(desktop, "Done").click();
+  return { desktop, other };
+}
+
+test("a second window's sketch survives a blocked reload and an explicit choice", async ({
+  page: web,
+  workspace,
+}) => {
+  const { desktop, other } = await openWindowPair(workspace, web);
   await openBoard(web);
   await openBoard(other);
   await draw(other);
@@ -815,10 +823,44 @@ test("a second window's sketch survives a blocked reload and an explicit choice"
   expect(await sketch(other, ids.map)).toEqual(drawn);
   await restore.evaluate((restore) => restore());
   await button(web, "Retry save").click();
-  await button(web, "Keep this one").click();
+  await expect(button(web, "Keep this one")).toBeEnabled();
+  await button(web, "Open shared board").click();
+  await rectangle(web, 0.4, 0.5);
+  await expect(save(web)).toBeEnabled();
+  await expect(button(web, "Private sketch")).toBeDisabled();
+  await button(web, "Replace saved private sketch").click();
   await expect.poll(() => sketch(other, ids.map)).toEqual(["rectangle", "Bridge", "arrow"]);
+  await expect(save(web)).toBeEnabled();
+  await saveBoard(web);
+  await expect(attachButton(desktop)).toBeEnabled({ timeout: 30_000 });
   await button(web, "Close").click();
   await expect(board(web)).toHaveCount(0);
+  await other.close();
+});
+
+test("a failed private copy leaves the other window's drawing usable", async ({
+  page: web,
+  workspace,
+}) => {
+  const { desktop, other } = await openWindowPair(workspace, web);
+  await openBoard(other);
+  await openShared(web);
+  await draw(other);
+  await expect.poll(() => sketch(web, ids.map)).toEqual(drawn);
+  await rectangle(web, 0.3, 0.3);
+  await rectangle(desktop, 0.6, 0.6);
+  await saveBoard(desktop);
+  const restore = await blockSketchWrites(web);
+  await button(web, "Keep in private sketch").click({ timeout: 15_000 });
+  await expect(board(web).getByText(/Could not save the private sketch/)).toBeVisible();
+  await button(web, "Discard mine and open latest").click();
+  await button(web, "Private sketch").click();
+  await expect(board(web).getByRole("alert")).toHaveCount(0);
+  await expect(attachButton(web)).toBeEnabled();
+  await expect(button(web, "Clear")).toBeEnabled();
+  await restore();
+  await button(web, "Close").click();
+  expect(await sketch(other, ids.map)).toEqual(drawn);
   await other.close();
 });
 
