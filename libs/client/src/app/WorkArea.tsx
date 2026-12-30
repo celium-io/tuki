@@ -38,6 +38,7 @@ import { CopyButton } from "../chat/MessageActions";
 import type { EditResult } from "@tuki/protocol";
 import { canReview } from "../workspace/diffProgress";
 import { useWorkspaceRefresh } from "../workspace/useWorkspaceRefresh";
+import { useReadingPosition } from "./useReadingPosition";
 
 interface ResultActions {
   onReview?: () => void;
@@ -272,13 +273,23 @@ const Transcript = memo(function Transcript({
     paddingEnd: 12,
     overscan: 6,
   });
+  const { recovery, cancel, measureEarlier } = useReadingPosition(
+    id,
+    chat,
+    list,
+    indices,
+    pinned,
+    visible,
+  );
   const readerInput = () => {
+    cancel();
     priorEnd.current = null;
   };
   const follow = useCallback(() => {
+    cancel();
     pinned.current = true;
     list.scrollToEnd();
-  }, [list]);
+  }, [cancel, list]);
   useLayoutEffect(() => {
     if (sent) setHighlight(undefined);
     follow();
@@ -331,6 +342,7 @@ const Transcript = memo(function Transcript({
   // scrolling and keep the rest of the transcript virtualized.
   useLayoutEffect(() => {
     if (!jump) return;
+    cancel();
     onJumped?.();
     if (jump.threadId !== id) return;
     const index = entries.findIndex((entry) => entry.position === jump.position);
@@ -343,7 +355,7 @@ const Transcript = memo(function Transcript({
     }
     pinned.current = false;
     setHighlight({ position: jump.position, index: index + (historyStart ?? 0) });
-  }, [jump, onJumped, id, entries, groups, historyStart]);
+  }, [jump, onJumped, id, entries, groups, historyStart, cancel]);
   const highlightedRow = useMemo(() => {
     if (!highlight) return;
     const index = highlight.index - (historyStart ?? 0);
@@ -369,6 +381,7 @@ const Transcript = memo(function Transcript({
   return (
     <div className="scrollbox">
       {controls}
+      {recovery}
       <div
         className="transcript-scroll"
         ref={scroll}
@@ -410,6 +423,7 @@ const Transcript = memo(function Transcript({
                 {index === 0 && !!historyStart && (
                   <button
                     className="soft-btn earlier"
+                    ref={measureEarlier}
                     disabled={loading}
                     onClick={() => {
                       setLoading(true);

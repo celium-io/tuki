@@ -600,6 +600,13 @@ details.queued pre {
   display: block;
   margin: 0 auto 16px;
 }
+.reading-position {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+  padding: 6px;
+}
 .message {
   display: flex;
   flex-direction: column;
@@ -1889,6 +1896,7 @@ small + .model-score,
   .compose-tools .text-action,
   .model-search,
   .approval button,
+  .reading-position button,
   .earlier,
   .model-picker [cmdk-item],
   .model-filters button,

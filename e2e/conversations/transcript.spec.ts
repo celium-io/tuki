@@ -216,6 +216,172 @@ async function typeWhileStreaming(page: Page, dir: string, device: "Desktop" | "
 
 test.describe("paired phone", () => {
   test.use({ ignoreHTTPSErrors: true });
+  test("reconnect restores the visible message and offset on older pages", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    await phone.setViewportSize({ width: 320, height: 720 });
+    let disconnect: () => Promise<void>;
+    let offline = false;
+    let holdPage = false;
+    let deliver: (() => void) | undefined;
+    const pages: number[] = [];
+    const reads: boolean[] = [];
+    await phone.routeWebSocket("**/client", (socket) => {
+      if (offline) return void socket.close();
+      const server = socket.connectToServer();
+      disconnect = async () => {
+        pages.length = reads.length = 0;
+        await Promise.all([server.close(), socket.close()]);
+      };
+      socket.onMessage((message) => {
+        const command = JSON.parse(String(message)).command;
+        if (command?.type === "loadHistory") reads.push(command.all);
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        const entries = JSON.parse(String(message)).view?.entries;
+        if (entries) {
+          pages.push(entries.changed.length);
+          if (holdPage && entries.length > 100) {
+            deliver = () => socket.send(message);
+            return;
+          }
+        }
+        socket.send(message);
+      });
+    });
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      const id = await seed(desktop, workspace.dir);
+      await button(phone, "Threads").tap();
+      await phone.getByRole("button", { name: /Field logs/ }).tap();
+      const latest = phone.getByText("Field log 9999", { exact: true });
+      await expect(latest).toBeInViewport();
+      const scroll = phone.locator(".transcript-scroll");
+      const place = () =>
+        scroll.evaluate((el) => {
+          const top = el.getBoundingClientRect().top;
+          const row = [...el.querySelectorAll<HTMLElement>(".message")].find(
+            (node) => node.getBoundingClientRect().bottom > top,
+          );
+          return row && [row.dataset.position, Math.round(row.getBoundingClientRect().top - top)];
+        });
+      const prepend = async () => {
+        await scroll.evaluate((el) => el.scrollTo(0, 0));
+        await button(phone, "Load earlier messages").tap();
+        await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      };
+      const read = async (position: number) => {
+        const message = scroll.locator('[data-position="' + position + '"]');
+        await message.evaluate((node) => {
+          node.scrollIntoView({ block: "start" });
+          node.closest(".transcript-scroll")!.scrollBy(0, 25);
+        });
+        await expect.poll(place).toEqual([String(position), -25]);
+      };
+      await prepend();
+      await read(9900);
+      await disconnect!();
+      await expect.poll(() => pages).toEqual([100]);
+      await expect(phone.getByText(/Disconnected.*Reconnecting/)).toHaveCount(0);
+      await expect.poll(place).toEqual(["9900", -25]);
+      expect(reads).toEqual([]);
+      await button(phone, "Thread options").tap();
+      await disconnect!();
+      await expect.poll(() => pages).toEqual([100]);
+      await expect(phone.getByText(/Disconnected.*Reconnecting/)).toHaveCount(0);
+      await button(phone, "Back to chat").tap();
+      await expect.poll(place).toEqual(["9900", -25]);
+      expect(reads).toEqual([]);
+      await prepend();
+      await scroll.evaluate((el) => el.scrollTo(0, 1000));
+      await read(9812);
+      await disconnect!();
+      await expect.poll(() => pages[0]).toBe(100);
+      await expect(phone.getByText(/Disconnected.*Reconnecting/)).toHaveCount(0);
+      await expect.poll(place).toEqual(["9812", -25]);
+      expect(pages).toEqual([100, 100]);
+      expect(reads).toEqual([false]);
+      await desktop.evaluate(
+        (threadId) =>
+          window.tuki.remote.request({
+            type: "thread",
+            threadId,
+            action: { type: "selectThread" },
+          }),
+        id,
+      );
+      await expect(desktop.getByText("Field log 9999", { exact: true })).toBeInViewport();
+      await scroll.evaluate((el) => el.scrollTo(0, 0));
+      await read(9800);
+      offline = true;
+      await disconnect!();
+      const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+      await input.fill("Another log");
+      await input.press("Enter");
+      const reply = "Received: Another log";
+      await expect(desktop.getByText(reply)).toBeInViewport();
+      offline = false;
+      await expect.poll(() => pages).toEqual([100, 100, 100]);
+      await expect.poll(place).toEqual(["9800", -25]);
+      expect(reads).toEqual([false, false]);
+      await button(phone, "Thread options").tap();
+      await disconnect!();
+      await expect.poll(() => pages).toEqual([100, 100, 100]);
+      await expect(phone.getByText(/Disconnected.*Reconnecting/)).toHaveCount(0);
+      await button(phone, "Back to chat").tap();
+      await expect.poll(place).toEqual(["9800", -25]);
+      await scroll.evaluate((el) => el.scrollTo(0, 1000));
+      await read(9714);
+      holdPage = true;
+      await disconnect!();
+      await expect.poll(() => pages).toEqual([100, 100]);
+      await expect(phone.getByText("Restoring your place…")).toBeVisible();
+      const draft = phone.getByRole("textbox", { name: "Message", exact: true });
+      await draft.fill("Keep these notes");
+      await button(phone, "Jump to latest").tap();
+      await expect(phone.getByText(reply)).toBeInViewport();
+      holdPage = false;
+      deliver!();
+      await expect(phone.getByText("Restoring your place…")).toHaveCount(0);
+      await expect(draft).toHaveValue("Keep these notes");
+      await expect(phone.getByText(reply)).toBeInViewport();
+      await button(phone, "Thread options").tap();
+      await button(phone, "Find in thread").tap();
+      await button(phone, "Close search").tap();
+      await scroll.evaluate((el) => el.scrollTo(0, 44000));
+      await expect.poll(async () => Number((await place())?.[0])).toBeLessThan(1000);
+      const deep = await place();
+      await disconnect!();
+      const back = button(phone, "Load history and return to my place");
+      await expect(back).toBeVisible();
+      expect(pages).toEqual([100]);
+      expect(reads).toEqual([]);
+      holdPage = true;
+      await back.tap();
+      await expect(back).toHaveCount(0);
+      await expect.poll(() => pages.length).toBe(2);
+      holdPage = false;
+      deliver!();
+      await expect.poll(place).toEqual(deep);
+      await expect(back).toHaveCount(0);
+      expect(reads).toEqual([true]);
+      await button(phone, "Jump to latest").tap();
+      await expect(phone.getByText(reply)).toBeInViewport();
+      await disconnect!();
+      await expect.poll(() => pages).toEqual([100]);
+      await expect(phone.getByText(reply)).toBeInViewport();
+      expect(reads).toEqual([]);
+      await expect(draft).toHaveValue("Keep these notes");
+      await expect(input).toHaveValue("Keep these notes");
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
+
   test("loads pages without losing the reader and finds messages outside the window", async ({
     workspace,
     context,
