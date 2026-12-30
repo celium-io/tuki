@@ -19,7 +19,7 @@ import type { AppField, AppRecords, AppRow, AppRowKey, AppSummary, AppView } fro
 import type { Picked } from "./AppChatPanel";
 import { useHost } from "../host/host";
 import { usePage, useWrite } from "./requests";
-import { edit, formatAmount } from "./values";
+import { edit, formatAmount, recordReferences } from "./values";
 
 const artwork = { Mountain, Leaf, Sun, Coffee, ShoppingBag, Boxes };
 function picture(id: string) {
@@ -72,17 +72,21 @@ function reviewedText(view: AppView, row?: AppRow) {
   return hints;
 }
 
-function rowLabel(row: AppRowKey) {
-  return "Row #" + row.id.slice(0, 8) + " · Revision " + row.revision;
+function rowLabel(row: AppRowKey, reference = row.id) {
+  return "Row #" + reference + " · Revision " + row.revision;
 }
 
-function identity(draft: Draft, view: AppView) {
+function identity(draft: Draft, view: AppView, reference?: string) {
   const visible = draft.context.filter(
     ({ id }) =>
       draft.collection === view.collection && view.fields.some((field) => field.id === id),
   );
   const description = draft.row ? visible.map(({ text }) => text).join(" · ") : "New record";
-  const source = [draft.row && rowLabel(draft.row), draft.view, "App version " + draft.published]
+  const source = [
+    draft.row && rowLabel(draft.row, reference),
+    draft.view,
+    "App version " + draft.published,
+  ]
     .filter(Boolean)
     .join(" · ");
   return { description, source, target: description ? description + " · " + source : source };
@@ -90,11 +94,13 @@ function identity(draft: Draft, view: AppView) {
 
 function UnsentRecords({
   drafts,
+  references,
   view,
   items,
   trash,
 }: {
   drafts: ReturnType<typeof useRecordDraft.useAll>;
+  references: Map<string, string>;
   view: AppView;
   items?: AppRow[];
   trash: boolean;
@@ -104,7 +110,11 @@ function UnsentRecords({
     <>
       {guard.dialog}
       {drafts.map(({ key, value, discard }) => {
-        const { description, source, target } = identity(value, view);
+        const { description, source, target } = identity(
+          value,
+          view,
+          value.row && references.get(value.row.id),
+        );
         const present =
           value.collection === view.collection && items?.some((row) => row.id === value.row?.id);
         return (
@@ -172,10 +182,10 @@ export function Records({ app, published, view, unavailable, selection, openLate
   const [pages, setPages] = useState<AppRowKey[]>([]);
   const [editing, setEditing] = useState<AppRow | "new">();
   const drafts = useRecordDraft.useAll(!editing).filter(({ value }) => value.app === app);
-  const retained = new Set(
-    drafts
-      .filter(({ value }) => value.collection === view.collection)
-      .map(({ value }) => value.row?.id),
+  const references = recordReferences(
+    drafts.flatMap(({ value }) =>
+      value.collection === view.collection && value.row ? [value.row.id] : [],
+    ),
   );
   const target = { app, published, view: view.id };
   const host = useHost();
@@ -339,6 +349,7 @@ export function Records({ app, published, view, unavailable, selection, openLate
       {!!drafts.length && (
         <UnsentRecords
           drafts={drafts}
+          references={references}
           view={view}
           items={blocked ? undefined : data?.items}
           trash={trash}
@@ -360,11 +371,12 @@ export function Records({ app, published, view, unavailable, selection, openLate
           view={view}
           cell={(row, field) => {
             const content = cell(row, field);
-            if (field !== view.fields[0] || !retained.has(row.id)) return content;
+            const reference = field === view.fields[0] && references.get(row.id);
+            if (!reference) return content;
             return (
               <>
                 {content}
-                <small title={row.id}>{rowLabel(row)}</small>
+                <small title={row.id}>{rowLabel(row, reference)}</small>
               </>
             );
           }}
