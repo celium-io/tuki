@@ -235,8 +235,39 @@ struct CompanionTests {
         var replaced = state
         replaced.receive(update(at: 9003, status: "waiting", ask: question.replacingOccurrences(of: "q1", with: "q2")))
         precondition(replaced.field?.name == "kind", "A new question starts over")
-        state.answer("", to: prompt, field: "note")
+        state.answer(nil, to: prompt, field: "note")
         precondition(state.pending?.action == .answer && state.pending?.ask == "q1" && state.pending?.values == ["kind": "a"])
+
+        let form = """
+        {"id":"q1","type":"question","title":"Plan","detail":"","canAllow":true,
+         "fields":[{"name":"question_0","title":"Route","optional":true,
+           "options":[{"value":" a ","title":"Trail"}],"custom":{"name":"question_0_custom","title":"Other"}},
+           {"name":"note","title":"Note","optional":true}]}
+        """
+        var asked = running
+        asked.receive(update(at: 9001, ask: form, answer: "npm run deploy"))
+        precondition(asked.detail?.answer == "npm run deploy")
+        let other = asked.field!.custom!
+        precondition(other.title == "Other")
+        asked.answer("  ", to: prompt, field: other.name)
+        precondition(asked.field?.name == "question_0")
+        var otherAnswer = asked
+        otherAnswer.answer("Lake", to: prompt, field: other.name)
+        precondition(otherAnswer.field?.name == "note")
+        otherAnswer.answer("Late", to: prompt, field: other.name)
+        otherAnswer.answer(nil, to: prompt, field: "note")
+        precondition(otherAnswer.pending?.values == ["question_0_custom": "Lake"])
+        var selected = asked
+        selected.answer(" a ", to: prompt, field: "question_0")
+        selected.answer(nil, to: prompt, field: "note")
+        precondition(selected.pending?.values == ["question_0": " a "])
+        var skipped = asked
+        skipped.answer(nil, to: prompt, field: "question_0")
+        skipped.answer(nil, to: prompt, field: "note")
+        precondition(skipped.pending?.values == [:])
+        asked.receive(update(at: 9002, ask: form.replacingOccurrences(of: "q1", with: "q2")))
+        asked.answer("Late", to: prompt, field: other.name)
+        precondition(asked.field?.name == "question_0")
 
         let single = """
         {"id":"q1","type":"question","title":"Which trail?","detail":"","canAllow":true,

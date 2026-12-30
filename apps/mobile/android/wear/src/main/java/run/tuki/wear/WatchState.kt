@@ -19,7 +19,8 @@ data class Summary(val id: String, val title: String, val status: String, val pr
 data class Project(val root: String, val title: String)
 data class Message(val role: String, val text: String)
 data class Choice(val value: String, val title: String)
-data class Field(val name: String, val title: String, val optional: Boolean, val options: List<Choice>)
+data class Custom(val name: String, val title: String)
+data class Field(val name: String, val title: String, val optional: Boolean, val options: List<Choice>, val custom: Custom?)
 data class Ask(
     val id: String, val permission: Boolean, val title: String, val detail: String,
     val canAllow: Boolean, val fields: List<Field>
@@ -56,7 +57,8 @@ data class View(
                         a.getString("detail"), a.getBoolean("canAllow"),
                         a.getJSONArray("fields").mapObjects { f ->
                             Field(f.getString("name"), f.getString("title"), f.getBoolean("optional"),
-                                f.optJSONArray("options").mapObjects { Choice(it.getString("value"), it.getString("title")) })
+                                f.optJSONArray("options").mapObjects { Choice(it.getString("value"), it.getString("title")) },
+                                f.optJSONObject("custom")?.let { Custom(it.getString("name"), it.getString("title")) })
                         })
                 },
                 d.getInt("held"), d.getBoolean("canSend"), d.getBoolean("canStop")
@@ -138,10 +140,14 @@ data class WatchState(
     }
 
     // Dictation can finish after another viewer has answered or the watch has moved on.
-    fun answer(prompt: Prompt, name: String, value: String): WatchState {
-        if (busy || prompt != detail?.prompt || name != field?.name) return this
+    fun answer(prompt: Prompt, name: String, value: String?): WatchState {
+        val current = field ?: return this
+        if (busy || prompt != detail?.prompt || (name != current.name && name != current.custom?.name)) return this
+        if (value == null && (!current.optional || name != current.name)) return this
+        if (value != null && value.isBlank()) return this
         val ask = detail?.ask ?: return this
-        val next = given + (name to value)
+        // An empty entry advances past a skipped choice or a choice answered with custom text.
+        val next = given + (current.name to "") + (name to value.orEmpty())
         if (ask.fields.all { it.name in next })
             return copy(answers = emptyMap(), answering = null)
                 .begin(Request("answer", prompt.thread, ask = prompt.ask, values = next.filterValues { it.isNotEmpty() },

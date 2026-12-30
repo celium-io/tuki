@@ -115,6 +115,85 @@ test("a watch reads, replies and follows the answer without touching the phone o
   assert.equal(wrist.connections(), 1, "the paired server answered the probe");
 });
 
+test("a watch keeps a one-line code span in both the prompt and the spoken reply", async (t) => {
+  const host = await startPhoneHost();
+  t.after(host.stop);
+  const wrist = watch(t, host);
+  const text = "Check this\n```npm run deploy```";
+  const created = await wrist.ask("create", { text });
+  assert.equal(created.result, "ok");
+  const { detail } = await wrist.shows((v) => v.detail?.messages.at(-1)?.role === "agent");
+  assert.deepEqual(detail?.messages.slice(-2), [
+    { role: "user", text: "Check this\nnpm run deploy" },
+    { role: "agent", text: "Received: Check this\nnpm run deploy" },
+  ]);
+});
+
+test("a watch sends one answer per route question and can skip both", async (t) => {
+  const host = await startPhoneHost();
+  t.after(host.stop);
+  const wrist = watch(t, host);
+  const created = await wrist.ask("create", { text: "pick a route" });
+  const { id: open, destination } = created.detail!;
+  const question = (await wrist.shows((v) => v.detail?.ask)).detail!.ask!;
+  assert.deepEqual(
+    question.fields.map((f) => f.title),
+    ["Which season?", "Which route?"],
+  );
+  assert.deepEqual(
+    question.fields.map((f) => f.custom),
+    [
+      { name: "question_0_custom", title: "Other" },
+      { name: "question_1_custom", title: "Other" },
+    ],
+  );
+  const target = { open, destination, ask: question.id };
+  const values = { question_0: "Summer", question_1_custom: "River" };
+  assert.equal(
+    (await wrist.ask("answer", { ...target, values: { ...values, question_1: "Hill" } })).result,
+    "failed",
+  );
+  assert.equal((await wrist.ask("respond", { ...target, allow: true })).result, "failed");
+  assert.equal((await wrist.ask("answer", { ...target, values })).result, "ok");
+  await wrist.shows(
+    (v) =>
+      v.detail?.canSend &&
+      v.detail.messages.at(-1)?.text ===
+        'Report accept {"question_0":"Summer","question_1_custom":"River"}',
+  );
+  await wrist.ask("send", { open, destination, text: "pick a route" });
+  const next = (await wrist.shows((v) => v.detail?.ask)).detail!.ask!;
+  assert.equal((await wrist.ask("answer", { ...target, values })).result, "failed");
+  assert.equal(
+    (await wrist.ask("answer", { open, destination, ask: next.id, values: {} })).result,
+    "ok",
+  );
+  await wrist.shows((v) => v.detail?.messages.at(-1)?.text === "Report accept {}");
+});
+
+test("a watch corrects a short answer and sends the exact option and one emoji", async (t) => {
+  const host = await startPhoneHost();
+  t.after(host.stop);
+  const wrist = watch(t, host);
+  const created = await wrist.ask("create", { text: "pick a marker" });
+  const { id: open, destination } = created.detail!;
+  const question = (await wrist.shows((v) => v.detail?.ask)).detail!.ask!;
+  const target = { open, destination, ask: question.id };
+  const color = question.fields.find((f) => f.name === "color")!.options![0]!;
+  assert.equal(color.value, " red ");
+  assert.match(color.title, /default/);
+  assert.equal((await wrist.ask("answer", { ...target, values: {} })).result, "failed");
+  const values = { color: color.value, icon: "🌲" };
+  const short = await wrist.ask("answer", { ...target, values: { ...values, note: "🌲x" } });
+  assert.equal(short.result, "failed");
+  assert.match(short.note ?? "", /at least 3 characters/);
+  assert.equal(short.detail?.ask?.id, question.id);
+  assert.equal((await wrist.ask("answer", { ...target, values })).result, "ok");
+  await wrist.shows(
+    (v) => v.detail?.messages.at(-1)?.text === 'Report accept {"color":" red ","icon":"🌲"}',
+  );
+});
+
 test("a watch may deny but never approve output and locations without tool input", async (t) => {
   const host = await startPhoneHost();
   t.after(host.stop);
