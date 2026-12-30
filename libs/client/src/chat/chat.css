@@ -1152,6 +1152,14 @@ details.queued pre {
   border: 0;
   font-size: 13px;
 }
+.plan-comment-edit {
+  float: right;
+  margin-inline-start: 8px;
+}
+.plan-comment-text {
+  max-height: 20vh;
+  overflow: auto;
+}
 .plan-review h2:focus-visible {
   border-radius: 4px;
   outline-offset: 2px;
