@@ -135,6 +135,7 @@ test("every feature suite runs in one shard and its cases still target one opera
   const registered = new Set(mutationSuites);
   assert.equal(new Set(mutationSuites.map((s) => s.name)).size, mutationSuites.length);
   for (const file of globSync("*.ts", { cwd: new URL("./mutations/", import.meta.url) })) {
+    assert.deepEqual(mutationShards([".github/quality/mutations/" + file]), mutationShards(), file);
     const definitions = await import("./mutations/" + file);
     for (const suite of Object.values(definitions)) {
       assert.ok(

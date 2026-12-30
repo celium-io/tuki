@@ -225,6 +225,7 @@ test("the Windows app dictates with the shortcut and explains a lost window", as
   await input(desktop).focus();
   await hold(desktop, () => expect(listening(desktop)).toBeVisible());
   await expect(input(desktop)).toHaveValue("run the tests with Zustand and Vite");
+  await expect(desktop.getByRole("button", { name: "Dictate", exact: true })).toBeEnabled();
   await desktop.keyboard.press(shortcut);
   await expect(desktop.getByRole("status").filter({ hasText: "Keep Tuki in front" })).toBeVisible();
   await expect(input(desktop)).toHaveValue("run the tests with Zustand and Vite");

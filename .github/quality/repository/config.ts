@@ -44,6 +44,7 @@ export interface Step {
   };
 }
 export interface Job {
+  name?: string;
   steps: Step[];
   env?: Record<string, string>;
   outputs: Record<string, string>;

@@ -78,20 +78,14 @@ for (const suite of mutationSuites) {
     inputs.set(path, [...(inputs.get(path) ?? []), suite.name]);
 }
 
+export const mutationTool =
+  /^\.github\/quality\/(?:run-mutations|mutations(?:\/[\w-]+)?|mutation-case|mutation-target)\.ts$/;
+
 function casesFor(path: string) {
   if (sharedSources.has(path)) return rust;
   const cases = inputs.get(path);
   if (cases) return cases;
-  if (
-    path.startsWith(".github/quality/mutations/") ||
-    [
-      ".github/quality/run-mutations.ts",
-      ".github/quality/mutations.ts",
-      ".github/quality/mutation-target.ts",
-      ".github/quality/mutation-case.ts",
-    ].includes(path)
-  )
-    return names;
+  if (mutationTool.test(path)) return names;
   if (path.startsWith("apps/server/tests/integration/")) return [];
   if (path.startsWith("apps/server/")) {
     // Browser-only tests do not participate in the WebSocket or Node suites.
