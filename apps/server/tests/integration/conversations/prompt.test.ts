@@ -448,6 +448,27 @@ test("named resources keep their encoded filename and the agent reports a patch"
   assert.equal(w.thread()?.title, "Review map.txt");
 });
 
+test("a permission request wakes a snoozed turn before the agent replies", async (t) => {
+  const w = await start(t);
+  const ask = w.hold("tool-permission");
+  await w.submit("profile tool");
+  await w.wait(() => w.entries().some((entry) => entry.type === "work"));
+  const state = { type: "snoozed", until: Date.now() + 900000 } as const;
+  await w.request({ type: "setOrganization", revision: w.thread()!.organizationRevision!, state });
+  await w.wait(() => w.thread()?.organization?.type === "snoozed");
+  ask();
+  await w.wait((chat) => chat.permissions.length && w.waiting() && !w.thread()?.organization);
+  const viewer = await w.otherViewer();
+  t.after(viewer.close);
+  const awake = viewer.initial.threads[w.selected()]!;
+  assert.equal(awake.organization, undefined);
+  assert.equal(awake.waiting, true);
+  await assert.rejects(
+    viewer.request({ type: "setOrganization", revision: awake.organizationRevision!, state }),
+    /pending request/,
+  );
+});
+
 for (const version of [1, 2]) {
   test("ACP v" + version + " profiles one partially updated tool across an approval", async (t) => {
     const w = await start(t);

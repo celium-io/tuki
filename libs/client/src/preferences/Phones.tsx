@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useChats } from "../chat/store";
 import { QRCodeSVG } from "qrcode.react";
 import type { Platform } from "../platform/platform";
@@ -11,8 +11,27 @@ export function Phones({ manage }: { manage: Manage }) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"copied" | "failed">();
+  const copyAttempt = useRef(0);
   const link = !warning && info?.pair && info.origin ? info.origin + "/#pair=" + info.pair : "";
+  function resetCopy() {
+    copyAttempt.current++;
+    setCopyStatus(undefined);
+  }
+  async function copyLink() {
+    resetCopy();
+    const attempt = copyAttempt.current;
+    try {
+      if (!navigator.clipboard?.writeText) {
+        setCopyStatus("failed");
+        return;
+      }
+      await navigator.clipboard.writeText(link);
+      if (attempt === copyAttempt.current) setCopyStatus("copied");
+    } catch {
+      if (attempt === copyAttempt.current) setCopyStatus("failed");
+    }
+  }
   useEffect(() => {
     let current = true;
     void manage({ action: "list" }).then(
@@ -33,13 +52,16 @@ export function Phones({ manage }: { manage: Manage }) {
       () => setInfo((previous) => previous && { ...previous, pair: undefined }),
       300000,
     );
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      resetCopy();
+    };
   }, [link]);
   async function run(action: Parameters<Manage>[0]) {
     setBusy(true);
     setError("");
     setConfirm("");
-    setCopied(false);
+    resetCopy();
     try {
       setInfo(await manage(action));
     } catch {
@@ -100,18 +122,9 @@ export function Phones({ manage }: { manage: Manage }) {
                 marginSize={4}
                 title="Private phone pairing code"
               />
-              <div>
-                <button
-                  className="soft-btn"
-                  disabled={busy}
-                  onClick={() =>
-                    void navigator.clipboard.writeText(link).then(
-                      () => setCopied(true),
-                      () => setError("Could not copy. Scan the code instead."),
-                    )
-                  }
-                >
-                  {copied ? "Link copied" : "Copy private link"}
+              <div aria-live="polite">
+                <button className="soft-btn" disabled={busy} onClick={() => void copyLink()}>
+                  {copyStatus === "copied" ? "Link copied" : "Copy private link"}
                 </button>
               </div>
             </div>
@@ -151,6 +164,9 @@ export function Phones({ manage }: { manage: Manage }) {
         </>
       ) : (
         !error && <p>Checking devices…</p>
+      )}
+      {link && copyStatus === "failed" && (
+        <p role="alert">Could not copy. Scan the code instead.</p>
       )}
       {error && <p role="alert">{error}</p>}
     </section>
