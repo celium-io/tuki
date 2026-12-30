@@ -109,6 +109,8 @@ When refreshing requires leaving a rejected form, keep the edits available for c
 
 ## Choose the regression check
 
+A pinned phrase once kept its Delete button open after an edit and sent the newer revision. Bind confirmation to the reviewed ID and revision. In the [phrase journey](../../../e2e/conversations/phrases.spec.ts), change only the hidden end of a long phrase, move it or replace it from another viewer. Check the confirmation closes and reload the paired phone to verify the saved text and neighboring shortcut.
+
 An adapter can report a failed tool after a person declines a plan. Keep the Markdown from the actual approval and associate a decision only with the matching owner and tool after an explicit rejection. Never infer it from a title, status or output text. In the [display journey](../../../e2e/conversations/display.spec.ts), check that the original Markdown quote reaches both drafts without deciding the request. Hold a comment until another viewer declines the plan. Validate the request or saved row on the server before appending and reserve reviewed quotes for explicit confirmation. Deliver a failure update and reload to verify the plan without live permission controls.
 
 Raw tool envelopes and repeated Git headers once pushed the action below the approval viewport. Only summarize a host-tagged tool request. Keep unknown inputs visible and preserve the original detail. In the [display journey](../../../e2e/conversations/display.spec.ts), check the first changed line inside the card, expand the full patch, and verify that HTML stays inert. The scripted agent must use the session's working directory for project files because its process can start elsewhere.

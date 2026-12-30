@@ -274,3 +274,95 @@ test("a paired phone uses phrases without managing them", async ({ workspace, co
     await close();
   }
 });
+
+test("deleting a pinned phrase requires the revision reviewed in this viewer", async ({
+  page: web,
+  context,
+  workspace,
+}) => {
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 320, height: 700 });
+  const { desktop, close } = await openPhone(workspace, phone);
+  const manager = (page: Page) => page.getByRole("dialog", { name: "Pinned phrases" });
+  const row = (page: Page, text: string) =>
+    manager(page)
+      .locator(".row")
+      .filter({ has: page.getByTitle(text, { exact: true }) });
+  const confirm = (page: Page) =>
+    manager(page).getByRole("button", { name: "Delete", exact: true });
+  const arm = async (page: Page, text: string) => {
+    await row(page, text)
+      .getByRole("button", { name: /^Delete / })
+      .click();
+    await expect(confirm(page)).toBeVisible();
+    await expect(manager(page).getByRole("alert")).toHaveCount(0);
+  };
+  const cancelled = async (page: Page) => {
+    await expect(confirm(page)).toHaveCount(0);
+    await expect(manager(page).getByRole("alert")).toContainText("Deletion canceled");
+  };
+  const prefix = "Review the route and check all the trail markers. ".repeat(3);
+  const north = prefix + "north";
+  const west = prefix + "west";
+  const south = prefix + "south";
+  const checkPhone = async (slot: number) => {
+    // The two button labels can be identical. Check the full saved text on reconnect.
+    let saved: unknown;
+    phone.once("websocket", (socket) => {
+      socket.on("framereceived", ({ payload }) => {
+        saved ??= JSON.parse(String(payload)).view?.preferences?.pinnedPhrases;
+      });
+    });
+    await phone.reload();
+    await expect(phone.locator(`[data-phrase='${slot}']`)).toBeVisible();
+    await expect(phone.locator("[data-phrase='8']")).toBeVisible();
+    expect(saved).toMatchObject([
+      { content: { slot, text: west } },
+      { content: { slot: 8, text: south } },
+    ]);
+  };
+  try {
+    await enable(desktop);
+    await pin(desktop, north, "star", "7");
+    await pin(desktop, south, "star", "8");
+    for (const page of [web, desktop]) await button(page, "Manage pinned phrases").click();
+
+    await arm(web, north);
+    await row(desktop, north)
+      .getByRole("button", { name: /^Edit / })
+      .click();
+    await manager(desktop).getByRole("textbox").fill(west);
+    await button(desktop, "Save phrase").click();
+    await expect(row(web, west)).toBeVisible();
+    await cancelled(web);
+    await checkPhone(7);
+
+    // Reverse the roles and move the same phrase without changing its text.
+    await arm(desktop, west);
+    await row(web, west)
+      .getByRole("button", { name: /^Edit / })
+      .click();
+    await manager(web).getByLabel("Shortcut").selectOption("6");
+    await button(web, "Save phrase").click();
+    await cancelled(desktop);
+    await expect(desktop.locator("[data-phrase='6']")).toBeVisible();
+
+    await arm(web, west);
+    await arm(desktop, west);
+    await confirm(desktop).click();
+    await cancelled(web);
+    await expect(row(desktop, west)).toHaveCount(0);
+    await expect(manager(desktop).getByRole("alert")).toHaveCount(0);
+    await desktop.keyboard.press("Escape");
+    await pin(desktop, west, "star", "6");
+    await expect(row(web, west)).toBeVisible();
+    await cancelled(web);
+    await arm(web, west);
+    await button(web, "Cancel").click();
+    await expect(confirm(web)).toHaveCount(0);
+    await checkPhone(6);
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
