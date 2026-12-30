@@ -102,6 +102,14 @@ export function formAnswer(
     const value = values[0];
     if (!value?.trim() && required) return { error: "Complete all required fields." };
     if (!value?.trim()) continue;
+    // Browsers skip native length validation for programmatically restored values.
+    if (field.type === "string" && (field.minLength != null || field.maxLength != null)) {
+      const length = Array.from(value).length;
+      if (field.minLength != null && length < field.minLength)
+        return { error: "Enter at least " + field.minLength + " characters for " + label };
+      if (field.maxLength != null && length > field.maxLength)
+        return { error: "Enter at most " + field.maxLength + " characters for " + label };
+    }
     if (field.type === "integer") {
       const min = BigInt(field.minimum ?? -9223372036854775808n);
       const max = BigInt(field.maximum ?? 9223372036854775807n);

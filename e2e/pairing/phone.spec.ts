@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { shownPath, test } from "../fixtures/scripted-workspace.ts";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
@@ -289,6 +289,88 @@ test.describe("New thread on a narrow phone", () => {
       await expect(prompt(page)).toBeFocused();
       expect((await readFile(log, "utf8")).trim().split("\n")).toHaveLength(1);
     } finally {
+      await close();
+    }
+  });
+
+  test("paired threads distinguish same-name projects before sending and approving", async ({
+    workspace,
+    page,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    await phone.setViewportSize({ width: 320, height: 720 });
+    const { desktop, close } = await openPhone(workspace, phone);
+    const header = phone.locator(".phone-project small");
+    const picker = phone.getByRole("combobox", { name: "New thread in project" });
+    const approval = phone.getByRole("group", { name: "Approval required" });
+    const regions = ["North", "South"];
+    try {
+      for (const region of regions) {
+        const root = join(workspace.dir, region, "Orchard");
+        await mkdir(root, { recursive: true });
+        await writeFile(join(root, "index.html"), region + " apples");
+        await page.keyboard.press("Control+o");
+        const path = page.getByLabel("Folder path");
+        await path.fill(root);
+        await path.press("Enter");
+        await expect(path).toBeHidden();
+      }
+      for (const region of regions) {
+        await button(phone, "Threads").tap();
+        const label = region + " · Orchard";
+        await expect(picker.getByRole("option", { name: label })).toHaveCount(1);
+        await picker.selectOption({ label });
+        await expect(header).toHaveText(label);
+        await expect(phone.locator(".welcome h1")).toHaveText(label);
+        await prompt(phone).fill("read project file");
+        await button(phone, "Send message").tap();
+        await expect(approval).toContainText("Read index.html");
+        await expect(approval).toHaveAccessibleDescription(label);
+        await expect(approval.getByText(label, { exact: true })).toBeInViewport();
+      }
+      await button(phone, "Threads").tap();
+      const list = phone.getByRole("navigation", { name: "Threads" });
+      const north = list.getByRole("button", { name: /read project file.*North · Orchard/ });
+      const south = list.getByRole("button", { name: /read project file.*South · Orchard/ });
+      await expect(south).toContainText("Needs attention");
+      await north.tap();
+      await expect(approval).toHaveAccessibleDescription("North · Orchard");
+      await button(phone, "Allow once").tap();
+      await expect(phone.getByText("North apples")).toBeVisible();
+      await button(phone, "Threads").tap();
+      await expect(south).toContainText("Needs attention");
+      await south.tap();
+      await expect(approval).toHaveAccessibleDescription("South · Orchard");
+
+      // Renaming on desktop must update the open request without changing its target.
+      await button(desktop, "Settings").click();
+      const projects = desktop.getByRole("region", { name: "Projects" });
+      const alias = "OrchardConservationAndRestorationPlanning";
+      for (const region of regions) {
+        const option = projects.getByRole("option").filter({ hasText: join(region, "Orchard") });
+        await projects
+          .getByLabel("Project", { exact: true })
+          .selectOption(await option.elementHandle());
+        await projects.getByRole("textbox", { name: "Display name" }).fill(alias);
+        await projects.getByRole("button", { name: "Save changes" }).click();
+        await expect(option).toContainText(alias);
+        await expect(header).toHaveText(region === "North" ? "Orchard" : "South · " + alias);
+      }
+      await expect(approval).toHaveAccessibleDescription("South · " + alias);
+      expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await phone.setViewportSize({ width: 768, height: 640 });
+      await expect(list).toBeVisible();
+      await expect(picker.getByRole("option", { name: "North · " + alias })).toHaveCount(1);
+      await expect(
+        list.getByRole("button", { name: /South · OrchardConservation/ }),
+      ).toHaveAttribute("aria-current", "true");
+      expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await button(phone, "Deny").tap();
+      await expect(phone.getByText("Permission: deny")).toBeVisible();
+      await expect(phone.getByText("South apples")).toHaveCount(0);
+    } finally {
+      await phone.close();
       await close();
     }
   });

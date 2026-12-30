@@ -87,6 +87,7 @@ export function attentionItems(
 
 interface OtherRequest {
   computer: string;
+  workspace: string;
   name: string;
   control?: string;
   id: string;
@@ -128,6 +129,7 @@ export function inboxItems(
     for (const t of waitingThreads(original)) {
       items.push({
         computer: "",
+        workspace: t.workspace,
         name: directory.name || "Original host",
         id: t.id,
         title: t.title,
@@ -150,6 +152,7 @@ export function inboxItems(
       if (!t.waiting || t.archived) continue;
       items.push({
         computer,
+        workspace: t.workspace,
         name: row.name,
         control: row.control,
         id,

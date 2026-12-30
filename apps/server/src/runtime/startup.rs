@@ -84,6 +84,7 @@ pub async fn routes(
         app_chats: Default::default(),
         app_builder: None,
         resource_revision: crate::runtime::uuid(),
+        git_revisions: Default::default(),
         startup_thread: None,
         action_reviews: HashMap::new(),
         active_actions: vec![],
