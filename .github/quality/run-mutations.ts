@@ -347,6 +347,17 @@ exerciseNodeMutation({
   root: "apps/web",
   file: "host.ts",
   spec: "host.test.ts",
+  name: "a paired listener keeps its configured port when it matches the saved local port",
+  from: "phoneUnavailable: current.phoneUnavailable,",
+  to: "phoneUnavailable: false,",
+  message: "reuse must preserve the phone outage",
+});
+
+exerciseNodeMutation({
+  group: "web-host",
+  root: "apps/web",
+  file: "host.ts",
+  spec: "host.test.ts",
   name: "the local web port survives restarts and a temporary conflict",
   from: "if (!preferred) {",
   to: "{",
@@ -829,7 +840,7 @@ if (selected("app-storage")) {
 
   const query = join(copy.path, "apps/server/src/mcp/apps/query.rs");
   const lookup = readFileSync(query, "utf8");
-  const active = 'if record["trashed"] != false {';
+  const active = "if record.trashed {";
   const deleted = "mcp::apps::tests::deleted_records_are_unavailable_even_to_views_with_delete";
   const visibility = "active app record check";
   assert.equal(lookup.split(active).length, 2, "Update mutation target for " + visibility);

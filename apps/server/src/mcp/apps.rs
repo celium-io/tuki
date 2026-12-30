@@ -2,7 +2,7 @@
 use super::{Scope, Tools, json_block};
 use crate::{
     AppState, agent,
-    storage::{Operation, Store},
+    storage::{AppOperation, AppResult, Store},
 };
 use serde_json::{Value, json};
 use std::sync::{
@@ -18,6 +18,8 @@ use crate::storage::app_writes::{Plan, Settings};
 pub use writes::{Answer, Outcome, Review};
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::writes::pending_review;
 
 const DENIED: &str = "App access unavailable.";
 
@@ -78,14 +80,18 @@ impl Grant {
         match &self.role {
             Role::NewApp => Ok(json!({"definition":null})),
             Role::Assistant { id, published } => {
-                let mut app = self
+                let AppResult::Definition(definition) = self
                     .store
-                    .run(Operation::DescribeApp {
+                    .app(AppOperation::DescribeApp {
                         id: id.clone(),
                         published: *published,
                     })
                     .await
-                    .map_err(|_| DENIED)?;
+                    .map_err(|_| DENIED)?
+                else {
+                    return Err(DENIED);
+                };
+                let mut app = json!({"name":definition.name(),"version":published,"views":definition.visible_views()});
                 if self.writable() {
                     app["writePolicy"] = json!(self.settings.get().ok_or(DENIED)?.policy);
                 } else if let Some(views) = app["views"].as_array_mut() {
@@ -98,20 +104,11 @@ impl Grant {
                 Ok(app)
             }
             Role::Builder { id, revision } => {
-                let mut app = self
-                    .store
-                    .run(Operation::ReadApp { id: id.clone() })
-                    .await
-                    .map_err(|_| DENIED)?;
-                if app["revision"] != *revision {
+                let app = self.store.read_app(id.clone()).await.map_err(|_| DENIED)?;
+                if app.revision != *revision {
                     return Err(DENIED);
                 }
-                let key = if app["draft"].is_null() {
-                    "current"
-                } else {
-                    "draft"
-                };
-                Ok(json!({"revision":revision,"definition":app[key].take()}))
+                Ok(json!({"revision":revision,"definition":app.draft.or(app.current)}))
             }
         }
     }

@@ -114,7 +114,7 @@ export function agents(folder: string, packaged?: NpmRuntime, search?: string[])
             ["ACP adapter", command.join("\n")],
             ...localDetails(cli, id),
           ];
-          if (!(await confirm({ name, kind: "local", details }))) return;
+          if (!(await confirm({ name, kind: "local", details }))) return null;
           return {
             id,
             agent: { name, version: "Local", enabled: true, command, env: cliEnvironment(id, cli) },
@@ -122,7 +122,7 @@ export function agents(folder: string, packaged?: NpmRuntime, search?: string[])
         }
         const entry = (await releases()).find((a) => a.id === registry);
         if (!entry?.source) throw new Error("No compatible adapter is available for " + name + ".");
-        if (!(await confirm(downloadReview(entry, cli, agent)))) return;
+        if (!(await confirm(downloadReview(entry, cli, agent)))) return null;
         return managedInstall(base, entry, undefined, packaged, id, cli, report);
       }
       const { id, version, installId, provider, automatic } = choice;
@@ -131,7 +131,7 @@ export function agents(folder: string, packaged?: NpmRuntime, search?: string[])
       const prior = installId ? await installed(base, installId) : undefined;
       if ((prior && prior.id !== provider) || (automatic && !prior))
         throw new Error("This installation changed. Review the current version and try again.");
-      if (!automatic && !(await confirm(downloadReview(entry, prior?.cli)))) return;
+      if (!automatic && !(await confirm(downloadReview(entry, prior?.cli)))) return null;
       return managedInstall(
         base,
         entry,

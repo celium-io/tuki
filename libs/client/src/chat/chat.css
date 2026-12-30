@@ -1866,6 +1866,14 @@ small + .model-score,
     width: 44px;
     height: 44px;
   }
+  .phone .compose-tools .send {
+    border: 6px solid transparent;
+    background-clip: padding-box;
+  }
+  .phone .compose-tools .send svg {
+    width: 18px;
+    height: 18px;
+  }
   .steering .queue-edit textarea {
     font-size: 16px;
   }

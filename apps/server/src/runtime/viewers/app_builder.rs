@@ -1,10 +1,10 @@
 //! Only the local editor saves designs. A provider turn has no commit step.
-use super::{Viewer, app_chat::scripted};
+use super::Viewer;
 use crate::{
     app_definition::Definition,
     mcp::apps::{self, Role},
-    runtime::{Arc, Hub, LabFeature, Result, Value, agent_tools, json},
-    storage::{AppChange, Operation},
+    runtime::{Arc, Hub, LabFeature, Result, Value, agent_tools, apps::scripted, json},
+    storage::{AppChange, AppDocument, AppOperation, AppResult},
 };
 use tuki_protocol::{AppBuilderAction as Action, AppEditor, AppHistory, AppRevision};
 
@@ -37,8 +37,8 @@ pub(super) fn valid_save(frame: &str) -> bool {
     })
 }
 
-fn change(target: AppRevision, change: AppChange) -> Operation {
-    Operation::ChangeApp {
+fn change(target: AppRevision, change: AppChange) -> AppOperation {
+    AppOperation::ChangeApp {
         id: target.app,
         expected: target.revision,
         change,
@@ -46,14 +46,9 @@ fn change(target: AppRevision, change: AppChange) -> Operation {
 }
 
 impl Hub {
-    async fn editor_source(&self, target: &AppRevision) -> Result<Value> {
-        let app = self
-            .store
-            .run(Operation::ReadApp {
-                id: target.app.clone(),
-            })
-            .await?;
-        if app["revision"] != target.revision {
+    async fn editor_source(&self, target: &AppRevision) -> Result<AppDocument> {
+        let app = self.store.read_app(target.app.clone()).await?;
+        if app.revision != target.revision {
             return Err("App changed. Reopen it from Apps.".into());
         }
         Ok(app)
@@ -66,26 +61,36 @@ impl Hub {
     ) -> Result<Value> {
         let write = match action {
             Action::Open { target } => {
-                let mut source = match target {
-                    Some(target) => self.editor_source(&target).await?,
-                    None => json!({}),
+                let (current, draft) = match target {
+                    Some(target) => {
+                        let source = self.editor_source(&target).await?;
+                        (source.current, source.draft)
+                    }
+                    None => (None, None),
                 };
                 return Ok(serde_json::to_value(AppEditor {
-                    draft: serde_json::from_value(source["draft"].take())?,
-                    current: serde_json::from_value(source["current"].take())?,
+                    draft: draft.map(Definition::into_design),
+                    current: current.map(Definition::into_design),
                     available: scripted().is_some(),
                 })?);
             }
             Action::History { target, before } => {
                 let id = target.app.clone();
-                let versions = self
+                let AppResult::Data(versions) = self
                     .store
-                    .run(Operation::AppHistory {
+                    .app(AppOperation::AppHistory {
                         id: id.clone(),
                         before,
                     })
-                    .await?;
-                let drafts = self.store.run(Operation::DraftHistory { id }).await?;
+                    .await?
+                else {
+                    return Err("Missing app history".into());
+                };
+                let AppResult::Data(drafts) =
+                    self.store.app(AppOperation::DraftHistory { id }).await?
+                else {
+                    return Err("Missing draft history".into());
+                };
                 self.editor_source(&target).await?;
                 return Ok(serde_json::to_value(AppHistory {
                     drafts: serde_json::from_value(drafts)?,
@@ -94,15 +99,17 @@ impl Hub {
             }
             Action::PreviewVersion { target, version } => {
                 let source = self.editor_source(&target).await?;
-                let current = Definition::parse(&serde_json::to_vec(&source["current"])?)?;
-                let older = self
+                let current = source.current.ok_or("This version is unavailable.")?;
+                let AppResult::Definition(earlier) = self
                     .store
-                    .run(Operation::ReadAppVersion {
+                    .app(AppOperation::ReadAppVersion {
                         id: target.app,
                         version,
                     })
-                    .await?;
-                let earlier = Definition::parse(&serde_json::to_vec(&older)?)?;
+                    .await?
+                else {
+                    return Err("This version is unavailable.".into());
+                };
                 return Ok(serde_json::to_value(current.restore(&earlier)?)?);
             }
             Action::Suggest {
@@ -168,10 +175,10 @@ impl Hub {
                 return Ok(Value::Null);
             }
             Action::Save { target, definition } => {
-                let bytes = serde_json::to_vec(&definition)?;
+                let definition = Definition::parse(&serde_json::to_vec(&definition)?)?;
                 match target {
-                    Some(t) => change(t, AppChange::SaveDraft(bytes)),
-                    None => Operation::CreateApp { definition: bytes },
+                    Some(t) => change(t, AppChange::SaveDraft(definition)),
+                    None => AppOperation::CreateApp { definition },
                 }
             }
             Action::Recover { target, checkpoint } => change(
@@ -183,6 +190,6 @@ impl Hub {
             Action::Restore { target, version } => change(target, AppChange::Restore { version }),
             Action::Discard { target } => change(target, AppChange::DiscardDraft),
         };
-        self.write_app(write).await
+        self.execute_app(write).await
     }
 }

@@ -2,9 +2,12 @@
 //! view against the current publication in the same transaction as the data.
 use super::*;
 use crate::app_definition::{Action, Kind, View, ViewRules};
+use crate::storage::ProjectedRow;
 use crate::storage::{Comparison, RecordChange, RecordFilter, RecordOperation, RecordQuery};
 use rusqlite::{params_from_iter, types::Value as SqlValue};
+use serde::Deserialize;
 use std::collections::HashSet;
+use tuki_protocol::{AppRow, AppRowKey, AppValue};
 
 pub(super) fn open(db: &Connection) -> Result<()> {
     db.execute_batch(
@@ -39,7 +42,7 @@ pub(in crate::storage::sqlite) fn execute(
     published: i64,
     view: &str,
     operation: RecordOperation,
-) -> Result<Value> {
+) -> Result<AppResult> {
     let behavior = match operation {
         RecordOperation::Read { .. }
         | RecordOperation::List(_)
@@ -55,13 +58,47 @@ pub(in crate::storage::sqlite) fn execute(
     Ok(result)
 }
 
+// Reuse the same snapshot and prepared lookup for all selected IDs. Validate
+// the stored fields too, even though the prompt only carries keys.
+pub(super) fn check_selection(
+    db: &Connection,
+    app: &str,
+    definition: &Definition,
+    view: &str,
+    rows: &[AppRowKey],
+) -> Result<()> {
+    let view = definition
+        .view(view)
+        .map_err(|_| "Reopen the current app view.")?;
+    if rows.len() > 50 {
+        return Err("Invalid selection".into());
+    }
+    let mut seen = HashSet::new();
+    let mut stmt = db.prepare(
+        "SELECT id,revision,trashed,data FROM app_records WHERE app=? AND collection=? AND id=?",
+    )?;
+    for row in rows {
+        if !seen.insert(&row.id) {
+            return Err("Duplicate selection.".into());
+        }
+        let current = stmt
+            .query_row(params![app, view.collection, row.id], Record::read)
+            .optional()?;
+        let Some(record) = current.filter(|r| !r.trashed && r.revision == row.revision) else {
+            return Err("Selection changed. Select the records again.".into());
+        };
+        definition.validate_record(&view.collection, &record.data)?;
+    }
+    Ok(())
+}
+
 pub(super) fn run(
     db: &Connection,
     app: &str,
     definition: &Definition,
     view: &str,
     operation: RecordOperation,
-) -> Result<Value> {
+) -> Result<AppResult> {
     let records = Collection {
         db,
         app,
@@ -74,11 +111,11 @@ pub(super) fn run(
             if record.trashed {
                 records.view.require(Action::Delete {})?;
             }
-            records.project(&record)?
+            AppResult::Row(records.project(&record)?)
         }
         RecordOperation::List(query) => records.list(query)?,
         RecordOperation::Summary { filters, field } => {
-            records.summary(&filters, field.as_deref())?
+            AppResult::Data(records.summary(&filters, field.as_deref())?)
         }
         RecordOperation::Create(data) => {
             records.view.require(Action::Create {})?;
@@ -96,7 +133,7 @@ pub(super) fn run(
                 return Err("Record creation failed".into());
             }
             records.link(&record)?;
-            projected
+            AppResult::Row(projected)
         }
         RecordOperation::Change {
             id,
@@ -237,7 +274,7 @@ impl Collection<'_> {
         Ok(result)
     }
 
-    fn list(&self, query: RecordQuery) -> Result<Value> {
+    fn list(&self, query: RecordQuery) -> Result<AppResult> {
         let limit = query.limit.unwrap_or(50);
         if !(1..=50).contains(&limit) {
             return Err("Expected a page of 1 to 50 records".into());
@@ -306,16 +343,19 @@ impl Collection<'_> {
         let mut statement = self.db.prepare(&sql)?;
         let mut rows = statement.query(params_from_iter(selection.args))?;
         let mut items = Vec::new();
-        let mut next = Value::Null;
+        let mut next = None;
         while let Some(row) = rows.next()? {
             if items.len() == limit as usize {
-                let last: &Value = &items[items.len() - 1];
-                next = json!({"id":last["id"],"revision":last["revision"]});
+                let last: &ProjectedRow = &items[items.len() - 1];
+                next = Some(AppRowKey {
+                    id: last.row.id.clone(),
+                    revision: last.row.revision,
+                });
                 break;
             }
             items.push(self.project(&Record::read(row)?)?);
         }
-        Ok(json!({"items":items,"next":next}))
+        Ok(AppResult::Rows { items, next })
     }
 
     fn load(&self, id: &str) -> Result<Record> {
@@ -323,15 +363,21 @@ impl Collection<'_> {
             params![self.app,self.view.collection,id], Record::read)?)
     }
 
-    fn project(&self, record: &Record) -> Result<Value> {
-        let cells = self.definition.project(&self.view.id, &record.data)?;
-        let fields: serde_json::Map<_, _> = cells
-            .into_iter()
-            .filter_map(|cell| Some((cell.id.to_owned(), cell.value?.clone())))
-            .collect();
-        Ok(
-            json!({"id":record.id,"revision":record.revision,"trashed":record.trashed,"fields":fields}),
-        )
+    fn project(&self, record: &Record) -> Result<ProjectedRow> {
+        let mut fields = std::collections::BTreeMap::new();
+        for cell in self.definition.project(&self.view.id, &record.data)? {
+            if let Some(value) = cell.value {
+                fields.insert(cell.id.to_owned(), AppValue::deserialize(value)?);
+            }
+        }
+        Ok(ProjectedRow {
+            row: AppRow {
+                id: record.id.clone(),
+                revision: record.revision,
+                fields,
+            },
+            trashed: record.trashed,
+        })
     }
 
     fn check_visible<'a>(&self, mut fields: impl Iterator<Item = &'a String>) -> Result<()> {
@@ -341,7 +387,7 @@ impl Collection<'_> {
         Ok(())
     }
 
-    fn change(&self, id: &str, expected: i64, change: RecordChange) -> Result<Value> {
+    fn change(&self, id: &str, expected: i64, change: RecordChange) -> Result<AppResult> {
         let mut record = self.load(id)?;
         if record.revision != expected {
             return Err("Record changed. Reload before editing.".into());
@@ -406,7 +452,7 @@ impl Collection<'_> {
                 {
                     return Err("Record deletion failed".into());
                 }
-                return Ok(json!({"id":id,"purged":true}));
+                return Ok(AppResult::Data(json!({"id":id,"purged":true})));
             }
         }
         record.revision = record
@@ -435,7 +481,7 @@ impl Collection<'_> {
             }
             self.link(&record)?;
         }
-        Ok(projected)
+        Ok(AppResult::Row(projected))
     }
 
     // Different fields may point to the same row. Keep one edge until the last

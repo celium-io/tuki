@@ -21,7 +21,9 @@ use tuki_protocol::ServerMessage;
 
 use crate::AppState;
 use crate::browser::{Browser, MAX_HTML, web_url};
-use crate::runtime::agent_tools;
+use crate::runtime::{
+    MAX_MODEL_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS, agent_tools, validate_task,
+};
 pub mod apps;
 
 /// Most subthread drafts one agent session may propose.
@@ -307,12 +309,12 @@ pub(crate) fn output_schema() -> Value {
 
 pub(crate) fn delegate_definition(workspace: bool) -> Value {
     let mut properties = json!({
-        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "task": { "type": "string", "minLength": 1, "maxLength": 32000 },
+        "title": { "type": "string", "minLength": 1, "maxLength": MAX_TITLE_CHARS },
+        "task": { "type": "string", "minLength": 1, "maxLength": MAX_TASK_CHARS },
         "provider": { "type": "string", "description": "An enabled agent ID, or omit to inherit the parent's agent." },
     });
     let description = if workspace {
-        properties["model"] = json!({"type":"string","minLength":1,"maxLength":128,"description":"Optional model ID for start:true only. The new session must confirm it before receiving the prompt. Check task_status for the effective model or failure."});
+        properties["model"] = json!({"type":"string","minLength":1,"maxLength":MAX_MODEL_CHARS,"description":"Optional model ID for start:true only. The new session must confirm it before receiving the prompt. Check task_status for the effective model or failure."});
         properties["outputSchema"] = output_schema();
         properties["start"] = json!({"type":"boolean","default":false});
         properties["isolation"] = json!({"type":"string","enum":["shared","worktree"]});
@@ -451,14 +453,8 @@ async fn call(
         }
         "delegate_task" if arguments["start"] != true => {
             let args: DelegateArgs = parse(arguments)?;
+            validate_task(&args.title, &args.task, None).map_err(|e| e.to_string())?;
             let (title, task) = (args.title.trim(), args.task.trim());
-            if title.is_empty()
-                || title.chars().count() > 120
-                || task.is_empty()
-                || task.len() > 32_000
-            {
-                return Err("Give the subthread a title up to 120 characters and a task.".into());
-            }
             let worktree = match args.isolation.as_deref().unwrap_or("shared") {
                 "shared" if args.branch.is_none() && args.base.is_none() => None,
                 "worktree" => {
@@ -749,6 +745,41 @@ async fn read_project_html(workspace: &Path, path: &str) -> Result<String, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delegation_discovery_keeps_drafts_and_groups_free_of_model_overrides() {
+        let tools = Arc::new(Tools::default());
+        let (access, _) = tools.grant(PathBuf::new(), false);
+        let unbound = definitions(&access.grant);
+        let draft = unbound
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "delegate_task")
+            .unwrap();
+        let schema = |name: &str| {
+            agent_tools::definitions()
+                .find(|tool| tool["name"] == name)
+                .unwrap()["inputSchema"]["properties"]
+                .take()
+        };
+        let single = schema("delegate_task");
+        let group = schema("delegate_tasks")["tasks"]["items"]["properties"].take();
+        let launch = schema("tuki_thread_launch");
+        let draft = &draft["inputSchema"]["properties"];
+        for fields in [draft, &group, &single] {
+            assert_eq!(fields["title"]["maxLength"], 120);
+            assert_eq!(fields["task"]["maxLength"], 32_000);
+        }
+        for fields in [draft, &group] {
+            assert!(fields.get("start").is_none());
+            assert!(fields.get("model").is_none());
+        }
+        assert_eq!(launch["title"], single["title"]);
+        assert_eq!(launch["message"], single["task"]);
+        assert_eq!(single["model"]["maxLength"], 128);
+        assert_eq!(launch["model"]["maxLength"], 128);
+    }
 
     #[tokio::test]
     async fn stop_does_not_wait_for_the_browser_to_finish_creating_a_tab() {

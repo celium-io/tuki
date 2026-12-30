@@ -343,16 +343,12 @@ impl Definition {
             .collect()
     }
 
-    pub(crate) fn describe(&self) -> Value {
-        serde_json::to_value(self.visible_views()).expect("serializable views")
-    }
-
     /// One collection, with the chosen view first. Every layout shares stable field IDs.
     pub(crate) fn starter(
         name: String,
         fields: Vec<Field>,
         layout: Layout,
-    ) -> Result<Vec<u8>, Invalid> {
+    ) -> Result<Self, Invalid> {
         let mut actions = vec![Action::Create {}, Action::Edit {}, Action::Delete {}];
         for field in &fields {
             if matches!(field.kind, Kind::References { .. }) {
@@ -391,7 +387,7 @@ impl Definition {
                 actions: actions.clone(),
             })
             .collect();
-        serde_json::to_vec(&Document {
+        let definition = Self(Document {
             format: 1,
             name,
             collections: vec![Collection {
@@ -399,8 +395,9 @@ impl Definition {
                 fields,
             }],
             views,
-        })
-        .map_err(|_| invalid("definition", "invalid starter"))
+        });
+        definition.validate()?;
+        Ok(definition)
     }
 
     // A second editable view of the same collection must not bypass the

@@ -2,8 +2,9 @@
 //! a version. The revision also advances on draft edits and discards.
 use super::*;
 use crate::app_definition::Definition;
-use crate::storage::AppChange;
+use crate::storage::{AppChange, AppDocument as App, AppOperation, AppResult, CatalogEntry};
 use rusqlite::TransactionBehavior;
+use tuki_protocol::{AppExchange, AppReceipt, AppSummary};
 use uuid::Uuid;
 
 pub(super) const MAX_CHECKPOINTS: i64 = 20;
@@ -13,6 +14,94 @@ pub(super) mod writes;
 
 #[cfg(test)]
 mod tests;
+
+pub(super) fn execute(db: &mut Connection, op: AppOperation) -> Result<AppResult> {
+    use AppOperation::*;
+    Ok(match op {
+        Chat {
+            target,
+            before,
+            selection,
+            revision,
+        } => {
+            let tx = db.transaction()?;
+            let definition = published(&tx, &target.app, target.published)?;
+            let settings = writes::settings(&tx, &target.app)?;
+            if revision.is_some_and(|r| r != settings.revision) {
+                return Err("Agent permissions changed. Check the current settings.".into());
+            }
+            records::check_selection(&tx, &target.app, &definition, &target.view, &selection)?;
+            let budget = if revision.is_some() {
+                12_000
+            } else {
+                usize::MAX
+            };
+            let history = chat_history(&tx, &target.app, before, budget)?;
+            tx.commit()?;
+            AppResult::Chat { settings, history }
+        }
+        CheckView(target) => {
+            let tx = db.transaction()?;
+            published(&tx, &target.app, target.published)?
+                .view(&target.view)
+                .map_err(|_| "Reopen the current app view.")?;
+            tx.commit()?;
+            AppResult::Done
+        }
+        SaveAppExchange {
+            app,
+            published: version,
+            exchange,
+        } => {
+            let tx = db.transaction()?;
+            published(&tx, &app, version)?;
+            save_exchange(&tx, &app, &exchange)?;
+            tx.commit()?;
+            AppResult::Done
+        }
+        AppSettings { app } => AppResult::Settings(writes::settings(db, &app)?),
+        SetAppSettings {
+            app,
+            expected,
+            policy,
+        } => AppResult::Settings(writes::configure(db, &app, expected, policy)?),
+        SubmitAppChanges(submission) => writes::submit(db, submission)?,
+        CreateApp { definition } => AppResult::Receipt(create(db, &definition)?),
+        Apps { after } => AppResult::Catalog(list(db, after)?),
+        DescribeApp {
+            id,
+            published: version,
+        } => {
+            let tx = db.transaction()?;
+            let definition = published(&tx, &id, version)?;
+            tx.commit()?;
+            AppResult::Definition(definition)
+        }
+        ReadApp { id } => {
+            let tx = db.transaction()?;
+            let app = App::load(&tx, &id)?;
+            tx.commit()?;
+            AppResult::Document(app)
+        }
+        DraftHistory { id } => AppResult::Data(draft_history(db, &id)?),
+        AppHistory { id, before } => AppResult::Data(history(db, &id, before)?),
+        ReadAppVersion {
+            id,
+            version: number,
+        } => AppResult::Definition(version(db, &id, number)?),
+        ChangeApp {
+            id,
+            expected,
+            change: action,
+        } => AppResult::Receipt(change(db, &id, expected, action)?),
+        Records {
+            app,
+            published,
+            view,
+            operation,
+        } => records::execute(db, &app, published, &view, operation)?,
+    })
+}
 
 pub(super) fn open(db: &Connection) -> Result<()> {
     db.execute_batch(
@@ -72,21 +161,22 @@ pub(in crate::storage::sqlite) fn save_exchange(
     {
         return Err("Invalid app exchange".into());
     }
-    db.execute(
+    if db.execute(
         "INSERT INTO app_exchanges(app,id,exchange) VALUES(?,?,?)",
         params![app, exchange.id, data],
-    )?;
+    )? != 1
+    {
+        return Err("App exchange not saved".into());
+    }
     Ok(())
 }
 
-pub(super) fn chat_history(
-    db: &mut Connection,
+fn chat_history(
+    tx: &Connection,
     app: &str,
-    version: i64,
     before: Option<String>,
-) -> Result<Value> {
-    let tx = db.transaction()?;
-    published(&tx, app, version)?;
+    mut budget: usize,
+) -> Result<Vec<AppExchange>> {
     let end = match before {
         None => i64::MAX,
         Some(id) => tx.query_row(
@@ -101,34 +191,55 @@ pub(super) fn chat_history(
     let mut rows = statement.query(params![app, end])?;
     let mut turns = Vec::new();
     while let Some(row) = rows.next()? {
-        turns.push(serde_json::from_str::<tuki_protocol::AppExchange>(
-            &row.get::<_, String>(0)?,
-        )?);
+        // Saved exchanges already have the exact JSON encoding used in prompts.
+        let encoded: String = row.get(0)?;
+        if encoded.len() > budget {
+            break;
+        }
+        budget -= encoded.len();
+        turns.push(serde_json::from_str(&encoded)?);
     }
-    Ok(serde_json::to_value(turns)?)
+    Ok(turns)
 }
 
-pub(super) fn create(db: &Connection, bytes: &[u8]) -> Result<Value> {
-    let draft = Definition::parse(bytes)?;
+fn create(db: &Connection, draft: &Definition) -> Result<AppReceipt> {
+    let data = serde_json::to_string(draft)?;
+    if data.len() > crate::app_definition::MAX_BYTES {
+        return Err("App definition too large".into());
+    }
     let id = Uuid::new_v4().to_string();
     if db.execute(
         "INSERT INTO apps(id,name,revision,draft) VALUES(?,?,1,?)",
-        params![id, draft.name(), serde_json::to_string(&draft)?],
+        params![id, draft.name(), data],
     )? != 1
     {
         return Err("App creation failed".into());
     }
-    Ok(json!({"id":id, "revision":1, "published":null}))
+    Ok(AppReceipt {
+        id,
+        revision: 1,
+        published: None,
+    })
 }
 
-pub(super) fn list(db: &Connection, after: Option<String>) -> Result<Value> {
-    many(
-        db,
-        "SELECT json_object('id',id,'name',name,'created',created,'revision',revision,
-        'published',published,'hasDraft',json(iif(draft IS NULL,'false','true')))
+fn list(db: &Connection, after: Option<String>) -> Result<Vec<CatalogEntry>> {
+    let mut stmt = db.prepare(
+        "SELECT id,name,revision,published,draft IS NOT NULL,created
         FROM apps WHERE id > ? ORDER BY id LIMIT 50",
-        [after.unwrap_or_default()],
-    )
+    )?;
+    let rows = stmt.query_map([after.unwrap_or_default()], |r| {
+        Ok(CatalogEntry {
+            created: r.get(5)?,
+            summary: AppSummary {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                revision: r.get(2)?,
+                published: r.get(3)?,
+                has_draft: r.get(4)?,
+            },
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub(super) fn draft_history(db: &Connection, id: &str) -> Result<Value> {
@@ -167,14 +278,6 @@ pub(super) fn published(db: &Connection, id: &str, expected: i64) -> Result<Defi
     version(db, id, expected)
 }
 
-struct App {
-    created: i64,
-    revision: i64,
-    published: Option<i64>,
-    current: Option<Definition>,
-    draft: Option<Definition>,
-}
-
 impl App {
     fn load(db: &Connection, id: &str) -> Result<Self> {
         let (created, revision, published, draft) = db.query_row(
@@ -196,6 +299,7 @@ impl App {
             .map(|data| validate(current.as_ref(), data.as_bytes()))
             .transpose()?;
         Ok(Self {
+            id: id.to_owned(),
             created,
             revision,
             published,
@@ -213,22 +317,12 @@ fn validate(current: Option<&Definition>, bytes: &[u8]) -> Result<Definition> {
     })
 }
 
-pub(super) fn read(db: &mut Connection, id: &str) -> Result<Value> {
-    let tx = db.transaction()?;
-    let app = App::load(&tx, id)?;
-    tx.commit()?;
-    Ok(
-        json!({"id":id, "created":app.created, "revision":app.revision,
-        "published":app.published, "current":app.current, "draft":app.draft}),
-    )
-}
-
 pub(super) fn change(
     db: &mut Connection,
     id: &str,
     expected: i64,
     change: AppChange,
-) -> Result<Value> {
+) -> Result<AppReceipt> {
     // Take the writer slot before comparing the revision. No other writer
     // can replace the draft between validation and publication.
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -244,7 +338,7 @@ fn apply(
     expected: i64,
     change: AppChange,
     mut app: App,
-) -> Result<Value> {
+) -> Result<AppReceipt> {
     if app.revision != expected {
         return Err("App changed. Reload before editing.".into());
     }
@@ -276,8 +370,11 @@ fn apply(
             app.draft = Some(validate(app.current.as_ref(), data.as_bytes())?);
             None
         }
-        AppChange::SaveDraft(bytes) => {
-            app.draft = Some(validate(app.current.as_ref(), &bytes)?);
+        AppChange::SaveDraft(draft) => {
+            if let Some(current) = &app.current {
+                current.check_successor(&draft)?;
+            }
+            app.draft = Some(draft);
             None
         }
         AppChange::DiscardDraft => {
@@ -332,5 +429,9 @@ fn apply(
     {
         return Err("App update failed".into());
     }
-    Ok(json!({"id":id,"revision":revision,"published":app.published}))
+    Ok(AppReceipt {
+        id: app.id,
+        revision,
+        published: app.published,
+    })
 }

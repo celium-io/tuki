@@ -94,7 +94,7 @@ pub struct AppRowKey {
     pub revision: i64,
 }
 
-#[derive(Serialize, Deserialize, TS)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(untagged)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum AppValue {
@@ -104,7 +104,7 @@ pub enum AppValue {
     Links(Vec<String>),
 }
 
-#[derive(Serialize, Deserialize, TS)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct AppRow {
     pub id: String,
@@ -120,7 +120,7 @@ pub struct AppRows {
     pub next: Option<AppRowKey>,
 }
 
-#[derive(Serialize, Deserialize, TS)]
+#[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct AppTarget {
@@ -322,7 +322,7 @@ pub enum AppPending {
     Saving {},
 }
 
-#[derive(Serialize, Deserialize, TS)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct AppReviewChange {
     pub view: String,
@@ -330,7 +330,7 @@ pub struct AppReviewChange {
     pub after: AppReviewRow,
 }
 
-#[derive(Serialize, Deserialize, TS)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct AppReviewRow {
     pub fields: BTreeMap<String, AppValue>,
