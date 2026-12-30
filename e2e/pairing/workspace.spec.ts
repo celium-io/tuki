@@ -440,9 +440,46 @@ test("workspace terminal requires an explicit grant and disconnecting removes th
     await button(page, "Disconnect this device").click();
     await button(page, "Cancel").click();
     await expect(button(page, "Terminal")).toBeVisible();
+    const held = Promise.withResolvers<void>();
+    const retry = Promise.withResolvers<void>();
+    let requests = 0;
+    await page.route("**/pair", async (route) => {
+      if (++requests === 1) {
+        await held.promise;
+        return route.abort();
+      }
+      await retry.promise;
+      return route.continue();
+    });
     await button(page, "Disconnect this device").click();
-    await button(page, "Disconnect").click();
+    await button(page, "Disconnect").press("Enter");
+    await expect(button(page, "Disconnecting…")).toBeDisabled();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("status")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Control+b");
+    await expect(dialog.getByRole("status")).toBeFocused();
+    await expect(page.locator(".workspace-host")).toBeVisible();
+    await page.setViewportSize({ width: 620, height: 800 });
+    await expect(page.locator(".desk")).toHaveAttribute("data-compact", "true");
+    await expect(button(page, "Disconnecting…")).toBeDisabled();
+    await page.setViewportSize({ width: 740, height: 280 });
+    await expect(page.locator(".desk")).toHaveAttribute("data-compact", "false");
+    held.resolve();
+    await expect(dialog.getByRole("alert")).toContainText("Check Phone access");
+    await expect(dialog.getByRole("alert")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(button(page, "Cancel")).toBeFocused();
+    await expect(button(page, "Try again")).toBeInViewport({ ratio: 1 });
+    await expect(button(page, "Cancel")).toBeInViewport({ ratio: 1 });
+    expect(requests).toBe(1);
+    await button(page, "Try again").press("Enter");
+    await expect(dialog.getByRole("status")).toBeFocused();
+    await page.keyboard.press("Control+b");
+    await expect(page.locator(".workspace-host")).toBeVisible();
+    retry.resolve();
     await expect(page.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+    expect(requests).toBe(2);
     expect(
       await desktop.evaluate(
         async () => (await window.tuki.managePhones!({ action: "list" })).devices,
