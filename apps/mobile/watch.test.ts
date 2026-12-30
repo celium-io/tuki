@@ -153,6 +153,26 @@ test("plain text keeps the words and drops the markup", () => {
     "Plan\n\n• Water the beans\n• See the guide\n\nls -a",
   );
   assert.equal(plain("2 * 3 * 4 and a_b_c"), "2 * 3 * 4 and a_b_c");
+  assert.equal(
+    plain("Check **this**\n```npm run deploy```\n- [Done](https://example.org)"),
+    "Check this\nnpm run deploy\n• Done",
+  );
+  assert.equal(plain("```echo **raw** [a](b) 📖```"), "echo **raw** [a](b) 📖");
+  assert.equal(plain("Run ``` echo `date` ``` now"), "Run echo `date` now");
+  assert.equal(plain("**Run `foo`** and [`bar`](https://example.org)"), "Run foo and bar");
+  assert.equal(plain("A ` literal and ``x``"), "A ` literal and x");
+  assert.equal(plain("```sh\r\n# comment\r\n- literal\r\n```"), "# comment\n- literal");
+});
+
+test("a code-only reply stays available for speech within the watch budget", async (t) => {
+  const h = harness(t);
+  const text = "```" + "📖".repeat(4000) + "```";
+  const view = await h.connected({
+    ...first,
+    entries: { start: 0, length: 1, changed: [[0, { type: "agent", text, position: 0 }]] },
+  });
+  assert.deepEqual(view.detail?.messages, [{ role: "agent", text: "📖".repeat(2999) + "…" }]);
+  assert.ok(Buffer.byteLength(JSON.stringify(view)) < 40 * 1024);
 });
 
 test("a long answer fits in one watch message", async (t) => {
@@ -587,6 +607,104 @@ test("Allow is offered only beside the complete command", async (t) => {
   await denying;
 });
 
+test("watch answers respect character bounds and exact choices", async (t) => {
+  const h = harness(t);
+  const schema = JSON.stringify({
+    type: "object",
+    required: ["tag", "choice"],
+    properties: {
+      tag: { type: "string", title: "Tag", minLength: 1, maxLength: 1 },
+      choice: {
+        type: "string",
+        enum: [" a ", "a"],
+        enumNames: ["First", "Second"],
+        default: " a ",
+      },
+      enabled: { type: "boolean", default: false },
+    },
+  });
+  const view = await h.connected({
+    ...first,
+    chat: {
+      ...first.chat,
+      permissions: [{ type: "question", requestId: "q", message: "Pick", schema }],
+    },
+  });
+  assert.equal(view.detail?.ask?.fields[1]?.options?.[0]?.title, "First (default)");
+  assert.equal(view.detail?.ask?.fields[2]?.options?.[1]?.title, "No (default)");
+  for (const tag of ["📖x", " "]) {
+    await h.ask("answer", { ask: "q", values: { tag, choice: "a" } });
+    assert.equal(h.views.at(-1)?.result, "failed");
+  }
+  const reply = h.ask("answer", {
+    ask: "q",
+    values: { tag: "📖", choice: " a ", enabled: "false" },
+  });
+  await tick();
+  assert.deepEqual(h.actions(), [
+    {
+      type: "answer",
+      requestId: "q",
+      action: "accept",
+      content: '{"tag":"📖","choice":" a ","enabled":false}',
+    },
+  ]);
+  h.last().receive({ id: h.last().sent.at(-1)!.id });
+  await tick();
+  await h.wait(1000);
+  await reply;
+});
+
+test("a short free-text answer explains the minimum without offering choices", async (t) => {
+  const h = harness(t);
+  const schema = JSON.stringify({
+    type: "object",
+    properties: { note: { type: "string", minLength: 3 } },
+  });
+  await h.connected({
+    ...first,
+    chat: {
+      ...first.chat,
+      permissions: [{ type: "question", requestId: "q", message: "Pick", schema }],
+    },
+  });
+  await h.ask("answer", { ask: "q", values: { note: "📖x" } });
+  assert.match(h.views.at(-1)?.note ?? "", /at least 3 characters/);
+  assert.deepEqual(h.actions(), []);
+});
+
+test("only optional plain companions of numbered choices are grouped", async (t) => {
+  const h = harness(t);
+  const choice = { type: "string", enum: ["a", "b"] };
+  const other = { type: "string", title: "Other" };
+  const schema = JSON.stringify({
+    type: "object",
+    required: ["question_1_custom"],
+    properties: {
+      question_0_custom: other,
+      question_0: choice,
+      question_1: choice,
+      question_1_custom: other,
+      question_2: choice,
+      question_2_custom: choice,
+    },
+  });
+  const view = await h.connected({
+    ...first,
+    chat: {
+      ...first.chat,
+      permissions: [{ type: "question", requestId: "q", message: "Route", schema }],
+    },
+  });
+  const fields = view.detail?.ask?.fields;
+  assert.deepEqual(
+    fields?.map((f) => f.name),
+    ["question_0", "question_1", "question_1_custom", "question_2", "question_2_custom"],
+  );
+  assert.deepEqual(fields?.[0]?.custom, { name: "question_0_custom", title: "Other" });
+  assert.equal(fields?.[2]?.optional, false);
+});
+
 test("a form the watch cannot show goes to the phone", async (t) => {
   const h = harness(t);
   const question = (properties: object, url: string | null = null) => ({
@@ -611,6 +729,19 @@ test("a form the watch cannot show goes to the phone", async (t) => {
   assert.equal(h.views.at(-1)?.result, "failed");
   for (const view of [
     question({ amount: { type: "integer" } }),
+    question({ text: { type: "string", default: "Read first" } }),
+    question({ text: { type: "string", format: "email" } }),
+    question({ text: { type: "string", enum: [" ", "a"] } }),
+    question({ text: { type: "string", enum: ["a", " a "] } }),
+    question({ text: { type: "string", enum: ["Skip", "Go"] } }),
+    question({ text: { type: "string", enum: ["Decline", "Go"] } }),
+    question({
+      question_0: { type: "string", enum: ["Lake", "Other"] },
+      question_0_custom: { type: "string", title: "Other" },
+    }),
+    question({ é: { type: "string" }, "e\u0301": { type: "string" } }),
+    question({ text: { type: "string", enum: ["a"], default: "b" } }),
+    question({ text: { type: "string", maxLength: 0 } }),
     question({ many: { type: "array", items: { enum: ["a"] } } }),
     question({}),
     question({ a: { type: "string" } }, "https://example.org"),
