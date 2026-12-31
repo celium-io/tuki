@@ -361,12 +361,17 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
     root,
     readFileSync(root, "utf8")
       .replace(scripts + '*.ts"', 'missing.ts"')
-      .replace("CONTRIBUTING.md", "missing.md")
-      .replace(".github/ISSUE_TEMPLATE/*.yml", "missing.yml"),
+      .replace("CONTRIBUTING.md", "missing.md"),
   );
   base = commit();
   assert.deepEqual(change(capture), plan());
   assert.deepEqual(change("CONTRIBUTING.md"), plan());
+  assert.deepEqual(change("CONTRIBUTING.md", ".github/ISSUE_TEMPLATE/bug.yml"), plan());
+  writeFileSync(
+    root,
+    readFileSync(root, "utf8").replace(".github/ISSUE_TEMPLATE/*.yml", "missing.yml"),
+  );
+  base = commit();
   assert.deepEqual(change(".github/ISSUE_TEMPLATE/bug.yml"), plan());
   assert.deepEqual(change(".github/ISSUE_TEMPLATE/bug.yml", "AGENTS.md"), plan());
 });

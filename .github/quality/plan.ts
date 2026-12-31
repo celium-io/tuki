@@ -565,12 +565,12 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
       );
     };
     for (const path of paths) {
-      // Moon can report just one matching file per task. A second guidance
-      // edit must not hide a missing form input in the combined selection.
-      if (paths.length > 1 && path.startsWith(".github/ISSUE_TEMPLATE/")) {
-        const form = affectedTasks([path], cwd);
-        if (!covered(path, (task) => Object.hasOwn(form, task)))
-          return full("missing issue form input " + JSON.stringify(path));
+      // Moon can report just one matching file per task. In a mixed edit
+      // one guidance file must not supply another's missing inputs.
+      if (paths.length > 1 && (guidance.test(path) || skill.test(path))) {
+        const individual = affectedTasks([path], cwd);
+        if (!covered(path, (task) => Object.hasOwn(individual, task)))
+          return full("missing guidance input " + JSON.stringify(path));
       }
       if (mutationShards([path]).length && !has("root:mutations"))
         return full("missing mutation input " + JSON.stringify(path));

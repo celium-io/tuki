@@ -96,8 +96,8 @@ Node loads the entire file before filtering names. Keep independent tests beside
 
 ## 5. Change what CI selects
 
-- A change to an issue form once ran every suite. Keep only the three forms read by the repository checks in the guidance allowlist. Check each form separately in mixed diffs because another file can select the same task and hide a missing input. Exercise both cases and an unknown sibling in [planner tests](../../../.github/quality/plan.test.ts).
-- A delayed deletion can name a replacement queue branch. Capture candidate run IDs before checking the ref and cancel only those IDs if the ref is still absent. Replay a requeue in the [workflow tests](../../../.github/quality/repository/workflows.test.ts).
+- A change to an issue form once ran every suite. Keep only the three forms read by the repository checks in the guidance allowlist. Check each guidance file separately in mixed diffs because another file can select the same task and hide a missing input. Exercise both directions and an unknown sibling in [planner tests](../../../.github/quality/plan.test.ts).
+- A delayed deletion can name a replacement queue branch. Capture candidate run IDs before checking the ref and cancel only those IDs if the ref is still absent. A run can finish during cancellation. Confirm its status and finish the remaining IDs before reporting errors. Replay both races in the [workflow tests](../../../.github/quality/repository/workflows.test.ts).
 - A passing title and plan can appear before the other checks start. Check the final `merge-ready` result and the [merge queue](../../../DEVELOPMENT.md#merge-queue) run. Test cancellation, skipped jobs, target branches and independent queue refs in [workflow tests](../../../.github/quality/repository/workflows.test.ts).
 
 Run `moon run root:plan` to inspect the local selection. Separate Moon runs repeated protocol generation for compatible groups. Keep those targets in one graph and give each shard, scoped coverage report and mutation selection its own passthrough arguments. Check both paths in [check.test.ts](../../../.github/quality/check.test.ts).

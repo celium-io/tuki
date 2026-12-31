@@ -607,6 +607,8 @@ test("a delayed deletion cannot retire a requeued candidate or an unrelated run"
   assert.equal(retire.on, "delete");
   assert.deepEqual(retire.permissions, {});
   const job = retire.jobs.retire;
+  assert.equal(Object.hasOwn(retire, "concurrency"), false);
+  assert.equal(Object.hasOwn(job, "concurrency"), false);
   assert.equal(
     job.if,
     "github.event.ref_type == 'branch' && startsWith(github.event.ref, 'gh-readonly-queue/main/')",
@@ -646,6 +648,31 @@ test("a delayed deletion cannot retire a requeued candidate or an unrelated run"
   assert.deepEqual(requests(ref, [{ ref: "refs/heads/" + ref }]), [list, lookup]);
   assert.deepEqual(requests(ref, {}), [list, lookup]);
   assert.deepEqual(requests(ref, []), [list, lookup, "POST actions/runs/1/cancel"]);
+});
+
+test("a completed queue run does not stop cleanup or hide a real cancellation failure", () => {
+  const ref = "gh-readonly-queue/main/pr-5-abc";
+  const run = { event: "merge_group", head_branch: ref, status: "queued" };
+  for (const status of ["completed", "in_progress"]) {
+    const cancelled: string[] = [];
+    function cleanup() {
+      retireQueue(ref, (path, method) => {
+        if (path.startsWith("actions/workflows/"))
+          return JSON.stringify({ workflow_runs: [1, 2].map((id) => ({ ...run, id })) });
+        if (path.startsWith("git/")) return "[]";
+        if (method === "GET") {
+          assert.equal(path, "actions/runs/1");
+          return JSON.stringify({ status });
+        }
+        if (path === "actions/runs/1/cancel") throw new Error("cancel failed");
+        cancelled.push(path);
+        return "";
+      });
+    }
+    if (status === "completed") cleanup();
+    else assert.throws(cleanup, /cancel failed/);
+    assert.deepEqual(cancelled, ["actions/runs/2/cancel"]);
+  }
 });
 
 test("new commits supersede only their own Quality run and Dependabot runs take turns", async () => {

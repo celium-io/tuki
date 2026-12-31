@@ -19,7 +19,22 @@ export function retireQueue(ref: string, api: (path: string, method: "GET" | "PO
   if (!pending.length) return;
   const refs: unknown = JSON.parse(api("git/matching-refs/heads/" + ref, "GET"));
   if (!Array.isArray(refs) || refs.length !== 0) return;
-  for (const run of pending) api("actions/runs/" + run.id + "/cancel", "POST");
+  let failure: unknown;
+  for (const run of pending) {
+    const endpoint = "actions/runs/" + run.id;
+    try {
+      api(endpoint + "/cancel", "POST");
+    } catch (error) {
+      // GitHub can reject cancellation if the job finished after the snapshot.
+      try {
+        if (JSON.parse(api(endpoint, "GET")).status === "completed") continue;
+      } catch {
+        // Keep the original failure if the status cannot be confirmed.
+      }
+      failure ??= error;
+    }
+  }
+  if (failure) throw failure;
 }
 
 if (import.meta.main)
