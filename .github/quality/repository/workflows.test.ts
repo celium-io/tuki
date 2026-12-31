@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { plan as qualityPlan } from "../plan.ts";
+import { retireQueue } from "../retire-queue.ts";
 import {
   isParentMoonSetting,
   root,
@@ -599,6 +600,54 @@ test("Dependabot proposes weekly, grouped and delayed updates for every ecosyste
   assert.deepEqual(actions.directories, ["/", "/.github/actions/*"]);
 });
 
+test("a delayed deletion cannot retire a requeued candidate or an unrelated run", async () => {
+  const path = ".github/workflows/retire-queue.yml";
+  assert.ok((await readYaml("moon.yml")).fileGroups.repository.includes(path));
+  const retire = await readYaml<{ on: string; permissions: object; jobs: { retire: Job } }>(path);
+  assert.equal(retire.on, "delete");
+  assert.deepEqual(retire.permissions, {});
+  const job = retire.jobs.retire;
+  assert.equal(
+    job.if,
+    "github.event.ref_type == 'branch' && startsWith(github.event.ref, 'gh-readonly-queue/main/')",
+  );
+  assert.deepEqual(job.permissions, { actions: "write", contents: "read" });
+  assert.equal(job.steps[0]!.with.ref, undefined);
+  assert.equal(job.steps[0]!.with["persist-credentials"], false);
+  assert.equal(job.steps.at(-1)!.run, "node .github/quality/retire-queue.ts");
+  assert.equal(job.steps.at(-1)!.env.DELETED_REF, "${{ github.event.ref }}");
+
+  const ref = "gh-readonly-queue/main/pr-1-abc";
+  const run = { id: 1, event: "merge_group", head_branch: ref, status: "in_progress" };
+  const list =
+    "GET actions/workflows/quality.yml/runs?event=merge_group&branch=" + encodeURIComponent(ref);
+  const lookup = "GET git/matching-refs/heads/" + ref;
+  function requests(branch: string, refs: unknown) {
+    const calls: string[] = [];
+    retireQueue(branch, (path, method) => {
+      const call = method + " " + path;
+      calls.push(call);
+      if (call === list)
+        return JSON.stringify({
+          workflow_runs: [
+            run,
+            { ...run, id: 2, event: "push" },
+            { ...run, id: 3, status: "completed" },
+            { ...run, id: 4, head_branch: "gh-readonly-queue/main/pr-2-def" },
+          ],
+        });
+      if (call === lookup) return JSON.stringify(refs);
+      return "";
+    });
+    return calls;
+  }
+  assert.deepEqual(requests("main", []), []);
+  assert.deepEqual(requests(ref + "/other", []), []);
+  assert.deepEqual(requests(ref, [{ ref: "refs/heads/" + ref }]), [list, lookup]);
+  assert.deepEqual(requests(ref, {}), [list, lookup]);
+  assert.deepEqual(requests(ref, []), [list, lookup, "POST actions/runs/1/cancel"]);
+});
+
 test("new commits supersede only their own Quality run and Dependabot runs take turns", async () => {
   const { concurrency } = await readYaml<Workflow>(".github/workflows/quality.yml");
   function resolve(event_name: string, author: string, ref: string) {
@@ -621,28 +670,6 @@ test("new commits supersede only their own Quality run and Dependabot runs take 
     };
   }
   const bot = "dependabot[bot]";
-  const path = ".github/workflows/retire-queue.yml";
-  assert.ok((await readYaml("moon.yml")).fileGroups.repository.includes(path));
-  const retire = await readYaml<{
-    on: string;
-    permissions: object;
-    jobs: { retire: { if: string; concurrency: Workflow["concurrency"] } };
-  }>(path);
-  assert.equal(retire.on, "delete");
-  assert.deepEqual(retire.permissions, {});
-  const job = retire.jobs.retire;
-  assert.equal(
-    job.if,
-    "github.event.ref_type == 'branch' && startsWith(github.event.ref, 'gh-readonly-queue/main/')",
-  );
-  assert.equal(job.concurrency["cancel-in-progress"], true);
-  const deleted = "gh-readonly-queue/main/pr-1-abc";
-  const retired = job.concurrency.group.replace("${{ github.event.ref }}", deleted);
-  assert.equal(retired, resolve("merge_group", "demo", "refs/heads/" + deleted).group);
-  assert.notEqual(
-    retired,
-    resolve("merge_group", "demo", "refs/heads/gh-readonly-queue/main/pr-2-def").group,
-  );
   for (const [event, author, ref, expected] of [
     ["pull_request", "demo", "refs/pull/1/merge", ["refs/pull/1/merge", true, "single"]],
     ["push", "demo", "refs/heads/main", ["refs/heads/main", true, "single"]],

@@ -368,6 +368,7 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
   assert.deepEqual(change(capture), plan());
   assert.deepEqual(change("CONTRIBUTING.md"), plan());
   assert.deepEqual(change(".github/ISSUE_TEMPLATE/bug.yml"), plan());
+  assert.deepEqual(change(".github/ISSUE_TEMPLATE/bug.yml", "AGENTS.md"), plan());
 });
 
 test("main includes intervening unverified pushes and rejects an unrelated baseline", () => {

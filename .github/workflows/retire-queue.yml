@@ -7,11 +7,21 @@ permissions: {}
 jobs:
   retire:
     if: github.event.ref_type == 'branch' && startsWith(github.event.ref, 'gh-readonly-queue/main/')
-    # Match only the deleted speculative ref. Other cars in the train keep running.
-    concurrency:
-      group: quality-merge_group-refs/heads/${{ github.event.ref }}
-      cancel-in-progress: true
+    permissions:
+      actions: write
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: echo "Retired the deleted merge group's Quality run"
+      # The delete event runs the default branch. Never check out the deleted ref.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/quality
+            .github/actions/setup-node
+      - uses: ./.github/actions/setup-node
+      - run: node .github/quality/retire-queue.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DELETED_REF: ${{ github.event.ref }}
