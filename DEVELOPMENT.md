@@ -158,6 +158,14 @@ To run what CI would select, run `git fetch origin main` followed by `moon run r
 
 Run `moon run root:check` for full local verification, both coverage scopes, every mutation and both site performance checks. Unknown inputs and unsafe comparisons force the entire selected graph. The individual forced commands below remain available for diagnosis and baseline measurements.
 
+### Merge queue
+
+Wait for `title` and `merge-ready` on the reviewed PR before adding it to the queue. The first two checks to finish can be just the title and the plan. The final gate checks the plan, verification, coverage and mutation results, including intentional skips.
+
+GitHub tests each candidate with the changes ahead of it. Quality compares the merge group base with the synthetic head, restoring eligible Moon outputs under the same rules as a PR. GitHub checks titles and sign-offs on each PR. On a merge group, the `title` job verifies that the workflow is running on the requested group commit. A failed group can cause GitHub to rebuild later groups. Inspect the failed job before requeuing.
+
+For rollout, merge the workflows first. Require `merge-ready` alongside the existing checks on `main`, then enable squash merging through the queue. Start with two concurrent builds, one to five PRs per merge, a 90-minute check timeout and a passing result for each entry. In Actions Performance Metrics, track queue time and job duration for Quality. Compare two queued PRs against their individual runs before increasing concurrency.
+
 ### Resuming checks
 
 After fixing a failure, commit the fix, fetch the target and repeat `moon run root:check-affected`. The planner compares the entire branch again. Moon checks each selected task against its inputs. A successful check can show as `cached` even on a new commit. A failed or unfinished task has no new result. Changing a fixture, dependency, configuration, lockfile or runtime invalidates the corresponding checks.

@@ -116,7 +116,7 @@ const readme =
   /^(?:(?:apps\/(?:cli|desktop|docs|mobile|push-relay|server|web|website)\/|libs\/(?:client|packaging|protocol|testing)\/|e2e\/)?README|DEVELOPMENT)\.md$/;
 const skill = /^\.agents\/skills\/tuki-(?:client|design|docs|moon|quality|readme)\/SKILL\.md$/;
 const guidance =
-  /^(?:AGENTS|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|GOVERNANCE|SECURITY|\.github\/pull_request_template)\.md$/;
+  /^(?:(?:AGENTS|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|GOVERNANCE|SECURITY|\.github\/pull_request_template)\.md|\.github\/ISSUE_TEMPLATE\/(?:bug|config|feature)\.yml)$/;
 const docsTool =
   /^\.agents\/skills\/tuki-docs\/scripts\/(?:capture|capture-workspace|compose-workspace)\.ts$/;
 const sitePreview = /^apps\/(?:docs\/tests\/(?:preview|visuals)|website\/tests\/preview)\.ts$/;
@@ -565,6 +565,13 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
       );
     };
     for (const path of paths) {
+      // Moon can report just one matching file per task. In a mixed edit
+      // one guidance file must not supply another's missing inputs.
+      if (paths.length > 1 && (guidance.test(path) || skill.test(path))) {
+        const individual = affectedTasks([path], cwd);
+        if (!covered(path, (task) => Object.hasOwn(individual, task)))
+          return full("missing guidance input " + JSON.stringify(path));
+      }
       if (mutationShards([path]).length && !has("root:mutations"))
         return full("missing mutation input " + JSON.stringify(path));
       if (!covered(path, has)) return full("missing required task for " + JSON.stringify(path));
