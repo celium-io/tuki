@@ -155,7 +155,7 @@ export function desktopUpdates(
         set("checking");
         const latest = newest(
           current,
-          await json("https://api.github.com/repos/yuvalb/tuki/releases?per_page=30"),
+          await json("https://api.github.com/repos/celium-io/tuki/releases?per_page=30"),
         );
         if (prepared && previous.version && (!latest || !gt(latest, previous.version)))
           return set("ready", previous.version);

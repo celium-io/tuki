@@ -205,12 +205,12 @@ function linksToReleases(markdown: string) {
   const links = [...markdown.matchAll(/\[GitHub Releases\]\(([^)\r\n]*)\)/g)];
   return (
     links.length > 0 &&
-    links.every(([, destination]) => destination === "https://github.com/yuvalb/tuki/releases")
+    links.every(([, destination]) => destination === "https://github.com/celium-io/tuki/releases")
   );
 }
 
 test("the releases URL must be the link destination, even when another link is correct", () => {
-  const url = "https://github.com/yuvalb/tuki/releases";
+  const url = "https://github.com/celium-io/tuki/releases";
   const link = (target: string) => `[GitHub Releases](${target})`;
   assert.equal(linksToReleases(url), false);
   assert.equal(linksToReleases(link("https://example.org/?next=" + url)), false);
@@ -240,7 +240,7 @@ test("readers without a package are sent to a source build", async () => {
     "Offer the source build before the package steps",
   );
   assert.equal(
-    source.match(/git clone https:\/\/github\.com\/yuvalb\/tuki\.git/g)?.length,
+    source.match(/git clone https:\/\/github\.com\/celium-io\/tuki\.git/g)?.length,
     2,
     "Give both shells the public clone address",
   );
@@ -256,7 +256,7 @@ test("readers without a package are sent to a source build", async () => {
     const windows = text.match(/```powershell\n[\s\S]+?```/)?.[0].replace(/^ +/gm, "");
     assert.match(
       windows ?? "",
-      /^```powershell\nSet-ExecutionPolicy -Scope Process RemoteSigned -Force\ngit clone https:\/\/github\.com\/yuvalb\/tuki\.git\nSet-Location tuki\nmoon setup\n/,
+      /^```powershell\nSet-ExecutionPolicy -Scope Process RemoteSigned -Force\ngit clone https:\/\/github\.com\/celium-io\/tuki\.git\nSet-Location tuki\nmoon setup\n/,
       "Allow local scripts and get the code before the Windows setup",
     );
     assert.match(text, /Run it again in each new terminal/);

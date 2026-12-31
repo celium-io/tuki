@@ -25,7 +25,7 @@
 
 ## Install
 
-Check [GitHub Releases](https://github.com/yuvalb/tuki/releases) for the latest nightly. [Verify and install a preview](https://docs.tuki.run/nightly) or [build from source](#build-from-source). To host Tuki on a machine without a display, [run the CLI and pair a browser or phone](https://docs.tuki.run/guides/headless).
+Check [GitHub Releases](https://github.com/celium-io/tuki/releases) for the latest nightly. [Verify and install a preview](https://docs.tuki.run/nightly) or [build from source](#build-from-source). To host Tuki on a machine without a display, [run the CLI and pair a browser or phone](https://docs.tuki.run/guides/headless).
 
 Tuki opens your first chat in **No Project**. [Choose an agent](https://docs.tuki.run/agents/setup) and [start a conversation](https://docs.tuki.run/quickstart). Choose **Open project** when you want to work in a folder you trust.
 
@@ -45,7 +45,7 @@ Open a new terminal so it can find the tools you installed. If you already have 
 
 ```powershell
 Set-ExecutionPolicy -Scope Process RemoteSigned -Force
-git clone https://github.com/yuvalb/tuki.git
+git clone https://github.com/celium-io/tuki.git
 Set-Location tuki
 moon setup
 rustup toolchain install
@@ -56,7 +56,7 @@ $env:Path = (Split-Path (moon bin node)) + ";" + $env:Path
 **macOS and Linux · Unix shell**
 
 ```sh
-git clone https://github.com/yuvalb/tuki.git
+git clone https://github.com/celium-io/tuki.git
 cd tuki
 moon setup
 rustup toolchain install

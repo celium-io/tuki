@@ -162,7 +162,7 @@ export function writeNotices(folder: string, target: string, desktop: boolean) {
   ];
   if (desktop)
     notes.push(
-      "This app uses the replaceable FFmpeg shared library under LGPL 2.1 or later. See LICENSES.chromium.html for terms. Get FFmpeg-source.tar.gz from the matching nightly at https://github.com/yuvalb/tuki/releases or the nightly-source artifact in the same GitHub Actions run.",
+      "This app uses the replaceable FFmpeg shared library under LGPL 2.1 or later. See LICENSES.chromium.html for terms. Get FFmpeg-source.tar.gz from the matching nightly at https://github.com/celium-io/tuki/releases or the nightly-source artifact in the same GitHub Actions run.",
     );
   for (const id of [...entries.keys()].sort()) notes.push(id + "\n" + entries.get(id));
   writeFileSync(join(folder, "runtime/THIRD-PARTY-NOTICES.txt"), notes.join("\n\n"));
