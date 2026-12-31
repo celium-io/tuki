@@ -18,18 +18,26 @@ concurrency:
 jobs:
   title:
     name: ${{ github.event.action == 'edited' && github.event.changes.body && !github.event.changes.title && !github.event.changes.base && 'description-only' || 'title' }}
-    # A merge group has no editable PR title. Each member passed this check before admission.
-    if: ${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.body && !github.event.changes.title && !github.event.changes.base) }}
+    if: ${{ !(github.event.action == 'edited' && github.event.changes.body && !github.event.changes.title && !github.event.changes.base) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A skipped job can keep its literal name expression. Report title on
+      # the queue commit after GitHub has checked each member's title.
+      - if: github.event_name == 'merge_group'
+        env:
+          GROUP_SHA: ${{ github.event.merge_group.head_sha }}
+        run: test "$GROUP_SHA" = "$GITHUB_SHA"
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: |
             .github/quality
             .github/actions/setup-node
-      - uses: ./.github/actions/setup-node
-      - env:
+      - if: github.event_name == 'pull_request'
+        uses: ./.github/actions/setup-node
+      - if: github.event_name == 'pull_request'
+        env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: node .github/quality/title.ts

@@ -66,8 +66,8 @@ test("title edits run their own check without restarting Quality", async () => {
     assert.equal(evaluate(title.name!), skip ? "description-only" : "title");
     assert.equal(evaluate(concurrency.group), skip ? "title-3-body" : "title-3-check");
   }
-  // A queue commit has no PR title. Report the required job as skipped on that SHA
-  // without replacing an individual PR's title check or cancelling another group.
+  // A skipped job can retain its literal name expression. Run the job so GitHub
+  // reports the required title context even though the group has no PR title.
   const queue = {
     event_name: "merge_group",
     event: { action: "checks_requested", pull_request: {} },
@@ -77,9 +77,17 @@ test("title edits run their own check without restarting Quality", async () => {
     text.replace(/\$\{\{(.*?)\}\}/g, (_, expr) =>
       String(new Function("github", "return " + expr)(queue)),
     );
-  assert.equal(resolve(title.if!), "false");
+  assert.equal(resolve(title.if!), "true");
   assert.equal(resolve(title.name!), "title");
   assert.equal(resolve(concurrency.group), "title-" + queue.ref + "-check");
+  const candidate = title.steps[0]!;
+  assert.equal(candidate.if, "github.event_name == 'merge_group'");
+  assert.deepEqual(candidate.env, {
+    GROUP_SHA: "${{ github.event.merge_group.head_sha }}",
+  });
+  assert.equal(candidate.run, 'test "$GROUP_SHA" = "$GITHUB_SHA"');
+  for (const step of title.steps.slice(1))
+    assert.equal(step.if, "github.event_name == 'pull_request'");
   const check = title.steps.at(-1);
   assert.equal(check?.run, "node .github/quality/title.ts");
   assert.deepEqual(check?.env, { PR_TITLE: "${{ github.event.pull_request.title }}" });
