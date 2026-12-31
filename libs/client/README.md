@@ -64,6 +64,7 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- Keep the [app agent and model](src/apps/AppAgent.tsx) with each unsent message. Closing a composer once sent resumed text to the first agent in the list. Check the recipient after reopening both chats and verify that a change clears one-message access in the [app journeys](../../e2e/conversations/apps.spec.ts).
 - Use the records pane width for [app layouts](src/apps/design.ts), including in a split. Apply overrides only to the rendered fields. Keep the full view for editing, chat selection and permissions. Large square artwork once filled a whole desktop pane when a gallery contained one record. The [app journey](../../e2e/conversations/apps.spec.ts) checks its size and the same selection with chat open and closed.
 - Resume the layout saved with the local design. Using the unsent builder message's selection could show a phone preview beside shared editing controls. Check the active layout after resuming and after undo from History. Resetting and reapplying an override can change JSON key order, so [compare designs](src/apps/design.test.ts) independently of object key order and preserve array order.
 

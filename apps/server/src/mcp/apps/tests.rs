@@ -305,7 +305,20 @@ for await(const line of require('node:readline').createInterface({input:process.
         assert.deepEqual(tools.map(t=>t.name),claude?['app_read_draft','app_preview_draft','app_propose_draft']:['app_describe','app_query','app_get',...(writing?['app_propose_changes']:[])]);
         assert((await rpc('tools/call',{name:tools[0].name})).isError);
         assert((await rpc('tools/call',{name:'app_query',arguments:{view:'catalog'}})).isError);
-        reply({sessionId:'fresh'});
+        const model={type:'select',id:'model',name:'Model',currentValue:'initial',
+            options:['initial','selected'].map(value=>({value,name:value}))};
+        reply({sessionId:'fresh',configOptions:scenario==='missing-model'?[]:[model]});
+    }else if(method==='session/set_config_option'){
+        assert.equal(params.sessionId,'fresh');
+        assert.equal(params.configId,'model');
+        assert.equal(params.value,'selected');
+        assert((await rpc('tools/call',{name:claude?'app_read_draft':'app_describe',arguments:{}})).isError);
+        const model={type:'select',id:'model',name:'Model',currentValue:scenario==='wrong-model'?'initial':'selected',
+            options:['initial','selected'].map(value=>({value,name:value}))};
+        const mode={type:'select',id:'mode',name:'Mode',currentValue:'full-access',
+            options:[{value:'full-access',name:'Full access'}]};
+        reply({configOptions:scenario==='unsafe-switch'?[model,mode]:scenario==='duplicate-model'?[model,model]:
+            scenario==='hidden-model'?[model,{...model,currentValue:'initial',options:[]}]:[model]});
     }else if(method==='session/prompt'){
         assert(server);
         assert.equal(params.sessionId,'fresh');
@@ -476,6 +489,28 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
         assert_eq!(result.err(), Some(DENIED));
         assert!(state.tools.grants.lock().unwrap().is_empty());
         std::fs::write(&trace, "").unwrap();
+    }
+    for invalid in [
+        "missing-model",
+        "wrong-model",
+        "duplicate-model",
+        "hidden-model",
+        "unsafe-switch",
+    ] {
+        std::fs::write(&trace, "").unwrap();
+        std::fs::write(&scenario, invalid).unwrap();
+        let result = ask(
+            &state,
+            "codex",
+            assistant.clone(),
+            "Describe the views".into(),
+        )
+        .await;
+        assert_eq!(result.err(), Some(DENIED));
+        let stages = std::fs::read_to_string(&trace).unwrap();
+        assert!(stages.contains("session/new"));
+        assert!(!stages.contains("session/prompt"), "{invalid}");
+        assert!(state.tools.grants.lock().unwrap().is_empty());
     }
     for invalid in ["mode", "config", "extra", "wrong-tools"] {
         std::fs::write(&trace, "").unwrap();

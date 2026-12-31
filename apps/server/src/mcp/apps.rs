@@ -11,6 +11,8 @@ use std::sync::{
 };
 use std::time::Duration;
 
+mod agents;
+pub(crate) use agents::{Selection, agents};
 mod builder;
 mod query;
 mod writes;
@@ -229,18 +231,16 @@ pub(crate) struct ChatTurn {
     pub revision: i64,
     pub view: String,
     pub selection: Vec<tuki_protocol::AppRowKey>,
-    pub command: Vec<String>,
 }
 
-/// Run one fresh provider session. The trusted caller chooses the app and role.
-/// Dropping this future cancels the request. No provider session ID is returned.
-pub async fn ask(
+#[cfg(test)]
+async fn ask(
     state: &AppState,
     provider: &str,
     role: Role,
     prompt: String,
 ) -> Result<Answer, &'static str> {
-    run(state, provider, role, prompt, None, None)
+    run(state, Selection::fixture(provider), role, prompt, None)
         .await?
         .finish()
         .await
@@ -250,9 +250,10 @@ pub(crate) async fn chat(
     state: &AppState,
     role: Role,
     prompt: String,
+    selection: Selection,
     turn: ChatTurn,
 ) -> Result<Prepared, &'static str> {
-    run(state, "scripted", role, prompt, Some(turn), None).await
+    run(state, selection, role, prompt, Some(turn)).await
 }
 
 /// Builder conversations return an editable suggestion. Only a separate viewer
@@ -261,12 +262,12 @@ pub(crate) async fn suggest(
     state: &AppState,
     role: Role,
     prompt: String,
-    command: Vec<String>,
+    selection: Selection,
 ) -> Result<tuki_protocol::AppSuggestion, &'static str> {
     if matches!(role, Role::Assistant { .. }) {
         return Err(DENIED);
     }
-    let prepared = run(state, "scripted", role, prompt, None, Some(command)).await?;
+    let prepared = run(state, selection, role, prompt, None).await?;
     let grant = prepared.grant;
     if grant.refused.load(Ordering::Acquire) {
         return Err(DENIED);
@@ -291,18 +292,12 @@ pub(crate) async fn suggest(
 
 async fn run(
     state: &AppState,
-    provider: &str,
+    selection: Selection,
     role: Role,
     prompt: String,
-    mut turn: Option<ChatTurn>,
-    builder: Option<Vec<String>>,
+    turn: Option<ChatTurn>,
 ) -> Result<Prepared, &'static str> {
-    if prompt.trim().is_empty()
-        || prompt.len() > 32_000
-        || (turn.is_none()
-            && builder.is_none()
-            && !matches!(tuki_protocol::agent_of(provider), "claude" | "codex"))
-    {
+    if prompt.trim().is_empty() || prompt.len() > 32_000 {
         return Err(DENIED);
     }
     let url = state.mcp_url.clone().ok_or(DENIED)?;
@@ -314,33 +309,23 @@ async fn run(
         grant.load_settings().await?;
         grant.read().await?;
         let folder = Folder::new()?;
-        let mut launch = if let Some(command) = builder {
-            if !cfg!(debug_assertions) || !grant.is_builder() {
-                return Err(DENIED);
-            }
-            crate::base_launch(state, folder.0.clone(), command)
-        } else if let Some(turn) = turn.as_mut() {
-            if !cfg!(debug_assertions)
-                || grant.settings.get().ok_or(DENIED)?.revision != turn.revision
-            {
-                return Err(DENIED);
-            }
-            // Only the explicit test command. Never fall through to a configured account.
-            crate::base_launch(state, folder.0.clone(), std::mem::take(&mut turn.command))
-        } else {
-            crate::adapter_launch(state, provider, folder.0.clone())
-                .await
-                .map_err(|_| DENIED)?
-                .ok_or(DENIED)?
-        };
+        if let Some(turn) = &turn
+            && (grant.is_builder() || grant.settings.get().ok_or(DENIED)?.revision != turn.revision)
+        {
+            return Err(DENIED);
+        }
+        let mut launch = selection.launch(state, folder.0.clone()).await?;
         launch.mcp = Some((url, access.token.clone()));
+        let selected = &selection;
         let ready = async move {
             access.grant.read().await?;
+            selected.recheck(state).await?;
             access.grant.active.store(true, Ordering::Release);
             Ok(access)
         };
         let answer = agent::apps::ask(
             launch,
+            &selection.model,
             prompt,
             ready,
             grant.refused.clone(),

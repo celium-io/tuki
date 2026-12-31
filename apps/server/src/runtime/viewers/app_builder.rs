@@ -3,7 +3,7 @@ use super::Viewer;
 use crate::{
     app_definition::Definition,
     mcp::apps::{self, Role},
-    runtime::{Arc, Hub, LabFeature, Result, agent_tools, apps::scripted, json},
+    runtime::{Arc, Hub, LabFeature, Result, agent_tools, apps::BuilderTurn, json},
     storage::{AppChange, AppDocument, AppOperation, AppResult},
 };
 use tuki_protocol::{
@@ -74,7 +74,7 @@ impl Hub {
                 return Ok(AppReply::Builder(BuilderReply::Open(AppEditor {
                     draft: draft.map(Definition::into_design),
                     current: current.map(Definition::into_design),
-                    available: scripted().is_some(),
+                    agents: apps::agents(&self.app, &self.data.lock().await.agents),
                 }))
                 .into());
             }
@@ -121,13 +121,14 @@ impl Hub {
                 .into());
             }
             Action::Suggest {
+                agent,
+                model,
                 target,
                 focus,
                 id,
                 text,
                 history,
             } => {
-                let command = scripted().ok_or("No verified app builder is available.")?;
                 if uuid::Uuid::parse_str(&id).is_err()
                     || text.trim().is_empty()
                     || text.len() > 12000
@@ -173,20 +174,21 @@ impl Hub {
                 let (stop, stopped) = tokio::sync::oneshot::channel();
                 let mut data = self.data.lock().await;
                 data.require_lab(LabFeature::Apps)?;
+                let selection = apps::Selection::resolve(&self.app, &data.agents, &agent, &model)?;
                 if data
                     .app_builder
                     .as_ref()
-                    .is_some_and(|(_, stop)| !stop.is_closed())
+                    .is_some_and(|turn| !turn.stop.is_closed())
                 {
                     return Err("Finish the current builder request first.".into());
                 }
-                data.app_builder = Some((id, stop));
+                data.app_builder = Some(BuilderTurn { id, agent, stop });
                 let hub = self.clone();
                 viewer.builder = Some(Box::pin(async move {
                     tokio::select! {
                         biased;
                         _=stopped => Err("Builder request stopped.".into()),
-                        answer=apps::suggest(&hub.app,role,prompt.to_string(),command) => {
+                        answer=apps::suggest(&hub.app,role,prompt.to_string(),selection) => {
                             let suggestion = answer.map_err(|_| "Builder request failed. Your draft is unchanged.")?;
                             if let (Some((original, id, screen)), Some(proposed)) = (scope, &suggestion.definition)
                                 && !original.matches_screen_edit(proposed, &id, screen) {
@@ -203,7 +205,7 @@ impl Hub {
                 if !data
                     .app_builder
                     .as_ref()
-                    .is_some_and(|(key, stop)| *key == id && !stop.is_closed())
+                    .is_some_and(|turn| turn.id == id && !turn.stop.is_closed())
                 {
                     return Err("This builder request has ended.".into());
                 }

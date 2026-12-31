@@ -1,9 +1,5 @@
 //! Only a connected local viewer can choose an app scope or resolve a review.
-use crate::runtime::{
-    Arc, Hub, LabFeature, Result,
-    apps::{Message, agents},
-    uuid,
-};
+use crate::runtime::{Arc, Hub, LabFeature, Result, apps::Message, uuid};
 use crate::storage::{AppOperation, AppResult};
 use tuki_protocol::{AppChat, AppChatAction, AppTarget, ChatReply};
 
@@ -37,6 +33,7 @@ impl Hub {
                 history.reverse();
                 let mut data = self.data.lock().await;
                 data.require_lab(LabFeature::Apps)?;
+                let agents = crate::mcp::apps::agents(&self.app, &data.agents);
                 let turn = data
                     .app_chats
                     .get_mut(&app)
@@ -45,7 +42,7 @@ impl Hub {
                     settings,
                     history,
                     older,
-                    agents: agents(),
+                    agents,
                     pending: None,
                     error: None,
                     failed_question: None,

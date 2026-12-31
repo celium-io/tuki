@@ -22,6 +22,7 @@ import type {
   AppViewSpec,
 } from "@tuki/protocol";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
+import { useAppAgent, type Recipient } from "./AppAgent";
 import { useHost } from "../host/host";
 import { field, kind, types } from "./NewApp";
 import { sampleLayout, type PreviewTools } from "./Records";
@@ -57,6 +58,7 @@ export const useDesignDraft = editorDrafts<{
   layout?: { view: string; screen: AppScreen };
 }>();
 export const useBuilderPrompt = editorDrafts<{
+  recipient: Recipient;
   text: string;
   focus?: AppBuilderFocus & { revision: number | null };
 }>();
@@ -105,12 +107,19 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     select("");
     show("edit");
   });
+  const { agent, model, available, valid, multiple, controls } = useAppAgent(
+    data?.agents,
+    prompt?.recipient,
+    (recipient) => {
+      if (prompt) saveMessage({ ...prompt, recipient });
+    },
+  );
   const guard = useDiscard(!!local, true);
   const transcript = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const list = transcript.current;
     if (list && thread.length) list.scrollTop = list.scrollHeight;
-  }, [thread, panel, data?.available]);
+  }, [thread, panel, available]);
   const active = useRef("");
   const remote = host.platform.remote;
   useEffect(
@@ -151,7 +160,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   }
   function selectForChat(field: string) {
     pick(field);
-    if (prompt) saveMessage({ text: prompt.text, focus: selection(field) });
+    if (prompt) saveMessage({ ...prompt, focus: selection(field) });
   }
   const previous = base?.views.find((v) => v.id === view?.id);
   const snapshot: Step = { design, view: view?.id ?? "", field: picked, size };
@@ -237,7 +246,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
         }
       : undefined;
   function ask() {
-    if (!message?.trim() || busy || dirty || invalidFocus) return;
+    if (!valid || !message?.trim() || busy || dirty || invalidFocus) return;
     const id = crypto.randomUUID();
     active.current = id;
     setWorking(id);
@@ -253,6 +262,8 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
           type: "apps",
           action: builder({
             type: "suggest",
+            agent,
+            model,
             target,
             id,
             text: message,
@@ -586,7 +597,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
             </div>
             <div className="apps-transcript" ref={transcript}>
               <p>
-                {data.available
+                {available
                   ? "The builder can see this design. Your records stay private."
                   : "No verified builder agent is available. You can still edit the design manually."}
               </p>
@@ -598,7 +609,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
               ))}
               {working && <span role="status">Preparing a suggestion…</span>}
               {dirty && <p>Save or reset the changes before asking for another suggestion.</p>}
-              {!data.available && !design && (
+              {!available && !design && (
                 <button className="soft-btn" onClick={setup}>
                   Start with fields or a template
                 </button>
@@ -626,14 +637,14 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                   onClick={() => {
                     resize(undefined);
                     pick("");
-                    if (prompt) saveMessage({ text: prompt.text });
+                    if (prompt) saveMessage({ text: prompt.text, recipient: prompt.recipient });
                   }}
                 >
                   <X />
                 </button>
               </div>
             )}
-            {data.available && (
+            {available && (
               <form
                 className="apps-chat-form"
                 onSubmit={(event) => {
@@ -653,14 +664,23 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                       pick(selected?.id ?? "");
                       saveMessage(undefined);
                     } else {
-                      saveMessage({ text, focus: prompt ? focus : selection(selected?.id ?? "") });
+                      saveMessage({
+                        text,
+                        recipient: { agent, model },
+                        focus: prompt ? focus : selection(selected?.id ?? ""),
+                      });
                     }
                   }}
                   placeholder={design ? "What would you like to change?" : "Describe your app…"}
                 />
+                {(!valid || multiple) && (
+                  <div className="apps-chat-head">{controls("Builder", busy)}</div>
+                )}
+                {!valid && <small>Choose an available agent and model.</small>}
                 <button
                   className="primary-btn"
-                  disabled={busy || dirty || invalidFocus || !message?.trim()}
+                  title={valid ? "Send to " + agent + " / " + model : undefined}
+                  disabled={!valid || busy || dirty || invalidFocus || !message?.trim()}
                 >
                   Send to builder
                 </button>

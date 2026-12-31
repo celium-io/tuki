@@ -288,6 +288,24 @@ fn unavailable(status: StatusCode) -> &'static str {
     }
 }
 
+async fn configured_adapters(state: &AppState) -> Result<HashMap<String, Adapter>, StatusCode> {
+    let data = if let Some(path) = &state.agents_file {
+        tokio::fs::read(path).await.ok()
+    } else if let Some(store) = &state.storage {
+        store
+            .run(storage::Operation::Agents)
+            .await
+            .ok()
+            .and_then(|v| serde_json::to_vec(&v).ok())
+    } else {
+        None
+    };
+    match data {
+        Some(data) => serde_json::from_slice(&data).map_err(|_| StatusCode::SERVICE_UNAVAILABLE),
+        None => Ok(HashMap::new()),
+    }
+}
+
 // Discovery and account requests use the same adapter and proxies without
 // granting access to any workspace tools.
 async fn adapter_launch(
@@ -302,26 +320,7 @@ async fn adapter_launch(
         "claude" if state.claude.is_some() => (state.claude.clone(), true),
         "codex" if state.codex.is_some() => (state.codex.clone(), true),
         id if matches!(id, "claude" | "codex") || id.starts_with("registry-") => {
-            let data = if let Some(path) = &state.agents_file {
-                tokio::fs::read(path).await.ok()
-            } else if let Some(store) = &state.storage {
-                store
-                    .run(storage::Operation::Agents)
-                    .await
-                    .ok()
-                    .and_then(|v| serde_json::to_vec(&v).ok())
-            } else {
-                None
-            };
-            let Some(data) = data else {
-                if matches!(id, "claude" | "codex") {
-                    return Ok(None);
-                }
-                return Err(StatusCode::BAD_REQUEST);
-            };
-            let Ok(mut allowed) = serde_json::from_slice::<HashMap<String, Adapter>>(&data) else {
-                return Err(StatusCode::SERVICE_UNAVAILABLE);
-            };
+            let mut allowed = configured_adapters(state).await?;
             if matches!(id, "claude" | "codex") && !allowed.contains_key(id) {
                 return Ok(None);
             }

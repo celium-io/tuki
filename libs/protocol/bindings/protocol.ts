@@ -38,7 +38,7 @@ export type AppAlignment = "start" | "center" | "end";
 
 export type AppAppearance = { imageSize: AppImageSize, spacing: AppSpacing, alignment: AppAlignment, corner: string | null, sections: Array<AppSection>, };
 
-export type AppBuilderAction = { "type": "open", target: AppRevision | null, } | { "type": "suggest", target: AppRevision | null, focus?: AppBuilderFocus, id: string, text: string, history: Array<AppBuilderMessage>, } | { "type": "stop", id: string, } | { "type": "save", target: AppRevision | null, definition: AppDesign, } | { "type": "history", target: AppRevision, before: number | null, } | { "type": "recover", target: AppRevision, checkpoint: number, } | { "type": "discard", target: AppRevision, } | { "type": "restore", target: AppRevision, version: number, } | { "type": "previewVersion", target: AppRevision, version: number, };
+export type AppBuilderAction = { "type": "open", target: AppRevision | null, } | { "type": "suggest", target: AppRevision | null, agent: string, model: string, focus?: AppBuilderFocus, id: string, text: string, history: Array<AppBuilderMessage>, } | { "type": "stop", id: string, } | { "type": "save", target: AppRevision | null, definition: AppDesign, } | { "type": "history", target: AppRevision, before: number | null, } | { "type": "recover", target: AppRevision, checkpoint: number, } | { "type": "discard", target: AppRevision, } | { "type": "restore", target: AppRevision, version: number, } | { "type": "previewVersion", target: AppRevision, version: number, };
 
 export type AppBuilderFocus = { view: string, field?: string, screen?: AppScreen, };
 
@@ -58,7 +58,7 @@ export type AppCommand = { "type": "builder", action: AppBuilderAction, } | { "t
 
 export type AppDesign = { format: number, name: string, collections: Array<AppCollection>, views: Array<AppViewSpec>, };
 
-export type AppEditor = { current: AppDesign | null, draft: AppDesign | null, available: boolean, };
+export type AppEditor = { current: AppDesign | null, draft: AppDesign | null, agents: { [key in string]: Array<string> }, };
 
 export type AppExchange = { id: string, question: string, answer: string, agent: string, model: string, scope: AppScope, selected: number, result: AppChatResult, };
 
