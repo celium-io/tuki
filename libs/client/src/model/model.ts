@@ -109,6 +109,8 @@ type Content =
   | ({
       type: "user";
       continuation?: boolean;
+      automated?: boolean;
+      taskId?: string;
       wakeId?: string;
       delegationNotice?: "question" | "completion";
       wakeChildren?: string[];

@@ -49,6 +49,7 @@ import { approvalName, isFullAccess } from "./SessionOption";
 import { preview } from "./MessageActions";
 import { usePromptSuggestions } from "./usePromptSuggestions";
 import { usePromptEditor } from "./usePromptEditor";
+import { usePromptHistory } from "./usePromptHistory";
 import { PromptTools, type PromptPanel } from "./PromptTools";
 import { pastedPromptHash, promptPrefix } from "./promptLink";
 import { useHost } from "../host/host";
@@ -442,7 +443,7 @@ export function Composer({
   welcome,
   visible = true,
   modelPicker,
-  thread,
+  thread: source,
   chat,
   onFiles,
   onAgents,
@@ -462,6 +463,8 @@ export function Composer({
     stop,
     submit,
   } = useChatActions();
+  const recall = usePromptHistory(source, chat, visible);
+  const { thread } = recall;
   const { id, draft } = thread;
   const { capabilities } = host.platform;
   const dictation = useDictation((s) => s.enabled);
@@ -713,6 +716,7 @@ export function Composer({
     if (pending && hasDraft && !sending)
       setSendNotice({ thread: id, generation: thread.draftGeneration, model: pending });
     if (!canSend || sending) return;
+    recall.commit();
     setSendNotice(undefined);
     setBlocked(undefined);
     setSending(true);
@@ -917,7 +921,10 @@ export function Composer({
           onDrop={(event) => {
             event.preventDefault();
             setDragging(false);
-            attach(event.dataTransfer.files);
+            if (event.dataTransfer.files.length) {
+              recall.commit();
+              attach(event.dataTransfer.files);
+            }
           }}
         >
           {(!!editor.unplaced.length || !!reading.length) && (
@@ -1037,6 +1044,10 @@ export function Composer({
               }
               onScroll={(e) => editor.scroll(e.currentTarget)}
               {...suggestions.attributes}
+              onKeyDownCapture={(event) => {
+                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                if (!suggestions.popup && !reading.length && !sending) recall.key(event);
+              }}
               onBlur={(event) => {
                 if (!event.relatedTarget || event.relatedTarget !== suggestions.searchBox.current)
                   suggestions.dismiss();
@@ -1053,6 +1064,7 @@ export function Composer({
                   (event.nativeEvent as InputEvent).inputType,
                 );
                 if (!edit) return;
+                recall.edit(edit.draft, (event.nativeEvent as InputEvent).inputType);
                 if (sendNotice && !event.currentTarget.value) setSendNotice(undefined);
                 const draft = edit.draft;
                 if ((event.nativeEvent as InputEvent).isComposing) suggestions.dismiss();
@@ -1092,6 +1104,7 @@ export function Composer({
                 }
                 event.preventDefault();
                 const { at, before } = editor.remember(event.currentTarget);
+                recall.commit();
                 attach(event.clipboardData.files, at, before);
               }}
               intercept={(event) => {
@@ -1190,7 +1203,10 @@ export function Composer({
               hidden
               multiple
               onChange={(event) => {
-                if (event.currentTarget.files) attach(event.currentTarget.files);
+                if (event.currentTarget.files) {
+                  recall.commit();
+                  attach(event.currentTarget.files);
+                }
                 event.currentTarget.value = "";
               }}
             />

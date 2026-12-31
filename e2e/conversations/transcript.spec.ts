@@ -7,10 +7,10 @@ import { button, openPhone } from "../fixtures/phone-browser.ts";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 780 } });
 
-async function seed(desktop: Page, dir: string) {
+async function seed(desktop: Page, dir: string, sparse = false) {
   const threadId = crypto.randomUUID();
   await desktop.evaluate(
-    async ({ id, dir }) => {
+    async ({ id, dir, sparse }) => {
       const thread = {
         id,
         workspace: dir,
@@ -21,7 +21,7 @@ async function seed(desktop: Page, dir: string) {
       const entries = Array.from({ length: 10000 }, (_, position) => ({
         threadId: id,
         position,
-        type: position % 2 ? "agent" : "user",
+        type: position % 2 || (sparse && position >= 9900) ? "agent" : "user",
         time: thread.updated,
         text:
           (position === 10 || position === 5001 ? "Sample: " : "") +
@@ -33,7 +33,7 @@ async function seed(desktop: Page, dir: string) {
         data: { thread, entries, usage: [] },
       });
     },
-    { id: threadId, dir },
+    { id: threadId, dir, sparse },
   );
   return threadId;
 }
@@ -216,6 +216,76 @@ async function typeWhileStreaming(page: Page, dir: string, device: "Desktop" | "
 
 test.describe("paired phone", () => {
   test.use({ ignoreHTTPSErrors: true });
+
+  test("prompt history pages past agent output and stays private until edited", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const reads: boolean[] = [];
+    await phone.routeWebSocket("**/client", (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        const command = JSON.parse(String(message)).command;
+        if (command?.type === "loadHistory") reads.push(command.all);
+        server.send(message);
+      });
+    });
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      const threadId = await seed(desktop, workspace.dir, true);
+      await desktop.evaluate(
+        (threadId) =>
+          window.tuki.remote.request({
+            type: "thread",
+            threadId,
+            action: { type: "selectThread" },
+          }),
+        threadId,
+      );
+      await button(phone, "Threads").tap();
+      await phone.getByRole("button", { name: /Field logs/ }).tap();
+      await expect(phone.getByText("Field log 9999", { exact: true })).toBeInViewport();
+      const box = phone.getByRole("textbox", { name: "Message", exact: true });
+      const other = desktop.getByRole("textbox", { name: "Message", exact: true });
+      await box.fill("first\nsecond");
+      await box.press("ArrowUp");
+      expect(await box.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeLessThan(6);
+      await expect(box).toHaveValue("first\nsecond");
+      await expect(other).toHaveValue("first\nsecond");
+      await box.selectText();
+      await box.press("Backspace");
+      await expect(other).toHaveValue("");
+      await box.press("ArrowUp");
+      await expect(box).toHaveValue("first\nsecond");
+      await box.press("ArrowUp");
+      await expect(box).toHaveValue("Field log 9898");
+      expect(reads).toEqual([false]);
+      await box.press("ArrowUp");
+      await expect(box).toHaveValue("Field log 9896");
+      await box.press("ArrowDown");
+      await expect(box).toHaveValue("Field log 9898");
+      await expect(other).toHaveValue("");
+      await box.press("End");
+      await box.press("!");
+      await box.press("ArrowUp");
+      await expect(box).toHaveValue("Field log 9898!");
+      await expect(other).toHaveValue("Field log 9898!");
+      await box.selectText();
+      await box.press("Backspace");
+      await expect(other).toHaveValue("");
+      await box.press("ArrowUp");
+      await expect(box).toHaveValue("Field log 9898!");
+      await box.press("ArrowDown");
+      await expect(box).toHaveValue("");
+      await box.press("ArrowUp");
+      await button(phone, "Send message").tap();
+      await expect(desktop.getByText("Received: Field log 9898!")).toBeVisible();
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
   test("Share and Find wait for one complete conversation on a slow connection", async ({
     workspace,
     context,
