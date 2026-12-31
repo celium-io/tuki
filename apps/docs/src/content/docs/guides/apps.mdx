@@ -5,7 +5,7 @@ description: "Build a collection from scratch or a template, publish it in your 
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-On desktop or local web, enable **Apps** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab). Open **Apps** in the sidebar. Apps span projects in your profile. Paired devices and linked computers cannot open them.
+On desktop or local web, enable **Apps** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab), then open **Apps** in the sidebar. Apps span projects in your profile. Paired devices and linked computers cannot open them.
 
 ## Create an app
 
@@ -57,20 +57,20 @@ Pane width selects Phone below 560 px, Tablet from 560 to 899 px and Desktop fro
 
 ## Describe your app
 
-Live agents are disabled while Tuki verifies tool isolation. Choose **Start with fields or a template**. Both chat examples use scripted agents and fictional data.
+Live agents are disabled pending isolation tests. Choose **Start with fields or a template**. Both chats below use scripted agents and fictional data.
 
 <GuideShot src="/images/apps-builder-preview.png" width={1100} height={800} alt="Builder chat proposes a gallery, with a simulated preview and a list of changes beside it." />
 
-Use **New app → Describe your app** or **Edit app → Builder chat**. Select a field to focus a request. **Ask builder** inside a size edits only that layout. The builder cannot read records or publish. Review, then save or reset.
+Choose **New app → Describe your app** or **Edit app → Builder chat**. Select a field to focus edits. Within a screen size, **Ask builder** edits only that layout. The builder cannot read records or publish. Review, then save or reset.
 
-Closing ends the conversation. **Resume builder** restores unsent text, selection, agent and model. Reselect fields after design changes.
+Closing ends the conversation. **Resume builder** restores unsent text and selection. Reselect fields after design changes.
 
 ## Recover a draft or restore a version
 
 Save or reset edits before **Edit app → History**.
 
 - **Recover** checks compatibility before replacing a draft. Tuki keeps 20 earlier drafts.
-- **Review version** previews a previous layout after you publish or discard your draft. **Restore as new version** immediately publishes that layout, preserving records and newer fields.
+- Publish or discard your draft before **Review version**. **Restore as new version** immediately publishes the previewed layout, preserving records and newer fields.
 
 <GuideShot src="/images/apps-recover-design.png" width={1100} height={800} alt="Recover draft asks for confirmation and explains where to find the displaced draft." />
 
@@ -82,7 +82,7 @@ Choose **Add record**, then **Save record**. Toggle **Favorite** directly.
 
 Use **Edit**, **Move to bin** or **Bin → Restore**.
 
-Resume edits in the same window, form and view. If the app changed, choose **Open latest**. Check the **Unsaved record** row ID, revision and app version before copying or discarding edits.
+Resume in the same window, form and view. If the app changed, choose **Open latest**. Before copying or discarding edits, check the **Unsaved record** row ID, revision and app version.
 
 <GuideShot src="/images/apps-record-copy.png" width={742} height={208} alt="An unsaved Trail mug price at Store North. The row ID and revision 2 appear beside the view and app version 1." />
 
@@ -90,9 +90,9 @@ Turning off Apps preserves records. [Full profile backups](/guides/backups) incl
 
 ## App chat
 
-Open **App chat** in a published app. Close chat on narrow screens to see records. Signing in doesn’t enable agents.
+Open **App chat** after publishing. On narrow screens, close chat to see records. Signing in doesn’t enable agents.
 
-In the simulated chats, choose an agent and model before sending. Each chat keeps its own choice with unsent text. If the choice disappears, select another before sending.
+Both chats save your agent and model with unsent text. If either becomes unavailable, choose again before sending.
 
 Open **Read Only** to set permissions. **Ask First** reviews every batch. **Agent Decides** can request review. **Full Auto** skips prompts. **Custom** sets rules per action.
 
@@ -100,8 +100,8 @@ Open **Read Only** to set permissions. **Ask First** reviews every batch. **Agen
 
 <GuideShot src="/images/apps-chat.png" width={371} height={764} alt="Review changes names the South store mug. Next message still selects the North store mug." />
 
-Check the scope and row number under **Review changes** before choosing **Approve changes** or **Decline**. Reviews expire after five minutes.
+Under **Review changes**, check scope and row number. Choose **Approve changes** or **Decline** within five minutes.
 
-Changing agents or models clears one-message access across the app. For outdated picks, choose **Reselect** beside the current record.
+Switching agents or models clears one-message app-wide access. For stale selections, choose **Reselect** beside the record.
 
 Restoring a backup recovers completed conversations and resets access to **Read Only**.
