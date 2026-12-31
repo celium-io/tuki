@@ -296,7 +296,13 @@ impl Hub {
         }
         if !phone {
             view.jobs = self.app.jobs.patch(&mut prev.jobs_revision);
+            let preview = v.next_preview.take();
             if d.lab_enabled(LabFeature::Apps) {
+                view.builder_preview = preview.filter(|p| {
+                    d.app_builder
+                        .as_ref()
+                        .is_some_and(|t| t.id == p.id && !t.stop.is_closed())
+                });
                 view.apps_revision = changed(&mut prev.apps_revision, d.apps_revision.clone());
             }
             view.resource_revision =

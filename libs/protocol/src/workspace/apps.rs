@@ -524,6 +524,9 @@ pub enum AppBuilderAction {
     },
     Suggest {
         target: Option<AppRevision>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        definition: Option<AppDesign>,
         agent: String,
         model: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -586,6 +589,13 @@ pub struct AppEditor {
 pub struct AppSuggestion {
     pub answer: String,
     pub definition: Option<AppDesign>,
+}
+
+#[derive(Clone, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppBuilderPreview {
+    pub id: String,
+    pub definition: AppDesign,
 }
 
 #[derive(Serialize, Deserialize, TS)]

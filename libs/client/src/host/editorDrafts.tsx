@@ -23,19 +23,19 @@ function track(add: boolean) {
 
 // One store per kind of draft. The caller supplies the identity of the edited item.
 // Keep values in this viewer only, including while its panel is unmounted.
-export function editorDrafts<T>() {
+export function editorDrafts<T>({ warnOnClose = true } = {}) {
   const storeFor = perHost(({ lifetime }) => {
     const store = createStore(() => new Map<string, T>());
     // An ended viewer can never show these edits again. Ignore late saves too.
     if (lifetime.signal.aborted) return store;
     const unsubscribe = store.subscribe((next, current) => {
-      if ((next.size === 0) !== (current.size === 0)) track(!!next.size);
+      if (warnOnClose && (next.size === 0) !== (current.size === 0)) track(!!next.size);
     });
     lifetime.signal.addEventListener(
       "abort",
       () => {
         unsubscribe();
-        if (store.getState().size) track(false);
+        if (warnOnClose && store.getState().size) track(false);
         store.setState(new Map(), true);
       },
       { once: true },

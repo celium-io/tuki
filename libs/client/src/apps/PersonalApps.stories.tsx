@@ -408,13 +408,11 @@ function builderScreen() {
 }
 export const BuilderPreview = meta.story({
   beforeEach() {
-    request
-      .mockResolvedValueOnce({ current: original, draft: null, agents: { Sample: ["Standard"] } })
-      .mockResolvedValueOnce({
-        answer:
-          "I changed the opening layout to a gallery. Each item keeps its name and favorite button.",
-        definition: design,
-      });
+    request.mockResolvedValueOnce({
+      current: original,
+      draft: null,
+      agents: { Sample: ["Standard"] },
+    });
   },
   render: builderScreen,
   play: async ({ canvas, userEvent }) => {
@@ -423,9 +421,30 @@ export const BuilderPreview = meta.story({
       await canvas.findByLabelText("Message builder"),
       "Show the kit as a gallery",
     );
+    let finish!: (value: unknown) => void;
+    request.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
     await userEvent.click(canvas.getByRole("button", { name: "Send to builder" }));
+    const { action } = request.mock.calls.at(-1)![0] as { action: AppCommand };
+    if (action.type !== "builder" || action.action.type !== "suggest")
+      throw Error("Expected builder request");
+    const { id } = action.action;
+    useChats.setState({ builderPreview: { id, definition: design } });
+    await expect(await canvas.findByText("Previewing changes…")).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Live preview" })).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Save draft" })).toBeNull();
+    finish({
+      answer:
+        "I changed the opening layout to a gallery. Each item keeps its name and favorite button.",
+      definition: design,
+    });
     await expect(await canvas.findByText("Simulated data")).toBeVisible();
     await expect(await canvas.findByText(/I changed the opening layout/)).toBeVisible();
+    await expect(useChats.getState().builderPreview).toBeUndefined();
+    await expect(canvas.queryByText(/Save or reset the changes/)).toBeNull();
     await expect(canvas.getByRole("button", { name: "Save draft" })).toBeEnabled();
     await expect(canvas.queryByRole("button", { name: "Publish app" })).toBeNull();
   },

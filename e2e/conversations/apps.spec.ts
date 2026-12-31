@@ -812,6 +812,90 @@ test("a resumed builder request needs a fresh selection after another viewer edi
   await expect(page.getByText(/Updated the design after/)).toBeVisible();
 });
 
+test("builder previews stay private and follow manual edits without saving", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await enable(desktop);
+  await apps(page).click();
+  const click = (name: string) => button(page, name).click();
+  const message = page.getByLabel("Message builder");
+  async function ask(text: string) {
+    await message.fill(text);
+    await click("Send to builder");
+  }
+  await click("New app");
+  await click("Describe your app");
+  await page.getByLabel("Builder model").selectOption("Detailed");
+  await ask("Make it better");
+  const question = page.getByText(/Would you prefer a list or a gallery/);
+  await expect(question).toBeVisible();
+  await expect(button(page, "Save draft")).toHaveCount(0);
+  await click("All apps");
+  await page.getByRole("button", { name: /Resume builder/ }).click();
+  await expect(question).toBeVisible();
+  await expect(page.getByLabel("Builder model")).toHaveValue("Detailed");
+  await ask("Make a list");
+  await click("Edit design");
+  await page.getByLabel("App name").fill("Travel kit");
+  await click("Add field");
+  await page.getByLabel("Field 3", { exact: true }).fill("Notes");
+  await click("Builder chat");
+  await ask("Light kit");
+  await expect(page.getByRole("heading", { name: "Light kit" })).toBeVisible();
+  await expect(page.getByText("Notes 1")).toBeVisible();
+  await expect(page.locator(".apps-element[data-changed]")).toHaveCount(0);
+  await click("Edit design");
+  await page.getByLabel("App name").press("End");
+  await page.getByLabel("App name").pressSequentially(" bag");
+  await expect(page.getByText("Rename Travel kit → Light kit bag")).toBeVisible();
+  await click("All apps");
+  await page.getByRole("button", { name: /Resume design.*Light kit bag/ }).click();
+  await expect(page.getByText("Rename Travel kit → Light kit bag")).toBeVisible();
+  await page.getByLabel("App name").fill("Travel kit");
+  await click("Builder chat");
+  await ask("Use a gallery");
+  const gallery = page.locator(".apps-gallery article");
+  await expect(gallery).toHaveCount(3);
+  await expect(page.getByRole("heading", { name: "Travel kit" })).toBeVisible();
+  await expect(gallery.first().locator("[data-changed]")).toHaveCount(3);
+  await click("Show original");
+  await expect(gallery).toHaveCount(0);
+  await click("Show changes");
+  await click("Undo");
+  await expect(gallery).toHaveCount(0);
+  await click("Redo");
+  await expect(gallery).toHaveCount(3);
+  await page.setViewportSize({ width: 340, height: 800 });
+  await ask("Preview and wait");
+  await expect(page.getByRole("heading", { name: "Work in progress" })).toBeVisible();
+  await expect(page.getByText("Previewing changes…")).toBeInViewport();
+  await expect(button(page, "Save draft")).toBeDisabled();
+  await expect(button(page, "Undo")).toBeDisabled();
+  await expect(desktop.getByText("Create your first app")).toBeVisible();
+  await message.fill("A newer request");
+  await click("Stop builder");
+  await expect(button(page, "Save draft")).toBeEnabled();
+  await expect(page.getByRole("heading", { name: "Travel kit" })).toBeVisible();
+  await expect(message).toHaveValue("A newer request");
+  await click("All apps");
+  await page.getByRole("button", { name: /Resume design.*Travel kit/ }).click();
+  await click("Builder chat");
+  await expect(question).toBeVisible();
+  await expect(message).toHaveValue("A newer request");
+  await click("Clear chat");
+  await expect(question).toHaveCount(0);
+  await expect(message).toHaveValue("A newer request");
+  await click("Save draft");
+  await expect(button(page, "Publish app")).toBeVisible();
+  await expect(
+    desktop.getByRole("button", { name: /Travel kit.*Unpublished draft/ }),
+  ).toBeVisible();
+});
+
 test("builder previews, edits, recovers and restores designs separately from records", async ({
   workspace,
   page,

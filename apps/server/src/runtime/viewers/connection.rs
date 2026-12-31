@@ -332,7 +332,18 @@ pub(super) async fn session(
                 };
                 if !send(&mut ws,reply).await {break}
             }
+            changed = async { viewer.preview.as_mut().expect("preview").changed().await }, if viewer.preview.is_some() => {
+                if changed.is_err() {
+                    viewer.preview = None;
+                    continue;
+                }
+                let preview = viewer.preview.as_mut().and_then(|rx| rx.borrow_and_update().clone());
+                let Some(preview) = preview else { continue };
+                viewer.next_preview = Some(preview);
+                refresh = true;
+            }
             result = async { builder.as_mut().expect("pending builder").1.as_mut().await }, if builder.is_some() => {
+                viewer.preview = None;
                 let (id, _) = builder.take().expect("pending builder");
                 if viewer.check_connected().is_err() { continue; }
                 let reply = match result {
@@ -395,8 +406,9 @@ pub(super) async fn session(
                 let forget = req["command"]["type"] == "phones" && req["command"]["action"] == "forget";
                 let command = serde_json::from_value(req["command"].take());
                 if matches!(&command, Ok(Cmd::Apps { action: tuki_protocol::AppCommand::Builder {
-                    action: tuki_protocol::AppBuilderAction::Save { .. }
-                }})) && !super::app_builder::valid_save(&text) {
+                    action: tuki_protocol::AppBuilderAction::Save { .. } |
+                        tuki_protocol::AppBuilderAction::Suggest { definition: Some(_), .. }
+                }})) && !super::app_builder::valid_definition(&text) {
                     if !send(&mut ws, json!({"id":req["id"],"error":"Invalid app definition."})).await { break }
                     continue;
                 }

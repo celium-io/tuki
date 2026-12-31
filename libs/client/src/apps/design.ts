@@ -10,7 +10,7 @@ import type {
 } from "@tuki/protocol";
 
 // Reapplying a reset property can change object key order. Only array order matters.
-export function designKey(design: AppDesign | null) {
+export function designKey(design: AppDesign | AppField | null) {
   return JSON.stringify(design, (_, value: unknown) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return value;
     return Object.fromEntries(

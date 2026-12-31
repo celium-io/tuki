@@ -47,6 +47,7 @@ impl Role {
 }
 
 pub(super) struct Grant {
+    editor: Option<Editor>,
     store: Store,
     role: Role,
     active: AtomicBool,
@@ -55,6 +56,13 @@ pub(super) struct Grant {
     pages: tokio::sync::Mutex<query::Pages>,
     settings: std::sync::OnceLock<Settings>,
     pending: std::sync::Mutex<Option<Plan>>,
+}
+
+pub(crate) struct Editor {
+    pub definition: Option<crate::app_definition::Definition>,
+    pub id: String,
+    pub screen: Option<(String, tuki_protocol::AppScreen)>,
+    pub preview: tokio::sync::watch::Sender<Option<tuki_protocol::AppBuilderPreview>>,
 }
 
 impl Grant {
@@ -80,7 +88,9 @@ impl Grant {
 
     async fn read(&self) -> Result<Value, &'static str> {
         match &self.role {
-            Role::NewApp => Ok(json!({"definition":null})),
+            Role::NewApp => {
+                Ok(json!({"definition":self.editor.as_ref().and_then(|e| e.definition.as_ref())}))
+            }
             Role::Assistant { id, published } => {
                 let AppResult::Definition(definition) = self
                     .store
@@ -110,7 +120,13 @@ impl Grant {
                 if app.revision != *revision {
                     return Err(DENIED);
                 }
-                Ok(json!({"revision":revision,"definition":app.draft.or(app.current)}))
+                let design = self
+                    .editor
+                    .as_ref()
+                    .and_then(|e| e.definition.as_ref())
+                    .or(app.draft.as_ref())
+                    .or(app.current.as_ref());
+                Ok(json!({"revision":revision,"definition":design}))
             }
         }
     }
@@ -206,8 +222,9 @@ impl Drop for Access<'_> {
 }
 
 impl Tools {
-    fn app(&self, store: Store, role: Role) -> Access<'_> {
+    fn app(&self, store: Store, role: Role, editor: Option<Editor>) -> Access<'_> {
         let grant = Arc::new(Grant {
+            editor,
             store,
             role,
             active: AtomicBool::new(false),
@@ -240,10 +257,17 @@ async fn ask(
     role: Role,
     prompt: String,
 ) -> Result<Answer, &'static str> {
-    run(state, Selection::fixture(provider), role, prompt, None)
-        .await?
-        .finish()
-        .await
+    run(
+        state,
+        Selection::fixture(provider),
+        role,
+        prompt,
+        None,
+        None,
+    )
+    .await?
+    .finish()
+    .await
 }
 
 pub(crate) async fn chat(
@@ -253,7 +277,7 @@ pub(crate) async fn chat(
     selection: Selection,
     turn: ChatTurn,
 ) -> Result<Prepared, &'static str> {
-    run(state, selection, role, prompt, Some(turn)).await
+    run(state, selection, role, prompt, Some(turn), None).await
 }
 
 /// Builder conversations return an editable suggestion. Only a separate viewer
@@ -263,11 +287,12 @@ pub(crate) async fn suggest(
     role: Role,
     prompt: String,
     selection: Selection,
+    editor: Editor,
 ) -> Result<tuki_protocol::AppSuggestion, &'static str> {
     if matches!(role, Role::Assistant { .. }) {
         return Err(DENIED);
     }
-    let prepared = run(state, selection, role, prompt, None).await?;
+    let prepared = run(state, selection, role, prompt, None, Some(editor)).await?;
     let grant = prepared.grant;
     if grant.refused.load(Ordering::Acquire) {
         return Err(DENIED);
@@ -296,12 +321,15 @@ async fn run(
     role: Role,
     prompt: String,
     turn: Option<ChatTurn>,
+    editor: Option<Editor>,
 ) -> Result<Prepared, &'static str> {
     if prompt.trim().is_empty() || prompt.len() > 32_000 {
         return Err(DENIED);
     }
     let url = state.mcp_url.clone().ok_or(DENIED)?;
-    let access = state.tools.app(state.storage.clone().ok_or(DENIED)?, role);
+    let access = state
+        .tools
+        .app(state.storage.clone().ok_or(DENIED)?, role, editor);
     let mut shutdown = state.shutdown.clone();
     let deadline = std::time::Instant::now() + Duration::from_secs(120);
     let grant = access.grant.clone();

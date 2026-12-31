@@ -688,7 +688,8 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.apps-element[aria-pressed="true"] {
+.apps-element[aria-pressed="true"],
+.personal-apps .apps-element[data-changed] {
   background: var(--soft-pink);
 }
 .apps-gallery[data-artwork] .apps-picture {

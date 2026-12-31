@@ -550,6 +550,7 @@ function RecordLayout({
 // No record query or live controls are mounted for simulated designs.
 export type PreviewTools = {
   selected?: string;
+  changed?: ReadonlySet<string>;
   pick: (id: string) => void;
   move: (from: string, to: string) => void;
 };
@@ -604,6 +605,8 @@ export function sampleLayout(view: AppView, tools?: PreviewTools) {
           <button
             type="button"
             className="apps-element"
+            data-changed={tools.changed?.has(f.id) || undefined}
+            aria-description={tools.changed?.has(f.id) ? "Changed in this preview" : undefined}
             draggable
             title={"Arrange " + name}
             aria-label={"Arrange " + name + " in sample " + row.revision + value}
