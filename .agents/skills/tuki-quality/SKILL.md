@@ -259,6 +259,7 @@ A page effect can run again on reconnect or invalidation. Restrict it to explici
 
 ### Nightly upgrades
 
+- Match the full release API and manifest URLs in the [desktop update tests](../../../apps/desktop/src/main/updates.test.ts). Matching only the API host let a stale repository path pass. After a repository move, run these tests and the [clone and release link checks](../../../.github/quality/repository/documentation.test.ts).
 - Linux relaunch restrictions can prevent FUSE mounts. Start the AppImage directly after shutdown and lock release. Run [restart tests](../../../apps/desktop/src/main/updates.test.ts) and upgrade to a newer signed package. Verify automatic reopening, version and draft.
 - Keep the signing key in the publish job’s nightly-signing environment. Require and pass only `TUKI_UPDATE_SIGNING_KEY` through the [named secret mapping](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows). Verify both ends in the [workflow test](../../../.github/quality/repository/workflows.test.ts). After release workflow changes merge, dispatch Quality on main and verify nightly.json with the desktop public key.
 - Wait a bounded time for Windows shutdown. Never terminate another profile. Test the [two-build upgrade](../../../apps/desktop/README.md#nightly-updates) on a disposable machine and run [publication tests](../../../.github/quality/nightly.test.ts) and [verification tests](../../../apps/desktop/src/main/nightly.test.ts) with temporary keys.

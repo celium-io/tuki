@@ -6,7 +6,7 @@ description: "Install a preview on Windows, macOS or Linux, or build it from sou
 import GuideShot from "../../components/GuideShot.astro";
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-From [GitHub Releases](https://github.com/yuvalb/tuki/releases), download the latest **Nightly** for your computer and `SHA256SUMS`.
+From [GitHub Releases](https://github.com/celium-io/tuki/releases), download the latest **Nightly** for your computer and `SHA256SUMS`.
 
 You can also [build from source](#run-from-source) or [run without a display](/guides/headless).
 
@@ -93,7 +93,7 @@ Then install [rustup](https://rustup.rs/) and [moon](https://moonrepo.dev/docs/i
   <TabItem label="Windows">
     ```powershell
     Set-ExecutionPolicy -Scope Process RemoteSigned -Force
-    git clone https://github.com/yuvalb/tuki.git
+    git clone https://github.com/celium-io/tuki.git
     Set-Location tuki
     moon setup
     rustup toolchain install
@@ -105,7 +105,7 @@ Then install [rustup](https://rustup.rs/) and [moon](https://moonrepo.dev/docs/i
   </TabItem>
   <TabItem label="macOS and Linux">
     ```sh
-    git clone https://github.com/yuvalb/tuki.git
+    git clone https://github.com/celium-io/tuki.git
     cd tuki
     moon setup
     rustup toolchain install
