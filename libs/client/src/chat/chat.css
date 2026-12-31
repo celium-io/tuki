@@ -415,6 +415,22 @@
   width: 13px;
   height: 13px;
 }
+.paste-previews {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.paste-review pre {
+  max-height: 40dvh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
 .attachments {
   display: flex;
   flex-wrap: wrap;

@@ -11,6 +11,66 @@ pub(super) fn draft_order(files: &[DraftFile], item: &Attachment) -> usize {
 }
 
 impl Thread {
+    pub(in crate::runtime) async fn insert_text_file(
+        &mut self,
+        store: &Store,
+        id: &str,
+        revision: u32,
+        generation: u32,
+        files: Vec<DraftFile>,
+    ) -> Result<()> {
+        if self.meta.fields["archived"] == true
+            || revision != self.meta.draft_revision
+            || generation != self.meta.draft_generation
+            || self.meta.draft_files != files
+        {
+            return Err("The draft changed. Review the attachment again.".into());
+        }
+        let slot = files
+            .iter()
+            .position(|file| file.id == id)
+            .ok_or("This file is no longer in the draft.")?;
+        let offset =
+            file_position(&self.meta.draft, files[slot].at).ok_or("Invalid draft position.")?;
+        let index = self
+            .outbox
+            .images
+            .iter()
+            .position(|item| {
+                item.id == id && item.image.mime_type == "text/plain" && item.image.stored.is_none()
+            })
+            .ok_or("Choose a plain text attachment.")?;
+        let image = &self.outbox.images[index].image;
+        use base64::{Engine, prelude::BASE64_STANDARD};
+        let bytes = BASE64_STANDARD
+            .decode(&image.data)
+            .map_err(|_| "Invalid document.")?;
+        let text = String::from_utf8(bytes).map_err(|_| "Expected a UTF-8 document.")?;
+        // Textareas normalize newlines. Keep offsets in the same units as the editor.
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let shift = text.encode_utf16().count() as u32;
+        let attachment = self.outbox_mut().images.remove(index);
+        let suggestion = self.outbox.suggestion.take();
+        self.meta.draft_files.remove(slot);
+        for file in &mut self.meta.draft_files[slot..] {
+            file.at += shift;
+        }
+        self.meta.draft.insert_str(offset, &text);
+        self.advance_draft();
+        if let Err(error) = self.save(store).await {
+            self.meta.draft_revision = revision;
+            self.meta
+                .draft
+                .replace_range(offset..offset + text.len(), "");
+            self.meta.draft_files = files;
+            self.outbox.images.insert(index, attachment);
+            self.outbox.suggestion = suggestion;
+            return Err(error);
+        }
+        self.touch_draft();
+        Ok(())
+    }
+
     pub(in crate::runtime) fn check_attachment_target(
         &self,
         provider: &str,

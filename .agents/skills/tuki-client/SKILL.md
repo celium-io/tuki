@@ -185,6 +185,8 @@ When refreshing requires leaving a rejected form, keep the edits available for c
 
 ## Choose the regression check
 
+For a [large paste](../../../e2e/conversations/suggestions.spec.ts), compare the entire resource at the adapter after reload, including the last newline. Host files have empty inline data. Never convert one to text based on its filename. Check a stored namesake, two identical files and a stale edit in the [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts).
+
 In the [paired history test](../../../e2e/conversations/transcript.spec.ts), fill the first page with agent output. Check the actual page request, multiline cursor movement and the other viewer's empty draft before editing a recalled prompt. Loading all entries for recall would defeat phone paging.
 
 The settings forms also use `.question`. Styling all its textareas shrank the session and provider editors. Scope growing answers to `.question-field` and compare the [session setup and provider screenshots](../../../apps/desktop/tests/visuals) alongside the question stories.

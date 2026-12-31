@@ -7,25 +7,29 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 ## Reference a project file
 
-Pick a file with `@`. **Attach → Folder…** adds a host folder path. The agent needs access to read it.
+Use `@` for files or **Attach → Folder…** for host folders. Agents need read access.
 
 ## Attach a copy
 
-Paste or drop files, choose **Attach → Attach images, audio or documents**, or use the [browser](/guides/browser) camera for screenshots.
+Paste, drop, choose **Attach → Attach images, audio or documents**, or take a [browser](/guides/browser) screenshot.
 
-Tap filenames for details. Numbers distinguish duplicates. Pasted files show details inline. **×** removes a shared draft file.
+Tap filenames for details. Numbers distinguish duplicates. **×** removes shared draft files.
 
 <GuideShot src="/images/draft-files.png" width={368} height={275} alt="The first of three similarly named documents expands to show the full filename, text type and size beside a separate remove button." />
 
-Attach **8 files** up to **512 MiB each**. **×** beside progress cancels the batch.
+Attach **8 files** up to **512 MiB each**. **×** cancels uploads.
 
-Tuki sends supported media directly up to 9 MiB total. HEIC photos up to 32 MiB and 50 megapixels become JPEGs. Other files stay private on the host until thread deletion. Agents receive paths and may need read permission.
+Pastes from **32 KiB** become files. Within the limit below, choose **Preview pasted text** → **Insert as text**. **Ctrl+Shift+V** (**⌘⇧V** on Mac) pastes inline.
+
+<GuideShot src="/images/paste-preview.png" width={440} height={454} alt="The preview shows the first lines and file size above Keep file and Insert as text." />
+
+Tuki sends supported media and pasted text directly up to 9 MiB total. HEIC photos up to 32 MiB and 50 megapixels become JPEGs. Other files stay private on the host until thread deletion. Agents receive paths and may need read permission.
 
 **Download** saves returned documents. Review unfamiliar files before opening them.
 
 ## Draw a sketch
 
-Draw boxes, arrows and labels in **Attach → Whiteboard**. **Attach to message** adds a picture to your draft.
+Draw in **Attach → Whiteboard**. **Attach to message** adds your sketch.
 
 <GuideShot src="/images/whiteboard.png" width={1624} height={1144} alt="A whiteboard with three labelled boxes joined by arrows, beside the drawing tools and below the Share and Attach to message buttons." />
 

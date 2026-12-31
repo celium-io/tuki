@@ -413,6 +413,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
                 | AnswerWithFiles { .. }
                 | DenyWithNote { .. }
                 | RemoveImage { .. }
+                | InsertTextFile { .. }
                 | Stop
                 | Connect
                 | Respond { .. }

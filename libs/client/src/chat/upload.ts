@@ -3,6 +3,12 @@ import type { PromptImage, ThreadAction } from "@tuki/protocol";
 const chunkSize = 1024 * 1024;
 export const maxFileSize = 512 * chunkSize;
 export const inlineLimit = 9 * chunkSize;
+export class PastedText extends File {
+  constructor(text: string) {
+    super([text], "Pasted text.txt", { type: "text/plain" });
+  }
+}
+
 export const nativeMedia = (file: File) =>
   /^(image\/(png|jpeg|gif|webp)|audio\/(mpeg|wav|webm|ogg|mp4))$/.test(file.type);
 
@@ -38,7 +44,11 @@ export async function uploadFiles(
     for (const file of files) {
       signal.throwIfAborted();
       const name = file.name.split(/[\\/]/).at(-1)?.trim() || "attachment";
-      if (!requestId && nativeMedia(file) && file.size <= inlineBytes) {
+      if (
+        !requestId &&
+        (nativeMedia(file) || file instanceof PastedText) &&
+        file.size <= inlineBytes
+      ) {
         inlineBytes -= file.size;
         images.push({ name, mimeType: file.type, data: await readAttachment(file) });
         progress(file, 100);
