@@ -5,7 +5,21 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import type { AppBuilderFocus, AppDesign, AppRow, AppRowKey } from "@tuki/protocol";
 
-const [agent, model] = process.argv.slice(-2);
+const agent = process.argv.at(-1);
+let model = "Standard";
+const settings = () => ({
+  configOptions: [
+    {
+      id: "model",
+      type: "select",
+      name: "Model",
+      currentValue: model,
+      options: (agent === "Test reviewer" ? ["Standard"] : ["Standard", "Detailed"]).map(
+        (value) => ({ name: value, value }),
+      ),
+    },
+  ],
+});
 let builder = false;
 let server!: { name: string; url: string; headers: { value: string }[] };
 const send = (value: unknown) =>
@@ -49,7 +63,14 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (method === "session/new") {
     assert.equal(params.mcpServers.length, 1);
     server = params.mcpServers[0];
-    reply({ sessionId: "isolated" });
+    reply({ sessionId: "isolated", ...settings() });
+  } else if (method === "session/set_config_option") {
+    assert.equal(params.sessionId, "isolated");
+    assert.equal(params.configId, "model");
+    assert.equal(params.value, "Detailed");
+    assert.equal(agent, "Test assistant");
+    model = params.value;
+    reply(settings());
   } else if (method === "session/prompt") {
     const text = params.prompt[0].text;
     if (text === "/mcp") {
@@ -145,9 +166,13 @@ for await (const line of createInterface({ input: process.stdin })) {
         assert(!result.isError);
         if (message === "Fail") throw Error("Interrupted after proposal");
         say(
-          current
-            ? "Updated the design after " + history.length + " previous requests."
-            : "I made a list with room for artwork.",
+          agent +
+            " / " +
+            model +
+            " \u00b7 " +
+            (current
+              ? "Updated the design after " + history.length + " previous requests."
+              : "I made a list with room for artwork."),
         );
         reply({ stopReason: "end_turn" });
         continue;
@@ -188,7 +213,7 @@ for await (const line of createInterface({ input: process.stdin })) {
               }));
         const proposal = await call("app_propose_changes", { changes });
         assert(!proposal.isError);
-        if (message === "Both" && process.argv.length === 5) {
+        if (message === "Both" && process.argv.length === 4) {
           while (existsSync(process.argv[2]!)) await delay(20);
         }
       }

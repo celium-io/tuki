@@ -409,7 +409,7 @@ function builderScreen() {
 export const BuilderPreview = meta.story({
   beforeEach() {
     request
-      .mockResolvedValueOnce({ current: original, draft: null, available: true })
+      .mockResolvedValueOnce({ current: original, draft: null, agents: { Sample: ["Standard"] } })
       .mockResolvedValueOnce({
         answer:
           "I changed the opening layout to a gallery. Each item keeps its name and favorite button.",
@@ -432,7 +432,7 @@ export const BuilderPreview = meta.story({
 });
 export const EditDesign = meta.story({
   beforeEach() {
-    request.mockResolvedValue({ current: design, draft: null, available: false });
+    request.mockResolvedValue({ current: design, draft: null, agents: {} });
   },
   render: builderScreen,
   play: async ({ canvas, userEvent }) => {
@@ -452,7 +452,7 @@ export const EditDesign = meta.story({
 });
 export const VisualDesigner = meta.story({
   beforeEach() {
-    request.mockResolvedValue({ current: design, draft: null, available: false });
+    request.mockResolvedValue({ current: design, draft: null, agents: {} });
   },
   render: builderScreen,
   play: async ({ canvas, userEvent }) => {
@@ -540,7 +540,7 @@ export const PhoneArrange = meta.story({
 export const RecoverDesign = meta.story({
   beforeEach() {
     request
-      .mockResolvedValueOnce({ current: design, draft: original, available: false })
+      .mockResolvedValueOnce({ current: design, draft: original, agents: {} })
       .mockResolvedValue({
         drafts: [{ name: "Weekend kit", revision: 2 }],
         versions: [{ version: 1, created: 1704196800000 }],
@@ -557,7 +557,7 @@ export const RecoverDesign = meta.story({
 
 export const BuilderUnavailable = meta.story({
   beforeEach() {
-    request.mockResolvedValue({ current: null, draft: null, available: false });
+    request.mockResolvedValue({ current: null, draft: null, agents: {} });
   },
   render: () => (
     <div className="personal-apps">
@@ -577,7 +577,7 @@ export const BuilderUnavailable = meta.story({
 export const BuilderFailure = meta.story({
   beforeEach() {
     request
-      .mockResolvedValueOnce({ current: design, draft: null, available: true })
+      .mockResolvedValueOnce({ current: design, draft: null, agents: { Sample: ["Standard"] } })
       .mockRejectedValueOnce(Error("Builder request failed. Your draft is unchanged."));
   },
   render: builderScreen,
@@ -595,7 +595,7 @@ export const PhoneRestore = meta.story({
   tags: ["phone"],
   beforeEach() {
     request
-      .mockResolvedValueOnce({ current: design, draft: null, available: false })
+      .mockResolvedValueOnce({ current: design, draft: null, agents: {} })
       .mockResolvedValueOnce({
         drafts: [],
         versions: [

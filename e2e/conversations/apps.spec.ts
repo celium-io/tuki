@@ -209,6 +209,10 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
   await message.fill("Mark this as a favorite");
   const expand = page.getByLabel("Allow changes across the app for this message");
   await expand.check();
+  await page.getByLabel("App model").selectOption("Standard");
+  await expect(expand).not.toBeChecked();
+  await page.getByLabel("App model").selectOption("Detailed");
+  await expand.check();
   await message.fill("Mark only this as a favorite");
   await expect(expand).not.toBeChecked();
   await message.fill("Mark this as a favorite");
@@ -217,7 +221,7 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
   await button(page, "App chat").click();
   await expect(message).toHaveValue("Mark this as a favorite");
   await expect(expand).not.toBeChecked();
-  await page.getByLabel("App model").selectOption("Detailed");
+  await expect(page.getByLabel("App model")).toHaveValue("Detailed");
   await button(page, "Send app message").click();
   await expect(button(page, "Approve changes")).toBeVisible();
   await expect(page.getByText(/I found the trail map/)).toBeVisible();
@@ -695,7 +699,13 @@ test("visual edits and a focused suggestion stay local until saved and published
   await click("New app");
   await click("Describe your app");
   await page.getByLabel("Message builder").fill("Make a list");
+  const model = page.getByLabel("Builder model");
+  await model.selectOption("Detailed");
+  await page.getByLabel("Builder agent").selectOption("Test reviewer");
+  await expect(model).toHaveValue("Standard");
+  await expect(model.locator("option")).toHaveCount(1);
   await click("Send to builder");
+  await expect(page.getByText(/Test reviewer \/ Standard/)).toBeVisible();
   await click("Save draft");
   await click("Edit design");
   await click("Arrange Artwork in sample 1");
@@ -737,9 +747,11 @@ test("visual edits and a focused suggestion stay local until saved and published
   await click("All apps");
   await page.getByRole("button", { name: /Resume builder.*Trail supplies/ }).click();
   await expect(page.getByLabel("Message builder")).toHaveValue("Enlarge this artwork");
+  await expect(page.getByLabel("Builder agent")).toHaveValue("Test reviewer");
   await expect(page.getByText("Selected · Cards / Artwork")).toBeVisible();
   await expect(button(page, "Cards")).toHaveAttribute("aria-pressed", "true");
   await click("Send to builder");
+  await expect(page.getByText(/Test reviewer \/ Standard.*Updated the design/)).toBeVisible();
   await expect(gallery).toHaveAttribute("data-artwork", "large");
   await click("Show original");
   await expect(gallery).toHaveAttribute("data-artwork", "medium");

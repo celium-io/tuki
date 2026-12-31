@@ -18,6 +18,7 @@ test("the builder stages only an editable design and recovery never rewinds reco
     viewer.request({ type: "apps", action: { type: "builder", action } });
   const open = (target: { app: string; revision: number } | null) =>
     build({ type: "open", target });
+  const choice = { agent: "Test assistant", model: "Detailed" };
   const ask = (
     text: string,
     target: { app: string; revision: number } | null = null,
@@ -25,6 +26,7 @@ test("the builder stages only an editable design and recovery never rewinds reco
   ) =>
     build({
       type: "suggest",
+      ...choice,
       id,
       target,
       text,
@@ -33,13 +35,31 @@ test("the builder stages only an editable design and recovery never rewinds reco
   const list = () => request({ type: "apps", action: { type: "list", after: null } });
   await assert.rejects(open(null), /Apps/);
   await request({ type: "preferences", changes: { labApps: true } });
-  assert.equal((await open(null)).available, false);
+  assert.deepEqual((await open(null)).agents, {});
   await assert.rejects(ask("Create"), /verified/);
   process.env.TUKI_TEST_APP_COMMAND = JSON.stringify([process.execPath, appPeer]);
   t.after(() => {
     delete process.env.TUKI_TEST_APP_COMMAND;
   });
   await restartAfter(0);
+  assert.deepEqual((await open(null)).agents, {
+    "Test assistant": ["Standard", "Detailed"],
+    "Test reviewer": ["Standard"],
+  });
+  for (const agent of ["Test reviewer", "unknown"]) {
+    await assert.rejects(
+      build({
+        type: "suggest",
+        id: crypto.randomUUID(),
+        target: null,
+        text: "Make a list",
+        history: [],
+        agent,
+        model: "Detailed",
+      }),
+      /verified/,
+    );
+  }
   const other = await connect(undefined, true);
   t.after(() => other.close());
   const id = crypto.randomUUID();
@@ -54,6 +74,7 @@ test("the builder stages only an editable design and recovery never rewinds reco
   await request({ type: "preferences", changes: { labApps: true } });
   await assert.rejects(ask("Fail"), /failed/);
   const suggestion = await ask("Make a list");
+  assert.match(suggestion.answer, /Test assistant \/ Detailed/);
   assert.ok(!JSON.stringify(other.views).includes("Trail supplies"));
   const definition = suggestion.definition!;
   assert.equal(definition.name, "Trail supplies");
@@ -84,6 +105,7 @@ test("the builder stages only an editable design and recovery never rewinds reco
   const point = (field: string, revision = 2) =>
     build({
       type: "suggest",
+      ...choice,
       id: crypto.randomUUID(),
       target: at(revision),
       history: [],
@@ -97,6 +119,7 @@ test("the builder stages only an editable design and recovery never rewinds reco
   const phone = (text: string, field?: string, revision = 2) =>
     build({
       type: "suggest",
+      ...choice,
       id: crypto.randomUUID(),
       target: at(revision),
       history: [],

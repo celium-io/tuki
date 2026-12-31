@@ -1,11 +1,11 @@
 //! Validate one message and capture its scope before starting an isolated session.
 use super::{Arc, Hub, LabFeature, Result, State, Turn, apps, uuid};
 use crate::{
-    mcp::apps::{ChatTurn, Outcome, Role},
+    mcp::apps::{ChatTurn, Outcome, Role, Selection},
     runtime::{agent_tools, json},
     storage::{AppOperation, AppResult},
 };
-use std::{collections::BTreeMap, time::Instant};
+use std::time::Instant;
 use tokio::sync::oneshot;
 use tuki_protocol::{AppChatResult, AppExchange, AppRowKey, AppScope, AppTarget};
 
@@ -16,30 +16,6 @@ pub(in crate::runtime) struct Message {
     pub revision: i64,
     pub selection: Vec<AppRowKey>,
     pub scope: AppScope,
-}
-
-// Release builds advertise no accounts until native tool isolation has been
-// verified. Debug tests supply a separate scripted peer, never a profile command.
-pub(in crate::runtime) fn scripted() -> Option<Vec<String>> {
-    if !cfg!(debug_assertions) {
-        return None;
-    }
-    let cmd: Vec<String> =
-        serde_json::from_str(&std::env::var("TUKI_TEST_APP_COMMAND").ok()?).ok()?;
-    (!cmd.is_empty()).then_some(cmd)
-}
-
-pub(in crate::runtime) fn agents() -> BTreeMap<String, Vec<String>> {
-    if scripted().is_none() {
-        return BTreeMap::new();
-    }
-    BTreeMap::from([
-        (
-            "Test assistant".into(),
-            vec!["Standard".into(), "Detailed".into()],
-        ),
-        ("Test reviewer".into(), vec!["Standard".into()]),
-    ])
 }
 
 impl Hub {
@@ -58,14 +34,6 @@ impl Hub {
         } = message;
         let app = target.app.clone();
         let published = target.published;
-        if !agents()
-            .get(&agent)
-            .is_some_and(|models| models.contains(&model))
-        {
-            return Err("No verified app agent is available.".into());
-        }
-        let mut command = scripted().ok_or("Agent unavailable.")?;
-        command.extend([agent.clone(), model.clone()]);
         if text.trim().is_empty()
             || text.len() > 12000
             || selection.len() > 50
@@ -119,11 +87,12 @@ impl Hub {
             revision,
             view: target.view.clone(),
             selection,
-            command,
         };
         let (stop, stopped) = oneshot::channel();
         let mut data = self.data.lock().await;
         data.require_lab(LabFeature::Apps)?;
+        let selected =
+            Selection::resolve(&self.app, &data.agents, &exchange.agent, &exchange.model)?;
         if let Some(t) = data.app_chats.get_mut(&app)
             && t.published == published
             && !t.expire(Instant::now())
@@ -134,6 +103,7 @@ impl Hub {
         data.app_chats.insert(
             app.clone(),
             Turn {
+                agent: exchange.agent.clone(),
                 id: id.clone(),
                 published,
                 question: text,
@@ -149,7 +119,7 @@ impl Hub {
             let answer = tokio::select! {
                 biased;
                 _=stopped=>return,
-                result=apps::chat(&hub.app,role,prompt,turn)=>result,
+                result=apps::chat(&hub.app,role,prompt,selected,turn)=>result,
             };
             let answer = match answer {
                 Ok(prepared) => {

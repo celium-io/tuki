@@ -524,6 +524,8 @@ pub enum AppBuilderAction {
     },
     Suggest {
         target: Option<AppRevision>,
+        agent: String,
+        model: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         focus: Option<AppBuilderFocus>,
@@ -576,7 +578,7 @@ pub struct AppBuilderMessage {
 pub struct AppEditor {
     pub current: Option<AppDesign>,
     pub draft: Option<AppDesign>,
-    pub available: bool,
+    pub agents: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, TS)]

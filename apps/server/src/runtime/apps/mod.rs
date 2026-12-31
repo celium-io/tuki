@@ -9,9 +9,28 @@ use tokio::sync::oneshot;
 use tuki_protocol::{AppChat, AppChatResult, AppExchange, AppPending, AppPolicy, AppTarget};
 
 mod request;
-pub(super) use request::{Message, agents, scripted};
+pub(super) use request::Message;
+
+pub(super) struct BuilderTurn {
+    pub(super) id: String,
+    pub(super) agent: String,
+    pub(super) stop: oneshot::Sender<()>,
+}
+
+impl super::Data {
+    pub(super) fn app_agent_in_use(&self, agent: &str) -> bool {
+        self.app_builder
+            .as_ref()
+            .is_some_and(|turn| turn.agent == agent && !turn.stop.is_closed())
+            || self
+                .app_chats
+                .values()
+                .any(|turn| turn.agent == agent && matches!(turn.state, State::Working(_)))
+    }
+}
 
 pub(super) struct Turn {
+    agent: String,
     id: String,
     pub(super) published: i64,
     question: String,
@@ -26,6 +45,15 @@ enum State {
 }
 
 impl Turn {
+    fn stop(&mut self) {
+        self.id = uuid();
+        if let State::Working(stop) =
+            std::mem::replace(&mut self.state, State::Failed("Request stopped."))
+        {
+            let _ = stop.send(());
+        }
+    }
+
     fn expire(&mut self, now: Instant) -> bool {
         if matches!(&self.state, State::Review(ticket, _) if now >= ticket.deadline()) {
             self.state = State::Failed("Review expired. No changes saved.");
@@ -120,12 +148,7 @@ impl Hub {
                     && matches!(t.state, State::Working(_))
             })
             .ok_or("Request already ended.")?;
-        turn.id = uuid();
-        if let State::Working(stop) =
-            std::mem::replace(&mut turn.state, State::Failed("Request stopped."))
-        {
-            let _ = stop.send(());
-        }
+        turn.stop();
         Ok(())
     }
 
@@ -214,6 +237,39 @@ mod tests {
     use super::*;
     use std::time::Duration;
     use tuki_protocol::AppScope;
+
+    #[test]
+    fn only_working_app_requests_hold_their_own_installations() {
+        let mut data = crate::runtime::Data::default();
+        let (stop, mut builder) = oneshot::channel();
+        data.app_builder = Some(BuilderTurn {
+            id: uuid(),
+            agent: "designer".into(),
+            stop,
+        });
+        let (stop, mut chat) = oneshot::channel();
+        data.app_chats.insert(
+            "notes".into(),
+            Turn {
+                id: uuid(),
+                agent: "writer".into(),
+                published: 1,
+                question: "Add a tree".into(),
+                state: State::Working(stop),
+            },
+        );
+        assert!(data.agent_in_use("designer"));
+        assert!(data.agent_in_use("writer"));
+        assert!(!data.agent_in_use("other"));
+
+        builder.close();
+        assert!(!data.agent_in_use("designer"));
+        assert!(data.agent_in_use("writer"));
+        data.app_chats.get_mut("notes").unwrap().stop();
+        assert_eq!(chat.try_recv(), Ok(()));
+        assert!(!data.agent_in_use("writer"));
+    }
+
     #[tokio::test]
     async fn approval_and_expiry_have_one_winner_even_if_the_timer_is_late() {
         for before in [true, false] {
@@ -231,6 +287,7 @@ mod tests {
             };
             let mut turn = Turn {
                 id: exchange.id.clone(),
+                agent: exchange.agent.clone(),
                 published: 1,
                 question: exchange.question.clone(),
                 state: State::Review(ticket, exchange),

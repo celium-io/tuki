@@ -162,6 +162,33 @@ test("a managed npm adapter and its sign-in terminal use the current app runtime
   await request(clean);
 });
 
+test("open app composers refresh their choices when installations change", async (t) => {
+  await request({ type: "preferences", changes: { labApps: true } });
+  const observer = await connect(undefined, true);
+  t.after(() => observer.close());
+  const latest = () => observer.views.findLast((v) => v.appsRevision)?.appsRevision;
+  let revision = latest();
+  assert.ok(revision);
+  async function refreshed() {
+    await t.waitFor(() => assert.notEqual(latest(), revision));
+    revision = latest();
+  }
+  const [installed] = await request(registration());
+  assert.ok(installed?.revision);
+  await refreshed();
+  const [disabled] = await request({
+    type: "enable",
+    id,
+    enabled: false,
+    revision: installed.revision,
+  });
+  assert.ok(disabled?.revision);
+  await refreshed();
+  await request(remove(disabled.revision));
+  await refreshed();
+  await request({ type: "preferences", changes: { labApps: false } });
+});
+
 test("two viewers cannot remove or replace a newer installation and web cannot manage files", async (t) => {
   const { root } = await request({ type: "projects" });
   const old = randomUUID();

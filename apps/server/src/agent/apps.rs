@@ -1,6 +1,7 @@
 //! A single app prompt over ACP v1. No host file or terminal handlers, history,
 //! additional directories, project instructions or user-configured MCP servers.
 use super::*;
+use agent_client_protocol::JsonRpcMessage;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -15,8 +16,8 @@ struct Reply {
 
 impl Reply {
     fn update(&mut self, params: &serde_json::Value) {
-        // These disposable sessions never request settings changes. A change
-        // at any point, including discovery, invalidates the original checks.
+        // Only the direct response to our model request can confirm a change.
+        // Unsolicited settings changes invalidate this disposable session.
         if matches!(
             params["update"]["sessionUpdate"].as_str(),
             Some("current_mode_update" | "config_option_update")
@@ -85,8 +86,46 @@ fn confirmed(report: &str, name: &str, tools: usize) -> bool {
         && lines.next().is_none()
 }
 
+// Check the raw reply before the SDK drops malformed or unsupported rows.
+async fn switch_model(
+    cx: &Connection,
+    id: &acp::SessionId,
+    model: &str,
+    options: &[ConfigOption],
+) -> Result<(), Error> {
+    let request = acp::SetSessionConfigOptionRequest::new(
+        id.clone(),
+        "model",
+        acp::SessionConfigOptionValue::value_id(model.to_owned()),
+    );
+    let response = setup::confirmed_settings(None, true, async {
+        let raw: serde_json::Value = cx.request(request.to_untyped_message()?).await?;
+        let rows = raw["configOptions"]
+            .as_array()
+            .ok_or_else(Error::invalid_params)?;
+        let count = |key: &str| rows.iter().filter(|row| row["id"] == key).count();
+        if count("model") != 1 || count("mode") != options.iter().filter(|o| o.id == "mode").count()
+        {
+            return Err(Error::invalid_params());
+        }
+        let reply: acp::SetSessionConfigOptionResponse =
+            serde_json::from_value(raw).map_err(|_| Error::invalid_params())?;
+        Ok(Some(config_options(reply.config_options)))
+    })
+    .await?
+    .ok_or_else(Error::invalid_params)?;
+    if !response.iter().any(|o| o.id == "model" && o.value == model)
+        || response.iter().find(|o| o.id == "mode").map(|o| &o.value)
+            != options.iter().find(|o| o.id == "mode").map(|o| &o.value)
+    {
+        return Err(Error::invalid_params());
+    }
+    Ok(())
+}
+
 pub(crate) async fn ask<T: Send>(
     mut launch: Launch,
+    model: &str,
     prompt: String,
     ready: impl Future<Output = Result<T, &'static str>> + Send,
     refused: Arc<AtomicBool>,
@@ -156,8 +195,25 @@ pub(crate) async fn ask<T: Send>(
                 let (options, _) =
                     setup::with_modes(session.config_options.unwrap_or_default(), session.modes);
                 let modes = options.iter().filter(|o| o.id.0.as_ref() == "mode").count();
-                if review_mode(&config_options(options), modes)?.is_some() {
+                let models = options
+                    .iter()
+                    .filter(|o| o.id.0.as_ref() == "model")
+                    .count();
+                let options = config_options(options);
+                if review_mode(&options, modes)?.is_some() {
                     return Err(unsafe_mode());
+                }
+                // A displayed choice is not proof that this session supports it.
+                // Confirm any switch before discovery or app data access.
+                let current = options
+                    .iter()
+                    .find(|o| o.id == "model")
+                    .filter(|o| {
+                        models == 1 && !o.boolean && o.choices.iter().any(|c| c.id == model)
+                    })
+                    .ok_or_else(Error::invalid_params)?;
+                if current.value != model {
+                    switch_model(&cx, &id, model, &options).await?;
                 }
                 if !launch.claude
                     && !confirmed(&send(&cx, &reply, &id, "/mcp".into()).await?, &name, tools)

@@ -10,6 +10,7 @@ import type {
   AppValue,
   AppView,
 } from "@tuki/protocol";
+import { useAppAgent, type Recipient } from "./AppAgent";
 import { useHost } from "../host/host";
 import { usePage, useWrite } from "./requests";
 import { formatAmount } from "./values";
@@ -27,7 +28,8 @@ type Props = {
   rejectSelection: () => void;
   close: () => void;
   text: string;
-  draft: (value: string, expected?: string) => void;
+  recipient?: Recipient;
+  draft: (value: string, recipient: Recipient, expected?: string) => void;
 };
 const modes = {
   readOnly: "Read Only",
@@ -194,6 +196,7 @@ export function AppChatPanel({
   rejectSelection,
   close,
   text,
+  recipient,
   draft,
 }: Props) {
   const host = useHost();
@@ -201,8 +204,6 @@ export function AppChatPanel({
   const [pages, page] = useState<string[]>([]);
   const [expanded, expand] = useState<Picked[]>();
   const [settings, configure] = useState<number>();
-  const [provider, choose] = useState("");
-  const [model, select] = useState("");
   const review = useRef<HTMLElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -246,9 +247,16 @@ export function AppChatPanel({
   const last = data?.history.at(-1)?.id;
   const latest = pages.length === 0;
   const whole = !picked.length || expanded === picked;
-  const agent = provider || Object.keys(data?.agents ?? {})[0] || "";
-  const models = data?.agents[agent] ?? [];
-  const current = models.includes(model) ? model : (models[0] ?? "");
+  const {
+    agent,
+    model: current,
+    available,
+    valid,
+    controls,
+  } = useAppAgent(data?.agents, recipient, (next) => {
+    expand(undefined);
+    if (text) draft(text, next);
+  });
   const busy = write.busy || !!notice;
   useLayoutEffect(() => {
     panel.current?.focus({ preventScroll: true });
@@ -351,7 +359,7 @@ export function AppChatPanel({
               tabIndex={0}
               ref={transcript}
             >
-              {!agent && (
+              {!available && (
                 <div className="apps-intro">
                   <h3>App chat is unavailable</h3>
                   <p>
@@ -368,7 +376,7 @@ export function AppChatPanel({
                   Earlier messages
                 </button>
               )}
-              {agent && !data.history.length && !pending && (
+              {available && !data.history.length && !pending && (
                 <div className="apps-intro">
                   <h3>Ask about this app</h3>
                   <p>
@@ -445,13 +453,13 @@ export function AppChatPanel({
                 </>
               )}
             </div>
-            {(agent || picked.length > 0) && (
+            {(available || picked.length > 0) && (
               <form
                 className="apps-chat-form"
                 data-review={pending?.type === "review" && !text}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (busy || stale || !!pending || !text.trim() || !current) return;
+                  if (busy || stale || !!pending || !text.trim() || !valid) return;
                   run(
                     {
                       type: "send",
@@ -463,7 +471,7 @@ export function AppChatPanel({
                       scope: whole ? "wholeApp" : "selected",
                     },
                     () => {
-                      draft("", text);
+                      draft("", { agent, model: current }, text);
                       expand(undefined);
                       page([]);
                     },
@@ -505,7 +513,7 @@ export function AppChatPanel({
                     })}
                   </div>
                 )}
-                {agent &&
+                {available &&
                   (picked.length > 0 ? (
                     <label className="apps-expand">
                       <input
@@ -521,7 +529,7 @@ export function AppChatPanel({
                   ) : (
                     <small>Whole app · No records selected</small>
                   ))}
-                {agent && (
+                {available && (
                   <>
                     <textarea
                       aria-label="Message app agent"
@@ -530,7 +538,7 @@ export function AppChatPanel({
                       value={text}
                       onChange={(e) => {
                         expand(undefined);
-                        draft(e.currentTarget.value);
+                        draft(e.currentTarget.value, { agent, model: current });
                       }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -539,32 +547,13 @@ export function AppChatPanel({
                         }
                       }}
                     />
+                    {!valid && <small>Choose an available agent and model.</small>}
                     <div className="apps-chat-head">
-                      <select
-                        aria-label="App agent"
-                        value={agent}
-                        onChange={(e) => {
-                          choose(e.currentTarget.value);
-                          select("");
-                        }}
-                      >
-                        {Object.keys(data.agents).map((a) => (
-                          <option key={a}>{a}</option>
-                        ))}
-                      </select>
-                      <select
-                        aria-label="App model"
-                        value={current}
-                        onChange={(e) => select(e.currentTarget.value)}
-                      >
-                        {models.map((m) => (
-                          <option key={m}>{m}</option>
-                        ))}
-                      </select>
+                      {controls("App", busy || !!pending)}
                       <button
                         className="primary-btn"
                         aria-label="Send app message"
-                        disabled={busy || stale || !!pending || !text.trim() || !current}
+                        disabled={busy || stale || !!pending || !text.trim() || !valid}
                       >
                         <ArrowUp />
                       </button>

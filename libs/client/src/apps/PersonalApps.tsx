@@ -1,6 +1,7 @@
 import { Fragment, useId, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, FilePenLine, LayoutGrid, MessageCircle, Plus } from "lucide-react";
 import type { AppCommand, AppReceipt, AppSummary } from "@tuki/protocol";
+import type { Recipient } from "./AppAgent";
 import { editorDrafts } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 import { AppBuilder, useDesignDraft, useBuilderPrompt } from "./AppBuilder";
@@ -12,7 +13,12 @@ import { usePage, useWrite } from "./requests";
 import "./apps.css";
 
 type ChatSelection = { picked: Picked[]; rejected?: boolean };
-const useAppDraft = editorDrafts<{ text: string; selection: ChatSelection; edit: symbol }>();
+const useAppDraft = editorDrafts<{
+  text: string;
+  recipient: Recipient;
+  selection: ChatSelection;
+  edit: symbol;
+}>();
 
 type Selection = AppReceipt & { draft: boolean; builder?: boolean };
 
@@ -368,13 +374,15 @@ function Workspace({
         <AppChatPanel
           openLatest={openLatest}
           text={draftValue?.text ?? ""}
-          draft={(text, expected) => {
+          recipient={draftValue?.recipient}
+          draft={(text, recipient, expected) => {
             if (expected !== undefined) {
               // An automatic revision warning is still the submitted edit.
               const current = currentDraft();
               if (current?.edit === draftValue?.edit) saveDraft(undefined, current);
               // Retain the selection for follow-up questions. A stale row must be reselected.
-            } else saveDraft(text ? { text, selection: picks, edit: Symbol() } : undefined);
+            } else
+              saveDraft(text ? { text, recipient, selection: picks, edit: Symbol() } : undefined);
           }}
           app={id}
           published={published}
