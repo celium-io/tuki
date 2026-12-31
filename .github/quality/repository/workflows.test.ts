@@ -30,6 +30,7 @@ test("title edits run their own check without restarting Quality", async () => {
   >(".github/workflows/title.yml");
   // Required checks belong to a commit, so a push needs a new result too.
   assert.deepEqual(on, {
+    merge_group: { branches: ["main"], types: ["checks_requested"] },
     pull_request: {
       branches: ["main"],
       types: ["opened", "edited", "reopened", "synchronize"],
@@ -52,7 +53,10 @@ test("title edits run their own check without restarting Quality", async () => {
     ["edited", { base: {}, body: {} }, false],
     ["edited", {}, false],
   ] as const) {
-    const github = { event: { action, changes, pull_request: { number: 3 } } };
+    const github = {
+      event_name: "pull_request",
+      event: { action, changes, pull_request: { number: 3 } },
+    };
     const evaluate = (value: string) =>
       value.replace(/\$\{\{(.*?)\}\}/g, (_, expr) =>
         String(new Function("github", "return " + expr)(github)),
@@ -61,6 +65,20 @@ test("title edits run their own check without restarting Quality", async () => {
     assert.equal(evaluate(title.name!), skip ? "description-only" : "title");
     assert.equal(evaluate(concurrency.group), skip ? "title-3-body" : "title-3-check");
   }
+  // A queue commit has no PR title. Report the required job as skipped on that SHA
+  // without replacing an individual PR's title check or cancelling another group.
+  const queue = {
+    event_name: "merge_group",
+    event: { action: "checks_requested", pull_request: {} },
+    ref: "refs/heads/gh-readonly-queue/main/pr-3-abc",
+  };
+  const resolve = (text: string) =>
+    text.replace(/\$\{\{(.*?)\}\}/g, (_, expr) =>
+      String(new Function("github", "return " + expr)(queue)),
+    );
+  assert.equal(resolve(title.if!), "false");
+  assert.equal(resolve(title.name!), "title");
+  assert.equal(resolve(concurrency.group), "title-" + queue.ref + "-check");
   const check = title.steps.at(-1);
   assert.equal(check?.run, "node .github/quality/title.ts");
   assert.deepEqual(check?.env, { PR_TITLE: "${{ github.event.pull_request.title }}" });
@@ -68,7 +86,15 @@ test("title edits run their own check without restarting Quality", async () => {
 
 test("Quality jobs use GitHub-hosted runners", async () => {
   const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
-  for (const name of ["plan", "repository", "sites", "verify", "coverage", "mutations"] as const)
+  for (const name of [
+    "plan",
+    "repository",
+    "sites",
+    "verify",
+    "coverage",
+    "mutations",
+    "merge-ready",
+  ] as const)
     assert.equal(jobs[name]["runs-on"], "ubuntu-latest", name);
   for (const name of ["groups", "coverage-server", "coverage-ui", "mutation-cases"] as const)
     assert.equal(jobs[name]["runs-on"], "windows-2025", name);
@@ -132,6 +158,7 @@ test("quality jobs own their checks and install only the tools they use", async 
   const server = workflow.jobs["coverage-server"];
   const ui = workflow.jobs["coverage-ui"];
   assert.ok(workflow.on.pull_request.branches.includes("main"));
+  assert.deepEqual(workflow.on.merge_group, { branches: ["main"], types: ["checks_requested"] });
   assert.equal(workflow.env.MOON_CONCURRENCY, "1", "Isolate timed suites on each runner");
   for (const output of ["groups", "sites", "coverage", "mutations", "reuse", "licenses"])
     assert.equal(plan.outputs[output], "${{ steps.plan.outputs." + output + " }}");
@@ -149,7 +176,7 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.ok(baseline.run!.includes('echo "sha=$base" >> "$GITHUB_OUTPUT"'));
   assert.equal(
     plan.steps.at(-1)!.env.BASE_SHA,
-    "${{ github.event.pull_request.base.sha || steps.baseline.outputs.sha }}",
+    "${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || steps.baseline.outputs.sha }}",
   );
   assert.equal(plan.steps.at(-1)!.run, "node .github/quality/plan.ts");
   assert.ok(repository.steps.some((step) => step.run === "moon run root:test-repository --force"));
@@ -462,6 +489,49 @@ test("Verify requires every scheduled group and the repository checks", async ()
   ]);
 });
 
+test("merge-ready rejects missing, failed or cancelled checks and allows only planned skips", async () => {
+  const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
+  const ready = jobs["merge-ready"];
+  assert.equal(ready.if, "always()");
+  assert.deepEqual(ready.needs, ["plan", "verify", "coverage", "mutations", "mutation-cases"]);
+  const gate = ready.steps[0]!;
+  assert.equal(gate.run, 'test "$READY" = true');
+  assert.equal(gate.if, undefined);
+  const expression = gate.env.READY!.match(/^\$\{\{ (.*) \}\}$/);
+  assert.ok(expression);
+  const evaluate = new Function("needs", "return " + expression[1]);
+  const success = { result: "success" };
+  const skipped = { result: "skipped" };
+  const outputs = { coverage: "both", mutations: '["draft"]' };
+  const checks = {
+    plan: { ...success, outputs },
+    verify: success,
+    coverage: success,
+    mutations: skipped,
+    "mutation-cases": success,
+  };
+  assert.equal(evaluate(checks), true);
+  assert.equal(evaluate({ ...checks, mutations: success }), true);
+  for (const job of ready.needs) {
+    for (const result of ["cancelled", "failure", "skipped"]) {
+      if (job === "mutations" && result === "skipped") continue;
+      assert.equal(evaluate({ ...checks, [job]: { result, outputs } }), false, job + " " + result);
+    }
+  }
+  const none = {
+    ...checks,
+    plan: { ...success, outputs: { coverage: "none", mutations: "[]" } },
+    coverage: skipped,
+    "mutation-cases": skipped,
+  };
+  assert.equal(evaluate(none), true);
+  assert.equal(evaluate({ ...checks, plan: none.plan }), false);
+  assert.equal(
+    evaluate({ ...checks, plan: { ...success, outputs: { coverage: "", mutations: "" } } }),
+    false,
+  );
+});
+
 test("dependency changes check Rust and production JavaScript licenses on both platforms", async () => {
   const { licenses } = (await readYaml<Workflow>(".github/workflows/quality.yml")).jobs;
   const { tasks } = await readYaml("moon.yml");
@@ -551,9 +621,37 @@ test("new commits supersede only their own Quality run and Dependabot runs take 
     };
   }
   const bot = "dependabot[bot]";
+  const path = ".github/workflows/retire-queue.yml";
+  assert.ok((await readYaml("moon.yml")).fileGroups.repository.includes(path));
+  const retire = await readYaml<{
+    on: string;
+    permissions: object;
+    jobs: { retire: { if: string; concurrency: Workflow["concurrency"] } };
+  }>(path);
+  assert.equal(retire.on, "delete");
+  assert.deepEqual(retire.permissions, {});
+  const job = retire.jobs.retire;
+  assert.equal(
+    job.if,
+    "github.event.ref_type == 'branch' && startsWith(github.event.ref, 'gh-readonly-queue/main/')",
+  );
+  assert.equal(job.concurrency["cancel-in-progress"], true);
+  const deleted = "gh-readonly-queue/main/pr-1-abc";
+  const retired = job.concurrency.group.replace("${{ github.event.ref }}", deleted);
+  assert.equal(retired, resolve("merge_group", "demo", "refs/heads/" + deleted).group);
+  assert.notEqual(
+    retired,
+    resolve("merge_group", "demo", "refs/heads/gh-readonly-queue/main/pr-2-def").group,
+  );
   for (const [event, author, ref, expected] of [
     ["pull_request", "demo", "refs/pull/1/merge", ["refs/pull/1/merge", true, "single"]],
     ["push", "demo", "refs/heads/main", ["refs/heads/main", true, "single"]],
+    [
+      "merge_group",
+      "demo",
+      "refs/heads/gh-readonly-queue/main/pr-1-abc",
+      ["refs/heads/gh-readonly-queue/main/pr-1-abc", true, "single"],
+    ],
     ["release", "demo", "refs/tags/v1.0.0", ["refs/tags/v1.0.0", false, "single"]],
     ["schedule", "demo", "refs/heads/main", ["refs/heads/main", false, "single"]],
     ["workflow_dispatch", "demo", "refs/heads/main", ["refs/heads/main", false, "single"]],

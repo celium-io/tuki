@@ -32,6 +32,7 @@ fileGroups:
     - ".github/actions/setup-quality/action.yml"
     - ".github/actions/install-workspace/action.yml"
     - ".github/workflows/quality.yml"
+    - ".github/workflows/retire-queue.yml"
     - ".github/workflows/nightly.yml"
     - ".github/workflows/title.yml"
     - ".github/workflows/website.yml"

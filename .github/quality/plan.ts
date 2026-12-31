@@ -116,7 +116,7 @@ const readme =
   /^(?:(?:apps\/(?:cli|desktop|docs|mobile|push-relay|server|web|website)\/|libs\/(?:client|packaging|protocol|testing)\/|e2e\/)?README|DEVELOPMENT)\.md$/;
 const skill = /^\.agents\/skills\/tuki-(?:client|design|docs|moon|quality|readme)\/SKILL\.md$/;
 const guidance =
-  /^(?:AGENTS|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|GOVERNANCE|SECURITY|\.github\/pull_request_template)\.md$/;
+  /^(?:(?:AGENTS|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|GOVERNANCE|SECURITY|\.github\/pull_request_template)\.md|\.github\/ISSUE_TEMPLATE\/(?:bug|config|feature)\.yml)$/;
 const docsTool =
   /^\.agents\/skills\/tuki-docs\/scripts\/(?:capture|capture-workspace|compose-workspace)\.ts$/;
 const sitePreview = /^apps\/(?:docs\/tests\/(?:preview|visuals)|website\/tests\/preview)\.ts$/;

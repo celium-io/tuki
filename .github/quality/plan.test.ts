@@ -154,6 +154,7 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/website/tests/preview.ts",
     ".github/quality/site-preview.ts",
     "apps/website/src/pages/index.astro",
+    ".github/ISSUE_TEMPLATE/config.yml",
     ".agents/skills/tuki-client/SKILL.md",
     "apps/mobile/README.md",
     "libs/packaging/README.md",
@@ -315,12 +316,16 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
     "SECURITY.md",
     "GOVERNANCE.md",
     ".github/pull_request_template.md",
+    ".github/ISSUE_TEMPLATE/config.yml",
+    ".github/ISSUE_TEMPLATE/bug.yml",
+    ".github/ISSUE_TEMPLATE/feature.yml",
   ])
     assert.deepEqual(change(path), { ...staticOnly, groups: [], coverage: "server" }, path);
   const mixed = change(
     capture,
     preview,
     "AGENTS.md",
+    ".github/ISSUE_TEMPLATE/config.yml",
     "apps/desktop/tests/story-states.ts",
     "libs/client/src/app/App.tsx",
     "apps/docs/public/images/example.png",
@@ -340,6 +345,7 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
     scripts + "unknown.ts",
     "apps/docs/tests/unknown.ts",
     "OTHER.md",
+    ".github/ISSUE_TEMPLATE/unknown.yml",
     "tsconfig.base.json",
   ])
     assert.deepEqual(change(capture, path), plan());
@@ -355,11 +361,13 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
     root,
     readFileSync(root, "utf8")
       .replace(scripts + '*.ts"', 'missing.ts"')
-      .replace("CONTRIBUTING.md", "missing.md"),
+      .replace("CONTRIBUTING.md", "missing.md")
+      .replace(".github/ISSUE_TEMPLATE/*.yml", "missing.yml"),
   );
   base = commit();
   assert.deepEqual(change(capture), plan());
   assert.deepEqual(change("CONTRIBUTING.md"), plan());
+  assert.deepEqual(change(".github/ISSUE_TEMPLATE/bug.yml"), plan());
 });
 
 test("main includes intervening unverified pushes and rejects an unrelated baseline", () => {

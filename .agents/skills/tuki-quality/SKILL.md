@@ -96,6 +96,9 @@ Node loads the entire file before filtering names. Keep independent tests beside
 
 ## 5. Change what CI selects
 
+- A change to an issue form once ran every suite. Keep only the three forms read by the repository checks in the guidance allowlist. Exercise the real Git diff, missing Moon input, mixed changes and an unknown sibling in [planner tests](../../../.github/quality/plan.test.ts).
+- A passing title and plan can appear before the other checks start. Check the final `merge-ready` result and the [merge queue](../../../DEVELOPMENT.md#merge-queue) run. Test cancellation, skipped jobs, target branches and independent queue refs in [workflow tests](../../../.github/quality/repository/workflows.test.ts).
+
 Run `moon run root:plan` to inspect the local selection. Separate Moon runs repeated protocol generation for compatible groups. Keep those targets in one graph and give each shard, scoped coverage report and mutation selection its own passthrough arguments. Check both paths in [check.test.ts](../../../.github/quality/check.test.ts).
 - Declare every file a task reads in its Moon `inputs`, including fixtures, guides and skills it parses. Follow the [Tuki Moon skill](../tuki-moon/SKILL.md#check-the-graph-and-the-result) to check the resolved task.
 - Edit [`plan.ts`](../../../.github/quality/plan.ts) only for paths Moon cannot express. Add a case to `plan.test.ts` that builds a real Git diff for the new path and asserts the selected jobs. Include a path that must still select the full suite.

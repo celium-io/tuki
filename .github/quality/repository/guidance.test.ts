@@ -256,7 +256,7 @@ test("contributors leave the full checks to GitHub Actions and require every gat
     const text = await readFile(new URL(path, root), "utf8");
     const section = text.split(heading)[1]?.split(/^#{2,3} /m)[0];
     assert.ok(section, path + " is missing its merge checks");
-    for (const gate of ["plan", "verify", "coverage", "mutations"]) {
+    for (const gate of ["plan", "verify", "coverage", "mutations", "merge-ready"]) {
       assert.ok(jobs[gate], "Quality must report the " + gate + " gate");
       assert.ok(section.includes("`" + gate + "`"), path + " must require " + gate);
     }
