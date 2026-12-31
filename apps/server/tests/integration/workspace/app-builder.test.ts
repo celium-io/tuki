@@ -78,6 +78,54 @@ test("the builder stages only an editable design and recovery never rewinds reco
   assert.ok(!JSON.stringify(other.views).includes("Trail supplies"));
   const definition = suggestion.definition!;
   assert.equal(definition.name, "Trail supplies");
+  const followUp = {
+    type: "suggest",
+    ...choice,
+    id: crypto.randomUUID(),
+    target: null,
+    definition: { ...definition, name: "Travel kit" },
+    history: [],
+    text: "Use a gallery",
+  } satisfies AppBuilderAction;
+  const gallery = await build(followUp);
+  assert.equal(gallery.definition?.name, "Travel kit");
+  assert.equal(gallery.definition?.views[0]?.layout, "gallery");
+  const question = await build({ ...followUp, id: crypto.randomUUID(), text: "Make it better" });
+  assert.match(question.answer, /list or a gallery/);
+  assert.equal(question.definition, null);
+  const previewId = crypto.randomUUID();
+  const held = assert.rejects(
+    build({ ...followUp, id: previewId, text: "Preview and wait" }),
+    /stopped/,
+  );
+  await t.waitFor(
+    () =>
+      assert.ok(
+        primary.views.some(
+          (v) =>
+            v.builderPreview?.id === previewId &&
+            v.builderPreview.definition.name === "Work in progress",
+        ),
+      ),
+    { timeout: 5000 },
+  );
+  assert.ok(!JSON.stringify(other.views).includes("Work in progress"));
+  await build({ type: "stop", id: previewId });
+  await held;
+  assert.deepEqual(await list(), []);
+  await assert.rejects(
+    requestRaw({
+      type: "apps",
+      action: {
+        type: "builder",
+        action: {
+          ...followUp,
+          definition: { ...definition, script: "invalid" },
+        },
+      },
+    }),
+    /Invalid/,
+  );
   assert.deepEqual(await list(), []);
   await assert.rejects(
     requestRaw({
@@ -102,6 +150,31 @@ test("the builder stages only an editable design and recovery never rewinds reco
   const publish = (revision: number) =>
     request({ type: "apps", action: { type: "publish", ...at(revision) } });
   await publish(1);
+  const incompatible = structuredClone(definition);
+  incompatible.collections[0]!.fields[1]!.kind = { type: "text" };
+  await assert.rejects(
+    build({ ...followUp, target: at(2), definition: incompatible, text: "Rename" }),
+    /stored field removed or changed/,
+  );
+  const extended = structuredClone(definition);
+  extended.collections[0]!.fields.push({
+    id: "notes",
+    label: "Notes",
+    kind: { type: "text" },
+    required: false,
+  });
+  extended.views[0]!.fields.push("notes");
+  const scopedEdit = await build({
+    ...followUp,
+    id: crypto.randomUUID(),
+    target: at(2),
+    definition: extended,
+    focus: { view: "List", field: "notes", screen: "phone" },
+    text: "Hide the artwork here",
+  });
+  assert.deepEqual(scopedEdit.definition?.collections, extended.collections);
+  assert.deepEqual(scopedEdit.definition?.views[0]?.phone?.hidden, ["art"]);
+  assert.deepEqual((await open(at(2))).current, definition);
   const point = (field: string, revision = 2) =>
     build({
       type: "suggest",
@@ -133,6 +206,7 @@ test("the builder stages only an editable design and recovery never rewinds reco
   });
   await assert.rejects(phone("Enlarge this artwork", "art"), /selected layout/);
   await assert.rejects(phone("Rename everything"), /selected layout/);
+  assert.ok(!primary.views.some((v) => v.builderPreview?.definition.name === "Rename everything"));
   await assert.rejects(phone("Hide the artwork here", "missing"), /visible/);
   assert.equal((await open(at(2))).draft, null);
   for (const change of [
@@ -166,7 +240,7 @@ test("the builder stages only an editable design and recovery never rewinds reco
   await assert.rejects(phone("Enlarge this artwork", "art", 3), /visible/);
   await assert.rejects(phone("Hide the artwork here"), /changed/);
   await assert.rejects(build({ type: "save", target: at(2), definition }), /changed/);
-  await assert.rejects(ask("Stale", at(2)), /failed/);
+  await assert.rejects(ask("Stale", at(2)), /App changed/);
   await build({
     type: "save",
     target: at(3),
@@ -187,6 +261,13 @@ test("the builder stages only an editable design and recovery never rewinds reco
     assert.notEqual(invalid, encoded);
     await assert.rejects(
       primary.requestRaw(save, (raw) => raw.replace(encoded, invalid)),
+      /Invalid app definition/,
+    );
+    await assert.rejects(
+      primary.requestRaw(
+        { type: "apps", action: { type: "builder", action: { ...followUp, definition } } },
+        (raw) => raw.replace(encoded, invalid),
+      ),
       /Invalid app definition/,
     );
   }

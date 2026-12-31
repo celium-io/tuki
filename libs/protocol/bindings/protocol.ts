@@ -38,11 +38,13 @@ export type AppAlignment = "start" | "center" | "end";
 
 export type AppAppearance = { imageSize: AppImageSize, spacing: AppSpacing, alignment: AppAlignment, corner: string | null, sections: Array<AppSection>, };
 
-export type AppBuilderAction = { "type": "open", target: AppRevision | null, } | { "type": "suggest", target: AppRevision | null, agent: string, model: string, focus?: AppBuilderFocus, id: string, text: string, history: Array<AppBuilderMessage>, } | { "type": "stop", id: string, } | { "type": "save", target: AppRevision | null, definition: AppDesign, } | { "type": "history", target: AppRevision, before: number | null, } | { "type": "recover", target: AppRevision, checkpoint: number, } | { "type": "discard", target: AppRevision, } | { "type": "restore", target: AppRevision, version: number, } | { "type": "previewVersion", target: AppRevision, version: number, };
+export type AppBuilderAction = { "type": "open", target: AppRevision | null, } | { "type": "suggest", target: AppRevision | null, definition?: AppDesign, agent: string, model: string, focus?: AppBuilderFocus, id: string, text: string, history: Array<AppBuilderMessage>, } | { "type": "stop", id: string, } | { "type": "save", target: AppRevision | null, definition: AppDesign, } | { "type": "history", target: AppRevision, before: number | null, } | { "type": "recover", target: AppRevision, checkpoint: number, } | { "type": "discard", target: AppRevision, } | { "type": "restore", target: AppRevision, version: number, } | { "type": "previewVersion", target: AppRevision, version: number, };
 
 export type AppBuilderFocus = { view: string, field?: string, screen?: AppScreen, };
 
 export type AppBuilderMessage = { question: string, answer: string, };
+
+export type AppBuilderPreview = { id: string, definition: AppDesign, };
 
 export type AppChat = { failedQuestion: string | null, agents: { [key in string]: Array<string> }, settings: AppWriteSettings, history: Array<AppExchange>, older: boolean, pending: AppPending | null, error: string | null, };
 
@@ -910,7 +912,7 @@ export type WorkspaceFailure = { id: unknown, error: string, code?: WorkspaceErr
 
 export type WorkspacePage = { "type": "paths", paths: Array<string>, truncated: boolean, } | { "type": "files", path: string, entries: Array<FileEntry>, } | { "type": "changes" } & WorkspaceChanges | { "type": "diffVersion", path: string, version: string, } | { "type": "document", path: string, text: string, version?: string, warning?: string, comparison?: FileComparison, stageVersion?: string, };
 
-export type WorkspacePatch<Row> = { managedProjects?: string, remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, unavailableFolders?: Array<string>, automatedWorktrees?: Array<string>, resourceRevision?: string, gitRevisions?: { [key in string]: string }, appsRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, pendingBoards?: Array<PendingBoard>, builtinProviders?: Array<string>, supportsVisibility?: boolean, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
+export type WorkspacePatch<Row> = { managedProjects?: string, remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, unavailableFolders?: Array<string>, automatedWorktrees?: Array<string>, resourceRevision?: string, gitRevisions?: { [key in string]: string }, appsRevision?: string, builderPreview?: AppBuilderPreview, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, pendingBoards?: Array<PendingBoard>, builtinProviders?: Array<string>, supportsVisibility?: boolean, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
 
 export type WorkspaceQuery = { "type": "paths", search?: string, } | { "type": "files", path: string, } | { "type": "changes", staging?: boolean, } | { "type": "diffVersion", path: string, revision: FileRevision, } | { "type": "document", path: string, allowFolder?: boolean, revision?: FileRevision, };
 

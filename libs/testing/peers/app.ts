@@ -102,6 +102,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       };
       if (message === "Wait") continue;
       if (builder) {
+        if (message === "Make it better") {
+          say("Would you prefer a list or a gallery?");
+          reply({ stopReason: "end_turn" });
+          continue;
+        }
         const current = JSON.parse((await call("app_read_draft", {})).content[0].text)
           .definition as AppDesign | null;
         const definition: AppDesign = current ?? {
@@ -158,10 +163,11 @@ for await (const line of createInterface({ input: process.stdin })) {
               imageSize: "large",
             };
           } else if (message === "Use a gallery") definition.views[0]!.layout = "gallery";
-          else definition.name = message;
+          else definition.name = message === "Preview and wait" ? "Work in progress" : message;
         }
         const preview = await call("app_preview_draft", { definition });
         assert.equal(JSON.parse(preview.content[0].text).sample.simulated, true);
+        if (message === "Preview and wait") continue;
         const result = await call("app_propose_draft", { definition });
         assert(!result.isError);
         if (message === "Fail") throw Error("Interrupted after proposal");

@@ -67,6 +67,7 @@ async fn requests_are_bound_to_one_role_version_and_turn() {
             id: id.clone(),
             published: 1,
         },
+        None,
     );
     let builder = tools.app(
         store.clone(),
@@ -74,6 +75,7 @@ async fn requests_are_bound_to_one_role_version_and_turn() {
             id: id.clone(),
             revision: 3,
         },
+        None,
     );
     let a = &assistant.grant;
     let b = &builder.grant;
@@ -184,6 +186,7 @@ async fn revoking_access_discards_an_in_flight_result() {
             id: "orchard".into(),
             published: 1,
         },
+        None,
     );
     let held = access.grant.clone();
     held.active.store(true, Ordering::Release);
@@ -570,6 +573,7 @@ fn assistant<'a>(tools: &'a Tools, store: &Store, id: &str) -> Access<'a> {
             id: id.into(),
             published: 1,
         },
+        None,
     );
     access.grant.active.store(true, Ordering::Release);
     access
@@ -729,6 +733,7 @@ async fn queries_reject_out_of_scope_and_malformed_arguments() {
             id: id.clone(),
             revision: 3,
         },
+        None,
     );
     b.grant.active.store(true, Ordering::Release);
     assert!(b.grant.call("app_get", args.clone()).await.is_err());

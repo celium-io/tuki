@@ -24,6 +24,7 @@ import type {
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import { useAppAgent, type Recipient } from "./AppAgent";
 import { useHost } from "../host/host";
+import { useChats } from "../chat/state";
 import { field, kind, types } from "./NewApp";
 import { sampleLayout, type PreviewTools } from "./Records";
 import { layoutSelect, ViewInspector } from "./VisualDesigner";
@@ -63,6 +64,14 @@ export const useBuilderPrompt = editorDrafts<{
   focus?: AppBuilderFocus & { revision: number | null };
 }>();
 type DesignWrite = Extract<AppBuilderAction, { type: "save" | "recover" | "restore" | "discard" }>;
+type Conversation = {
+  revision: number | null;
+  recipient: Recipient;
+  messages: AppBuilderMessage[];
+};
+// A conversation belongs to one viewer, even when the panel closes. Never
+// include the transcript in the app definition, backups or another viewer's chat.
+export const useConversation = editorDrafts<Conversation>({ warnOnClose: false });
 function builder<A extends AppBuilderAction>(action: A) {
   return { type: "builder" as const, action };
 }
@@ -75,7 +84,15 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   const [local, saveLocal, readLocal] = useDesignDraft(key);
   const [prompt, saveMessage, readMessage, moveMessage] = useBuilderPrompt(key);
   const message = prompt?.text;
-  const [thread, setThread] = useState<AppBuilderMessage[]>([]);
+  const [saved, remember, , moveConversation] = useConversation(key);
+  const revision = target?.revision ?? null;
+  const session = saved?.revision === revision ? saved : undefined;
+  const thread = session?.messages ?? [];
+  const [recipient, choose] = useState(session?.recipient);
+  function forget() {
+    remember(undefined, saved);
+    choose(undefined);
+  }
   const resume = local ? local.layout : prompt?.focus;
   const [panel, show] = useState<"edit" | "visual" | "chat" | "history" | "none">(
     local?.layout ? "visual" : local || (initial && !message) ? "edit" : "chat",
@@ -83,7 +100,13 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   const [picked, pick] = useState(prompt?.focus?.field ?? "");
   const [size, resize] = useState<AppScreen | undefined>(resume?.screen);
   const [before, compare] = useState(false);
-  type Step = { design: AppDesign | null; view: string; field: string; size?: AppScreen };
+  type Step = {
+    design: AppDesign | null;
+    comparison: AppDesign | null;
+    view: string;
+    field: string;
+    size?: AppScreen;
+  };
   const [past, setPast] = useState<Step[]>([]);
   const [future, setFuture] = useState<Step[]>([]);
   const inspector = useRef<HTMLDivElement>(null);
@@ -95,10 +118,14 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   }
   const [viewId, select] = useState(resume?.view ?? prompt?.focus?.view ?? "");
   const [working, setWorking] = useState("");
+  const preview = useChats((s) =>
+    working && s.builderPreview?.id === working ? s.builderPreview.definition : undefined,
+  );
   const [hint, setHint] = useState("");
   const write = useWrite();
   const { data, notice } = usePage(builder({ type: "open", target }), (app) => {
     write.clear();
+    forget();
     setHint("");
     setReceipt(app);
     clearHistory();
@@ -109,8 +136,9 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   });
   const { agent, model, available, valid, multiple, controls } = useAppAgent(
     data?.agents,
-    prompt?.recipient,
+    prompt?.recipient ?? recipient,
     (recipient) => {
+      choose(recipient);
       if (prompt) saveMessage({ ...prompt, recipient });
     },
   );
@@ -118,8 +146,8 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   const transcript = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const list = transcript.current;
-    if (list && thread.length) list.scrollTop = list.scrollHeight;
-  }, [thread, panel, available]);
+    if (list && (thread.length || working)) list.scrollTop = list.scrollHeight;
+  }, [thread, panel, available, working, preview]);
   const active = useRef("");
   const remote = host.platform.remote;
   useEffect(
@@ -134,15 +162,15 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     [remote],
   );
   const base = data?.draft ?? data?.current ?? null;
-  const revision = target?.revision ?? null;
   const stale = !!local && local.revision !== revision;
-  const design = stale ? base : (local?.design ?? base);
+  const design = stale ? base : (preview ?? local?.design ?? base);
   const dirty = !!local;
   const localBusy = write.busy || stale || !data;
   const busy = localBusy || !!notice;
   const view = design?.views.find((v) => v.id === viewId) ?? design?.views[0];
-  const visible =
-    view && design ? screenView({ ...view, fields: fieldsFor(design, view) }, size).fields : [];
+  const rendered =
+    view && design ? screenView({ ...view, fields: fieldsFor(design, view) }, size) : undefined;
+  const visible = rendered?.fields ?? [];
   // Browsing a different view must not silently retarget an unsent request.
   const focus = prompt?.focus;
   const fieldId = panel === "chat" && prompt ? focus?.field : picked;
@@ -162,8 +190,15 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     pick(field);
     if (prompt) saveMessage({ ...prompt, focus: selection(field) });
   }
-  const previous = base?.views.find((v) => v.id === view?.id);
-  const snapshot: Step = { design, view: view?.id ?? "", field: picked, size };
+  // A new app has no saved baseline. Keep the design from before the last
+  // proposal across manual edits, undo, redo and reopening this panel.
+  const comparison = base ?? local?.base ?? null;
+  const previous = comparison?.views.find((v) => v.id === view?.id);
+  const original =
+    comparison && previous && dirty && panel === "chat"
+      ? screenView({ ...previous, fields: fieldsFor(comparison, previous) }, size)
+      : undefined;
+  const snapshot: Step = { design, comparison, view: view?.id ?? "", field: picked, size };
   function apply(next: AppDesign | null, step = snapshot) {
     setHint("");
     compare(false);
@@ -173,16 +208,22 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
         : {
             revision,
             design: next,
-            base,
+            base: step.comparison,
             layout: step.size ? { view: step.view, screen: step.size } : undefined,
           },
     );
   }
-  function edit(next: AppDesign, id?: string) {
+  function edit(next: AppDesign, id?: string, original = comparison) {
     if (localBusy) return;
     setPast([...past.slice(-49), snapshot]);
     setFuture([]);
-    apply({ ...next, views: next.views.map((v) => reconcileScreens(next, v)) });
+    apply(
+      { ...next, views: next.views.map((v) => reconcileScreens(next, v)) },
+      {
+        ...snapshot,
+        comparison: original,
+      },
+    );
     if (id) {
       select(id);
       pick("");
@@ -215,6 +256,19 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     design && view && !localBusy && !before
       ? {
           selected: selected?.id,
+          changed: original
+            ? new Set(
+                visible
+                  .filter(
+                    (field, i) =>
+                      original.layout !== rendered?.layout ||
+                      designKey(original.fields[i] ?? null) !== designKey(field) ||
+                      (field.kind.type === "image" &&
+                        original.appearance?.imageSize !== rendered?.appearance?.imageSize),
+                  )
+                  .map((f) => f.id),
+              )
+            : undefined,
           pick: panel === "chat" ? selectForChat : arrange,
           move(from, to) {
             if (size) {
@@ -245,8 +299,19 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
           },
         }
       : undefined;
+  const incomplete =
+    !!local &&
+    (!local.design.name.trim() ||
+      local.design.views.some((v) => v.appearance?.sections.some((s) => !s.title.trim())) ||
+      local.design.collections.some((c) =>
+        c.fields.some(
+          (f) =>
+            !f.label.trim() || (f.kind.type === "money" && !/^[A-Z]{3}$/.test(f.kind.currency)),
+        ),
+      ));
+  const canAsk = valid && !busy && !before && !incomplete && !invalidFocus && !!message?.trim();
   function ask() {
-    if (!valid || !message?.trim() || busy || dirty || invalidFocus) return;
+    if (!canAsk || !message) return;
     const id = crypto.randomUUID();
     active.current = id;
     setWorking(id);
@@ -265,6 +330,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
             agent,
             model,
             target,
+            definition: local?.design,
             id,
             text: message,
             history,
@@ -277,10 +343,17 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
         const context =
           (size ? sizeName[size] + " · " + (selected ? "" : view!.id + " — ") : "") +
           (selected && view ? view.id + " · " + fieldName(selected, visible) + " — " : "");
-        setThread([...thread.slice(-49), { question: context + message, answer: reply.answer }]);
+        remember(
+          {
+            revision,
+            recipient: { agent, model },
+            messages: [...thread.slice(-49), { question: context + message, answer: reply.answer }],
+          },
+          saved,
+        );
         saveMessage(undefined, prompt);
         if (reply.definition) {
-          edit(reply.definition);
+          edit(reply.definition, undefined, base ?? design);
           if (!reply.definition.views.some((v) => v.id === view?.id)) {
             select(reply.definition.views[0]!.id);
             pick("");
@@ -289,6 +362,8 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
       } finally {
         active.current = "";
         setWorking("");
+        if (host.chats.getState().builderPreview?.id === id)
+          host.chats.setState({ builderPreview: undefined });
       }
     });
   }
@@ -301,6 +376,11 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
         if (followUp) moveMessage(result.id, followUp);
       }
       saveLocal(undefined, local);
+      if (action.type === "save" && session) {
+        const updated = { ...session, revision: result.revision };
+        remember(updated, session);
+        if (!target) moveConversation(result.id, updated);
+      }
       clearHistory();
       setReceipt(result);
       if (action.type !== "save") {
@@ -308,7 +388,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
         pick("");
         select("");
         show("edit");
-        setThread([]);
+        forget();
       }
       setHint(
         action.type === "restore"
@@ -328,10 +408,14 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
         type: "apps",
         action: { type: "publish", ...target },
       });
+      forget();
       open({ ...result, draft: false });
     });
   }
-  const diff = design && data && !stale ? changes(dirty ? base : data.current, design) : [];
+  const diff =
+    design && data && !stale
+      ? changes(preview ? (local?.design ?? base) : dirty ? comparison : data.current, design)
+      : [];
   return (
     <>
       {guard.dialog}
@@ -371,6 +455,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
               onClick={() =>
                 guard.confirm(() => {
                   saveLocal(undefined, local);
+                  forget();
                   clearHistory();
                   resize(undefined);
                   pick("");
@@ -385,21 +470,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
           {local && (
             <button
               className="primary-btn"
-              disabled={
-                busy ||
-                before ||
-                !local.design.name.trim() ||
-                local.design.views.some((v) =>
-                  v.appearance?.sections.some((s) => !s.title.trim()),
-                ) ||
-                local.design.collections.some((c) =>
-                  c.fields.some(
-                    (f) =>
-                      !f.label.trim() ||
-                      (f.kind.type === "money" && !/^[A-Z]{3}$/.test(f.kind.currency)),
-                  ),
-                )
-              }
+              disabled={busy || before || incomplete}
               onClick={() => submit({ type: "save", target, definition: local.design })}
             >
               Save draft
@@ -506,6 +577,8 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
           <button
             className="soft-btn"
             onClick={() => {
+              active.current = "";
+              setWorking("");
               void remote
                 .request({ type: "apps", action: builder({ type: "stop", id: working }) })
                 .catch(() => setHint("This request has already ended."));
@@ -520,8 +593,8 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
           {design && view ? (
             <>
               <div className="apps-bar">
-                <h3>{before ? "Original preview" : "Preview"}</h3>
-                {dirty && !stale && previous && (
+                <h3>{before ? "Original preview" : preview ? "Live preview" : "Preview"}</h3>
+                {dirty && !stale && previous && !working && (
                   <button
                     className="soft-btn"
                     aria-pressed={before}
@@ -552,15 +625,15 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
               {(size || sizes.some((s) => view[s] || previous?.[s])) && (
                 <ScreenPicker size={size} change={customize} busy={localBusy} />
               )}
-              {before && previous && base ? (
-                <Preview design={base} view={previous} size={size} />
+              {before && previous && comparison ? (
+                <Preview design={comparison} view={previous} size={size} />
               ) : (
                 <Preview design={design} view={view} tools={tools} size={size} />
               )}
               {!!diff.length && (
                 <details className="apps-diff" open>
                   <summary>
-                    {dirty
+                    {dirty || preview
                       ? "Proposed changes"
                       : data?.current
                         ? "Changes since publication"
@@ -585,6 +658,11 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
           <aside className="apps-chat" aria-label="Builder chat">
             <div className="apps-chat-head">
               <h3>Builder chat</h3>
+              {!!thread.length && (
+                <button className="text-action" disabled={write.busy} onClick={forget}>
+                  Clear chat
+                </button>
+              )}
               {design && (
                 <button
                   className="text-action"
@@ -607,8 +685,12 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                   {item.answer}
                 </div>
               ))}
-              {working && <span role="status">Preparing a suggestion…</span>}
-              {dirty && <p>Save or reset the changes before asking for another suggestion.</p>}
+              {working && (
+                <span role="status">
+                  {preview ? "Previewing changes…" : "Preparing a suggestion…"}
+                </span>
+              )}
+              {incomplete && <p>Complete the missing design details before asking the builder.</p>}
               {!available && !design && (
                 <button className="soft-btn" onClick={setup}>
                   Start with fields or a template
@@ -680,7 +762,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                 <button
                   className="primary-btn"
                   title={valid ? "Send to " + agent + " / " + model : undefined}
-                  disabled={!valid || busy || dirty || invalidFocus || !message?.trim()}
+                  disabled={!canAsk}
                 >
                   Send to builder
                 </button>

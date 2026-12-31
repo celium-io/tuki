@@ -11,9 +11,9 @@ use tuki_protocol::{
     WorkspaceReply,
 };
 
-// Viewer dispatch normally parses through Value. Inspect the original save too:
+// Viewer dispatch normally parses through Value. Inspect the original design too:
 // reserializing it would discard duplicate keys and accept positional structs.
-pub(super) fn valid_save(frame: &str) -> bool {
+pub(super) fn valid_definition(frame: &str) -> bool {
     use serde::Deserialize;
     #[derive(Deserialize)]
     struct Frame<'a> {
@@ -124,6 +124,7 @@ impl Hub {
                 agent,
                 model,
                 target,
+                definition,
                 focus,
                 id,
                 text,
@@ -136,13 +137,31 @@ impl Hub {
                 {
                     return Err("Check the builder message.".into());
                 }
-                let mut prompt = json!({"message":text, "history":history});
+                let mut prompt = json!({"message":text, "history":history,
+                    "instructions":"Read the current working design first. Ask a short clarifying question without proposing changes if needed. Preview complete intermediate designs as you work. Propose the final design once."});
+                let source = match &target {
+                    Some(target) => Some(self.editor_source(target).await?),
+                    None => None,
+                };
+                let working = match definition {
+                    Some(d) => Some(Definition::parse(&serde_json::to_vec(&d)?)?),
+                    None => None,
+                };
+                if let (Some(saved), Some(next)) =
+                    (source.as_ref().and_then(|s| s.current.as_ref()), &working)
+                {
+                    saved.check_successor(next)?;
+                }
+                let design = working.or_else(|| source.and_then(|s| s.draft.or(s.current)));
+                let original = json!(design);
+                let mut safe = original.clone();
+                agent_tools::secrets::redact(&mut safe);
+                if original != safe {
+                    return Err("Remove credentials from the design.".into());
+                }
                 let mut scope = None;
                 if let Some(focus) = focus {
-                    let source = self
-                        .editor_source(target.as_ref().ok_or("Select a saved design.")?)
-                        .await?;
-                    let design = source.draft.or(source.current).ok_or("Missing design.")?;
+                    let design = design.as_ref().ok_or("Missing design.")?;
                     let view = design.view(&focus.view)?;
                     let hidden = focus
                         .screen
@@ -156,7 +175,7 @@ impl Hub {
                     }
                     prompt["focus"] = json!(focus);
                     if let Some(screen) = focus.screen {
-                        scope = Some((design, focus.view, screen));
+                        scope = Some((design.clone(), focus.view, screen));
                     }
                 }
                 let role = match target {
@@ -182,13 +201,21 @@ impl Hub {
                 {
                     return Err("Finish the current builder request first.".into());
                 }
+                let (preview, receiver) = tokio::sync::watch::channel(None);
+                viewer.preview = Some(receiver);
+                let editor = apps::Editor {
+                    id: id.clone(),
+                    definition: design,
+                    screen: scope.as_ref().map(|(_, view, size)| (view.clone(), *size)),
+                    preview,
+                };
                 data.app_builder = Some(BuilderTurn { id, agent, stop });
                 let hub = self.clone();
                 viewer.builder = Some(Box::pin(async move {
                     tokio::select! {
                         biased;
                         _=stopped => Err("Builder request stopped.".into()),
-                        answer=apps::suggest(&hub.app,role,prompt.to_string(),selection) => {
+                        answer=apps::suggest(&hub.app,role,prompt.to_string(),selection,editor) => {
                             let suggestion = answer.map_err(|_| "Builder request failed. Your draft is unchanged.")?;
                             if let (Some((original, id, screen)), Some(proposed)) = (scope, &suggestion.definition)
                                 && !original.matches_screen_edit(proposed, &id, screen) {

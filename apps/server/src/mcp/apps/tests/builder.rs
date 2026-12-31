@@ -88,7 +88,7 @@ async fn submit(
     shutdown: watch::Receiver<bool>,
 ) -> Result<Outcome, &'static str> {
     let tools = Tools::default();
-    let access = tools.app(store.clone(), role);
+    let access = tools.app(store.clone(), role, None);
     let grant = access.grant.clone();
     grant.active.store(true, Ordering::Release);
     grant
@@ -152,11 +152,31 @@ async fn consequential_changes_hold_the_draft_and_its_history() {
 }
 
 #[tokio::test]
+async fn repeated_previews_leave_room_for_a_final_proposal() {
+    let (store, id) = profile().await;
+    let tools = Tools::default();
+    let access = tools.app(store.clone(), builder(&id, 3), None);
+    let grant = &access.grant;
+    grant.active.store(true, Ordering::Release);
+    let original = read(&store, &id).await;
+    let mut definition = original["draft"].clone();
+    definition["name"] = json!("Garden log");
+    let args = json!({"definition":definition});
+    for _ in 0..15 {
+        result(grant, "app_preview_draft", args.clone()).await;
+    }
+    assert!(grant.call("app_preview_draft", args.clone()).await.is_err());
+    let proposal = result(grant, "app_propose_draft", args).await;
+    assert_eq!(proposal["staged"], true);
+    assert_eq!(read(&store, &id).await, original);
+}
+
+#[tokio::test]
 async fn builder_stages_only_valid_compatible_definitions_for_its_own_turn() {
     let (store, id) = profile().await;
     let tools = Tools::default();
     let original = read(&store, &id).await;
-    let access = tools.app(store.clone(), builder(&id, 3));
+    let access = tools.app(store.clone(), builder(&id, 3), None);
     let b = &access.grant;
     b.active.store(true, Ordering::Release);
     let mut definition = original["draft"].clone();
