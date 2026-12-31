@@ -4,6 +4,15 @@ export const appStorage: MutationSuite = {
   name: "app-storage",
   rust: [
     {
+      file: "app_definition.rs",
+      from: "&self.0 == proposed",
+      to: "self.0.collections == proposed.collections",
+      test: "app_definition::tests::a_scoped_edit_cannot_also_change_a_sibling_layout",
+      label: "app layout scope check",
+      message: "phone edit leaked into tablet",
+      spec: "apps/server/src/app_definition/tests.rs",
+    },
+    {
       file: "storage/sqlite/apps.rs",
       from: "if app.revision != expected {",
       to: "if false {",

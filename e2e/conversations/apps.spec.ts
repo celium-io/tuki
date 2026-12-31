@@ -523,6 +523,133 @@ test("app chat remembers a rejected selection while the changed row is out of vi
   await expect(page.getByText(/2 records, 2 selected, 0 previous turns/)).toBeVisible();
 });
 
+test("a pane changes layout without changing the selected record, forms or quick toggles", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await enable(page);
+  const click = (name: string) => button(page, name).click();
+  await click("New app");
+  await page.getByRole("button", { name: /^Shopping/ }).click();
+  await page.getByLabel("App name").fill("Weekend kit");
+  await click("Save draft");
+  await click("Edit app");
+  await click("Gallery");
+  await click("Arrange");
+  await page.getByLabel("View type").selectOption("phone");
+  await click("Ask builder");
+  await expect(page.getByText("Selected · Gallery / Phone")).toBeVisible();
+  await page.getByLabel("Message builder").fill("Hide the artwork here");
+  await click("Tablet");
+  await click("Builder chat");
+  await expect(button(page, "Send to builder")).toBeDisabled();
+  await click("Phone");
+  await click("Ask builder");
+  await click("Send to builder");
+  const preview = page.locator(".apps-sample");
+  await expect(preview.locator(".apps-list article")).toHaveCount(3);
+  await expect(page.getByText("Gallery · Phone · Hidden fields → Artwork")).toBeVisible();
+  await click("Show original");
+  await expect(preview.locator(".apps-gallery")).toBeVisible();
+  await click("Show changes");
+  await click("Phone");
+  await expect(page.getByRole("checkbox", { name: "Show Favorite" })).toBeDisabled();
+  await click("Move up Price");
+  await click("Move up Price");
+  await click("Move up Price");
+  await page.getByLabel("Spacing").selectOption("compact");
+  await expect(preview.locator(".apps-title").first()).toContainText("USD 12.99");
+  await click("Reset Phone layout");
+  await expect(preview.locator(".apps-gallery")).toBeVisible();
+  await click("Undo");
+  await expect(preview.locator(".apps-list")).toHaveAttribute("data-spacing", "compact");
+  await click("Tablet");
+  await page.getByLabel("View type").selectOption("table");
+  await click("Desktop");
+  await page.getByLabel("Artwork size").selectOption("large");
+  await page.setViewportSize({ width: 320, height: 800 });
+  const pane = page.locator(".personal-apps");
+  await expect.poll(() => pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await click("Phone");
+  await expect(preview.locator(".apps-picture")).toHaveCount(0);
+  await click("Save draft");
+  await click("Publish app");
+  await click("Add record");
+  await page.getByLabel("Product", { exact: true }).fill("Trail mug");
+  await page.getByLabel("Price (USD)").fill("12.95");
+  await page.getByLabel("Artwork").selectOption("Coffee");
+  await click("Save record");
+  await click("Gallery");
+  const list = pane.locator(".apps-list");
+  await expect(list.locator(".apps-title")).toContainText("USD 12.95");
+  await expect(list.locator(".apps-picture")).toHaveCount(0);
+  await click("Favorite");
+  await expect(button(page, "Favorite")).toHaveAttribute("aria-pressed", "true");
+  const pick = pane.locator(".apps-pick");
+  await pick.click();
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await expect(pane.locator(".apps-gallery")).toHaveAttribute("data-artwork", "large");
+  await expect(page.getByRole("img", { name: "Coffee" })).toBeVisible();
+  await expect
+    .poll(() => pane.locator(".apps-art").evaluate((el) => el.clientWidth))
+    .toBeLessThanOrEqual(320);
+  await expect(pick).toHaveAttribute("aria-pressed", "true");
+  await expect(pane).toHaveCSS("scrollbar-gutter", "stable");
+  await click("App chat");
+  await expect(pane.getByRole("table")).toBeVisible();
+  await click("Close app chat");
+  await pane.evaluate((el) => {
+    el.style.maxWidth = "460px";
+  });
+  await expect(list).toBeVisible();
+  await expect(pick).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "Favorite")).toHaveAttribute("aria-pressed", "true");
+  await click("Edit");
+  await expect(page.getByLabel("Artwork")).toHaveValue("Coffee");
+  await click("Cancel");
+  await apps(desktop).click();
+  await desktop.getByRole("button", { name: /Weekend kit.*Version 1/ }).click();
+  await button(desktop, "Gallery").click();
+  await button(desktop, "Edit app").click();
+  await button(desktop, "Gallery").click();
+  await button(desktop, "Phone").click();
+  await expect(desktop.locator(".apps-sample .apps-picture")).toHaveCount(0);
+  await expect(desktop.locator(".apps-sample .apps-title").first()).toContainText("USD 12.99");
+  await button(desktop, "Reset Phone layout").click();
+  await expect(desktop.locator(".apps-sample .apps-gallery")).toBeVisible();
+  await button(desktop, "Undo").click();
+  await expect(desktop.locator(".apps-sample .apps-list")).toHaveAttribute(
+    "data-spacing",
+    "compact",
+  );
+  await button(desktop, "Desktop").click();
+  await button(desktop, "Reset Desktop layout").click();
+  await expect(button(desktop, "Save draft")).toBeEnabled();
+  await desktop.getByLabel("Artwork size").selectOption("large");
+  await expect(button(desktop, "History")).toBeEnabled();
+  await expect(button(desktop, "Save draft")).toHaveCount(0);
+  await button(desktop, "History").click();
+  await button(desktop, "Undo").click();
+  await expect(desktop.getByRole("heading", { name: "Desktop layout" })).toBeVisible();
+  await button(desktop, "Redo").click();
+  await button(desktop, "Phone").click();
+  await button(desktop, "Ask builder").click();
+  await desktop.getByLabel("Message builder").fill("Keep prices first");
+  await button(desktop, "Phone").click();
+  await desktop.getByLabel("Spacing").selectOption("relaxed");
+  await button(desktop, "All apps").click();
+  await desktop.getByRole("button", { name: /Resume design.*Weekend kit/ }).click();
+  await expect(desktop.getByRole("heading", { name: "Phone layout" })).toBeVisible();
+  await expect(desktop.getByLabel("Spacing")).toHaveValue("relaxed");
+  await button(desktop, "Builder chat").click();
+  await expect(desktop.getByLabel("Message builder")).toHaveValue("Keep prices first");
+  await expect(desktop.getByText("Selected · Gallery / Phone")).toBeVisible();
+});
+
 test("pinning a quick toggle keeps a section heading with the other fields", async ({
   workspace,
   page,

@@ -10,6 +10,10 @@
   margin: 0 auto;
   padding: 28px 0 60px;
 }
+/* A taller layout must not trigger its own breakpoint by adding a scrollbar. */
+.personal-apps:has(.apps-bar[data-adaptive]) {
+  scrollbar-gutter: stable;
+}
 .personal-apps :is(h2, h3, p, fieldset) {
   margin: 0;
 }
@@ -371,6 +375,10 @@
 .apps-main {
   min-width: 0;
 }
+.apps-list,
+.apps-preview-width {
+  container-type: inline-size;
+}
 .apps-chat {
   position: sticky;
   top: 12px;
@@ -613,6 +621,23 @@
 .apps-sample .apps-gallery {
   grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
 }
+.apps-sample[data-size] {
+  overflow: auto;
+  padding: 5px;
+}
+.apps-preview-width {
+  width: 1024px;
+  margin-inline: auto;
+}
+[data-size="tablet"] .apps-preview-width {
+  width: 740px;
+}
+[data-size="phone"] .apps-preview-width {
+  width: min(390px, 100%);
+}
+.apps-preview-width .apps-gallery {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
 .apps-inspector {
   min-width: 0;
   position: sticky;
@@ -717,6 +742,9 @@
 }
 .apps-gallery[data-artwork="small"] .apps-art {
   width: 65%;
+}
+.apps-gallery[data-artwork="large"] article {
+  max-width: 354px;
 }
 .apps-gallery[data-artwork="large"] .apps-art {
   width: 100%;

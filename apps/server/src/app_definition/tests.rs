@@ -48,6 +48,65 @@ fn extended() -> Value {
 }
 
 #[test]
+fn a_scoped_edit_cannot_also_change_a_sibling_layout() {
+    let mut doc = priced();
+    let original = parse(&doc).unwrap();
+    doc["views"][0]["phone"] = json!({"order":["cost"]});
+    let phone = parse(&doc).unwrap();
+    doc["views"][0]["tablet"] = json!({"spacing":"compact"});
+    let mixed = parse(&doc).unwrap();
+    assert_eq!(
+        [
+            original
+                .clone()
+                .matches_screen_edit(&phone.0, "main", AppScreen::Phone),
+            phone.matches_screen_edit(&original.0, "main", AppScreen::Phone),
+            original.matches_screen_edit(&mixed.0, "main", AppScreen::Phone),
+        ],
+        [true, true, false],
+        "phone edit leaked into tablet"
+    );
+}
+
+#[test]
+fn screen_layouts_restore_without_changing_fields_or_actions() {
+    let mut doc = priced();
+    let original = parse(&doc).unwrap();
+    doc["views"][0]["phone"] = json!({"layout":"list","order":["cost"],"hidden":["delivery"]});
+    doc["views"][0]["tablet"] = json!({"spacing":"compact"});
+    doc["views"][0]["desktop"] = json!({"alignment":"end"});
+    let custom = parse(&doc).unwrap();
+    assert!(!original.needs_review(&custom));
+    let view = &serde_json::to_value(custom.visible_views()).unwrap()[0];
+    assert_eq!(view["fields"].as_array().unwrap().len(), 4);
+    for key in ["desktop", "tablet", "phone", "actions"] {
+        assert_eq!(view[key], doc["views"][0][key]);
+    }
+    assert_eq!(original.restore(&custom).unwrap(), custom);
+    assert_eq!(custom.restore(&original).unwrap(), original);
+    for bad in [
+        json!({}),
+        json!({"layout":"gallery"}),
+        json!({"hidden":["star"]}),
+        json!({"hidden":["missing"]}),
+        json!({"order":["cost","cost"]}),
+        json!({"order":[]}),
+        json!({"actions":[]}),
+        json!({"script":"invalid"}),
+    ] {
+        doc["views"][0]["phone"] = bad;
+        assert!(parse(&doc).is_err());
+    }
+    let mut gallery = images();
+    gallery["views"][0]["tablet"] = json!({"hidden":["art"]});
+    assert!(parse(&gallery).is_err());
+    gallery["views"][0]["tablet"]["layout"] = json!("list");
+    assert!(parse(&gallery).is_ok());
+    gallery["views"][0]["tablet"]["hidden"] = json!(["art", "pass", "sources"]);
+    assert!(parse(&gallery).is_err());
+}
+
+#[test]
 fn gallery_appearance_round_trips_and_restores_without_changing_actions() {
     let mut doc = priced();
     doc["collections"][0]["fields"]
