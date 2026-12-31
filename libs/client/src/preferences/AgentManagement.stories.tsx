@@ -316,9 +316,24 @@ export const RegistryFailed = meta.story({
 });
 
 export const NoMatchingProviders = meta.story({
+  beforeEach() {
+    const catalog = window.tuki.agents.catalog;
+    window.tuki.agents.catalog = async () => [
+      ...(await catalog()),
+      { id: "harn", name: "Harn", version: "1.0.0", kind: "binary", description: "" },
+    ];
+  },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByText("Add an agent"));
     await expect(await canvas.findByRole("button", { name: "Update" })).toBeEnabled();
+    const icon = canvas.getByText("Harn").querySelector<SVGElement>(".agent-icon")!;
+    await expect(icon).toBeVisible();
+    await expect(icon).toHaveAttribute("aria-hidden", "true");
+    const image = new Image();
+    image.src = getComputedStyle(icon).maskImage.slice(5, -2);
+    await expect(image.src).toMatch(/^data:image\/svg\+xml/);
+    await image.decode();
+    await expect(canvas.getByText("Example").querySelector(".agent-icon circle")).toBeVisible();
     await userEvent.type(canvas.getByRole("searchbox"), "example");
     await expect(canvas.getByText("Example is already added.")).toBeVisible();
     await userEvent.clear(canvas.getByRole("searchbox"));

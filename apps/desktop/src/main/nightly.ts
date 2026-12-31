@@ -5,7 +5,7 @@ import { gt, valid } from "semver";
 import { z } from "zod";
 import { updateKey } from "./update-key.ts";
 
-export const releases = "https://github.com/yuvalb/tuki/releases";
+export const releases = "https://github.com/celium-io/tuki/releases";
 export function nightly(version: string) {
   return /^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+(?:\.\d+)?$/.test(version) && !!valid(version);
 }

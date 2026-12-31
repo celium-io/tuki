@@ -3,9 +3,23 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
-import type { AppDesign, AppRow, AppRowKey } from "@tuki/protocol";
+import type { AppBuilderFocus, AppDesign, AppRow, AppRowKey } from "@tuki/protocol";
 
-const [agent, model] = process.argv.slice(-2);
+const agent = process.argv.at(-1);
+let model = "Standard";
+const settings = () => ({
+  configOptions: [
+    {
+      id: "model",
+      type: "select",
+      name: "Model",
+      currentValue: model,
+      options: (agent === "Test reviewer" ? ["Standard"] : ["Standard", "Detailed"]).map(
+        (value) => ({ name: value, value }),
+      ),
+    },
+  ],
+});
 let builder = false;
 let server!: { name: string; url: string; headers: { value: string }[] };
 const send = (value: unknown) =>
@@ -49,7 +63,14 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (method === "session/new") {
     assert.equal(params.mcpServers.length, 1);
     server = params.mcpServers[0];
-    reply({ sessionId: "isolated" });
+    reply({ sessionId: "isolated", ...settings() });
+  } else if (method === "session/set_config_option") {
+    assert.equal(params.sessionId, "isolated");
+    assert.equal(params.configId, "model");
+    assert.equal(params.value, "Detailed");
+    assert.equal(agent, "Test assistant");
+    model = params.value;
+    reply(settings());
   } else if (method === "session/prompt") {
     const text = params.prompt[0].text;
     if (text === "/mcp") {
@@ -73,7 +94,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       );
     } else {
       const { view, selected, message, history, focus } = JSON.parse(text) as {
-        focus?: { view: string; field: string };
+        focus?: AppBuilderFocus;
         view: string;
         selected: AppRowKey[];
         message: string;
@@ -81,6 +102,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       };
       if (message === "Wait") continue;
       if (builder) {
+        if (message === "Make it better") {
+          say("Would you prefer a list or a gallery?");
+          reply({ stopReason: "end_turn" });
+          continue;
+        }
         const current = JSON.parse((await call("app_read_draft", {})).content[0].text)
           .definition as AppDesign | null;
         const definition: AppDesign = current ?? {
@@ -116,8 +142,15 @@ for await (const line of createInterface({ input: process.stdin })) {
           ],
         };
         if (current) {
-          if (message === "Enlarge this artwork") {
-            assert(focus);
+          if (message === "Hide the artwork here") {
+            assert(focus?.screen);
+            const target = definition.views.find((v) => v.id === focus.view)!;
+            const art = definition.collections
+              .find((c) => c.id === target.collection)!
+              .fields.find((f) => f.kind.type === "image")!;
+            target[focus.screen] = { ...target[focus.screen], layout: "list", hidden: [art.id] };
+          } else if (message === "Enlarge this artwork") {
+            assert(focus?.field);
             const target = definition.views.find((v) => v.id === focus.view);
             assert(target && target.fields.includes(focus.field));
             assert.equal(focus.field, "art");
@@ -130,17 +163,22 @@ for await (const line of createInterface({ input: process.stdin })) {
               imageSize: "large",
             };
           } else if (message === "Use a gallery") definition.views[0]!.layout = "gallery";
-          else definition.name = message;
+          else definition.name = message === "Preview and wait" ? "Work in progress" : message;
         }
         const preview = await call("app_preview_draft", { definition });
         assert.equal(JSON.parse(preview.content[0].text).sample.simulated, true);
+        if (message === "Preview and wait") continue;
         const result = await call("app_propose_draft", { definition });
         assert(!result.isError);
         if (message === "Fail") throw Error("Interrupted after proposal");
         say(
-          current
-            ? "Updated the design after " + history.length + " previous requests."
-            : "I made a list with room for artwork.",
+          agent +
+            " / " +
+            model +
+            " \u00b7 " +
+            (current
+              ? "Updated the design after " + history.length + " previous requests."
+              : "I made a list with room for artwork."),
         );
         reply({ stopReason: "end_turn" });
         continue;
@@ -181,7 +219,7 @@ for await (const line of createInterface({ input: process.stdin })) {
               }));
         const proposal = await call("app_propose_changes", { changes });
         assert(!proposal.isError);
-        if (message === "Both" && process.argv.length === 5) {
+        if (message === "Both" && process.argv.length === 4) {
           while (existsSync(process.argv[2]!)) await delay(20);
         }
       }

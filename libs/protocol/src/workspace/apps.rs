@@ -81,6 +81,40 @@ pub struct AppAppearance {
     pub sections: Vec<AppSection>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AppScreen {
+    Desktop,
+    Tablet,
+    Phone,
+}
+
+/// Only presentation can vary with the space available to the view.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppLayoutOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub layout: Option<AppLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub image_size: Option<AppImageSize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub spacing: Option<AppSpacing>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub alignment: Option<AppAlignment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub order: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hidden: Option<Vec<String>>,
+}
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
@@ -101,6 +135,15 @@ pub struct AppView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub appearance: Option<AppAppearance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub desktop: Option<AppLayoutOverride>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tablet: Option<AppLayoutOverride>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub phone: Option<AppLayoutOverride>,
     pub fields: Vec<AppField>,
     pub actions: Vec<AppAction>,
 }
@@ -423,11 +466,28 @@ pub struct AppViewSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub appearance: Option<AppAppearance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub desktop: Option<AppLayoutOverride>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tablet: Option<AppLayoutOverride>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub phone: Option<AppLayoutOverride>,
     pub fields: Vec<String>,
     pub actions: Vec<AppAction>,
 }
 
 impl AppViewSpec {
+    pub fn screen(&self, screen: AppScreen) -> Option<&AppLayoutOverride> {
+        match screen {
+            AppScreen::Desktop => self.desktop.as_ref(),
+            AppScreen::Tablet => self.tablet.as_ref(),
+            AppScreen::Phone => self.phone.as_ref(),
+        }
+    }
+
     pub fn visible(&self, id: &str) -> bool {
         self.fields.iter().any(|field| field == id)
     }
@@ -447,7 +507,12 @@ pub struct AppRevision {
 #[ts(export, export_to = "protocol.ts")]
 pub struct AppBuilderFocus {
     pub view: String,
-    pub field: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub screen: Option<AppScreen>,
 }
 
 #[derive(Serialize, Deserialize, TS)]
@@ -459,6 +524,11 @@ pub enum AppBuilderAction {
     },
     Suggest {
         target: Option<AppRevision>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        definition: Option<AppDesign>,
+        agent: String,
+        model: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         focus: Option<AppBuilderFocus>,
@@ -511,7 +581,7 @@ pub struct AppBuilderMessage {
 pub struct AppEditor {
     pub current: Option<AppDesign>,
     pub draft: Option<AppDesign>,
-    pub available: bool,
+    pub agents: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, TS)]
@@ -519,6 +589,13 @@ pub struct AppEditor {
 pub struct AppSuggestion {
     pub answer: String,
     pub definition: Option<AppDesign>,
+}
+
+#[derive(Clone, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppBuilderPreview {
+    pub id: String,
+    pub definition: AppDesign,
 }
 
 #[derive(Serialize, Deserialize, TS)]

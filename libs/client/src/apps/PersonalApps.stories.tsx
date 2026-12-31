@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ViewInspector } from "./VisualDesigner";
 import { AppChatPanel } from "./AppChatPanel";
 import { AppBuilder } from "./AppBuilder";
-import type { AppDesign, AppChat, AppCommand, AppView } from "@tuki/protocol";
+import type { AppDesign, AppChat, AppCommand, AppView, AppScreen } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { request, setupWorkspace } from "../../.storybook/workspace";
 import { useChats } from "../chat/store";
@@ -12,7 +12,7 @@ import { App } from "../app/App";
 import PersonalApps from "./PersonalApps";
 import { NewApp } from "./NewApp";
 import { Records, sampleLayout } from "./Records";
-import { fieldsFor } from "./design";
+import { fieldsFor, screenView } from "./design";
 
 const view: AppView = {
   id: "Gallery",
@@ -408,13 +408,11 @@ function builderScreen() {
 }
 export const BuilderPreview = meta.story({
   beforeEach() {
-    request
-      .mockResolvedValueOnce({ current: original, draft: null, available: true })
-      .mockResolvedValueOnce({
-        answer:
-          "I changed the opening layout to a gallery. Each item keeps its name and favorite button.",
-        definition: design,
-      });
+    request.mockResolvedValueOnce({
+      current: original,
+      draft: null,
+      agents: { Sample: ["Standard"] },
+    });
   },
   render: builderScreen,
   play: async ({ canvas, userEvent }) => {
@@ -423,16 +421,37 @@ export const BuilderPreview = meta.story({
       await canvas.findByLabelText("Message builder"),
       "Show the kit as a gallery",
     );
+    let finish!: (value: unknown) => void;
+    request.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
     await userEvent.click(canvas.getByRole("button", { name: "Send to builder" }));
+    const { action } = request.mock.calls.at(-1)![0] as { action: AppCommand };
+    if (action.type !== "builder" || action.action.type !== "suggest")
+      throw Error("Expected builder request");
+    const { id } = action.action;
+    useChats.setState({ builderPreview: { id, definition: design } });
+    await expect(await canvas.findByText("Previewing changes…")).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Live preview" })).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Save draft" })).toBeNull();
+    finish({
+      answer:
+        "I changed the opening layout to a gallery. Each item keeps its name and favorite button.",
+      definition: design,
+    });
     await expect(await canvas.findByText("Simulated data")).toBeVisible();
     await expect(await canvas.findByText(/I changed the opening layout/)).toBeVisible();
+    await expect(useChats.getState().builderPreview).toBeUndefined();
+    await expect(canvas.queryByText(/Save or reset the changes/)).toBeNull();
     await expect(canvas.getByRole("button", { name: "Save draft" })).toBeEnabled();
     await expect(canvas.queryByRole("button", { name: "Publish app" })).toBeNull();
   },
 });
 export const EditDesign = meta.story({
   beforeEach() {
-    request.mockResolvedValue({ current: design, draft: null, available: false });
+    request.mockResolvedValue({ current: design, draft: null, agents: {} });
   },
   render: builderScreen,
   play: async ({ canvas, userEvent }) => {
@@ -452,10 +471,25 @@ export const EditDesign = meta.story({
 });
 export const VisualDesigner = meta.story({
   beforeEach() {
-    request.mockResolvedValue({ current: design, draft: null, available: false });
+    request.mockResolvedValue({ current: design, draft: null, agents: {} });
   },
   render: builderScreen,
   play: async ({ canvas, userEvent }) => {
+    await userEvent.selectOptions(await canvas.findByLabelText("Layout for Gallery"), "phone");
+    const artwork = canvas.getByRole("checkbox", { name: "Show Artwork" });
+    await userEvent.click(artwork);
+    await expect(artwork).not.toBeChecked();
+    await expect(canvas.getByLabelText("View type")).toHaveValue("list");
+    await expect(canvas.queryByRole("button", { name: "Arrange Artwork in sample 1" })).toBeNull();
+    await userEvent.selectOptions(canvas.getByLabelText("Spacing"), "relaxed");
+    await userEvent.selectOptions(canvas.getByLabelText("Spacing"), "");
+    await expect(canvas.queryByText(/Phone · Spacing/)).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Desktop" }));
+    await expect(canvas.getByRole("button", { name: "Arrange Artwork in sample 1" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Phone" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Reset Phone layout" }));
+    await expect(canvas.queryByRole("button", { name: "Save draft" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Shared" }));
     await userEvent.click(
       await canvas.findByRole("button", { name: "Arrange Favorite in sample 1 · Yes" }),
     );
@@ -471,6 +505,7 @@ export const VisualDesigner = meta.story({
   },
 });
 function NarrowInspector() {
+  const [screen, customize] = useState<AppScreen>();
   const [app, setApp] = useState(design);
   const [field, pick] = useState("title");
   const active = app.views.at(-1)!;
@@ -479,10 +514,12 @@ function NarrowInspector() {
       <div className="apps-content apps-builder">
         <div className="apps-main">
           <h3>{active.id} · Simulated data</h3>
-          {sampleLayout({ ...active, fields: fieldsFor(app, active) })}
+          {sampleLayout(screenView({ ...active, fields: fieldsFor(app, active) }, screen))}
         </div>
         <div className="apps-inspector">
           <ViewInspector
+            screen={screen}
+            customize={customize}
             key={active.id}
             design={app}
             view={active}
@@ -522,7 +559,7 @@ export const PhoneArrange = meta.story({
 export const RecoverDesign = meta.story({
   beforeEach() {
     request
-      .mockResolvedValueOnce({ current: design, draft: original, available: false })
+      .mockResolvedValueOnce({ current: design, draft: original, agents: {} })
       .mockResolvedValue({
         drafts: [{ name: "Weekend kit", revision: 2 }],
         versions: [{ version: 1, created: 1704196800000 }],
@@ -539,7 +576,7 @@ export const RecoverDesign = meta.story({
 
 export const BuilderUnavailable = meta.story({
   beforeEach() {
-    request.mockResolvedValue({ current: null, draft: null, available: false });
+    request.mockResolvedValue({ current: null, draft: null, agents: {} });
   },
   render: () => (
     <div className="personal-apps">
@@ -559,7 +596,7 @@ export const BuilderUnavailable = meta.story({
 export const BuilderFailure = meta.story({
   beforeEach() {
     request
-      .mockResolvedValueOnce({ current: design, draft: null, available: true })
+      .mockResolvedValueOnce({ current: design, draft: null, agents: { Sample: ["Standard"] } })
       .mockRejectedValueOnce(Error("Builder request failed. Your draft is unchanged."));
   },
   render: builderScreen,
@@ -577,7 +614,7 @@ export const PhoneRestore = meta.story({
   tags: ["phone"],
   beforeEach() {
     request
-      .mockResolvedValueOnce({ current: design, draft: null, available: false })
+      .mockResolvedValueOnce({ current: design, draft: null, agents: {} })
       .mockResolvedValueOnce({
         drafts: [],
         versions: [

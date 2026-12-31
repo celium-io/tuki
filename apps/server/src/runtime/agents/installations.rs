@@ -30,9 +30,11 @@ impl Data {
     }
 
     pub(in crate::runtime) fn agent_in_use(&self, id: &str) -> bool {
-        self.threads
-            .values()
-            .any(|t| runs(&t.meta.provider, id) && t.live.is_some())
+        self.app_agent_in_use(id)
+            || self
+                .threads
+                .values()
+                .any(|t| runs(&t.meta.provider, id) && t.live.is_some())
     }
 
     fn check_disconnected(&self, id: &str) -> Result<()> {
@@ -57,6 +59,7 @@ impl Data {
             .await?;
         self.models.forget_provider(&id);
         self.agents[&id] = agent;
+        self.apps_revision = uuid();
         Ok(())
     }
 }
@@ -73,6 +76,9 @@ impl Hub {
         let mut current = d.agents[&id].clone();
         if current["enabled"] == enabled {
             return Ok(d.installed());
+        }
+        if !enabled && d.app_agent_in_use(&id) {
+            return Err("Stop the active app request before disabling this agent.".into());
         }
         if !enabled
             && d.workflows
@@ -174,6 +180,7 @@ impl Hub {
             .as_object_mut()
             .expect("registered agent")
             .remove(&id);
+        d.apps_revision = uuid();
         self.notify();
         Ok(d.installed())
     }

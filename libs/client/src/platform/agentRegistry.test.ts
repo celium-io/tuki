@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { detectedAction, localAgent } from "./agentRegistry.ts";
+import {
+  detectedAction,
+  localAgent,
+  providerIdForRelease,
+  registryIconId,
+} from "./agentRegistry.ts";
+
+test("catalog entries, installations and additional accounts share an ACP icon", () => {
+  for (const release of ["claude-acp", "codex-acp", "example", "registry-example"]) {
+    for (const id of [providerIdForRelease(release), "registry-" + release]) {
+      assert.equal(registryIconId(id), release);
+      assert.equal(registryIconId(id + "~12345678"), release);
+    }
+  }
+  assert.equal(registryIconId("registry-claude-agent-acp"), "claude-acp");
+  assert.equal(registryIconId("example"), undefined);
+});
 
 test("local and registry accounts use the same agent capabilities", () => {
   for (const id of ["claude", "codex"]) {

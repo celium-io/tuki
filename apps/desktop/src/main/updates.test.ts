@@ -66,13 +66,13 @@ async function setup(t: TestContext, platform: "linux" | "win32") {
   const sha512 = createHash("sha512").update("example").digest("base64");
   const fetch = t.mock.method(globalThis, "fetch", async (url: string) => {
     const { version } = release;
-    if (url.startsWith("https://api.github.com/"))
+    if (url === "https://api.github.com/repos/celium-io/tuki/releases?per_page=30")
       return Response.json([
         { tag_name: "v" + version, immutable: true, draft: false, prerelease: true },
       ]);
     assert.equal(
       url,
-      "https://github.com/yuvalb/tuki/releases/download/v" + version + "/nightly.json",
+      "https://github.com/celium-io/tuki/releases/download/v" + version + "/nightly.json",
     );
     const name =
       platform === "linux"

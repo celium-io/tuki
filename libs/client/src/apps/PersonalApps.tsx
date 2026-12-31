@@ -1,9 +1,10 @@
 import { Fragment, useId, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, FilePenLine, LayoutGrid, MessageCircle, Plus } from "lucide-react";
 import type { AppCommand, AppReceipt, AppSummary } from "@tuki/protocol";
+import type { Recipient } from "./AppAgent";
 import { editorDrafts } from "../host/editorDrafts";
 import { useHost } from "../host/host";
-import { AppBuilder, useDesignDraft, useBuilderPrompt } from "./AppBuilder";
+import { AppBuilder, useDesignDraft, useBuilderPrompt, useConversation } from "./AppBuilder";
 import { NewApp, useAppSetup } from "./NewApp";
 import { AppChatPanel } from "./AppChatPanel";
 import type { Picked } from "./recordLabel";
@@ -12,7 +13,12 @@ import { usePage, useWrite } from "./requests";
 import "./apps.css";
 
 type ChatSelection = { picked: Picked[]; rejected?: boolean };
-const useAppDraft = editorDrafts<{ text: string; selection: ChatSelection; edit: symbol }>();
+const useAppDraft = editorDrafts<{
+  text: string;
+  recipient: Recipient;
+  selection: ChatSelection;
+  edit: symbol;
+}>();
 
 type Selection = AppReceipt & { draft: boolean; builder?: boolean };
 
@@ -90,8 +96,9 @@ export default function PersonalApps() {
 function useResumeBuilder(id: string, onClick: () => void, context?: string, disabled = false) {
   const [local] = useDesignDraft(id);
   const [prompt] = useBuilderPrompt(id);
+  const [conversation] = useConversation(id);
   const label = useId();
-  if (!local && !prompt) return null;
+  if (!local && !prompt && !(id === "new" && conversation)) return null;
   return (
     <button
       className="apps-open apps-resume"
@@ -113,7 +120,9 @@ function useResumeBuilder(id: string, onClick: () => void, context?: string, dis
             ? prompt
               ? "Unsaved design and unsent message"
               : "Unsaved design"
-            : "Unsent message"}{" "}
+            : prompt
+              ? "Unsent message"
+              : "Builder chat"}{" "}
           in this window
         </small>
       </span>
@@ -368,13 +377,15 @@ function Workspace({
         <AppChatPanel
           openLatest={openLatest}
           text={draftValue?.text ?? ""}
-          draft={(text, expected) => {
+          recipient={draftValue?.recipient}
+          draft={(text, recipient, expected) => {
             if (expected !== undefined) {
               // An automatic revision warning is still the submitted edit.
               const current = currentDraft();
               if (current?.edit === draftValue?.edit) saveDraft(undefined, current);
               // Retain the selection for follow-up questions. A stale row must be reselected.
-            } else saveDraft(text ? { text, selection: picks, edit: Symbol() } : undefined);
+            } else
+              saveDraft(text ? { text, recipient, selection: picks, edit: Symbol() } : undefined);
           }}
           app={id}
           published={published}

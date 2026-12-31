@@ -115,7 +115,7 @@ impl Drop for RemoteTask {
 struct Data {
     jobs: Arc<Jobs>,
     apps_revision: String,
-    app_builder: Option<(String, tokio::sync::oneshot::Sender<()>)>,
+    app_builder: Option<apps::BuilderTurn>,
     app_chats: HashMap<String, apps::Turn>,
     resource_revision: String,
     git_revisions: HashMap<String, String>,

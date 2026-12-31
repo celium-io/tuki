@@ -1,5 +1,5 @@
-import { useLayoutEffect, useState, type ReactNode } from "react";
-import { fieldName } from "./design";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { fieldName, screenFor, screenView } from "./design";
 import * as Dialog from "@radix-ui/react-dialog";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import {
@@ -183,6 +183,21 @@ type Props = {
   };
 };
 export function Records({ app, published, view, unavailable, selection, openLatest }: Props) {
+  const bar = useRef<HTMLDivElement>(null);
+  const [screen, setScreen] = useState<ReturnType<typeof screenFor>>();
+  const adaptive = !!(view.desktop || view.tablet || view.phone);
+  useLayoutEffect(() => {
+    if (!adaptive) return;
+    const pane = bar.current!.parentElement!;
+    const measure = (width: number) => {
+      if (width > 0) setScreen(screenFor(width));
+    };
+    measure(pane.getBoundingClientRect().width);
+    const observer = new ResizeObserver(([entry]) => measure(entry!.contentRect.width));
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [adaptive]);
+  const display = screenView(view, screen);
   const [trash, showBin] = useState(false);
   const [pages, setPages] = useState<AppRowKey[]>([]);
   const [editing, setEditing] = useState<AppRow | "new">();
@@ -335,7 +350,7 @@ export function Records({ app, published, view, unavailable, selection, openLate
   }
   return (
     <>
-      <div className="apps-bar">
+      <div className="apps-bar" ref={bar} data-adaptive={adaptive || undefined}>
         <h3>{trash ? "Bin" : "Records"}</h3>
         <div className="apps-buttons">
           {can("delete") && (
@@ -387,10 +402,10 @@ export function Records({ app, published, view, unavailable, selection, openLate
       {!!data?.items.length && (
         <RecordLayout
           items={data.items}
-          view={view}
+          view={display}
           cell={(row, field) => {
             const content = cell(row, field);
-            const reference = field === view.fields[0] && references.get(row.id);
+            const reference = field === display.fields[0] && references.get(row.id);
             if (!reference) return content;
             return (
               <>
@@ -535,6 +550,7 @@ function RecordLayout({
 // No record query or live controls are mounted for simulated designs.
 export type PreviewTools = {
   selected?: string;
+  changed?: ReadonlySet<string>;
   pick: (id: string) => void;
   move: (from: string, to: string) => void;
 };
@@ -589,6 +605,8 @@ export function sampleLayout(view: AppView, tools?: PreviewTools) {
           <button
             type="button"
             className="apps-element"
+            data-changed={tools.changed?.has(f.id) || undefined}
+            aria-description={tools.changed?.has(f.id) ? "Changed in this preview" : undefined}
             draggable
             title={"Arrange " + name}
             aria-label={"Arrange " + name + " in sample " + row.revision + value}

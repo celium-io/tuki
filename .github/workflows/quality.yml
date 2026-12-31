@@ -1,6 +1,9 @@
 name: Quality
 
 on:
+  merge_group:
+    branches: [main]
+    types: [checks_requested]
   pull_request:
     branches: [main]
   push:
@@ -16,7 +19,7 @@ permissions:
 
 concurrency:
   group: quality-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot' || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' }}
   queue: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && 'max' || 'single' }}
 
 env:
@@ -67,7 +70,7 @@ jobs:
           fi
       - id: plan
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || steps.baseline.outputs.sha }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || steps.baseline.outputs.sha }}
         run: node .github/quality/plan.ts
 
   repository:
@@ -417,6 +420,25 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           RESULT: ${{ needs.mutation-cases.result }}
         run: test "$PLAN/$RESULT" = success/success
+
+  # The title is checked separately at PR admission so edits never restart Quality.
+  merge-ready:
+    needs: [plan, verify, coverage, mutations, mutation-cases]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the planned checks on this revision
+        env:
+          READY: >-
+            ${{ needs.plan.result == 'success' && needs.verify.result == 'success' &&
+            needs.plan.outputs.coverage != '' && needs.plan.outputs.mutations != '' &&
+            ((needs.plan.outputs.coverage == 'none' && needs.coverage.result == 'skipped') ||
+            (needs.plan.outputs.coverage != 'none' && needs.coverage.result == 'success')) &&
+            ((needs.plan.outputs.mutations == '[]' && needs['mutation-cases'].result == 'skipped') ||
+            (needs.plan.outputs.mutations != '[]' && needs['mutation-cases'].result == 'success')) &&
+            (needs.mutations.result == 'skipped' || needs.mutations.result == 'success') }}
+        run: test "$READY" = true
 
   nightly:
     needs: [verify, coverage, mutations]

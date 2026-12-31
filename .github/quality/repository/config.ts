@@ -63,12 +63,14 @@ export interface Workflow {
     schedule: unknown[];
     push: { branches: string[]; paths: string[] };
     pull_request: { branches: string[] };
+    merge_group: { branches: string[]; types: string[] };
   };
   env: Record<string, string>;
   jobs: Record<
     | "groups"
     | "sites"
     | "verify"
+    | "merge-ready"
     | "plan"
     | "repository"
     | "licenses"

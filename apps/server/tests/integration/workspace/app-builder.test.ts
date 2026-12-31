@@ -18,6 +18,7 @@ test("the builder stages only an editable design and recovery never rewinds reco
     viewer.request({ type: "apps", action: { type: "builder", action } });
   const open = (target: { app: string; revision: number } | null) =>
     build({ type: "open", target });
+  const choice = { agent: "Test assistant", model: "Detailed" };
   const ask = (
     text: string,
     target: { app: string; revision: number } | null = null,
@@ -25,6 +26,7 @@ test("the builder stages only an editable design and recovery never rewinds reco
   ) =>
     build({
       type: "suggest",
+      ...choice,
       id,
       target,
       text,
@@ -33,13 +35,31 @@ test("the builder stages only an editable design and recovery never rewinds reco
   const list = () => request({ type: "apps", action: { type: "list", after: null } });
   await assert.rejects(open(null), /Apps/);
   await request({ type: "preferences", changes: { labApps: true } });
-  assert.equal((await open(null)).available, false);
+  assert.deepEqual((await open(null)).agents, {});
   await assert.rejects(ask("Create"), /verified/);
   process.env.TUKI_TEST_APP_COMMAND = JSON.stringify([process.execPath, appPeer]);
   t.after(() => {
     delete process.env.TUKI_TEST_APP_COMMAND;
   });
   await restartAfter(0);
+  assert.deepEqual((await open(null)).agents, {
+    "Test assistant": ["Standard", "Detailed"],
+    "Test reviewer": ["Standard"],
+  });
+  for (const agent of ["Test reviewer", "unknown"]) {
+    await assert.rejects(
+      build({
+        type: "suggest",
+        id: crypto.randomUUID(),
+        target: null,
+        text: "Make a list",
+        history: [],
+        agent,
+        model: "Detailed",
+      }),
+      /verified/,
+    );
+  }
   const other = await connect(undefined, true);
   t.after(() => other.close());
   const id = crypto.randomUUID();
@@ -54,9 +74,58 @@ test("the builder stages only an editable design and recovery never rewinds reco
   await request({ type: "preferences", changes: { labApps: true } });
   await assert.rejects(ask("Fail"), /failed/);
   const suggestion = await ask("Make a list");
+  assert.match(suggestion.answer, /Test assistant \/ Detailed/);
   assert.ok(!JSON.stringify(other.views).includes("Trail supplies"));
   const definition = suggestion.definition!;
   assert.equal(definition.name, "Trail supplies");
+  const followUp = {
+    type: "suggest",
+    ...choice,
+    id: crypto.randomUUID(),
+    target: null,
+    definition: { ...definition, name: "Travel kit" },
+    history: [],
+    text: "Use a gallery",
+  } satisfies AppBuilderAction;
+  const gallery = await build(followUp);
+  assert.equal(gallery.definition?.name, "Travel kit");
+  assert.equal(gallery.definition?.views[0]?.layout, "gallery");
+  const question = await build({ ...followUp, id: crypto.randomUUID(), text: "Make it better" });
+  assert.match(question.answer, /list or a gallery/);
+  assert.equal(question.definition, null);
+  const previewId = crypto.randomUUID();
+  const held = assert.rejects(
+    build({ ...followUp, id: previewId, text: "Preview and wait" }),
+    /stopped/,
+  );
+  await t.waitFor(
+    () =>
+      assert.ok(
+        primary.views.some(
+          (v) =>
+            v.builderPreview?.id === previewId &&
+            v.builderPreview.definition.name === "Work in progress",
+        ),
+      ),
+    { timeout: 5000 },
+  );
+  assert.ok(!JSON.stringify(other.views).includes("Work in progress"));
+  await build({ type: "stop", id: previewId });
+  await held;
+  assert.deepEqual(await list(), []);
+  await assert.rejects(
+    requestRaw({
+      type: "apps",
+      action: {
+        type: "builder",
+        action: {
+          ...followUp,
+          definition: { ...definition, script: "invalid" },
+        },
+      },
+    }),
+    /Invalid/,
+  );
   assert.deepEqual(await list(), []);
   await assert.rejects(
     requestRaw({
@@ -81,9 +150,35 @@ test("the builder stages only an editable design and recovery never rewinds reco
   const publish = (revision: number) =>
     request({ type: "apps", action: { type: "publish", ...at(revision) } });
   await publish(1);
+  const incompatible = structuredClone(definition);
+  incompatible.collections[0]!.fields[1]!.kind = { type: "text" };
+  await assert.rejects(
+    build({ ...followUp, target: at(2), definition: incompatible, text: "Rename" }),
+    /stored field removed or changed/,
+  );
+  const extended = structuredClone(definition);
+  extended.collections[0]!.fields.push({
+    id: "notes",
+    label: "Notes",
+    kind: { type: "text" },
+    required: false,
+  });
+  extended.views[0]!.fields.push("notes");
+  const scopedEdit = await build({
+    ...followUp,
+    id: crypto.randomUUID(),
+    target: at(2),
+    definition: extended,
+    focus: { view: "List", field: "notes", screen: "phone" },
+    text: "Hide the artwork here",
+  });
+  assert.deepEqual(scopedEdit.definition?.collections, extended.collections);
+  assert.deepEqual(scopedEdit.definition?.views[0]?.phone?.hidden, ["art"]);
+  assert.deepEqual((await open(at(2))).current, definition);
   const point = (field: string, revision = 2) =>
     build({
       type: "suggest",
+      ...choice,
       id: crypto.randomUUID(),
       target: at(revision),
       history: [],
@@ -94,6 +189,25 @@ test("the builder stages only an editable design and recovery never rewinds reco
   await assert.rejects(point("missing"), /visible/);
   const enlarged = (await point("art")).definition!;
   assert.equal(enlarged.views[0]?.appearance?.imageSize, "large");
+  const phone = (text: string, field?: string, revision = 2) =>
+    build({
+      type: "suggest",
+      ...choice,
+      id: crypto.randomUUID(),
+      target: at(revision),
+      history: [],
+      text,
+      focus: { view: "List", screen: "phone", field },
+    });
+  const scoped = (await phone("Hide the artwork here")).definition!;
+  assert.deepEqual(scoped.views[0], {
+    ...definition.views[0],
+    phone: { layout: "list", hidden: ["art"] },
+  });
+  await assert.rejects(phone("Enlarge this artwork", "art"), /selected layout/);
+  await assert.rejects(phone("Rename everything"), /selected layout/);
+  assert.ok(!primary.views.some((v) => v.builderPreview?.definition.name === "Rename everything"));
+  await assert.rejects(phone("Hide the artwork here", "missing"), /visible/);
   assert.equal((await open(at(2))).draft, null);
   for (const change of [
     { corner: "title" },
@@ -121,9 +235,12 @@ test("the builder stages only an editable design and recovery never rewinds reco
   const proposal = await ask("Use a gallery", at(2));
   assert.equal(proposal.definition?.views[0]?.layout, "gallery");
   assert.equal((await open(at(2))).draft, null);
+  proposal.definition!.views[0]!.phone = scoped.views[0]!.phone;
   await build({ type: "save", target: at(2), definition: proposal.definition! }, other);
+  await assert.rejects(phone("Enlarge this artwork", "art", 3), /visible/);
+  await assert.rejects(phone("Hide the artwork here"), /changed/);
   await assert.rejects(build({ type: "save", target: at(2), definition }), /changed/);
-  await assert.rejects(ask("Stale", at(2)), /failed/);
+  await assert.rejects(ask("Stale", at(2)), /App changed/);
   await build({
     type: "save",
     target: at(3),
@@ -144,6 +261,13 @@ test("the builder stages only an editable design and recovery never rewinds reco
     assert.notEqual(invalid, encoded);
     await assert.rejects(
       primary.requestRaw(save, (raw) => raw.replace(encoded, invalid)),
+      /Invalid app definition/,
+    );
+    await assert.rejects(
+      primary.requestRaw(
+        { type: "apps", action: { type: "builder", action: { ...followUp, definition } } },
+        (raw) => raw.replace(encoded, invalid),
+      ),
       /Invalid app definition/,
     );
   }
@@ -197,6 +321,11 @@ test("the builder stages only an editable design and recovery never rewinds reco
   await assert.rejects(build({ type: "save", target: at(9), definition }), /stored field/);
   await build({ type: "save", target: at(9), definition: next });
   await publish(10);
+  await restartAfter(0);
+  const saved = (await open(at(11))).current!;
+  assert.deepEqual(saved.views[0]?.phone, { layout: "list", hidden: ["art"] });
+  assert.equal(saved.views[0]?.layout, "gallery");
+  assert.deepEqual(saved.views[0]?.fields, next.views[0]?.fields);
   const rows = await request({
     type: "apps",
     action: {

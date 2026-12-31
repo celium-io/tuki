@@ -412,6 +412,7 @@ test("only deterministic builds, static checks and audited units can resume", as
     "apps/docs/tsconfig.json",
     "apps/docs/moved.ts",
     "apps/docs/sidebar.ts",
+    "libs/client/src/agents/registryIcons/**/*",
     "e2e/tsconfig.json",
     "e2e/moon.yml",
   ])

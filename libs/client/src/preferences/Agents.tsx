@@ -313,7 +313,7 @@ export function Agents() {
                 <div>
                   <div className="agent-summary">
                     <strong>
-                      <AgentIcon provider={entry.id} /> {entry.name}
+                      <AgentIcon provider={providerIdForRelease(entry.id)} /> {entry.name}
                     </strong>
                     <small>
                       {entry.version}

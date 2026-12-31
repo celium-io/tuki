@@ -11,6 +11,8 @@ use std::sync::{
 };
 use std::time::Duration;
 
+mod agents;
+pub(crate) use agents::{Selection, agents};
 mod builder;
 mod query;
 mod writes;
@@ -45,6 +47,7 @@ impl Role {
 }
 
 pub(super) struct Grant {
+    editor: Option<Editor>,
     store: Store,
     role: Role,
     active: AtomicBool,
@@ -53,6 +56,13 @@ pub(super) struct Grant {
     pages: tokio::sync::Mutex<query::Pages>,
     settings: std::sync::OnceLock<Settings>,
     pending: std::sync::Mutex<Option<Plan>>,
+}
+
+pub(crate) struct Editor {
+    pub definition: Option<crate::app_definition::Definition>,
+    pub id: String,
+    pub screen: Option<(String, tuki_protocol::AppScreen)>,
+    pub preview: tokio::sync::watch::Sender<Option<tuki_protocol::AppBuilderPreview>>,
 }
 
 impl Grant {
@@ -78,7 +88,9 @@ impl Grant {
 
     async fn read(&self) -> Result<Value, &'static str> {
         match &self.role {
-            Role::NewApp => Ok(json!({"definition":null})),
+            Role::NewApp => {
+                Ok(json!({"definition":self.editor.as_ref().and_then(|e| e.definition.as_ref())}))
+            }
             Role::Assistant { id, published } => {
                 let AppResult::Definition(definition) = self
                     .store
@@ -108,7 +120,13 @@ impl Grant {
                 if app.revision != *revision {
                     return Err(DENIED);
                 }
-                Ok(json!({"revision":revision,"definition":app.draft.or(app.current)}))
+                let design = self
+                    .editor
+                    .as_ref()
+                    .and_then(|e| e.definition.as_ref())
+                    .or(app.draft.as_ref())
+                    .or(app.current.as_ref());
+                Ok(json!({"revision":revision,"definition":design}))
             }
         }
     }
@@ -204,8 +222,9 @@ impl Drop for Access<'_> {
 }
 
 impl Tools {
-    fn app(&self, store: Store, role: Role) -> Access<'_> {
+    fn app(&self, store: Store, role: Role, editor: Option<Editor>) -> Access<'_> {
         let grant = Arc::new(Grant {
+            editor,
             store,
             role,
             active: AtomicBool::new(false),
@@ -229,30 +248,36 @@ pub(crate) struct ChatTurn {
     pub revision: i64,
     pub view: String,
     pub selection: Vec<tuki_protocol::AppRowKey>,
-    pub command: Vec<String>,
 }
 
-/// Run one fresh provider session. The trusted caller chooses the app and role.
-/// Dropping this future cancels the request. No provider session ID is returned.
-pub async fn ask(
+#[cfg(test)]
+async fn ask(
     state: &AppState,
     provider: &str,
     role: Role,
     prompt: String,
 ) -> Result<Answer, &'static str> {
-    run(state, provider, role, prompt, None, None)
-        .await?
-        .finish()
-        .await
+    run(
+        state,
+        Selection::fixture(provider),
+        role,
+        prompt,
+        None,
+        None,
+    )
+    .await?
+    .finish()
+    .await
 }
 
 pub(crate) async fn chat(
     state: &AppState,
     role: Role,
     prompt: String,
+    selection: Selection,
     turn: ChatTurn,
 ) -> Result<Prepared, &'static str> {
-    run(state, "scripted", role, prompt, Some(turn), None).await
+    run(state, selection, role, prompt, Some(turn), None).await
 }
 
 /// Builder conversations return an editable suggestion. Only a separate viewer
@@ -261,12 +286,13 @@ pub(crate) async fn suggest(
     state: &AppState,
     role: Role,
     prompt: String,
-    command: Vec<String>,
+    selection: Selection,
+    editor: Editor,
 ) -> Result<tuki_protocol::AppSuggestion, &'static str> {
     if matches!(role, Role::Assistant { .. }) {
         return Err(DENIED);
     }
-    let prepared = run(state, "scripted", role, prompt, None, Some(command)).await?;
+    let prepared = run(state, selection, role, prompt, None, Some(editor)).await?;
     let grant = prepared.grant;
     if grant.refused.load(Ordering::Acquire) {
         return Err(DENIED);
@@ -291,22 +317,19 @@ pub(crate) async fn suggest(
 
 async fn run(
     state: &AppState,
-    provider: &str,
+    selection: Selection,
     role: Role,
     prompt: String,
-    mut turn: Option<ChatTurn>,
-    builder: Option<Vec<String>>,
+    turn: Option<ChatTurn>,
+    editor: Option<Editor>,
 ) -> Result<Prepared, &'static str> {
-    if prompt.trim().is_empty()
-        || prompt.len() > 32_000
-        || (turn.is_none()
-            && builder.is_none()
-            && !matches!(tuki_protocol::agent_of(provider), "claude" | "codex"))
-    {
+    if prompt.trim().is_empty() || prompt.len() > 32_000 {
         return Err(DENIED);
     }
     let url = state.mcp_url.clone().ok_or(DENIED)?;
-    let access = state.tools.app(state.storage.clone().ok_or(DENIED)?, role);
+    let access = state
+        .tools
+        .app(state.storage.clone().ok_or(DENIED)?, role, editor);
     let mut shutdown = state.shutdown.clone();
     let deadline = std::time::Instant::now() + Duration::from_secs(120);
     let grant = access.grant.clone();
@@ -314,33 +337,23 @@ async fn run(
         grant.load_settings().await?;
         grant.read().await?;
         let folder = Folder::new()?;
-        let mut launch = if let Some(command) = builder {
-            if !cfg!(debug_assertions) || !grant.is_builder() {
-                return Err(DENIED);
-            }
-            crate::base_launch(state, folder.0.clone(), command)
-        } else if let Some(turn) = turn.as_mut() {
-            if !cfg!(debug_assertions)
-                || grant.settings.get().ok_or(DENIED)?.revision != turn.revision
-            {
-                return Err(DENIED);
-            }
-            // Only the explicit test command. Never fall through to a configured account.
-            crate::base_launch(state, folder.0.clone(), std::mem::take(&mut turn.command))
-        } else {
-            crate::adapter_launch(state, provider, folder.0.clone())
-                .await
-                .map_err(|_| DENIED)?
-                .ok_or(DENIED)?
-        };
+        if let Some(turn) = &turn
+            && (grant.is_builder() || grant.settings.get().ok_or(DENIED)?.revision != turn.revision)
+        {
+            return Err(DENIED);
+        }
+        let mut launch = selection.launch(state, folder.0.clone()).await?;
         launch.mcp = Some((url, access.token.clone()));
+        let selected = &selection;
         let ready = async move {
             access.grant.read().await?;
+            selected.recheck(state).await?;
             access.grant.active.store(true, Ordering::Release);
             Ok(access)
         };
         let answer = agent::apps::ask(
             launch,
+            &selection.model,
             prompt,
             ready,
             grant.refused.clone(),

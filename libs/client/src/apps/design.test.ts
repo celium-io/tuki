@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AppDesign } from "@tuki/protocol";
-import { changes, moveSection, reviseView, visualView } from "./design.ts";
+import {
+  changes,
+  designKey,
+  moveSection,
+  reviseView,
+  visualView,
+  reconcileScreens,
+  screenFor,
+  screenView,
+  setScreen,
+  defaults,
+} from "./design.ts";
 
 const design: AppDesign = {
   name: "Field notes",
@@ -27,6 +38,65 @@ const design: AppDesign = {
     },
   ],
 };
+
+test("width overrides inherit independently and never remove editable fields or toggles", () => {
+  assert.deepEqual([320, 559.9, 560, 899.9, 900, 1300].map(screenFor), [
+    "phone",
+    "phone",
+    "tablet",
+    "tablet",
+    "desktop",
+    "desktop",
+  ]);
+  const next = structuredClone(design);
+  const view = next.views[0]!;
+  view.appearance = {
+    ...defaults,
+    spacing: "relaxed",
+    sections: [
+      { start: 0, title: "First" },
+      { start: 1, title: "Next" },
+    ],
+  };
+  view.tablet = { order: ["b"], alignment: "end" };
+  view.phone = { layout: "list", hidden: ["b"] };
+  const source = { ...view, fields: next.collections[0]!.fields };
+  assert.equal(screenView(source, "desktop"), source);
+  const tablet = screenView(source, "tablet");
+  assert.deepEqual(
+    tablet.fields.map((f) => f.id),
+    ["b", "a"],
+  );
+  assert.equal(tablet.appearance?.spacing, "relaxed");
+  assert.equal(tablet.appearance?.alignment, "end");
+  const phone = screenView(source, "phone");
+  assert.deepEqual(phone.appearance?.sections, [{ start: 0, title: "First" }]);
+  assert.equal(phone.layout, "list");
+  assert.equal(phone.actions, source.actions);
+  assert.deepEqual(view.fields, ["a", "b"]);
+  assert.ok(changes(design, next).includes("Main · Phone · Hidden fields → Favorite (b)"));
+  assert.equal(setScreen(view, "tablet", {}).tablet, undefined);
+  const fixed = reconcileScreens(next, { ...view, fields: ["a"] });
+  assert.deepEqual(fixed.phone, { layout: "list" });
+  assert.deepEqual(fixed.tablet, { alignment: "end" });
+  assert.deepEqual(
+    reconcileScreens(next, { ...view, actions: [{ type: "toggle", field: "b" }] }).phone,
+    { layout: "list" },
+  );
+});
+
+test("recreating an override in another key order clears the edit without ignoring field order", () => {
+  const old = structuredClone(design);
+  old.views[0] = { phone: { order: ["b", "a"], spacing: "compact" }, ...old.views[0]! };
+  const next = structuredClone(old);
+  next.views[0] = setScreen(setScreen(next.views[0]!, "phone", {}), "phone", {
+    spacing: "compact",
+    order: ["b", "a"],
+  });
+  assert.equal(designKey(old), designKey(next));
+  next.views[0].phone!.order!.reverse();
+  assert.notEqual(designKey(old), designKey(next));
+});
 
 test("a design review distinguishes identical labels and exposes newly allowed actions", () => {
   const next = structuredClone(design);

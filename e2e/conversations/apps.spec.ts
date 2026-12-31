@@ -210,6 +210,10 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
   await message.fill("Mark this as a favorite");
   const expand = page.getByLabel("Allow changes across the app for this message");
   await expand.check();
+  await page.getByLabel("App model").selectOption("Standard");
+  await expect(expand).not.toBeChecked();
+  await page.getByLabel("App model").selectOption("Detailed");
+  await expand.check();
   await message.fill("Mark only this as a favorite");
   await expect(expand).not.toBeChecked();
   await message.fill("Mark this as a favorite");
@@ -218,7 +222,7 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
   await button(page, "App chat").click();
   await expect(message).toHaveValue("Mark this as a favorite");
   await expect(expand).not.toBeChecked();
-  await page.getByLabel("App model").selectOption("Detailed");
+  await expect(page.getByLabel("App model")).toHaveValue("Detailed");
   await button(page, "Send app message").click();
   await expect(button(page, "Approve changes")).toBeVisible();
   await expect(page.getByText(/I found the trail map/)).toBeVisible();
@@ -524,6 +528,133 @@ test("app chat remembers a rejected selection while the changed row is out of vi
   await expect(page.getByText(/2 records, 2 selected, 0 previous turns/)).toBeVisible();
 });
 
+test("a pane changes layout without changing the selected record, forms or quick toggles", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await enable(page);
+  const click = (name: string) => button(page, name).click();
+  await click("New app");
+  await page.getByRole("button", { name: /^Shopping/ }).click();
+  await page.getByLabel("App name").fill("Weekend kit");
+  await click("Save draft");
+  await click("Edit app");
+  await click("Gallery");
+  await click("Arrange");
+  await page.getByLabel("View type").selectOption("phone");
+  await click("Ask builder");
+  await expect(page.getByText("Selected · Gallery / Phone")).toBeVisible();
+  await page.getByLabel("Message builder").fill("Hide the artwork here");
+  await click("Tablet");
+  await click("Builder chat");
+  await expect(button(page, "Send to builder")).toBeDisabled();
+  await click("Phone");
+  await click("Ask builder");
+  await click("Send to builder");
+  const preview = page.locator(".apps-sample");
+  await expect(preview.locator(".apps-list article")).toHaveCount(3);
+  await expect(page.getByText("Gallery · Phone · Hidden fields → Artwork")).toBeVisible();
+  await click("Show original");
+  await expect(preview.locator(".apps-gallery")).toBeVisible();
+  await click("Show changes");
+  await click("Phone");
+  await expect(page.getByRole("checkbox", { name: "Show Favorite" })).toBeDisabled();
+  await click("Move up Price");
+  await click("Move up Price");
+  await click("Move up Price");
+  await page.getByLabel("Spacing").selectOption("compact");
+  await expect(preview.locator(".apps-title").first()).toContainText("USD 12.99");
+  await click("Reset Phone layout");
+  await expect(preview.locator(".apps-gallery")).toBeVisible();
+  await click("Undo");
+  await expect(preview.locator(".apps-list")).toHaveAttribute("data-spacing", "compact");
+  await click("Tablet");
+  await page.getByLabel("View type").selectOption("table");
+  await click("Desktop");
+  await page.getByLabel("Artwork size").selectOption("large");
+  await page.setViewportSize({ width: 320, height: 800 });
+  const pane = page.locator(".personal-apps");
+  await expect.poll(() => pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await click("Phone");
+  await expect(preview.locator(".apps-picture")).toHaveCount(0);
+  await click("Save draft");
+  await click("Publish app");
+  await click("Add record");
+  await page.getByLabel("Product", { exact: true }).fill("Trail mug");
+  await page.getByLabel("Price (USD)").fill("12.95");
+  await page.getByLabel("Artwork").selectOption("Coffee");
+  await click("Save record");
+  await click("Gallery");
+  const list = pane.locator(".apps-list");
+  await expect(list.locator(".apps-title")).toContainText("USD 12.95");
+  await expect(list.locator(".apps-picture")).toHaveCount(0);
+  await click("Favorite");
+  await expect(button(page, "Favorite")).toHaveAttribute("aria-pressed", "true");
+  const pick = pane.locator(".apps-pick");
+  await pick.click();
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await expect(pane.locator(".apps-gallery")).toHaveAttribute("data-artwork", "large");
+  await expect(page.getByRole("img", { name: "Coffee" })).toBeVisible();
+  await expect
+    .poll(() => pane.locator(".apps-art").evaluate((el) => el.clientWidth))
+    .toBeLessThanOrEqual(320);
+  await expect(pick).toHaveAttribute("aria-pressed", "true");
+  await expect(pane).toHaveCSS("scrollbar-gutter", "stable");
+  await click("App chat");
+  await expect(pane.getByRole("table")).toBeVisible();
+  await click("Close app chat");
+  await pane.evaluate((el) => {
+    el.style.maxWidth = "460px";
+  });
+  await expect(list).toBeVisible();
+  await expect(pick).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "Favorite")).toHaveAttribute("aria-pressed", "true");
+  await click("Edit");
+  await expect(page.getByLabel("Artwork")).toHaveValue("Coffee");
+  await click("Cancel");
+  await apps(desktop).click();
+  await desktop.getByRole("button", { name: /Weekend kit.*Version 1/ }).click();
+  await button(desktop, "Gallery").click();
+  await button(desktop, "Edit app").click();
+  await button(desktop, "Gallery").click();
+  await button(desktop, "Phone").click();
+  await expect(desktop.locator(".apps-sample .apps-picture")).toHaveCount(0);
+  await expect(desktop.locator(".apps-sample .apps-title").first()).toContainText("USD 12.99");
+  await button(desktop, "Reset Phone layout").click();
+  await expect(desktop.locator(".apps-sample .apps-gallery")).toBeVisible();
+  await button(desktop, "Undo").click();
+  await expect(desktop.locator(".apps-sample .apps-list")).toHaveAttribute(
+    "data-spacing",
+    "compact",
+  );
+  await button(desktop, "Desktop").click();
+  await button(desktop, "Reset Desktop layout").click();
+  await expect(button(desktop, "Save draft")).toBeEnabled();
+  await desktop.getByLabel("Artwork size").selectOption("large");
+  await expect(button(desktop, "History")).toBeEnabled();
+  await expect(button(desktop, "Save draft")).toHaveCount(0);
+  await button(desktop, "History").click();
+  await button(desktop, "Undo").click();
+  await expect(desktop.getByRole("heading", { name: "Desktop layout" })).toBeVisible();
+  await button(desktop, "Redo").click();
+  await button(desktop, "Phone").click();
+  await button(desktop, "Ask builder").click();
+  await desktop.getByLabel("Message builder").fill("Keep prices first");
+  await button(desktop, "Phone").click();
+  await desktop.getByLabel("Spacing").selectOption("relaxed");
+  await button(desktop, "All apps").click();
+  await desktop.getByRole("button", { name: /Resume design.*Weekend kit/ }).click();
+  await expect(desktop.getByRole("heading", { name: "Phone layout" })).toBeVisible();
+  await expect(desktop.getByLabel("Spacing")).toHaveValue("relaxed");
+  await button(desktop, "Builder chat").click();
+  await expect(desktop.getByLabel("Message builder")).toHaveValue("Keep prices first");
+  await expect(desktop.getByText("Selected · Gallery / Phone")).toBeVisible();
+});
+
 test("pinning a quick toggle keeps a section heading with the other fields", async ({
   workspace,
   page,
@@ -569,7 +700,13 @@ test("visual edits and a focused suggestion stay local until saved and published
   await click("New app");
   await click("Describe your app");
   await page.getByLabel("Message builder").fill("Make a list");
+  const model = page.getByLabel("Builder model");
+  await model.selectOption("Detailed");
+  await page.getByLabel("Builder agent").selectOption("Test reviewer");
+  await expect(model).toHaveValue("Standard");
+  await expect(model.locator("option")).toHaveCount(1);
   await click("Send to builder");
+  await expect(page.getByText(/Test reviewer \/ Standard/)).toBeVisible();
   await click("Save draft");
   await click("Edit design");
   await click("Arrange Artwork in sample 1");
@@ -611,9 +748,11 @@ test("visual edits and a focused suggestion stay local until saved and published
   await click("All apps");
   await page.getByRole("button", { name: /Resume builder.*Trail supplies/ }).click();
   await expect(page.getByLabel("Message builder")).toHaveValue("Enlarge this artwork");
+  await expect(page.getByLabel("Builder agent")).toHaveValue("Test reviewer");
   await expect(page.getByText("Selected · Cards / Artwork")).toBeVisible();
   await expect(button(page, "Cards")).toHaveAttribute("aria-pressed", "true");
   await click("Send to builder");
+  await expect(page.getByText(/Test reviewer \/ Standard.*Updated the design/)).toBeVisible();
   await expect(gallery).toHaveAttribute("data-artwork", "large");
   await click("Show original");
   await expect(gallery).toHaveAttribute("data-artwork", "medium");
@@ -672,6 +811,90 @@ test("a resumed builder request needs a fresh selection after another viewer edi
   await button(page, "Arrange Artwork in sample 1").click();
   await send.click();
   await expect(page.getByText(/Updated the design after/)).toBeVisible();
+});
+
+test("builder previews stay private and follow manual edits without saving", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await enable(desktop);
+  await apps(page).click();
+  const click = (name: string) => button(page, name).click();
+  const message = page.getByLabel("Message builder");
+  async function ask(text: string) {
+    await message.fill(text);
+    await click("Send to builder");
+  }
+  await click("New app");
+  await click("Describe your app");
+  await page.getByLabel("Builder model").selectOption("Detailed");
+  await ask("Make it better");
+  const question = page.getByText(/Would you prefer a list or a gallery/);
+  await expect(question).toBeVisible();
+  await expect(button(page, "Save draft")).toHaveCount(0);
+  await click("All apps");
+  await page.getByRole("button", { name: /Resume builder/ }).click();
+  await expect(question).toBeVisible();
+  await expect(page.getByLabel("Builder model")).toHaveValue("Detailed");
+  await ask("Make a list");
+  await click("Edit design");
+  await page.getByLabel("App name").fill("Travel kit");
+  await click("Add field");
+  await page.getByLabel("Field 3", { exact: true }).fill("Notes");
+  await click("Builder chat");
+  await ask("Light kit");
+  await expect(page.getByRole("heading", { name: "Light kit" })).toBeVisible();
+  await expect(page.getByText("Notes 1")).toBeVisible();
+  await expect(page.locator(".apps-element[data-changed]")).toHaveCount(0);
+  await click("Edit design");
+  await page.getByLabel("App name").press("End");
+  await page.getByLabel("App name").pressSequentially(" bag");
+  await expect(page.getByText("Rename Travel kit → Light kit bag")).toBeVisible();
+  await click("All apps");
+  await page.getByRole("button", { name: /Resume design.*Light kit bag/ }).click();
+  await expect(page.getByText("Rename Travel kit → Light kit bag")).toBeVisible();
+  await page.getByLabel("App name").fill("Travel kit");
+  await click("Builder chat");
+  await ask("Use a gallery");
+  const gallery = page.locator(".apps-gallery article");
+  await expect(gallery).toHaveCount(3);
+  await expect(page.getByRole("heading", { name: "Travel kit" })).toBeVisible();
+  await expect(gallery.first().locator("[data-changed]")).toHaveCount(3);
+  await click("Show original");
+  await expect(gallery).toHaveCount(0);
+  await click("Show changes");
+  await click("Undo");
+  await expect(gallery).toHaveCount(0);
+  await click("Redo");
+  await expect(gallery).toHaveCount(3);
+  await page.setViewportSize({ width: 340, height: 800 });
+  await ask("Preview and wait");
+  await expect(page.getByRole("heading", { name: "Work in progress" })).toBeVisible();
+  await expect(page.getByText("Previewing changes…")).toBeInViewport();
+  await expect(button(page, "Save draft")).toBeDisabled();
+  await expect(button(page, "Undo")).toBeDisabled();
+  await expect(desktop.getByText("Create your first app")).toBeVisible();
+  await message.fill("A newer request");
+  await click("Stop builder");
+  await expect(button(page, "Save draft")).toBeEnabled();
+  await expect(page.getByRole("heading", { name: "Travel kit" })).toBeVisible();
+  await expect(message).toHaveValue("A newer request");
+  await click("All apps");
+  await page.getByRole("button", { name: /Resume design.*Travel kit/ }).click();
+  await click("Builder chat");
+  await expect(question).toBeVisible();
+  await expect(message).toHaveValue("A newer request");
+  await click("Clear chat");
+  await expect(question).toHaveCount(0);
+  await expect(message).toHaveValue("A newer request");
+  await click("Save draft");
+  await expect(button(page, "Publish app")).toBeVisible();
+  await expect(
+    desktop.getByRole("button", { name: /Travel kit.*Unpublished draft/ }),
+  ).toBeVisible();
 });
 
 test("builder previews, edits, recovers and restores designs separately from records", async ({

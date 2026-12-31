@@ -75,7 +75,9 @@ test("a blank composer stays out of the sidebar and the panel offers keyboard sh
   const picker = button(/^Select model,/);
   await expect(picker).toHaveText("Demo");
   await expect(picker).toHaveAccessibleName("Select model, Claude Code, Demo");
-  await expect(picker.locator(".agent-icon > circle:only-child")).toBeVisible();
+  const icon = picker.locator('.agent-icon[aria-hidden="true"]');
+  await expect(icon).toBeVisible();
+  await expect(icon).toHaveCSS("mask-image", /^url\("data:image\/svg\+xml/);
   await expect(picker.locator('svg.model-chevron[aria-hidden="true"]')).toBeVisible();
   await expect(picker.locator("svg, img")).toHaveCount(2);
   await prompt().fill("Draft example");

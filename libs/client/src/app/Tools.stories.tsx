@@ -3,6 +3,8 @@ import preview from "../../.storybook/preview";
 import { useChats } from "../chat/store";
 import { Terminals } from "./WorkArea";
 import { AgentIcon } from "../agents/AgentIcon";
+import claudeIcon from "../agents/registryIcons/claude-acp.svg?inline";
+import codexIcon from "../agents/registryIcons/codex-acp.svg?inline";
 import { providerColor } from "../agents/agents";
 import { Palette } from "./Palette";
 import { FilePicker } from "../FilePicker";
@@ -120,14 +122,20 @@ export const AgentIcons = meta.story({
   play: async ({ canvasElement }) => {
     const icons = canvasElement.querySelectorAll<SVGElement>("svg.agent-icon");
     await expect(icons).toHaveLength(2);
-    await expect(canvasElement.querySelectorAll("svg.agent-icon circle")).toHaveLength(2);
+    for (const [i, src] of [claudeIcon, codexIcon].entries()) {
+      const icon = icons[i]!;
+      await expect(icon).toHaveAttribute("aria-hidden", "true");
+      await expect(icon.querySelector("rect")).toBeVisible();
+      await expect(getComputedStyle(icon).maskImage).toBe(`url("${src}")`);
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+    }
     await expect(getComputedStyle(icons[0]!).color).not.toBe(getComputedStyle(icons[1]!).color);
     for (const id of ["registry-claude-acp", "registry-claude-agent-acp"]) {
       await expect(providerColor(id, [])).toBe(icons[0]!.style.color);
     }
     await expect(providerColor("registry-codex-acp", [])).toBe(icons[1]!.style.color);
-    await expect(icons[0]).toHaveAttribute("aria-hidden", "true");
-    await expect(canvasElement.querySelector("img, [style*='mask']")).toBeNull();
     await expect(icons[0]!.getBoundingClientRect().width).toBe(16);
   },
 });
