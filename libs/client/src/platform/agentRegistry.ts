@@ -17,6 +17,13 @@ export function providerIdForRelease(id: string) {
   return localProviders.find((provider) => provider.registry === id)?.id ?? "registry-" + id;
 }
 
+export function registryIconId(provider: string) {
+  const id = agentOf(provider);
+  if (id === "registry-claude-agent-acp") return "claude-acp";
+  if (id.startsWith("registry-")) return id.slice("registry-".length);
+  return localProviders.find((item) => item.id === id)?.registry;
+}
+
 export function registryInstallation(agents: InstalledAgent[], release: string, revision?: string) {
   // The revision belongs to the exact row the user selected, even on a profile
   // that already contains both the original and the current provider ID.

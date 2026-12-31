@@ -42,6 +42,7 @@ fileGroups:
     - ".agents/skills/tuki-client/SKILL.md"
     - ".agents/skills/tuki-moon/SKILL.md"
     - ".agents/skills/tuki-quality/SKILL.md"
+    - "libs/client/src/agents/registryIcons/**/*"
     - "e2e/conversations/transcript.spec.ts"
     - "e2e/conversations/side-tabs.spec.ts"
     - ".agents/skills/tuki-readme/SKILL.md"
