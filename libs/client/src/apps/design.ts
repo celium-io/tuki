@@ -1,4 +1,23 @@
-import type { AppAction, AppAppearance, AppDesign, AppField, AppViewSpec } from "@tuki/protocol";
+import type {
+  AppAction,
+  AppAppearance,
+  AppDesign,
+  AppField,
+  AppLayoutOverride,
+  AppScreen,
+  AppView,
+  AppViewSpec,
+} from "@tuki/protocol";
+
+// Reapplying a reset property can change object key order. Only array order matters.
+export function designKey(design: AppDesign | null) {
+  return JSON.stringify(design, (_, value: unknown) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(
+      Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+  });
+}
 
 export function fieldName(f: AppField, fields: AppField[]) {
   return fields.some((other) => other.id !== f.id && other.label === f.label)
@@ -36,6 +55,84 @@ export const defaults: AppAppearance = {
   corner: null,
   sections: [],
 };
+
+export const sizes = ["desktop", "tablet", "phone"] as const;
+export const sizeName = { desktop: "Desktop", tablet: "Tablet", phone: "Phone" };
+
+export function screenFor(width: number): AppScreen {
+  return width < 560 ? "phone" : width < 900 ? "tablet" : "desktop";
+}
+
+// Omitted IDs follow the shared order, including fields added after customization.
+export function orderedFields(view: AppView, screen: AppScreen) {
+  const fields = [...view.fields];
+  if (!view.appearance && view.layout === "gallery")
+    fields.sort((a, b) => Number(b.kind.type === "image") - Number(a.kind.type === "image"));
+  const order = view[screen]?.order;
+  if (!order) return fields;
+  const byId = new Map(fields.map((f) => [f.id, f]));
+  return [...order.map((id) => byId.get(id)!), ...fields.filter((f) => !order.includes(f.id))];
+}
+
+export function screenView(view: AppView, screen?: AppScreen): AppView {
+  if (!screen || !view[screen]) return view;
+  const { layout = view.layout, hidden, imageSize, spacing, alignment } = view[screen];
+  const style = view.appearance ?? defaults;
+  const all = orderedFields(view, screen);
+  const fields = all.filter((f) => !hidden?.includes(f.id));
+  // Headings follow positions in the ordered view. Omit empty groups.
+  const sections = style.sections.flatMap(({ start, title }, i) => {
+    const first = all
+      .slice(start, style.sections[i + 1]?.start)
+      .find((f) => !hidden?.includes(f.id));
+    return first ? [{ start: fields.indexOf(first), title }] : [];
+  });
+  return {
+    ...view,
+    layout,
+    fields,
+    appearance: {
+      spacing: spacing ?? style.spacing,
+      imageSize: imageSize ?? style.imageSize,
+      alignment: alignment ?? style.alignment,
+      sections,
+      corner: layout === "gallery" ? style.corner : null,
+    },
+  };
+}
+
+export function setScreen(view: AppViewSpec, screen: AppScreen, patch: AppLayoutOverride) {
+  const next = { ...view };
+  const values = Object.fromEntries(
+    Object.entries(patch).filter(([, v]) => v !== undefined && (!Array.isArray(v) || v.length)),
+  );
+  if (Object.keys(values).length) next[screen] = values;
+  else delete next[screen];
+  return next;
+}
+
+// Reconcile inherited constraints when a shared field disappears or becomes a toggle.
+export function reconcileScreens(design: AppDesign, view: AppViewSpec) {
+  let next = view;
+  for (const size of sizes) {
+    if (!view[size]) continue;
+    const patch = { ...view[size] };
+    patch.order = patch.order?.filter((id) => view.fields.includes(id));
+    patch.hidden = patch.hidden?.filter(
+      (id) =>
+        view.fields.includes(id) &&
+        !view.actions.some((a) => a.type === "toggle" && a.field === id),
+    );
+    if (patch.hidden?.length === view.fields.length) patch.hidden.shift();
+    if (
+      (patch.layout ?? view.layout) === "gallery" &&
+      !fieldsFor(design, view).some((f) => f.kind.type === "image" && !patch.hidden?.includes(f.id))
+    )
+      patch.layout = "list";
+    next = setScreen(next, size, patch);
+  }
+  return next;
+}
 
 // Older galleries always put artwork first. Preserve that order when the user
 // starts placing fields explicitly, including when they change only spacing.
@@ -133,6 +230,35 @@ export function changes(before: AppDesign | null, after: AppDesign) {
   for (const v of after.views) {
     const prior = before?.views.find((b) => b.id === v.id);
     const prefix = v.id + " · ";
+    for (const size of sizes) {
+      const old = prior?.[size];
+      const next = v[size];
+      if (!old && !next) continue;
+      const labels = {
+        layout: "View type",
+        imageSize: "Artwork size",
+        spacing: "Spacing",
+        alignment: "Alignment",
+        order: "Field order",
+        hidden: "Hidden fields",
+      };
+      for (const key of Object.keys(labels) as (keyof AppLayoutOverride)[]) {
+        if (JSON.stringify(old?.[key]) === JSON.stringify(next?.[key])) continue;
+        const value = next?.[key];
+        const fields = fieldsFor(after, v);
+        const result = Array.isArray(value)
+          ? value
+              .map((id) =>
+                fieldName(
+                  fields.find((f) => f.id === id)!,
+                  fields,
+                ),
+              )
+              .join(", ")
+          : (value ?? "Shared");
+        lines.push(prefix + sizeName[size] + " · " + labels[key] + " → " + result);
+      }
+    }
     if (!prior) lines.push(prefix + "New " + v.layout + " view of " + v.collection);
     else if (prior.layout !== v.layout || prior.collection !== v.collection)
       lines.push(

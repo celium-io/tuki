@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ViewInspector } from "./VisualDesigner";
 import { AppChatPanel } from "./AppChatPanel";
 import { AppBuilder } from "./AppBuilder";
-import type { AppDesign, AppChat, AppCommand, AppView } from "@tuki/protocol";
+import type { AppDesign, AppChat, AppCommand, AppView, AppScreen } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { request, setupWorkspace } from "../../.storybook/workspace";
 import { useChats } from "../chat/store";
@@ -12,7 +12,7 @@ import { App } from "../app/App";
 import PersonalApps from "./PersonalApps";
 import { NewApp } from "./NewApp";
 import { Records, sampleLayout } from "./Records";
-import { fieldsFor } from "./design";
+import { fieldsFor, screenView } from "./design";
 
 const view: AppView = {
   id: "Gallery",
@@ -456,6 +456,21 @@ export const VisualDesigner = meta.story({
   },
   render: builderScreen,
   play: async ({ canvas, userEvent }) => {
+    await userEvent.selectOptions(await canvas.findByLabelText("Layout for Gallery"), "phone");
+    const artwork = canvas.getByRole("checkbox", { name: "Show Artwork" });
+    await userEvent.click(artwork);
+    await expect(artwork).not.toBeChecked();
+    await expect(canvas.getByLabelText("View type")).toHaveValue("list");
+    await expect(canvas.queryByRole("button", { name: "Arrange Artwork in sample 1" })).toBeNull();
+    await userEvent.selectOptions(canvas.getByLabelText("Spacing"), "relaxed");
+    await userEvent.selectOptions(canvas.getByLabelText("Spacing"), "");
+    await expect(canvas.queryByText(/Phone · Spacing/)).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Desktop" }));
+    await expect(canvas.getByRole("button", { name: "Arrange Artwork in sample 1" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Phone" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Reset Phone layout" }));
+    await expect(canvas.queryByRole("button", { name: "Save draft" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Shared" }));
     await userEvent.click(
       await canvas.findByRole("button", { name: "Arrange Favorite in sample 1 · Yes" }),
     );
@@ -471,6 +486,7 @@ export const VisualDesigner = meta.story({
   },
 });
 function NarrowInspector() {
+  const [screen, customize] = useState<AppScreen>();
   const [app, setApp] = useState(design);
   const [field, pick] = useState("title");
   const active = app.views.at(-1)!;
@@ -479,10 +495,12 @@ function NarrowInspector() {
       <div className="apps-content apps-builder">
         <div className="apps-main">
           <h3>{active.id} · Simulated data</h3>
-          {sampleLayout({ ...active, fields: fieldsFor(app, active) })}
+          {sampleLayout(screenView({ ...active, fields: fieldsFor(app, active) }, screen))}
         </div>
         <div className="apps-inspector">
           <ViewInspector
+            screen={screen}
+            customize={customize}
             key={active.id}
             design={app}
             view={active}

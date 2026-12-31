@@ -977,6 +977,8 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     assert.deepEqual(change("apps/server/src/storage/sqlite/" + file).mutations, ["app-storage"]);
   }
   assert.deepEqual(change("apps/server/src/storage/app_writes.rs").mutations, ["app-storage"]);
+  for (const file of ["app_definition.rs", "app_definition/tests.rs"])
+    assert.deepEqual(change("apps/server/src/" + file).mutations, ["app-storage"]);
   for (const file of [
     "builder.rs",
     "query.rs",

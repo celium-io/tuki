@@ -17,6 +17,7 @@ const illustratedSections: Record<string, string[]> = {
     "create-an-app",
     "publish-a-draft",
     "edit-the-design",
+    "customize-a-layout",
     "describe-your-app",
     "recover-a-draft-or-restore-a-version",
     "add-and-edit-records",
