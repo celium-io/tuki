@@ -239,20 +239,19 @@ test("readers without a package are sent to a source build", async () => {
       packages.indexOf("(#run-from-source)") < packages.indexOf("## Check and install"),
     "Offer the source build before the package steps",
   );
-  assert.equal(
-    source.match(/git clone https:\/\/github\.com\/celium-io\/tuki\.git/g)?.length,
-    2,
-    "Give both shells the public clone address",
-  );
-  // Two builds once raced to install the pinned Rust on a new computer and both failed.
-  for (const text of [readme, source])
+  for (const text of [readme, source]) {
+    assert.equal(
+      text.match(/^ *git clone https:\/\/github\.com\/celium-io\/tuki\.git$/gm)?.length,
+      2,
+      "Give both shells the public clone address",
+    );
+    // Two builds once raced to install the pinned Rust on a new computer and both failed.
     assert.equal(
       text.match(/moon setup\n\s*rustup toolchain install\n/g)?.length,
       2,
       "Install the pinned Rust before the first build",
     );
-  // A clean Windows computer blocks pnpm's launcher scripts, and the README once skipped the clone.
-  for (const text of [readme, source]) {
+    // A clean Windows computer blocks pnpm's launcher scripts, and the README once skipped the clone.
     const windows = text.match(/```powershell\n[\s\S]+?```/)?.[0].replace(/^ +/gm, "");
     assert.match(
       windows ?? "",
