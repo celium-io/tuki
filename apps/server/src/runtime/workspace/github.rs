@@ -17,6 +17,7 @@ mod lines;
 mod publish;
 mod read;
 pub(in crate::runtime) use read::{branch_pulls, linked_pull};
+mod follow;
 mod linking;
 mod reviews;
 mod search;
@@ -159,7 +160,20 @@ impl Hub {
             }
             Ok(d.repository_root(id, tracked_id)?.to_owned())
         };
-        let root = source(&*self.data.lock().await)?;
+        let intent = |d: &Data| -> Result<_> {
+            let t = d.threads.get(id).ok_or(CHANGED)?;
+            Ok((
+                t.instance,
+                t.wake_epoch,
+                t.generation,
+                t.meta.provider.clone(),
+                d.provider_revision(&t.meta.provider),
+            ))
+        };
+        let (root, started) = {
+            let d = self.data.lock().await;
+            (source(&d)?, intent(&d)?)
+        };
         if tracked_id.is_some() {
             tracked::validate_repository(&root).await?;
         }
@@ -207,6 +221,17 @@ impl Hub {
             return Err("The GitHub origin changed. Reopen GitHub for this project.".into());
         }
         check(&*self.data.lock().await)?;
+        if caller.is_some()
+            && matches!(
+                action,
+                GithubAction::Link {
+                    mode: GithubLinkMode::Follow | GithubLinkMode::StopFollowing,
+                    ..
+                }
+            )
+        {
+            return Err("Only a viewer can change pull request follow-up.".into());
+        }
         if caller.is_some()
             && matches!(
                 action,
@@ -344,10 +369,34 @@ impl Hub {
                 if kind == Run || (mode == GithubLinkMode::Watching && kind != Pull) {
                     return Err("Link an issue or watch a pull request.".into());
                 }
-                let item = if mode == GithubLinkMode::Remove {
+                let follow_change =
+                    matches!(mode, GithubLinkMode::Follow | GithubLinkMode::StopFollowing);
+                if follow_change && (kind != Pull || revision.is_none()) {
+                    return Err(CHANGED.into());
+                }
+                let item = if matches!(mode, GithubLinkMode::Remove | GithubLinkMode::StopFollowing)
+                {
                     None
+                } else if mode == GithubLinkMode::Follow {
+                    Some(read::follow_pull(repo, &number).await?)
                 } else {
                     Some(read::current(repo, kind, &number).await?)
+                };
+                let baseline = if mode == GithubLinkMode::Follow {
+                    let pull = item.as_ref().ok_or(CHANGED)?;
+                    Some(
+                        follow::baseline(
+                            &root,
+                            &pull.branch,
+                            started.4.clone(),
+                            repo,
+                            &number,
+                            &pull.head,
+                        )
+                        .await?,
+                    )
+                } else {
+                    None
                 };
                 if !local_remove && cli::origin(&root).await? != repo {
                     return Err(CHANGED.into());
@@ -356,6 +405,9 @@ impl Hub {
                 check(&d)?;
                 if let Some(agent) = caller {
                     agent.check_write(&d)?;
+                }
+                if mode == GithubLinkMode::Follow && started != intent(&d)? {
+                    return Err(CHANGED.into());
                 }
                 let mut links = watch::links(&d.threads[id])?;
                 let prior = links.iter().find(|l| {
@@ -377,7 +429,14 @@ impl Hub {
                 {
                     return Err(CHANGED.into());
                 }
+                let watching = prior.is_some_and(|l| l.watching);
+                let mut old_link = prior.cloned();
                 links.retain(|l| Some(&l.revision) != revision.as_ref());
+                if mode == GithubLinkMode::StopFollowing {
+                    let mut link = old_link.take().ok_or(CHANGED)?;
+                    link.revision = uuid();
+                    links.push(link);
+                }
                 if let Some(item) = item {
                     if links.len() >= 30 {
                         return Err("Unlink an item before adding another.".into());
@@ -389,13 +448,21 @@ impl Hub {
                         id: number.clone(),
                         title: item.title,
                         revision: uuid(),
-                        watching: mode == GithubLinkMode::Watching,
+                        watching: if follow_change {
+                            watching
+                        } else {
+                            mode == GithubLinkMode::Watching
+                        },
                         status: item.state,
                     });
                 }
                 let thread = d.thread(id)?;
                 // Watch changes replace the revision. Carry the history only across
                 // this exact replacement, never across unlink and relink.
+                let before = thread.meta.fields["githubFollowups"].clone();
+                if let Some(old) = revision.as_ref() {
+                    follow::replace(thread, old, links.last(), mode, baseline)?;
+                }
                 let previous = thread.meta.local_checks.clone();
                 if let Some(old) = revision {
                     thread.meta.local_checks.retain_mut(|record| {
@@ -422,6 +489,7 @@ impl Hub {
                     );
                 }
                 if let Err(error) = watch::save(thread, &self.store, &links).await {
+                    thread.meta.fields["githubFollowups"] = before;
                     thread.meta.fields["dismissedPulls"] = prior_dismissed;
                     thread.meta.local_checks = previous;
                     return Err(error);

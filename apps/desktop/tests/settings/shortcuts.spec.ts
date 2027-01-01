@@ -96,7 +96,9 @@ test("a saved swap follows focus from the message box to a shell and a native ta
   }
 });
 
-test("numbered shortcuts use the visible sidebar order", async ({ desktop: { page, prompt } }) => {
+test("numbered shortcuts use the visible sidebar order", async ({
+  desktop: { page, app, prompt },
+}) => {
   await prompt().fill("First draft");
   await page.keyboard.press("Control+n");
   await expect(page.locator(".crumb")).toContainText("No Project");
@@ -107,4 +109,20 @@ test("numbered shortcuts use the visible sidebar order", async ({ desktop: { pag
     await prompt().press("Control+Digit" + (index + 1));
     await expect(rows.nth(index)).toHaveAttribute("aria-current", "page");
   }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(940, 740));
+  await page.keyboard.press("Control+Shift+e");
+  await expect(page.getByRole("tab", { name: "Files", exact: true })).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  await page.keyboard.press("Control+Digit2");
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1240, 760));
+  await expect(rows.nth(1)).toBeVisible();
+  await expect(rows.first()).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Maximize tab" }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toBeHidden();
+  await page.keyboard.press("Control+Digit2");
+  await page.getByRole("button", { name: "Restore layout" }).click();
+  await expect(rows.first()).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Control+Digit2");
+  await expect(rows.nth(1)).toHaveAttribute("aria-current", "page");
 });

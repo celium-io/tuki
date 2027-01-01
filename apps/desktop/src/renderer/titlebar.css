@@ -20,7 +20,7 @@ html:is([data-mac-titlebar], [data-windows-titlebar]) {
 html[data-mac-titlebar] {
   .brand,
   .desk:not(:has(#navigation)) .topbar,
-  .desk[data-compact="true"] .panel-head,
+  .desk[data-only] .panel-head,
   #root > p {
     padding-left: calc(88px / var(--app-scale, 1));
   }
@@ -44,7 +44,8 @@ html[data-windows-titlebar] {
     calc(100vw - env(titlebar-area-width, 100vw))
   );
   .desk:not(:has(#tools)) .topbar,
-  .desk .panel-head,
+  .desk #tools .panel-head,
+  .desk[data-only="bottom"] #bottom-tools .panel-head,
   .desk[data-compact="true"] .brand,
   #root > p {
     padding-right: calc(var(--caption-width) + 10px);
@@ -53,8 +54,19 @@ html[data-windows-titlebar] {
     container: right-panel / inline-size;
   }
   @container right-panel (width < 422px) {
-    .panel-tabs {
-      grid-auto-columns: min(100%, 156px);
+    /* Keep the caption row draggable and give narrow tabs their own full row. */
+    .desk #tools .panel-head {
+      height: calc(2 * var(--bar-height));
+      padding-right: 8px;
+      display: grid;
+      grid-template-columns: 1fr repeat(3, auto) var(--caption-width);
+      grid-template-rows: 1fr 1fr;
+      row-gap: 0;
+      justify-items: end;
+    }
+    .desk #tools .panel-tabs {
+      grid-area: 2 / 1 / 3 / -1;
+      justify-self: stretch;
     }
   }
   @container chat-header (width < 660px) {

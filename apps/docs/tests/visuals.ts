@@ -103,6 +103,7 @@ const illustratedSections: Record<string, string[]> = {
     "review-and-merge",
   ],
   "guides/usage": ["resume-after-a-usage-limit"],
+  "guides/terminal": ["run-tests-beside-a-diff", "copy-and-search-output"],
   "guides/side-chats": [
     "ask-a-side-question",
     "bring-the-answer-back",
@@ -111,6 +112,7 @@ const illustratedSections: Record<string, string[]> = {
   "guides/queue": [
     "change-waiting-messages",
     "steer-the-current-turn",
+    "follow-a-running-command",
     "resolve-uncertain-delivery",
   ],
   "guides/organize-threads": ["read-reminders-and-open-requests", "run-a-thread-action"],

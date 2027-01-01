@@ -121,6 +121,15 @@ fn same_repository(repo: &str, row: &Value) -> bool {
         .all(|side| text(&row[*side]["repo"]["full_name"]).eq_ignore_ascii_case(repo))
 }
 
+pub(super) async fn follow_pull(repo: &str, id: &str) -> Result<GithubItem> {
+    let row = get(repo, &path(Pull, id)?).await?;
+    let pull = item(Pull, &row)?;
+    if pull.id != id || pull.state != "open" || !same_repository(repo, &row) {
+        return Err("Follow-up requires an open pull request within this repository.".into());
+    }
+    Ok(pull)
+}
+
 pub(in crate::runtime) async fn branch_pulls(repo: &str, branch: &str) -> Result<Vec<GithubItem>> {
     let owner = repo.split_once('/').ok_or(CHANGED)?.0;
     let mut url = reqwest::Url::parse("https://github.com/")?;

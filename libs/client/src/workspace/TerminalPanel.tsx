@@ -234,8 +234,13 @@ function TerminalSession({
       } else {
         resize(terminal, fit);
       }
-      // The shell can finish loading after the viewer opens another menu.
-      if (hidden && !document.activeElement?.closest('[role="menu"][data-state="open"]'))
+      // Loading a shell must leave keyboard navigation in the tab strip or open menu.
+      if (
+        hidden &&
+        !document.activeElement?.closest(
+          '.panel-tab:focus-visible, [role="menu"][data-state="open"]',
+        )
+      )
         terminal.focus();
       hidden = false;
     });

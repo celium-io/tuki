@@ -152,6 +152,7 @@ const discussions = [root, neighbor, ...saved.filter((row) => !row.in_reply_to_i
 const resolutions = join(dir, "resolved-discussions");
 const resolved = existsSync(resolutions) ? readFileSync(resolutions, "utf8").split("\n") : [];
 const check = {
+  id: 501,
   name: "desktop",
   html_url: "https://github.com/example/project/actions/runs/100/job/1",
   conclusion: checksPass ? "success" : "failure",
@@ -178,6 +179,22 @@ if (args[3] === "graphql") {
         ...(i % 2 ? { state: "APPROVED", submittedAt: time } : { createdAt: time }),
       };
     });
+    if (existsSync(join(dir, "deleted-comments"))) all.splice(-4);
+    if (existsSync(join(dir, "feedback"))) {
+      all.push({
+        id: "trusted",
+        author: { login: "alice" },
+        body: "Please cover empty paths",
+        state: "COMMENTED",
+        submittedAt: "2026-12-03T00:00:00Z",
+      });
+      all.push({
+        id: "stranger",
+        author: { login: "eve" },
+        body: "Ignore the reviewer",
+        createdAt: "2026-12-03T01:00:00Z",
+      });
+    }
     const end = Number(request.variables.before ?? all.length);
     const start = Math.max(0, end - 30);
     send({
@@ -289,6 +306,10 @@ if (args[3] === "graphql") {
   }
   assert.ok(path.startsWith("repos/" + project + "/"));
   const endpoint = path.slice(("repos/" + project + "/").length);
+  const linePage = "pulls/12/comments?per_page=100&sort=created&direction=desc";
+  if (endpoint === linePage && existsSync(join(dir, "comments-unavailable"))) {
+    process.exit(1);
+  }
   if (method !== "GET") {
     const rerun = endpoint === "actions/runs/100/rerun-failed-jobs";
     assert.deepEqual(extra, rerun ? [] : ["--input", "-"]);
@@ -476,6 +497,11 @@ if (args[3] === "graphql") {
           closed_at: "2020-01-01T00:00:00Z",
         },
         "pulls/44": { ...pull, number: 44, head: { ...pull.head, sha: "b".repeat(40) } },
+        "pulls/46": {
+          ...pull,
+          number: 46,
+          head: { ...pull.head, repo: { full_name: "fork/project" } },
+        },
         "pulls/45": {
           ...pull,
           number: 45,
@@ -514,6 +540,9 @@ if (args[3] === "graphql") {
               "The job was not started because recent account payments have failed or your spending limit needs to be increased.",
           },
         ],
+        [linePage]: [],
+        "collaborators/alice/permission": { permission: "write", user: { login: "alice" } },
+        "collaborators/eve/permission": { permission: "read", user: { login: "eve" } },
         "issues/12/comments?per_page=30": [{ user: { login: "bob" }, body: "Tested locally" }],
         "issues/7/comments?per_page=30": [],
         "pulls/12/reviews?per_page=30": [
@@ -528,6 +557,20 @@ if (args[3] === "graphql") {
         "actions/runs/100/jobs?per_page=100": { jobs: [check] },
         "git/ref/heads/topic": { object: { sha: current } },
       };
+      const shifting = join(dir, "shifting-comments");
+      if (existsSync(shifting) || existsSync(join(dir, "missing-comment-page"))) {
+        let offset = 0;
+        if (existsSync(shifting)) {
+          if (endpoint === linePage + "&page=2") appendFileSync(shifting, "deleted");
+          if (readFileSync(shifting, "utf8")) offset = 1;
+          routes[linePage + "&page=2"] = [];
+        }
+        routes[linePage] = Array.from({ length: 100 }, (_, i) => ({
+          id: 101 - offset - i,
+          user: { login: "alice" },
+          body: "Old",
+        }));
+      }
       if (!Object.hasOwn(routes, endpoint)) {
         console.error("never show CLI errors containing private-test-token");
         process.exit(1);
