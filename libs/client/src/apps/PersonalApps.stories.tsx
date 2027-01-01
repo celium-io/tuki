@@ -1,7 +1,8 @@
 import { expect, fn, waitFor, within } from "storybook/test";
 import { useState } from "react";
 import { ViewInspector } from "./VisualDesigner";
-import type { Recipient } from "./AppAgent";
+import { AppComposer, appAgent, type Recipient } from "./AppAgent";
+import { ChatMessage } from "../chat/Message";
 import { AppChatPanel } from "./AppChatPanel";
 import { AppBuilder } from "./AppBuilder";
 import type { AppDesign, AppChat, AppCommand, AppView, AppScreen } from "@tuki/protocol";
@@ -321,14 +322,40 @@ export const SelectedMessage = meta.story({
     request.mockResolvedValue(chat);
   },
   render: () => <ChatPanel text="Mark this as a favorite" />,
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ mount, userEvent }) => {
+    // A draft must not go to the first available model if its own model disappeared.
+    const send = fn();
+    const recipient = appAgent(chat.agents, { agent: "Sample", model: "Previous" }, fn());
+    const unavailable = await mount(
+      <>
+        <ChatMessage type="agent" text="The mug is in your kit." />
+        <AppComposer
+          recipient={recipient}
+          disabled={false}
+          canSend={recipient.valid}
+          onSend={send}
+          sendLabel="Send app message"
+          aria-label="Message app agent"
+          value="Mark this as a favorite"
+          onChange={fn()}
+        />
+      </>,
+    );
+    await expect(unavailable.getByRole("article")).toHaveTextContent("The mug is in your kit.");
+    await expect(unavailable.getByText("Choose an available model.")).toBeVisible();
+    await expect(unavailable.getByLabelText("Send app message")).toBeDisabled();
+    await userEvent.click(unavailable.getByRole("textbox"));
+    await userEvent.keyboard("{Enter}");
+    await expect(send).not.toHaveBeenCalled();
+
+    const canvas = await mount(<ChatPanel text="Mark this as a favorite" />);
     await expect(
       await canvas.findByRole("button", { name: /Remove Enamel mug .*Row #mug/ }),
     ).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: /Select model, Standard/ }));
-    const menu = within(document.body);
+    const menu = within(await within(document.body).findByRole("dialog", { name: "Select model" }));
     await userEvent.click(await menu.findByRole("option", { name: /Quick/ }));
-    await expect(canvas.getByLabelText("Message app agent")).toHaveFocus();
+    await waitFor(() => expect(canvas.getByLabelText("Message app agent")).toHaveFocus());
     await userEvent.click(canvas.getByRole("button", { name: "Send app message" }));
     await expect(request).toHaveBeenLastCalledWith({
       type: "apps",

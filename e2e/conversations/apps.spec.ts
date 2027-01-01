@@ -911,8 +911,9 @@ test("builder previews stay private and follow manual edits without saving", asy
   await expect(page.getByText("Notes 1")).toBeVisible();
   await expect(page.locator(".apps-element[data-changed]")).toHaveCount(0);
   await click("Edit design");
-  await page.getByLabel("App name").press("End");
-  await page.getByLabel("App name").pressSequentially(" bag");
+  const name = page.getByLabel("App name");
+  await name.press(process.platform === "darwin" ? "Meta+ArrowRight" : "End");
+  await name.pressSequentially(" bag");
   await expect(page.getByText("Rename Travel kit → Light kit bag")).toBeVisible();
   await click("All apps");
   await page.getByRole("button", { name: /Resume design.*Light kit bag/ }).click();

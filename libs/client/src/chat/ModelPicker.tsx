@@ -583,12 +583,6 @@ export function ModelPicker({
         </>
       }
     >
-      {coding && rows.length > 0 && (
-        <ScoreNote
-          found={rows.some((row) => ratings.get(row) !== undefined)}
-          onSidebar={() => changeOpen(false)}
-        />
-      )}
       {speed && (
         <footer className="model-footer">
           <SessionOption thread={thread} option={speed} pending />
@@ -880,6 +874,12 @@ export function ModelMenu({
                 {filters}
                 {options}
               </section>
+              {coding && rows.length > 0 && (
+                <ScoreNote
+                  found={rows.some((row) => row.rating !== undefined)}
+                  onSidebar={() => changeOpen(false)}
+                />
+              )}
               {children}
             </>
           )}

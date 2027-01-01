@@ -1,7 +1,10 @@
-import { expect, fn, within, waitFor } from "storybook/test";
+import { expect, fn, spyOn, within, waitFor } from "storybook/test";
+import { browser } from "../browser/client";
 import preview from "../../.storybook/preview";
 import { setInstalled, useAgents } from "../agents/agents";
-import { ModelPicker } from "./ModelPicker";
+import { useState } from "react";
+import { ModelMenu, ModelPicker } from "./ModelPicker";
+import { PromptInput, SendButton } from "./PromptInput";
 import { scoreSource, useCodingScores } from "./codingScores";
 import { useModelPreviews } from "./modelPreviews";
 import { Composer } from "./Composer";
@@ -242,7 +245,21 @@ export const CodingScores = meta.story({
         handoff: false,
       }),
     );
-    await userEvent.click(picker.getByRole("option", { name: /Lake 5.0/ }));
+    await expect(rows()).toEqual(scored);
+    await userEvent.type(picker.getByPlaceholderText("Search models"), "Pine");
+    await expect(rows()).toEqual(["Pine 4.0Claude Code72.4"]);
+    const open = spyOn(browser, "open").mockResolvedValue("scores");
+    try {
+      await userEvent.click(picker.getByRole("link", { name: "LiveBench 2.0 Coding" }));
+      await expect(open).toHaveBeenCalledWith(scoreSource.home + "/");
+    } finally {
+      open.mockRestore();
+    }
+    await waitFor(() => expect(within(document.body).queryByRole("listbox")).toBeNull());
+    const reopened = await openScores(canvas, userEvent);
+    await expect(reopened.picker.getByPlaceholderText("Search models")).toHaveValue("");
+    await expect(reopened.rows()).toEqual(scored);
+    await userEvent.click(reopened.picker.getByRole("option", { name: /Lake 5.0/ }));
     await expect(request).toHaveBeenLastCalledWith(
       threadCommand({
         type: "selectModel",
@@ -252,7 +269,7 @@ export const CodingScores = meta.story({
         handoff: false,
       }),
     );
-    await expect(rows()).toEqual(scored);
+    await expect(reopened.rows()).toEqual(scored);
   },
 });
 export const NarrowCodingScores = meta.story({
@@ -288,12 +305,67 @@ export const MissingCodingScores = meta.story({
       await expect(row).not.toHaveAttribute("aria-disabled", "true");
   },
 });
+function PendingControls({ send }: { send: () => void }) {
+  const agent = { id: "sample", name: "Sample" };
+  const choice = { id: "fern", name: "Fern" };
+  const visibility = useState(false);
+  return (
+    <>
+      <PromptInput
+        id="draft"
+        aria-label="Draft"
+        phoneInput={false}
+        sendKey="mod-enter"
+        onSend={send}
+      />
+      <ModelMenu
+        visibility={visibility}
+        provider={agent.id}
+        providers={[agent]}
+        promptId="draft"
+        trigger={{
+          "aria-label": "Select model",
+          title: "Model",
+          children: "Model",
+          disabled: false,
+        }}
+        rows={[
+          {
+            agent,
+            choice,
+            name: choice.name,
+            selected: false,
+            disabled: true,
+            pending: true,
+            select: noop,
+          },
+        ]}
+      />
+      <SendButton queueing onClick={send} />
+    </>
+  );
+}
+
 export const PendingModel = meta.story({
   beforeEach() {
     useChats.setState({ chats: { demo: { ...chat, pendingModel: "fern" } } });
   },
   render: () => <CurrentConversation />,
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ mount, userEvent }) => {
+    const send = fn();
+    const controls = await mount(<PendingControls send={send} />);
+    await userEvent.click(controls.getByLabelText("Select model"));
+    const menu = within(await within(document.body).findByRole("dialog"));
+    await expect(menu.getByRole("option")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(controls.getByLabelText("Draft")).toHaveFocus());
+    await userEvent.keyboard("One{Enter}Two");
+    await expect(controls.getByLabelText("Draft")).toHaveValue("One\nTwo");
+    await expect(send).not.toHaveBeenCalled();
+    await userEvent.click(controls.getByRole("button", { name: "Queue message" }));
+    await expect(send).toHaveBeenCalledTimes(1);
+
+    const canvas = await mount(<CurrentConversation />);
     await expect(canvas.getByRole("status")).toHaveTextContent("Applying Fern 2.1…");
     await userEvent.click(canvas.getByRole("button", { name: /^Select model,/ }));
     const picker = within(
