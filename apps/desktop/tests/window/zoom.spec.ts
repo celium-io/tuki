@@ -26,6 +26,12 @@ test("app zoom survives reload, keeps the composer reachable and refits a live s
     await zoom.selectOption(String(value));
     await expect.poll(percent).toBe(value);
     await expect(zoom).toHaveValue(String(value));
+    if (process.platform === "darwin" || process.platform === "win32") {
+      const back = button(/^Back to chat/);
+      await expect
+        .poll(async () => ((await back.boundingBox())!.y * value) / 100)
+        .toBeGreaterThanOrEqual(40);
+    }
     await expect(button("Reset zoom")).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Escape");
     await expect(prompt()).toBeInViewport({ ratio: 1 });
