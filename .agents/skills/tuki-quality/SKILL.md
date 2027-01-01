@@ -126,6 +126,10 @@ Complete the [project context review](../../../AGENTS.md#project-context-review)
 
 ## Regression checks by area
 
+### Editing an earlier message
+
+Rewind can release queued work when the agent replies. In the [message checkpoint tests](../../../apps/server/tests/integration/conversations/message-checkpoints.test.ts), hold the history update and the reply separately. Race another draft and a queued prompt against the edit, then check the adapter count, paused queue, file positions and committed history after restart. A failed outbox write must leave the original transcript intact.
+
 Use these checks alongside the [regression index](../../../AGENTS.md#regression-cases). Keep detailed sequences and expected values in the linked tests.
 
 ### Agent sessions and replies

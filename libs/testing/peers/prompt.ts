@@ -162,6 +162,9 @@ for await (const line of createInterface({ input: process.stdin })) {
         },
       });
     }
+  } else if (method === "session/fork") {
+    appendFileSync(log + ".forks", JSON.stringify(params) + "\n");
+    reply({ sessionId: "branch" });
   } else if (method === "session/rewind") {
     appendFileSync(log + ".rewinds", JSON.stringify({ version, params }) + "\n");
     await waitForRelease("rewind");
@@ -224,6 +227,43 @@ for await (const line of createInterface({ input: process.stdin })) {
       .split("\n")
       .map((line) => JSON.parse(line));
     const n = requests.length;
+    if (existsSync(log + ".points")) {
+      const messageId = "request-" + n;
+      reply({ messageId });
+      if (n === 3)
+        update({
+          sessionUpdate: "user_message",
+          messageId,
+          content: [{ type: "text", text: "Normalized without attachments" }],
+        });
+      update({
+        sessionUpdate: "cursor_update",
+        cursorId: "before-" + n,
+        capabilities: existsSync(log + ".fork-only") ? { fork: {} } : { fork: {}, rewind: {} },
+        anchor: { type: "user_message", messageId, position: "before" },
+      });
+      update({
+        sessionUpdate: "agent_message_chunk",
+        messageId: "answer-" + n,
+        content: { type: "text", text: "Reply " + n },
+      });
+      update({
+        sessionUpdate: "cursor_update",
+        cursorId: "after-" + n,
+        capabilities: { fork: {} },
+        anchor: {
+          type: "agent_message",
+          messageId: "answer-" + n,
+          position: "after",
+        },
+      });
+      update({
+        sessionUpdate: "state_update",
+        state: "idle",
+        stopReason: "end_turn",
+      });
+      continue;
+    }
     const text = params.prompt.findLast((block: { type: string }) => block.type === "text").text;
     if (text.includes("Side question:\nExplain the result")) {
       reply({ messageId: "side-echo" });

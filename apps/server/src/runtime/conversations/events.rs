@@ -1,7 +1,7 @@
 use super::failure::{Failure, Stage, ended};
 use super::{
-    Entry, Result, Store, Thread, ThreadStatus, Truncate, Value, agent_tools, anchor, array, json,
-    now, session_plan, uuid,
+    Entry, Result, Store, Thread, ThreadStatus, Value, agent_tools, anchor, array, json, now,
+    session_plan, uuid,
 };
 use agent_tools::secrets::{redact, redact_event, redact_text};
 use tuki_protocol::{FailureKind, ServerMessage as Event};
@@ -181,6 +181,7 @@ impl Thread {
             }
             Event::Delegation { .. } => return Ok(Some(project(&event))),
             Event::RewindComplete if self.chat.status == ThreadStatus::Rewinding => {
+                self.chat.editing = None;
                 self.chat.status = ThreadStatus::Ready;
             }
             Event::Rewound { mut cursor_id } => {
@@ -215,20 +216,17 @@ impl Thread {
                     // The agent has already changed its history. An earlier
                     // interruption is no longer safe to resume, even on failure.
                     self.clear_interruption();
-                    if store
-                        .run(Truncate {
-                            thread: json!(self.meta),
-                            positions: positions.clone(),
-                        })
-                        .await
-                        .is_err()
-                    {
+                    let Ok(notice) = self.save_rewind(store, &cursor_id, positions.clone()).await
+                    else {
                         self.disconnect();
                         self.notice("The agent rewound, but Tuki could not save the change. Check the agent history before continuing.");
                         return Ok(None);
-                    }
+                    };
                     self.profile.detach(&positions);
                     self.entries.retain(|e| !remove(e));
+                    if let Some(notice) = notice {
+                        self.entries.push(notice);
+                    }
                     self.rows_removed();
                     if self.task_revision.is_some() {
                         self.task_revision = Some(uuid());

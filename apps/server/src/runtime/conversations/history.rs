@@ -553,6 +553,7 @@ impl Data {
         store: &Store,
         id: &str,
         cursor: Option<String>,
+        draft: Option<tuki_protocol::Prompt>,
     ) -> Result<String> {
         let t = self.thread(id)?;
         if t.meta.fields["canFork"] != true
@@ -564,7 +565,7 @@ impl Data {
             return Err("Cannot fork this session".into());
         }
         // Keep the original identity even when deleting a parent reparents its
-        // children. Never put entries, attachments or live grants in the fork.
+        // children. Only a reviewed user message can seed the new draft.
         let boundary = cursor
             .as_deref()
             .and_then(|key| t.checkpoint(key))
@@ -591,7 +592,10 @@ impl Data {
                 "cursorId": cursor
             }
         });
-        let fork = self.new_thread(root, Some(provider), extra)?;
+        let mut fork = self.new_thread(root, Some(provider), extra)?;
+        if let Some(prompt) = draft {
+            fork.restore_prompt_draft(prompt);
+        }
         self.thread(id)?.save_fork(store, &fork).await?;
         let fork_id = fork.id();
         self.threads.insert(fork_id.clone(), fork);
