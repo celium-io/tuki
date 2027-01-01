@@ -26,7 +26,7 @@ struct ModelList {
 }
 
 impl Thread {
-    fn setup_directories(&self) -> impl Iterator<Item = &str> {
+    pub(in crate::runtime) fn setup_directories(&self) -> impl Iterator<Item = &str> {
         self.meta.fields["setup"]["directories"]
             .as_array()
             .into_iter()

@@ -234,7 +234,9 @@ function TerminalSession({
       } else {
         resize(terminal, fit);
       }
-      if (hidden) terminal.focus();
+      // The shell can finish loading after the viewer opens another menu.
+      if (hidden && !document.activeElement?.closest('[role="menu"][data-state="open"]'))
+        terminal.focus();
       hidden = false;
     });
     observer.observe(container);

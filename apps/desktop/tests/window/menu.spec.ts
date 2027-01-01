@@ -119,6 +119,30 @@ test("the panel claims its keys again after a native page passes them on", async
   await native("zoom");
   await expect(percent).toHaveText("150%");
   expect(await native("keys")).toEqual([]);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]!.setContentSize(1480, 800),
+  );
+  for (const scale of [0.8, 2, 1]) {
+    await prompt().press("Control+0");
+    const steps = scale === 0.8 ? 2 : scale === 2 ? 5 : 0;
+    for (let i = 0; i < steps; i++) await prompt().press(scale < 1 ? "Control+-" : "Control+=");
+    await expect
+      .poll(async () => {
+        const frame = await page.locator(".bp-frame").boundingBox();
+        const native = await app.evaluate(({ BrowserWindow }) => {
+          const window = BrowserWindow.getAllWindows()[0]!;
+          const page = window.contentView.children.find((child) => child.getVisible());
+          return { bounds: page?.getBounds(), scale: window.webContents.getZoomFactor() };
+        });
+        if (!frame || !native.bounds || Math.abs(native.scale - scale) > 0.001) return false;
+        const bounds = native.bounds;
+        return (["x", "y", "width", "height"] as const).every(
+          (key) => Math.abs(frame[key] * scale - bounds[key]) <= 1,
+        );
+      })
+      .toBe(true);
+    await expect(percent).toHaveText("150%");
+  }
   await native("menu");
   await expect.poll(() => native("keys")).toEqual(["KeyW", "KeyF"]);
   const claimed = await address.evaluate(
@@ -149,13 +173,14 @@ test("the Mac menu keeps and clears the zoom level across a reload", async ({
     }, label);
   const level = () =>
     app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]!.webContents.getZoomLevel(),
+      Math.round(BrowserWindow.getAllWindows()[0]!.webContents.getZoomFactor() * 100),
     );
   for (const [label, expected] of [
-    ["Zoom In", 0.5],
-    ["Actual Size", 0],
+    ["Zoom In", 110],
+    ["Actual Size", 100],
   ] as const) {
     await zoom(label);
+    await expect.poll(level).toBe(expected);
     await page.reload();
     await expect(prompt()).toBeVisible();
     expect(await level()).toBe(expected);
