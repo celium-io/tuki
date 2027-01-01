@@ -42,7 +42,7 @@ import { useWorkspaceRefresh } from "../workspace/useWorkspaceRefresh";
 import { useReadingPosition } from "./useReadingPosition";
 
 interface ResultActions {
-  onReview?: () => void;
+  onReview?: (turn?: string) => void;
   onOpenFiles?: () => void;
   onRunProject?: () => void;
 }
@@ -80,21 +80,37 @@ function GitReview({ root, open }: { root: string; open: () => void }) {
 
 function WorkResult({
   result,
+  turn,
   root,
   onReview,
   onOpenFiles,
   onRunProject,
-}: ResultActions & { result: EditResult; root: string }) {
+}: ResultActions & {
+  result?: EditResult;
+  turn?: import("@tuki/protocol").TurnSummary;
+  root: string;
+}) {
   return (
     <section className="work-result" aria-label="Work summary">
-      <strong>{result.partial ? "Partial work" : "Agent edits"}</strong>{" "}
-      {result.files > 0
-        ? (result.incomplete ? "At least " : "") +
-          result.files +
-          (result.files === 1 ? " file reported" : " files reported")
-        : "File count unavailable"}
+      <strong>{result?.partial ? "Partial work" : turn ? "Last turn" : "Agent edits"}</strong>{" "}
+      {turn
+        ? turn.incomplete
+          ? "Some files were skipped."
+          : null
+        : result && result.files > 0
+          ? (result.incomplete ? "At least " : "") +
+            result.files +
+            (result.files === 1 ? " file reported" : " files reported")
+          : "File count unavailable"}
       <div className="row">
-        {onReview && <GitReview root={root} open={onReview} />}
+        {onReview &&
+          (turn ? (
+            <button type="button" className="text-action" onClick={() => onReview(turn.id)}>
+              Review changes ({turn.files} {turn.files === 1 ? "file" : "files"})
+            </button>
+          ) : (
+            <GitReview root={root} open={() => onReview()} />
+          ))}
         {onOpenFiles && (
           <button type="button" className="text-action" onClick={onOpenFiles}>
             Open files
@@ -240,16 +256,28 @@ const Transcript = memo(function Transcript({
   );
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   // Ungrouped rows already use entry indices. Text edits preserve this mapping.
-  const indices = useMemo(() => {
-    if (!groups.size && !groups.linked.size) return;
+  const { indices, nested } = useMemo(() => {
+    if (!groups.size && !groups.linked.size) return {};
     const rows: number[] = [];
+    const nested = new Set<number>();
+    let end = 0;
     for (let i = 0; i < entries.length;) {
-      if ((groups.linked.get(i) ?? i) >= i) rows.push(i);
+      if (groups.visibleIndex(i) !== i) {
+        i++;
+        continue;
+      }
+      rows.push(i);
       const group = groups.get(i);
-      i += group && !expanded.has(group.position) ? group.count : 1;
+      if (group && !expanded.has(group.position)) {
+        i = group.end;
+        continue;
+      }
+      if (group) end = group.end;
+      if (i < end) nested.add(i);
+      i++;
     }
     rows.push(entries.length); // Turn progress
-    return rows;
+    return { indices: rows, nested };
   }, [entries.length, expanded, groups]);
   const scroll = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -354,11 +382,7 @@ const Transcript = memo(function Transcript({
       else list.scrollToOffset(offset);
     };
   }, [searching, list]);
-  const visibleIndex = useCallback(
-    (index: number) => Math.min(index, groups.linked.get(index) ?? index),
-    [groups],
-  );
-  const matchRow = active === undefined ? -1 : (indices?.indexOf(visibleIndex(active)) ?? active);
+  const matchRow = active === undefined ? -1 : (indices?.indexOf(active) ?? active);
   useLayoutEffect(() => {
     if (matchRow >= 0) list.scrollToIndex(matchRow, { align: "center" });
   }, [list, matchRow]);
@@ -371,8 +395,9 @@ const Transcript = memo(function Transcript({
     if (jump.threadId !== id) return;
     const index = entries.findIndex((entry) => entry.position === jump.position);
     if (index < 0) return;
+    const target = groups.visibleIndex(index);
     for (const [start, group] of groups) {
-      if (start <= index && index < start + group.count) {
+      if (start <= target && target < group.end) {
         setExpanded((old) => new Set(old).add(group.position));
         break;
       }
@@ -383,8 +408,8 @@ const Transcript = memo(function Transcript({
   const highlightedRow = useMemo(() => {
     if (!highlight) return;
     const index = highlight.index - (historyStart ?? 0);
-    return indices?.indexOf(visibleIndex(index)) ?? index;
-  }, [highlight, historyStart, indices, visibleIndex]);
+    return indices?.indexOf(groups.visibleIndex(index)) ?? index;
+  }, [highlight, historyStart, indices, groups]);
   useLayoutEffect(() => {
     if (highlightedRow === undefined || highlightedRow < 0) return;
     list.scrollToIndex(highlightedRow, { align: "center" });
@@ -437,7 +462,7 @@ const Transcript = memo(function Transcript({
             const entry = entries[index];
             const paired = groups.linked.get(index);
             const linked = paired === undefined ? undefined : entries[paired];
-            const count = groups.get(index)?.count;
+            const group = groups.get(index);
             const open = entry && expanded.has(entry.position);
             const highlighted =
               highlight &&
@@ -449,7 +474,7 @@ const Transcript = memo(function Transcript({
                 data-timeline-entry={highlighted ? highlight.position : undefined}
                 tabIndex={highlighted ? -1 : undefined}
                 data-index={row}
-                className="transcript-row"
+                className={nested?.has(index) ? "transcript-row group-member" : "transcript-row"}
                 style={{ transform: "translateY(" + start + "px)" }}
               >
                 {index === 0 && !!historyStart && (
@@ -465,9 +490,10 @@ const Transcript = memo(function Transcript({
                 {index === 0 && !historyStart && sideParent !== undefined && (
                   <SideOrigin parentId={sideParent} />
                 )}
-                {entry && count && (
+                {entry && group && (
                   <button
                     className="command-group row"
+                    aria-label={group.label}
                     aria-expanded={open}
                     onClick={() => {
                       setExpanded((previous) => {
@@ -479,12 +505,13 @@ const Transcript = memo(function Transcript({
                     }}
                   >
                     <CheckCircle2 aria-hidden="true" />
-                    {groups.get(index)?.label ?? `Ran ${count} commands`}
+                    {/* Allow wrapping only between counts. */}
+                    {group.label.replaceAll(/(?<!·) /g, "\u00a0")}
                     <ChevronRight aria-hidden="true" />
                   </button>
                 )}
                 {entry ? (
-                  (!count || open) && (
+                  (!group || open) && (
                     <Message
                       key={entry.position}
                       onSuggestions={onSuggestions}
@@ -664,12 +691,13 @@ export function Chat({
   }, [onSideChat]);
   const agent = useAgents((s) => s.all.find((a) => a.enabled && a.id === thread.provider)?.name);
   const folder = useFolder(thread.workspace);
-  const result =
-    !secondary &&
-    !thread.sideChat &&
-    !thread.archived &&
-    !busy(chat) &&
-    chat.entries.at(-1)?.editResult;
+  const last =
+    !secondary && !thread.sideChat && !thread.archived && !busy(chat) && chat.entries.at(-1);
+  const result = last ? last.editResult : undefined;
+  const turn =
+    host.platform.capabilities.manageHost && last && last.turnChanges?.files
+      ? last.turnChanges
+      : undefined;
   const empty = !thread.sideChat && chat.entries.length === 0 && !startingFirstSend(chat);
   const [suggestions, chooseSuggestions] = useState<ReplyList>();
   const canChoose = !secondary && !thread.sideChat && !thread.archived;
@@ -736,8 +764,9 @@ export function Chat({
           visible={visible}
           sent={sent}
           result={
-            result ? (
+            result || turn ? (
               <WorkResult
+                turn={turn}
                 key={thread.workspace}
                 result={result}
                 root={thread.workspace}

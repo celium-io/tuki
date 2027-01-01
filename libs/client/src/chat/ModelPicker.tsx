@@ -13,7 +13,6 @@ import { ModelMenu, ModelMenuContent, providerKey, remembered } from "./ModelMen
 import { preparing } from "../model/state";
 import { useAgents } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
-import { preserveNewFocus } from "../app/focusPrompt";
 import { useChats, useFolder } from "./state";
 import type { Thread } from "./history";
 import { busy, type Conversation, useChatActions } from "./store";
@@ -263,19 +262,8 @@ export function ModelPicker({
         }}
         aria-label="Select model"
         aria-describedby={showNote ? noteId : undefined}
-        onEscapeKeyDown={() => {
-          returnToPrompt.current = true;
-        }}
-        onCloseAutoFocus={(event) => {
-          // Leave focus on the outside target when clicking away.
-          if (!returnToPrompt.current || !promptId) return;
-          preserveNewFocus(event);
-          if (event.defaultPrevented) return;
-          const prompt = document.getElementById(promptId);
-          if (!prompt) return;
-          event.preventDefault();
-          prompt.focus({ preventScroll: true });
-        }}
+        promptId={promptId}
+        returnToPrompt={returnToPrompt}
       >
         {!available ? (
           <section className="no-providers">

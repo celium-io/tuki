@@ -22,7 +22,8 @@ import type {
   AppViewSpec,
 } from "@tuki/protocol";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
-import { useAppAgent, type Recipient } from "./AppAgent";
+import { ChatMessage } from "../chat/Message";
+import { AppComposer, appAgent, type Recipient } from "./AppAgent";
 import { useHost } from "../host/host";
 import { useChats } from "../chat/state";
 import { field, kind, types } from "./NewApp";
@@ -134,14 +135,11 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     select("");
     show("edit");
   });
-  const { agent, model, available, valid, multiple, controls } = useAppAgent(
-    data?.agents,
-    prompt?.recipient ?? recipient,
-    (recipient) => {
-      choose(recipient);
-      if (prompt) saveMessage({ ...prompt, recipient });
-    },
-  );
+  const recipientChoice = appAgent(data?.agents, prompt?.recipient ?? recipient, (recipient) => {
+    choose(recipient);
+    if (prompt) saveMessage({ ...prompt, recipient });
+  });
+  const { agent, model, valid, available } = recipientChoice;
   const guard = useDiscard(!!local, true);
   const transcript = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -681,8 +679,8 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
               </p>
               {thread.map((item, i) => (
                 <div className="apps-exchange" key={i}>
-                  <div className="apps-question">{item.question}</div>
-                  {item.answer}
+                  <ChatMessage type="user" text={item.question} />
+                  <ChatMessage type="agent" text={item.answer} />
                 </div>
               ))}
               {working && (
@@ -734,11 +732,14 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                   ask();
                 }}
               >
-                <textarea
+                <AppComposer
+                  recipient={recipientChoice}
+                  disabled={busy}
+                  canSend={canAsk}
+                  sendLabel="Send to builder"
+                  onSend={ask}
                   ref={composer}
                   aria-label="Message builder"
-                  rows={3}
-                  maxLength={12000}
                   value={message ?? ""}
                   onChange={(e) => {
                     const text = e.target.value;
@@ -755,17 +756,6 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                   }}
                   placeholder={design ? "What would you like to change?" : "Describe your app…"}
                 />
-                {(!valid || multiple) && (
-                  <div className="apps-chat-head">{controls("Builder", busy)}</div>
-                )}
-                {!valid && <small>Choose an available agent and model.</small>}
-                <button
-                  className="primary-btn"
-                  title={valid ? "Send to " + agent + " / " + model : undefined}
-                  disabled={!canAsk}
-                >
-                  Send to builder
-                </button>
               </form>
             )}
           </aside>

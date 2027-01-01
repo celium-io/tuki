@@ -20,12 +20,23 @@ async function checkWebsite(browser: Browser, origin: string) {
     const preview = page.getByRole("link", { name: "Get the preview" }).first();
     assert.ok(await preview.isVisible(), "Show the preview link");
     assert.equal(await preview.getAttribute("href"), "https://docs.tuki.run/nightly");
+    const home = page.getByRole("link", { name: "Tuki home" });
+    const [bird, wordmark] = await home.locator("svg path").evaluateAll((paths) =>
+      paths.map((path) => {
+        const { left, right, width } = path.getBoundingClientRect();
+        return { left, right, width };
+      }),
+    );
+    assert.ok(
+      bird && wordmark && bird.width >= 24 && bird.right < wordmark.left && wordmark.width >= 48,
+      "Keep the kingfisher visible beside the Tuki wordmark",
+    );
     // The fallback font can be wider. The last link once wrapped below the logo on Linux.
     for (const spacing of ["normal", "0.05em"]) {
       const header = page.locator("header");
       await header.evaluate((node, value) => (node.style.letterSpacing = value), spacing);
       const last = await header.getByRole("link", { name: "GitHub" }).boundingBox();
-      const logo = await page.getByRole("link", { name: "Tuki home" }).boundingBox();
+      const logo = await home.boundingBox();
       assert.ok(last && logo && last.y < logo.y + logo.height, "Keep the header on one line");
       assert.ok(logo.width >= 48 && last.x + last.width <= width, "Fit the header on screen");
     }

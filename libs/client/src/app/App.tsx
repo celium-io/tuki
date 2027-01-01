@@ -270,6 +270,9 @@ function ConnectedWorkspace({
   const panel = useSidePanel(selected, compact && !!host.id);
   const { open: setSide, watching } = panel;
   const side = view ? undefined : panel.active;
+  const [turnRequest, setTurnRequest] = useState<{ thread: string; id: string; key: number }>();
+  if (turnRequest && (side !== "changes" || turnRequest.thread !== selected))
+    setTurnRequest(undefined);
   const hasBrowser = panel.tabs.includes("browser");
   const browserSession = useMemo<BrowserSession>(
     () => ({}),
@@ -937,7 +940,16 @@ function ConnectedWorkspace({
                 visible={mainVisible}
                 key={selected}
                 onNewProject={manageHost ? createProject : undefined}
-                onReview={scratch ? undefined : () => setSide("changes")}
+                onReview={
+                  scratch
+                    ? undefined
+                    : (id) => {
+                        setSide("changes");
+                        setTurnRequest((prev) =>
+                          id ? { thread: thread.id, id, key: (prev?.key ?? 0) + 1 } : undefined,
+                        );
+                      }
+                }
                 onOpenFiles={
                   host.platform.capabilities.browseProject ? () => setSide("files") : undefined
                 }
@@ -985,7 +997,7 @@ function ConnectedWorkspace({
                       onFeedback={
                         thread.archived || thread.draftGeneration === undefined
                           ? undefined
-                          : async (feedback, image) => {
+                          : async (feedback, images) => {
                               await host.platform.remote.request({
                                 type: "thread",
                                 threadId: thread.id,
@@ -997,7 +1009,7 @@ function ConnectedWorkspace({
                                   draftGeneration: thread.draftGeneration!,
                                   attachmentIds: chat.images.map((file) => file.id),
                                   feedback,
-                                  image,
+                                  images,
                                 },
                               });
                             }
@@ -1014,7 +1026,8 @@ function ConnectedWorkspace({
                   />
                 ) : side === "files" || side === "changes" ? (
                   <WorkspacePanel
-                    key={fileRequest?.key}
+                    key={turnRequest ? "turn-" + turnRequest.key : fileRequest?.key}
+                    initialTurn={turnRequest?.id}
                     root={thread.workspace}
                     tab={side}
                     initialPath={fileRequest?.path}

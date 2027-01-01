@@ -287,15 +287,8 @@ impl Hub {
                     t.set_flag(store, "unread", false).await?;
                 }
                 let root = t.meta.workspace.clone();
-                if d.is_worktree(&root) {
-                    let hub = Arc::clone(self);
-                    tokio::spawn(async move { hub.refresh_branch(&root).await });
-                } else {
-                    let hub = Arc::clone(self);
-                    tokio::spawn(async move {
-                        let _ = hub.require_folder(&root).await;
-                    });
-                }
+                let hub = Arc::clone(self);
+                tokio::spawn(async move { hub.refresh_branch(&root).await });
                 return Ok(());
             }
             SetArchived {
@@ -452,7 +445,7 @@ impl Hub {
                 draft_generation,
                 attachment_ids,
                 feedback,
-                image,
+                images,
             } => {
                 if v.selected != id || expected_provider != t.meta.provider {
                     return Err(
@@ -465,7 +458,7 @@ impl Hub {
                     draft_generation,
                     &attachment_ids,
                     &feedback,
-                    image,
+                    images,
                 )
                 .await?;
                 v.previous.invalidate_draft(&id);

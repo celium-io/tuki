@@ -2082,6 +2082,9 @@ small + .model-score,
 
 .command-group {
   margin: 0;
+  max-width: 100%;
+  text-align: start;
+  text-wrap: balance;
   min-height: var(--row-height);
   padding: 3px;
   gap: 7px;
@@ -2100,6 +2103,11 @@ small + .model-score,
 }
 .command-group[aria-expanded="true"] svg:last-child {
   transform: rotate(90deg);
+}
+.group-member > :is(.tool, .tool-row) {
+  margin-inline-start: 9px;
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 9px;
 }
 
 .task-origin,

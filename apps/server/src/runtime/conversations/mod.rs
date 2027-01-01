@@ -7,7 +7,7 @@ mod lifecycle;
 mod message_checkpoints;
 pub(in crate::runtime) mod new_thread;
 mod removal;
-mod search;
+pub(in crate::runtime) mod search;
 mod settlement;
 pub(in crate::runtime) mod side_chat;
 use super::{
@@ -306,6 +306,7 @@ struct DraftSuggestion {
 }
 pub(super) struct Thread {
     pub checkpoints: crate::runtime::Checkpoints,
+    turn_changes: Option<tuki_protocol::TurnSummary>,
     pub processes: crate::host::Processes,
     pub profile: profile::Recorder,
     // Agent uploads belong to this live grant, never to a viewer's draft or SQLite.
@@ -408,6 +409,7 @@ impl Thread {
         let mut thread = Self {
             profile: Default::default(),
             checkpoints: Default::default(),
+            turn_changes: None,
             processes: Default::default(),
             uploads: Vec::new(),
             secret: None,
