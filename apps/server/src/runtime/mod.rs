@@ -2,6 +2,7 @@
 mod agents;
 mod alerts;
 mod apps;
+pub(crate) mod attachments;
 mod automation;
 mod backup;
 mod boards;

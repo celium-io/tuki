@@ -2888,6 +2888,39 @@ async function openHost(remote: Platform["remote"], title: string, pairing?: str
   return ws;
 }
 
+test("a note delivery failure stays visible after the approval disappears", async () => {
+  const host = createHost("garden", () => api);
+  const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);
+  setWindow({ tuki: api });
+  const ws = await openHost(api.remote, "Garden");
+  ws.receive({
+    view: {
+      selected: "id",
+      chat: {
+        permissions: [
+          { type: "permission", requestId: "decision", canDenyWithNote: true, options: [] },
+        ],
+      },
+    },
+  });
+  const done = chatActions(host).denyWithNote(
+    host.chats.getState().threads.id!,
+    "decision",
+    "Use a sample.",
+  );
+  const ticket = ws.last.id;
+  assert.equal(ws.last.command?.action?.type, "denyWithNote");
+  ws.receive({ view: { selected: "id", chat: { permissions: [] } } });
+  await tick();
+  ws.receive({ id: ticket, error: "Note delivery unconfirmed" });
+  await assert.rejects(done, /unconfirmed/);
+  assert.equal(host.chats.getState().error, "Error: Note delivery unconfirmed");
+  assert.equal(
+    ws.sent.filter((packet) => packet.command?.action?.type === "denyWithNote").length,
+    1,
+  );
+});
+
 test("an answer retry dismisses only its own previous warning", async () => {
   const host = createHost("garden", () => api);
   const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);

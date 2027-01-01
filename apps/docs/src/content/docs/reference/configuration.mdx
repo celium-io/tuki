@@ -51,7 +51,7 @@ If Tuki cannot read the database or a conversation, keep the original folder int
 
 ## Protect the profile
 
-Keep it outside your projects. **tuki.sqlite3** stores unencrypted history, attachments and workflows. Keep **running.json** and the private web link secret. If you enable [phone access](/guides/phone), protect **phones.sqlite3** too. It holds device records and optional notification addresses, subscription keys and the server’s Web Push signing key.
+Keep it outside your projects. **tuki.sqlite3** stores unencrypted history, inline attachments and workflows. **attachments/** holds private file copies. Keep **running.json** and the private web link secret. If you enable [phone access](/guides/phone), protect **phones.sqlite3** too. It holds device records and optional notification addresses, subscription keys and the server’s Web Push signing key.
 
 If you link computers, `phones.sqlite3` also contains the credentials to connect to other hosts. Copying the profile folder can give someone that access. [Backup and restore](/guides/backups) leaves those links out.
 
@@ -63,6 +63,7 @@ Set these before starting Tuki. Later windows use the running server's settings.
 | --- | --- |
 | `TUKI_DATA_DIR` | Profile folder. Defaults to `%APPDATA%\@tuki\desktop` on Windows, `~/Library/Application Support/@tuki/desktop` on macOS and `$XDG_CONFIG_HOME/@tuki/desktop` (usually `~/.config/@tuki/desktop`) on Linux. |
 | `TUKI_CLAUDE_ADAPTER`, `TUKI_CODEX_ADAPTER` | Optional for source builds. Set either to the absolute path of a trusted ACP adapter’s JavaScript entry point. The server uses that copy for the agent until you restart without the override. The packaged app ignores these settings. |
+| `TUKI_ATTACHMENT_QUOTA_MIB` | Maximum total size of host file copies and pending uploads in MiB. Defaults to 4096. |
 | `TUKI_WORKSPACE` | Optional path to an existing folder for the first chat. The installed Windows app also opens this folder when you relaunch it. |
 | `TUKI_BROWSER` | Chromium executable for streamed tabs. |
 | `TUKI_REMOTE_EXECUTION` | Set `1` on both linked computers to allow [remote threads and delegation](/guides/computers#start-a-remote-thread) through control links. Off by default. |

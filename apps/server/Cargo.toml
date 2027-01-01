@@ -9,6 +9,8 @@ license.workspace = true
 
 [dependencies]
 web-push-native = { version = "0.6.0", default-features = false, features = ["vapid"] }
+heic-rs = { version = "0.2.1", default-features = false, features = ["std"] }
+jpeg-encoder = "0.7.1"
 keyring = "4.2.0"
 trash.workspace = true
 process-wrap.workspace = true

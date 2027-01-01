@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempDisposableSync, renameSync } from "node:fs";
+import { mkdirSync, mkdtempDisposableSync, readFileSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { answers, start, sendCommand, waitForPrompts } from "./prompt-harness.ts";
 
@@ -940,8 +940,8 @@ test("failed continuation writes keep the manual decision available", async (t) 
 });
 
 for (const version of [1, 2]) {
-  test("ACP v" + version + " excludes unsupported attachments from activity", async (t) => {
-    const w = await start(t);
+  async function sendRecording(t: TestContext, attachmentQuotaMiB: number) {
+    const w = await start(t, { attachmentQuotaMiB });
     await w.enableProfiler();
     if (version === 1) w.hold("v1");
     await w.request({ type: "attachImages", images: [{ mimeType: "audio/wav", data: "AQID" }] });
@@ -949,11 +949,41 @@ for (const version of [1, 2]) {
     await w.submit("Check recording", { attachmentIds: [images[0]!.id] });
     await w.wait(
       (c) =>
-        c.status !== "working" && w.entries().some((e) => e.text?.includes("does not support")),
+        (c.status === "ready" && w.requests().length) ||
+        (c.status !== "working" && w.entries().some((e) => e.text?.includes("does not support"))),
     );
-    assert.deepEqual(w.requests(), []);
-    assert.deepEqual((await w.profile()).turns, [], "preflight refusal is not a recorded turn");
+    return w;
+  }
+
+  test("ACP v" + version + " records one turn for audio sent by path", async (t) => {
+    const w = await sendRecording(t, 1);
+    const requests = w.requests();
+    assert.equal(requests.length, 1);
+    const { prompt } = requests[0];
+    assert.deepEqual(
+      prompt.map((block: { type: string }) => block.type),
+      ["text", "text"],
+    );
+    assert.equal(prompt[0].text, "Check recording");
+    const path = /^Attached file: (.+\.wav)$/.exec(prompt[1].text.trim())?.[1];
+    assert.ok(path);
+    assert.deepEqual(readFileSync(path), Buffer.from([1, 2, 3]));
+    assert.ok(!w.entries().some((entry) => entry.text?.includes(path)));
+    const { turns } = await w.profile();
+    assert.equal(turns.length, 1);
     await w.open();
-    assert.deepEqual((await w.profile()).turns, []);
+    assert.deepEqual((await w.profile()).turns, turns);
   });
+
+  test(
+    "ACP v" + version + " excludes unsent audio from activity when storage is full",
+    async (t) => {
+      const w = await sendRecording(t, 0);
+      assert.deepEqual(w.requests(), []);
+      assert.ok(w.entries().some((e) => e.text?.includes("does not support")));
+      assert.deepEqual((await w.profile()).turns, [], "preflight refusal is not a recorded turn");
+      await w.open();
+      assert.deepEqual((await w.profile()).turns, []);
+    },
+  );
 }

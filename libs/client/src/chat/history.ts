@@ -75,7 +75,7 @@ export function promptSearchText(entry: UserPrompt) {
     .map((part, i, parts) =>
       typeof part === "string"
         ? part
-        : part.mimeType.startsWith("image/")
+        : !part.stored && part.mimeType.startsWith("image/")
           ? ""
           : documentLabel(part, parts[i + 1]),
     )

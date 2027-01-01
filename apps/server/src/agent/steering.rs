@@ -19,6 +19,7 @@ pub(crate) struct Offer {
 }
 
 pub(crate) struct Input {
+    pub denial: bool,
     pub turn: u64,
     pub text: String,
     pub reply: oneshot::Sender<Result<(), &'static str>>,
@@ -120,7 +121,7 @@ pub(super) async fn serve(cx: &Connection, id: &acp::SessionId, submission: Opti
                 break;
             }
             let Ok(input) = receive.await else { break };
-            if input.reply.is_closed() {
+            if !input.denial && input.reply.is_closed() {
                 continue;
             }
             let request = request(id.clone(), input.text.clone());
@@ -135,12 +136,13 @@ pub(super) async fn serve(cx: &Connection, id: &acp::SessionId, submission: Opti
                     }
                     drop(release);
                 }
-                Ok(Ok((result, _)))
+                Ok(Ok((result, release)))
                     if result.outcome == "promptRequired" || result.outcome == "failed" =>
                 {
-                    let _ = input
-                        .reply
-                        .send(Err("The agent did not accept this direction."));
+                    if submission.record(Receipt::Refused(input)).await.is_err() {
+                        break;
+                    }
+                    drop(release);
                 }
                 _ => {
                     let _ = input.reply.send(Err("Delivery could not be confirmed. Check the conversation before sending again."));
