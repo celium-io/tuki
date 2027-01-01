@@ -2,6 +2,7 @@ import { expect, spyOn, within, waitFor } from "storybook/test";
 import preview, { checked } from "../../.storybook/preview";
 import { App } from "../app/App";
 import { Composer } from "./Composer";
+import { PastePreview } from "./PastePreview";
 import { ShareAttachments } from "./PromptQueue";
 import { ThreadDestination, useDestination } from "./ThreadDestination";
 import { PromptAttachments } from "./PromptAttachments";
@@ -332,7 +333,55 @@ async function checkRejectedFiles(canvas: ReturnType<typeof within>, message: st
 }
 export const SpreadsheetPaste = meta.story({
   render: () => <App />,
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ mount, userEvent }) => {
+    const pastedDraft = {
+      ...thread,
+      draft: "Read this log",
+      draftRevision: 8,
+      draftGeneration: 3,
+      draftFiles: [{ id: "log", at: 5 }],
+    };
+    useChats.setState({ threads: { demo: pastedDraft } });
+    const preview = await mount(
+      <PastePreview
+        thread={pastedDraft}
+        images={[
+          {
+            id: "log",
+            name: "Pasted text.txt",
+            mimeType: "text/plain",
+            data: btoa("Report started\n" + "Reading sample\n".repeat(2300) + "Report complete"),
+          },
+        ]}
+      />,
+    );
+    const open = preview.getByRole("button", { name: /Preview pasted text 1.*bytes/ });
+    const page = within(document.body);
+    await userEvent.click(open);
+    const dialog = await page.findByRole("dialog", { name: /Pasted text/ });
+    await expect(dialog).toHaveTextContent("Report started");
+    await expect(dialog).not.toHaveTextContent("Report complete");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep file" }));
+    await expect(request).not.toHaveBeenCalled();
+    await userEvent.click(open);
+    await userEvent.click(await page.findByRole("button", { name: "Insert as text" }));
+    await waitFor(() => expect(page.queryByRole("dialog")).toBeNull());
+    const inserts = request.mock.calls.slice();
+
+    // A spreadsheet's plain cells still paste inline, even with an image on the clipboard.
+    useChats.setState({ threads: { demo: thread } });
+    const canvas = await mount(<App />);
+    await expect(inserts).toEqual([
+      [
+        threadCommand({
+          type: "insertTextFile",
+          id: "log",
+          revision: 8,
+          generation: 3,
+          files: [{ id: "log", at: 5 }],
+        }),
+      ],
+    ]);
     const box = await canvas.findByRole("textbox", { name: "Message" });
     await userEvent.click(box);
     const clip = new DataTransfer();
