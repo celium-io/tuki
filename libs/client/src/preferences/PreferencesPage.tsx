@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Keyboard,
   SlidersHorizontal,
   MessagesSquare,
   MessageSquareText,
@@ -22,6 +23,7 @@ import type { Page } from "../app/Navigation";
 import { useEffect, useRef, useState } from "react";
 import type { UsageRecord } from "../chat/history";
 import { useChats, useChatActions } from "../chat/store";
+import { KeyboardShortcuts } from "./KeyboardShortcuts";
 import { Settings } from "./Settings";
 import { Usage } from "./Usage";
 import "./preferences.css";
@@ -87,12 +89,13 @@ function UsageHistory({ onClose, onChat }: Pick<Props, "onClose" | "onChat">) {
 }
 
 const groups = [
-  ["Preferences", ["general", "threads", "chat", "projects"]],
+  ["Preferences", ["general", "threads", "chat", "shortcuts", "projects"]],
   ["Agents", ["providers", "permissions", "sharing"]],
   ["System", ["devices", "backups", "updates", "lab"]],
 ] as const;
 const icons = {
   general: SlidersHorizontal,
+  shortcuts: Keyboard,
   threads: MessagesSquare,
   chat: MessageSquareText,
   projects: Folder,
@@ -166,6 +169,11 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
   }, [onClose, page, query]);
   if (page === "usage") return <UsageHistory onClose={onClose} onChat={onChat} />;
   const entries: Destination[] = [
+    {
+      page: "shortcuts",
+      label: "Keyboard shortcuts",
+      terms: "bindings hotkeys keys ctrl / change reset shortcuts",
+    },
     {
       page: "general",
       label: "Theme",
@@ -400,6 +408,8 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
           </h1>
           {!available(active) ? (
             <p>This page is unavailable here.</p>
+          ) : active === "shortcuts" ? (
+            <KeyboardShortcuts navigate={onPage} />
           ) : active === "permissions" ? (
             <AgentAccess />
           ) : (

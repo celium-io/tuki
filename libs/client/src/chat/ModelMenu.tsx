@@ -182,7 +182,10 @@ function ScoreNote({ found, onSidebar }: { found: boolean; onSidebar: () => void
 
 type ModelRow = ReturnType<typeof pickerChoices>["rows"][number];
 
-export function ModelMenuContent(props: ComponentProps<typeof Popover.Content>) {
+export function ModelMenuContent({
+  onOpenAutoFocus,
+  ...props
+}: ComponentProps<typeof Popover.Content>) {
   return (
     <Popover.Portal>
       <Popover.Content
@@ -192,6 +195,8 @@ export function ModelMenuContent(props: ComponentProps<typeof Popover.Content>) 
         collisionPadding={10}
         onOpenAutoFocus={(event) => {
           if (!(event.target instanceof HTMLElement)) return;
+          onOpenAutoFocus?.(event);
+          if (event.defaultPrevented) return;
           const target = window.matchMedia("(pointer: coarse)").matches
             ? event.target
             : event.target.querySelector("input");

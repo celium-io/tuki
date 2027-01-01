@@ -181,6 +181,10 @@ export interface Platform {
     automatic?(installId: string, enabled?: boolean): Promise<boolean | null>;
   };
   browser: {
+    setBindings?(bindings: import("./keys").Bindings): void;
+    onWorkspaceShortcut?(
+      callback: (action: import("./keys").CommandId, code: string, key: string) => void,
+    ): () => void;
     endpoint(): Promise<string>;
     nativeKey?(): Promise<string>;
     layout?(id: string, bounds: BrowserBounds | null): Promise<void>;

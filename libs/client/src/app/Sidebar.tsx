@@ -7,6 +7,7 @@ import {
 import type { waitingWorkflows } from "../model/attention";
 import { AttentionList, openWorkflowApproval, useInbox } from "./AttentionList";
 import { menuKeys } from "../platform/keys";
+import { useBindings } from "./bindings";
 import { ShortcutLabel } from "../ShortcutLabel";
 import { threadUpdated } from "../model/model";
 import { sidebarThreads } from "./sidebarThreads";
@@ -634,6 +635,7 @@ export const Sidebar = memo(function Sidebar({
     ["settled", "Settled", CheckCircle],
     ["archived", "Archived", Archive],
   ] as const;
+  const bindings = useBindings();
   function startScratch() {
     setFolded(folded.filter((id) => id !== ""));
     newScratch();
@@ -831,7 +833,8 @@ export const Sidebar = memo(function Sidebar({
       <div className="shortcuts">
         <button data-tooltip="Start a new thread in No Project" onClick={startScratch}>
           <SquarePen />
-          New thread<ShortcutLabel>{menuKeys("Ctrl+N")}</ShortcutLabel>
+          New thread
+          {bindings.newThread && <ShortcutLabel>{menuKeys(bindings.newThread)}</ShortcutLabel>}
         </button>
         {features.map(({ id, title, icon: Icon }) => (
           <button
@@ -857,7 +860,7 @@ export const Sidebar = memo(function Sidebar({
         ))}
         <button data-tooltip="Search threads and commands" onClick={onSearch}>
           <Search />
-          Search<ShortcutLabel>{menuKeys("Ctrl+K")}</ShortcutLabel>
+          Search{bindings.search && <ShortcutLabel>{menuKeys(bindings.search)}</ShortcutLabel>}
         </button>
         <ViewerEdits />
       </div>
