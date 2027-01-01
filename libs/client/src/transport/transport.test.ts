@@ -993,6 +993,70 @@ test("a failed endpoint refresh before the first snapshot still rejects startup"
   await assert.rejects(start, /Incompatible Tuki server/);
 });
 
+test("Settings keeps account choices across selections without inheriting live approvals", async () => {
+  const { remote } = platform(async () => ({ url: "mock", token: "test" }));
+  setWindow({ tuki: { remote }, localStorage: storage() });
+  const start = remote.start();
+  await tick();
+  const socket = currentSocket();
+  socket.open();
+  const agent = {
+    id: "registry-example",
+    name: "Example",
+    enabled: true,
+    version: "1",
+    revision: "one",
+  };
+  const mode = { id: "mode", value: "full", choices: [{ id: "full", name: "Full" }] };
+  const view = {
+    selected: "a",
+    threads: { a: { id: "a", provider: agent.id, workspace: "garden", draft: "" } },
+    chat: { options: [mode], permissions: [] },
+    outbox: { queue: [], images: [] },
+  };
+  socket.receive({ view: { ...view, builtinProviders: [], agents: [agent] } });
+  await start;
+  const settings = () => localHost.modelPreviews.getState().catalog?.[agent.id]?.options;
+  assert.deepEqual(settings(), [{ ...mode, value: "" }]);
+  socket.receive({
+    view: {
+      ...view,
+      selected: "b",
+      threads: { b: { ...view.threads.a, id: "b" } },
+      chat: { options: [{ ...mode, choices: [] }], permissions: [] },
+    },
+  });
+  assert.deepEqual(settings(), [{ ...mode, value: "" }]);
+  const model = { id: "model", value: "small", choices: [{ id: "small", name: "Small" }] };
+  function preview(option: typeof model) {
+    socket.receive({
+      view: {
+        selected: "b",
+        modelPreviews: {
+          workspace: "garden",
+          providers: { [agent.id]: { revision: "one", options: [option] } },
+        },
+      },
+    });
+  }
+  preview({ ...model, choices: [] });
+  preview(model);
+  assert.deepEqual(settings(), [
+    { ...mode, value: "" },
+    { ...model, value: "" },
+  ]);
+  const changed = { ...model, choices: [{ id: "new", name: "New" }] };
+  preview(changed);
+  assert.deepEqual(settings()?.find((o) => o.id === "model")?.choices, changed.choices);
+  socket.receive({ view: { selected: "b", chat: { options: [model], permissions: [] } } });
+  assert.deepEqual(settings(), [
+    { ...mode, value: "" },
+    { ...model, value: "" },
+  ]);
+  socket.receive({ view: { selected: "b", agents: [{ ...agent, revision: "two" }] } });
+  assert.equal(settings(), undefined);
+});
+
 test("failed endpoint refreshes show safe guidance and recover without replay", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let token: string | undefined = "original";

@@ -461,6 +461,90 @@ const ResultPreview = memo(function ResultPreview({ text }: { text: string }) {
   );
 });
 
+export function ThreadAccess({ thread, chat }: { thread: Thread; chat: Conversation }) {
+  const { setBrowserAccess, setWorkspaceTools } = useChatActions();
+  const grant = chat.workspaceTools ?? chat.pendingWorkspaceTools;
+  const schedules = usePreferences((s) => s.labScheduledTasks);
+  const limited = chat.options.some(
+    (o) => o.id === "mode" && (o.value === "plan" || o.value === "read-only"),
+  );
+  return (
+    <section className="thread-access" aria-label="Agent access">
+      <h3>Agent access</h3>
+      {chat.suggestionFailed && (
+        <p role="status">
+          The last prompt suggestion failed. Check the account or choose another model in Settings →
+          Chat &amp; dictation.
+        </p>
+      )}
+
+      <p>
+        {thread.archived
+          ? "Restore this archived thread to change access."
+          : "Shared by everyone viewing this thread until the agent disconnects."}
+      </p>
+      <label>
+        <input
+          type="checkbox"
+          aria-label="Browser control for this session"
+          aria-describedby="browser-help"
+          checked={chat.browserAccess}
+          disabled={thread.archived}
+          onChange={(e) => void setBrowserAccess(thread.id, e.target.checked)}
+        />
+        Browser control
+      </label>
+      <p id="browser-help">
+        Use websites and local services in separate tabs, fill forms and upload project files.
+        Turning this off still allows HTML previews.
+      </p>
+      <label>
+        <input
+          type="checkbox"
+          aria-label="Workspace tools for this session"
+          aria-describedby="workspace-help"
+          checked={grant?.enabled ?? false}
+          disabled={!grant || thread.archived}
+          onChange={(e) => {
+            if (grant) setWorkspaceTools(thread.id, grant.revision, e.target.checked);
+          }}
+        />
+        Workspace tools
+      </label>
+      <div id="workspace-help">
+        {!thread.archived && !chat.workspaceTools && (
+          <p role="status">
+            {chat.pendingWorkspaceTools
+              ? "You can set access now. It takes effect only if the agent connects and supports these tools."
+              : chat.status === "idle"
+                ? "Connect an agent that supports workspace tools."
+                : "Workspace tools are unavailable for this connection."}
+          </p>
+        )}
+        <p>
+          Read other chats in this folder, change shared settings and start tasks. Turning this off
+          blocks new requests. Running tasks{schedules && " and saved schedules"} continue.
+        </p>
+        {limited && (
+          <p>
+            In plan and read-only modes the agent can change shared settings, but cannot start tasks
+            or edit queues.
+          </p>
+        )}
+        <details>
+          <summary>More about workspace tools</summary>
+          <p>
+            Agents can manage projects and worktrees, edit queues, {schedules && "schedule work, "}
+            read GitHub data and send messages with attachments. GitHub changes and credential
+            requests need approval. Agents may also ask before starting a task or waiting for
+            results.
+          </p>
+        </details>
+      </div>
+    </section>
+  );
+}
+
 export function ThreadDetails({ panel }: { panel: Panel }) {
   const host = useHost();
   const { selectThread } = useChatActions();
@@ -537,6 +621,9 @@ export function ThreadDetails({ panel }: { panel: Panel }) {
           </>
         )}
       </dl>
+      {host.platform.capabilities.manageHost && chat && (
+        <ThreadAccess thread={thread} chat={chat} />
+      )}
       {panel.profiler && <Activity key={selected} threadId={selected} open={open} />}
       {(tasks.length > 0 || canLinkTasks) && (
         <section aria-label="Delegated tasks">

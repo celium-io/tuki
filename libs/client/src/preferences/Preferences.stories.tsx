@@ -1,7 +1,7 @@
 import { useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ModelMenu, ModelMenuContent } from "../chat/ModelMenu";
-import { NewThreadAccess } from "./AgentAccess";
+import { AgentAccess } from "./AgentAccess";
 import { DefaultModel } from "./DefaultModel";
 import { ThreadOptions } from "./ThreadOptions";
 import { OpenSettings, SettingsLink, SettingsText } from "./SettingsLink";
@@ -431,6 +431,19 @@ export const ProjectDisplaySaved = meta.story({
   args: { page: "projects" },
   beforeEach() {
     const restore = projectDisplay("new")();
+    useChats.setState({
+      selected: "elsewhere",
+      threads: {
+        elsewhere: {
+          id: "elsewhere",
+          workspace: atlas,
+          provider: "codex",
+          title: "Other",
+          draft: "",
+          updated: 0,
+        },
+      },
+    });
     const root = "\\\\?\\UNC\\wsl.localhost\\Example\\home\\demo\\garden";
     useChats.setState({
       projectFolders: useChats
@@ -683,24 +696,21 @@ export const ProjectOverride = meta.story({
     const restore = projectDisplay("new")();
     const previews = useModelPreviews.getState();
     useModelPreviews.setState({
-      data: {
-        workspace: atlas,
-        providers: {
-          codex: {
-            revision: null,
-            options: [
-              {
-                id: "model",
-                name: "Model",
-                boolean: false,
-                value: "standard",
-                choices: [
-                  { id: "standard", name: "Standard" },
-                  { id: "mini", name: "Mini" },
-                ],
-              },
-            ],
-          },
+      catalog: {
+        codex: {
+          revision: null,
+          options: [
+            {
+              id: "model",
+              name: "Model",
+              boolean: false,
+              value: "standard",
+              choices: [
+                { id: "standard", name: "Standard" },
+                { id: "mini", name: "Mini" },
+              ],
+            },
+          ],
         },
       },
     });
@@ -743,12 +753,7 @@ export const ProjectOverride = meta.story({
     await expect(idle).not.toBeChecked();
     await userEvent.click(pulls);
     await apply({ settleClosedPulls: false });
-    await expect(canvas.getByLabelText("Workspace tools for new threads")).toBeChecked();
-    await userEvent.click(canvas.getByLabelText("Browser control for new threads"));
-    await expect(window.tuki.remote.request).toHaveBeenCalledWith({
-      type: "preferences",
-      changes: { defaultBrowserAccess: false },
-    });
+    await expect(canvas.queryByLabelText("Workspace tools for new threads")).toBeNull();
     await userEvent.selectOptions(canvas.getByLabelText("Apply to"), atlas);
     const model = canvas.getByLabelText("Default model");
     await userEvent.click(model);
@@ -798,7 +803,7 @@ export const NoAgents = meta.story({
     const defaults = await mount(
       <>
         <DefaultModel />
-        <NewThreadAccess />
+        <AgentAccess />
       </>,
     );
     await expect(defaults.getByLabelText("Default model")).toBeDisabled();

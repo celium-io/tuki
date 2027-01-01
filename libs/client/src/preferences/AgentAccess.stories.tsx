@@ -13,6 +13,8 @@ import {
   threadCommand,
 } from "../../.storybook/workspace";
 
+import { ThreadAccess } from "../app/SidePanel";
+import { usePreferences } from "./store";
 import "./preferences.css";
 const meta = preview.meta({
   title: "Workspace/Client",
@@ -20,31 +22,34 @@ const meta = preview.meta({
   decorators: [workspaceFrame],
 });
 
-function accessSettings() {
+function LiveAccess() {
+  const target = useChats((s) => s.threads.demo);
+  const session = useChats((s) => s.chats.demo);
   return (
-    <div className="prefs-body">
-      <AgentAccess />
+    <div className="thread-details">
+      <ThreadAccess thread={target!} chat={session!} />
     </div>
   );
 }
-export const WorkspaceTools = meta.story({
-  render: accessSettings,
+
+export const GlobalPermissions = meta.story({
+  render: () => (
+    <div className="prefs" style={{ display: "block" }}>
+      <div className="prefs-body" style={{ maxWidth: 760 }}>
+        <AgentAccess />
+      </div>
+    </div>
+  ),
   play: async ({ canvas, userEvent }) => {
-    await expect(canvas.getByRole("heading", { name: /This session/ })).toBeVisible();
-    await expect(
-      canvas.getByText(/agent may still ask for approval to start a task or wait/),
-    ).toBeVisible();
-    const selected = canvas.getByRole("radio", { name: "On request" });
-    await expect(selected).toBeChecked();
-    const row = canvas.getByRole("group", { name: "Agent messages" });
+    const row = canvas.getByRole("radiogroup", { name: "Agent messages" });
     const panel = row.closest<HTMLElement>(".prefs-body")!;
     panel.style.width = "340px";
-    try {
-      await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
-      await expect(row.querySelector("span")!.clientWidth).toBeGreaterThan(200);
-    } finally {
-      panel.style.removeProperty("width");
-    }
+    for (const field of panel.querySelectorAll("section"))
+      await expect(field.scrollWidth).toBeLessThanOrEqual(field.clientWidth);
+    panel.style.removeProperty("width");
+    await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    const selected = canvas.getByRole("radio", { name: "On request" });
+    await expect(selected).toBeChecked();
     for (const [name, agentMessages] of [
       ["Off", "off"],
       ["Automatic", "automatic"],
@@ -56,6 +61,41 @@ export const WorkspaceTools = meta.story({
       });
       await expect(selected).toBeChecked();
     }
+    for (const [name, setting] of [
+      ["Browser control", "defaultBrowserAccess"],
+      ["Workspace tools", "defaultWorkspaceTools"],
+    ] as const) {
+      const toggle = canvas.getByRole("switch", { name: name + " for new threads" });
+      await expect(toggle).toBeChecked();
+      await userEvent.click(toggle);
+      await expect(request).toHaveBeenLastCalledWith({
+        type: "preferences",
+        changes: { [setting]: false },
+      });
+      await expect(toggle).toBeChecked();
+      usePreferences.setState({ [setting]: false });
+      await waitFor(() => expect(toggle).not.toBeChecked());
+    }
+    useChats.setState({ selected: "", threads: {}, chats: {} });
+    await expect(canvas.queryByLabelText(/for this session/)).toBeNull();
+    await expect(canvas.getByLabelText("Browser control for new threads")).not.toBeChecked();
+    await userEvent.click(canvas.getByText("Which threads can receive messages?"));
+    await expect(canvas.getByText(/The agent must already have access/)).toBeVisible();
+    await userEvent.click(canvas.getByText("Which threads can receive messages?"));
+    usePreferences.setState({ defaultBrowserAccess: true, defaultWorkspaceTools: true });
+    await waitFor(() =>
+      expect(canvas.getByLabelText("Browser control for new threads")).toBeChecked(),
+    );
+  },
+});
+export const WorkspaceTools = meta.story({
+  render: () => <LiveAccess />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByRole("heading", { name: "Agent access" })).toBeVisible();
+    useChats.setState({ chats: { demo: { ...chat, suggestionFailed: true } } });
+    await expect(await canvas.findByText(/last prompt suggestion failed/)).toBeVisible();
+    await userEvent.click(canvas.getByText("More about workspace tools"));
+    await expect(canvas.getByText(/Agents may also ask before starting a task/)).toBeVisible();
     for (const name of ["Browser control", "Workspace tools"]) {
       await expect(
         canvas.getByRole("checkbox", { name: name + " for this session" }),
@@ -208,7 +248,7 @@ export const ArchivedAccess = meta.story({
       chats: { demo: { ...chat, workspaceTools: { revision: "archived", enabled: false } } },
     });
   },
-  render: accessSettings,
+  render: () => <LiveAccess />,
   play: async ({ canvas, userEvent }) => {
     for (const name of ["Browser control", "Workspace tools"]) {
       const session = canvas.getByLabelText(name + " for this session");
@@ -226,7 +266,7 @@ export const PendingWorkspaceTools = meta.story({
       chats: { demo: { ...chat, pendingWorkspaceTools: { revision: "pending", enabled: false } } },
     });
   },
-  render: accessSettings,
+  render: () => <LiveAccess />,
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByText(/only if the agent connects/)).toBeVisible();
     const grant = canvas.getByLabelText("Workspace tools for this session");
@@ -242,7 +282,7 @@ export const PendingWorkspaceTools = meta.story({
       chats: { demo: { ...chat, pendingWorkspaceTools: { revision: "confirmed", enabled: true } } },
     });
     await waitFor(() => expect(grant).toBeChecked());
-    await expect(canvas.queryByText(/Connected to Tuki’s MCP server/)).toBeNull();
+    await expect(canvas.queryByText(/MCP/)).toBeNull();
   },
 });
 export const RevokeWorkspaceTools = meta.story({
@@ -251,7 +291,7 @@ export const RevokeWorkspaceTools = meta.story({
       chats: { demo: { ...chat, workspaceTools: { revision: "new", enabled: true } } },
     });
   },
-  render: accessSettings,
+  render: () => <LiveAccess />,
   play: async ({ canvas, userEvent }) => {
     const trigger = canvas.getByLabelText("Workspace tools for this session");
     await expect(trigger).toBeChecked();

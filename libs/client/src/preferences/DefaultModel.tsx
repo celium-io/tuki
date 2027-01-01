@@ -32,13 +32,9 @@ export function DefaultModel() {
   const model = scope ? modelOverrides[scope] : defaultModel;
   const [open, setOpen] = useState(false);
   const agents = useAgents((state) => state.all);
-  const previews = useModelPreviews((state) => state.data?.providers);
-  const live = useChats((s) => s.threads[s.selected]?.provider);
-  const options = useChats((s) => s.chats[s.selected]?.options);
+  const previews = useModelPreviews((s) => s.catalog);
   const providers = agents.filter((a) => a.enabled);
-  const workspace = useChats((s) => s.threads[s.selected]?.workspace);
-  const folder = folders?.find((f) => f.root === (scope || workspace));
-  const liveModel = options?.find((o) => o.id === "model");
+  const folder = projects.find((f) => f.root === scope);
   const fallback = inherited || provider;
   const fallbackModel = inherited ? modelOverrides[parent] : defaultModel;
   const agent = selected || fallback;
@@ -46,12 +42,10 @@ export function DefaultModel() {
   function label(id: string, model?: string) {
     const name = providerName(id);
     if (!model) return name + " · Agent default";
-    const option =
-      (live === id && liveModel) ||
-      previewFor(
-        previews,
-        providers.find((a) => a.id === id),
-      ).find((o) => o.id === "model");
+    const option = previewFor(
+      previews,
+      providers.find((a) => a.id === id),
+    ).find((o) => o.id === "model");
     return modelName(option, model) + " · " + name;
   }
   const inheritedLabel = label(fallback, fallbackModel);
@@ -114,10 +108,8 @@ export function DefaultModel() {
               providers={providers}
               provider={selected}
               selectedId={model}
-              project={folder?.kind === "scratch" ? null : (folder?.id ?? workspace ?? null)}
+              project={folder?.id ?? null}
               previews={previews}
-              model={liveModel}
-              liveProvider={liveModel ? live : undefined}
               onSelect={({ agent, choice }) => choose(agent.id, choice.id)}
               onProvider={choose}
               onClose={() => setOpen(false)}
@@ -141,7 +133,7 @@ export function DefaultModel() {
         scope={scope}
         parent={parent}
         agent={agent}
-        options={live === agent && options?.length ? options : previewFor(previews, current)}
+        options={previewFor(previews, current)}
       />
     </section>
   );

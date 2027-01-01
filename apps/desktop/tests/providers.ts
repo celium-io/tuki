@@ -158,12 +158,11 @@ try {
       timeout: 20000,
     });
     await prompt.clear();
-    await page.keyboard.press("Control+Comma");
-    await button("Permissions").click();
+    await page.getByRole("button", { name: "Open thread sidebar" }).click();
     const tools = page.getByLabel("Workspace tools for this session");
     await expect(tools).toBeEnabled();
     await expect(tools).toBeChecked({ checked: provider === "Codex" && !live.has(provider) });
-    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Close thread sidebar" }).click();
     await button("Thread menu").click();
     for (const name of ["Session setup", "Agent account", "Disconnect agent"])
       await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();

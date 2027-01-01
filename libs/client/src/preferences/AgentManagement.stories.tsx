@@ -1,5 +1,6 @@
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../.storybook/preview";
+import { chat as pausedChat } from "../../.storybook/workspace";
 import { Agents } from "./Agents";
 import { setInstalled, useAgents } from "../agents/agents";
 import type { AgentAccountStatus, WorkspaceCommand } from "@tuki/protocol";
@@ -132,7 +133,11 @@ const meta = preview.meta({
     });
     setInstalled(localHost, [agent], previousAgents.builtinProviders);
     const chats = useChats.getState();
-    useChats.setState({ threads: { demo: thread }, selected: "demo" });
+    useChats.setState({
+      threads: { demo: thread },
+      projects: [thread.workspace],
+      selected: "demo",
+    });
     window.confirm = () => true;
     return () => {
       useChats.setState(chats, true);
@@ -466,6 +471,29 @@ export const UpdateRetry = meta.story({
 export const Accounts = meta.story({
   beforeEach() {
     setInstalled(localHost, [...accounts, agent], []);
+    useChats.setState({
+      projects: ["D:/unavailable", "D:/garden"],
+      unavailableFolders: new Set(["D:/unavailable"]),
+      projectFolders: [],
+      threads: { demo: { ...thread, provider: work, sessionId: "demo-session" } },
+      chats: {
+        demo: {
+          ...pausedChat,
+          status: "idle",
+          paused: true,
+          queueRevision: "paused",
+          uncertainPrompt: undefined,
+        },
+      },
+    });
+    window.tuki.agents.account = fn(async () => ({
+      type: "account" as const,
+      state: "authenticated",
+      methods: [],
+      terminals: [{ id: "login", name: "Sign in via terminal" }],
+      canLogout: false,
+      quota: [],
+    }));
   },
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.queryByText(desktopHint)).toBeNull();
@@ -485,11 +513,13 @@ export const Accounts = meta.story({
     await expect(window.tuki.agents.account).not.toHaveBeenCalled();
     await userEvent.click(rows.getByRole("button", { name: "Sign in to Work" }));
     await expect(window.tuki.agents.account).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: work }),
+      expect.objectContaining({ provider: work, workspace: "D:/garden" }),
       { type: "account", method: null, logout: false },
     );
     const page = within(document.body);
     await expect(await page.findByRole("button", { name: "Sign in via terminal" })).toBeVisible();
+    await expect(page.queryByText("Model providers")).toBeNull();
+    await expect(page.queryByRole("button", { name: "Resume queue" })).toBeNull();
     await userEvent.click(page.getByRole("button", { name: "Close" }));
     await expect(page.queryByRole("dialog")).toBeNull();
     await expect(rows.getByRole("button", { name: "Manage Work" })).toBeVisible();

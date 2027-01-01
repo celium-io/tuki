@@ -8,14 +8,13 @@ test("the theme notice keeps readable controls and Undo reaches both viewers", a
 }) => {
   const desktop = await workspace.open(peer);
   await startAgent(desktop);
-  await desktop.keyboard.press("Control+Comma");
-  await desktop.getByRole("button", { name: "Permissions" }).click();
+  await desktop.getByRole("button", { name: "Open thread sidebar" }).click();
   const access = desktop.getByLabel("Workspace tools for this session");
   await expect(access).toBeEnabled();
   await expect(access).not.toBeChecked();
   await access.click();
   await expect(access).toBeChecked();
-  await desktop.keyboard.press("Escape");
+  await desktop.getByRole("button", { name: "Close thread sidebar" }).click();
   const input = desktop.getByRole("textbox", { name: "Message", exact: true });
   const set = async (colors: Record<string, string>) => {
     await input.fill(

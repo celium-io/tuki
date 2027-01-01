@@ -1766,12 +1766,11 @@ test("moving an agent diagram in the editor keeps its label and arrow attached",
   await message.fill("Plan the trail");
   await message.press("Enter");
   await expect(desktop.getByText("Received: Plan the trail", { exact: true })).toBeVisible();
-  await desktop.keyboard.press("Control+Comma");
-  await button(desktop, "Permissions").click();
+  await desktop.getByRole("button", { name: "Open thread sidebar" }).click();
   const tools = desktop.getByLabel("Workspace tools for this session");
   if (!(await tools.isChecked())) await tools.click();
   await expect(tools).toBeChecked();
-  await desktop.keyboard.press("Escape");
+  await desktop.getByRole("button", { name: "Close thread sidebar" }).click();
   const request = (action: import("@tuki/protocol").BoardAction) =>
     desktop.evaluate(([threadId, action]) => window.tuki.board!(threadId, action), [
       ids.map,

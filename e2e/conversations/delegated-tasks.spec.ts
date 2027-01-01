@@ -104,9 +104,11 @@ test("the browser releases a single agent follow-up from the desktop", async ({
   await desktop.keyboard.press("Control+Comma");
   await desktop.getByRole("button", { name: "Permissions" }).click();
   await expect(desktop.getByRole("radio", { name: "On request" })).toBeChecked();
+  await desktop.keyboard.press("Escape");
+  await desktop.getByRole("button", { name: "Open thread sidebar" }).click();
   await desktop.getByLabel("Workspace tools for this session").click();
   await expect(desktop.getByLabel("Workspace tools for this session")).toBeChecked();
-  await desktop.keyboard.press("Escape");
+  await desktop.getByRole("button", { name: "Close thread sidebar" }).click();
   await send(
     "tuki:" +
       JSON.stringify({
@@ -174,17 +176,17 @@ test("a delegated model and live task stay visible to the parent while another v
   await input.press("Enter");
   await expect(web.getByText("Received: Prepare review", { exact: true })).toBeVisible();
   await expect(input).toHaveValue("");
-  await desktop.keyboard.press("Control+Comma");
-  await desktop.getByRole("button", { name: "Permissions" }).click();
+  await desktop.getByRole("button", { name: "Open thread sidebar" }).click();
   const tools = desktop.getByLabel("Workspace tools for this session");
   await expect(tools).toBeEnabled();
   await expect(tools).not.toBeChecked();
+  await desktop.getByText("More about workspace tools").click();
   await expect(
-    desktop.getByText(/agent may still ask for approval to start a task or wait/i),
+    desktop.getByText(/agents may also ask before starting a task or wait/i),
   ).toBeVisible();
   await tools.click();
   await expect(tools).toBeChecked();
-  await desktop.keyboard.press("Escape");
+  await desktop.getByRole("button", { name: "Close thread sidebar" }).click();
   await input.fill(
     "tuki:" +
       JSON.stringify({
@@ -276,14 +278,13 @@ test("project dependencies follow the selected run across desktop and browser", 
   await input.press("Enter");
   await expect(web.getByText("Received: Prepare release", { exact: true })).toBeVisible();
   await expect(input).toHaveValue("");
-  await desktop.keyboard.press("Control+Comma");
-  await desktop.getByRole("button", { name: "Permissions" }).click();
+  await desktop.getByRole("button", { name: "Open thread sidebar" }).click();
   const tools = desktop.getByLabel("Workspace tools for this session");
   await expect(tools).toBeEnabled();
   await expect(tools).not.toBeChecked();
   await tools.click();
   await expect(tools).toBeChecked();
-  await desktop.keyboard.press("Escape");
+  await desktop.getByRole("button", { name: "Close thread sidebar" }).click();
   await input.fill(
     "tuki:" +
       JSON.stringify({
