@@ -255,7 +255,7 @@ async function capture() {
     await phone.getByRole("button", { name: "Send message" }).click();
     const approval = phone.getByRole("group", { name: "Approval required" });
     await expect(approval).toContainText("search.js");
-    await expect(approval.getByRole("button", { name: "Deny" })).toBeVisible();
+    await expect(approval.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
     await expect(approval.getByRole("button", { name: "Allow once" })).toBeVisible();
     await expect(button("Allow once")).toBeVisible();
     await phone.evaluate(() => document.fonts.ready);
