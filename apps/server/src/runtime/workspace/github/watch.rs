@@ -1,3 +1,4 @@
+use super::follow;
 use super::{
     Arc, Duration, GithubLink, HashMap, Hub, Pull, Result, Store, Thread, cli, json, read, tracked,
     uuid,
@@ -41,20 +42,18 @@ impl Hub {
                         .values()
                         .filter(|t| t.meta.fields["archived"] != true)
                     {
-                        for link in links(thread)
-                            .unwrap_or_default()
-                            .into_iter()
-                            .filter(|l| l.watching && l.kind == Pull)
-                        {
+                        for link in links(thread).unwrap_or_default().into_iter().filter(|l| {
+                            l.kind == Pull && (l.watching || follow::active(thread, &l.revision))
+                        }) {
                             let Ok(root) =
                                 data.repository_root(&thread.id(), link.tracked_id.as_deref())
                             else {
                                 continue;
                             };
                             targets
-                                .entry((root.to_owned(), link.repo, link.id))
+                                .entry((root.to_owned(), link.repo.clone(), link.id.clone()))
                                 .or_default()
-                                .push((thread.id(), link.revision, link.tracked_id));
+                                .push((thread.id(), follow::active(thread, &link.revision), link));
                         }
                     }
                 }
@@ -62,7 +61,7 @@ impl Hub {
                     if *shutdown.borrow() {
                         return;
                     }
-                    if threads.iter().any(|(_, _, tracked)| tracked.is_some())
+                    if threads.iter().any(|(_, _, link)| link.tracked_id.is_some())
                         && tracked::validate_repository(&root).await.is_err()
                     {
                         continue;
@@ -71,6 +70,22 @@ impl Hub {
                         continue;
                     }
                     let item = read::current(&repo, Pull, &id).await.ok();
+                    let mut incomplete = std::collections::HashSet::new();
+                    if threads.iter().any(|(_, active, _)| *active)
+                        && let Some(pull) = item.as_ref().filter(|i| i.state == "open")
+                        && let Ok((events, partial)) = follow::events(&repo, &id, &pull.head).await
+                    {
+                        for (thread, active, link) in &threads {
+                            if *active {
+                                let result =
+                                    follow::poll(&hub, &root, link, thread, &pull.head, &events)
+                                        .await;
+                                if partial || result.is_err() {
+                                    incomplete.insert(link.revision.clone());
+                                }
+                            }
+                        }
+                    }
                     let status = match &item {
                         Some(item) if item.state == "open" => {
                             match read::checks(&repo, &item.head).await {
@@ -82,7 +97,9 @@ impl Hub {
                         None => "pull request unavailable".into(),
                     };
                     let mut d = hub.data.lock().await;
-                    for (thread_id, revision, tracked_id) in threads {
+                    for (thread_id, _, target) in threads {
+                        let revision = target.revision;
+                        let tracked_id = target.tracked_id;
                         if d.repository_root(&thread_id, tracked_id.as_deref()).ok()
                             != Some(root.as_str())
                         {
@@ -95,20 +112,45 @@ impl Hub {
                             continue;
                         }
                         let Ok(mut current) = links(t) else { continue };
-                        let Some(link) = current
-                            .iter_mut()
-                            .find(|l| l.revision == revision && l.watching)
-                        else {
+                        let Some(link) = current.iter_mut().find(|l| l.revision == revision) else {
                             continue;
                         };
-                        if link.status == status
+                        let full = follow::full(t, &revision);
+                        let following = follow::active(t, &revision);
+                        let ending = full
+                            || following
+                                && item.as_ref().is_some_and(|i| {
+                                    matches!(i.state.as_str(), "closed" | "merged")
+                                });
+                        let issue = "Follow-up incomplete. Retrying.";
+                        let status = if full {
+                            "Follow-up stopped. Restart to clear the event history."
+                        } else if following && (incomplete.contains(&revision) || item.is_none()) {
+                            issue
+                        } else {
+                            &status
+                        };
+                        if !link.watching
+                            && !ending
+                            && !(following && (status == issue || link.status == issue))
+                        {
+                            continue;
+                        }
+                        if !ending
+                            && link.status == status
                             && item.as_ref().is_none_or(|i| link.title == i.title)
                         {
                             continue;
                         }
-                        link.status.clone_from(&status);
+                        status.clone_into(&mut link.status);
                         if let Some(item) = &item {
                             link.title.clone_from(&item.title);
+                        }
+                        let previous = t.meta.fields["githubFollowups"].clone();
+                        if ending
+                            && let Some(states) = t.meta.fields["githubFollowups"].as_object_mut()
+                        {
+                            states.remove(&revision);
                         }
                         let unread = std::mem::replace(&mut t.meta.fields["unread"], json!(true));
                         if save(t, &hub.store, &current).await.is_ok() {
@@ -116,6 +158,7 @@ impl Hub {
                             d.resource_revision = uuid();
                             hub.notify();
                         } else {
+                            t.meta.fields["githubFollowups"] = previous;
                             t.meta.fields["unread"] = unread;
                         }
                     }

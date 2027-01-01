@@ -8,6 +8,7 @@ export function commandText(name: string) {
 }
 
 export function wakeLabel(entry: Extract<Entry, { type: "user" }>) {
+  if (entry.wakeId?.startsWith("pull:")) return "Pull request follow-up";
   if (delegationNotice(entry) === "question") return "A delegated task needs input";
   const count = entry.wakeChildren?.length;
   return count

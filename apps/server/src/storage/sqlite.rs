@@ -733,7 +733,7 @@ impl Storage for Sqlite {
                              CASE WHEN ?1 AND json_type(data,'$.quotaPause')='object'
                                   THEN json_remove(data,'$.quotaPause','$.resumeSession')
                                   ELSE data END,
-                             json_object('archived',json(?2),'archivedWith',
+                             json_object('archived',json(?2),'githubFollowups',NULL,'archivedWith',
                                  CASE WHEN ?1 AND id<>?4 AND json_extract(data,'$.sideChat') IS NOT 1
                                       THEN json_extract(data,'$.parentId') END)
                          ) WHERE id=?3",

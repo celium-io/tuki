@@ -28,6 +28,7 @@ export interface Thread extends SavedMetadata {
     handoff?: boolean;
     rejectedPosition?: number | null;
   };
+  githubFollowing?: string[];
   githubLinks?: import("@tuki/protocol").GithubLink[];
   id: string;
   workspace: string;

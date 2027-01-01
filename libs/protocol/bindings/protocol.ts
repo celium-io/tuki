@@ -380,7 +380,7 @@ export type GithubKind = "issue" | "pull" | "run";
 
 export type GithubLink = { trackedId?: string, repo: string, kind: GithubKind, id: string, title: string, revision: string, watching: boolean, status: string, };
 
-export type GithubLinkMode = "linked" | "watching" | "remove";
+export type GithubLinkMode = "linked" | "watching" | "follow" | "stopFollowing" | "remove";
 
 export type GithubPage = { items: Array<GithubItem>, more: boolean, };
 

@@ -17,6 +17,12 @@ pub(in crate::runtime) enum Change {
 impl super::Entry {
     fn fork_excerpt(&self) -> Option<String> {
         if self.is_delegation_notice() {
+            if self.fields["wakeId"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("pull:"))
+            {
+                return Some("Pull request follow-up".into());
+            }
             let question = self.fields["wakeId"].as_str().map_or_else(
                 || self.fields["delegationNotice"] == "question",
                 |id| id.starts_with("question:"),
@@ -476,6 +482,10 @@ impl Data {
                 for key in &ids {
                     let t = self.thread(key)?;
                     t.disconnect();
+                    if archived {
+                        t.wake_epoch += 1;
+                        t.meta.fields["githubFollowups"] = serde_json::Value::Null;
+                    }
                     t.meta.fields["archived"] = json!(archived);
                     t.archive_revision = uuid();
                     if archived && key != id && t.meta.fields["sideChat"] != true {
