@@ -56,13 +56,21 @@ tasks:
     command: vite build renderer
     deps: [protocol:gen]
     inputs:
-      - "@group(checks)"
-      - "renderer/index.html"
+      - "renderer/*.{ts,html}"
+      - "tsconfig.json"
+      - "package.json"
+      - "/package.json"
+      - "/pnpm-workspace.yaml"
+      - "/pnpm-lock.yaml"
       - "/libs/client/src/**/*"
-      - "/libs/client/scripts/**/*"
+      - "!/libs/client/**/*.test.ts"
+      - "/libs/client/scripts/build.ts"
       - "/libs/client/package.json"
+      - "/libs/client/tsconfig.json"
+      - "/libs/protocol/package.json"
       - "/libs/protocol/bindings/**/*"
       - "/tsconfig.base.json"
+      - "$NODE_ENV"
     outputs: ["renderer/dist"]
   run:
     command: node run.ts
