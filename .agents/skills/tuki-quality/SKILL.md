@@ -180,6 +180,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
+- Branch search once held Windows projects open after restart because Git ran in each project. For primary checkouts, check for a regular `HEAD` and pass the exact Git directory without changing into the project. Run the [nested checkout regression](../../../apps/server/src/runtime/projects/worktrees.rs), the [immediate move after restart](../../../apps/server/tests/integration/projects/worktrees.test.ts) and the [suggestion restart and cleanup test](../../../apps/server/tests/integration/conversations/reply-suggestions.test.ts).
+
 - A collapsed conflict list once authorized replacing a different edit from the one previewed. In the [merge journey](../../../e2e/conversations/merge-conflicts.spec.ts), save a second version before expanding and restore the first before confirming. Check disk and index bytes, then refresh and retry. In the [socket tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), reject the stale preview for every choice, including deletion. Run the merge mutation.
 - In the [paired commit draft test](../../../e2e/pairing/workspace.spec.ts), start in **No Project**, then wait for the intended project path before opening **Changes**. Pairing can already show that path. A late switch can close the panel before the test enters a commit message.
 - A path-only Stage fixture failed to parse before the phone access check ran. Build [permission cases](../../../apps/server/src/runtime/viewers/phones/tests.rs) with typed actions so new required fields break the build. Test malformed requests separately over the socket and run the server unit tests as well as the paired workspace journey.
