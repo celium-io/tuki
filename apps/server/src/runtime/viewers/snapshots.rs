@@ -504,6 +504,8 @@ impl Hub {
                 fields.remove("promptPreview");
                 fields.remove("organizedWith");
                 fields.remove("archivedWith");
+                fields.remove("manualUnread");
+                fields.remove("settleAfter");
             }
             if preview
                 && let Some(text) = thread.entries.iter().rev().take(12).find_map(|e| {
@@ -575,6 +577,19 @@ impl Hub {
             }
             if phone {
                 phones::filter_thread(&mut summary);
+                if workspace && meta.fields["neverSettle"] == true {
+                    summary["neverSettle"] = json!(true);
+                }
+                if let Some(reason) = meta.fields["settledReason"].as_str() {
+                    summary["settledReason"] = if workspace {
+                        json!(reason)
+                    } else {
+                        json!("Settled automatically")
+                    };
+                }
+            }
+            if summary["unread"] == true {
+                summary["unreadRevision"] = json!(meta.revision().to_string());
             }
             if revision.no_history {
                 summary["noHistory"] = json!(true);

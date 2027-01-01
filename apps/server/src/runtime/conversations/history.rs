@@ -1,7 +1,6 @@
 //! Changes that affect more than one conversation.
 use crate::runtime::{
-    ArchiveThreads, Data, Hub, OrganizeThreads, Remove, Result, Store, Thread, Viewer, json, now,
-    string, uuid,
+    ArchiveThreads, Data, Hub, Remove, Result, Store, Thread, Viewer, json, now, string, uuid,
     worktrees::{NewWorktree, Source},
 };
 use std::collections::{HashMap, HashSet};
@@ -274,16 +273,17 @@ impl Thread {
         if let Some(fields) = self.meta.fields.as_object_mut() {
             fields.remove("organization");
             fields.remove("organizedWith");
+            fields.remove("settledReason");
         }
     }
 
-    fn active_or_waiting(&self) -> bool {
+    pub(super) fn active_or_waiting(&self) -> bool {
         self.schedule_active()
             || self.needs_attention(false)
             || self.meta.fields["resumeId"].is_string()
     }
 
-    fn has_pending_work(&self) -> bool {
+    pub(super) fn has_pending_work(&self) -> bool {
         !self.meta.draft.is_empty()
             || !self.meta.draft_files.is_empty()
             || !self.outbox.images.is_empty()
@@ -310,6 +310,9 @@ impl Thread {
     ) -> Result<()> {
         let previous = self.meta.fields.clone();
         self.meta.fields[field] = json!(enabled);
+        if field == "unread" {
+            self.meta.fields["manualUnread"] = json!(enabled);
+        }
         if let Err(error) = self.save(store).await {
             self.meta.fields = previous;
             return Err(error);
@@ -399,7 +402,7 @@ impl Data {
         result
     }
 
-    pub(super) fn organization_ids(
+    pub(in crate::runtime) fn organization_ids(
         &self,
         id: &str,
         state: &tuki_protocol::ThreadOrganization,
@@ -498,27 +501,33 @@ impl Data {
         state: tuki_protocol::ThreadOrganization,
     ) -> Result<()> {
         let active = state == tuki_protocol::ThreadOrganization::Active;
-        store
-            .run(OrganizeThreads {
-                changes: changes.clone(),
-                state: (!active).then(|| json!(state)),
-            })
-            .await?;
-        for (key, parent) in changes {
-            let t = self.thread(&key)?;
-            t.clear_organization();
-            if !active {
-                t.meta.fields["organization"] = json!(state);
-            }
-            if let Some(parent) = parent {
-                t.meta.fields["organizedWith"] = parent;
-            }
-            t.organization_revision = uuid();
-        }
-        Ok(())
+        let at = now();
+        self.update_thread_fields(
+            store,
+            changes
+                .into_iter()
+                .map(|(key, parent)| {
+                    (
+                        key,
+                        json!({
+                            "organization": (!active).then_some(&state),
+                            "organizedWith": parent,
+                            "settledReason": null,
+                            "settleAfter": at,
+                        }),
+                    )
+                })
+                .collect(),
+        )
+        .await
     }
 
-    pub(super) fn family(&self, id: &str, change: &Change, local: bool) -> Result<HashSet<String>> {
+    pub(in crate::runtime) fn family(
+        &self,
+        id: &str,
+        change: &Change,
+        local: bool,
+    ) -> Result<HashSet<String>> {
         let jobs = self.jobs.thread_ids();
         let mut ids = HashSet::from([id.to_owned()]);
         if let Change::Archive(archived) = change {

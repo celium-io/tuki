@@ -36,6 +36,12 @@ struct Summary {
     archived: bool,
     #[serde(default)]
     unread: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    manual_unread: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    never_settle: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settle_after: Option<u64>,
     #[serde(default)]
     has_local_turn: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -437,10 +437,7 @@ pub enum Operation {
         outbox: Value,
         consumed_revision: Option<u32>,
     },
-    OrganizeThreads {
-        changes: Vec<(String, Option<Value>)>,
-        state: Option<Value>,
-    },
+    UpdateThreadFields(Vec<(String, Value)>),
     ArchiveThreads {
         ids: Vec<String>,
         boards: BoardVersions,

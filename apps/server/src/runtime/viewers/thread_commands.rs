@@ -1,3 +1,4 @@
+use crate::runtime::conversations::undo::Undo;
 use crate::runtime::{
     Arc, Hub, Result, Thread, Value, Viewer, agent_tools, history, json, projects,
 };
@@ -55,7 +56,10 @@ impl Hub {
             return Ok(());
         }
         let store = &self.store;
-        if matches!(action, SetDraft { .. }) {
+        if matches!(
+            action,
+            SetDraft { .. } | DiscardDraft { .. } | UndoThreadAction { .. }
+        ) {
             v.saved_drafts.remove(&id);
         }
         if matches!(
@@ -252,6 +256,7 @@ impl Hub {
         if t.meta.fields["archived"] == true && needs_agent(&action) {
             return Err("Restore this conversation before continuing.".into());
         }
+        let forget = matches!(action, ForgetThreadAction { .. });
         match action {
             ContinueTask {
                 provider,
@@ -354,6 +359,7 @@ impl Hub {
             SetArchived {
                 archived: true,
                 ref review,
+                ..
             }
             | DeleteThread { ref review } => {
                 let archive = matches!(action, SetArchived { .. });
@@ -389,8 +395,31 @@ impl Hub {
                     if review.is_none() || review != &impact.review {
                         return Err("This thread changed. Close and review it again.".into());
                     }
+                    let undo = match &action {
+                        SetArchived {
+                            undo_id: Some(token),
+                            ..
+                        } => Some(Undo::capture(
+                            &data,
+                            &id,
+                            token,
+                            boards.keys().cloned(),
+                            &[
+                                "archived",
+                                "archivedWith",
+                                "quotaPause",
+                                "resumeSession",
+                                "resumeId",
+                            ],
+                        )?),
+                        _ => None,
+                    };
                     data.change_history(store, Some(v), &id, change, scratch, boards)
-                        .await
+                        .await?;
+                    if let Some(undo) = undo {
+                        v.undo = Some(undo.committed(&data));
+                    }
+                    Ok(())
                 }
                 .await;
                 if let Some(root) = root
@@ -602,14 +631,99 @@ impl Hub {
                 v.saved_drafts.insert(id, t.meta.draft_revision);
                 return Ok(());
             }
-            Pin { pinned } => return t.set_flag(store, "pinned", pinned).await,
+            SetUnread { unread, revision } => {
+                if t.composer.is_some() {
+                    return Err("Choose a saved conversation.".into());
+                }
+                if !unread
+                    && t.meta.fields["unread"] == true
+                    && revision != Some(t.meta.revision().to_string())
+                {
+                    return Err("This thread changed. Review it before marking it read.".into());
+                }
+                return t.set_flag(store, "unread", unread).await;
+            }
+            SetNeverSettle { enabled } => {
+                if t.composer.is_some()
+                    || t.meta.fields["archived"] == true
+                    || t.meta.fields["sideChat"] == true
+                {
+                    return Err("Choose a saved, active thread.".into());
+                }
+                return t.set_flag(store, "neverSettle", enabled).await;
+            }
+            UndoThreadAction { undo_id } | ForgetThreadAction { undo_id } => {
+                if v.undo
+                    .as_ref()
+                    .is_none_or(|u| u.owner != id || u.id != undo_id)
+                {
+                    return Err("Undo is no longer available in this window.".into());
+                }
+                let undo = v.undo.take().unwrap();
+                if forget {
+                    return Ok(());
+                }
+                v.previous.invalidate_draft(&id);
+                return undo.restore(&mut d, store).await;
+            }
+            DiscardDraft {
+                undo_id,
+                draft_revision,
+                reviewed,
+            } => {
+                if t.composer.is_some()
+                    || !t.matches_draft(&reviewed)
+                    || draft_revision != t.meta.draft_revision
+                    || (t.meta.draft.is_empty() && t.outbox.images.is_empty())
+                {
+                    return Err("The draft changed. Review it before discarding.".into());
+                }
+                let mut undo = Undo::capture(&d, &id, &undo_id, [id.clone()], &[])?;
+                undo.discard(d.thread(&id)?, self).await?;
+                v.previous.invalidate_draft(&id);
+                v.undo = Some(undo.committed(&d));
+                return Ok(());
+            }
+            Pin { pinned, undo_id } => {
+                let undo = undo_id
+                    .map(|token| Undo::capture(&d, &id, &token, [id.clone()], &["pinned"]))
+                    .transpose()?;
+                d.thread(&id)?.set_flag(store, "pinned", pinned).await?;
+                if let Some(undo) = undo {
+                    v.undo = Some(undo.committed(&d));
+                }
+                return Ok(());
+            }
             SetOrganization {
-                state, revision, ..
+                state,
+                revision,
+                undo_id,
+                ..
             } => {
                 if revision != t.organization_revision {
                     return Err("Thread changed. Review it again.".into());
                 }
-                return d.organize(store, &id, state).await;
+                let undo = undo_id
+                    .map(|token| {
+                        Undo::capture(
+                            &d,
+                            &id,
+                            &token,
+                            d.organization_ids(&id, &state)?,
+                            &[
+                                "organization",
+                                "organizedWith",
+                                "settledReason",
+                                "settleAfter",
+                            ],
+                        )
+                    })
+                    .transpose()?;
+                d.organize(store, &id, state).await?;
+                if let Some(undo) = undo {
+                    v.undo = Some(undo.committed(&d));
+                }
+                return Ok(());
             }
             SetSetup { setup, .. } => return t.set_setup(store, Some(setup)).await,
             ClearSetup { .. } => return t.set_setup(store, None).await,

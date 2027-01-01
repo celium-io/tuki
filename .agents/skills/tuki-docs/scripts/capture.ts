@@ -266,6 +266,26 @@ const fixtures: Record<string, Fixture> = {
       await page.evaluate(() => window.scrollTo(0, 0));
     },
   },
+  "thread-commands": {
+    story: "workspace-client--thread-menu",
+    prepare: async (page) => {
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Control+k");
+      await page.locator(".palette input").fill("Snooze");
+      await page.getByRole("option", { name: "Snooze for 1 hour" }).waitFor();
+    },
+    crop: ".palette",
+    margin: 6,
+    width: 1080,
+  },
+  "phone-unread": {
+    story: "workspace-phone--attention-inbox",
+    crop: ".phone-list",
+    width: 390,
+    height: 740,
+    hasTouch: true,
+    keep: 320,
+  },
   "settle-review": {
     story: "workspace-client--thread-menu",
     prepare: async (page) => {
@@ -631,7 +651,7 @@ const fixtures: Record<string, Fixture> = {
     story: "workspace-phone--watch-access",
     crop: ".phone",
     width: 390,
-    height: 440,
+    height: 490,
     hasTouch: true,
     margin: 0,
   },

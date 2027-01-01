@@ -236,6 +236,12 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
     },
     {
       page: "threads",
+      label: "Settle threads automatically",
+      target: "settlement",
+      terms: "automatic settlement idle days pull request merges merged closes closed",
+    },
+    {
+      page: "threads",
       label: "Resume interrupted threads",
       target: "threads",
       terms: "automatically restart",

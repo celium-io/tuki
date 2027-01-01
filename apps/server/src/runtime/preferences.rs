@@ -58,7 +58,7 @@ pub(super) fn agent_messages(prefs: &Value) -> tuki_protocol::AgentMessages {
 }
 
 pub(super) fn defaults() -> Value {
-    json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"provider":"claude","sendKey":"enter","overrides":{},"modelOverrides":{},"threadDefaults":{},"worktreeIncludes":{},
+    json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"settleIdleDays":0,"settleClosedPulls":false,"provider":"claude","sendKey":"enter","overrides":{},"modelOverrides":{},"threadDefaults":{},"worktreeIncludes":{},
         "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"gitSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,"agentMessages":tuki_protocol::AgentMessages::OnRequest,
         "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labApps":false,"labThreadProfiler":false,
         "labPinnedPhrases":false,"labHome":false,"homeLayout":[]})
@@ -501,6 +501,9 @@ impl Data {
         }
         if let Some(provider) = &changes.provider {
             agent_tools::validate_provider(self, provider)?;
+        }
+        if changes.settle_idle_days.is_some_and(|days| days > 3650) {
+            return Err("Choose at most 3650 idle days.".into());
         }
         if changes.font_size.is_some_and(|n| !(12..=22).contains(&n))
             || changes

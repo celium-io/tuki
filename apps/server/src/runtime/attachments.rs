@@ -173,7 +173,7 @@ fn staging_path(thread: &str, image: &PromptImage) -> Result<PathBuf> {
 
 // Startup owns the profile lock and has loaded every thread. Recover both
 // abandoned reservations and deletions interrupted after the SQLite commit.
-pub(super) async fn recover(data: &super::Data) -> Result<()> {
+pub(super) async fn recover(data: &mut super::Data) -> Result<()> {
     let base = root()?;
     if !fs::try_exists(&base).await? {
         return Ok(());
@@ -181,9 +181,9 @@ pub(super) async fn recover(data: &super::Data) -> Result<()> {
     check_dir(&base, false).await?;
     let live = data
         .threads
-        .keys()
-        .map(|id| directory(id))
-        .collect::<Result<std::collections::HashSet<_>>>()?;
+        .iter()
+        .map(|(id, thread)| Ok((directory(id)?, &thread.outbox.discarded_uploads)))
+        .collect::<Result<HashMap<_, _>>>()?;
     let mut dirs = fs::read_dir(&base).await?;
     while let Some(dir) = dirs.next_entry().await? {
         let path = dir.path();
@@ -194,31 +194,44 @@ pub(super) async fn recover(data: &super::Data) -> Result<()> {
         {
             continue;
         }
-        if !live.contains(&path) {
+        let Some(discarded) = live.get(&path) else {
             fs::remove_dir_all(&path).await?;
             continue;
-        }
+        };
         let mut files = fs::read_dir(&path).await?;
         while let Some(file) = files.next_entry().await? {
+            // Only the UUIDs saved by discard are eligible. Question uploads
+            // and other thread files need not appear in the current draft.
             if file
-                .file_name()
-                .to_string_lossy()
-                .strip_prefix(".upload-")
-                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+                .path()
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|id| discarded.contains(id) && uuid::Uuid::parse_str(id).is_ok())
+                || file
+                    .file_name()
+                    .to_string_lossy()
+                    .strip_prefix(".upload-")
+                    .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
             {
                 fs::remove_file(file.path()).await?;
             }
         }
     }
+    for thread in data.threads.values_mut() {
+        thread.outbox.discarded_uploads.clear();
+    }
     Ok(())
 }
 
-pub(super) async fn discard(thread: &str, image: &PromptImage) {
-    if let Ok((path, _)) = regular_file(thread, image).await
-        && fs::remove_file(path).await.is_err()
-    {
+pub(super) async fn discard(thread: &str, image: &PromptImage) -> bool {
+    let Ok((path, _)) = regular_file(thread, image).await else {
+        return false;
+    };
+    if fs::remove_file(path).await.is_err() {
         tracing::warn!("Could not remove draft attachment");
+        return false;
     }
+    true
 }
 
 pub(super) async fn delete(thread: &str) {

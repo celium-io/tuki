@@ -144,6 +144,81 @@ test("a shared copy survives restart, changes independently and is discarded on 
   assert.ok(!existsSync(copy));
 });
 
+async function uploadedDraft() {
+  const { root } = await primary.request({ type: "projects" });
+  const id = await primary.request({
+    type: "newThread",
+    root,
+    provider: "claude",
+    draft: "Read the survey",
+    parentId: null,
+  });
+  const { act } = thread(primary, id);
+  const uploadId = randomUUID();
+  const name = "survey.csv";
+  await act({ type: "uploadChunk", uploadId, name, size: 3, offset: 0, data: "YWJj" });
+  await act({
+    type: "attachImages",
+    images: [{ name, data: "", mimeType: "text/csv", stored: { id: uploadId, size: 3 } }],
+  });
+  const read = async () => (await connect(id)).views[0];
+  const original = (await read()).outbox.images;
+  const base = join(profileDir(), "attachments");
+  const filename = original[0]!.stored!.id + ".csv";
+  const path = readdirSync(base)
+    .map((dir) => join(base, dir, filename))
+    .find((file) => existsSync(file))!;
+  assert.equal(readFileSync(path, "utf8"), "abc");
+  const discard = async (undoId: string) => {
+    const row = (await read()).threads[id]!;
+    await act({
+      type: "discardDraft",
+      undoId,
+      draftRevision: row.draftRevision!,
+      reviewed: {
+        draft: "Read the survey",
+        provider: row.provider,
+        files: [],
+        attachmentIds: [original[0]!.id],
+      },
+    });
+    const view = await read();
+    assert.deepEqual(view.outbox.images, []);
+    assert.ok(!JSON.stringify(view.outbox).includes(original[0]!.stored!.id));
+  };
+  return { act, discard, original, path, read };
+}
+
+test("Undo retains a discarded upload only while the viewer can restore it", async (t) => {
+  const { act, discard, original, path, read } = await uploadedDraft();
+  await discard("restore");
+  await act({ type: "undoThreadAction", undoId: "restore" });
+  assert.deepEqual((await read()).outbox.images, original);
+  assert.equal(readFileSync(path, "utf8"), "abc");
+  await discard("dismiss");
+  await act({ type: "forgetThreadAction", undoId: "dismiss" });
+  await t.waitFor(() => assert.ok(!existsSync(path)), { timeout: 10000 });
+});
+
+test("restart finishes an interrupted discard and preserves an upload restored by Undo", async () => {
+  const restored = await uploadedDraft();
+  await restored.discard("restore");
+  await restored.act({ type: "undoThreadAction", undoId: "restore" });
+  const discarded = await uploadedDraft();
+  await discarded.discard("interrupted");
+  const neighbor = join(discarded.path, "..", randomUUID() + ".csv");
+  await restartAfter(0, {}, () => {
+    // Reproduce an exit after the SQLite commit but before the viewer's cleanup.
+    writeFileSync(discarded.path, "abc");
+    writeFileSync(neighbor, "unrelated upload");
+  });
+  assert.ok(!existsSync(discarded.path));
+  assert.deepEqual((await discarded.read()).outbox.images, []);
+  assert.equal(readFileSync(neighbor, "utf8"), "unrelated upload");
+  assert.equal(readFileSync(restored.path, "utf8"), "abc");
+  assert.deepEqual((await restored.read()).outbox.images, restored.original);
+});
+
 test("denial arrives before one follow-up and a stale viewer cannot repeat it", async (t) => {
   const { root } = await primary.request({ type: "projects" });
   const id = await primary.request({

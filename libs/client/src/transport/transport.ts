@@ -189,7 +189,7 @@ export function platform(
     // A command that consumes the displayed text cannot overtake a coalesced edit.
     if (
       command.type === "thread" &&
-      command.action.type === "returnToParent" &&
+      (command.action.type === "returnToParent" || command.action.type === "discardDraft") &&
       drafts.has(command.threadId)
     ) {
       const { action } = command;

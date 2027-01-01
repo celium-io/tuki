@@ -193,7 +193,7 @@ pub async fn routes(
         data.load_removed_projects();
         Vec::new()
     };
-    if startup.is_some() && super::attachments::recover(&data).await.is_err() {
+    if startup.is_some() && super::attachments::recover(&mut data).await.is_err() {
         tracing::warn!("Could not finish cleaning up old attachment files.");
     }
     let changed = app.jobs.changed.clone();
@@ -247,6 +247,7 @@ pub async fn routes(
     hub.start_source_refresh();
     hub.start_context_sync();
     hub.start_github_watches();
+    hub.start_auto_settlement();
     hub.start_idle_checks();
     hub.end_board_links(None).await;
     hub.start_links().await?;

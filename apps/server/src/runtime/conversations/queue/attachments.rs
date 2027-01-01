@@ -153,25 +153,28 @@ impl Thread {
             self.meta.draft_files = files;
             return Err(error);
         }
-        // A draft upload has its own copy. Never remove a file still in sent
-        // history (for example after recovering an interrupted prompt).
-        if let Some(file) = &image.image.stored
-            && !self.entries.iter().any(|entry| {
-                entry.fields["images"]
-                    .as_array()
-                    .is_some_and(|images| images.iter().any(|img| img["stored"]["id"] == file.id))
-            })
-            && !self.outbox.queue.iter().any(|p| {
-                p.prompt.images.iter().any(|img| {
-                    img.stored
-                        .as_ref()
-                        .is_some_and(|stored| stored.id == file.id)
-                })
-            })
-        {
+        if self.draft_owns_upload(&image.image) {
             crate::runtime::attachments::discard(&self.meta.id, &image.image).await;
         }
         Ok(())
+    }
+
+    // An interrupted prompt can put a file from sent history back in the draft.
+    pub(in crate::runtime::conversations) fn draft_owns_upload(&self, image: &PromptImage) -> bool {
+        let Some(file) = &image.stored else {
+            return false;
+        };
+        !self.entries.iter().any(|entry| {
+            entry.fields["images"]
+                .as_array()
+                .is_some_and(|images| images.iter().any(|img| img["stored"]["id"] == file.id))
+        }) && !self.outbox.queue.iter().any(|p| {
+            p.prompt.images.iter().any(|img| {
+                img.stored
+                    .as_ref()
+                    .is_some_and(|stored| stored.id == file.id)
+            })
+        })
     }
 
     pub(in crate::runtime) async fn receive_share(

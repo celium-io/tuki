@@ -125,7 +125,10 @@ impl Thread {
         Ok(())
     }
 
-    fn matches_draft(&self, expected: &tuki_protocol::ReviewedDraft) -> bool {
+    pub(in crate::runtime) fn matches_draft(
+        &self,
+        expected: &tuki_protocol::ReviewedDraft,
+    ) -> bool {
         self.meta.fields["archived"] != true
             && expected.provider == self.meta.provider
             && expected.draft == self.meta.draft

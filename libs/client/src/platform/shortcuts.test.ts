@@ -8,12 +8,22 @@ test("the same physical keys resolve in the workspace and a focused page", () =>
   assert.equal(resolve("KeyB", true, false, false), "sidebar");
   assert.equal(resolve("KeyB", true, false, true), "browser");
   assert.equal(resolve("KeyD", true, false, true), "dictate");
+  assert.equal(resolve("Period", true, false, true), "nextWaiting");
   assert.equal(resolve("KeyD", true, false, false), undefined);
   assert.equal(resolve("Digit1", false, true, false), undefined);
   assert.equal(resolve("KeyB", true, true, false), undefined);
   assert.equal(bindingKey("Comma", true, false, false), "Ctrl+,");
   assert.equal(bindingKey("Slash", true, false, false), "Ctrl+/");
   assert.equal(bindingKey("Space", true, false, false), undefined);
+});
+
+test("a saved shortcut keeps its key when next waiting thread becomes available", () => {
+  const saved = readBindings({ files: "Ctrl+Shift+.", sidebar: "" });
+  assert.equal(saved.nextWaiting, "");
+  assert.equal(saved.sidebar, "");
+  assert.equal(shortcutIndex(saved)("Period", true, false, true), "files");
+  const reassigned = assignBinding(saved, "nextWaiting", "Ctrl+Shift+E", false);
+  assert.equal(shortcutIndex(readBindings(reassigned))("KeyE", true, false, true), "nextWaiting");
 });
 
 test("remapping both halves of a swap never leaves a second owner", () => {
