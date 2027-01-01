@@ -223,6 +223,12 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
       terms: "composer suggestions model tab",
     },
     {
+      page: "chat",
+      label: "Suggest commit and pull request text",
+      target: "gitSuggestions",
+      terms: "git github pr suggestions model staged changes",
+    },
+    {
       page: "threads",
       label: "Resume interrupted threads",
       target: "threads",
