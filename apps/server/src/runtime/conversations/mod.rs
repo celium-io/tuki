@@ -296,6 +296,8 @@ pub(super) struct Outbox {
     #[serde(skip_serializing)]
     pub pending: Option<Pending>,
     #[serde(skip_serializing)]
+    pub steering_id: Option<String>,
+    #[serde(skip_serializing)]
     suggestion: Option<DraftSuggestion>,
     pub queue: VecDeque<QueuedPrompt>,
     pub images: Vec<Attachment>,
@@ -492,7 +494,7 @@ impl Thread {
         &mut self.outbox
     }
     pub(super) fn saved_queue(&self) -> Value {
-        json!({
+        let mut value = json!({
             "id": self.meta.id,
             "plan_receipts": self.outbox.plan_receipts,
             "last_share": self.outbox.last_share,
@@ -504,7 +506,11 @@ impl Thread {
             "pending": self.outbox.pending,
             "suggestion": self.outbox.suggestion,
             "stash": self.outbox.stash,
-        })
+        });
+        if let Some(id) = &self.outbox.steering_id {
+            value["steering_id"] = json!(id);
+        }
+        value
     }
     pub(in crate::runtime) fn rename(&mut self, title: String) -> Result<()> {
         if self.meta.fields["canTitle"] == true && self.chat.status == ThreadStatus::Ready {
@@ -809,6 +815,7 @@ impl Thread {
             && self.meta.fields["workflowRunId"].is_null()
             && self.meta.fields["pendingSession"].is_null()
             && self.outbox.pending.is_none()
+            && self.outbox.steering_id.is_none()
             && self
                 .entries
                 .iter()
@@ -840,6 +847,7 @@ impl Thread {
             || self.resuming
             || self.meta.fields["archived"] == true
             || self.outbox.pending.is_some()
+            || self.outbox.steering_id.is_some()
             || self.meta.fields["pendingSession"].is_object()
             || !self.meta.fields["sessionId"].is_string()
             || self.meta.fields["sessionId"] != self.meta.fields["resumeSession"]

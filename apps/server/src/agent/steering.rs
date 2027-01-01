@@ -20,6 +20,7 @@ pub(crate) struct Offer {
 
 pub(crate) struct Input {
     pub denial: bool,
+    pub ticket: Option<String>,
     pub turn: u64,
     pub text: String,
     pub reply: oneshot::Sender<Result<(), &'static str>>,
@@ -121,7 +122,7 @@ pub(super) async fn serve(cx: &Connection, id: &acp::SessionId, submission: Opti
                 break;
             }
             let Ok(input) = receive.await else { break };
-            if !input.denial && input.reply.is_closed() {
+            if !input.denial && input.ticket.is_none() && input.reply.is_closed() {
                 continue;
             }
             let request = request(id.clone(), input.text.clone());
