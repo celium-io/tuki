@@ -110,6 +110,9 @@ mod tests {
             {"type":"image","mimeType":"image/avif","data":"AQ=="},
             {"type":"audio","mimeType":"audio/flac","data":"Ag=="},
             {"type":"resource","resource":{"uri":"ref://text","text":"value","mimeType":"text/csv"}},
+            {"type":"resource","resource":{"uri":"ref://markup","text":"<p>Note</p>","mimeType":"text/html"}},
+            {"type":"resource","resource":{"uri":"ref://clip","blob":"BA==","mimeType":"video/mp4"}},
+            {"type":"resource","resource":{"uri":"ref://demo","blob":"BQ==","mimeType":"video/webm"}},
             {"type":"resource","resource":{"uri":"ref://binary","blob":"Aw==","mimeType":"text/plain"}}
         ]);
         let (text, files, layout) = split(serde_json::from_value(input.clone()).unwrap()).unwrap();
@@ -121,7 +124,10 @@ mod tests {
             [
                 "application/octet-stream",
                 "application/octet-stream",
+                "text/csv",
                 "text/plain",
+                "video/mp4",
+                "video/webm",
                 "application/octet-stream"
             ]
         );

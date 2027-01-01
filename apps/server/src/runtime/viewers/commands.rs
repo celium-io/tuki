@@ -579,6 +579,29 @@ impl Hub {
                 }));
                 return Ok(Reply::Empty);
             }
+            Cmd::ReviewPublish {
+                thread_id,
+                tracked_id,
+                snapshot,
+            } => {
+                v.require_selected(&thread_id)?;
+                return self
+                    .review_publish(&thread_id, tracked_id.as_deref(), &snapshot)
+                    .await
+                    .map(Reply::ReviewPublish);
+            }
+            Cmd::Publish {
+                thread_id,
+                tracked_id,
+                plan,
+                ..
+            } => {
+                v.require_selected(&thread_id)?;
+                return self
+                    .publish(&thread_id, tracked_id.as_deref(), *plan)
+                    .await
+                    .map(Reply::Publish);
+            }
             Cmd::ReviewSuggestion {
                 thread_id,
                 tracked_id,

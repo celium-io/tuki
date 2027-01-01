@@ -1,3 +1,5 @@
+import { FileActions } from "../workspace/FileActions";
+import { fileLocation } from "../workspace/fileTabs";
 import { SettingsLink } from "../preferences/SettingsLink";
 import { settingsPage, settingsPaths } from "../preferences/settingsPages";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -450,20 +452,37 @@ function renderers(
           )}
         </span>
       );
+    let reference: string;
+    try {
+      reference = decodeURIComponent(url.replace(/^file:\/\//i, ""));
+      if (/^[\\/]{2}/.test(reference) || /\p{Cc}/u.test(reference)) throw Error();
+      reference = reference.replace(/^\/([A-Za-z]:[\\/])/, "$1");
+    } catch {
+      return (
+        <a
+          dir="auto"
+          href="#"
+          onClick={(event) => {
+            event.preventDefault();
+            host.report("This file link has an invalid path.");
+          }}
+        >
+          {children}
+        </a>
+      );
+    }
+    const state = host.chats.getState();
+    const root = state.threads[state.selected]?.workspace;
     const follow = (event: React.MouseEvent) => {
       event.preventDefault();
-      try {
-        const path = decodeURIComponent(url.replace(/^file:\/\//i, ""));
-        if (/^[\\/]{2}/.test(path) || /\p{Cc}/u.test(path)) throw Error();
-        onFile(path.replace(/^\/([A-Za-z]:[\\/])/, "$1"));
-      } catch {
-        host.report("This file link has an invalid path.");
-      }
+      onFile(reference);
     };
     return (
-      <a dir="auto" href="#" onClick={follow}>
-        {children}
-      </a>
+      <FileActions root={root ?? ""} {...fileLocation(reference)}>
+        <a dir="auto" href="#" onClick={follow}>
+          {children}
+        </a>
+      </FileActions>
     );
   }
   return {

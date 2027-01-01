@@ -91,6 +91,23 @@ fn title_body(title: &str, body: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn validate_pull(title: &str, body: &str, branch: &str, base: &str) -> Result<()> {
+    title_body(title, body)?;
+    if [branch, base].iter().any(|v| {
+        v.is_empty()
+            || v.len() > 255
+            || v.starts_with('/')
+            || v.contains("..")
+            || v.contains([':', '?', '#', '%', '{', '}', '\\'])
+            || v.contains(char::is_whitespace)
+    }) || branch == base
+    {
+        return Err("Choose two different branches in the same GitHub repository.".into());
+    }
+
+    Ok(())
+}
+
 async fn reviewed_pull(repo: &str, id: &str, head: &str, base: &str) -> Result<Value> {
     let data = cli::get(repo, &path(Pull, id)?).await?;
     let pull = read::item(Pull, &data)?;
@@ -122,18 +139,7 @@ pub(super) async fn prepare(repo: &str, change: GithubWrite) -> Result<Mutation>
             head,
             draft,
         } => {
-            title_body(&title, &body)?;
-            if [&branch, &base].iter().any(|v| {
-                v.is_empty()
-                    || v.len() > 255
-                    || v.starts_with('/')
-                    || v.contains("..")
-                    || v.contains([':', '?', '#', '%', '{', '}', '\\'])
-                    || v.contains(char::is_whitespace)
-            }) || branch == base
-            {
-                return Err("Choose two different branches in the same GitHub repository.".into());
-            }
+            validate_pull(&title, &body, &branch, &base)?;
             let reference = cli::get(repo, &format!("git/ref/heads/{branch}")).await?;
             if head.is_empty() || reference["object"]["sha"] != head {
                 return Err(

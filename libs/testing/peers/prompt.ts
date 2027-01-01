@@ -41,7 +41,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         protocolVersion: 1,
         agentCapabilities: {
           loadSession: true,
-          promptCapabilities: { embeddedContext: true },
+          promptCapabilities: { embeddedContext: !existsSync(log + ".no-resources") },
           sessionCapabilities: { fork: {}, list: {} },
         },
       });

@@ -270,6 +270,8 @@ workspace_replies! {
     CodeCheckpoints: CheckpointReply,
     DiffReviewers: std::collections::BTreeMap<String, Vec<String>>,
     ReviewDiff: Vec<ReviewFinding>,
+    ReviewPublish: PublishReview,
+    Publish: PublishResult,
     ReviewSuggestion: GitSuggestionReview,
     SuggestGit: GitSuggestion,
     #[ts(as = "GithubReplies")]

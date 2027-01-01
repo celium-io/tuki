@@ -14,7 +14,7 @@ test.use({ ignoreHTTPSErrors: true, trace: "off" });
 const input = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const board = (page: Page) => page.getByRole("dialog", { name: "Whiteboard" });
 const attachButton = (page: Page) => button(page, "Attach to message");
-const picture = (page: Page) => button(page, "Remove image, Whiteboard.png");
+const picture = (page: Page) => button(page, "Preview Whiteboard.png");
 const label = "Lantern route";
 const ids = {
   map: "00000000-0000-4000-8000-000000000001",
@@ -559,7 +559,7 @@ test("two viewers keep their zoom, undo and edits when the other one saves", asy
   const attached = board(desktop).getByRole("alert").filter({ hasText: "Picture attached" });
   // The open board hides the composer from assistive technology.
   const pictures = desktop.getByRole("button", {
-    name: "Remove image, Whiteboard.png",
+    name: "Preview Whiteboard.png",
     includeHidden: true,
   });
   for (const count of [1, 2]) {
@@ -568,9 +568,12 @@ test("two viewers keep their zoom, undo and edits when the other one saves", asy
     await button(desktop, "Keep editing").click();
     await expect(pictures).toHaveCount(count);
   }
-  const [first, second] = await pictures
-    .locator("img")
-    .evaluateAll((images: HTMLImageElement[]) => images.map(({ src }) => src));
+  const thumbnails = pictures.locator("img");
+  await expect(thumbnails).toHaveCount(2);
+  const [first, second] = await thumbnails.evaluateAll((images: HTMLImageElement[]) =>
+    images.map(({ src }) => src),
+  );
+  expect(first).toMatch(/^data:image\/png;base64,.+/);
   expect(first === second, "Attaching again shows the same drawing").toBe(true);
 });
 

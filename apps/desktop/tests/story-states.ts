@@ -84,6 +84,7 @@ export function checkPhoneLayout(id: string, phone: boolean) {
 const required = new Set([
   ...confirmations.keys(),
   ...phoneControls,
+  "workspace-publish--hook-failure",
   "chat-message--copied",
   "chat-message--copy-reset",
   "chat-message--remote-thread",
@@ -740,6 +741,11 @@ export async function checkStoryResult(page: Page, id: string) {
   const confirm = confirmations.get(id);
   if (confirm) return expect(button(confirm)).toBeEnabled();
   switch (id) {
+    case "workspace-publish--hook-failure":
+      await expect(alert).toContainText("Check tree names");
+      await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Update the orchard");
+      await expect(page.getByRole("textbox", { name: "Description" })).toHaveValue("Plant trees");
+      return expect(button("Commit, push and open pull request")).toBeEnabled();
     case "workspace-home--recover-prompt":
       await expect(page.getByRole("textbox", { name: "Home prompt · trails" })).toHaveValue(
         "Check tides\nand wind",
@@ -1046,7 +1052,7 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-browser--capturing":
       return expect(button("Capturing screenshot")).toBeDisabled();
     case "workspace-browser--screenshot-attached":
-      return expect(button("Remove image, Pasted image").locator("img")).toHaveAttribute(
+      return expect(button("Preview Pasted image").locator("img")).toHaveAttribute(
         "src",
         /^data:image\/png;base64,.+/,
       );

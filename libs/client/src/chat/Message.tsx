@@ -1,3 +1,5 @@
+import { DocumentAttachment } from "../media/DocumentAttachment";
+import { Media } from "../media/Media";
 import { SettingsText } from "../preferences/SettingsLink";
 import { recoverable } from "../host/recovery";
 import stripAnsi from "strip-ansi";
@@ -38,7 +40,7 @@ import {
   wakeLabel,
   childMessages,
   imageUrl,
-  isTranscriptImage,
+  playable,
   inCurrentSession,
   promptParts,
   documentLabel,
@@ -394,10 +396,10 @@ export function ToolCall({
           )}
           {!text && !entry.attachments?.length && !linked && <small>No additional output.</small>}
           {linked?.attachments.map((file, i) => (
-            <Attachment key={"tool" + i} file={file} />
+            <Attachment key={"tool" + i} file={file} group={linked?.attachments} />
           ))}
           {entry.attachments?.map((file, i) => (
-            <Attachment key={i} file={file} />
+            <Attachment key={i} file={file} group={entry.attachments} />
           ))}
         </>
       )}
@@ -491,10 +493,23 @@ function RemoteThreadLink({ host, threadId }: { host: string; threadId: string }
   );
 }
 
-function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
+function Attachment({
+  file,
+  group,
+}: {
+  file: import("@tuki/protocol").PromptImage;
+  group?: readonly import("@tuki/protocol").PromptImage[];
+}) {
   const host = useHost();
-  if (isTranscriptImage(file.mimeType))
-    return <img style={{ maxWidth: "100%" }} src={imageUrl(file)} alt="Agent attachment" />;
+  if (file.stored) return <span>{file.name || file.mimeType}</span>;
+  if (playable(file))
+    return (
+      <Media
+        file={file}
+        group={group}
+        alt={file.name || (file.mimeType.startsWith("video/") ? "Agent video" : "Agent attachment")}
+      />
+    );
   if (/^audio\/(wav|mpeg|ogg|webm|mp4)$/.test(file.mimeType))
     return <audio controls src={imageUrl(file)} />;
   if (
@@ -505,19 +520,22 @@ function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
     const extension =
       file.mimeType === "application/pdf" ? "pdf" : file.mimeType === "text/csv" ? "csv" : "txt";
     return (
-      <a
-        download={"attachment." + extension}
-        href={imageUrl(file)}
-        onClick={(event) => {
-          if (!host.platform.saveAttachment) return;
-          event.preventDefault();
-          void host.platform
-            .saveAttachment(extension, file.data)
-            .catch((error) => host.report(error));
-        }}
-      >
-        Download {file.mimeType}
-      </a>
+      <>
+        <DocumentAttachment file={file} />
+        <a
+          download={"attachment." + extension}
+          href={imageUrl(file)}
+          onClick={(event) => {
+            if (!host.platform.saveAttachment) return;
+            event.preventDefault();
+            void host.platform
+              .saveAttachment(extension, file.data)
+              .catch((error) => host.report(error));
+          }}
+        >
+          Download {file.mimeType}
+        </a>
+      </>
     );
   }
   return <small>Unsupported attachment ({file.mimeType})</small>;
@@ -583,7 +601,7 @@ function ChildActivity({
       )}
       {entry.transcript && <AgentReport text={entry.transcript} onFile={onFile} />}
       {entry.attachments?.map((file, i) => (
-        <Attachment key={i} file={file} />
+        <Attachment key={i} file={file} group={entry.attachments} />
       ))}
       {childMessages(entry).map(({ key, label, text, attachments }) => (
         <div key={key}>
@@ -591,7 +609,7 @@ function ChildActivity({
           {label && !text && !!attachments.length && " "}
           {text && <AgentReport text={text} onFile={onFile} />}
           {attachments.map((file, i) => (
-            <Attachment key={i} file={file} />
+            <Attachment key={i} file={file} group={attachments} />
           ))}
         </div>
       ))}
@@ -780,7 +798,7 @@ export const Message = memo(function Message({
                 <summary>Agent details</summary>
                 <ToolOutput text={entry.text} />
                 {entry.attachments.map((file, i) => (
-                  <Attachment key={i} file={file} />
+                  <Attachment key={i} file={file} group={entry.attachments} />
                 ))}
               </details>
             )}
@@ -808,7 +826,9 @@ export const Message = memo(function Message({
               : (route ?? [entry.owner, entry.title].filter(Boolean).join(" / "))}
           </summary>
           {entry.type === "activity" &&
-            entry.attachments?.map((file, i) => <Attachment key={i} file={file} />)}
+            entry.attachments?.map((file, i) => (
+              <Attachment key={i} file={file} group={entry.attachments} />
+            ))}
           {route && entry.type === "activity" ? (
             <>
               <AgentReport text={entry.text} onFile={onFile} />
@@ -821,7 +841,7 @@ export const Message = memo(function Message({
             <bdi className="plain-text">{entry.text}</bdi>
           )}
           {entry.type === "thought" &&
-            entry.images?.map((file, i) => <Attachment key={i} file={file} />)}
+            entry.images?.map((file, i) => <Attachment key={i} file={file} group={entry.images} />)}
         </details>
       );
     case "extension":
@@ -969,7 +989,7 @@ export const Message = memo(function Message({
           }
         >
           {entry.type === "agent" &&
-            entry.images?.map((file, i) => <Attachment key={i} file={file} />)}
+            entry.images?.map((file, i) => <Attachment key={i} file={file} group={entry.images} />)}
           {entry.type === "agent" ? (
             <Suspense
               fallback={
@@ -1002,10 +1022,18 @@ export const Message = memo(function Message({
               {promptParts(entry, 0).map((part, i, parts) =>
                 typeof part === "string" ? (
                   <Fragment key={i}>{linkedText(part)}</Fragment>
-                ) : !part.stored && part.mimeType.startsWith("image/") ? (
-                  <img key={i} src={imageUrl(part)} alt={part.name || "Attachment " + (i + 1)} />
+                ) : playable(part) ? (
+                  <Media
+                    key={i}
+                    file={part}
+                    group={entry.images}
+                    alt={part.name || "Attachment " + (i + 1)}
+                  />
                 ) : (
-                  <bdi key={i}>{documentLabel(part, parts[i + 1])}</bdi>
+                  <Fragment key={i}>
+                    <bdi>{documentLabel(part, parts[i + 1])}</bdi>
+                    <DocumentAttachment file={part} />
+                  </Fragment>
                 ),
               )}
             </div>

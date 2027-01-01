@@ -3,12 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
-import type {
-  AppBuilderFocus,
-  AppDesign,
-  AppRow,
-  AppRowKey,
-} from "@tuki/protocol";
+import type { AppBuilderFocus, AppDesign, AppRow, AppRowKey } from "@tuki/protocol";
 
 const agent = process.argv.at(-1);
 let model = "Standard";
@@ -19,10 +14,9 @@ const settings = () => ({
       type: "select",
       name: "Model",
       currentValue: model,
-      options: (agent === "Test reviewer"
-        ? ["Standard"]
-        : ["Standard", "Detailed"]
-      ).map((value) => ({ name: value, value })),
+      options: (agent === "Test reviewer" ? ["Standard"] : ["Standard", "Detailed"]).map(
+        (value) => ({ name: value, value }),
+      ),
     },
   ],
 });
@@ -30,9 +24,7 @@ let builder = false;
 let reviewing = false;
 let server!: { name: string; url: string; headers: { value: string }[] };
 const send = (value: unknown) =>
-  process.stdout.write(
-    JSON.stringify({ jsonrpc: "2.0", ...(value as object) }) + "\n",
-  );
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...(value as object) }) + "\n");
 async function rpc(method: string, params: object = {}) {
   const response = await fetch(server.url, {
     method: "POST",
@@ -45,8 +37,7 @@ async function rpc(method: string, params: object = {}) {
   assert.equal(response.status, 200);
   return (await response.json()).result;
 }
-const call = (name: string, args: object) =>
-  rpc("tools/call", { name, arguments: args });
+const call = (name: string, args: object) => rpc("tools/call", { name, arguments: args });
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
   const reply = (result: unknown) => send({ id, result });
@@ -62,10 +53,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       },
     });
   if (method === "initialize") {
-    assert(
-      !params.clientCapabilities.fs?.readTextFile &&
-        !params.clientCapabilities.terminal,
-    );
+    assert(!params.clientCapabilities.fs?.readTextFile && !params.clientCapabilities.terminal);
     reply({
       protocolVersion: 1,
       agentCapabilities: {
@@ -95,20 +83,11 @@ for await (const line of createInterface({ input: process.stdin })) {
         assert.deepEqual(names, ["report_finding"]);
         assert.equal((await call("report_finding", {})).isError, true);
       } else if (builder)
-        assert.deepEqual(names, [
-          "app_read_draft",
-          "app_preview_draft",
-          "app_propose_draft",
-        ]);
+        assert.deepEqual(names, ["app_read_draft", "app_preview_draft", "app_propose_draft"]);
       else
         assert(
           tools.every((t: { name: string }) =>
-            [
-              "app_describe",
-              "app_query",
-              "app_get",
-              "app_propose_changes",
-            ].includes(t.name),
+            ["app_describe", "app_query", "app_get", "app_propose_changes"].includes(t.name),
           ),
         );
       say(
@@ -119,8 +98,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           " tools",
       );
     } else if (reviewing) {
-      if (process.argv[2] === "--hold-review")
-        while (existsSync(process.argv[3]!)) await delay(20);
+      if (process.argv[2] === "--hold-review") while (existsSync(process.argv[3]!)) await delay(20);
       const { lines } = JSON.parse(text);
       if (process.argv[2] === "--expect-lines")
         assert.deepEqual(lines, JSON.parse(process.argv[3]!));
@@ -135,24 +113,13 @@ for await (const line of createInterface({ input: process.stdin })) {
         severity: "high",
         finding: agent + " found a missing check.",
       };
+      assert.equal((await call("report_finding", { ...finding, line: 0 })).isError, true);
+      assert.equal((await call("report_finding", { ...finding, file: "other.txt" })).isError, true);
       assert.equal(
-        (await call("report_finding", { ...finding, line: 0 })).isError,
+        (await call("report_finding", { ...finding, severity: "urgent" })).isError,
         true,
       );
-      assert.equal(
-        (await call("report_finding", { ...finding, file: "other.txt" }))
-          .isError,
-        true,
-      );
-      assert.equal(
-        (await call("report_finding", { ...finding, severity: "urgent" }))
-          .isError,
-        true,
-      );
-      assert.equal(
-        (await call("report_finding", { ...finding, extra: true })).isError,
-        true,
-      );
+      assert.equal((await call("report_finding", { ...finding, extra: true })).isError, true);
       assert.equal((await call("app_describe", {})).isError, true);
       assert.equal((await call("report_finding", finding)).isError, undefined);
       say("Review complete.");
@@ -171,9 +138,8 @@ for await (const line of createInterface({ input: process.stdin })) {
           reply({ stopReason: "end_turn" });
           continue;
         }
-        const current = JSON.parse(
-          (await call("app_read_draft", {})).content[0].text,
-        ).definition as AppDesign | null;
+        const current = JSON.parse((await call("app_read_draft", {})).content[0].text)
+          .definition as AppDesign | null;
         const definition: AppDesign = current ?? {
           format: 1,
           name: "Trail supplies",
@@ -231,17 +197,11 @@ for await (const line of createInterface({ input: process.stdin })) {
               ...target.appearance,
               imageSize: "large",
             };
-          } else if (message === "Use a gallery")
-            definition.views[0]!.layout = "gallery";
-          else
-            definition.name =
-              message === "Preview and wait" ? "Work in progress" : message;
+          } else if (message === "Use a gallery") definition.views[0]!.layout = "gallery";
+          else definition.name = message === "Preview and wait" ? "Work in progress" : message;
         }
         const preview = await call("app_preview_draft", { definition });
-        assert.equal(
-          JSON.parse(preview.content[0].text).sample.simulated,
-          true,
-        );
+        assert.equal(JSON.parse(preview.content[0].text).sample.simulated, true);
         if (message === "Preview and wait") continue;
         const result = await call("app_propose_draft", { definition });
         assert(!result.isError);
@@ -252,9 +212,7 @@ for await (const line of createInterface({ input: process.stdin })) {
             model +
             " \u00b7 " +
             (current
-              ? "Updated the design after " +
-                history.length +
-                " previous requests."
+              ? "Updated the design after " + history.length + " previous requests."
               : "I made a list with room for artwork."),
         );
         reply({ stopReason: "end_turn" });
@@ -263,9 +221,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       const info = JSON.parse((await call("app_describe", {})).content[0].text);
       const flag = info.views
         .find((v: { id: string }) => v.id === view)
-        .fields.find(
-          (f: { kind: { type: string } }) => f.kind.type === "boolean",
-        );
+        .fields.find((f: { kind: { type: string } }) => f.kind.type === "boolean");
       const result = await call("app_query", { view });
       const items = JSON.parse(result.content[0].text).items as AppRow[];
       if (message === "How many items are in the kit?") {
@@ -275,9 +231,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       if (message !== "Count") {
         const rows =
-          message === "Both"
-            ? items
-            : items.filter((r) => selected.some((s) => s.id === r.id));
+          message === "Both" ? items : items.filter((r) => selected.some((s) => s.id === r.id));
         const changes =
           message === "Create"
             ? [

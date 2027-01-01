@@ -9,6 +9,10 @@ Run `gh auth login` on the computer running Tuki. Your [remote](/guides/remotes)
 
 ## Open a pull request
 
+To publish staged changes, choose **Commit, push and open pull request** in **Changes**. Review the files, other commits, destination and text before confirming. If a commit hook fails, Tuki keeps your text and stops before pushing. After a push or GitHub error, check what reached GitHub before retrying.
+
+<GuideShot src="/images/publish-review.png" width={576} height={616} alt="Review of a commit on topic and a pull request into main, with staged files and other commits to push" />
+
 Choose **Suggest** beside the commit message or in the pull request form. Check the staged diff, recent commit titles, project instructions and template before choosing **Send to model**. Tuki uses the thread’s agent in a separate session with tools off. To switch models, open **Settings** and find **Suggest commit and pull request text**. Review suggestions before using them.
 
 For existing commits, use **Changes → GitHub**.
@@ -31,9 +35,9 @@ If a thread already covers the issue, choose **Open linked thread**. If the issu
 
 ## Follow checks from a thread
 
-Open a pull request to read its description, **View diff** and its **Checks**. Checks include GitHub check runs and the latest commit status from each service. Select a linked result for details. If results are incomplete, check GitHub before merging.
+Opening **Pull requests** links a single match for your branch. Tuki also links pull requests it creates. Use **Link to thread** for others. **Unlink** clears local results and prevents automatic relinking.
 
-Choose **Watch checks** to turn the thread unread when the pull request changes. **Link to thread** saves it without notifications. Both appear under **Linked resources** in [Thread details](/guides/threads#thread-details). **Unlink** also clears the local results. Untracking a repository stops its watches.
+**Watch checks** marks the thread unread on changes. Find links in [Thread details](/guides/threads#thread-details).
 
 <GuideShot src="/images/checks.png" width={1020} height={2448} alt="GitHub checks followed by separate local results for the current pull request and an older commit" />
 

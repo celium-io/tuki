@@ -282,3 +282,51 @@
   overflow-wrap: anywhere;
   font-size: 0.875em;
 }
+
+.dialog.ws-confirm.git-publish {
+  width: min(576px, 94vw);
+  max-height: 94dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.git-publish p,
+.git-publish pre {
+  margin: 0.5rem 0;
+}
+.git-publish fieldset {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.git-publish :is(input:not([type="checkbox"]), textarea) {
+  display: block;
+  width: 100%;
+  padding: 0.5rem;
+  background: var(--bg);
+  border-radius: var(--control-radius);
+}
+.git-publish .git-publish-draft {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.git-publish input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+.git-publish pre {
+  white-space: pre-wrap;
+  max-height: 8rem;
+  overflow: auto;
+}
+.git-publish .row {
+  margin-top: 0.75rem;
+  flex-wrap: wrap;
+}
+.git-publish .row .primary-btn {
+  white-space: normal;
+  min-height: 2rem;
+  height: auto;
+}

@@ -26,6 +26,15 @@ pub struct MessageCheckpoint {
     pub revision: String,
 }
 
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ForkWorktree {
+    pub root: String,
+    pub branch: String,
+    pub base: super::WorktreeBase,
+}
+
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
@@ -282,6 +291,9 @@ pub enum ThreadAction {
     },
     ForkFromHere {
         point: MessageCheckpoint,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        worktree: Option<ForkWorktree>,
     },
     EditFromHere {
         point: MessageCheckpoint,

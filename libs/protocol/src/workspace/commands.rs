@@ -156,6 +156,19 @@ pub enum FileRevision {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum WorkspaceQuery {
+    Locate {
+        path: String,
+    },
+    Part {
+        path: String,
+        offset: u32,
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
+    Archive {
+        path: String,
+    },
     Paths {
         #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -340,6 +353,24 @@ pub struct FileComparison {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub enum WorkspacePage {
+    Location {
+        path: String,
+        absolute: String,
+        directory: bool,
+    },
+    Part {
+        path: String,
+        offset: u32,
+        size: u32,
+        version: String,
+        data: String,
+    },
+    Archive {
+        path: String,
+        version: String,
+        entries: Vec<(String, u32)>,
+        sections: Vec<(String, Vec<Vec<String>>)>,
+    },
     Paths {
         paths: Vec<String>,
         truncated: bool,

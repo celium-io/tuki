@@ -44,8 +44,15 @@ test("GitHub actions never accept arbitrary repositories or credential-bearing o
   const root = folder;
   const id = primary.views[0].selected;
   git(root, "remote", "set-url", "origin", "https://token@github.com/example/project.git");
-  await assert.rejects(github(id, { type: "project" }), /GitHub origin/);
-  git(root, "remote", "set-url", "origin", "git@github.com:example/project.git");
+  try {
+    await assert.rejects(github(id, { type: "project" }), (error: Error) => {
+      assert.match(error.message, /GitHub destination without credentials/);
+      assert.doesNotMatch(error.message, /token@/);
+      return true;
+    });
+  } finally {
+    git(root, "remote", "set-url", "origin", "git@github.com:example/project.git");
+  }
   assert.equal((await github(id, { type: "project" })).repo, repo);
   await assert.rejects(
     github(id, { type: "list", kind: "issue", page: 1, state: "open" }, "other/project"),
@@ -159,6 +166,18 @@ test("issues, PRs and workflows use the reviewed data and reject stale operation
       ["created", "pull", title, "https://github.com/example/project/pull/12"],
     ],
   );
+  const linked = (await github(id, { type: "project" })).links.find(
+    (l) => l.kind === "pull" && l.id === "12",
+  );
+  assert.ok(linked);
+  assert.equal(linked.watching, false);
+  await github(id, {
+    type: "link",
+    kind: "pull",
+    id: "12",
+    mode: "remove",
+    revision: linked.revision,
+  });
   await write(update);
   await write({ type: "comment", id: "12", body });
   await write(review);

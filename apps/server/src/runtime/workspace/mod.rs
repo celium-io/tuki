@@ -15,6 +15,7 @@ pub(crate) mod checkpoints;
 mod comparison;
 mod document;
 mod files;
+mod preview;
 pub(super) mod turns;
 pub(super) use document::save_document;
 pub(super) use files::file_action;
@@ -439,17 +440,22 @@ pub(super) async fn apply_git(
             .await?;
         }
         GitAction::Commit { message, .. } => {
-            git::execute(
-                &root,
-                &["commit", "--quiet", "-m", message.trim()],
-                None,
-                viewer.role.phone().is_none(),
-            )
-            .await?;
+            commit(&root, message, viewer.role.phone().is_none()).await?;
         }
         _ => unreachable!("stage and discard already handled"),
     }
     Ok(None)
+}
+
+async fn commit(root: &Path, message: &str, details: bool) -> Result<()> {
+    git::execute(
+        root,
+        &["commit", "--quiet", "-m", message.trim()],
+        None,
+        details,
+    )
+    .await?;
+    Ok(())
 }
 
 async fn review_checkout(root: &Path) -> Result<String> {
@@ -492,6 +498,33 @@ pub(super) async fn query(
         }
     );
     let (mut path, revision) = match query {
+        WorkspaceQuery::Part {
+            path,
+            offset,
+            version,
+        } => {
+            check_workspace(hub, &viewer.selected, project, &root).await?;
+            let page =
+                tokio::task::spawn_blocking(move || preview::part(&root, &path, offset, version))
+                    .await??;
+            viewer.check_connected()?;
+            return Ok(page);
+        }
+        WorkspaceQuery::Archive { path } => {
+            check_workspace(hub, &viewer.selected, project, &root).await?;
+            let page =
+                tokio::task::spawn_blocking(move || preview::archive(&root, &path)).await??;
+            viewer.check_connected()?;
+            return Ok(page);
+        }
+        WorkspaceQuery::Locate { path } => {
+            check_profile(hub, project, &root).await?;
+            let local = viewer.role.phone().is_none();
+            let result =
+                tokio::task::spawn_blocking(move || preview::locate(&root, &path, local)).await??;
+            viewer.check_connected()?;
+            return Ok(result);
+        }
         WorkspaceQuery::Changes { staging } => {
             let review = staging == Some(true) && (viewer.role.phone().is_none() || workspace);
             return changes(&root, review.then_some(staging::Scope::All))

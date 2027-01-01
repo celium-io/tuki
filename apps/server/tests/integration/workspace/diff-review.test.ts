@@ -4,12 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { appPeer } from "@tuki/testing/paths";
-import {
-  connect,
-  primary,
-  restartAfter,
-  useServer,
-} from "@tuki/testing/workspace-rpc";
+import { connect, primary, restartAfter, useServer } from "@tuki/testing/workspace-rpc";
 
 useServer();
 
@@ -59,10 +54,7 @@ test("two isolated reviewers report only selected lines and save to a side chat"
     primary.request({ ...request, project: project + "-other" }),
     /project changed/,
   );
-  await assert.rejects(
-    primary.request({ ...request, model: "other" }),
-    /verified/,
-  );
+  await assert.rejects(primary.request({ ...request, model: "other" }), /verified/);
   await assert.rejects(primary.request({ ...request, lines: [] }), /verify/);
   await assert.rejects(
     primary.requestRaw({

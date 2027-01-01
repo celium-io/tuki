@@ -1,3 +1,4 @@
+import { FileActions } from "./FileActions";
 import { useEffect, useState, useMemo, useRef, useLayoutEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -23,6 +24,7 @@ import { useWorkspaceOperation } from "./useWorkspaceOperation";
 import { useWorkspacePage, type Workspace, errorText } from "./useWorkspacePage";
 import { useDocument, htmlFile } from "./useDocument";
 import { useChats } from "../chat/store";
+import { Publish } from "./Publish";
 import { editSource, useCommitDraft } from "../host/UnsavedEdits";
 import type { Change, GitAction, WorkspaceQuery } from "../platform/workspace";
 import { Commit, StageButton } from "./SourceControl";
@@ -253,7 +255,10 @@ function Files(props: WorkspacePanelProps) {
           setFilter("");
         }
       }
-      if (result.type === "document" && requested.type === "document") {
+      if (
+        (result.type === "document" || result.type === "part" || result.type === "archive") &&
+        requested.type === "document"
+      ) {
         const line = requested.path === target.current?.path ? target.current.line : undefined;
         target.current = undefined;
         if (line) positions.delete(result.path);
@@ -265,7 +270,7 @@ function Files(props: WorkspacePanelProps) {
   );
   const { query, page, path, error, working: busy } = workspace;
   const active =
-    query.type === "document" ? (page?.type === "document" ? page.path : query.path) : undefined;
+    query.type === "document" ? (page && "path" in page ? page.path : query.path) : undefined;
   const selected = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (folder === undefined) return;
@@ -414,10 +419,18 @@ function Files(props: WorkspacePanelProps) {
             )}
 
             {doc.tools}
+            {query.type === "document" && !error && page && (
+              <FileActions
+                root={root}
+                path={path}
+                line={tabs.find((t) => t.path === path)?.line}
+                selectedLine={doc.selectedLine}
+              />
+            )}
           </>
         }
       >
-        {page?.type === "document"
+        {page?.type === "document" || page?.type === "part" || page?.type === "archive"
           ? doc.view
           : page?.type === "files" && (
               <>
@@ -427,22 +440,23 @@ function Files(props: WorkspacePanelProps) {
                     const file = page.path ? page.path + "/" + name : name;
                     const Icon = directory ? Folder : htmlFile.test(name) ? FileCode2 : File;
                     return (
-                      <button
-                        className="ws-row"
-                        key={name}
-                        title={file}
-                        onClick={() =>
-                          navigate(
-                            directory
-                              ? { type: "files", path: file }
-                              : { type: "document", path: file },
-                          )
-                        }
-                      >
-                        <Icon size={15} className={directory ? "ws-folder" : ""} />
-                        <span className="ws-ellipsis">{name}</span>
-                        {directory && <ChevronRight size={13} />}
-                      </button>
+                      <FileActions key={name} root={root} path={file} folder={directory}>
+                        <button
+                          className="ws-row"
+                          title={file}
+                          onClick={() =>
+                            navigate(
+                              directory
+                                ? { type: "files", path: file }
+                                : { type: "document", path: file },
+                            )
+                          }
+                        >
+                          <Icon size={15} className={directory ? "ws-folder" : ""} />
+                          <span className="ws-ellipsis">{name}</span>
+                          {directory && <ChevronRight size={13} />}
+                        </button>
+                      </FileActions>
                     );
                   })}
 
@@ -717,6 +731,14 @@ function Changes(props: WorkspacePanelProps & { repository?: RepositoryTarget })
           </span>
           {readable && progress.viewed(item) && <Check size={14} role="img" aria-label="Viewed" />}
         </button>
+        {readable && !repository && (
+          <FileActions
+            root={root}
+            path={file}
+            deleted={status === "D"}
+            staged={group === "staged"}
+          />
+        )}
         {manageHost && group !== "staged" && status !== "U" && (
           <button
             className="ws-action"
@@ -767,6 +789,17 @@ function Changes(props: WorkspacePanelProps & { repository?: RepositoryTarget })
                 />
               )}
             {doc.tools}
+            {query.type === "document" && !repository && (
+              <FileActions
+                root={root}
+                path={path}
+                selectedLine={doc.selectedLine}
+                staged={query.revision === "staged"}
+                deleted={
+                  !!error || changes.some((item) => item.path === path && item.status === "D")
+                }
+              />
+            )}
             {manageHost && !repository && query.type === "changes" && (
               <CodeCheckpoints
                 key={JSON.stringify([threadId, root])}
@@ -879,6 +912,21 @@ function Changes(props: WorkspacePanelProps & { repository?: RepositoryTarget })
                   setMessage={setMessage}
                   busy={busy}
                   run={run}
+                />
+              )}
+              {manageHost && (
+                <Publish
+                  key={commitKey}
+                  draftKey={commitKey}
+                  target={{ threadId, trackedId: repository?.id }}
+                  page={page}
+                  message={message}
+                  busy={busy}
+                  complete={(number, submitted) => {
+                    if (commit?.message === submitted) writeMessage(undefined, commit);
+                    setNotice({ text: "Opened pull request #" + number });
+                    reload();
+                  }}
                 />
               )}
               {manageHost && !page.blocked && page.changes.length > 0 && (
