@@ -256,7 +256,7 @@ test("plan comment receipts survive restart and preserve another viewer's change
   assert.equal((await connect(id)).views[0].threads[id]!.draft, "");
 });
 
-test("element feedback saves one marked image with its note or rolls back both", async () => {
+test("browser feedback saves every crop with the notes or rolls back the entire batch", async () => {
   const { root } = await primary.request({ type: "projects" });
   const draft = "Keep the route";
   const id = await primary.request({
@@ -281,15 +281,19 @@ test("element feedback saves one marked image with its note or rolls back both",
     draft,
     draftGeneration: original.threads[id]!.draftGeneration!,
     attachmentIds: original.outbox.images.map((item) => item.id),
-    feedback: "Button\nUse full width.",
-    image: {
-      name: "Button.png",
-      mimeType: "image/png",
-      data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-    },
+    feedback: "1. Button\nUse full width.\n\n2. Area\nAlign edges.",
+    images: [
+      {
+        name: "Button.png",
+        mimeType: "image/png",
+        data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      },
+    ],
   };
+  action.images.push({ ...action.images[0]!, name: "Area.png" });
+  await assert.rejects(reviewer.act({ ...action, images: [] }), /PNG/);
   await assert.rejects(
-    reviewer.actRaw({ ...action, image: undefined }),
+    reviewer.actRaw({ ...action, images: undefined }),
     /Invalid workspace command/,
   );
   await assert.rejects(reviewer.act({ ...action, expectedProvider: "other" }), /original thread/);
@@ -299,8 +303,14 @@ test("element feedback saves one marked image with its note or rolls back both",
     "Reject browser feedback when the attachment list changed",
   );
   await assert.rejects(
-    reviewer.act({ ...action, image: { ...action.image, data: "QQ==" } }),
+    reviewer.act({ ...action, images: [...action.images, { ...action.images[0]!, data: "QQ==" }] }),
     /PNG/,
+  );
+  const stored = { id: crypto.randomUUID(), size: 1024 };
+  await assert.rejects(
+    reviewer.act({ ...action, images: [action.images[0]!, { ...action.images[1]!, stored }] }),
+    /PNG/,
+    "Reject stored file references even on a later crop with valid PNG bytes",
   );
   {
     using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"));
@@ -339,7 +349,11 @@ test("element feedback saves one marked image with its note or rolls back both",
   assert.deepEqual(reopened.threads[id]!.draftFiles, unchanged.threads[id]!.draftFiles);
   assert.deepEqual(
     reopened.outbox.images.map((item) => item.data),
-    ["QQ==", action.image.data],
+    ["QQ==", ...action.images.map((image) => image.data)],
+  );
+  assert.deepEqual(
+    reopened.outbox.images.slice(1).map((image) => image.name),
+    ["Button.png", "Area.png"],
   );
   assert.deepEqual(reopened.outbox.queue, []);
 });
@@ -369,7 +383,7 @@ test("a paired phone can only append feedback in its selected conversation", asy
     draftGeneration: 0,
     attachmentIds: [],
     feedback: "Use full width.",
-    image: { mimeType: "image/png", data: "QQ==" },
+    images: [{ mimeType: "image/png", data: "QQ==" }],
   };
   await assert.rejects(thread(phone, id).act(browserFeedback), /unavailable on a paired phone/);
   await assert.rejects(

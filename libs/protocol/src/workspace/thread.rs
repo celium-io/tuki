@@ -326,7 +326,7 @@ pub enum ThreadAction {
         draft_generation: u32,
         attachment_ids: Vec<String>,
         feedback: String,
-        image: PromptImage,
+        images: Vec<PromptImage>,
     },
     AttachImages {
         #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -681,7 +681,7 @@ function ConnectedWorkspace({
             onFeedback={
               thread.archived || thread.draftGeneration === undefined
                 ? undefined
-                : async (feedback, image) => {
+                : async (feedback, images) => {
                     await host.platform.remote.request({
                       type: "thread",
                       threadId: thread.id,
@@ -693,7 +693,7 @@ function ConnectedWorkspace({
                         draftGeneration: thread.draftGeneration!,
                         attachmentIds: chat.images.map((file) => file.id),
                         feedback,
-                        image,
+                        images,
                       },
                     });
                   }
