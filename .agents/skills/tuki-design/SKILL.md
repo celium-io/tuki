@@ -27,6 +27,10 @@ Scheduled tasks and workflows also use `.prefs`. Compact settings controls once 
 
 When moving **Back to chat**, move the [macOS title bar inset](../../../apps/desktop/src/renderer/titlebar.css) with it. Leaving the inset on the navigation list put the button under the window controls. Run the [window controls tests](../../../apps/desktop/tests/window/controls.spec.ts) to verify the button clears the first 40 pixels on both desktop layouts.
 
+## Sidebar search
+
+The inline command list once intercepted **Ctrl+K** as a previous-result key. Leave workspace bindings available there and keep Enter on a control from running the highlighted result. In the [sidebar search journey](../../../e2e/conversations/sidebar-search.spec.ts), expand a typed query, dismiss with the keyboard and resize while the dialog is open. Keep the query, scope and focus even if the sidebar disappears.
+
 ## Dialog focus
 
 Opening a review once focused the first trash button, so a second Enter erased a private comment. Focus the heading when the first control deletes work. In [plan comments](../../../e2e/conversations/plan-comments.spec.ts), repeat Enter, distinguish two notes on one step by name and description, then check focus after cancellation and removal. On a phone, Back should dismiss only the confirmation.
