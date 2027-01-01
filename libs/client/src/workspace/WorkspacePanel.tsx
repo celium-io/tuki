@@ -23,6 +23,7 @@ import { useWorkspaceOperation } from "./useWorkspaceOperation";
 import { useWorkspacePage, type Workspace, errorText } from "./useWorkspacePage";
 import { useDocument, htmlFile } from "./useDocument";
 import { useChats } from "../chat/store";
+import { Publish } from "./Publish";
 import { editSource, useCommitDraft } from "../host/UnsavedEdits";
 import type { Change, GitAction, WorkspaceQuery } from "../platform/workspace";
 import { Commit, StageButton } from "./SourceControl";
@@ -826,6 +827,21 @@ function Changes(props: WorkspacePanelProps & { repository?: RepositoryTarget })
                     setMessage={setMessage}
                     busy={busy}
                     run={run}
+                  />
+                )}
+                {manageHost && (
+                  <Publish
+                    key={commitKey}
+                    draftKey={commitKey}
+                    target={{ threadId, trackedId: repository?.id }}
+                    page={page}
+                    message={message}
+                    busy={busy}
+                    complete={(number, submitted) => {
+                      if (commit?.message === submitted) writeMessage(undefined, commit);
+                      setNotice({ text: "Opened pull request #" + number });
+                      reload();
+                    }}
                   />
                 )}
                 {manageHost && !page.blocked && page.changes.length > 0 && (

@@ -98,6 +98,7 @@ for (const scenario of [
   "uncertain-delivery",
   "uncertain-checkpoint",
   "edit-earlier-message",
+  "fork-worktree",
   "timeline",
   "restored-checkpoint",
   "reused-session-ids",

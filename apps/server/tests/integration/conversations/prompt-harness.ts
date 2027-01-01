@@ -188,6 +188,7 @@ export async function start(
         turn,
       }),
     workspace: workspace ?? profile.path,
+    attachments: join(profile.path, "attachments"),
     provider: () => view.threads[view.selected]?.provider,
     open,
     submit: (

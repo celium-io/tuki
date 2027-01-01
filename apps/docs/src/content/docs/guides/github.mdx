@@ -9,6 +9,10 @@ Run `gh auth login` on the computer running Tuki. Your [remote](/guides/remotes)
 
 ## Open a pull request
 
+To publish staged changes, choose **Commit, push and open pull request** in **Changes**. Review the files, other commits, destination and text before confirming. If a commit hook fails, Tuki keeps your text and stops before pushing. After a push or GitHub error, check what reached GitHub before retrying.
+
+<GuideShot src="/images/publish-review.png" width={576} height={616} alt="Review of a commit on topic and a pull request into main, with staged files and other commits to push" />
+
 Choose **Suggest** beside the commit message or in the pull request form. Check the staged diff, recent commit titles, project instructions and template before choosing **Send to model**. Tuki uses the thread’s agent in a separate session with tools off. To switch models, open **Settings** and find **Suggest commit and pull request text**. Review suggestions before using them.
 
 For existing commits, use **Changes → GitHub**.

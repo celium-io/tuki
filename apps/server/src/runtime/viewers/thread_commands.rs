@@ -401,12 +401,21 @@ impl Hub {
             }
             ForkThread { cursor_id } => {
                 let fork = d.new_fork(&id, cursor_id.as_deref())?;
-                v.selected = d.save_fork_thread(store, &id, fork).await?;
+                v.selected = d.save_fork_thread(store, &id, fork, None).await?;
                 return d.thread(&v.selected)?.connect(self);
             }
-            ForkFromHere { point } => {
+            ForkFromHere { point, worktree } => {
                 drop(d);
-                v.selected = self.fork_from_here(v, &point, handoff_position).await?;
+                v.selected = match worktree {
+                    Some(request) => {
+                        self.fork_in_worktree(v, &point, handoff_position, request)
+                            .await?
+                    }
+                    None => {
+                        self.fork_from_here(v, &point, handoff_position, None)
+                            .await?
+                    }
+                };
                 return self.data.lock().await.thread(&v.selected)?.connect(self);
             }
             EditFromHere {

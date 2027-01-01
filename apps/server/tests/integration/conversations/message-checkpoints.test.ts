@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { start, type Harness } from "./prompt-harness.ts";
@@ -151,7 +159,7 @@ test("editing checks stored files before rewind and keeps them through restart",
   w.hold("points");
   const point = await send(w, 1, "Read this", "stored");
   const parent = w.selected();
-  const root = join(w.workspace, "attachments");
+  const root = w.attachments;
   const original = join(root, readdirSync(root)[0]!);
   const file = join(original, readdirSync(original)[0]!);
   const edit = { type: "editFromHere", point, draftRevision: w.thread()!.draftRevision! } as const;
@@ -177,7 +185,7 @@ test("a fork owns a stored file after its source thread is deleted", async (t) =
   w.hold("points");
   const point = await send(w, 1, "Read this", "stored");
   const parent = w.selected();
-  const root = join(w.workspace, "attachments");
+  const root = w.attachments;
   const original = join(root, readdirSync(root)[0]!);
   const [name] = readdirSync(original);
   w.sql(`CREATE TRIGGER refuse_fork BEFORE INSERT ON threads
@@ -203,6 +211,115 @@ test("a fork owns a stored file after its source thread is deleted", async (t) =
   assert.deepEqual((await w.wait((c) => c.status === "idle")).images, child.images);
   assert.ok(!existsSync(original));
   assert.equal(readFileSync(join(root, readdirSync(root)[0]!, copy), "utf8"), "abc");
+  assert.equal(w.requests().length, 1);
+});
+
+test("forking after a reply includes that answer without copying the preceding prompt", async (t) => {
+  const w = await start(t);
+  w.hold("points");
+  const { revision } = await send(w, 1, "Share map", true);
+  const parent = w.selected();
+  const answer = w.entries().find((e) => e.messageId === "answer-1")!;
+  const point = { cursorId: "after-1", messageId: "answer-1", position: answer.position, revision };
+  await assert.rejects(
+    w.request({ type: "editFromHere", point, draftRevision: w.thread()!.draftRevision! }),
+    /user message/,
+  );
+  await w.request({ type: "forkFromHere", point });
+  const child = await w.wait((c) => w.selected() !== parent && c.status === "ready");
+  assert.equal(w.thread()?.draft, "");
+  assert.deepEqual(child.images, []);
+  assert.equal(w.requests(".forks")[0].cursorId, "after-1");
+  await w.open(parent);
+  assert.deepEqual(w.users(), [["request-1", "Share map"]]);
+  assert.equal(w.requests().length, 1);
+});
+
+test("a fork uses the reviewed Git commit and starts in its own checkout with no inherited trust", async (t) => {
+  const project = mkdtempDisposableSync(join(tmpdir(), "tuki-trail-"));
+  t.after(() => project.remove());
+  const root = project.path;
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8", windowsHide: true }).trim();
+  git("init", "-q", "-b", "main");
+  git("config", "core.hooksPath", join(root, "disabled"));
+  git("config", "commit.gpgSign", "false");
+  git("config", "user.name", "Trail team");
+  git("config", "user.email", "team@example.com");
+  writeFileSync(join(root, "map"), "base");
+  git("add", "map");
+  git("commit", "-qm", "trail");
+  const w = await start(t, { workspace: root });
+  w.hold("points");
+  const point = await send(w, 1, "Share map", "stored");
+  const files = () =>
+    readdirSync(w.attachments).flatMap((dir) => {
+      const folder = join(w.attachments, dir);
+      return readdirSync(folder).map((name) => join(folder, name));
+    });
+  const original = files();
+  assert.equal(original.length, 1);
+  const parent = w.selected();
+  const scope = { root, threadId: parent };
+  const inspect = { type: "inspect" } as const;
+  const actions = { type: "projectActions", ...scope } as const;
+  const current = await w.command({ ...actions, operation: inspect });
+  const hook = {
+    id: "setup",
+    label: "Setup",
+    hook: "setup" as const,
+    command: "echo reviewed > proof",
+    preview: null,
+  };
+  const saved = await w.command({
+    ...actions,
+    operation: { type: "save", revision: current.revision, action: hook },
+  });
+  await w.command({
+    ...actions,
+    operation: { type: "trust", id: hook.id, trusted: true, revision: saved.revision },
+  });
+  const base = { name: "refs/heads/main", commit: git("rev-parse", "HEAD") };
+  const worktree = { root, branch: "trail-fork", base };
+  const action = { type: "forkFromHere", point, worktree } as const;
+  git("commit", "--allow-empty", "-qm", "new base");
+  await assert.rejects(w.request(action), /changed/);
+  assert.equal(git("branch", "--list", worktree.branch), "");
+  assert.equal(w.requests(".forks").length, 0);
+  writeFileSync(join(root, "map"), "local edits");
+  base.commit = git("rev-parse", "HEAD");
+  const before = git("worktree", "list", "--porcelain");
+  w.sql(`CREATE TRIGGER refuse_fork BEFORE INSERT ON threads
+    WHEN json_extract(new.data, '$.forkOrigin') IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'write rejected'); END;`);
+  await assert.rejects(w.request(action));
+  assert.equal(w.selected(), parent);
+  assert.equal(git("worktree", "list", "--porcelain"), before);
+  assert.deepEqual(files(), original);
+  assert.equal(git("branch", "--list", worktree.branch), "");
+  assert.equal(w.requests(".forks").length, 0);
+  w.sql("DROP TRIGGER refuse_fork");
+  await w.request(action);
+  const child = await w.wait((c) => w.selected() !== parent && c.status === "ready");
+  const checkout = w.thread()!.workspace;
+  assert.notEqual(checkout, root);
+  assert.equal(w.thread()?.draft, "Share map");
+  const copies = files().filter((path) => !original.includes(path));
+  assert.equal(copies.length, 1);
+  assert.ok(copies[0]!.endsWith(child.images[0]!.stored!.id + ".csv"));
+  assert.equal(readFileSync(copies[0]!, "utf8"), "abc");
+  assert.equal(readFileSync(join(checkout, "map"), "utf8"), "base");
+  assert.equal(readFileSync(join(root, "map"), "utf8"), "local edits");
+  assert.equal(w.requests(".forks")[0].cwd, checkout);
+  const fresh = await w.command({
+    ...actions,
+    threadId: w.selected(),
+    root: checkout,
+    operation: inspect,
+  });
+  assert.deepEqual(fresh.trusted, []);
+  assert.deepEqual(fresh.local, [hook]);
+  assert.equal(existsSync(join(checkout, "proof")), false);
   assert.equal(w.requests().length, 1);
 });
 
