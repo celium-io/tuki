@@ -13,6 +13,7 @@ const textPages = new Set([
 
 const illustratedSections: Record<string, string[]> = {
   "desktop-and-web": ["what-stays-in-sync"],
+  "guides/app-sources": ["preview-and-import", "schedule-a-feed"],
   "guides/apps": [
     "create-an-app",
     "publish-a-draft",
@@ -121,6 +122,7 @@ const illustratedSections: Record<string, string[]> = {
     "set-a-thread-aside",
     "archive-or-delete",
   ],
+  "guides/notifications": ["choose-your-alerts"],
   "guides/settings": [
     "find-a-setting",
     "choose-a-default-model",

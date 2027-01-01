@@ -274,3 +274,11 @@
 .gh-line[aria-pressed="true"] {
   box-shadow: inset 3px 0 var(--accent);
 }
+
+.git-suggest pre {
+  max-height: 42dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.875em;
+}

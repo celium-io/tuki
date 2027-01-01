@@ -15,6 +15,7 @@ function useThreadVisibility(mainId: string | null, sideId: string | null) {
       void host.platform.remote
         .request({
           type: "visibleThreads",
+          focused: document.hasFocus(),
           main: visible ? mainId : null,
           side: visible ? sideId : null,
         })
@@ -22,7 +23,13 @@ function useThreadVisibility(mainId: string | null, sideId: string | null) {
     }
     reportVisibility();
     document.addEventListener("visibilitychange", reportVisibility);
-    return () => document.removeEventListener("visibilitychange", reportVisibility);
+    window.addEventListener("focus", reportVisibility);
+    window.addEventListener("blur", reportVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", reportVisibility);
+      window.removeEventListener("focus", reportVisibility);
+      window.removeEventListener("blur", reportVisibility);
+    };
   }, [host, canReport, mainId, sideId]);
   // Switching hosts leaves the old connection alive for sidebar updates.
   useEffect(
