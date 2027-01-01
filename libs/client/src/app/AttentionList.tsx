@@ -255,6 +255,7 @@ export function ThreadList({
 
 export function InboxReads() {
   const { markAllRead } = useChatActions();
+  const disconnected = useChats((s) => s.disconnected);
   const unread = useChats((s) =>
     Object.values(s.threads).some((t) => t.unread && !t.archived && !t.transient),
   );
@@ -263,6 +264,7 @@ export function InboxReads() {
     <button
       className="text-action"
       title="Mark all as read on this host"
+      disabled={disconnected}
       onClick={() => void markAllRead()}
     >
       Mark all as read

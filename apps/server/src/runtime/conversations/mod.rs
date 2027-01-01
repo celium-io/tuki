@@ -534,6 +534,7 @@ impl Thread {
             next.fields["agentFailure"] = Value::Null;
             next.fields["lastModel"] = Value::Null;
             next.fields["lastModelId"] = Value::Null;
+            next.fields["initialModel"] = Value::Null;
             next.fields["lastMode"] = Value::Null;
         }
         next.provider = provider;

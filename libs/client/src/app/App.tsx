@@ -1,3 +1,4 @@
+import { OpenSettings } from "../preferences/SettingsLink";
 import { recoverable } from "../host/recovery";
 import { WorkspaceAccess, useWorkspaceAlerts } from "./WorkspaceAlerts";
 import {
@@ -280,10 +281,18 @@ function ConnectedWorkspace({
   const primary = useChats((s) => primaryRoot(s.projectFolders, thread?.workspace ?? ""));
   const projectTitle = usePreferences((s) => s.projectTitles[primary]) ?? folder?.name;
   const agents = useAgents((state) => state.all).filter((a) => a.enabled);
+  const [settingsProject, setSettingsProject] = useState<string>();
   const navigation = useNavigation(selected, !!manageHost);
   const { page, setPage, view, heading, showProjects, setShowProjects, showChat, navigate } =
     navigation;
-  const { error, errorStrip } = useWorkspaceAlerts(() => setPage("settings"));
+  const openProjectSettings = useCallback(
+    (id: string) => {
+      setSettingsProject(id);
+      navigate("projects");
+    },
+    [navigate],
+  );
+  const { error, errorStrip } = useWorkspaceAlerts(() => setPage("backups"));
   const size = useSyncExternalStore(subscribeLayout, layoutSize);
   const compact = size === "compact";
   const panel = useSidePanel(selected, compact && !!host.id);
@@ -710,7 +719,7 @@ function ConnectedWorkspace({
       });
     return actions;
   };
-  const organize = () => organizationActions(host, thread, setSelection);
+  const organize = () => organizationActions(host, thread, setSelection, disconnected);
   const canRunActions = manageHost && canCreate && !scratch && !thread.worktreeProposal;
   const onRunProject =
     canRunActions && !host.id && host.platform.capabilities.openLinks
@@ -718,13 +727,17 @@ function ConnectedWorkspace({
       : undefined;
   const showActions = () => setProjectActions({ threadId: selected, root: thread.workspace });
   return (
-    <>
+    <OpenSettings.Provider value={manageHost ? setPage : undefined}>
       {visits.preview}
       {page && (
         <PreferencesPage
           page={page}
+          project={settingsProject}
           onPage={setPage}
-          onClose={() => setPage(undefined)}
+          onClose={() => {
+            setSettingsProject(undefined);
+            setPage(undefined);
+          }}
           returnTo={view?.title}
           onChat={showChat}
         />
@@ -749,6 +762,7 @@ function ConnectedWorkspace({
                 onNewProject={manageHost ? createProject : undefined}
                 onOpenBeside={openBeside}
                 onSearch={showCommands}
+                onProjectSettings={manageHost ? openProjectSettings : undefined}
                 onPage={navigate}
                 onEdit={setSelection}
                 onStart={startFromMenu}
@@ -960,7 +974,7 @@ function ConnectedWorkspace({
                   host.platform.capabilities.browseProject ? () => setSide("files") : undefined
                 }
                 onRunProject={onRunProject}
-                onAgents={() => setPage("agents")}
+                onAgents={() => setPage("providers")}
                 onSetup={manageHost ? () => setDialog({ kind: "setup", thread }) : undefined}
                 onSideChat={canCreate ? panel.create : undefined}
                 jump={jump}
@@ -1052,7 +1066,7 @@ function ConnectedWorkspace({
                       sidePromptRef={panel.focusSidePrompt}
                       thread={sideThread}
                       chat={sideChat}
-                      onAgents={() => setPage("agents")}
+                      onAgents={() => setPage("providers")}
                       closeSearch={finding === side ? closeSearch : undefined}
                       onFile={onSideFile}
                     />
@@ -1183,6 +1197,6 @@ function ConnectedWorkspace({
           }}
         />
       )}
-    </>
+    </OpenSettings.Provider>
   );
 }

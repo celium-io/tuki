@@ -1,3 +1,4 @@
+import { SettingsLink } from "../preferences/SettingsLink";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Mic, Square, X } from "lucide-react";
@@ -19,7 +20,7 @@ type State =
   | { phase: "download"; progress?: SpeechSettings["download"] }
   | { phase: "listen"; levels: number[]; text?: string }
   | { phase: "transcribe"; limit: boolean; text?: string }
-  | { phase: "message"; text: string }
+  | { phase: "message"; text: string; installing?: boolean }
   | { phase: "tidied"; at: number; text: string; original: string; names: boolean }
   | { phase: "starting" };
 
@@ -154,7 +155,8 @@ export function DictationButton({
       if (config?.download) {
         setState({
           phase: "message",
-          text: "A speech model is installing. Check progress in Settings.",
+          text: "A speech model is installing.",
+          installing: true,
         });
         return;
       }
@@ -383,7 +385,13 @@ export function DictationButton({
           {state?.phase === "choose" ? (
             <section>
               <strong>Choose how to dictate</strong>
-              <p>Audio stays on this computer. You can change this in Settings.</p>
+              <p>
+                Audio stays on this computer. Change this in{" "}
+                <SettingsLink page="chat" onOpen={close}>
+                  Chat &amp; dictation
+                </SettingsLink>
+                .
+              </p>
               {recognizers.map(({ id, name, detail }) => (
                 <button
                   key={id}
@@ -417,7 +425,19 @@ export function DictationButton({
                   />
                 </section>
               )}
-              {state?.phase === "message" && <span role="status">{state.text}</span>}
+              {state?.phase === "message" && (
+                <span role="status">
+                  {state.text}
+                  {state.installing && (
+                    <>
+                      {" "}
+                      <SettingsLink page="chat" onOpen={close}>
+                        Check progress in Chat &amp; dictation
+                      </SettingsLink>
+                    </>
+                  )}
+                </span>
+              )}
               {state?.phase === "tidied" && (
                 <>
                   <span role="status">

@@ -35,6 +35,7 @@ export interface Thread extends SavedMetadata {
   handoffPosition?: number;
   restoredThrough?: number;
   sessionId?: string;
+  initialModel?: string | null;
   lastModel?: string | null;
   lastModelId?: string | null;
   agentUpdatedAt?: string;

@@ -9,6 +9,7 @@ const apps = (page: Page) =>
   page.locator(".shortcuts").getByRole("button", { name: "Apps", exact: true });
 async function enable(page: Page) {
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
   const toggle = page.getByRole("switch", { name: "Apps", exact: true });
   await toggle.click();
   await expect(toggle).toBeChecked();
@@ -1201,6 +1202,7 @@ async function openKit(page: Page) {
 }
 async function cycle(other: Page, editing: Page) {
   await other.keyboard.press("Control+Comma");
+  await other.getByRole("button", { name: "Lab", exact: true }).click();
   const toggle = other.getByRole("switch", { name: "Apps", exact: true });
   await toggle.click();
   await expect(apps(editing)).toHaveCount(0);

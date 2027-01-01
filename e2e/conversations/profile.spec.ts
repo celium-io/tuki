@@ -17,6 +17,7 @@ async function expectSelectedCommand(page: Page) {
 
 async function setProfiler(page: Page, enabled: boolean) {
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
   const lab = page.getByRole("region", { name: "Lab" });
   const toggle = lab.getByRole("switch", { name: "Thread profiler", exact: true });
   await expect(toggle).toBeChecked({ checked: !enabled });

@@ -490,6 +490,9 @@ pub enum WorkspaceCommand {
     SetProjectProvider {
         root: String,
         provider: String,
+        #[ts(optional)]
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
     },
     ClearProjectProvider {
         root: String,

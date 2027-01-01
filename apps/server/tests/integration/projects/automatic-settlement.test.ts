@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempDisposableSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import {
   useServer,
+  createRpcProfile,
   primary,
   request,
   connect,
@@ -18,10 +18,10 @@ import {
 useServer();
 
 test("only opted-in, clean, finished work settles after an offline merge", async (t) => {
-  using checkout = mkdtempDisposableSync(join(tmpdir(), "tuki-settle-"));
-  using tracked = mkdtempDisposableSync(join(tmpdir(), "tuki-tracked-"));
-  const root = realpathSync.native(checkout.path);
-  const trackedRoot = realpathSync.native(tracked.path);
+  using checkout = createRpcProfile();
+  using tracked = createRpcProfile();
+  const root = checkout.path;
+  const trackedRoot = tracked.path;
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", root, ...args], { windowsHide: true });
   git("init", "-q", "-b", "main");
@@ -52,7 +52,9 @@ test("only opted-in, clean, finished work settles after an offline merge", async
     "Add paths",
   );
   writeFileSync(join(profileDir(), "head"), git("rev-parse", "HEAD").toString().trim());
-  execFileSync("git", ["clone", "-q", "--local", root, trackedRoot], { windowsHide: true });
+  execFileSync("git", ["clone", "-q", "--local", root, trackedRoot], {
+    windowsHide: true,
+  });
   execFileSync(
     "git",
     ["-C", trackedRoot, "remote", "set-url", "origin", "git@github.com:example/project.git"],
@@ -129,9 +131,11 @@ test("only opted-in, clean, finished work settles after an offline merge", async
 });
 
 test("idle days use host time and leave new drafts and dirty checkouts active", async (t) => {
-  using clean = mkdtempDisposableSync(join(tmpdir(), "tuki-idle-"));
-  using dirty = mkdtempDisposableSync(join(tmpdir(), "tuki-changed-"));
-  execFileSync("git", ["-C", dirty.path, "init", "-q", "-b", "main"], { windowsHide: true });
+  using clean = createRpcProfile();
+  using dirty = createRpcProfile();
+  execFileSync("git", ["-C", dirty.path, "init", "-q", "-b", "main"], {
+    windowsHide: true,
+  });
   writeFileSync(join(dirty.path, "notes.txt"), "Keep working");
   const create = async (root: string, draft: string) => {
     await request({ type: "addRoot", root });
@@ -149,12 +153,22 @@ test("idle days use host time and leave new drafts and dirty checkouts active", 
   const draft = await create(clean.path, "Still working");
   const idle = await create(clean.path, "");
   await request({ type: "preferences", changes: { settleIdleDays: 2 } });
+  await assert.rejects(
+    request({ type: "preferences", changes: { settleIdleDays: 3651 } }),
+    /at most 3650 idle days/,
+  );
+  assert.equal((await connect()).views[0].preferences.settleIdleDays, 2);
   const path = join(profileDir(), "tuki.sqlite3");
   await restartAfter(0, undefined, () => {
     using db = new DatabaseSync(path);
-    db.prepare(
-      "UPDATE threads SET data=json_set(data,'$.updated',CAST(? AS INTEGER)) WHERE id IN (?,?,?)",
-    ).run(Date.now() - 3 * 86400000, changed, draft, idle);
+    // The scan is oldest first. The dirty checkout must finish review before the clean row.
+    const age = db.prepare(
+      "UPDATE threads SET data=json_set(data,'$.updated',CAST(? AS INTEGER)) WHERE id=?",
+    );
+    const start = Date.now() - 3 * 86400000;
+    age.run(start - 2, changed);
+    age.run(start - 1, draft);
+    age.run(start, idle);
   });
   await t.waitFor(
     () =>

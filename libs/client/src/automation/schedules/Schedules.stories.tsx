@@ -261,6 +261,13 @@ export const NewTask = meta.story({
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByRole("button", { name: "New task" })).toBeEnabled();
     await userEvent.click(canvas.getByRole("button", { name: "New task" }));
+    for (const select of canvas.getAllByRole("combobox")) {
+      const style = getComputedStyle(select);
+      const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      await expect(select.clientHeight - padding).toBeGreaterThanOrEqual(
+        parseFloat(style.fontSize),
+      );
+    }
     const create = canvas.getByRole("button", { name: "Create task" });
     await expect(create).toBeDisabled();
     await userEvent.type(canvas.getByLabelText("Task name"), "Test report");

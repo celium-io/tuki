@@ -1,9 +1,18 @@
+import { useState } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { ModelMenu, ModelMenuContent } from "../chat/ModelMenu";
+import { NewThreadAccess } from "./AgentAccess";
+import { DefaultModel } from "./DefaultModel";
+import { OpenSettings, SettingsLink, SettingsText } from "./SettingsLink";
+import { PreferencesPage } from "./PreferencesPage";
+import type { Page } from "../app/Navigation";
 import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Settings } from "./Settings";
 import { ProjectSettings } from "./ProjectSettings";
 import { Backups } from "./Backups";
 import { usePreferences } from "./store";
+import { useModelPreviews } from "../chat/modelPreviews";
 import { useChats } from "../chat/state";
 import { setInstalled, useAgents } from "../agents/agents";
 import { alertKey, previewKey } from "../transport/notifications";
@@ -17,7 +26,7 @@ const meta = preview.meta({
   title: "Preferences/Settings",
   component: Settings,
   parameters: { layout: "fullscreen" },
-  args: { projects: ["D:/projects/trails", "D:/projects/atlas"] },
+  args: { page: "general" },
   beforeEach() {
     const previous = localStorage.getItem(alertKey);
     const preview = localStorage.getItem(previewKey);
@@ -34,8 +43,13 @@ const meta = preview.meta({
     };
   },
   decorators: [
-    function Device(Story) {
+    function Device(Story, context) {
       useAppearance();
+      if (
+        context.id === "preferences-settings--search-settings" ||
+        context.id === "preferences-settings--project-override"
+      )
+        return <Story />;
       return (
         <div className="prefs" style={{ display: "block", height: "100vh", overflow: "auto" }}>
           <div className="prefs-body">
@@ -144,25 +158,40 @@ export const NotificationsUnavailable = meta.story({
   },
 });
 
+function SearchStory() {
+  const [page, setPage] = useState<Page>("settings");
+  return <PreferencesPage page={page} onPage={setPage} onClose={() => {}} />;
+}
+
 export const SearchSettings = meta.story({
-  play: async ({ canvas, userEvent }) => {
+  render: () => <SearchStory />,
+  play: async ({ mount, userEvent }) => {
+    const open = fn();
+    const links = await mount(
+      <OpenSettings.Provider value={open}>
+        <SettingsLink page="threads">Choose a model</SettingsLink>
+        <SettingsText text="See Settings -> Providers." />
+      </OpenSettings.Provider>,
+    );
+    await userEvent.click(links.getByRole("link", { name: "Choose a model" }));
+    await userEvent.click(links.getByRole("link", { name: "Providers & accounts" }));
+    await expect(open.mock.calls).toEqual([["threads"], ["providers"]]);
+    const canvas = await mount(<SearchStory />);
     const input = canvas.getByRole("searchbox", { name: "Search settings" });
     await userEvent.type(input, "zzzz");
     await expect(canvas.getByText("No matching settings")).toBeVisible();
-    await userEvent.clear(input);
-    await userEvent.type(input, "Tuki");
-    await expect(canvas.getByText("Tuki", { selector: "label" })).toBeVisible();
-    await userEvent.clear(input);
-    await userEvent.type(input, "Ctrl + Enter");
-    await expect(canvas.getByRole("heading", { name: "Composer" })).toBeVisible();
-    await userEvent.clear(input);
-    await userEvent.type(input, "Suggest next prompt");
-    await expect(canvas.getByRole("combobox", { name: /Suggest next prompt/ })).toBeVisible();
-    await userEvent.clear(input);
-    await userEvent.type(input, "Font size");
+    for (const [query, name] of [
+      ["Tuki", "Theme"],
+      ["Ctrl + Enter", "Send message"],
+      ["Suggest next prompt", "Suggest next prompt"],
+      ["Font size", "Chat font size"],
+    ] as const) {
+      await userEvent.clear(input);
+      await userEvent.type(input, query);
+      await userEvent.click(canvas.getByRole("button", { name: new RegExp(name) }));
+      await expect(input).toHaveValue("");
+    }
     await expect(canvas.getByRole("slider")).toBeVisible();
-    await expect(canvas.queryByRole("heading", { name: "Lab" })).toBeNull();
-    await expect(canvas.getByText("No matching settings")).not.toBeVisible();
   },
 });
 export const DeviceDefaults = meta.story({
@@ -186,15 +215,12 @@ export const DeviceDefaults = meta.story({
     await expect(canvas.getByRole("radio", { name: "Tuki" })).toBeChecked();
     await expect(document.documentElement).toHaveAttribute("data-theme", "tuki");
     await expect(canvas.getByRole("slider")).toHaveValue("18");
-    await expect(canvas.getAllByRole("switch", { checked: false })).toHaveLength(7);
-    await expect(canvas.getByRole("switch", { name: "Apps" })).not.toBeChecked();
-    await expect(canvas.getByText(/Open Settings in the Tuki desktop app/)).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Export backup" })).toBeNull();
     await expect(document.documentElement.style.getPropertyValue("--accent")).toBe("");
   },
 });
 
 export const Lab = meta.story({
+  args: { page: "lab" },
   play: async ({ canvas, userEvent }) => {
     const lab = canvas.getByRole("region", { name: "Lab" });
     await expect(lab).toHaveAccessibleDescription(/experimental.*edit files.*agent credits/);
@@ -214,14 +240,6 @@ export const Lab = meta.story({
     await expect(tasks).toBeChecked();
     await expect(workflows).not.toBeChecked();
     await expect(contexts).not.toBeChecked();
-    await userEvent.click(canvas.getByRole("button", { name: "Restore defaults" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
-    await expect(tasks).toBeChecked();
-    await expect(profiler).toBeChecked();
-    await userEvent.click(canvas.getByRole("button", { name: "Restore defaults" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Reset settings" }));
-    await expect(tasks).not.toBeChecked();
-    await expect(profiler).not.toBeChecked();
     workflows.focus();
     await userEvent.keyboard(" ");
     await expect(workflows).toBeChecked();
@@ -232,6 +250,7 @@ export const Lab = meta.story({
 });
 
 export const ThreadProfiler = meta.story({
+  args: { page: "lab" },
   beforeEach() {
     const previous = window.tuki;
     Object.assign(window, {
@@ -311,6 +330,7 @@ function projectDisplay(state: "new" | "custom" | "pending" | "rejected" | "offl
 }
 
 export const ProjectDisplaySaved = meta.story({
+  args: { page: "projects" },
   beforeEach() {
     const restore = projectDisplay("new")();
     const root = "\\\\?\\UNC\\wsl.localhost\\Example\\home\\demo\\garden";
@@ -325,7 +345,9 @@ export const ProjectDisplaySaved = meta.story({
   play: async ({ canvas, userEvent }) => {
     const region = canvas.getByRole("region", { name: "Projects" });
     const form = within(region);
-    await expect(form.getAllByRole("option")).toHaveLength(2);
+    await expect(
+      within(form.getByRole("combobox", { name: "Project" })).getAllByRole("option"),
+    ).toHaveLength(2);
     const label = "\\\\wsl.localhost\\Example\\home\\demo\\garden";
     await expect(form.getByRole("combobox", { name: "Project" })).toHaveAttribute("title", label);
     await expect(form.getByRole("option", { name: /Garden plan/ })).toHaveTextContent(
@@ -351,12 +373,10 @@ export const ProjectDisplaySaved = meta.story({
       icon: "🚀",
     });
     // The new-thread defaults read the confirmed preferences, independently of the editor.
-    const defaults = within(canvas.getByLabelText(/Apply to/));
-    await expect(defaults.getByRole("option", { name: /^Atlas/ })).toHaveValue(atlas);
+    const defaults = within(form.getByRole("combobox", { name: "Project" }));
+    await expect(defaults.getByRole("option", { name: /^Atlas/ })).toHaveValue("maps");
     usePreferences.setState(launch);
-    await expect(await defaults.findByRole("option", { name: /^🚀 Launch map/ })).toHaveValue(
-      atlas,
-    );
+    await expect(await defaults.findByRole("option", { name: /^Launch map/ })).toHaveValue("maps");
     await expect(form.getByRole("combobox", { name: "Project" })).toHaveValue("maps");
     await expect(form.getByRole("radio", { name: "Rocket" })).toBeChecked();
     await expect(form.getByRole("button", { name: "Save changes" })).toBeDisabled();
@@ -365,6 +385,7 @@ export const ProjectDisplaySaved = meta.story({
 });
 
 export const ProjectDisplayCleared = meta.story({
+  args: { page: "projects" },
   beforeEach: projectDisplay("custom"),
   play: async ({ canvas, userEvent }) => {
     const region = canvas.getByRole("region", { name: "Projects" });
@@ -383,8 +404,8 @@ export const ProjectDisplayCleared = meta.story({
       icon: null,
     });
     usePreferences.setState({ projectTitles: {}, projectIcons: {} });
-    const defaults = within(canvas.getByLabelText(/Apply to/));
-    await expect(await defaults.findByRole("option", { name: /^Atlas/ })).toHaveValue(atlas);
+    const defaults = within(form.getByRole("combobox", { name: "Project" }));
+    await expect(await defaults.findByRole("option", { name: /^Atlas/ })).toHaveValue("maps");
     await expect(form.getByRole("textbox", { name: "Display name" })).toHaveValue("");
     await expect(form.getByRole("radio", { name: "Default folder" })).toBeChecked();
     region.scrollIntoView({ block: "center" });
@@ -392,6 +413,7 @@ export const ProjectDisplayCleared = meta.story({
 });
 
 export const ProjectDisplayPending = meta.story({
+  args: { page: "projects" },
   beforeEach: projectDisplay("pending"),
   play: async ({ canvas, userEvent }) => {
     const region = canvas.getByRole("region", { name: "Projects" });
@@ -440,6 +462,7 @@ export const ProjectDisplayRejected = meta.story({
 });
 
 export const ProjectDisplayOffline = meta.story({
+  args: { page: "projects" },
   beforeEach: projectDisplay("offline"),
   play: async ({ canvas, userEvent }) => {
     const region = canvas.getByRole("region", { name: "Projects" });
@@ -455,7 +478,7 @@ export const ProjectDisplayOffline = meta.story({
 });
 
 export const ProjectDisplayEmpty = meta.story({
-  args: { projects: [] },
+  args: { page: "projects" },
   beforeEach: projectDisplay("empty"),
   play: async ({ canvas }) => {
     const region = canvas.getByRole("region", { name: "Projects" });
@@ -486,16 +509,10 @@ export const SavedPalette = meta.story({
   play: async ({ canvas, userEvent }) => {
     const root = document.documentElement;
     const saved = canvas.getByRole("radio", { name: "lagoon" });
-    const search = canvas.getByRole("searchbox", { name: "Search settings" });
-    await userEvent.type(search, "LAGOON");
-    await expect(canvas.getByText("lagoon", { selector: "label" })).toBeVisible();
-    await userEvent.clear(search);
     await expect(saved).toBeChecked();
     await expect(root).toHaveAttribute("data-appearance", "light");
     await expect(root.style.getPropertyValue("--accent")).toBe("#067787");
-    await expect(canvas.getByRole("option", { name: /ME Map editor/ })).toHaveValue(
-      "D:/projects/atlas",
-    );
+
     await userEvent.click(canvas.getByRole("radio", { name: "Tuki" }));
     await expect(root).toHaveAttribute("data-theme", "tuki");
     await expect(root.style.getPropertyValue("--accent")).toBe("");
@@ -514,62 +531,169 @@ export const SavedPalette = meta.story({
   },
 });
 export const UnavailableDefault = meta.story({
+  args: { page: "threads" },
   beforeEach() {
     const agents = useAgents.getState();
     setInstalled(localHost, [], ["codex"]);
     usePreferences.setState({ provider: "claude" });
     return () => useAgents.setState(agents, true);
   },
-  play: async ({ canvas, userEvent }) => {
-    const control = canvas.getByLabelText(/Default provider/);
-    await expect(control).toHaveDisplayValue("Claude Code (unavailable)");
-    await expect(canvas.getByRole("option", { name: "Claude Code (unavailable)" })).toBeDisabled();
-    await userEvent.selectOptions(control, "codex");
+  play: async ({ mount, userEvent, args }) => {
+    const inherit = fn();
+    await mount(
+      <Popover.Root defaultOpen>
+        <ModelMenuContent aria-label="Project model">
+          <ModelMenu
+            providers={[]}
+            project={atlas}
+            provider="claude"
+            inherit={{ label: "Codex", onSelect: inherit }}
+            onSelect={fn()}
+            onProvider={fn()}
+            onClose={fn()}
+          />
+        </ModelMenuContent>
+      </Popover.Root>,
+    );
+    const menu = within(
+      await within(document.body).findByRole("dialog", { name: "Project model" }),
+    );
+    await userEvent.click(menu.getByRole("option", { name: /Inherit.*Codex/ }));
+    await expect(inherit).toHaveBeenCalledOnce();
+    const canvas = await mount(<Settings {...args} />);
+    const control = canvas.getByLabelText(/Default model/);
+    await expect(control).toHaveTextContent("Claude Code · Agent default (unavailable)");
+    await userEvent.click(control);
+    const popup = within(document.body);
+    await expect(popup.queryByRole("option", { name: /Claude Code/ })).toBeNull();
+    await userEvent.click(await popup.findByRole("option", { name: "Codex" }));
     await expect(usePreferences.getState().provider).toBe("codex");
-    await expect(control).toHaveDisplayValue("Codex");
-    await expect(canvas.queryByRole("option", { name: /unavailable/ })).toBeNull();
+    await expect(control).toHaveTextContent("Codex · Agent default");
   },
 });
 
 export const ProjectOverride = meta.story({
+  beforeEach() {
+    const restore = projectDisplay("new")();
+    const previews = useModelPreviews.getState();
+    useModelPreviews.setState({
+      data: {
+        workspace: atlas,
+        providers: {
+          codex: {
+            revision: null,
+            options: [
+              {
+                id: "model",
+                name: "Model",
+                boolean: false,
+                value: "standard",
+                choices: [
+                  { id: "standard", name: "Standard" },
+                  { id: "mini", name: "Mini" },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    });
+    return () => {
+      useModelPreviews.setState(previews, true);
+      restore();
+    };
+  },
+  render: function Threads() {
+    const [page, setPage] = useState<Page>("threads");
+    return <PreferencesPage page={page} onPage={setPage} onClose={() => {}} />;
+  },
   play: async ({ canvas, userEvent }) => {
     const idle = canvas.getByRole("checkbox", { name: /Settle idle threads/ });
     const pulls = canvas.getByRole("checkbox", { name: /Settle after a pull request/ });
     await expect(idle).not.toBeChecked();
     await expect(pulls).not.toBeChecked();
+    const apply = async (changes: { settleIdleDays: number } | { settleClosedPulls: boolean }) => {
+      await expect(window.tuki.remote.request).toHaveBeenLastCalledWith({
+        type: "preferences",
+        changes,
+      });
+      usePreferences.setState(changes);
+    };
     await userEvent.click(idle);
-    const days = canvas.getByLabelText("Days without activity");
+    await expect(idle).not.toBeChecked();
+    await apply({ settleIdleDays: 14 });
+    const days = await canvas.findByLabelText("Days without activity");
     await expect(days).toHaveValue(14);
     await userEvent.clear(days);
     await userEvent.type(days, "21{Enter}");
-    await expect(usePreferences.getState().settleIdleDays).toBe(21);
+    await apply({ settleIdleDays: 21 });
+    await expect(await canvas.findByDisplayValue("21")).toBeVisible();
     await userEvent.click(idle);
+    await apply({ settleIdleDays: 0 });
+    await waitFor(() => expect(canvas.queryByLabelText("Days without activity")).toBeNull());
     await userEvent.click(pulls);
-    await expect(usePreferences.getState().settleClosedPulls).toBe(true);
-    await expect(usePreferences.getState().settleIdleDays).toBe(0);
+    await apply({ settleClosedPulls: true });
+    await waitFor(() => expect(pulls).toBeChecked());
+    await expect(idle).not.toBeChecked();
     await userEvent.click(pulls);
-    const recovery = canvas.getByRole("checkbox", {
-      name: /Automatically resume interrupted threads/,
+    await apply({ settleClosedPulls: false });
+    await expect(canvas.getByLabelText("Workspace tools for new threads")).toBeChecked();
+    await userEvent.click(canvas.getByLabelText("Browser control for new threads"));
+    await expect(window.tuki.remote.request).toHaveBeenCalledWith({
+      type: "preferences",
+      changes: { defaultBrowserAccess: false },
     });
-    await expect(recovery).toBeChecked();
-    await userEvent.click(recovery);
-    await expect(recovery).not.toBeChecked();
-    await userEvent.selectOptions(canvas.getByLabelText(/Apply to/), "D:/projects/atlas");
-    await userEvent.selectOptions(canvas.getByLabelText(/Default provider/), "codex");
-    await expect(canvas.getByLabelText(/Default provider/)).toHaveValue("codex");
+    await userEvent.selectOptions(canvas.getByLabelText("Apply to"), atlas);
+    const model = canvas.getByLabelText("Default model");
+    await userEvent.click(model);
+    const picker = within(
+      await within(document.body).findByRole("dialog", { name: "Default model" }),
+    );
+    await userEvent.click(picker.getByRole("button", { name: "Codex" }));
+    await userEvent.type(picker.getByPlaceholderText("Search models"), "mini");
+    await expect(picker.queryByRole("option", { name: /Standard/ })).toBeNull();
+    await expect(picker.queryByRole("group", { name: "Effort" })).toBeNull();
+    await userEvent.click(picker.getByRole("option", { name: /Mini.*Codex/ }));
+    await expect(window.tuki.remote.request).toHaveBeenCalledWith({
+      type: "setProjectProvider",
+      root: atlas,
+      provider: "codex",
+      model: "mini",
+    });
+    usePreferences.setState({
+      overrides: { [atlas]: "codex" },
+      modelOverrides: { [atlas]: "mini" },
+    });
+    await waitFor(() => expect(model).toHaveTextContent("Mini · Codex"));
+    await userEvent.selectOptions(canvas.getByLabelText("Apply to"), "D:/projects/atlas-notes");
+    await expect(model).toHaveTextContent("Inherit Mini · Codex");
+    await userEvent.selectOptions(canvas.getByLabelText("Apply to"), atlas);
+    await userEvent.tab();
   },
 });
 
 export const NoAgents = meta.story({
+  args: { page: "threads" },
   beforeEach() {
     const previous = useAgents.getState();
     setInstalled(localHost, [], []);
     return () => useAgents.setState(previous, true);
   },
-  play: async ({ canvas }) => {
-    const provider = canvas.getByLabelText(/Default provider/);
+  play: async ({ mount, args }) => {
+    const defaults = await mount(
+      <>
+        <DefaultModel />
+        <NewThreadAccess />
+      </>,
+    );
+    await expect(defaults.getByLabelText("Default model")).toBeDisabled();
+    await expect(defaults.getByLabelText("Workspace tools for new threads")).toBeEnabled();
+    await expect(defaults.getByLabelText("Browser control for new threads")).toBeEnabled();
+    const canvas = await mount(<Settings {...args} />);
+    await expect(canvas.getByRole("heading", { name: "Recovery" })).toBeVisible();
+    const provider = canvas.getByLabelText(/Default model/);
     await expect(provider).toBeDisabled();
-    await expect(provider).toHaveDisplayValue("No agents enabled");
+    await expect(provider).toHaveTextContent("No agents enabled");
     provider.scrollIntoView({ block: "center" });
   },
 });
@@ -587,6 +711,7 @@ function rejectChange() {
 }
 
 export const LabChangeRejected = meta.story({
+  args: { page: "lab" },
   beforeEach: rejectChange,
   play: async ({ canvas, userEvent }) => {
     const workflows = canvas.getByRole("switch", { name: "Workflows" });
@@ -602,10 +727,11 @@ export const LabChangeRejected = meta.story({
 });
 
 export const ResetConfirmation = meta.story({
+  args: { page: "backups" },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Restore defaults" }));
     await expect(
-      canvas.getByText(/Reset shared settings and project provider overrides/),
+      canvas.getByText(/Reset shared settings and project model overrides/),
     ).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Cancel" })).toBeEnabled();
     const reset = canvas.getByRole("button", { name: "Reset settings" });
@@ -615,6 +741,7 @@ export const ResetConfirmation = meta.story({
 });
 
 export const ResetRejected = meta.story({
+  args: { page: "backups" },
   beforeEach: rejectChange,
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Restore defaults" }));
@@ -624,7 +751,7 @@ export const ResetRejected = meta.story({
     });
     const error = await canvas.findByRole("alert");
     await expect(error).toHaveTextContent("Finish active runs");
-    await expect(canvas.getByRole("switch", { name: "Workflows" })).toBeChecked();
+    await expect(usePreferences.getState().labWorkflows).toBe(true);
     await expect(canvas.getByRole("button", { name: "Restore defaults" })).toBeEnabled();
     error.scrollIntoView({ block: "center" });
   },

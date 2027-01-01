@@ -79,6 +79,7 @@ type WaitingWorkflow = ReturnType<typeof waitingWorkflows>[number];
 interface SidebarProps {
   folds?: readonly [string[], (next: string[]) => void];
   view?: WorkspaceView;
+  onProjectSettings?: (id: string) => void;
   onActivity?: (id: string) => void;
   onChat?: () => void;
   onOpenProject: () => void;
@@ -314,10 +315,11 @@ export function OrganizationItems({
   onEdit: SidebarProps["onEdit"];
 }) {
   const host = useHost();
+  const disconnected = useChats((s) => s.disconnected);
   return (
     <>
       {organizationHint(thread)}
-      {renderActions(organizationActions(host, thread, onEdit))}
+      {renderActions(organizationActions(host, thread, onEdit, disconnected))}
     </>
   );
 }
@@ -337,6 +339,7 @@ export function organizationActions(
   host: ReturnType<typeof useHost>,
   t: Thread,
   onEdit: SidebarProps["onEdit"],
+  disconnected: boolean | undefined,
 ) {
   const actions: Action[] = [];
   if (t.transient) return actions;
@@ -345,6 +348,7 @@ export function organizationActions(
   actions.push({
     title: t.unread ? "Mark as read" : "Mark as unread",
     icon: t.unread ? MailOpen : Mail,
+    disabled: disconnected,
     run: () => void setUnread(t),
   });
   if (t.sideChat) return actions;
@@ -601,6 +605,7 @@ export const Sidebar = memo(function Sidebar({
   onNewProject,
   onOpenProject,
   onActivity,
+  onProjectSettings,
   onClose,
   onPage,
   onSearch,
@@ -774,6 +779,12 @@ export const Sidebar = memo(function Sidebar({
                           <Menu.Item onSelect={() => setResources(id)}>
                             <Link2 />
                             Linked resources
+                          </Menu.Item>
+                        )}
+                        {folders && root && onProjectSettings && (
+                          <Menu.Item onSelect={() => onProjectSettings(id)}>
+                            <Settings2 />
+                            Project settings
                           </Menu.Item>
                         )}
                         {folders && revision && (

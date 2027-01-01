@@ -338,6 +338,7 @@ test("desktop can revoke a paired workspace after restarting with remote access 
   await workspace.close();
   const local = await workspace.open(peer);
   await button(local, "Settings").click();
+  await local.getByRole("button", { name: "Connected devices", exact: true }).click();
   await expect(local.getByText(/Off\. Start a host/)).toBeVisible();
   await expect(button(local, "Pair a phone")).toHaveCount(0);
   await button(local, "Refresh devices").click();

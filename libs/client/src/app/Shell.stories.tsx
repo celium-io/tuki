@@ -12,7 +12,7 @@ import { ThreadAccount } from "../agents/ThreadAccount";
 import { Palette } from "./Palette";
 import { AgentChanges } from "./AgentChanges";
 import { usePreferences } from "../preferences/store";
-import { AttentionList } from "./AttentionList";
+import { AttentionList, InboxReads } from "./AttentionList";
 import { MessageSearch } from "./MessageSearch";
 import { Sidebar } from "./Sidebar";
 import { sampleHosts } from "../../.storybook/hosts";
@@ -219,10 +219,29 @@ export const WhiteboardRequest = meta.story({
 });
 
 export const EmptyInbox = meta.story({
-  render: () => <AttentionList items={[]} />,
-  play: async ({ canvas }) => {
+  render: () => (
+    <>
+      <InboxReads />
+      <AttentionList items={[]} />
+    </>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    useChats.setState({
+      threads: {
+        map: { ...thread, unread: true, unreadRevision: "12" },
+        past: { ...thread, id: "past", archived: true, unread: true, unreadRevision: "9" },
+      },
+      disconnected: true,
+    });
+    const mark = await canvas.findByRole("button", { name: "Mark all as read" });
+    await expect(mark).toBeDisabled();
+    useChats.setState({ disconnected: false });
+    await waitFor(() => expect(mark).toBeEnabled());
+    await userEvent.click(mark);
+    await expect(request).toHaveBeenCalledWith({ type: "markAllRead", revisions: { map: "12" } });
+    useChats.setState({ threads: { map: thread } });
+    await waitFor(() => expect(canvas.queryByRole("button")).toBeNull());
     await expect(canvas.getByRole("status")).toHaveTextContent("Nothing needs your attention.");
-    await expect(canvas.queryByRole("button")).toBeNull();
   },
 });
 
