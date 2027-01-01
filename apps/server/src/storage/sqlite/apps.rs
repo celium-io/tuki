@@ -10,6 +10,7 @@ use uuid::Uuid;
 pub(super) const MAX_CHECKPOINTS: i64 = 20;
 
 pub(super) mod records;
+mod sources;
 pub(super) mod writes;
 
 #[cfg(test)]
@@ -18,6 +19,8 @@ mod tests;
 pub(super) fn execute(db: &mut Connection, op: AppOperation) -> Result<AppResult> {
     use AppOperation::*;
     Ok(match op {
+        DueSource(now) => sources::due(db, now)?,
+        Source(request) => sources::execute(db, *request)?,
         Chat {
             conversation,
             target,
@@ -148,6 +151,7 @@ pub(super) fn open(db: &Connection) -> Result<()> {
             definition TEXT NOT NULL,
             PRIMARY KEY(app,version)) WITHOUT ROWID;",
     )?;
+    sources::open(db)?;
     records::open(db)
 }
 
@@ -456,6 +460,7 @@ fn apply(
         (SELECT revision FROM app_checkpoints WHERE app=?1 ORDER BY revision DESC LIMIT -1 OFFSET ?2)",
         params![id,MAX_CHECKPOINTS])?;
     if let Some(definition) = publish {
+        sources::pause_app(tx, id)?;
         let number = app
             .published
             .unwrap_or(0)

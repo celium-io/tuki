@@ -1,3 +1,4 @@
+import { badgeKey, preferenceChange, readOption } from "../preferences/notificationOptions";
 import { OpenSettings } from "../preferences/SettingsLink";
 import { recoverable } from "../host/recovery";
 import { WorkspaceAccess, useWorkspaceAlerts } from "./WorkspaceAlerts";
@@ -121,7 +122,35 @@ export function App() {
   // The portal stays mounted on the signed-in host even when its pane is detached.
   const [terminalHost] = useState(() => document.createElement("div"));
   const [panel, setPanel] = useState<ShellPanel>();
-  const { pairedHost } = useHost().platform;
+  const home = useHost();
+  const { pairedHost, notifications } = home.platform;
+  useEffect(() => {
+    const badge = notifications?.badge;
+    if (!badge) return;
+    let previous = -1;
+    function update() {
+      const state = home.chats.getState();
+      const count =
+        state.disconnected || readOption(badgeKey) === "false"
+          ? 0
+          : Object.values(state.threads).filter((t) => t.waiting && !t.archived && !t.transient)
+              .length;
+      if (count !== previous) badge?.(count);
+      previous = count;
+    }
+    update();
+    const stop = home.chats.subscribe((next, old) => {
+      if (next.threads !== old.threads || next.disconnected !== old.disconnected) update();
+    });
+    window.addEventListener(preferenceChange, update);
+    window.addEventListener("storage", update);
+    return () => {
+      stop();
+      window.removeEventListener(preferenceChange, update);
+      window.removeEventListener("storage", update);
+      badge(0);
+    };
+  }, [home, notifications]);
   const workspace = (
     <HostSwitcher>
       <WorkspaceAccess>
