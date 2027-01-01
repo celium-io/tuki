@@ -144,6 +144,10 @@ pub enum ViewerHandshake {
 #[derive(Serialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct EntryPatch<Row> {
+    // This viewer is reading a bounded window around an older search result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub later: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub start: Option<usize>,
@@ -473,6 +477,7 @@ mod tests {
                 main: ChatPatch {
                     selected: "main".into(),
                     entries: Some(EntryPatch {
+                        later: None,
                         start: Some(100),
                         length: 2,
                         changed: vec![(1, json!({"position":101}))],

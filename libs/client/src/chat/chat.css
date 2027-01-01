@@ -529,6 +529,19 @@ button.attachment:hover {
   gap: 6px;
   border-color: color-mix(in srgb, var(--orange) 38%, var(--line));
 }
+.search-window {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+.search-window button {
+  min-height: 44px;
+}
 .agent-failure,
 .archived-conversation {
   gap: 8px;
