@@ -4,10 +4,11 @@ import { once } from "node:events";
 import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
-import { app, dialog, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import { app, dialog, type BrowserWindow } from "electron";
 import { z } from "zod";
 import type { DailyBackup } from "@tuki/client/shared/platform";
 import { runtime } from "./server";
+import { mainFrameHandler } from "./main-frame.ts";
 
 const filters = [{ name: "Tuki backup", extensions: ["tuki"] }];
 const summary = z.object({
@@ -170,24 +171,16 @@ export function startBackups(dataDir: string) {
 
 export function installBackups(
   win: BrowserWindow,
-  trusted: (event: IpcMainInvokeEvent) => void,
   { dataDir, daily, watch }: ReturnType<typeof startBackups>,
 ) {
-  const ipc = win.webContents.ipc;
+  const handle = mainFrameHandler(win.webContents);
   let selected: { id: string; path: string; digest: string } | undefined;
   let restored: string | undefined;
   let restoring: Promise<string | undefined> | undefined;
   let opening = false;
-  ipc.handle("backup:watch", (event) => {
-    trusted(event);
-    watch(win.webContents);
-  });
-  ipc.handle("backup:daily", (event, enabled) => {
-    trusted(event);
-    return daily(z.boolean().optional().parse(enabled));
-  });
-  ipc.handle("backup:export", async (event) => {
-    trusted(event);
+  handle("backup:watch", () => watch(win.webContents));
+  handle("backup:daily", (_event, enabled) => daily(z.boolean().optional().parse(enabled)));
+  handle("backup:export", async () => {
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
       title: "Export unencrypted Tuki backup",
       defaultPath: "Tuki-" + today() + ".tuki",
@@ -218,8 +211,7 @@ export function installBackups(
     }
     return filePath;
   });
-  ipc.handle("backup:review", async (event) => {
-    trusted(event);
+  handle("backup:review", async () => {
     selected = undefined;
     const { filePaths } = await dialog.showOpenDialog(win, {
       title: "Review Tuki backup",
@@ -243,8 +235,7 @@ export function installBackups(
     restored = z.object({ profile: z.string() }).parse(result).profile;
     return restored;
   }
-  ipc.handle("backup:restore", (event, id) => {
-    trusted(event);
+  handle("backup:restore", (_event, id) => {
     if (restoring) throw new Error("A restore is already in progress.");
     if (!selected || selected.id !== id) throw new Error("Review the backup again.");
     restoring = restore(selected).finally(() => {
@@ -254,13 +245,11 @@ export function installBackups(
     return restoring;
   });
   // The native operation survives leaving Settings and reloading the renderer.
-  ipc.handle("backup:restored", async (event) => {
-    trusted(event);
+  handle("backup:restored", async () => {
     await restoring;
     return restored;
   });
-  ipc.handle("backup:open", async (event, expected) => {
-    trusted(event);
+  handle("backup:open", async (_event, expected) => {
     if (restoring || opening || !restored || restored !== expected)
       throw new Error("Restore a backup first.");
     const profile = restored;

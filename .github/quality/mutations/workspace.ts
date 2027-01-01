@@ -172,8 +172,8 @@ export const diffComments: MutationSuite = {
     {
       spec: diffCommentsClientTest,
       file: shared.connection,
-      from: "Ok(value) if publish_first =>",
-      to: "Ok(value) if publish_first && false =>",
+      from: "publish_on_success && result.is_ok()",
+      to: "publish_on_success && false",
       pattern: "^plan comment receipts survive restart",
       messages: ["Deliver the saved draft before acknowledging plan feedback"],
     },

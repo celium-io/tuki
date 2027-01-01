@@ -55,7 +55,7 @@ pub enum ResourceSource {
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct ProjectResource {
     pub revision: String,
     pub category: ResourceCategory,
@@ -64,10 +64,8 @@ pub struct ProjectResource {
     pub description: String,
     pub source: ResourceSource,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub root: Option<String>,
 }
 
@@ -149,7 +147,7 @@ pub struct ProjectAction {
 }
 
 #[derive(Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct ProjectActions {
     pub revision: String,
     pub shared: Vec<ProjectAction>,
@@ -165,11 +163,9 @@ pub struct ProjectActions {
     #[serde(rename = "unattendedChanged")]
     pub unattended_changed: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub conflict: Option<String>,
     /// Why tuki.json supplies no actions. Local actions remain available.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub problem: Option<String>,
 }
 
@@ -180,7 +176,7 @@ pub struct ProjectActions {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum ProjectActionCommand {
     Inspect,
     Save {
@@ -197,7 +193,6 @@ pub enum ProjectActionCommand {
         trusted: bool,
     },
     Unattended {
-        #[ts(optional)]
         #[serde(skip_serializing_if = "Option::is_none")]
         setup: Option<bool>,
         revision: String,
@@ -209,7 +204,6 @@ pub enum ProjectActionCommand {
         id: String,
         terminal_id: String,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         verification: Option<VerificationTarget>,
     },
 }

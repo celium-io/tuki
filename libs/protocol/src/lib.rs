@@ -179,15 +179,13 @@ pub struct StoredFile {
 /// Inline content. A display name is optional, including on old drafts and screenshots.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct PromptImage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub stored: Option<StoredFile>,
     pub mime_type: String,
     pub data: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub name: Option<String>,
 }
 
@@ -220,17 +218,15 @@ pub struct PlanEntry {
 
 /// One selectable value for a session setting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct ConfigChoice {
     #[serde(
         default,
         rename = "resolvedModel",
         skip_serializing_if = "Option::is_none"
     )]
-    #[ts(optional)]
     pub resolved_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub group: Option<String>,
     pub id: String,
     pub name: String,
@@ -1088,7 +1084,7 @@ pub enum KeyAction {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum BrowserCommand {
     NativeViewer {
         key: String,
@@ -1107,14 +1103,12 @@ pub enum BrowserCommand {
     /// Open a tab, optionally at an HTTP(S) address. Replies with the tab ID.
     Open {
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         url: Option<String>,
     },
     /// Render self-contained HTML offline in a new tab. Replies with the tab ID.
     Render {
         html: String,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         title: Option<String>,
     },
     Navigate {
@@ -1156,7 +1150,6 @@ pub enum BrowserCommand {
         id: String,
         text: String,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         forward: Option<bool>,
     },
     /// Preferred CSS width for fitting the current page, including its scrollbar.
@@ -1177,7 +1170,6 @@ pub enum BrowserCommand {
         #[serde(default)]
         prepare: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         detail: Option<BrowserDetailRequest>,
         x: f64,
         y: f64,
@@ -1189,7 +1181,6 @@ pub enum BrowserCommand {
     /// Stream this tab's frames to the sender, or stop streaming with `None`.
     Watch {
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         id: Option<String>,
     },
     /// Size a streamed tab's viewport to the viewer, in CSS pixels.
@@ -1223,7 +1214,6 @@ pub enum BrowserCommand {
         key_code: u32,
         modifiers: u32,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         text: Option<String>,
     },
     /// Insert text at the focus, as a paste or IME commit does.
@@ -1313,7 +1303,7 @@ pub struct BrowserElement {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum BrowserEvent {
     Popup {
         opener: String,
@@ -1347,10 +1337,8 @@ pub enum BrowserEvent {
     Reply {
         id: u32,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         value: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         error: Option<String>,
     },
 }

@@ -346,6 +346,8 @@ mod tests {
         assert_eq!(enable["method"], "Page.enable");
         reply(&enable, json!({}));
 
+        let mut viewer = browser.frames();
+        let mut other = browser.frames();
         let mut first = pin!(browser.clone().first_frame(tab.clone()));
         assert!(poll!(&mut first).is_pending());
         let metrics: Value = serde_json::from_str(&outgoing.try_recv().unwrap()).unwrap();
@@ -364,6 +366,15 @@ mod tests {
         assert!(outgoing.try_recv().is_err(), "resize raced the screenshot");
         reply(&shot, json!({"data":"/9j/2Q=="}));
         first.await;
+        let (Message::Binary(frame), Message::Binary(copy)) = (
+            viewer.try_recv().unwrap().message,
+            other.try_recv().unwrap().message,
+        ) else {
+            panic!("Expected binary frames");
+        };
+        assert_eq!(frame.as_ptr(), copy.as_ptr());
+        let header = u16::from_be_bytes([frame[0], frame[1]]) as usize;
+        assert_eq!(&frame[2 + header..], &[0xff, 0xd8, 0xff, 0xd9]);
         assert!(poll!(&mut resize).is_pending());
         let command: Value = serde_json::from_str(&outgoing.try_recv().unwrap()).unwrap();
         assert_eq!(command["method"], "Emulation.setDeviceMetricsOverride");

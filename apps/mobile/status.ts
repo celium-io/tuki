@@ -1,4 +1,4 @@
-import { activity, type ActivitySource } from "@tuki/client/core/activity";
+import { activityCounts, type ActivitySource } from "@tuki/client/core/activity";
 
 // Widgets and the Live Activity drop their counts after a minute.
 const renewal = 25000;
@@ -16,7 +16,7 @@ export function statusUpdates(
     timer = undefined;
     const current = threads();
     if (!current) return;
-    const { recent: _, ...counts } = activity(current);
+    const counts = activityCounts(current);
     const next = JSON.stringify(counts);
     if (next !== last || Date.now() - sent >= renewal) {
       last = next;

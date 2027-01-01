@@ -401,9 +401,7 @@ mod tests {
     #[tokio::test]
     async fn typed_suggestions_mask_nested_values_before_display_and_reuse() {
         let token = token();
-        let store = Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        );
+        let store = Store::in_memory();
         let mut thread = Thread::new(
             json!({"id":uuid(),"workspace":"project","provider":"agent"}),
             vec![],
@@ -442,9 +440,7 @@ mod tests {
     #[tokio::test]
     async fn snapshot_and_chunks_mask_a_reference_at_every_split() {
         let token = token();
-        let store = Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        );
+        let store = Store::in_memory();
         let mut thread = Thread::new(
             json!({"id":uuid(),"workspace":"project","provider":"claude"}),
             vec![],

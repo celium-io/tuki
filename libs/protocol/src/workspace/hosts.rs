@@ -347,7 +347,6 @@ pub struct LinkedHostPatch {
     #[ts(optional, type = "number")]
     pub seen: Option<u64>,
     #[serde(flatten)]
-    #[ts(flatten)]
     pub list: HostListPatch,
 }
 

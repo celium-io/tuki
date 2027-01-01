@@ -2,6 +2,7 @@ import { defaults, readBindings, shortcutIndex } from "@tuki/client/shared/keys"
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { websiteDialogs } from "./browser-dialogs";
+import { mainFrameHandler } from "./main-frame";
 import { session, WebContentsView, type BrowserWindow } from "electron";
 import { z } from "zod";
 import { browserShortcut, macMenuKey, webUrl } from "@tuki/client/shared/browser";
@@ -95,10 +96,8 @@ export function installBrowserHost(win: BrowserWindow) {
     bindings = readBindings(value);
     workspaceShortcut = shortcutIndex(bindings);
   });
-  host.ipc.handle("browser:native", (event) => {
-    if (event.senderFrame !== host.mainFrame) throw Error("Invalid frame");
-    return nativeKey;
-  });
+  const handle = mainFrameHandler(host);
+  handle("browser:native", () => nativeKey);
   const tabs = new Map<string, Tab>();
   const contexts = new Map<string, Electron.Session>();
   const offline = privateSession();
@@ -390,8 +389,7 @@ export function installBrowserHost(win: BrowserWindow) {
   }
 
   /** Lays out the visible tab over the panel's slot. Every other tab is hidden. */
-  host.ipc.handle("browser:layout", (event, id: unknown, input: unknown) => {
-    if (event.senderFrame !== host.mainFrame) throw new Error("Invalid frame");
+  handle("browser:layout", (_event, id: unknown, input: unknown) => {
     const tabId = z.uuid().parse(id);
     const slot = bounds.parse(input);
     if (slot && shown && shown !== tabId) hide(shown);

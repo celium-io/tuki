@@ -42,6 +42,7 @@ import { untrackedPatch } from "./diffRows";
 import { canReview, groupChanges, reviewOrder } from "./diffProgress";
 import { useDiffProgress } from "./useDiffProgress";
 import { revealTab } from "../revealTab";
+import { middleClickClose } from "../middleClickClose";
 import { useHost } from "../host/host";
 
 export interface WorkspacePanelProps {
@@ -340,6 +341,7 @@ function Files(props: WorkspacePanelProps) {
               <div
                 key={file}
                 className="ws-file-tab"
+                {...middleClickClose(() => close(file))}
                 data-active={file === active}
                 ref={file === active ? selected : null}
               >

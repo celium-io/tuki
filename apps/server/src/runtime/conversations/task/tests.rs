@@ -32,9 +32,7 @@ async fn reopen(store: &Store, id: &str) -> Result<Thread> {
 
 #[tokio::test]
 async fn delegated_result_survives_followups_reopen_and_wrong_owner() -> Result<()> {
-    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-        ":memory:",
-    ))?);
+    let store = Store::in_memory();
     let mut parent = fresh("parent")?;
     parent.save(&store).await?;
     let mut t = fresh("child")?;
@@ -88,9 +86,7 @@ async fn delegated_result_survives_followups_reopen_and_wrong_owner() -> Result<
 
 #[tokio::test]
 async fn direct_model_change_blocks_delegation_and_pauses_unbound_dispatch() -> Result<()> {
-    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-        ":memory:",
-    ))?);
+    let store = Store::in_memory();
     let mut t = fresh("child")?;
     let (tx, mut rx) = mpsc::channel(8);
     t.live = Some(tx);
@@ -132,9 +128,7 @@ async fn direct_model_change_blocks_delegation_and_pauses_unbound_dispatch() -> 
 
 #[tokio::test]
 async fn interrupted_start_never_replays_and_does_not_remove_other_prompts() -> Result<()> {
-    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-        ":memory:",
-    ))?);
+    let store = Store::in_memory();
     let mut t = fresh("child")?;
     let id = t
         .stage_task(&store, "owner", "agent message".into(), vec![], None)
@@ -176,9 +170,7 @@ async fn interrupted_start_never_replays_and_does_not_remove_other_prompts() -> 
 
 #[tokio::test]
 async fn missing_parent_rolls_back_launch_and_link() -> Result<()> {
-    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-        ":memory:",
-    ))?);
+    let store = Store::in_memory();
     let mut parent = fresh("missing")?;
     let mut t = fresh("child")?;
     assert!(
@@ -202,9 +194,7 @@ async fn missing_parent_rolls_back_launch_and_link() -> Result<()> {
 
 #[tokio::test]
 async fn failed_parent_link_rolls_back_checkout_and_context_membership() -> Result<()> {
-    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-        ":memory:",
-    ))?);
+    let store = Store::in_memory();
     store
         .run(AddProject {
             root: "project".into(),
@@ -239,9 +229,7 @@ async fn failed_parent_link_rolls_back_checkout_and_context_membership() -> Resu
 
 #[tokio::test]
 async fn reused_provider_ids_cannot_overwrite_prior_task_results() -> Result<()> {
-    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-        ":memory:",
-    ))?);
+    let store = Store::in_memory();
     let mut t = fresh("child")?;
     let (tx, _rx) = mpsc::channel(8);
     t.live = Some(tx);
@@ -268,9 +256,7 @@ async fn reused_provider_ids_cannot_overwrite_prior_task_results() -> Result<()>
 
 #[tokio::test]
 async fn rejected_automated_prompt_never_returns_to_a_users_draft() -> Result<()> {
-    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-        ":memory:",
-    ))?);
+    let store = Store::in_memory();
     let mut t = fresh("child")?;
     let (tx, _rx) = mpsc::channel(8);
     t.live = Some(tx);
@@ -326,9 +312,7 @@ fn retrying_an_automatic_message_stays_automatic() -> Result<()> {
 
 #[tokio::test]
 async fn uncertain_user_prompt_blocks_delegation_without_losing_recovery() -> Result<()> {
-    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-        ":memory:",
-    ))?);
+    let store = Store::in_memory();
     let mut child = fresh("child")?;
     child.add(json!({"type":"user","text":"mine"}));
     record_pending(&mut child)?;
@@ -351,9 +335,7 @@ async fn uncertain_user_prompt_blocks_delegation_without_losing_recovery() -> Re
 
 #[tokio::test]
 async fn a_lost_delegated_ack_is_never_a_viewer_retry_on_disconnect_or_restart() -> Result<()> {
-    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-        ":memory:",
-    ))?);
+    let store = Store::in_memory();
     let mut child = fresh("child")?;
     let (tx, _rx) = mpsc::channel(8);
     child.live = Some(tx);
@@ -400,9 +382,7 @@ async fn a_lost_delegated_ack_is_never_a_viewer_retry_on_disconnect_or_restart()
 #[tokio::test]
 async fn wake_claim_is_durable_before_dispatch_and_duplicate_notifications_do_nothing() -> Result<()>
 {
-    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-        ":memory:",
-    ))?);
+    let store = Store::in_memory();
     let mut parent = fresh("parent")?;
     let (tx, mut rx) = mpsc::channel(1);
     parent.live = Some(tx);
@@ -440,9 +420,7 @@ async fn wake_claim_is_durable_before_dispatch_and_duplicate_notifications_do_no
 
 #[tokio::test]
 async fn a_normal_finish_during_a_stop_pauses_later_messages() -> Result<()> {
-    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-        ":memory:",
-    ))?);
+    let store = Store::in_memory();
     let mut t = fresh("child")?;
     let (tx, mut rx) = mpsc::channel(8);
     t.live = Some(tx);

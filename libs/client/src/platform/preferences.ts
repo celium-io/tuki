@@ -57,7 +57,38 @@ const pinnedPhrase = z.object({
     color: iconColor.catch("default"),
   }),
 });
-const shared = z.object({
+const settings = z.object({
+  fontSize: z.int().min(12).max(22).catch(14),
+  autoResume: z.boolean().catch(true),
+  settleIdleDays: z.int().min(0).max(3650).catch(0),
+  settleClosedPulls: z.boolean().catch(false),
+  labWorkflows: z.boolean().catch(false),
+  labScheduledTasks: z.boolean().catch(false),
+  labApps: z.boolean().catch(false),
+  labContexts: z.boolean().catch(false),
+  labThreadProfiler: z.boolean().catch(false),
+  labPinnedPhrases: z.boolean().catch(false),
+  labHome: z.boolean().catch(false),
+  homeLayout: z
+    .array(z.object({ section: z.string(), hidden: z.boolean() }))
+    .catch([])
+    .transform((rows) => rows.filter((row): row is HomePlacement => isHomeSection(row.section))),
+  openLinksExternally: z.boolean().catch(false),
+  defaultBrowserAccess: z.boolean().default(true).catch(false),
+  agentMessages: z.enum(["off", "onRequest", "automatic"]).default("onRequest").catch("off"),
+  defaultWorkspaceTools: z.boolean().default(true).catch(false),
+  sendKey: z.enum(["enter", "mod-enter"]).catch("enter"),
+  steerWhileBusy: z.boolean().catch(false),
+  promptSuggestions: promptSuggestions.catch({ mode: "agent" }),
+  gitSuggestions: promptSuggestions.catch({ mode: "agent" }),
+  provider: provider.catch("claude"),
+  defaultModel: z.string().catch(""),
+  threadDefaults: z.record(z.string(), threadDefaults).catch({}),
+  modelOverrides: z.record(z.string(), z.string()).catch({}),
+  overrides: z.record(z.string(), provider).catch({}),
+});
+
+const shared = settings.extend({
   agentChanges: z
     .array(
       z.object({
@@ -76,36 +107,13 @@ const shared = z.object({
   removedProjects: z.array(z.string()).catch([]),
   projectTitles: z.record(z.string(), z.string().min(1).max(200)).catch({}),
   projectIcons: z.record(z.string(), z.string().min(1).max(8)).catch({}),
-  fontSize: z.int().min(12).max(22).catch(14),
-  autoResume: z.boolean().catch(true),
-  settleIdleDays: z.int().min(0).max(3650).catch(0),
-  settleClosedPulls: z.boolean().catch(false),
-  labWorkflows: z.boolean().catch(false),
-  labScheduledTasks: z.boolean().catch(false),
-  labApps: z.boolean().catch(false),
-  labContexts: z.boolean().catch(false),
-  labThreadProfiler: z.boolean().catch(false),
-  labPinnedPhrases: z.boolean().catch(false),
-  labHome: z.boolean().catch(false),
-  homeLayout: z
-    .array(z.object({ section: z.string(), hidden: z.boolean() }))
-    .catch([])
-    .transform((rows) => rows.filter((row): row is HomePlacement => isHomeSection(row.section))),
   pinnedPhrases: z.array(pinnedPhrase).catch([]),
-  openLinksExternally: z.boolean().catch(false),
-  defaultBrowserAccess: z.boolean().default(true).catch(false),
-  agentMessages: z.enum(["off", "onRequest", "automatic"]).default("onRequest").catch("off"),
-  defaultWorkspaceTools: z.boolean().default(true).catch(false),
-  sendKey: z.enum(["enter", "mod-enter"]).catch("enter"),
-  steerWhileBusy: z.boolean().catch(false),
-  promptSuggestions: promptSuggestions.catch({ mode: "agent" }),
-  gitSuggestions: promptSuggestions.catch({ mode: "agent" }),
-  provider: provider.catch("claude"),
-  defaultModel: z.string().catch(""),
-  threadDefaults: z.record(z.string(), threadDefaults).catch({}),
-  modelOverrides: z.record(z.string(), z.string()).catch({}),
-  overrides: z.record(z.string(), provider).catch({}),
 });
+
+const currentTheme = "tuki";
+export function defaultSettings() {
+  return { ...settings.parse({}), theme: currentTheme };
+}
 
 function preferences(defaultTheme: string) {
   const builtIn = [defaultTheme, "light", "system"];
@@ -123,7 +131,7 @@ function preferences(defaultTheme: string) {
     });
 }
 
-export const schema = preferences("tuki");
+export const schema = preferences(currentTheme);
 // Preserve custom palettes named tuki until the server migrates the old desktop profile.
 export const legacyPreferences = preferences("laser");
 export type Preferences = z.infer<typeof schema>;

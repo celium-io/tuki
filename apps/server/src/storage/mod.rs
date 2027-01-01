@@ -477,6 +477,12 @@ impl Store {
     pub fn new(db: impl Storage + 'static) -> Self {
         Self(Arc::new(Mutex::new(Box::new(db))))
     }
+
+    #[cfg(test)]
+    pub(crate) fn in_memory() -> Self {
+        Self::new(sqlite::Sqlite::open(std::path::Path::new(":memory:")).expect("test database"))
+    }
+
     pub async fn run(&self, op: Operation) -> Result<Value> {
         self.with(move |db| db.execute(op)).await
     }

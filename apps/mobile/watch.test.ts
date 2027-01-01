@@ -838,6 +838,13 @@ test("widgets get counts when they change and before they expire, never titles",
   const sent: string[] = [];
   let threads: Record<string, typeof summary & { busy?: boolean }> | undefined = {
     garden: summary,
+    orchard: {
+      ...summary,
+      id: "orchard",
+      get updated(): number {
+        throw new Error("Widgets need counts only");
+      },
+    },
   };
   const status = statusUpdates(
     async (counts) => void sent.push(counts),

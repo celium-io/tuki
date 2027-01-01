@@ -317,24 +317,12 @@ impl Thread {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::Reject;
     use super::*;
     use crate::runtime::{Value, json, uuid};
 
     #[tokio::test]
     async fn failed_diff_append_preserves_the_existing_suggestion() -> Result<()> {
-        struct Reject;
-        impl crate::storage::Storage for Reject {
-            fn app(
-                &mut self,
-                _: crate::storage::AppOperation,
-            ) -> crate::storage::Result<crate::storage::AppResult> {
-                unreachable!()
-            }
-
-            fn execute(&mut self, _: crate::storage::Operation) -> crate::storage::Result<Value> {
-                Err("Write failed".into())
-            }
-        }
         let mut thread = Thread::new(
             json!({"id":"t","workspace":"project","provider":"claude","draft":"Original"}),
             vec![],
@@ -367,9 +355,7 @@ mod tests {
 
     #[tokio::test]
     async fn expired_diff_receipts_cannot_replay_an_old_append() -> Result<()> {
-        let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-            ":memory:",
-        ))?);
+        let store = Store::in_memory();
         let mut thread = Thread::new(
             json!({"id":"t","workspace":"project","provider":"claude"}),
             vec![],
@@ -414,9 +400,7 @@ mod tests {
 
     #[tokio::test]
     async fn expired_plan_receipts_cannot_replay_an_old_append() -> Result<()> {
-        let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-            ":memory:",
-        ))?);
+        let store = Store::in_memory();
         let mut thread = Thread::new(
             json!({"id":"t","workspace":"project","provider":"claude"}),
             vec![],

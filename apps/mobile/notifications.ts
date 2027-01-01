@@ -23,15 +23,24 @@ export function phoneNotifications(
   let listening: Promise<void> | undefined;
   let clearing = Promise.resolve();
 
+  // The native listeners live across pairings. Retry only the unfinished registrations.
+  const pending = [
+    (push: Push) => push.addListener("registration", ({ value }) => current?.(value, platform)),
+    (push: Push) =>
+      push.addListener("registrationError", () => {
+        if (current) failed();
+      }),
+    (push: Push) =>
+      push.addListener("pushNotificationActionPerformed", ({ notification }) => {
+        const threadId: unknown = notification.data?.threadId;
+        if (current && validThreadId(threadId)) open({ threadId });
+      }),
+  ];
   async function listen(push: Push) {
-    await push.addListener("registration", ({ value }) => current?.(value, platform));
-    await push.addListener("registrationError", () => {
-      if (current) failed();
-    });
-    await push.addListener("pushNotificationActionPerformed", ({ notification }) => {
-      const threadId: unknown = notification.data?.threadId;
-      if (current && validThreadId(threadId)) open({ threadId });
-    });
+    while (pending[0]) {
+      await pending[0](push);
+      pending.shift();
+    }
   }
 
   return {
@@ -45,7 +54,10 @@ export function phoneNotifications(
         const permission = await push.requestPermissions();
         if (session !== attempt || permission.receive !== "granted") return;
         current = register;
-        await (listening ??= listen(push));
+        await (listening ??= listen(push).catch((error) => {
+          listening = undefined;
+          throw error;
+        }));
         if (session === attempt) await push.register();
       } catch {
         if (session === attempt) {

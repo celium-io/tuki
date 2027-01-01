@@ -4,7 +4,9 @@ use crate::runtime::{
     Response, StartupThread, State, StatusCode, Value, Viewer, ViewerHandshake, ViewerRole,
     WebSocket, WebSocketUpgrade, WorkspaceUpdate, available, json, mpsc, phones,
 };
-use tuki_protocol::{GitAction, GitOperation, RepositoryAction, WorkspaceCommand as Cmd};
+use tuki_protocol::{
+    GitAction, GitOperation, RepositoryAction, WorkspaceCommand as Cmd, WorkspaceReply,
+};
 
 struct GitJob {
     request: Value,
@@ -59,12 +61,15 @@ impl GitJob {
     }
 }
 
-fn failure(id: &Value, error: &(dyn std::error::Error + 'static)) -> Value {
-    json!(tuki_protocol::WorkspaceFailure {
-        id: id.clone(),
-        error: error.to_string(),
-        code: error.downcast_ref().copied(),
-    })
+fn command_reply(id: Value, result: crate::runtime::Result<WorkspaceReply>) -> Value {
+    match result {
+        Ok(value) => json!({"id": id, "value": value}),
+        Err(error) => json!(tuki_protocol::WorkspaceFailure {
+            id,
+            error: error.to_string(),
+            code: error.downcast_ref().copied(),
+        }),
+    }
 }
 
 pub(in crate::runtime) async fn visual(
@@ -231,8 +236,7 @@ pub(super) async fn session(
     let mut reply_after_view: Option<Value> = None;
     let mut steering_id = None;
     // Dropping the set on disconnect aborts the child and its Git process group.
-    let mut git_tasks =
-        tokio::task::JoinSet::<crate::runtime::Result<tuki_protocol::WorkspaceReply>>::new();
+    let mut git_tasks = tokio::task::JoinSet::<crate::runtime::Result<WorkspaceReply>>::new();
     let mut git_job: Option<GitJob> = None;
     let mut remote_id = None;
     let mut comparison: Option<(Value, String, super::PendingReply, bool)> = None;
@@ -354,30 +358,18 @@ pub(super) async fn session(
             result = async { source.as_mut().expect("pending source").1.as_mut().await }, if source.is_some() => {
                 let (id, _) = source.take().expect("pending source");
                 if viewer.check_connected().is_err() { continue; }
-                let reply = match result {
-                    Ok(value) => json!({"id":id,"value":value}),
-                    Err(error) => failure(&id, error.as_ref()),
-                };
-                if !send(&mut ws, reply).await { break }
+                if !send(&mut ws, command_reply(id, result)).await { break }
             }
             result = async { builder.as_mut().expect("pending builder").1.as_mut().await }, if builder.is_some() => {
                 viewer.preview = None;
                 let (id, _) = builder.take().expect("pending builder");
                 if viewer.check_connected().is_err() { continue; }
-                let reply = match result {
-                    Ok(value) => json!({"id":id,"value":value}),
-                    Err(error) => failure(&id, error.as_ref()),
-                };
-                if !send(&mut ws, reply).await { break }
+                if !send(&mut ws, command_reply(id, result)).await { break }
             }
             Some(answer) = boards.join_next() => {
-                let Ok((id, result)): Result<(Value, crate::runtime::Result<tuki_protocol::WorkspaceReply>), _> = answer else { break };
+                let Ok((id, result)): Result<(Value, crate::runtime::Result<WorkspaceReply>), _> = answer else { break };
                 if viewer.check_connected().is_err() { continue; }
-                let reply = match result {
-                    Ok(value) => json!({"id":id,"value":value}),
-                    Err(error) => failure(&id, error.as_ref()),
-                };
-                if !send(&mut ws, reply).await { break }
+                if !send(&mut ws, command_reply(id, result)).await { break }
             }
             // A paged GitHub read must not stall the viewer. Dropping the
             // future also stops the CLI on disconnect or replacement.
@@ -396,8 +388,7 @@ pub(super) async fn session(
                 refresh |= !viewer.pending_actions.is_empty();
                 if viewer.check_connected().is_err() { continue; }
                 let reply = match result {
-                    Ok(Ok(value)) => json!({"id":id,"value":value}),
-                    Ok(Err(error)) => failure(&id, error.as_ref()),
+                    Ok(result) => command_reply(id, result),
                     Err(_) => json!({"id":id,"error":"Git stopped. Check the repository before retrying."}),
                 };
                 if !send(&mut ws, reply).await { break }
@@ -473,7 +464,7 @@ pub(super) async fn session(
                     action: tuki_protocol::ThreadAction::SetDraft { .. }
                         | tuki_protocol::ThreadAction::ReturnToParent { .. }, ..
                 }));
-                let publish_first = editing_draft || matches!(command, Ok(Cmd::OpenHomeDraft { .. } | Cmd::ThreadImpact { .. } | Cmd::DraftTask { .. } | Cmd::Thread {
+                let publish_on_success = matches!(command, Ok(Cmd::OpenHomeDraft { .. } | Cmd::ThreadImpact { .. } | Cmd::DraftTask { .. } | Cmd::Thread {
                     action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
                         | tuki_protocol::ThreadAction::SelectMessage { .. }
                         | tuki_protocol::ThreadAction::AppendPlanComments { .. }
@@ -539,22 +530,15 @@ pub(super) async fn session(
                     steering_id = Some(req["id"].take());
                     continue;
                 }
-                let reply = match result {
-                    // Publish the child before selection, and the model or draft
-                    // before the viewer resumes editing or unlocks Send.
-                    Ok(value) if publish_first => {
-                        reply_after_view = Some(json!({"id":req["id"],"value":value}));
-                        refresh = true;
-                        continue;
-                    }
-                    Ok(value) => json!({"id":req["id"],"value":value}),
-                    Err(e) if editing_draft => {
-                        reply_after_view = Some(failure(&req["id"], e.as_ref()));
-                        refresh = true;
-                        continue;
-                    }
-                    Err(e) => failure(&req["id"], e.as_ref()),
-                };
+                // Publish the child before selection, and the model or draft
+                // before the viewer resumes editing or unlocks Send.
+                let wait_for_view = editing_draft || (publish_on_success && result.is_ok());
+                let reply = command_reply(req["id"].take(), result);
+                if wait_for_view {
+                    reply_after_view = Some(reply);
+                    refresh = true;
+                    continue;
+                }
                 if !send(&mut ws, reply).await { break }
             }
         }

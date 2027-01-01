@@ -290,12 +290,10 @@ pub struct GithubReviewLine {
 }
 
 #[derive(Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct GithubReviewLines {
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<Vec<PullPatch>>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<u32>,
     pub rows: Vec<GithubPatchRow>,
@@ -367,31 +365,24 @@ pub struct GithubEntry {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct GithubDetail {
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation: Option<GithubConversation>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub draft: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mergeable: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub local_checks: Option<Vec<LocalCheck>>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub issue_revision: Option<String>,
     pub item: GithubItem,
     pub body: String,
     pub comments: Vec<String>,
     pub checks: Vec<GithubCheck>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review_threads: Option<Vec<GithubReviewThread>>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub more_review_threads: Option<bool>,
 }

@@ -87,7 +87,7 @@ export function projectUrl(input: string): string | null {
 }
 
 /** Only the user's address bar accepts shorthand, including bare localhost ports. */
-export function addressUrl(input: string): string | null {
+export function addressUrl(input: string, completion?: "com"): string | null {
   const value = input.trim();
   if (!value || value.length > 16_384 || value.includes("\\") || /[\r\n\t]/.test(value))
     return null;
@@ -95,6 +95,12 @@ export function addressUrl(input: string): string | null {
     const port = Number(value);
     return port > 0 && port <= 65535 ? webUrl("http://localhost:" + port) : null;
   }
+  if (
+    completion === "com" &&
+    value.toLowerCase() !== "localhost" &&
+    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(value)
+  )
+    return webUrl("https://www." + value + ".com");
   // Chromium accepts spaces in the host where Node's URL parser rejects them.
   const [authority] = value.replace(/^https?:\/\//i, "").split(/[/?#]/, 1);
   if (!authority || /\s/.test(authority)) return null;
