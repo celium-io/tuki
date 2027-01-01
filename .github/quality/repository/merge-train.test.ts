@@ -14,9 +14,35 @@ import {
   train,
   type Member,
 } from "../merge-train.ts";
-import { root } from "./config.ts";
+import { protectedQueue } from "../queue-protection.ts";
+import { readYaml, root } from "./config.ts";
 
 const repo = "demo/project";
+const gates = ["plan", "verify", "coverage", "mutations", "merge-ready"].map((context) => ({
+  context,
+  integration_id: 15368,
+}));
+const protection = (checks = gates) => [
+  { type: "merge_queue" },
+  { type: "required_status_checks", parameters: { required_status_checks: checks } },
+];
+
+test("queue admission requires all five checks from GitHub Actions", async () => {
+  const { tasks } = await readYaml("moon.yml");
+  assert.ok(tasks["merge-train"]!.inputs.includes(".github/quality/queue-protection.ts"));
+  assert.ok(protectedQueue(protection()));
+  assert.ok(!protectedQueue(protection().slice(1)));
+  for (const gate of gates) {
+    assert.ok(!protectedQueue(protection(gates.filter((check) => check !== gate))));
+    assert.ok(
+      !protectedQueue(
+        protection(
+          gates.map((check) => (check === gate ? { ...check, integration_id: 42 } : check)),
+        ),
+      ),
+    );
+  }
+});
 const sha = "a".repeat(40);
 function source(number = 1, headRefOid = sha) {
   const nodes = ["plan", "verify", "coverage", "mutations", "merge-ready"].map((name) => ({
@@ -282,6 +308,7 @@ test("owners mark exact intake heads and competing assemblers cannot take the sa
   const api = (path: string, body?: object) => {
     if (path.endsWith("?status=in_progress&per_page=10"))
       return { total_count: 0, workflow_runs: [] };
+    if (path.endsWith("event=merge_group&status=in_progress&per_page=1")) return { total_count: 0 };
     if (path.endsWith("event=merge_group&status=queued&per_page=1"))
       return { total_count: Number(busy) };
     if (path === "graphql") {
@@ -305,6 +332,12 @@ test("owners mark exact intake heads and competing assemblers cannot take the sa
     assert.match(draft.head, /^merge-train\/1-4-/);
     assert.ok(draft.body.includes("#1 at " + pins.get(1)));
     assert.ok(draft.body.includes("#4 at " + pins.get(4)));
+    assert.ok(
+      draft.body.includes(
+        "- [ ] Independent review of the combined diff, metadata and description passed at " +
+          git("rev-parse", draft.head),
+      ),
+    );
     drafts.push(draft.head);
     pins.set(100, git("rev-parse", draft.head));
     return { number: 100 };
@@ -523,8 +556,9 @@ test("preview and publication preserve the checkout, skip a conflict and verify 
   const submit = ["--submit", "4@" + published, args[1]!, args[3]!];
   const batch = { ...source(4, published), headRefName: branch };
   let mutations = 0;
+  let protectedMain = false;
   const submission = (path: string, body?: object) => {
-    if (path.endsWith("rules/branches/main")) return [{ type: "merge_queue" }];
+    if (path.endsWith("rules/branches/main")) return protection(protectedMain ? gates : []);
     const request = body as { query: string; variables: { number?: number; input?: object } };
     if (path === "graphql" && request.variables.number === 4)
       return { data: { repository: { pullRequest: batch } } };
@@ -545,12 +579,26 @@ test("preview and publication preserve the checkout, skip a conflict and verify 
     }
     return api(path, body);
   };
+  const evidence =
+    "## Privacy review\n- [x] Independent review of the combined diff, metadata and description passed at " +
+    published;
+  batch.body = evidence;
+  await assert.rejects(runTrain(submit, local, submission), /queue not confirmed/);
+  protectedMain = true;
   batch.isDraft = true;
   await assert.rejects(runTrain(submit, local, submission), /reviewed/);
   batch.isDraft = false;
-  batch.body = "## Privacy review\nPending independent review";
-  await assert.rejects(runTrain(submit, local, submission), /reviewed/);
-  batch.body = source().body;
+  for (const text of [
+    "## Privacy review\nPending",
+    source().body,
+    evidence.replace("[x]", "[ ]"),
+    evidence.replace(published, sha),
+    evidence.replace("## Privacy review", "## Change"),
+  ]) {
+    batch.body = text;
+    await assert.rejects(runTrain(submit, local, submission), /reviewed/);
+  }
+  batch.body = evidence.replaceAll("\n", "\r\n");
   await assert.rejects(
     runTrain(["--submit", "4@" + sha, ...submit.slice(2)], local, submission),
     /moved/,
@@ -573,9 +621,11 @@ test("live runner waits reduce the train before another admission", () => {
   const now = Date.now();
   let age = 119999;
   let queued = 0;
+  let running = 0;
   let runner: number | null = null;
   const api = (path: string) => {
     if (path.includes("status=queued")) return { total_count: queued };
+    if (path.includes("event=merge_group&status=in_progress")) return { total_count: running };
     if (path.includes("status=in_progress"))
       return { total_count: 1, workflow_runs: [{ id: 9, event: "push" }] };
     assert.equal(path, "actions/runs/9/jobs?per_page=100");
@@ -591,6 +641,9 @@ test("live runner waits reduce the train before another admission", () => {
   assert.equal(capacity(api, "", now), 1);
   runner = 1;
   assert.equal(capacity(api, "", now), 2);
+  running = 2;
+  assert.equal(capacity(api, "", now), 0);
+  running = 0;
   queued = 2;
   assert.equal(capacity(api, "", now), 0);
 });

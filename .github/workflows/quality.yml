@@ -50,19 +50,6 @@ jobs:
       coverage: ${{ steps.plan.outputs.coverage }}
       mutations: ${{ steps.plan.outputs.mutations }}
     steps:
-      - id: protection
-        if: github.event_name == 'pull_request' && github.base_ref == 'main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          if rules=$(gh api 'repos/{owner}/{repo}/rules/branches/main' --paginate --slurp) &&
-            jq -e 'add | any(.type == "merge_queue") and
-              ((["plan","verify","coverage","mutations","merge-ready"] -
-              [.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] |
-              select(.integration_id == 15368) | .context]) == [])' <<< "$rules"; then
-            echo "queue=true" >> "$GITHUB_OUTPUT"
-          fi
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,6 +63,14 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: node .github/quality/signoff.ts
+      - id: protection
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if rules=$(gh api 'repos/{owner}/{repo}/rules/branches/main' --paginate --slurp); then
+            env -u GH_TOKEN node .github/quality/queue-protection.ts <<< "$rules" >> "$GITHUB_OUTPUT"
+          fi
       - id: baseline
         if: github.event_name == 'push'
         env:

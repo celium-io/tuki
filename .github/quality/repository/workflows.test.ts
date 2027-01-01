@@ -123,15 +123,16 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.equal(workflow.env.MOON_CONCURRENCY, "1", "Isolate timed suites on each runner");
   for (const output of ["groups", "sites", "coverage", "mutations", "reuse", "licenses"])
     assert.equal(plan.outputs[output], "${{ steps.plan.outputs." + output + " }}");
-  assert.equal(plan.steps[1]!.with["fetch-depth"], 0);
+  assert.equal(plan.steps[0]!.with["fetch-depth"], 0);
   assert.equal(
-    plan.steps[0]!.if,
+    plan.steps.at(-3)!.if,
     "github.event_name == 'pull_request' && github.base_ref == 'main'",
   );
-  assert.match(plan.steps[0]!.run!, /rules\/branches\/main.*--paginate/);
-  assert.match(plan.steps[0]!.run!, /merge_queue/);
-  for (const name of ["plan", "verify", "coverage", "mutations", "merge-ready"])
-    assert.ok(plan.steps[0]!.run!.includes('"' + name + '"'));
+  assert.match(plan.steps.at(-3)!.run!, /rules\/branches\/main.*--paginate/);
+  assert.match(
+    plan.steps.at(-3)!.run!,
+    /env -u GH_TOKEN node .github\/quality\/queue-protection.ts/,
+  );
   assert.equal(plan.steps.at(-1)!.env.QUEUE_REQUIRED, "${{ steps.protection.outputs.queue }}");
   assert.equal(plan.outputs.stage, "${{ steps.plan.outputs.stage }}");
   assert.equal(workflow.env.NPM_CONFIG_FETCH_RETRIES, "1");

@@ -162,7 +162,10 @@ tasks:
   merge-train:
     command: "node .github/quality/merge-train.ts"
     toolchains: ["system"]
-    inputs: [".github/quality/merge-train.ts", ".github/quality/title.ts"]
+    inputs:
+      - ".github/quality/merge-train.ts"
+      - ".github/quality/queue-protection.ts"
+      - ".github/quality/title.ts"
     options:
       runInCI: false
       cache: false

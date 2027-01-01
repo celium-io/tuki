@@ -73,6 +73,8 @@ tasks:
 
   integration-agents:
     command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/agents/*.test.ts"
+    options:
+      outputStyle: stream
     toolchains: [node]
     deps: ["~:build"]
     inputs:
@@ -84,6 +86,8 @@ tasks:
 
   integration-conversations:
     command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/conversations/*.test.ts"
+    options:
+      outputStyle: stream
     toolchains: [node]
     deps: ["~:build"]
     inputs:
@@ -95,6 +99,8 @@ tasks:
 
   integration-pairing:
     command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/pairing/*.test.ts"
+    options:
+      outputStyle: stream
     toolchains: [node]
     deps: ["~:build"]
     inputs:
@@ -108,6 +114,8 @@ tasks:
 
   integration-projects:
     command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/projects/*.test.ts"
+    options:
+      outputStyle: stream
     toolchains: [node]
     deps: ["~:build"]
     inputs:
@@ -117,6 +125,8 @@ tasks:
 
   integration-workflows:
     command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/workflows/*.test.ts"
+    options:
+      outputStyle: stream
     toolchains: [node]
     deps: ["~:build"]
     inputs:
@@ -128,6 +138,8 @@ tasks:
 
   integration-workspace:
     command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/workspace/*.test.ts"
+    options:
+      outputStyle: stream
     toolchains: [node]
     deps: ["~:build"]
     inputs:

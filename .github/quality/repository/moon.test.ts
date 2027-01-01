@@ -64,6 +64,10 @@ test("every tracked test belongs to one runner and the ownership guide stays lin
         task
       ];
     assert.match(command, /^node --test /, dir + task);
+    if (task.startsWith("integration-")) {
+      assert.match(command, / --test-timeout=120000 /);
+      assert.equal(runner.options.outputStyle, "stream");
+    }
     for (const arg of command.split(" ")) {
       const pattern = arg.replace(/^"(.+)"$/, "$1");
       if (!pattern.endsWith(".test.ts")) continue;

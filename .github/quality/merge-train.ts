@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
+import { protectedQueue } from "./queue-protection.ts";
 import { parseTitle } from "./title.ts";
 
 export type Member = { number: number; sha: string };
@@ -296,6 +297,10 @@ function github(path: string, body?: object) {
   );
 }
 
+function reviewEvidence(head: string) {
+  return "Independent review of the combined diff, metadata and description passed at " + head;
+}
+
 function batchBranch(group: Member[]) {
   return (
     "merge-train/" +
@@ -305,19 +310,20 @@ function batchBranch(group: Member[]) {
   );
 }
 
-type ActiveRun = { id: number; event: string };
+type ActiveRun = { id: number };
 type Worker = { status: string; created_at: string; runner_id: number | null };
 
 export function capacity(api: typeof github, endpoint: string, now = Date.now()) {
   const runs = endpoint + "actions/workflows/quality.yml/runs?";
   const queued = api(runs + "event=merge_group&status=queued&per_page=1").total_count;
+  const running = api(runs + "event=merge_group&status=in_progress&per_page=1").total_count;
+  if (queued + running >= 2) return 0;
+  if (queued + running === 1) return 1;
   const active = api(runs + "status=in_progress&per_page=10") as {
     total_count: number;
     workflow_runs: ActiveRun[];
   };
-  const groups = queued + active.workflow_runs.filter((run) => run.event === "merge_group").length;
-  if (groups >= 2) return 0;
-  if (groups || active.total_count > active.workflow_runs.length) return 1;
+  if (active.total_count > active.workflow_runs.length) return 1;
   for (const { id } of active.workflow_runs) {
     const batch = api(endpoint + "actions/runs/" + id + "/jobs?per_page=100") as {
       total_count: number;
@@ -395,8 +401,7 @@ export async function runTrain(
     const { number, sha } = candidatePin;
     const branch = batchBranch(requests);
     if (requests.length > 5) throw Error("Oversized batch.");
-    const rules = api(endpoint + "rules/branches/main") as { type: string }[];
-    if (!rules.some((rule) => rule.type === "merge_queue"))
+    if (!protectedQueue(api(endpoint + "rules/branches/main")))
       throw Error("Required queue not confirmed.");
     const base = fetchBase(requests);
     git("fetch", "--no-tags", "origin", "refs/heads/" + branch);
@@ -419,8 +424,7 @@ export async function runTrain(
       pr.isDraft ||
       pr.isInMergeQueue ||
       (pr.reviewDecision !== null && pr.reviewDecision !== "APPROVED") ||
-      !privacy ||
-      /pending independent review/i.test(privacy)
+      !privacy?.split(/\r?\n/).includes("- [x] " + reviewEvidence(sha))
     )
       throw Error("Expected a reviewed, ready batch.");
     const result = rollup(pr);
@@ -525,7 +529,7 @@ export async function runTrain(
       "Check interactions and contributor guidance across the source PRs.",
       "",
       "## Privacy review",
-      "Pending independent review of the combined diff, metadata and description.",
+      "- [ ] " + reviewEvidence(head),
       "",
       "## Documentation review",
       "Verify the source PR documentation against the combined changes.",

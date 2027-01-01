@@ -43,7 +43,7 @@ export function stepTimes(job: Job) {
   const cache = steps
     .filter((step) => /cache/i.test(step.name))
     .reduce((sum, step) => sum + step.seconds, 0);
-  return { slowest: slowest?.name, seconds: slowest?.seconds, cache };
+  return { slowest: slowest?.name.slice(0, 72), seconds: slowest?.seconds, cache };
 }
 
 type Merge = { createdAt: string; mergedAt: string };
