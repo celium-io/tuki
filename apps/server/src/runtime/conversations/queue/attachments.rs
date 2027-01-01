@@ -46,8 +46,11 @@ impl Thread {
             .chain(images)
             .map(|i| i.data.len())
             .sum();
-        if current.len() + images.len() > 8 || bytes > 12 * 1024 * 1024 {
-            return Err("Attach up to eight files totaling 9 MiB.".into());
+        if current.len() + images.len() > 8 {
+            return Err("Attach up to eight files.".into());
+        }
+        if bytes > 12 * 1024 * 1024 {
+            return Err("Inline attachments can total up to 9 MiB.".into());
         }
         current
             .iter()

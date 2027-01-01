@@ -66,13 +66,17 @@ test("a silent socket times out and an interrupted attachment stays available", 
       .locator("input[type=file]")
       .first()
       .setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") });
-    await expect.poll(() => net.actions.includes("attachImages")).toBe(true);
+    await expect.poll(() => net.actions.includes("uploadChunk")).toBe(true);
+    expect(net.actions).not.toContain("attachImages");
     await expect(page.getByText(/Disconnected.*Reconnecting/)).toBeVisible({ timeout: 12000 });
     net.drop = false;
     await expect(page.getByText(/Disconnected.*Reconnecting/)).toHaveCount(0, { timeout: 18000 });
     await expect(page.getByText("notes.txt", { exact: true })).toBeVisible();
+    expect(net.actions.filter((type) => type === "uploadChunk")).toHaveLength(1);
     await button(page, "Retry attachment").click();
     await expect(desktop.getByText("notes.txt", { exact: true })).toBeVisible();
+    expect(net.actions.filter((type) => type === "uploadChunk")).toHaveLength(2);
+    expect(net.actions.filter((type) => type === "attachImages")).toHaveLength(1);
   } finally {
     await close();
   }

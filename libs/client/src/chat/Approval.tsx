@@ -235,6 +235,8 @@ export function Approval({
       ) : (
         <div className="row">
           <button
+            ref={hostWrite ? deny : undefined}
+            title={hostWrite ? "Press D to focus" : undefined}
             disabled={disabled}
             className="soft-btn"
             onClick={() => void send(() => onAnswer(null))}

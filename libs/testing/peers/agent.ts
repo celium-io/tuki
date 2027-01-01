@@ -836,8 +836,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       say("Two files found.");
     } else if (text.startsWith("Inspect uploaded file\n")) {
       const path = blocks
-        .find((b) => b.text?.startsWith("\nAttached file "))
-        ?.text?.match(/": (.+)\n$/)?.[1];
+        .find((b) => b.text?.startsWith("\nAttached file"))
+        ?.text?.match(/^\nAttached file(?: ".+")?: (.+)\n$/)?.[1];
       assert.ok(path);
       const handle = openSync(path, "r");
       try {

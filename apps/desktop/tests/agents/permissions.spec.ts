@@ -96,7 +96,10 @@ test("denying an ACP write leaves the workspace untouched", async ({
   await expect(patch).toContainText("Create acp.txt");
   await expect(patch).toContainText("+one");
   await expect(patch).toContainText("+two");
-  await approval.getByRole("button", { name: "Deny", exact: true }).click();
+  const deny = approval.getByRole("button", { name: "Deny", exact: true });
+  await approval.getByRole("button", { name: "Allow once" }).press("d");
+  await expect(deny).toBeFocused();
+  await deny.press("Enter");
   await expect(page.getByText("Write denied")).toBeVisible();
   expect(existsSync(join(workspace, "acp.txt"))).toBe(false);
 });
