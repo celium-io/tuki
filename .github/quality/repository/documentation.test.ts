@@ -152,7 +152,20 @@ test("project rules, READMEs and shared skills have real commands and links", as
   }
 
   const declared = (await readYaml("moon.yml")).fileGroups.repository;
-  for (const path of [...packages, "AGENTS.md", "README.md", "DEVELOPMENT.md", ...skills]) {
+  const documents = [...packages, "AGENTS.md", "README.md", "DEVELOPMENT.md", ...skills];
+  const catalog = ".agents/skills/tuki-anti-patterns/";
+  const index = await readFile(new URL(catalog + "SKILL.md", root), "utf8");
+  for (const name of await readdir(new URL(catalog + "references/", root))) {
+    if (!name.endsWith(".md")) continue;
+    const path = catalog + "references/" + name;
+    assert.ok(index.includes("](references/" + name + ")"), "Unlinked reference " + path);
+    assert.ok(
+      declared.some((input) => posix.matchesGlob(path, input)),
+      "Missing input " + path,
+    );
+    documents.push(path);
+  }
+  for (const path of documents) {
     const file = new URL(path, root);
     const text = await readFile(file, "utf8").catch(() => assert.fail("Missing " + path));
     if (path === "README.md" || path === "DEVELOPMENT.md") {

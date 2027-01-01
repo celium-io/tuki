@@ -5,7 +5,7 @@ description: "A profile stores your conversations, projects and settings on this
 
 ## Turn snapshots
 
-Tuki keeps turn changes on the host for up to 30 days, with a 512 MiB database per profile. Older snapshots can expire sooner. An interrupted restore keeps its recovery record until you resolve it. The files stay out of Git and exported backups.
+Tuki keeps [turn changes](/guides/files-and-git#restore-one-agent-edit) on the host for up to 30 days, with a 512 MiB database per profile. Older snapshots can expire sooner. An interrupted restore keeps its recovery record until you resolve it. The files stay out of Git and exported backups.
 
 Capture covers the conversation’s Git folder. It skips ignored files, links, read-only files, known credential locations and files over 2 MiB. Each scan has a 64 MiB content budget, a 20,000-path limit and a five-second file reading limit. Large or busy checkouts can have incomplete or unavailable snapshots. A change made by another program during a turn can appear in that turn. Paths changed by intervening commits are excluded.
 
