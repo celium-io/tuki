@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useHost } from "../host/host";
-import { statusText } from "../model/announcements";
-import type { Conversation } from "../model/state";
+import { announcementText, statusText } from "../model/announcements";
+import type { Conversation, TurnAnnouncement } from "../model/state";
 import type { Thread } from "../model/model";
 import { preferenceChange, readOption, titleKey } from "../preferences/notificationOptions";
 
@@ -34,7 +34,7 @@ export function TurnAnnouncements({
   }, [status]);
   useEffect(() => {
     let frame = 0;
-    const pending: string[] = [];
+    const pending: TurnAnnouncement[] = [];
     const stop = host.chats.subscribe((state, old) => {
       const update = state.announcements?.[thread.id];
       if (!update || update === old.announcements?.[thread.id]) return;
@@ -46,12 +46,12 @@ export function TurnAnnouncements({
         (activeChat && !activeChat.contains(region.current))
       )
         return;
-      pending.push(update.text);
+      pending.push(update);
       // Several socket patches can share a React commit. Announce them together.
       if (!frame)
         frame = requestAnimationFrame(() => {
           frame = 0;
-          const text = pending.splice(0).join("\n");
+          const text = announcementText(pending.splice(0));
           if (document.hasFocus() && !document.hidden)
             setSpoken((last) => ({ text, number: (last?.number ?? 0) + 1 }));
         });

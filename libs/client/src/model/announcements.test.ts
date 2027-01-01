@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Conversation } from "./state.ts";
 import type { Entry } from "./model.ts";
-import { announcement } from "./announcements.ts";
+import { announcement, announcementText, statusText } from "./announcements.ts";
 import { accepts, defaultOptions } from "../preferences/notificationOptions.ts";
 
 const entry = (position: number, type: string, text: string) =>
@@ -34,6 +34,48 @@ test("only a fresh completed turn announces its whole reply, once", () => {
       "Turn failed",
     );
     assert.equal(announcement(first, last, part, [{ ...done, threadId: "b" }], level), undefined);
+  }
+});
+
+test("each approval prompts once and only the latest action accompanies a completed reply", () => {
+  const before = reply("Ready");
+  const approval = reply("Ready");
+  approval.permissions.push({
+    type: "permission",
+    requestId: "review",
+    title: "Review file",
+    detail: "routes.md",
+    options: [],
+  });
+  const question = reply("Ready");
+  question.permissions.push({
+    type: "question",
+    requestId: "route",
+    message: "Which route?",
+    schema: null,
+    url: null,
+  });
+  assert.equal(statusText(approval), "Waiting for approval");
+  for (const level of ["status", "messages", "all"]) {
+    const thinking = announcement({ ...before, status: "ready" }, before, part, undefined, level)!;
+    const prompt = announcement(before, approval, part, undefined, level)!;
+    const action = "Approval needed. Choose an option.";
+    assert.equal(announcementText([thinking, prompt]), action);
+    assert.equal(announcement(approval, approval, part, undefined, level), undefined);
+    const next = { ...approval, permissions: [{ ...approval.permissions[0]!, requestId: "next" }] };
+    assert.equal(announcement(approval, next, part, undefined, level)?.status, action);
+    const idle = announcement(approval, { ...before, status: "ready" }, part, undefined, level)!;
+    assert.equal(announcementText([prompt, idle]), "");
+    assert.equal(
+      announcementText([
+        announcement(before, approval, part, [{ ...done, lastPosition: 3 }], level)!,
+      ]),
+      (level === "status" ? "Done" : "Ready\nDone") + "\n" + action,
+    );
+    assert.equal(
+      announcementText([prompt, announcement(approval, question, part, undefined, level)!]),
+      "Waiting for your answer",
+    );
   }
 });
 

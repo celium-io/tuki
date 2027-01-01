@@ -83,8 +83,14 @@ export interface SideChatNotice {
   unconfirmed?: boolean;
 }
 
+export interface TurnAnnouncement {
+  text: string;
+  status?: string;
+  outcome?: import("@tuki/protocol").AlertKind;
+}
+
 export interface State {
-  announcements?: Record<string, { text: string; outcome?: import("@tuki/protocol").AlertKind }>;
+  announcements?: Record<string, TurnAnnouncement>;
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
   loadingHistory?: ReadonlySet<string>;

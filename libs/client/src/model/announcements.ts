@@ -1,6 +1,6 @@
 import type { ThreadAlert } from "@tuki/protocol";
 import type { ChatView } from "../platform/view";
-import type { Conversation } from "./state";
+import type { Conversation, TurnAnnouncement } from "./state";
 import { entryAt } from "./transcript.ts";
 import { progressText } from "./state.ts";
 
@@ -19,7 +19,6 @@ export function announcement(
 ) {
   if (!previous || previous.importing || chat.importing) return;
   const lines: string[] = [];
-  const status = statusText(chat);
   const endings =
     events?.filter(
       (e) => e.threadId === part.selected && (e.kind === "completed" || e.kind === "failure"),
@@ -59,6 +58,26 @@ export function announcement(
       lines.push("Done");
     } else lines.push("Turn failed");
   }
-  if (status && status !== statusText(previous)) lines.push(status);
-  if (lines.length) return { text: lines.join("\n"), outcome: endings.at(-1)?.kind };
+  const request = chat.permissions?.[0];
+  const prior = previous.permissions?.[0];
+  const current = statusText(chat);
+  let status: string | undefined;
+  if (request?.type === "permission") {
+    if (prior?.type !== "permission" || request.requestId !== prior.requestId)
+      status = "Approval needed. Choose an option.";
+  } else if (
+    prior?.type === "permission" ||
+    ((current || lines.length) && current !== statusText(previous))
+  ) {
+    status = current;
+  }
+  if (lines.length || status !== undefined)
+    return { text: lines.join("\n"), status, outcome: endings.at(-1)?.kind };
+}
+
+// Preserve completed messages across patches, but only speak the latest status.
+// An empty status clears a withdrawn request, even within the same frame.
+export function announcementText(pending: TurnAnnouncement[]) {
+  const status = pending.findLast((change) => change.status !== undefined)?.status;
+  return [...pending.map((change) => change.text), status].filter(Boolean).join("\n");
 }
