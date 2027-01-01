@@ -19,7 +19,7 @@ pub(super) fn reply_text(event: &ServerMessage) -> bool {
 impl Thread {
     // A warning does not commit a draft to its provider. Task receipts and
     // interruption markers also render as notices, but belong to existing work.
-    fn unsent_draft(&self) -> bool {
+    pub(in crate::runtime) fn unsent_draft(&self) -> bool {
         self.meta.fields["scheduleStatus"].is_null()
             && self.meta.fields["workflowRunId"].is_null()
             && self.entries.iter().all(|entry| {

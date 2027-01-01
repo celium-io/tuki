@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { appPeer } from "@tuki/testing/paths";
-import { connect, primary, restartAfter, useServer } from "@tuki/testing/workspace-rpc";
+import {
+  connect,
+  createRpcProfile,
+  primary,
+  restartAfter,
+  useServer,
+} from "@tuki/testing/workspace-rpc";
 
 useServer();
 
-test("two isolated reviewers report only selected lines and save to a side chat", async (t) => {
+test("two isolated reviewers save selected findings to a side chat and a draft moving to a worktree", async (t) => {
   const hold = mkdtempSync(join(tmpdir(), "tuki-review-"));
   process.env.TUKI_TEST_APP_COMMAND = JSON.stringify([
     process.execPath,
@@ -100,4 +107,55 @@ test("two isolated reviewers report only selected lines and save to a side chat"
     (await connect(threadId)).views[0].threads[threadId]!.draft,
     initial.threads[threadId]!.draft,
   );
+
+  // A saved report is a notice. The first send can still move this draft.
+  using folder = createRpcProfile();
+  const root = join(folder.path, "project");
+  const worktreeFolder = join(folder.path, "checkouts");
+  mkdirSync(root);
+  mkdirSync(worktreeFolder);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { windowsHide: true });
+  git("init", "-q", "-b", "main");
+  git(
+    "-c",
+    "user.name=Example",
+    "-c",
+    "user.email=test@example.org",
+    "commit",
+    "--no-gpg-sign",
+    "--allow-empty",
+    "-qm",
+    "Start",
+  );
+  await primary.request({ type: "addRoot", root });
+  await primary.request({
+    type: "setThreadDefaults",
+    root,
+    expected: {},
+    defaults: { checkout: "worktree", worktreeFolder },
+  });
+  const draft = "Check the route";
+  const id = await primary.request({
+    type: "newThread",
+    root,
+    draft,
+    provider: null,
+    parentId: null,
+  });
+  await primary.request({ ...request, project: root, threadId: id, destination: id });
+  const before = (await connect(id)).views[0].threads[id]!;
+  assert.equal(before.newWorktree, true);
+  const moved = await primary.request({
+    type: "prepareDraftWorktree",
+    threadId: id,
+    root,
+    draftRevision: before.draftRevision!,
+  });
+  assert.equal(moved.state, "ready");
+  await restartAfter(0);
+  const after = (await connect(id)).views[0];
+  assert.notEqual(after.threads[id]!.workspace, root);
+  assert.equal(after.threads[id]!.draft, draft);
+  assert.match(JSON.stringify(after.entries.changed), /Test assistant found a missing check/);
 });

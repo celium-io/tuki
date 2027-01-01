@@ -322,7 +322,7 @@ async fn inventory(root: &Path) -> Result<WorktreeList> {
 
 fn can_move(t: &Thread) -> bool {
     (t.live.is_none() || t.can_abandon())
-        && t.entries.is_empty()
+        && t.unsent_draft()
         && t.outbox.queue.is_empty()
         && t.meta.fields["pendingSession"].is_null()
         && (t.meta.fields["sessionId"].is_null() || t.can_abandon())
