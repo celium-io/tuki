@@ -265,7 +265,9 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
           const auth: ViewerHandshake = phone
             ? {
                 version: PHONE_PROTOCOL_VERSION,
-                ...(phone.cookie ? { cookie: true as const } : { device: token }),
+                ...(phone.cookie && !url.startsWith("ws://127.0.0.1:")
+                  ? { cookie: true as const }
+                  : { device: token }),
                 ...selection,
               }
             : { token, ...selection };

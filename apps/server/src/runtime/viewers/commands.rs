@@ -88,17 +88,26 @@ impl Hub {
                     .phone()
                     .ok_or("Only a phone can disconnect itself.")?;
                 return self
-                    .phone_registry()?
+                    .browser_registry()
+                    .await?
                     .forget(grant)
                     .await
                     .map(|()| Reply::Empty);
             }
             Cmd::Phones { action } => {
                 v.require_owner()?;
-                if let Some(registry) = &self.phones {
-                    return registry.manage(action).await.map(Reply::Phones);
+                if let tuki_protocol::PhoneAction::Linked {
+                    host,
+                    revision,
+                    operation,
+                } = action
+                {
+                    return self
+                        .linked_clients(host, revision, operation)
+                        .await
+                        .map(Reply::Phones);
                 }
-                return phones::manage_saved(action).await.map(Reply::Phones);
+                return self.manage_clients(action).await.map(Reply::Phones);
             }
             Cmd::Apps { action } => {
                 v.check_connected()?;

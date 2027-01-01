@@ -2,7 +2,7 @@
 
 Tuki web serves the shared React client and connects browsers to a running Tuki server.
 
-Moon builds the page and the server independently. `start.ts` launches `tuki-server --standalone --exit-on-stdin-eof`, waits for the profile and API port, then starts or finds a browser host. Only the web launcher prints the private link.
+Moon builds the page and the server independently. `start.ts` launches `tuki-server --standalone --exit-on-stdin-eof`, waits for the profile and API port, then starts or finds a browser host. The launcher prints a loopback address. Pair each browser on desktop or with `tuki pair --local`.
 
 ## Where it fits
 
@@ -23,7 +23,7 @@ Run these from the repository root.
 
 | Command | What it does |
 | --- | --- |
-| `moon run web:start` | Starts or reuses the API and web host and prints the private link |
+| `moon run web:start` | Starts or reuses the API and web host and prints the local address |
 | `moon run web:build` | Builds the page into `dist/` without building the server |
 | `moon run web:test` | Tests the local and paired listeners with temporary assets |
 | `moon run web:typecheck` | Type-checks the browser entry, web host and startup code |
@@ -47,10 +47,10 @@ Run these from the repository root.
 ## Rules and pitfalls
 
 - A fresh profile starts with no agents. [Connect an agent](../docs/src/content/docs/agents/setup.mdx) on desktop using the same profile or supply a trusted Node.js adapter through `TUKI_CLAUDE_ADAPTER` or `TUKI_CODEX_ADAPTER` before starting the web host. Attaching to a running server leaves its configuration unchanged.
-- The local page forwards the workspace socket, browser stream and visuals to the main API. The paired listener marks its page with `data-paired` and forwards only `/pair`, the `/client` socket and the `/host` socket for linked hosts to Rust’s restricted listener. `/host` accepts no `Origin`, and every other socket requires one. Keep health, browser control and MCP routes off the web host.
+- Forward local `/client` only to the restricted `/paired-client` route. Passing the API workspace socket through here previously let a private URL skip pairing. The [listener tests](host.test.ts) check the route and reject browser streams and visuals. The paired listener marks its page with `data-paired` and forwards only `/pair`, the `/client` socket and the `/host` socket for linked hosts to Rust’s restricted listener. `/host` accepts no `Origin`, and every other socket requires one. Keep health, browser control and MCP routes off the web host.
 - [Enable phone access](../docs/src/content/docs/guides/phone.mdx) before starting the server. Forward only `TUKI_REMOTE_PORT` through the private HTTPS proxy at `TUKI_REMOTE_ORIGIN`. When web starts the server, Rust chooses an internal phone port. A server already listening on the configured phone port can accept native apps directly. Restart with web first for phone browser access.
-- A workspace invitation opens the shared workspace with the capabilities in the server grant. Existing invitations retain the companion role. Browser pairing exchanges a one-use link for a secure HttpOnly cookie. The service worker shows encrypted Web Push alerts and explains how to reconnect when navigation fails. A click passes the grant ID and thread ID to the paired client, which checks the current grant before opening anything. Verify both warm and cold clicks in the [notification tests](tests/integration/notifications.test.ts). It never saves credentials, conversations or app bundles.
-- The printed link grants access to your files, terminal and agents. Keep it private.
+- A workspace invitation opens the shared workspace with the capabilities in the server grant. Existing invitations retain the companion role. HTTPS pairing exchanges a one-use link for a secure HttpOnly cookie. Loopback stores a separate browser credential in origin-specific storage because cookies span ports. The [pairing tests](tests/integration/pairing.test.ts) check one-use access and workspace limits. The service worker shows encrypted Web Push alerts and explains how to reconnect when navigation fails. A click passes the grant ID and thread ID to the paired client, which checks the current grant before opening anything. Verify both warm and cold clicks in the [notification tests](tests/integration/notifications.test.ts). It never saves credentials, conversations or app bundles.
+- A local pairing grants workspace access with files and Git. Only an explicit CLI grant can enable a remote terminal.
 - Web and desktop share a profile by default. For tests set `TUKI_DATA_DIR` and `TUKI_WORKSPACE` to absolute paths for a disposable profile and project. Put both in [the worktree’s temporary folder](../../DEVELOPMENT.md#clean-up-a-worktree). The launcher uses the debug server in the same worktree’s `target/` unless `TUKI_SERVER_BIN` names another one.
 - Desktop starts the host with `--optional-phone`. If the paired port is busy, keep the local page available. Reuse once dropped `phoneUnavailable`. Preserve it in `WebHostReady`, `RunningWebHost` and the [reused address](host.test.ts). A CLI host still requires its requested phone listener.
 - Before sharing a browser address, match the live API, launcher and host processes with the profile. A standalone web launcher can itself own the page. Require a successful loopback `HEAD /` without redirects and match `X-Tuki-Host` and `X-Tuki-Instance`. Older hosts omit the instance ID in both places. The [shared discovery tests](../../libs/testing/web-host.ts) exercise all three callers with a second listener. These checks detect stale addresses. They cannot authenticate a process that can read and replace the profile.

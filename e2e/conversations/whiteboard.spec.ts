@@ -7,7 +7,12 @@ import { peer } from "@tuki/testing/paths";
 import { freePort } from "@tuki/testing/phone-host";
 import { button, openPhone, openPairingHost } from "../fixtures/phone-browser.ts";
 import { deleteReviewedThread } from "../fixtures/desktop.ts";
-import { openBrowserViewer, test, type ScriptedWorkspace } from "../fixtures/scripted-workspace.ts";
+import {
+  openBrowserViewer,
+  openLocalRenderer,
+  test,
+  type ScriptedWorkspace,
+} from "../fixtures/scripted-workspace.ts";
 
 test.use({ ignoreHTTPSErrors: true, trace: "off" });
 
@@ -162,45 +167,56 @@ async function openThread(page: Page, title: string) {
 }
 const pictureData = (page: Page) => picture(page).locator("img").getAttribute("src");
 
-test("the browser reopens its private drawing after a restart and a busy port", async ({
-  workspace,
-  page: web,
-}) => {
-  const desktop = await workspace.open(peer);
-  await addThreads(workspace, desktop, [web, desktop]);
-  const original = new URL(web.url());
-  await openBoard(web);
-  await draw(web);
-  await expect.poll(() => sketch(web, ids.map)).toEqual(drawn);
-  expect(await sketch(desktop, ids.map)).toBeNull();
-  await workspace.close();
-
-  const busy = createServer((socket) => socket.destroy());
-  busy.listen(Number(original.port), "127.0.0.1");
-  await once(busy, "listening");
-  const warning = web.getByText(/Previous private sketches are unavailable/);
-  try {
-    await workspace.open(peer);
-    expect(new URL(web.url()).origin).not.toBe(original.origin);
-    await expect(warning).toBeVisible();
-    await openThread(web, "Trail map");
+test.describe("paired local browser", () => {
+  test.use({ localViewer: false });
+  test("the browser reopens its private drawing after a restart and a busy port", async ({
+    workspace,
+    page: web,
+  }) => {
+    const desktop = await workspace.open(peer);
+    await openBrowserViewer(web, join(workspace.dir, "profile"));
+    await addThreads(workspace, desktop, [web, desktop]);
+    const [device] = await desktop.evaluate(
+      async () => (await window.tuki.managePhones!({ action: "list" })).devices,
+    );
+    expect(device?.workspace).toBe(true);
+    const drawing = () => sketch(web, JSON.stringify([device!.id, ""]) + ":" + ids.map);
+    const original = new URL(web.url());
     await openBoard(web);
-    await expect(attachButton(web)).toBeDisabled();
+    await draw(web);
+    await expect.poll(() => drawing()).toEqual(drawn);
+    expect(await sketch(desktop, ids.map)).toBeNull();
     await workspace.close();
-  } finally {
-    busy.close();
-    await once(busy, "close");
-  }
 
-  const reopened = await workspace.open(peer);
-  expect(new URL(web.url()).origin).toBe(original.origin);
-  await expect(warning).toHaveCount(0);
-  await openThread(web, "Trail map");
-  await openBoard(web, true);
-  await expect(attachButton(web)).toBeEnabled();
-  expect(await sketch(web, ids.map)).toEqual(drawn);
-  expect(await sketch(reopened, ids.map)).toBeNull();
-  await expect(picture(web)).toHaveCount(0);
+    const busy = createServer((socket) => socket.destroy());
+    busy.listen(Number(original.port), "127.0.0.1");
+    await once(busy, "listening");
+    const warning = web.getByText(/Previous private sketches are unavailable/);
+    try {
+      await workspace.open(peer);
+      await openBrowserViewer(web, join(workspace.dir, "profile"));
+      expect(new URL(web.url()).origin).not.toBe(original.origin);
+      await expect(warning).toBeVisible();
+      await openThread(web, "Trail map");
+      await openBoard(web);
+      await expect(attachButton(web)).toBeDisabled();
+      await workspace.close();
+    } finally {
+      busy.close();
+      await once(busy, "close");
+    }
+
+    const reopened = await workspace.open(peer);
+    await openBrowserViewer(web, join(workspace.dir, "profile"));
+    expect(new URL(web.url()).origin).toBe(original.origin);
+    await expect(warning).toHaveCount(0);
+    await openThread(web, "Trail map");
+    await openBoard(web, true);
+    await expect(attachButton(web)).toBeEnabled();
+    expect(await drawing()).toEqual(drawn);
+    expect(await sketch(reopened, ids.map)).toBeNull();
+    await expect(picture(web)).toHaveCount(0);
+  });
 });
 
 test.describe("Linked boards", () => {
@@ -229,7 +245,7 @@ test.describe("Linked boards", () => {
         await addThreads(workspace, desktop, [desktop]);
         const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
         await button(desktop, "Settings").click();
-        await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+        await desktop.getByRole("button", { name: "Clients", exact: true }).click();
         await desktop
           .getByLabel("Private host link")
           .fill(invitation.replace("https://studio.example.org", studio.remote));
@@ -993,7 +1009,7 @@ async function openWindowPair(workspace: ScriptedWorkspace, web: Page) {
   const desktop = await workspace.open(peer);
   const other = await web.context().newPage();
   await other.route("https://models.dev/**", (route) => route.abort());
-  await openBrowserViewer(other, join(workspace.dir, "profile"));
+  await openLocalRenderer(other, join(workspace.dir, "profile"));
   await addThreads(workspace, desktop, [desktop, web, other]);
   await openBoard(desktop);
   await button(desktop, "Share").click();

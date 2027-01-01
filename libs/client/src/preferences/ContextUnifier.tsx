@@ -155,14 +155,12 @@ function ReviewContexts() {
               ))}
             </div>
             <p>
-              Tuki adds instructions and skill links for selected Claude Code and Codex accounts,
-              including outside Tuki. Other agents need compatible sessions in Tuki. Existing access
-              stays in place.
+              Claude Code and Codex also get access outside Tuki. Other agents need compatible Tuki
+              sessions. Existing access stays in place.
             </p>
             <p>
-              Tuki stores shared memories and the working folder paths of selected projects,
-              including linked folders, in <code>{review.directory}</code>. Agents use global items
-              and the current project’s items.
+              Shared memories and project paths, including linked folders, are stored in{" "}
+              <code>{review.directory}</code>.
             </p>
             {review.warnings.map((text, index) => (
               <p className="unifier-warning" key={index}>
@@ -318,7 +316,7 @@ export function ContextUnifier() {
     <section className="prefs-section">
       <h2>Context Unifier</h2>
       <div className="prefs-field">
-        <p>Share skills, instructions and memories with selected agents on this computer.</p>
+        <span>Share skills, instructions and memories</span>
         <Dialog.Root open={open} onOpenChange={setOpen}>
           <Dialog.Trigger className="soft-btn" disabled={disconnected}>
             Review contexts

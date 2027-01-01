@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { githubPeer, peer, startWeb } from "@tuki/testing/paths";
 import { workspaceWindow } from "../fixtures/desktop-window.ts";
-import { desktopOptions } from "../fixtures/scripted-workspace.ts";
+import { desktopOptions, openLocalRenderer } from "../fixtures/scripted-workspace.ts";
 type SpeechResult = { transcript: string }[] & { isFinal: boolean };
 type SpeechWindow = typeof window & {
   holdSpeech?: boolean;
@@ -59,6 +59,8 @@ test("No Project, promotion and shared project context across Electron and web",
     browser = await chromium.launch();
     const web = await browser.newPage();
     await web.goto(link);
+    await expect(web.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+    await openLocalRenderer(web, data);
     await expect(crumb(web)).toHaveAttribute("title", scratch);
     await expect(button(web, "Changes")).toHaveCount(0);
     await expect(button(web, "Project actions")).toHaveCount(0);
@@ -249,7 +251,7 @@ async function checkContexts(desktop: Page, web: Page, dir: string) {
   await expect(prompt(web)).toHaveValue("");
 }
 
-async function checkPromptTools(desktop: Page, web: Page) {
+async function checkPromptTools(desktop: Page, web: Page, paired: Page) {
   const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
   async function menu(page: Page, name: string) {
     await button(page, "Attach").click();
@@ -298,17 +300,17 @@ async function checkPromptTools(desktop: Page, web: Page) {
   await desktop.evaluate(() => {
     Reflect.deleteProperty(navigator, "clipboard");
   });
-  expect(url).toBe(new URL(web.url()).origin + "/#prompt=" + encodeURIComponent(formatted));
+  expect(url).toBe(new URL(paired.url()).origin + "/#prompt=" + encodeURIComponent(formatted));
   await prompt(desktop).fill("Preserve this");
   await expect(prompt(web)).toHaveValue("Preserve this");
   await expect(copy).toBeEnabled();
   await expect(field).toHaveCount(0);
   await expect(status).toHaveCount(0);
-  await web.goto(url);
-  await expect(web.getByText("Prompt from a link")).toBeVisible();
-  await expect(prompt(web)).toHaveValue("Preserve this");
-  expect(new URL(web.url()).hash).toBe("");
-  await button(web, "Add to draft").click();
+  await paired.goto(url);
+  await expect(paired.getByText("Prompt from a link")).toBeVisible();
+  await expect(prompt(paired)).toHaveValue("Preserve this");
+  expect(new URL(paired.url()).hash).toBe("");
+  await button(paired, "Add to draft").click();
   const withLink = "Preserve this\n\n" + formatted;
   await expect(prompt(desktop)).toHaveValue(withLink);
   await prompt(desktop).evaluate((input, link) => {
@@ -409,7 +411,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
       let out = "";
       child.stdout.on("data", (b) => {
         out += b;
-        const link = out.match(/http:\/\/127\.0\.0\.1:\d+\/#\w+/)?.[0];
+        const link = out.match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
         if (link) done(link);
       });
       child.once("exit", (code) => fail(new Error("Server exited " + code)));
@@ -433,19 +435,26 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
   try {
     await writeFile(join(dir, ".gitignore"), "profile/\n");
     await writeFile(join(dir, "example.txt"), "a shared file");
-    let link = await start();
+    const link = await start();
     browser = await chromium.launch();
     const unsigned = await browser.newPage();
     await unsigned.goto(link.split("#")[0] + "#prompt=Review%20before%20adding");
-    await expect(unsigned.getByText(/private link.*review the prompt/)).toBeVisible();
+    await expect(unsigned.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
     expect(await unsigned.evaluate(() => sessionStorage.getItem("access"))).toBeNull();
     expect(new URL(unsigned.url()).hash).toBe("");
-    await unsigned.goto(link);
+    const server = JSON.parse(await readFile(join(data, "running.json"), "utf8"));
+    const response = await fetch("http://127.0.0.1:" + server.port + "/admin", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + server.token },
+      body: JSON.stringify({ type: "phones", action: "pairLocal" }),
+    });
+    const { origin, pair } = await response.json();
+    await unsigned.getByLabel("Private pairing link").fill(origin + "/#pair=" + pair);
+    await unsigned.getByRole("button", { name: "Pair device" }).click();
     await expect(unsigned.getByText("Review before adding", { exact: true })).toBeVisible();
     await expect(prompt(unsigned)).toHaveValue("");
     await unsigned.getByRole("button", { name: "Discard", exact: true }).click();
     await expect(prompt(unsigned)).toHaveValue("");
-    await unsigned.close();
     const web = await browser.newPage();
     await web.addInitScript(() => {
       const speech = window as SpeechWindow;
@@ -473,11 +482,10 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     });
     const errors: string[] = [];
     web.on("pageerror", (e) => errors.push(e.message));
-    await web.goto(link.split("#")[0]!);
-    await expect(web.getByText(/private link/)).toBeVisible();
-    await web.goto(link.split("#")[0] + "?test=invalid#bad");
-    await expect(web.getByText(/Access denied/)).toBeVisible();
-    await web.goto(link);
+    await web.goto(link + "?test=invalid#bad");
+    await expect(web.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+    await expect(prompt(web)).toHaveCount(0);
+    await openLocalRenderer(web, data);
     await expect(prompt(web)).toBeVisible();
     expect(new URL(web.url()).hash).toBe("");
     app = await electron.launch(desktopOptions(env));
@@ -510,7 +518,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     }
     await web.keyboard.press("Control+,");
     await web.getByRole("button", { name: "Backups & reset", exact: true }).click();
-    await expect(web.getByText(/Open Settings in the Tuki desktop app/)).toBeVisible();
+    await expect(web.getByText(/Manage backups in the desktop app/)).toBeVisible();
     await expect(web.getByRole("button", { name: "Export backup" })).toHaveCount(0);
     await web.getByRole("button", { name: "Threads", exact: true }).click();
     const recovery = web.locator("#auto-resume");
@@ -666,7 +674,8 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
       await expect(viewer.locator("html")).toHaveAttribute("data-theme", "lagoon");
       await expect(viewer.locator("html")).toHaveCSS("--accent", "#36caee");
     }
-    await checkPromptTools(desktop, web);
+    await checkPromptTools(desktop, web, unsigned);
+    await unsigned.close();
     await prompt(web).fill("Back up this draft");
     await expect(prompt(desktop)).toHaveValue("Back up this draft");
     const backup = join(dir, "shared.tuki");
@@ -715,9 +724,9 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await expect(agent).toHaveAccessibleName(/Codex/);
     await web.close();
     await stop();
-    link = await start();
+    await start();
     const fresh = await browser.newPage();
-    await fresh.goto(link);
+    await openLocalRenderer(fresh, data);
     await expect(fresh.locator("html")).toHaveAttribute("data-theme", "lagoon");
     await fresh.keyboard.press("Control+Comma");
     await fresh.getByRole("button", { name: "Permissions" }).click();

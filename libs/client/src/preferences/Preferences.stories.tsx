@@ -179,7 +179,9 @@ export const NotificationsEnabled = meta.story({
     await userEvent.click(sides);
     await expect(canvas.getByRole("button", { name: "Status only", pressed: true })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Private", pressed: true })).toBeVisible();
-    await expect(canvas.getByText(/Names may appear on the lock screen/)).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "About notification details" }),
+    ).toHaveAccessibleDescription(/Names may appear on the lock screen/);
     await userEvent.click(canvas.getByRole("button", { name: "Project name" }));
     await expect(localStorage.getItem(previewKey)).toBe("project");
     await userEvent.click(canvas.getByRole("button", { name: "Project and title" }));
@@ -264,9 +266,13 @@ export const SearchSettings = meta.story({
     await expect(queue).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(steer);
     await expect(steer).toHaveAttribute("aria-pressed", "true");
-    await expect(canvas.getByText(/to queue instead/)).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "About delivery shortcuts" }),
+    ).toHaveAccessibleDescription(/to queue instead/);
     await userEvent.click(queue);
-    await expect(canvas.getByText(/to steer when available/)).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "About delivery shortcuts" }),
+    ).toHaveAccessibleDescription(/to steer when available/);
     for (const [query, name] of [
       ["Tuki", "Theme"],
       ["Ctrl + Enter", "Send message"],
@@ -321,7 +327,12 @@ export const Lab = meta.story({
   args: { page: "lab" },
   play: async ({ canvas, userEvent }) => {
     const lab = canvas.getByRole("region", { name: "Lab" });
-    await expect(lab).toHaveAccessibleDescription(/experimental.*edit files.*agent credits/);
+    await expect(lab).not.toHaveAccessibleDescription(/agent credits/);
+    for (const name of ["Workflows", "Scheduled tasks"]) {
+      await expect(
+        canvas.getByRole("button", { name: name + " warning" }),
+      ).toHaveAccessibleDescription(/edit files and use agent credits unattended/);
+    }
     await expect(lab).toHaveAccessibleDescription(/everyone on this server/);
     await expect(lab).toHaveAccessibleDescription(/Resume each task or trigger individually/);
     const workflows = canvas.getByRole("switch", { name: "Workflows" });
@@ -341,6 +352,8 @@ export const Lab = meta.story({
     workflows.focus();
     await userEvent.keyboard(" ");
     await expect(workflows).toBeChecked();
+    await userEvent.tab();
+    await expect(canvas.getByRole("button", { name: "Scheduled tasks warning" })).toHaveFocus();
     await userEvent.tab();
     await expect(tasks).toHaveFocus();
     lab.scrollIntoView({ block: "center" });

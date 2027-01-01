@@ -103,7 +103,7 @@ export const RevokeFailed = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Confirm revoke" }));
     await expect(manage).toHaveBeenLastCalledWith({ action: "revoke", id: phone.id });
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "Could not update phone access.",
+      "Could not update client access.",
     );
     await expect(canvas.getByText(phone.name)).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Refresh devices" })).toBeEnabled();
@@ -120,7 +120,7 @@ export const PairingLinkCopyFailed = meta.story({
       await userEvent.click(button);
       await expect(copy).toHaveBeenCalledOnce();
       await expect(await canvas.findByRole("alert")).toHaveTextContent(
-        "Could not copy. Scan the code instead.",
+        "Could not copy. Try again.",
       );
       await expect(canvas.getByRole("img", { name: "Private phone pairing code" })).toBeVisible();
       await expect(button).toHaveTextContent("Copy private link");
@@ -148,7 +148,7 @@ export const PairingLinkCopied = meta.story({
 export const Disabled = meta.story({
   args: { manage: async () => ({ origin: null, devices: [] }) },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText(/Off\. Start a host/)).toBeVisible();
+    await expect(await canvas.findByText(/Remote access off/)).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Pair a phone" })).toBeNull();
     await expect(canvas.getByRole("button", { name: "Refresh devices" })).toBeEnabled();
     await expect(canvas.getByText("No paired devices.")).toBeVisible();

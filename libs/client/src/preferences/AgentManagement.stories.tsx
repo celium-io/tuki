@@ -265,7 +265,7 @@ export const WebOnly = meta.story({
   },
   play: async ({ canvas, userEvent }) => {
     const page = within(document.body);
-    await expect(canvas.getByText(/Open Tuki in Electron/)).toBeVisible();
+    await expect(canvas.getByText(/Manage providers in the desktop app/)).toBeVisible();
     await expect(canvas.queryByText("Clean up old versions")).toBeNull();
     await expect(canvas.queryByText("Add account")).toBeNull();
     await expect(canvas.queryByRole("searchbox")).toBeNull();
@@ -359,7 +359,7 @@ export const NoLocalProviders = meta.story({
     );
     await userEvent.click(canvas.getByRole("button", { name: "Refresh" }));
     await expect(window.tuki.agents.detect).toHaveBeenCalledTimes(2);
-    await expect(canvas.getByText(/Add an agent below/)).toBeVisible();
+    await expect(canvas.queryByRole("alert")).toBeNull();
     await userEvent.click(await canvas.findByRole("button", { name: "Install" }));
     await expect(window.tuki.agents.install).toHaveBeenCalledWith("example", "1.2.0");
     await expect(canvas.getByRole("button", { name: "Install" })).toBeEnabled();

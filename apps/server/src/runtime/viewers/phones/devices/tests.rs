@@ -87,7 +87,7 @@ async fn one_unexpired_challenge_can_enrol_exactly_one_device() -> Result<()> {
     let name = if browser { "Browser" } else { "Native" };
     assert_eq!(
         json!(list),
-        json!({"origin":SITE, "devices":[{"id":grant.id, "name":name}]})
+        json!({"origin":SITE, "devices":[{"id":grant.id, "name":name,"online":true}]})
     );
     Ok(())
 }
@@ -115,11 +115,13 @@ async fn only_hashed_access_survives_restart_and_revocation_stops_all_viewers() 
         let reply = db.manage(PhoneAction::Revoke { id: id.clone() }).await?;
         assert_eq!(
             json!(reply.devices),
-            json!([{"id":neighbor.id,"name":"Other"}])
+            json!([{"id":neighbor.id,"name":"Other","online":true}])
         );
     }
     tokio::time::timeout(Duration::from_secs(1), first.revoked()).await?;
     assert!(first.invalid() && second.invalid() && !neighbor.invalid());
+    drop(neighbor);
+    assert_eq!(db.manage(PhoneAction::List).await?.devices[0].online, None);
     drop(db);
     let db = Registry::open(SITE.into(), &file)?;
     assert!(db.login(key, false).await.is_err());

@@ -63,6 +63,7 @@ fn hub(count: usize, rows: usize) -> Arc<Hub> {
         visuals: Mutex::default(),
         merge_reviews: Mutex::default(),
         detached_shells: Default::default(),
+        loopback_clients: Default::default(),
         phones: None,
         hosts: None,
         board_requests: Default::default(),

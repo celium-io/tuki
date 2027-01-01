@@ -43,7 +43,7 @@ import {
 import { useButtonTooltips } from "../app/useButtonTooltips";
 import { useThreadVisits } from "../app/useThreadVisits";
 import { browserName } from "./browserName";
-import { pairingLink } from "./phoneLink";
+import { pairingLink, loopback } from "./phoneLink";
 import mark from "../marks/tuki.svg";
 import { ExpiryWarning } from "./Expiry";
 import { useHost } from "../host/host";
@@ -82,6 +82,7 @@ export function PairPhone(props: PairProps) {
   const [pending, setPending] = useState<"scan" | "connect">();
   const busy = !!pending;
   const link = pairingLink(value, props.browser);
+  const local = props.browser && loopback(location.origin);
   async function run(scan?: () => Promise<string>) {
     if (busy || (!scan && (!link || !name.trim()))) return;
     setPending(scan ? "scan" : "connect");
@@ -113,9 +114,16 @@ export function PairPhone(props: PairProps) {
         <h1>Pair with your computer</h1>
         {props.notice && <p role="status">{props.notice}</p>}
         <p>
-          On your computer, choose{" "}
-          <strong>Settings → Connected devices → Phone access → Pair a phone</strong> or run{" "}
-          <code>tuki pair</code> in a terminal.
+          Open <strong>Settings → Clients</strong> in Tuki Desktop
+          {local ? " on this computer" : " on the host or an authorized linked computer"}. Choose{" "}
+          <strong>
+            {local ? "Pair local browser" : props.browser ? "Pair web browser" : "Pair a phone"}
+          </strong>{" "}
+          or run{" "}
+          <code>
+            {local ? "tuki pair --local" : props.browser ? "tuki pair --workspace" : "tuki pair"}
+          </code>{" "}
+          on the host. Paste the one-use link below within five minutes.
         </p>
         {props.scan && (
           <button

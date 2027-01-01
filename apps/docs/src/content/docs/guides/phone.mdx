@@ -11,7 +11,7 @@ Keep your computer awake and [Tuki running](/desktop-and-web#keep-the-server-run
 
 ## Set up the connection
 
-Phone access is off by default. Use a private HTTPS address only your devices can reach. **Never put Tuki on the public internet or forward the port from the Private Tuki link.**
+Phone access is off by default. Use a private HTTPS address only your devices can reach. **Never put Tuki on the public internet or forward the local browser port.**
 
 For headless computers, [use the CLI](/guides/headless#choose-how-to-connect).
 
@@ -33,7 +33,7 @@ For headless computers, [use the CLI](/guides/headless#choose-how-to-connect).
    & (Read-Host "Full path to Tuki (Beta).exe")
    ```
 
-4. Check the address under **Settings → Connected devices → Phone access**.
+4. Check the address under **Settings → Clients**.
 
 From source, run these instead in the Tuki folder.
 
@@ -51,7 +51,7 @@ Other private proxies need the same [launch settings](/reference/configuration#l
 
 **Only pair a phone you trust.** It can read conversations, send prompts and approve commands that run on your computer.
 
-1. On desktop, choose **Settings → Connected devices → Phone access → Pair a phone**. Keep the one-use code private. It expires after five minutes or when replaced.
+1. On desktop, choose **Settings → Clients → Pair a phone**. Keep the one-use code private. It expires after five minutes or when replaced.
 2. Use your camera or **Scan QR code** (local app builds only). Retry or scan if copying fails.
 3. Verify your computer’s address, enter a **Device name** and tap **Pair device**.
 
@@ -104,7 +104,7 @@ In the native app, tap **Thread options → Read latest reply** or **Read activi
 
 ## Disconnect a device
 
-**Lost your phone?** On desktop, choose **Settings → Connected devices → Phone access → Refresh devices**, then **Revoke → Confirm revoke** for each pairing. Check any work the phone already started. Turning off phone access keeps pairings.
+**Lost your phone?** On desktop, choose **Settings → Clients → Refresh devices**, then **Revoke → Confirm revoke** for each pairing. Check any work the phone already started. Turning off phone access keeps pairings.
 
 <GuideShot src="/images/phone-access.png" width={720} height={520} alt="Desktop Phone access settings with a Revoke button beside the paired device named Workshop phone." />
 

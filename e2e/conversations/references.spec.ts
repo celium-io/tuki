@@ -1,5 +1,5 @@
 import { test } from "../fixtures/desktop.ts";
-import { openBrowserViewer } from "../fixtures/scripted-workspace.ts";
+import { openLocalRenderer } from "../fixtures/scripted-workspace.ts";
 import { expect, type Page, chromium } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -93,7 +93,7 @@ test("open project files by name and attach references with @", async ({
   const browser = await chromium.launch();
   try {
     const web = await browser.newPage();
-    await openBrowserViewer(web, join(root, ".profile"));
+    await openLocalRenderer(web, join(root, ".profile"));
     await expect(web.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
       'Compare @"source/notes here.md" tomorrow',
     );
@@ -213,7 +213,7 @@ test("thread references stay editable and alerts open the originating conversati
       }
       Object.assign(window, { Notification: Alert });
     });
-    await openBrowserViewer(web, join(root, ".profile"));
+    await openLocalRenderer(web, join(root, ".profile"));
     const input = web.getByRole("textbox", { name: "Message", exact: true });
     await expect(web.getByText("Received: Orchard review")).toBeVisible();
     await web.keyboard.press("Control+,");

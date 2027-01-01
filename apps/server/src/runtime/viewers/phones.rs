@@ -91,6 +91,103 @@ impl PhoneEndpoint {
 }
 
 impl Hub {
+    // Verify the listener before replacing a live invitation. A stopped web
+    // process can leave a descriptor pointing at a reused port.
+    async fn local_pairing_origin(&self) -> Option<String> {
+        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+        let path = crate::paths::get().data.as_ref()?.join("web.json");
+        let web: tuki_protocol::RunningWebHost =
+            serde_json::from_slice(&tokio::fs::read(path).await.ok()?).ok()?;
+        let port = reqwest::Url::parse(&self.origin)
+            .ok()?
+            .port_or_known_default()?;
+        let launcher = std::env::var("TUKI_LAUNCHER_PID")
+            .ok()
+            .and_then(|pid| pid.parse().ok());
+        if !web.belongs_to(std::process::id(), port, launcher) || web.instance_id.is_none() {
+            return None;
+        }
+        let pid = web.pid;
+        tokio::task::spawn_blocking(move || {
+            let mut system = System::new().ok()?;
+            let ids = [
+                Pid::from_u32(pid),
+                Pid::from_u32(launcher.unwrap_or(std::process::id())),
+            ];
+            system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&ids),
+                false,
+                ProcessRefreshKind::nothing().without_tasks(),
+            );
+            ids.iter()
+                .all(|id| system.process(*id).is_some())
+                .then_some(())
+        })
+        .await
+        .ok()??;
+        let origin = format!("http://127.0.0.1:{}", web.ready.port);
+        let response = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_millis(1500))
+            .build()
+            .ok()?
+            .head(&origin)
+            .send()
+            .await
+            .ok()?;
+        let headers = response.headers();
+        (response.status().is_success()
+            && web.matches_listener(
+                headers.get_all("x-tuki-host").iter().map(|h| h.as_bytes()),
+                headers
+                    .get_all("x-tuki-instance")
+                    .iter()
+                    .map(|h| h.as_bytes()),
+            ))
+        .then_some(origin)
+    }
+
+    pub(in crate::runtime) async fn manage_clients(
+        &self,
+        action: PhoneAction,
+    ) -> Result<tuki_protocol::PhoneSettings> {
+        if matches!(action, PhoneAction::PairLocal) {
+            let origin = self
+                .local_pairing_origin()
+                .await
+                .ok_or("Start the web client first.")?;
+            let mut reply = self.browser_registry().await?.manage(action).await?;
+            reply.origin = Some(origin);
+            return Ok(reply);
+        }
+        if let Some(registry) = &self.phones {
+            return registry.manage(action).await;
+        }
+        if matches!(action, PhoneAction::List | PhoneAction::Revoke { .. })
+            && let Some(registry) = self.loopback_clients.get()
+        {
+            return registry.manage(action).await;
+        }
+        manage_saved(action).await
+    }
+
+    pub(in crate::runtime) async fn browser_registry(&self) -> Result<&Registry> {
+        if let Some(registry) = &self.phones {
+            return Ok(registry);
+        }
+        self.loopback_clients
+            .get_or_try_init(|| async {
+                let path = crate::paths::get()
+                    .data
+                    .as_ref()
+                    .ok_or("Missing profile.")?
+                    .join("phones.sqlite3");
+                tokio::task::spawn_blocking(move || Registry::open(String::new(), &path)).await?
+            })
+            .await
+    }
+
     pub(in crate::runtime) fn phone_registry(&self) -> Result<&Registry> {
         self.phones
             .as_ref()
@@ -153,7 +250,7 @@ async fn pair(State(h): State<Arc<Hub>>, headers: HeaderMap, body: Bytes) -> Res
     if req.version != PHONE_PROTOCOL_VERSION {
         return StatusCode::NOT_ACCEPTABLE.into_response();
     }
-    if let Some(current) = cookie(&headers)
+    if let Some(current) = cookie(&headers).filter(|device| devices::valid_device(device))
         && registry.login(current, true).await.is_ok()
     {
         return StatusCode::CONFLICT.into_response();
@@ -171,7 +268,7 @@ async fn forget(State(h): State<Arc<Hub>>, headers: HeaderMap) -> Response {
     if origin(&headers) != Some(&registry.origin) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    if let Some(device) = cookie(&headers)
+    if let Some(device) = cookie(&headers).filter(|device| devices::valid_device(device))
         && registry.forget_cookie(device).await.is_err()
     {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
@@ -180,6 +277,7 @@ async fn forget(State(h): State<Arc<Hub>>, headers: HeaderMap) -> Response {
 }
 
 pub(in crate::runtime) enum Client {
+    Loopback,
     Native,
     Browser(Option<String>),
 }
@@ -187,6 +285,18 @@ pub(in crate::runtime) enum Client {
 pub(in crate::runtime) enum Login {
     Device(Grant, Box<ViewerSelection>),
     Paired(String),
+}
+
+pub(in crate::runtime) async fn local_upgrade(
+    State(h): State<Arc<Hub>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if origin(&headers) != Some(&h.origin) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    ws.max_message_size(64 * 1024 * 1024)
+        .on_upgrade(move |socket| viewer(socket, h, Some(Client::Loopback)))
 }
 
 async fn upgrade(State(h): State<Arc<Hub>>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
@@ -215,8 +325,20 @@ impl Registry {
                     selection,
                     ..
                 },
-            ) => Ok(Login::Device(
+            ) if devices::valid_device(&device) => Ok(Login::Device(
                 self.login(device, true).await?,
+                Box::new(selection),
+            )),
+            (Client::Loopback, ViewerHandshake::Pair(pair)) => Ok(Login::Paired(
+                self.redeem(pair.pair, pair.name, true, true).await?,
+            )),
+            (
+                Client::Loopback,
+                ViewerHandshake::Device {
+                    device, selection, ..
+                },
+            ) if devices::valid_device(&device) => Ok(Login::Device(
+                self.login(format!("local:{device}"), true).await?,
                 Box::new(selection),
             )),
             (Client::Native, ViewerHandshake::Pair(pair)) => {

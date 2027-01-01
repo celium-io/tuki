@@ -1,3 +1,4 @@
+import { SettingHelp } from "./SettingHelp";
 import { useEffect, useState } from "react";
 import { Download, FolderOpen, History } from "lucide-react";
 import type { BackupReview, DailyBackup, Platform } from "../platform/platform";
@@ -44,21 +45,18 @@ export function Backups({ api }: { api?: Platform["backups"] }) {
   const busy = checking || !!pending;
   return (
     <section className="prefs-section prefs-backups">
-      <h2>Backup and restore</h2>
-      <p>
-        Save conversation history, drafts, queues, attachments, project paths, settings and
-        scheduled tasks. Project files, agent installations, sign-ins and live sessions stay on this
-        computer.
-      </p>
+      <h2>
+        Backup and restore{" "}
+        <SettingHelp
+          label="backup contents"
+          text="Includes conversations, drafts, queues, attachments, project paths, settings and schedules. Excludes project files, agent installations, sign-ins and live sessions. Sync edits before exporting."
+        />
+      </h2>
       {!api ? (
-        <p>Open Settings in the Tuki desktop app to export, restore or schedule local backups.</p>
+        <p>Manage backups in the desktop app.</p>
       ) : (
         <>
-          <p>
-            Backups are unencrypted and may contain sensitive text and files. Wait for edits on
-            other windows to sync. Choose a local drive. If you replace a backup, Tuki checks the
-            new copy first.
-          </p>
+          <p>Backups are unencrypted. Use a private local drive.</p>
           <div className="prefs-reset">
             <button
               disabled={busy}
@@ -161,15 +159,16 @@ export function Backups({ api }: { api?: Platform["backups"] }) {
           )}
           {error && <p role="alert">{error}</p>}
           <div className="prefs-field">
-            <label htmlFor="daily-backup">
-              Daily local backup
-              <small>
-                Save once per UTC day while the desktop app is running. Remove old copies manually.
-              </small>
+            <span>
+              <label htmlFor="daily-backup">Daily local backup</label>
+              <SettingHelp
+                label="daily backups"
+                text="Saves once per UTC day while the desktop app runs. Remove old copies manually."
+              />
               {daily?.enabled && (
                 <small>{daily.saved ? "Last saved to " + daily.saved : daily.directory}</small>
               )}
-            </label>
+            </span>
             <input
               id="daily-backup"
               type="checkbox"

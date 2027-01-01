@@ -32,8 +32,8 @@ export const WorkspaceTools = meta.story({
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByRole("heading", { name: /This session/ })).toBeVisible();
     await expect(
-      canvas.getByText(/agent may still ask for approval to start a task or wait/),
-    ).toBeVisible();
+      canvas.getByRole("button", { name: "About workspace tools" }),
+    ).toHaveAccessibleDescription(/agent may still ask for approval to start a task or wait/);
     const selected = canvas.getByRole("radio", { name: "On request" });
     await expect(selected).toBeChecked();
     const row = canvas.getByRole("group", { name: "Agent messages" });
@@ -228,7 +228,7 @@ export const PendingWorkspaceTools = meta.story({
   },
   render: accessSettings,
   play: async ({ canvas, userEvent }) => {
-    await expect(canvas.getByText(/only if the agent connects/)).toBeVisible();
+    await expect(canvas.getByText(/Waiting for MCP connection/)).toBeVisible();
     const grant = canvas.getByLabelText("Workspace tools for this session");
     await expect(grant).not.toBeChecked();
     await userEvent.click(grant);
@@ -242,7 +242,7 @@ export const PendingWorkspaceTools = meta.story({
       chats: { demo: { ...chat, pendingWorkspaceTools: { revision: "confirmed", enabled: true } } },
     });
     await waitFor(() => expect(grant).toBeChecked());
-    await expect(canvas.queryByText(/Connected to Tuki’s MCP server/)).toBeNull();
+    await expect(canvas.queryByText(/MCP connected/)).toBeNull();
   },
 });
 export const RevokeWorkspaceTools = meta.story({

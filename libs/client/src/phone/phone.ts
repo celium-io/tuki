@@ -1,5 +1,6 @@
+import { promptPrefix } from "../chat/promptLink";
 import { protect } from "../host/recovery";
-import { codePattern, endpoint, pairingLink } from "./phoneLink";
+import { codePattern, endpoint, pairingLink, loopback } from "./phoneLink";
 import type { PhonePairing } from "@tuki/protocol";
 import { PHONE_PROTOCOL_VERSION } from "@tuki/protocol/constants";
 import { createElement, type ComponentType } from "react";
@@ -48,7 +49,7 @@ async function exchange(origin: string, pair: string, name: string, browser: boo
     pair,
     name,
   } satisfies PhonePairing);
-  if (browser) {
+  if (browser && !loopback(origin)) {
     const response = await fetch("/pair", {
       method: "POST",
       redirect: "error",
@@ -65,7 +66,7 @@ async function exchange(origin: string, pair: string, name: string, browser: boo
     throw new Error(refused);
   }
   return new Promise<string>((resolve, reject) => {
-    const ws = new WebSocket(endpoint(origin));
+    const ws = new WebSocket(endpoint(origin, browser));
     const timer = setTimeout(() => {
       reject(new Error(offline));
       ws.close();
@@ -121,6 +122,9 @@ export async function startPhone(options: Options) {
   const root = createRoot(document.getElementById("root")!);
   const render = (view: React.ReactElement) => root.render(protect(view));
   const browser = !!options.cookie;
+  // Cookies span every port on loopback. Keep this pairing in the browser origin instead.
+  const local = browser && loopback(location.origin);
+  const localKey = "tuki.localPairing";
   let pairedDevice: string | undefined;
   function followNotification(data: { device?: string; threadId?: string }) {
     if (pairedDevice && data?.device === pairedDevice && typeof data.threadId === "string") {
@@ -134,6 +138,9 @@ export async function startPhone(options: Options) {
     });
   const initial = pendingLink ?? options.initialUrl;
   pendingLink = undefined;
+  const invitation =
+    browser && initial && new URL(initial).hash.startsWith("#pair=") ? initial : "";
+  let prompt = browser && initial ? new URL(initial).hash : "";
   let busy = true;
   let generation = 0;
   function showPair(value = "", feedback: { error?: string; notice?: string } = {}) {
@@ -157,8 +164,17 @@ export async function startPhone(options: Options) {
     if (busy || active) return;
     busy = true;
     try {
+      if (local && codePattern.test(localStorage.getItem(localKey) ?? ""))
+        throw new Error(alreadyPaired);
       const device = await exchange(link.origin, link.pair, name, browser);
-      if (!options.cookie) {
+      if (local) {
+        try {
+          localStorage.setItem(localKey, device);
+        } catch {
+          showPair("", { notice: storageFailure });
+          return;
+        }
+      } else if (!options.cookie) {
         try {
           await options.save(JSON.stringify({ origin: link.origin, device }));
         } catch {
@@ -179,7 +195,7 @@ export async function startPhone(options: Options) {
     }
   }
   async function connect(origin: string, device: string, source: "pair" | "resume") {
-    const url = endpoint(origin);
+    const url = endpoint(origin, browser);
     const attempt = ++generation;
     let workspace = false;
     let deadline: number | undefined;
@@ -218,6 +234,8 @@ export async function startPhone(options: Options) {
             if (code === 4401 && !options.cookie) void options.save(null).catch(() => {});
             if (browser && code === 4401) {
               try {
+                if (local && localStorage.getItem(localKey) === device)
+                  localStorage.removeItem(localKey);
                 const saved = Number(localStorage.getItem("tuki.browserExpiry"));
                 const until = deadline ?? saved;
                 if (until > 0 && until <= Date.now()) expired = true;
@@ -228,7 +246,7 @@ export async function startPhone(options: Options) {
               }
             }
             showPair(
-              "",
+              local && !wasActive && source === "resume" ? invitation : "",
               expired
                 ? { notice: "Browser access expired. Pair again to continue." }
                 : code === 4406
@@ -269,7 +287,10 @@ export async function startPhone(options: Options) {
     if (attempt !== generation) return;
     active = true;
     async function forget() {
-      if (options.cookie) {
+      if (local) {
+        await api.remote.request({ type: "phones", action: "forget" });
+        if (localStorage.getItem(localKey) === device) localStorage.removeItem(localKey);
+      } else if (options.cookie) {
         const response = await fetch("/pair", {
           method: "DELETE",
           redirect: "error",
@@ -288,6 +309,13 @@ export async function startPhone(options: Options) {
     }
     if (options.cookie) api.pairedHost = { origin, forget, expires: deadline };
     if (options.cookie && workspace) {
+      if (prompt.startsWith(promptPrefix)) history.replaceState(null, "", "/" + prompt);
+      prompt = "";
+      if (local && document.documentElement.dataset.temporaryPort === "true")
+        reportTo(
+          host,
+          "Tuki’s usual port is busy. Previous private sketches are unavailable at this temporary address. Restart Tuki when the port is free to reopen them.",
+        );
       render(createElement(options.workspace));
       return;
     }
@@ -309,8 +337,10 @@ export async function startPhone(options: Options) {
   }
   try {
     if (options.cookie) {
-      if (initial && new URL(initial).hash.startsWith("#pair=")) return showPair(initial);
-      await connect(location.origin, "", "resume");
+      if (!local && invitation) return showPair(invitation);
+      const device = local ? localStorage.getItem(localKey) : "";
+      if (local && (!device || !codePattern.test(device))) return showPair(invitation);
+      await connect(location.origin, device ?? "", "resume");
       if (active && initial) {
         const hash = new URL(initial).hash;
         if (hash.startsWith("#notification=")) {

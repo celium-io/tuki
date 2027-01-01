@@ -148,7 +148,6 @@ export function Agents() {
     <>
       <section className="prefs-section agent-list">
         <h2 data-setting="accounts">Your agents</h2>
-        {!groups.length && desktop && <p>Add an agent below to start your first conversation.</p>}
         {!shown && feedback}
         {groups.map((group) => {
           const { agent } = group;
@@ -215,7 +214,7 @@ export function Agents() {
         })}
       </section>
       {!desktop ? (
-        <p>Open Tuki in Electron to manage installations, updates and accounts.</p>
+        <p>Manage providers in the desktop app.</p>
       ) : (
         <details
           className="agent-list agent-catalog"

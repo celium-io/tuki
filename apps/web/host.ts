@@ -75,24 +75,22 @@ async function listen(dist: string, api: number, port: number, paired = false) {
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const path = req.url?.split("?", 1)[0] ?? "";
-    if (
-      paired
-        ? path === "/pair" && (req.method === "POST" || req.method === "DELETE")
-        : /^\/visual\/[a-f0-9-]+$/.test(path) && req.method === "GET"
-    ) {
+    if (!paired && req.headers.host === "localhost:" + req.socket.localPort && path === "/") {
+      res.writeHead(302, { Location: local + "/" }).end();
+      return;
+    }
+    if (paired && path === "/pair" && (req.method === "POST" || req.method === "DELETE")) {
       const upstream = request(
         {
           host: loopback,
           port: api,
           method: req.method,
           path,
-          headers: paired
-            ? {
-                origin: req.headersDistinct.origin?.length === 1 ? req.headers.origin! : "",
-                cookie: req.headers.cookie ?? "",
-                "content-type": req.headers["content-type"] ?? "",
-              }
-            : {},
+          headers: {
+            origin: req.headersDistinct.origin?.length === 1 ? req.headers.origin! : "",
+            cookie: req.headers.cookie ?? "",
+            "content-type": req.headers["content-type"] ?? "",
+          },
         },
         (response) => {
           res.writeHead(response.statusCode ?? 502, {
@@ -173,7 +171,7 @@ async function listen(dist: string, api: number, port: number, paired = false) {
     const host = paired && path === "/host";
     const allowed = host
       ? origin === undefined
-      : (path === "/client" || (!paired && /^\/browser\?token=[a-zA-Z0-9._~-]+$/.test(path))) &&
+      : path === "/client" &&
         !!origin &&
         req.headersDistinct.origin?.length === 1 &&
         (paired || origin === local);
@@ -184,7 +182,7 @@ async function listen(dist: string, api: number, port: number, paired = false) {
     const proxy = request({
       host: loopback,
       port: api,
-      path,
+      path: paired ? path : "/paired-client",
       headers: {
         connection: "Upgrade",
         upgrade: "websocket",

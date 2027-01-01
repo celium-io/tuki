@@ -14,6 +14,7 @@ description: "Look up a command for a computer that runs Tuki without a desktop.
 | `tuki serve` | Runs the host in this terminal. Press **Ctrl+C** to stop it. |
 | `tuki status` | Shows the version, address and warnings for the running host. |
 | `tuki doctor` | Checks the profile, runtime, network settings and [Linux browser libraries](/guides/headless#prepare-browser-tabs-on-linux) without downloading a browser. |
+| `tuki pair --local` | Pairs a workspace browser on this computer. |
 | `tuki pair` | Creates a [pairing link](/guides/headless#pair-a-device). |
 | `tuki devices list`, `tuki devices revoke DEVICE_ID` | Lists paired devices with browser expiration dates or disconnects a device. They also work with `tuki serve --local`. |
 | `tuki service install`, `uninstall`, `start`, `stop`, `restart`, `status` | Manages the [background service](/guides/headless#run-at-login). To change the search path it uses, uninstall and install it again. |
@@ -40,7 +41,7 @@ Use `claude`, `codex` or a unique ID such as `registry-example`. **Only add an a
 
 **In development.** Read [what a link shares](/guides/computers) before you create one. Set `TUKI_LINKED_HOSTS=1` before you start each host. The one you share needs a [private HTTPS address](/guides/headless#choose-how-to-connect). Running `tuki serve --local` disables links for that run even if you set `TUKI_LINKED_HOSTS=1`.
 
-1. On the computer you want to share, run `tuki hosts invite` in a private terminal. Add `--control` only if everyone using the other computer may send prompts, approve commands and change files here. The link works once, for five minutes.
+1. On the computer you want to share, run `tuki hosts invite` in a private terminal. Add `--control` only if everyone using the other computer may send prompts, approve commands and change files here. Add `--manage-clients` to let the other desktop pair and revoke any client on this computer. This is independent of `--control`. The link works once, for five minutes.
 2. On the other computer, name it with `tuki hosts rename Desk`. Run `tuki hosts link` and paste the link at the prompt. **It stays visible in that terminal.** Keep it out of the command itself, which your shell may save.
 3. Run `tuki hosts list` to check the connection.
 

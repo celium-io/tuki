@@ -210,6 +210,7 @@ pub async fn routes(
         visuals: Mutex::default(),
         merge_reviews: Mutex::default(),
         detached_shells: Default::default(),
+        loopback_clients: Default::default(),
         phones: phone_endpoint.as_ref().map(|p| p.registry.clone()),
         hosts: if startup.is_some() {
             super::hosts::Hosts::configured()?
@@ -255,6 +256,7 @@ pub async fn routes(
     let local = Router::new()
         .route("/hooks/workflows/{id}", post(workflows::webhook))
         .route("/client", get(upgrade))
+        .route("/paired-client", get(super::phones::local_upgrade))
         .route("/secret", post(agent_tools::secrets::redeem))
         .route("/visual/{id}", get(visual))
         .with_state(hub);

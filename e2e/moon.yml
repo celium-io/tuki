@@ -52,9 +52,21 @@ tasks:
     extends: test
     options:
       cache: true
+  build-renderer:
+    command: vite build renderer
+    deps: [protocol:gen]
+    inputs:
+      - "@group(checks)"
+      - "renderer/index.html"
+      - "/libs/client/src/**/*"
+      - "/libs/client/scripts/**/*"
+      - "/libs/client/package.json"
+      - "/libs/protocol/bindings/**/*"
+      - "/tsconfig.base.json"
+    outputs: ["renderer/dist"]
   run:
     command: node run.ts
-    deps: [desktop:install-chromium, desktop:build, web:build, server:build]
+    deps: [desktop:install-chromium, desktop:build, web:build, server:build, "~:build-renderer"]
     inputs:
       - "@group(harness)"
       - "**/*.spec.ts"

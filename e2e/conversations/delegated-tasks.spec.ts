@@ -180,8 +180,8 @@ test("a delegated model and live task stay visible to the parent while another v
   await expect(tools).toBeEnabled();
   await expect(tools).not.toBeChecked();
   await expect(
-    desktop.getByText(/agent may still ask for approval to start a task or wait/i),
-  ).toBeVisible();
+    desktop.getByRole("button", { name: "About workspace tools" }),
+  ).toHaveAccessibleDescription(/agent may still ask for approval to start a task or wait/);
   await tools.click();
   await expect(tools).toBeChecked();
   await desktop.keyboard.press("Escape");

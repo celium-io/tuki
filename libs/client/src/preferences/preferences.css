@@ -116,19 +116,30 @@
 .prefs-section {
   margin-top: 18px;
 }
-.lab-warning {
-  display: flex;
-  gap: 10px;
-  margin-block: 6px;
-  color: var(--fg);
-}
-.lab-warning svg {
-  margin-top: 2px;
-  color: var(--orange);
-}
 .prefs-lab .prefs-field {
   flex-wrap: nowrap;
-  cursor: pointer;
+}
+.setting-help.icon {
+  display: inline-flex;
+  vertical-align: middle;
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+}
+.setting-help.icon .setting-warning {
+  color: light-dark(#896400, #ffd447);
+  width: 16px;
+  height: 16px;
+}
+.setting-help.icon svg {
+  width: 14px;
+  height: 14px;
+}
+@media (pointer: coarse) {
+  .setting-help.icon {
+    width: 36px;
+    height: 36px;
+  }
 }
 :is(.prefs, .phone-alerts) input[role="switch"] {
   appearance: none;
@@ -217,6 +228,7 @@
   }
 }
 .access-choices,
+.permission-choice,
 .access-choices label {
   display: flex;
   align-items: center;

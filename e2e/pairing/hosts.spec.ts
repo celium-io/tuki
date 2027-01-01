@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { openLinkedHost } from "@tuki/testing/linked-hosts";
 import { test } from "../fixtures/scripted-workspace.ts";
 import { openThreadActions, runShellCommand } from "../fixtures/desktop.ts";
-import { button, openPairingHost, openPhone } from "../fixtures/phone-browser.ts";
+import { button, copyPairingLink, openPairingHost, openPhone } from "../fixtures/phone-browser.ts";
 
 test.use({ ignoreHTTPSErrors: true, trace: "off" });
 
@@ -35,7 +35,7 @@ test("create remote threads from desktop and web in separate checkouts", async (
     });
     const { invitation } = await studio.manage({ action: "inviteControl" });
     await button(desktop, "Settings").click();
-    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+    await desktop.getByRole("button", { name: "Clients", exact: true }).click();
     await desktop.getByLabel(/This host.s name/).fill("Desk");
     await button(desktop, "Save name").click();
     await expect(button(desktop, "Save name")).toBeDisabled();
@@ -178,7 +178,7 @@ test("a desktop invitation works once and revoke disconnects the other server", 
     });
     try {
       await button(desktop, "Settings").click();
-      await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+      await desktop.getByRole("button", { name: "Clients", exact: true }).click();
       const name = desktop.getByLabel("This host’s name");
       await name.fill("Studio");
       await button(desktop, "Save name").click();
@@ -257,7 +257,7 @@ test("only the desktop owner links a host and all viewers lose its list on revoc
       await expect(page.getByRole("heading", { name: "Linked hosts" })).toHaveCount(0);
       await page.getByRole("button", { name: /Back to chat/ }).click();
       await button(desktop, "Settings").click();
-      await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+      await desktop.getByRole("button", { name: "Clients", exact: true }).click();
       await desktop.getByLabel("Private host link").fill(await studio.invite());
       await button(desktop, "Link host").click();
       await expect(button(desktop, "Unlink")).toBeVisible();
@@ -280,7 +280,7 @@ test("only the desktop owner links a host and all viewers lose its list on revoc
         await expect(list.getByText("Survey trail markers")).toHaveCount(0);
       }
       await button(desktop, "Settings").click();
-      await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+      await desktop.getByRole("button", { name: "Clients", exact: true }).click();
       await button(desktop, "Unlink").click();
       await button(desktop, "Confirm unlink").click();
       await expect(button(desktop, "Unlink")).toHaveCount(0);
@@ -313,7 +313,7 @@ test("switching keeps computer order, names reconnects and leaves the composer c
     });
     const { invitation } = await studio.manage({ action: "inviteControl" });
     await button(desktop, "Settings").click();
-    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+    await desktop.getByRole("button", { name: "Clients", exact: true }).click();
     await desktop.getByLabel(/This host.s name/).fill("Desk");
     await button(desktop, "Save name").click();
     await expect(button(desktop, "Save name")).toBeDisabled();
@@ -382,7 +382,7 @@ for (const via of ["thread", "picker"]) {
         await expect.poll(() => child()?.unread).toBe(true);
         const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
         await button(desktop, "Settings").click();
-        await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+        await desktop.getByRole("button", { name: "Clients", exact: true }).click();
         await desktop
           .getByLabel("Private host link")
           .fill(invitation.replace("https://studio.example.org", studio.remote));
@@ -447,7 +447,7 @@ test("Inbox follows a linked request across access changes and reconnects", asyn
         client.getByRole("region", { name: "Needs attention" });
       const link = async (control: boolean) => {
         await button(desktop, "Settings").click();
-        await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+        await desktop.getByRole("button", { name: "Clients", exact: true }).click();
         if (control) {
           await button(desktop, "Unlink").click();
           await button(desktop, "Confirm unlink").click();
@@ -543,7 +543,7 @@ test("an offline host keeps its own review comments available for recovery", asy
     await comment("Review at home");
     const { invitation } = await studio.manage({ action: "inviteControl" });
     await button(desktop, "Settings").click();
-    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+    await desktop.getByRole("button", { name: "Clients", exact: true }).click();
     await desktop.getByLabel(/This host.s name/).fill("Desk");
     await button(desktop, "Save name").click();
     await expect(button(desktop, "Save name")).toBeDisabled();
@@ -624,7 +624,7 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await expect(desktop.locator(".crumb strong")).toHaveText("Local trail");
       await local.fill("Stay on Desk");
       await button(desktop, "Settings").click();
-      await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+      await desktop.getByRole("button", { name: "Clients", exact: true }).click();
       await desktop
         .getByLabel("Private host link")
         .fill(invitation.replace("https://studio.example.org", studio.remote));
@@ -763,6 +763,46 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
     }
   } finally {
     await phone.close();
+    await studio.dispose();
+  }
+});
+
+test("a desktop with client management can pair and revoke on the selected linked host", async ({
+  workspace,
+}) => {
+  const studio = await openLinkedHost("studio", workspace.dir);
+  try {
+    const desktop = await workspace.open(peer, { TUKI_LINKED_HOSTS: "1" });
+    await button(desktop, "Settings").click();
+    await button(desktop, "Clients").click();
+    await desktop.getByLabel("This host’s name").fill("Desk");
+    await button(desktop, "Save name").click();
+    const origin = "https://studio.example.org";
+    const { invitation } = await studio.manage({ action: "inviteManager", control: false });
+    if (!invitation) throw new Error("Missing host invitation");
+    await desktop.getByLabel("Private host link").fill(invitation.replace(origin, studio.remote));
+    await button(desktop, "Link host").click();
+    await button(desktop, "Manage clients").click();
+    await button(desktop, "Pair web browser").click();
+    await expect(
+      desktop.getByRole("img", { name: "Private workspace pairing code" }),
+    ).toBeVisible();
+    const link = new URL(await copyPairingLink(desktop));
+    expect(link.origin).toBe(origin);
+    const paired = await fetch(studio.remote + "/pair", {
+      method: "POST",
+      headers: { origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ version: 1, pair: link.hash.slice(6), name: "Field browser" }),
+    });
+    expect(paired.status).toBe(204);
+    const linked = desktop.locator(".linked-settings");
+    await linked.getByRole("button", { name: "Refresh devices" }).click();
+    await expect(linked.getByText("Field browser")).toBeVisible();
+    await linked.getByRole("button", { name: "Revoke", exact: true }).click();
+    await linked.getByRole("button", { name: "Confirm revoke" }).click();
+    await expect(linked.getByText("Field browser")).toHaveCount(0);
+    expect((await studio.owner.request({ type: "phones", action: "list" })).devices).toEqual([]);
+  } finally {
     await studio.dispose();
   }
 });

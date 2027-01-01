@@ -308,9 +308,10 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
     { page: "sharing", label: "Context Unifier", terms: "skills instructions memories sync" },
     {
       page: "devices",
-      label: "Phone access",
+      label: "Paired clients",
       target: "phones",
-      terms: "pair a phone paired devices revoke refresh copy private link",
+      terms:
+        "web browser localhost phone access connected devices pair a phone paired devices revoke refresh copy private link",
     },
     {
       page: "devices",
@@ -334,7 +335,7 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
       page: "lab" as const,
       label: f.title,
       target: f.setting,
-      terms: "experimental " + f.description,
+      terms: "experimental " + f.description + " " + f.details,
     })),
   ];
   const results = words

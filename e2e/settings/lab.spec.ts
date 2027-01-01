@@ -69,8 +69,19 @@ test("Lab updates open commands and workspace views across desktop and web", asy
       await expect(lab.getByRole("switch", { name, exact: true, checked: false })).toHaveCount(1);
     }
   };
-  await expect(lab).toHaveAccessibleDescription(/experimental.*edit files.*agent credits/);
+  await expect(lab).not.toHaveAccessibleDescription(/agent credits/);
+  for (const name of ["Workflows", "Scheduled tasks"]) {
+    await expect(lab.getByRole("button", { name: name + " warning" })).toHaveAccessibleDescription(
+      /edit files and use agent credits unattended/,
+    );
+  }
   await expectLabOff();
+  await expect(lab.getByText("Run agents and project actions in sequence.")).toBeVisible();
+  await lab.getByRole("button", { name: "Workflows warning" }).tap();
+  await expect(web.getByRole("tooltip")).toContainText("Finish or cancel active runs");
+  await web.keyboard.press("Escape");
+  await expect(web.getByRole("tooltip")).toHaveCount(0);
+  await expect(feature("Workflows")).not.toBeChecked();
   expect(await lab.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await feature("Thread profiler").tap();
   await expect(feature("Thread profiler")).toBeChecked();

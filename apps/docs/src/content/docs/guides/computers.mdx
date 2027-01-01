@@ -14,9 +14,9 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 First start Tuki on both computers with [`TUKI_LINKED_HOSTS=1`](/reference/configuration#launch-settings). The one you want to share also needs a [private HTTPS address](/guides/phone#set-up-the-connection).
 
-1. On the computer you want to share, open **Settings → Connected devices → Linked hosts** and choose **Create private link**. This shares a view-only list.
+1. On the computer you want to share, open **Settings → Clients → Linked hosts** and choose **Create private link**. This shares a view-only list. To let the other desktop issue links and revoke any client here, select **Manage clients** before creating the link. This permission is separate from **Allow control**.
 2. Choose **Copy host link**. Keep it private. It works once, for five minutes.
-3. On the other computer, open **Settings → Connected devices → Linked hosts**, paste the link into **Private host link** and choose **Link host**.
+3. On the other computer, open **Settings → Clients → Linked hosts**, paste the link into **Private host link** and choose **Link host**.
 
 The computer appears in the sidebar as **View only** or **Control**. A link works in one direction. No desktop? [Link them from a terminal](/reference/cli#link-two-hosts).
 
