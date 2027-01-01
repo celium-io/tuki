@@ -113,6 +113,12 @@ Run `moon run root:plan` to inspect the local selection. Separate Moon runs repe
 - A description edit used to supersede the required title check. Keep its skipped job name and concurrency group separate. Test combined edits too. Check that `verify` rejects missing license jobs and missing mutation shards when selected, even when the standalone mutation gate is skipped. Compare a main push with the last successful push so a cancellation cannot drop changes. Test an absent or unrelated baseline and the cumulative diff.
 - Keep Quality concurrency scoped to the event and ref. Superseded runs once queued three `always()` gates after the workers stopped. Verify cancellation alone skips `verify`, `coverage` and `mutations` while a failed dependency still reaches its gate. The final `merge-ready` job uses `always()` to reject incomplete results. Check the worker and gate conditions in `repository/workflows.test.ts` and compare the jobs of consecutive runs on one PR.
 
+### Merge trains
+
+The train once rejected green PRs after the hosted title check was disabled. Read the current title on both sources and drafts and validate it with the [release notes parser](../../../.github/quality/title.ts). Test all five Quality gates without a title job, remove each gate in turn and change the title without a new commit.
+
+GitHub's merge limit does not reduce the number of candidate builds. Use the [batch procedure](../../../DEVELOPMENT.md#batch-reviewed-changes-before-queueing) before queue admission. In the [train tests](../../../.github/quality/repository/merge-train.test.ts), check the parent commits as well as the tree on resume, move a source between selection and publication and simulate a cancelled worker with and without a failed step. A failed final gate alone cannot distinguish cancellation from a failed test. Never report a passing half as success for the original group.
+
 ## 6. Record the evidence
 
 Fill the **Verification** and **Coverage and failure cases** sections of the [PR template](../../../.github/pull_request_template.md) with the following evidence.
