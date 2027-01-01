@@ -504,6 +504,31 @@ impl Hub {
                     .await
                     .map(Reply::ReadContext);
             }
+            Cmd::ReviewSuggestion {
+                thread_id,
+                tracked_id,
+            } => {
+                v.require_selected(&thread_id)?;
+                return self
+                    .review_suggestion(&thread_id, tracked_id.as_deref())
+                    .await
+                    .map(Reply::ReviewSuggestion);
+            }
+            Cmd::SuggestGit {
+                thread_id,
+                tracked_id,
+                revision,
+                kind,
+            } => {
+                v.require_selected(&thread_id)?;
+                let hub = self.clone();
+                v.comparison = Some(Box::pin(async move {
+                    hub.suggest_git(thread_id, tracked_id, revision, kind)
+                        .await
+                        .map(Reply::SuggestGit)
+                }));
+                return Ok(Reply::Empty);
+            }
             Cmd::Github {
                 tracked_id,
                 thread_id,

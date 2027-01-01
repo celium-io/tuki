@@ -7,6 +7,11 @@ use tuki_protocol::{HomePlacement, PreferencePatch, PromptSuggestions};
 
 /// Never send conversation excerpts to a different account after removal or restore.
 pub(super) fn disable_missing_suggestions(prefs: &mut Value, gone: impl Fn(&str) -> bool) {
+    if let PromptSuggestions::Model { provider, .. } = predictions::git_choice(prefs)
+        && gone(&provider)
+    {
+        prefs["gitSuggestions"] = json!(PromptSuggestions::Off);
+    }
     if let PromptSuggestions::Model { provider, .. } = predictions::choice(prefs)
         && gone(&provider)
     {
@@ -54,7 +59,7 @@ pub(super) fn agent_messages(prefs: &Value) -> tuki_protocol::AgentMessages {
 
 pub(super) fn defaults() -> Value {
     json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"provider":"claude","sendKey":"enter","overrides":{},"modelOverrides":{},
-        "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,"agentMessages":tuki_protocol::AgentMessages::OnRequest,
+        "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"gitSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,"agentMessages":tuki_protocol::AgentMessages::OnRequest,
         "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labApps":false,"labThreadProfiler":false,
         "labPinnedPhrases":false,"labHome":false,"homeLayout":[]})
 }
@@ -138,6 +143,7 @@ pub(super) fn loaded(value: &Value) -> Value {
         prefs["theme"] = json!(DEFAULT_THEME);
     }
     prefs["agentMessages"] = json!(agent_messages(&prefs));
+    prefs["gitSuggestions"] = json!(predictions::git_choice(&prefs));
     prefs["promptSuggestions"] = json!(predictions::choice(&prefs));
     // Saved separately from the defaults so a reset keeps the user's phrases.
     if !prefs["pinnedPhrases"].is_array() {
@@ -488,7 +494,10 @@ impl Data {
         {
             return Err("Invalid font size or send shortcut.".into());
         }
-        if let Some(choice) = &changes.prompt_suggestions {
+        for choice in [&changes.prompt_suggestions, &changes.git_suggestions]
+            .into_iter()
+            .flatten()
+        {
             predictions::check_choice(self, choice)?;
         }
         if let Some(layout) = &changes.home_layout {

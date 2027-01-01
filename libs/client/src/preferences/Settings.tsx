@@ -330,9 +330,7 @@ export function Settings({
                 ]}
               />
             </div>
-            <div data-setting="suggest">
-              <SuggestionSettings />
-            </div>
+            <SuggestionSettings />
           </section>
           <div data-setting="dictation">
             <DictationSettings />

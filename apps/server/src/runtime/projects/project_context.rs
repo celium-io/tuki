@@ -70,6 +70,13 @@ pub(in crate::runtime) fn regular(path: &Path) -> Result<Option<fs::File>> {
     Ok(Some(file))
 }
 
+pub(in crate::runtime) fn instructions(project: &str) -> Result<Option<String>> {
+    let Some(dir) = projects::existing_context_dir(project)? else {
+        return Ok(None);
+    };
+    Ok(read(&dir.join(FILES[0]))?.filter(|text| !text.trim().is_empty()))
+}
+
 fn read(path: &Path) -> Result<Option<String>> {
     let Some(file) = regular(path)? else {
         return Ok(None);
@@ -247,13 +254,7 @@ impl Hub {
             let Some(checked) = checked else {
                 return Ok((None, guide));
             };
-            let Some(dir) = projects::existing_context_dir(&checked)? else {
-                return Ok((None, guide));
-            };
-            Ok((
-                read(&dir.join(FILES[0]))?.filter(|text| !text.trim().is_empty()),
-                guide,
-            ))
+            Ok((instructions(&checked)?, guide))
         })
         .await??;
         let mut data = self.data.lock().await;

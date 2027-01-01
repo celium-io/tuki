@@ -204,6 +204,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
+- Stacking commit actions hid the diagnostic after expanding **Show output** in a short split. A visible element can still be clipped by its scroll container. In the [failed commit story](../../../libs/client/src/workspace/WorkspacePanel.stories.tsx), compare the bottom of the first diagnostic with the alert boundary.
 - Branch search once held Windows projects open after restart because Git ran in each project. For primary checkouts, check for a regular `HEAD` and pass the exact Git directory without changing into the project. Run the [nested checkout regression](../../../apps/server/src/runtime/projects/worktrees.rs), the [immediate move after restart](../../../apps/server/tests/integration/projects/worktrees.test.ts) and the [suggestion restart and cleanup test](../../../apps/server/tests/integration/conversations/reply-suggestions.test.ts).
 
 - A collapsed conflict list once authorized replacing a different edit from the one previewed. In the [merge journey](../../../e2e/conversations/merge-conflicts.spec.ts), save a second version before expanding and restore the first before confirming. Check disk and index bytes, then refresh and retry. In the [socket tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), reject the stale preview for every choice, including deletion. Run the merge mutation.
