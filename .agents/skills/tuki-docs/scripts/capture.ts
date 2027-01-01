@@ -563,6 +563,7 @@ const fixtures: Record<string, Fixture> = {
     story: "workspace-client--edit-earlier-message",
     crop: ".message-checkpoint",
   },
+  "fork-worktree": { story: "workspace-client--fork-worktree", crop: ".message-checkpoint" },
   timeline: { story: "workspace-client--timeline", crop: ".dialog" },
   backups: {
     story: "preferences-settings--backup-review",

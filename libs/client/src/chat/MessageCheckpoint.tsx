@@ -1,5 +1,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { WorktreeBase } from "@tuki/protocol";
+import { useHost } from "../host/host";
+import { BranchFields } from "../projects/BranchFields";
 import { delegationNotice, type Entry } from "./history";
 import { useChatActions, useChats, type Conversation } from "./store";
 import { useReadingAttachments } from "./PromptAttachments";
@@ -48,14 +51,48 @@ export function CheckpointDialog({
   chat: Conversation;
   close: () => void;
 }) {
-  const { entry, point, edit } = review;
+  const { entry, point } = review;
+  const [edit, setEdit] = useState(review.edit);
+  const location = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (review.edit && !edit) location.current?.focus();
+  }, [review.edit, edit]);
+  const host = useHost();
   const thread = useChats((s) => s.threads[entry.threadId]);
   const offline = useChats((s) => s.disconnected);
   const reading = useReadingAttachments(entry.threadId);
   const { messageCheckpoint } = useChatActions();
   const [draftRevision] = useState(thread?.draftRevision);
+  const [root] = useState(thread?.workspace);
+  const [isolated, setIsolated] = useState(false);
+  const [branch, setBranch] = useState("");
+  const [bases, setBases] = useState<WorktreeBase[]>();
+  const [selected, setSelected] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!isolated || !root) return;
+    let active = true;
+    void host.platform.remote
+      .request({ type: "worktrees", root, threadId: entry.threadId })
+      .then((list) => {
+        if (!active) return;
+        setBases(list.bases);
+        setSelected(list.bases[0]?.name ?? "");
+        if (!list.bases.length) setError("Create a commit before forking into a new worktree.");
+      })
+      .catch((err: Error) => {
+        if (active) setError(err.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isolated, root, host, entry.threadId]);
+  const base = bases?.find((b) => b.name === selected);
+  const worktree =
+    isolated && root && base && branch.trim() ? { root, base, branch: branch.trim() } : undefined;
   if (!thread || entry.messageId == null) return null;
   const changed =
+    thread.workspace !== root ||
     point.revision !== current?.revision ||
     point.edit !== current.edit ||
     point.fork !== current.fork ||
@@ -84,9 +121,15 @@ export function CheckpointDialog({
   };
   const fork = () => {
     if (!point.fork || changed || offline) return;
+    if (edit) {
+      setEdit(false);
+      return;
+    }
+    if (isolated && !worktree) return;
     close();
     void messageCheckpoint(thread, {
       type: "forkFromHere",
+      worktree,
       point: { ...message, cursorId: point.fork },
     });
   };
@@ -122,11 +165,47 @@ export function CheckpointDialog({
                 including replies, for everyone viewing this thread.
               </>
             ) : entry.type === "user" ? (
-              "Start a new thread in this folder just before this message. The original thread stays unchanged."
+              "Start a new thread just before this message. The original thread stays unchanged."
             ) : (
-              "Start a new thread in this folder with the conversation through this reply. The original thread stays unchanged."
+              "Start a new thread with the conversation through this reply. The original thread stays unchanged."
             )}
           </Dialog.Description>
+          {!edit && !thread.sideChat && (
+            <div className="worktrees checkpoint-folder">
+              <label>
+                Fork location
+                <select
+                  ref={location}
+                  value={isolated ? "worktree" : "here"}
+                  onChange={(event) => {
+                    setBases(undefined);
+                    setError("");
+                    setIsolated(event.target.value === "worktree");
+                  }}
+                >
+                  <option value="here">This folder</option>
+                  <option value="worktree">New worktree</option>
+                </select>
+              </label>
+              {isolated &&
+                (error ? (
+                  <p role="alert">{error}</p>
+                ) : bases ? (
+                  <fieldset>
+                    <BranchFields
+                      branch={branch}
+                      setBranch={setBranch}
+                      bases={bases}
+                      selected={selected}
+                      setRef={setSelected}
+                    />
+                    <p>Starts at the selected commit. Local changes stay in this folder.</p>
+                  </fieldset>
+                ) : (
+                  <p role="status">Reading branches…</p>
+                ))}
+            </div>
+          )}
           <p>
             {entry.type === "user" &&
               "The original message and any attachments will be ready to edit. "}
@@ -148,7 +227,7 @@ export function CheckpointDialog({
             {point.fork && (
               <button
                 className={edit ? "soft-btn" : "primary-btn"}
-                disabled={changed || offline}
+                disabled={changed || offline || (isolated && !worktree)}
                 onClick={fork}
               >
                 {edit ? "Fork instead" : "Fork from here"}

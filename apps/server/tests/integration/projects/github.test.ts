@@ -44,8 +44,15 @@ test("GitHub actions never accept arbitrary repositories or credential-bearing o
   const root = folder;
   const id = primary.views[0].selected;
   git(root, "remote", "set-url", "origin", "https://token@github.com/example/project.git");
-  await assert.rejects(github(id, { type: "project" }), /GitHub origin/);
-  git(root, "remote", "set-url", "origin", "git@github.com:example/project.git");
+  try {
+    await assert.rejects(github(id, { type: "project" }), (error: Error) => {
+      assert.match(error.message, /GitHub destination without credentials/);
+      assert.doesNotMatch(error.message, /token@/);
+      return true;
+    });
+  } finally {
+    git(root, "remote", "set-url", "origin", "git@github.com:example/project.git");
+  }
   assert.equal((await github(id, { type: "project" })).repo, repo);
   await assert.rejects(
     github(id, { type: "list", kind: "issue", page: 1, state: "open" }, "other/project"),

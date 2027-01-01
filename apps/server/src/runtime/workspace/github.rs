@@ -14,6 +14,7 @@ mod cli;
 pub(in crate::runtime) use cli::origin;
 mod draft;
 mod lines;
+mod publish;
 mod read;
 pub(in crate::runtime) use read::{branch_pulls, lookup_pull};
 mod reviews;
