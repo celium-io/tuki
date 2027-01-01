@@ -148,6 +148,7 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
       Object.hasOwn(threads, id) &&
       !threads[id]?.archived &&
       threads[id]?.workspace === threads[selected]?.workspace);
+  const [drag, setDrag] = useState<{ thread: string; id: string }>();
   const [zoom, setZoom] = useState<{ thread: string; id: string }>();
   const current = filterLayout(layout, visible);
   const panes = groups(current);
@@ -170,6 +171,11 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
       ? location(current, zoom.id)
       : undefined;
   if (zoom && !maximized) setZoom(undefined);
+  const moving =
+    !compact && !maximized && drag?.thread === selected && tabs.includes(drag.id)
+      ? drag.id
+      : undefined;
+  if (drag && !moving) setDrag(undefined);
   const only = maximized ?? (compact && active ? front : undefined);
   const shown = (dock: Dock) => !only || only === dock;
   const visibleTabs = [
@@ -315,6 +321,7 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
   }
   function move(id: string, to: Dock, before?: string) {
     returnFocus.current = selected;
+    setDrag(undefined);
     setZoom(undefined);
     cancel();
     setLayouts((all) => ({ ...all, [selected]: moveTab(all[selected] ?? empty, id, to, before) }));
@@ -351,6 +358,8 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     hide,
     only,
     maximized,
+    moving,
+    dragTab: (id?: string) => setDrag(id ? { thread: selected, id } : undefined),
     maximize: (id?: string) => setZoom(id ? { thread: selected, id } : undefined),
     dismiss,
     labelFor: (id: string) => (isTool(id) ? tools[id] : (labels.get(id) ?? title(threads[id]!))),
@@ -782,7 +791,17 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
   const { threads, close, selectTab, labelFor, panes, compact } = panel;
   const { active } = panes[dock];
   const tabs = compact ? panel.tabs : panes[dock].tabs;
+  const index = active ? panes[dock].tabs.indexOf(active) : -1;
   const strip = useRef<HTMLDivElement>(null);
+  const [insertion, setInsertion] = useState<number>();
+  function dropIndex(x: number) {
+    const buttons = strip.current!.querySelectorAll<HTMLElement>(".panel-tab");
+    for (const [position, tab] of buttons.entries()) {
+      const box = tab.getBoundingClientRect();
+      if (x < box.left + box.width / 2) return position;
+    }
+    return buttons.length;
+  }
   function focusTab(index: number) {
     strip.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
   }
@@ -806,7 +825,30 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
   }, [active, tabOrder]);
   return (
     <div className="panel-head row">
-      <div className="panel-tabs" ref={strip}>
+      <div
+        className="panel-tabs"
+        ref={strip}
+        onDragOver={(event) => {
+          if (!panel.moving) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          const strip = event.currentTarget;
+          const box = strip.getBoundingClientRect();
+          if (event.clientX < box.left + 16) strip.scrollLeft -= 12;
+          if (event.clientX > box.right - 16) strip.scrollLeft += 12;
+          setInsertion(dropIndex(event.clientX));
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+            setInsertion(undefined);
+        }}
+        onDrop={(event) => {
+          if (!panel.moving) return;
+          event.preventDefault();
+          setInsertion(undefined);
+          panel.move(panel.moving, dock, tabs[dropIndex(event.clientX)]);
+        }}
+      >
         <div role="tablist" aria-label={dock === "right" ? "Right panel" : "Bottom panel"}>
           {tabs.map((id, index) => {
             const label = labelFor(id);
@@ -815,6 +857,25 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
               <button
                 key={id}
                 className="panel-tab"
+                draggable={!compact && !panel.maximized}
+                data-insertion={
+                  panel.moving && insertion !== undefined
+                    ? insertion === index
+                      ? "before"
+                      : insertion === tabs.length && index === tabs.length - 1
+                        ? "after"
+                        : undefined
+                    : undefined
+                }
+                onDragStart={(event) => {
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("application/x-tuki-panel", "tab");
+                  panel.dragTab(id);
+                }}
+                onDragEnd={() => {
+                  setInsertion(undefined);
+                  panel.dragTab();
+                }}
                 style={{ gridColumn: index + 1 }}
                 role="tab"
                 title={label}
@@ -863,6 +924,18 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
               align="end"
               onCloseAutoFocus={preserveNewFocus}
             >
+              <Menu.Item
+                disabled={index <= 0}
+                onSelect={() => panel.move(active, dock, panes[dock].tabs[index - 1])}
+              >
+                Move left
+              </Menu.Item>
+              <Menu.Item
+                disabled={index >= panes[dock].tabs.length - 1}
+                onSelect={() => panel.move(active, dock, panes[dock].tabs[index + 2])}
+              >
+                Move right
+              </Menu.Item>
               <Menu.Item onSelect={() => panel.move(active, dock === "right" ? "bottom" : "right")}>
                 {dock === "right" ? "Move to bottom" : "Move to right"}
               </Menu.Item>
