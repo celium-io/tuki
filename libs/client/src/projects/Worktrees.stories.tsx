@@ -3,6 +3,7 @@ import type { WorkspaceCommand, WorktreeList } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { localCapabilities } from "../platform/platform";
 import { usePreferences } from "../preferences/store";
+import { BranchFields } from "./BranchFields";
 import { Worktrees } from "./Worktrees";
 import type { Thread } from "../model/model";
 
@@ -110,7 +111,27 @@ export const StaleProposal = meta.story({
   beforeEach() {
     request.mockResolvedValueOnce({ ...list, canMoveDraft: false });
   },
-  play: async ({ userEvent }) => {
+  play: async ({ args, mount, userEvent }) => {
+    const setRef = fn();
+    const fields = await mount(
+      <BranchFields
+        branch="agent/search"
+        setBranch={fn()}
+        bases={[base]}
+        selected=""
+        setRef={setRef}
+      />,
+    );
+    const start = fields.getByLabelText("Start from");
+    await expect(start).toHaveValue("");
+    await expect(setRef).not.toHaveBeenCalled();
+    await userEvent.selectOptions(
+      start,
+      fields.getByRole("option", { name: /Remote · origin\/main/ }),
+    );
+    await expect(setRef).toHaveBeenCalledWith(base.name);
+
+    await mount(<Worktrees {...args} />);
     const dialog = within(document.body);
     const ref = await dialog.findByLabelText("Start from");
     await expect(ref).toHaveValue("");
