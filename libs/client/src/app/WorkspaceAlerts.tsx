@@ -1,4 +1,4 @@
-import { SettingsText } from "../preferences/SettingsLink";
+import { SettingsLink, SettingsText } from "../preferences/SettingsLink";
 import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useChats, useChatActions } from "../chat/store";
@@ -57,7 +57,14 @@ export function useWorkspaceAlerts(openSettings: () => void) {
       <ExpiryWarning expires={host.platform.pairedHost?.expires} />
       {warning && (
         <div className="error-strip" role="alert">
-          <SettingsText text={warning} />
+          {warning.kind === "phone" ? (
+            <span>
+              Phone access couldn’t start.{" "}
+              <SettingsLink page="devices">Connected devices</SettingsLink>
+            </span>
+          ) : (
+            warning.message
+          )}
         </div>
       )}
       {backupError && (

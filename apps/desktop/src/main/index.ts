@@ -19,7 +19,7 @@ import {
 } from "electron";
 import { z } from "zod";
 import { webLink } from "@tuki/client/shared/webLink";
-import type { MarkdownSave } from "@tuki/client/shared/view";
+import type { HostWarning, MarkdownSave } from "@tuki/client/shared/view";
 import icon from "./tuki.png?asset";
 import trayIcon from "./tray.png?asset";
 
@@ -120,7 +120,7 @@ async function main() {
     callback(false),
   );
   let currentWindow: BrowserWindow | undefined;
-  const warn = (message?: string) => currentWindow?.webContents.send("host:warning", message);
+  const warn = (warning?: HostWarning) => currentWindow?.webContents.send("host:warning", warning);
   const background = process.env.TUKI_BACKGROUND_WINDOW === "1";
   let progress: BrowserWindow | undefined;
   let nextProgress = Date.now() + 2000;
@@ -442,7 +442,11 @@ async function main() {
       }
     });
     const show = () => (background ? win.showInactive() : win.show());
-    if (server.stop && process.env.TUKI_REMOTE_ORIGIN && process.env.TUKI_REMOTE_PORT)
+    if (
+      server.stop &&
+      process.env.TUKI_REMOTE_ORIGIN?.trim() &&
+      process.env.TUKI_REMOTE_PORT?.trim()
+    )
       removeTray = installPhoneTray(win, show);
     // The phone tray runs first. Only a window close that stops our server
     // needs confirmation. Programmatic quit (including installers) bypasses it.
