@@ -55,6 +55,7 @@ struct Grant {
 // workspace, browser, or conversation session to fall back to.
 #[derive(Clone)]
 enum Scope {
+    Review(Arc<apps::review::Grant>),
     Workspace(Arc<Grant>),
     App(Arc<apps::Grant>),
 }
@@ -173,6 +174,7 @@ pub async fn endpoint(
     }
     let builder = match state.tools.find(&headers) {
         Some((Scope::App(app), _)) => app.is_builder(),
+        Some((Scope::Review(_), _)) => true,
         Some((Scope::Workspace(_), _)) => false,
         None => return StatusCode::UNAUTHORIZED.into_response(),
     };
@@ -233,6 +235,7 @@ pub async fn endpoint(
         "ping" => Ok(json!({})),
         "tools/list" => {
             let tools = match &grant {
+                Scope::Review(_) => apps::review::definitions(),
                 Scope::Workspace(workspace) => definitions(workspace),
                 Scope::App(app) => Value::Array(app.definitions()),
             };
@@ -245,6 +248,7 @@ pub async fn endpoint(
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             let reply = match &grant {
+                Scope::Review(review) => review.call(name, raw.as_deref(), token),
                 Scope::Workspace(workspace) => {
                     call(&state.browser, workspace, name, arguments).await
                 }

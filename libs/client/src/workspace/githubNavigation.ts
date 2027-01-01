@@ -177,6 +177,7 @@ export function useGithubNavigation(
     link,
     links,
     root: thread?.workspace,
+    reviewRoot: trackedId ? folders?.find((f) => f.id === trackedId)?.path : thread?.workspace,
     defaultBranch: base?.repo === project?.repo ? (base?.branch ?? "") : "",
   };
 }

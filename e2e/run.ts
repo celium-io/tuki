@@ -12,6 +12,7 @@ export function playwrightRuns(args: string[], cpus: number, ci: boolean) {
   if (!wide || cpus < (ci ? 4 : 6)) return [args];
   const timed = String.raw`(?:${[
     "transcript",
+    "unified-diff",
     "readability",
     "session-options",
     "delegated-tasks",

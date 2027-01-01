@@ -712,6 +712,20 @@ test("line discussions validate the selected patch and resolve only the chosen t
     head,
   });
   const path = "src/search.ts";
+  const page = await github(threadId, {
+    type: "reviewLines",
+    id: "12",
+    head,
+    page: 1,
+  });
+  assert.equal(page.files?.[0]?.path, path);
+  assert.match(page.files?.[0]?.patch ?? "", /\+return search\(term\);/);
+  assert.equal(page.next, undefined);
+  await assert.rejects(
+    github(threadId, { type: "reviewLines", id: "12", head, page: 31 }),
+    /changed/,
+  );
+  assert.equal(writes().length, before);
   const target = {
     path,
     line: 10,

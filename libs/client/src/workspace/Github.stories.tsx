@@ -397,6 +397,7 @@ export const EmptyDiscussionLines = meta.story({
   render: () => (
     <div className="gh-panel">
       <LineComment
+        root="/example/project"
         item={item}
         changes={{ rows: [], lines: [], partial: true }}
         review={fn()}

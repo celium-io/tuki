@@ -228,7 +228,7 @@ pub(super) async fn session(
         tokio::task::JoinSet::<crate::runtime::Result<tuki_protocol::WorkspaceReply>>::new();
     let mut git_job: Option<GitJob> = None;
     let mut remote_id = None;
-    let mut comparison: Option<(Value, String, super::PendingReply)> = None;
+    let mut comparison: Option<(Value, String, super::PendingReply, bool)> = None;
     let mut builder: Option<(Value, super::PendingReply)> = None;
     let mut boards = tokio::task::JoinSet::new();
     // Only monitor this viewer's open folder. A disconnected drive must not
@@ -364,7 +364,7 @@ pub(super) async fn session(
             // A paged GitHub read must not stall the viewer. Dropping the
             // future also stops the CLI on disconnect or replacement.
             result = async { comparison.as_mut().expect("pending comparison").2.as_mut().await }, if comparison.is_some() => {
-                let (id, thread, _) = comparison.take().expect("pending comparison");
+                let (id, thread, _, _) = comparison.take().expect("pending comparison");
                 if viewer.check_connected().is_err() { continue; }
                 let reply = match result {
                     _ if thread != viewer.selected => json!({"id":id,"error":"Select this conversation first."}),
@@ -403,6 +403,7 @@ pub(super) async fn session(
                 let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "generateWorkflowKey" | "registerPush" | "hosts"))
                     || (req["command"]["type"] == "terminal" && req["command"]["command"]["type"] == "resume");
                 let private_edit = req["command"]["type"] == "saveProjectContext";
+                let private_review = req["command"]["type"] == "reviewDiff";
                 let forget = req["command"]["type"] == "phones" && req["command"]["action"] == "forget";
                 let command = serde_json::from_value(req["command"].take());
                 if matches!(&command, Ok(Cmd::Apps { action: tuki_protocol::AppCommand::Builder {
@@ -414,7 +415,13 @@ pub(super) async fn session(
                 }
                 // A cancellable action belongs only to the requesting socket. Keep receiving
                 // commands while Git runs, including revocation and a matching cancellation.
+                let reviewing = matches!(&command,Ok(Cmd::ReviewDiff { .. }));
                 match &command {
+                    Ok(Cmd::ReviewDiff { .. } | Cmd::Github {action:tuki_protocol::GithubAction::Trends {..},..})
+                       if comparison.as_ref().is_some_and(|(_,_,_,active)| reviewing || *active) => {
+                        if !send(&mut ws, json!({"id":req["id"],"error":"Wait for the current comparison or review to finish."})).await { break }
+                        continue;
+                    }
                     Ok(Cmd::CancelGit { job }) if git_job.as_ref().and_then(|pending| pending.key.as_ref()) == Some(job) => {
                         let pending = git_job.take().expect("pending Git action");
                         git_tasks.shutdown().await;
@@ -473,6 +480,7 @@ pub(super) async fn session(
                     Err(_) if sensitive => Err("Invalid credential response.".into()),
                     Err(_) if viewer.role.phone().is_some() => Err("Invalid phone command.".into()),
                     Err(_) if private_edit => Err("Invalid project context edit.".into()),
+                    Err(_) if private_review => Err("Invalid workspace command for a diff review.".into()),
                     Err(error) => Err(format!(
                         "Invalid workspace command. Update both clients and restart the server. {error}"
                     ).into()),
@@ -498,7 +506,7 @@ pub(super) async fn session(
                     continue;
                 }
                 if let Some(read) = viewer.comparison.take() {
-                    if let Some((id, _, _)) = comparison.replace((req["id"].take(), viewer.selected.clone(), read))
+                    if let Some((id, _, _, _)) = comparison.replace((req["id"].take(), viewer.selected.clone(), read, reviewing))
                         && !send(&mut ws, json!({"id":id,"error":"Comparison replaced."})).await { break }
                     continue;
                 }

@@ -97,6 +97,7 @@ const illustratedSections: Record<string, string[]> = {
   ],
   "guides/reviews": [
     "start-a-line-discussion",
+    "review-with-an-agent",
     "reply-to-a-review-thread",
     "resolve-a-discussion",
     "review-and-merge",

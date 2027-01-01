@@ -34,6 +34,7 @@ import { usePreferences } from "../preferences/store";
 import type { RepositoryTarget } from "@tuki/protocol";
 import { closeFile, fileLocation, openFile, restoreFiles, saveFiles } from "./fileTabs";
 import { useDiffReview } from "./DiffReview";
+import { DiffViewer } from "./DiffViewer";
 import { canReview, groupChanges, reviewOrder } from "./diffProgress";
 import { useDiffProgress } from "./useDiffProgress";
 import { revealTab } from "../revealTab";
@@ -598,6 +599,31 @@ function Changes(
     setNotice({ text: "Added comments to your draft. Review the message before sending." }),
   );
   const [collapsed, setCollapsed] = useState(new Set<string>());
+  const [all, setAll] = useState(false);
+  const sources = useMemo(
+    () =>
+      filteredReview.map(({ path, revision }) => ({
+        path,
+        revision,
+        async load() {
+          const page = await host.platform.workspace.query(
+            root,
+            { type: "document", path, revision },
+            repository,
+          );
+          if (page.type !== "document" || page.path !== path || page.comparison || page.warning)
+            throw Error();
+          let patch = page.text;
+          if (revision === "untracked" && patch) {
+            const lines = patch.replace(/\n$/, "").split("\n");
+            patch =
+              "@@ -0,0 +1," + lines.length + " @@\n" + lines.map((text) => "+" + text).join("\n");
+          }
+          return { patch, version: page.version };
+        },
+      })),
+    [filteredReview, host, root, repository],
+  );
   const rows = useMemo(() => {
     if (page?.type !== "changes") return [];
     return (["working", "staged", "untracked"] as const).flatMap((group) => {
@@ -807,86 +833,121 @@ function Changes(
           </>
         }
       >
-        {page?.type === "document"
-          ? doc.view
-          : page?.type === "changes" && (
-              <>
-                {editRepository && page.changes.length > 0 && (
-                  <Commit
-                    page={page}
-                    message={message}
-                    setMessage={setMessage}
-                    busy={busy}
-                    run={run}
-                  />
-                )}
-                {manageHost && !page.blocked && page.changes.length > 0 && (
-                  <div className="ws-bulk">
-                    {(["stageAll", "unstageAll"] as const).map((type) => {
-                      const files = page.changes.filter(
-                        (item) => (item.revision === "staged") === (type === "unstageAll"),
-                      );
-                      const paths = files.map((item) => item.path);
-                      const versions = files.flatMap((item) =>
-                        item.version ? [item.version] : [],
-                      );
-                      return (
-                        paths.length > 0 && (
-                          <button
-                            className="soft-btn"
-                            key={type}
-                            disabled={
-                              busy || (type === "stageAll" && versions.length !== paths.length)
-                            }
-                            onClick={() =>
-                              void run(
-                                type === "stageAll" ? { type, paths, versions } : { type, paths },
-                              )
-                            }
-                          >
-                            {type === "stageAll" ? "Stage all" : "Unstage all"} ({paths.length})
-                          </button>
-                        )
-                      );
-                    })}
-                  </div>
-                )}
-                <Filter label="Filter changes" filter={filter} setFilter={setFilter} />
-                <div className="ws-list" ref={list}>
-                  {rows.length > 100 ? (
-                    <div style={{ height: virtual.getTotalSize(), position: "relative" }}>
-                      {virtual.getVirtualItems().map((item) => (
-                        <div
-                          key={item.key}
-                          data-index={item.index}
-                          ref={virtual.measureElement}
-                          style={{
-                            position: "absolute",
-                            width: "100%",
-                            top: 0,
-                            transform: "translateY(" + item.start + "px)",
-                          }}
+        {page?.type === "document" ? (
+          doc.view
+        ) : page?.type === "changes" && all && sources.length ? (
+          <DiffViewer
+            files={sources}
+            allFiles={reviewFiles}
+            scope="Local changes"
+            root={root}
+            target={repository}
+            close={() => setAll(false)}
+            comment={review.openLine}
+            comments={review.count}
+            viewed={(file, version) => {
+              const current = filteredReview.find(
+                (f) => f.path === file.path && f.revision === file.revision,
+              );
+              return (
+                current &&
+                version && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={progress.checking || busy}
+                      checked={progress.viewed(current)}
+                      onChange={() => void progress.toggle(current, version)}
+                    />
+                    Viewed
+                  </label>
+                )
+              );
+            }}
+          />
+        ) : (
+          page?.type === "changes" && (
+            <>
+              {editRepository && page.changes.length > 0 && (
+                <Commit
+                  page={page}
+                  message={message}
+                  setMessage={setMessage}
+                  busy={busy}
+                  run={run}
+                />
+              )}
+              {manageHost && !page.blocked && page.changes.length > 0 && (
+                <div className="ws-bulk">
+                  {(["stageAll", "unstageAll"] as const).map((type) => {
+                    const files = page.changes.filter(
+                      (item) => (item.revision === "staged") === (type === "unstageAll"),
+                    );
+                    const paths = files.map((item) => item.path);
+                    const versions = files.flatMap((item) => (item.version ? [item.version] : []));
+                    return (
+                      paths.length > 0 && (
+                        <button
+                          className="soft-btn"
+                          key={type}
+                          disabled={
+                            busy || (type === "stageAll" && versions.length !== paths.length)
+                          }
+                          onClick={() =>
+                            void run(
+                              type === "stageAll" ? { type, paths, versions } : { type, paths },
+                            )
+                          }
                         >
-                          {row(item.index)}
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    rows.map((_, i) => row(i))
-                  )}
-
-                  {!rows.length && (
-                    <p className="ws-message">
-                      {page.blocked && !page.changes.length
-                        ? page.blocked
-                        : filter
-                          ? "No matching files."
-                          : "No local changes."}
-                    </p>
-                  )}
+                          {type === "stageAll" ? "Stage all" : "Unstage all"} ({paths.length})
+                        </button>
+                      )
+                    );
+                  })}
                 </div>
-              </>
-            )}
+              )}
+              <Filter label="Filter changes" filter={filter} setFilter={setFilter} />
+              {!!sources.length && (
+                <button className="soft-btn" onClick={() => setAll(true)}>
+                  View all diffs
+                </button>
+              )}
+              <div className="ws-list" ref={list}>
+                {rows.length > 100 ? (
+                  <div style={{ height: virtual.getTotalSize(), position: "relative" }}>
+                    {virtual.getVirtualItems().map((item) => (
+                      <div
+                        key={item.key}
+                        data-index={item.index}
+                        ref={virtual.measureElement}
+                        style={{
+                          position: "absolute",
+                          width: "100%",
+                          top: 0,
+                          transform: "translateY(" + item.start + "px)",
+                        }}
+                      >
+                        {row(item.index)}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  rows.map((_, i) => row(i))
+                )}
+
+                {!rows.length && (
+                  <p className="ws-message">
+                    {page.blocked && !page.changes.length
+                      ? page.blocked
+                      : filter
+                        ? "No matching files."
+                        : "No local changes."}
+                  </p>
+                )}
+              </div>
+            </>
+          )
+        )}
       </Panel>
     </section>
   );

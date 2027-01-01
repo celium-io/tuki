@@ -9,6 +9,8 @@ import { GitHelp } from "./GitHelp";
 import { WorkspacePanel } from "./index";
 import { CodeCheckpoints } from "./CodeCheckpoints";
 import { PatchExcerpt } from "./PatchExcerpt";
+import { DiffViewer } from "./DiffViewer";
+import { turnDiffSources } from "./diffRows";
 
 import { useState } from "react";
 import { HostContext, localHost, createHost } from "../host/host";
@@ -184,6 +186,43 @@ export const EmptyCheckpoints = meta.story({
       await body().findByText(/Direct agent edits, shell commands and new files/),
     ).toBeVisible();
     await expect(body().queryByRole("button", { name: "Restore file" })).toBeNull();
+  },
+});
+
+export const TurnComparison = meta.story({
+  tags: ["phone"],
+  render: () => (
+    <div className="ws-panel" style={{ height: 480 }}>
+      <DiffViewer
+        root={root}
+        scope="Turn 1"
+        files={turnDiffSources("Turn 1", [working, extra], async (path) => ({
+          path,
+          binary: false,
+          before:
+            path === working.path
+              ? "Directions for visitors to the lakeside garden and the accessible entrance\nLake\n"
+              : null,
+          after:
+            path === working.path
+              ? "Directions for visitors to the lakeside garden and the accessible entrance\nGarden\n"
+              : "Add directions\n",
+        }))}
+      />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const diff = canvas.getByRole("region", { name: "Changed lines" });
+    await expect(await within(diff).findByText("+Garden")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Split" }));
+    await expect(await within(diff).findByText("+Add directions")).toBeVisible();
+    await waitFor(() => {
+      const context = within(diff).getByText(/Directions for visitors/);
+      const change = within(diff).getByText("+Garden");
+      expect(change.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        context.getBoundingClientRect().bottom - 1,
+      );
+    });
   },
 });
 

@@ -6,6 +6,13 @@ use crate::runtime::{
 use tuki_protocol::{ProjectList, WorkspaceCommand as Cmd, WorkspaceReply as Reply};
 
 impl Viewer {
+    fn require_local_review(&self) -> Result<()> {
+        if !matches!(self.role, ViewerRole::Owner | ViewerRole::Local) {
+            return Err("Review changes on the host.".into());
+        }
+        Ok(())
+    }
+
     fn require_selected(&self, thread_id: &str) -> Result<()> {
         if self.selected != thread_id {
             return Err("Selected conversation changed.".into());
@@ -461,6 +468,74 @@ impl Hub {
                     .contexts(&v.selected, &thread_id, &provider, Some(id))
                     .await
                     .map(Reply::ReadContext);
+            }
+            Cmd::DiffReviewers => {
+                v.require_local_review()?;
+                return Ok(Reply::DiffReviewers(crate::mcp::apps::agents(
+                    &self.app,
+                    &self.data.lock().await.agents,
+                )));
+            }
+            Cmd::ReviewDiff {
+                thread_id,
+                destination,
+                project,
+                reviewer,
+                model,
+                instructions,
+                lines,
+            } => {
+                v.require_local_review()?;
+                v.require_selected(&thread_id)?;
+                let mut data = self.data.lock().await;
+                let selection = crate::mcp::apps::Selection::resolve(
+                    &self.app,
+                    &data.agents,
+                    &reviewer,
+                    &model,
+                )?;
+                let report_id = destination.clone();
+                let validate = move |data: &mut crate::runtime::Data| -> Result<()> {
+                    let parent = data.thread(&thread_id)?;
+                    if parent.meta.workspace != project || parent.meta.fields["archived"] == true {
+                        return Err("The review project changed.".into());
+                    }
+                    let target = data.thread(&destination)?;
+                    if target.meta.workspace != project
+                        || target.meta.fields["archived"] == true
+                        || (destination != thread_id
+                            && (target.meta.fields["parentId"] != thread_id
+                                || target.meta.fields["sideChat"] != true))
+                    {
+                        return Err("The review destination changed.".into());
+                    }
+                    Ok(())
+                };
+                validate(&mut data)?;
+                drop(data);
+                let hub = self.clone();
+                v.comparison = Some(Box::pin(async move {
+                    let (answer, findings) =
+                        crate::mcp::apps::review::run(&hub.app, selection, instructions, lines)
+                            .await?;
+                    let mut data = hub.data.lock().await;
+                    validate(&mut data)?;
+                    let thread = data.thread(&report_id)?;
+                    let mut text = format!("Review by {reviewer} ({model})\n{answer}");
+                    for finding in &findings {
+                        text.push_str(&format!(
+                            "\n{}:{} · {} · {}",
+                            finding.file,
+                            finding.line,
+                            serde_json::json!(finding.severity),
+                            finding.finding
+                        ));
+                    }
+                    thread.save_review(&hub.store, text).await?;
+                    hub.notify();
+                    Ok(Reply::ReviewDiff(findings))
+                }));
+                return Ok(Reply::Empty);
             }
             Cmd::Github {
                 tracked_id,

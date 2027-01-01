@@ -344,6 +344,9 @@ function GithubPanel({
                   extra={output?.type === "text" ? output.text : undefined}
                   lineEditor={
                     <LineComment
+                      root={nav.reviewRoot ?? ""}
+                      target={trackedId ? { threadId, id: trackedId } : undefined}
+                      reload={output?.type === "lines" ? output.reload : undefined}
                       item={detail.item}
                       changes={output?.type === "lines" ? output.lines : undefined}
                       draft={lineDraft}

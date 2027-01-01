@@ -207,11 +207,7 @@ pub(super) async fn prepare(repo: &str, change: GithubWrite) -> Result<Mutation>
             body,
         } => {
             comment(&body)?;
-            if !lines::changed(repo, &id, &head)
-                .await?
-                .lines
-                .contains(&target)
-            {
+            if !lines::contains(repo, &id, &head, &target).await? {
                 return Err(CHANGED.into());
             }
             return Ok(Mutation::Start {

@@ -1,0 +1,235 @@
+.diff-viewer {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 13px;
+  container-type: inline-size;
+}
+.dialog .diff-viewer {
+  height: min(62dvh, 680px);
+  flex: none;
+}
+.dv-tools,
+.dv-header,
+.dv-header button,
+.dv-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dv-tools,
+.dv-actions {
+  flex-wrap: wrap;
+}
+.dv-tools,
+.dv-header {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.diff-viewer button {
+  color: inherit;
+  cursor: pointer;
+  min-height: 28px;
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+.diff-viewer button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.diff-viewer button:enabled:hover,
+.diff-viewer button[aria-pressed="true"],
+.diff-viewer button[aria-current="true"] {
+  background: var(--hover);
+}
+.dv-tools button[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--accent);
+}
+.dv-scroll,
+.dv-files,
+.dv-review {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.dv-scroll {
+  flex: 1;
+  min-height: 84px;
+  overflow-anchor: none;
+}
+.dv-files,
+.dv-review {
+  max-height: 45%;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.dv-files button {
+  display: block;
+  text-align: start;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.dv-files input,
+.dv-review textarea,
+.dv-review select {
+  color: var(--fg);
+  background: var(--bg);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  max-width: 100%;
+}
+.dv-review label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.dv-review textarea {
+  width: 100%;
+}
+.dv-review p {
+  margin: 4px 0 8px;
+  overflow-wrap: anywhere;
+}
+.dv-review fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.dv-content {
+  position: relative;
+  font: 12px/1.6 var(--mono, monospace);
+}
+.dv-item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+.dv-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+.dv-header {
+  background: var(--bg);
+  font: 13px/1.4 system-ui;
+  width: 100cqi;
+  box-sizing: border-box;
+  position: sticky;
+  left: 0;
+}
+.dv-header button {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+}
+.dv-header svg {
+  flex: none;
+}
+.dv-header bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.dv-header small,
+.dv-number {
+  color: var(--muted);
+}
+.dv-line[data-split="true"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dv-line[data-split="true"] > :last-child {
+  border-left: 1px solid var(--line);
+}
+.dv-cell {
+  display: flex;
+  gap: 4px;
+  padding: 2px 6px;
+  min-width: 0;
+  align-items: flex-start;
+}
+.dv-cell[data-change="+"] {
+  background: color-mix(in srgb, light-dark(#13816b, #69dfcd) 13%, transparent);
+}
+.dv-cell[data-change="-"] {
+  background: color-mix(in srgb, light-dark(#a45413, #f7b865) 14%, transparent);
+}
+.dv-cell code {
+  color: var(--fg);
+  font: inherit;
+  tab-size: 4;
+  white-space: pre;
+}
+.dv-content[data-wrap="true"] .dv-cell code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.dv-number {
+  user-select: none;
+  text-align: right;
+  min-width: 4ch;
+}
+.diff-viewer .dv-comment {
+  padding: 0;
+  min-height: 20px;
+  min-width: 24px;
+  color: var(--muted);
+}
+.dv-finding {
+  padding: 8px 12px;
+  font: 13px/1.5 system-ui;
+  border-inline-start: 3px solid var(--accent);
+  overflow-wrap: anywhere;
+}
+.dv-finding p {
+  margin: 4px 0 8px;
+}
+.dv-severity {
+  text-transform: capitalize;
+  color: var(--orange);
+}
+.dv-actions button {
+  background: var(--raised);
+  border: 1px solid var(--line);
+}
+.dv-finding {
+  background: var(--surface);
+}
+.dv-cell code {
+  font-variant-ligatures: none;
+}
+.dv-hidden {
+  width: 100%;
+  background: var(--hover);
+}
+@media (pointer: coarse) {
+  .diff-viewer button,
+  .diff-viewer .dv-comment {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .diff-viewer input,
+  .diff-viewer textarea,
+  .diff-viewer select {
+    font-size: 16px;
+  }
+}
+@media (forced-colors: active) {
+  .dv-tools button[aria-pressed="true"] {
+    outline: 1px solid Highlight;
+  }
+  .diff-viewer button:focus-visible {
+    outline: 2px dashed ButtonText;
+  }
+}
