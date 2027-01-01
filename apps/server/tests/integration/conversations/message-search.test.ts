@@ -89,3 +89,103 @@ test("project search returns only message excerpts in the selected working folde
   assert.match(draft, /user: South Ridge/);
   assert.doesNotMatch(draft, /hidden ridge/);
 });
+
+test("scoped search pages visible messages and distinguishes metadata from messages", async (t) => {
+  const client = await connect();
+  const { root } = await client.request({ type: "projects" });
+  using project = mkdtempDisposableSync(join(tmpdir(), "tuki-atlas-"));
+  async function seed(fields: Record<string, unknown>, count: number) {
+    const id = crypto.randomUUID();
+    await client.request({
+      type: "importThread",
+      data: {
+        thread: { id, workspace: root, provider: "claude", title: "Field notes", ...fields },
+        entries: Array.from({ length: count }, (_, position) => ({
+          position,
+          threadId: id,
+          type: "user",
+          text: "footbridge " + position,
+        })),
+        usage: [],
+      },
+    });
+    return id;
+  }
+  const local = await seed({}, 40);
+  const parent = await seed({ workspace: project.path, title: "Alpine maps" }, 1);
+  const side = await seed(
+    {
+      workspace: project.path,
+      parentId: parent,
+      sideChat: true,
+      archived: true,
+      githubLinks: [
+        {
+          kind: "pull",
+          repo: "example/trails",
+          id: "42",
+          title: "Map legend",
+          revision: "1",
+          watching: false,
+          status: "open",
+        },
+      ],
+    },
+    81,
+  );
+  await client.request({ type: "thread", threadId: local, action: { type: "selectThread" } });
+  await t.waitFor(() => assert.equal(client.views.at(-1)?.selected, local));
+  const search = {
+    type: "searchThreads",
+    threadId: local,
+    root,
+    scope: "project",
+    query: "footbridge",
+  } as const;
+  const page = await client.request(search);
+  assert.equal(page.hits.length, 40);
+  assert.ok(page.hits.every((hit) => hit.threadId === local));
+  assert.equal(page.next, undefined);
+  const other = await client.request({ ...search, scope: "all", query: "Alpine" });
+  assert.deepEqual(other.hits, [
+    { threadId: parent, source: { kind: "title" }, excerpt: "Alpine maps" },
+  ]);
+  const archived = { ...search, scope: "archived" } as const;
+  const first = await client.request(archived);
+  assert.equal(first.hits.length, 40);
+  assert.ok(first.next);
+  const secondViewer = await connect(local);
+  t.after(() => secondViewer.close());
+  await assert.rejects(secondViewer.request({ ...archived, cursor: first.next }), /Search changed/);
+  await assert.rejects(client.request({ ...search, cursor: first.next }), /Search changed/);
+  await assert.rejects(
+    client.request({ ...archived, query: "legend", cursor: first.next }),
+    /Search changed/,
+  );
+  const second = await client.request({ ...archived, cursor: first.next });
+  assert.ok(second.next);
+  await assert.rejects(client.request({ ...archived, cursor: first.next }), /Search changed/);
+  const last = await client.request({ ...archived, cursor: second.next });
+  assert.equal(last.next, undefined);
+  assert.deepEqual(
+    [...first.hits, ...second.hits, ...last.hits],
+    Array.from({ length: 81 }, (_, i) => ({
+      threadId: side,
+      source: { kind: "message", position: 80 - i },
+      excerpt: "footbridge " + (80 - i),
+    })),
+  );
+  for (const query of ["#42", "map legend"]) {
+    const pull = await client.request({ ...archived, query });
+    assert.deepEqual(pull.hits, [
+      { threadId: side, source: { kind: "pullRequest" }, excerpt: "example/trails#42 Map legend" },
+    ]);
+  }
+  await assert.rejects(
+    client.requestRaw({ ...search, scope: "everything" }),
+    /Invalid workspace command/,
+  );
+  await assert.rejects(client.requestRaw({ ...search, cursor: 3 }), /Invalid workspace command/);
+  await assert.rejects(client.request({ ...search, threadId: parent }), /changed/);
+  await assert.rejects(client.request({ ...search, root: project.path }), /changed/);
+});

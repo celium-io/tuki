@@ -243,6 +243,7 @@ workspace_replies! {
     Hosts: HostSettings,
     Phones: PhoneSettings,
     SearchMessages: Vec<MessageMatch>,
+    SearchThreads: ThreadSearchPage,
     TaskGraph: TaskGraph,
     HostResources: HostResources,
     DraftTask: String,
