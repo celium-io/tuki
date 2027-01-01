@@ -46,6 +46,9 @@ export interface Native {
   openExternal(url: string): Promise<void>;
   chooseFolder(): Promise<string | undefined>;
   exportThread(content: string): Promise<MarkdownSave>;
+  copyImage?: import("./platform").Platform["copyImage"];
+  saveFile?: import("./platform").Platform["saveFile"];
+  localFiles?: import("./platform").Platform["localFiles"];
   saveAttachment?: import("./platform").Platform["saveAttachment"];
   visual(html: string): Promise<string>;
   releaseVisual(url: string): Promise<void>;

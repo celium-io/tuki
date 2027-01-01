@@ -689,7 +689,8 @@ export const ScreenshotAttached = meta.story({
       "Element · Viewport 390 × 200 CSS px · 100% zoom\nLabel Thursday.",
       { name: "Element.png", mimeType: "image/png", data: src.split(",")[1] },
     );
-    await expect(marked.querySelector("img")).toHaveAttribute("src", src);
+    const preview = canvas.getByRole("button", { name: "Preview Element.png" });
+    await expect(preview.querySelector("img")).toHaveAttribute("src", src);
     await userEvent.click(marked);
     await expect(canvas.queryByRole("dialog")).toBeNull();
 
@@ -697,7 +698,7 @@ export const ScreenshotAttached = meta.story({
     const page = canvas.getByLabelText<HTMLCanvasElement>("Page");
     await checkFrame(page);
     await userEvent.click(attach);
-    const thumbnail = await canvas.findByRole("button", { name: "Remove image, Pasted image" });
+    const thumbnail = await canvas.findByRole("button", { name: "Preview Pasted image" });
     await expect(thumbnail).toHaveTextContent("Pasted image");
     await expect(capture).toHaveBeenCalledExactlyOnceWith(tab.id);
     const url = chart().toDataURL();

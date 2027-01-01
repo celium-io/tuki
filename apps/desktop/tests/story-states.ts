@@ -1039,7 +1039,7 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-browser--capturing":
       return expect(button("Capturing screenshot")).toBeDisabled();
     case "workspace-browser--screenshot-attached":
-      return expect(button("Remove image, Pasted image").locator("img")).toHaveAttribute(
+      return expect(button("Preview Pasted image").locator("img")).toHaveAttribute(
         "src",
         /^data:image\/png;base64,.+/,
       );
@@ -1205,7 +1205,7 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(page.locator(".welcome h1 button")).toBeEnabled();
     case "workspace-client--unsupported-attachment":
       return expect(alert).toContainText(
-        "Choose an image, audio clip, text document, JSON or PDF.",
+        "Choose a picture, video, audio clip, text document, CSV, JSON or PDF.",
       );
     case "workspace-client--more-suggestions":
       await expect(button("Thread options")).toBeVisible();

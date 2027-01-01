@@ -106,6 +106,18 @@ const api: Native = {
     ipcRenderer.invoke("agents:automatic", installId, enabled, enabled ? colorScheme() : undefined),
   browser: browserApi,
   exportThread: (content) => ipcRenderer.invoke("thread:export", content),
+  localFiles: {
+    editors: () => ipcRenderer.invoke("files:editors"),
+    revealLabel:
+      process.platform === "win32"
+        ? "Show in Explorer"
+        : process.platform === "darwin"
+          ? "Show in Finder"
+          : "Show in file manager",
+    open: (input) => ipcRenderer.invoke("files:open", input),
+  },
+  copyImage: (bytes) => ipcRenderer.invoke("files:copy-image", bytes),
+  saveFile: (name, bytes) => ipcRenderer.invoke("files:save", name, bytes),
   saveAttachment: (extension, data) => ipcRenderer.invoke("attachment:save", extension, data),
   visual: (html) => ipcRenderer.invoke("visual:create", html),
   releaseVisual: (url) => ipcRenderer.invoke("visual:release", url),

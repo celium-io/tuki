@@ -1,3 +1,5 @@
+import { DocumentAttachment } from "../media/DocumentAttachment";
+import { Media, playable } from "../media/Media";
 import { FileText, LoaderCircle, X } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import { createStore } from "zustand";
@@ -16,6 +18,9 @@ export const supported = [
   "audio/webm",
   "audio/ogg",
   "audio/mp4",
+  "video/mp4",
+  "video/webm",
+  "text/csv",
   "text/plain",
   "text/markdown",
   "application/json",
@@ -66,7 +71,7 @@ export function useAttachments(thread: Thread, images: Conversation["images"]) {
     const files = Array.from(list);
     if (!files.length) return false;
     if (files.some((file) => !supported.includes(file.type))) {
-      host.report("Choose an image, audio clip, text document, JSON or PDF.");
+      host.report("Choose a picture, video, audio clip, text document, CSV, JSON or PDF.");
       return false;
     }
     const prior = reads.getState().batches.filter((batch) => batch.id === id);
@@ -158,20 +163,25 @@ export const PromptAttachments = memo(function PromptAttachments({
     <div className="attachments">
       {images.map((image, index) => {
         const remove = () => void removeImage(id, image.id);
-        if (image.mimeType.startsWith("image/")) {
+        if (playable(image.mimeType)) {
           const name = image.name || "Pasted image";
           return (
-            <button
-              className="attachment"
-              key={image.id}
-              onClick={remove}
-              aria-label={"Remove image, " + name}
-              title={"Remove " + name}
-            >
-              <img src={imageUrl(image)} alt="" />
-              <bdi>{name}</bdi>
-              <X />
-            </button>
+            <div className="attachment draft-file" key={image.id}>
+              <Media file={image} group={images} alt={name}>
+                {image.mimeType.startsWith("image/") && <img src={imageUrl(image)} alt="" />}
+                <bdi>{name}</bdi>
+              </Media>
+              <button
+                type="button"
+                onClick={remove}
+                aria-label={
+                  (image.mimeType.startsWith("video/") ? "Remove video, " : "Remove image, ") + name
+                }
+                title={"Remove " + name}
+              >
+                <X />
+              </button>
+            </div>
           );
         }
         const name = image.name || image.mimeType;
@@ -206,6 +216,7 @@ export const PromptAttachments = memo(function PromptAttachments({
               </bdi>
               {open && <small> {details}</small>}
             </button>
+            {open && <DocumentAttachment file={image} />}
             <button type="button" aria-label={label} title={label} onClick={remove}>
               <X />
             </button>

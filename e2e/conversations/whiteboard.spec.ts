@@ -160,7 +160,8 @@ async function openThread(page: Page, title: string) {
     .click();
   await expect(page.locator(".center .crumb strong")).toHaveText(title);
 }
-const pictureData = (page: Page) => picture(page).locator("img").getAttribute("src");
+const pictureData = (page: Page) =>
+  button(page, "Preview Whiteboard.png").locator("img").getAttribute("src");
 
 test("the browser reopens its private drawing after a restart and a busy port", async ({
   workspace,

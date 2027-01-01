@@ -925,6 +925,37 @@ test("workspace file access stays in the selected project and excludes private p
   const { viewer } = await browser(port, false, selected);
   const save = (root: string, path: string) =>
     viewer.request({ type: "saveDocument", root, path, expected: "original", text: "edited" });
+  const part = { type: "part", path: "note", offset: 0 } as const;
+  const readPart = (root: string, path: string) =>
+    viewer.request({ type: "query", root, query: { ...part, path } });
+  const first = await readPart(project, "note");
+  assert.equal(first.type, "part");
+  if (first.type !== "part") throw Error("Expected file contents.");
+  assert.equal(Buffer.from(first.data, "base64").toString(), "original");
+  await assert.rejects(readPart(nested, "note"), /Select this project/);
+  await assert.rejects(readPart(project, "alias/note"));
+  await assert.rejects(readPart(project, "linked-docs/note"));
+  await assert.rejects(readPart(project, join(project, "linked-docs", "note")));
+  await assert.rejects(readPart(project, join(project, "alias", "note")));
+  const location = await viewer.request({
+    type: "query",
+    root: project,
+    query: { type: "locate", path: "note" },
+  });
+  assert.deepEqual(location, {
+    type: "location",
+    path: "note",
+    absolute: "",
+    directory: false,
+  });
+  await assert.rejects(
+    viewer.request({
+      type: "query",
+      root: project,
+      query: { ...part, version: "stale" },
+    }),
+    /changed/,
+  );
   await assert.rejects(save(nested, "note"), /Select this project/);
   await assert.rejects(save(project, "alias/note"), /inside the project/);
   await assert.rejects(save(project, "linked-docs/note"), /unlinked/);

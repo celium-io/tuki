@@ -48,6 +48,11 @@ const request = fn(async (command: { text?: string; type?: string; action?: { ty
 });
 const query = fn(async (_root: string, q: WorkspaceQuery): Promise<WorkspacePage> => {
   switch (q.type) {
+    case "locate":
+      return { type: "location", path: q.path, absolute: root + "/" + q.path, directory: false };
+    case "archive":
+    case "part":
+      throw Error("No binary fixture for this file.");
     case "files":
       return {
         ...q,

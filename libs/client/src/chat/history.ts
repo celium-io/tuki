@@ -75,7 +75,7 @@ export function promptSearchText(entry: UserPrompt) {
     .map((part, i, parts) =>
       typeof part === "string"
         ? part
-        : part.mimeType.startsWith("image/")
+        : isTranscriptImage(part.mimeType) || /^video\/(mp4|webm)$/.test(part.mimeType)
           ? ""
           : documentLabel(part, parts[i + 1]),
     )

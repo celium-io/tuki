@@ -1,3 +1,4 @@
+import { FileOrigin } from "../workspace/FileActions";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -465,18 +466,19 @@ const Transcript = memo(function Transcript({
                 )}
                 {entry ? (
                   (!count || open) && (
-                    <Message
-                      key={entry.position}
-                      onSuggestions={onSuggestions}
-                      onComment={onComment}
-                      entry={entry}
-                      route={groups.routes.get(index)}
-                      linked={linked?.type === "work" ? linked : undefined}
-                      onFile={onFile}
-                      reuse={reuse}
-                      match={active === index ? needle : undefined}
-                      streaming={chat.status === "working" && index === entries.length - 1}
-                    />
+                    <FileOrigin key={entry.position} value={entry.threadId}>
+                      <Message
+                        onSuggestions={onSuggestions}
+                        onComment={onComment}
+                        entry={entry}
+                        route={groups.routes.get(index)}
+                        linked={linked?.type === "work" ? linked : undefined}
+                        onFile={onFile}
+                        reuse={reuse}
+                        match={active === index ? needle : undefined}
+                        streaming={chat.status === "working" && index === entries.length - 1}
+                      />
+                    </FileOrigin>
                   )
                 ) : (
                   <>

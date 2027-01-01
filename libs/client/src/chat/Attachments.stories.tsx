@@ -357,7 +357,10 @@ export const UnsupportedAttachment = meta.story({
     paste.items.add(new File(["archive"], "files.zip", { type: "application/zip" }));
     await userEvent.click(await canvas.findByRole("textbox", { name: "Message" }));
     await userEvent.paste(paste);
-    await checkRejectedFiles(canvas, "Choose an image, audio clip, text document, JSON or PDF.");
+    await checkRejectedFiles(
+      canvas,
+      "Choose a picture, video, audio clip, text document, CSV, JSON or PDF.",
+    );
   },
 });
 export const AttachmentCountLimit = meta.story({
@@ -421,6 +424,23 @@ export const AttachmentReadFailure = meta.story({
     await checkRejectedFiles(canvas, "Could not read the attachment. Choose the file again.");
     await expect(canvas.queryByText("map.txt")).toBeNull();
     await expect(project).toBeEnabled();
+  },
+});
+export const PictureViewer = meta.story({
+  render: () => <ShareComposer />,
+  play: async ({ canvas, userEvent }) => {
+    const trigger = canvas.getByRole("button", { name: "Preview chart.png" });
+    await userEvent.click(trigger);
+    const dialog = await within(document.body).findByRole("dialog", { name: "chart.png" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));
+    await expect(within(dialog).getByRole("button", { name: /^Actual size,/ })).toHaveTextContent(
+      "140%",
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await expect(canvas.getByRole("button", { name: "Remove image, chart.png" })).toBeVisible();
+    await userEvent.click(trigger);
+    await expect(await within(document.body).findByRole("button", { name: "Save" })).toBeEnabled();
   },
 });
 export const DraftAttachments = meta.story({
