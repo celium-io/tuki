@@ -599,17 +599,33 @@ test("runner time excludes never-started jobs and copied results on retry", () =
   );
 });
 
-test("closed pulls retire only the exact obsolete Quality run and PR caches", async () => {
-  const { jobs } = await readYaml<{ jobs: { closed: Job } }>(".github/workflows/retire-queue.yml");
-  const job = jobs["closed"]!;
+test("same-repository PR closure runs cleanup from the trusted base without a policy exception", async () => {
+  const { on, jobs } = await readYaml<{ on: unknown; jobs: { closed: Job } }>(
+    ".github/workflows/retire-queue.yml",
+  );
+  assert.deepEqual(on, {
+    delete: null,
+    pull_request: { types: ["closed"], branches: ["main"] },
+  });
+  const job = jobs.closed;
+  assert.equal(
+    job.if,
+    "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.sha != ''",
+  );
   assert.deepEqual(job.permissions, {
     actions: "write",
     contents: "read",
     "pull-requests": "read",
   });
-  assert.equal(job.steps[0]!.with.ref, "${{ github.workflow_sha }}");
+  assert.match(job.steps[0]!.uses!, /^actions\/checkout@[a-f0-9]{40}$/);
+  assert.equal(job.steps[0]!.with.ref, "${{ github.event.pull_request.base.sha }}");
   assert.equal(job.steps[0]!.with["persist-credentials"], false);
+  assert.equal(job.steps.at(-1)!.run, "node .github/quality/retire-queue.ts");
   assert.equal(job.steps.at(-1)!.env.PR_NUMBER, "${{ github.event.number }}");
+  assert.equal(job.steps.at(-1)!.env.PR_SHA, "${{ github.event.pull_request.head.sha }}");
+});
+
+test("closed pulls retire only the exact obsolete Quality run and PR caches", async () => {
   const sha = "a".repeat(40);
   const repo = "demo/project";
   const pull = {
@@ -697,11 +713,7 @@ test("closed pulls retire only the exact obsolete Quality run and PR caches", as
 
 test("a delayed deletion cannot retire a requeued candidate or an unrelated run", async () => {
   const path = ".github/workflows/retire-queue.yml";
-  const retire = await readYaml<{ on: string; permissions: object; jobs: { retire: Job } }>(path);
-  assert.deepEqual(retire.on, {
-    delete: null,
-    pull_request_target: { types: ["closed"], branches: ["main"] },
-  });
+  const retire = await readYaml<{ permissions: object; jobs: { retire: Job } }>(path);
   assert.deepEqual(retire.permissions, {});
   const job = retire.jobs.retire;
   assert.equal(Object.hasOwn(retire, "concurrency"), false);

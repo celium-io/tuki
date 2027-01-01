@@ -162,7 +162,7 @@ Run `moon run root:check` for full local verification, both coverage scopes, eve
 
 Run `moon run root:ci-report` to see the last 20 completed Quality runs. Times are minutes. Elapsed includes time between attempts. Runner time adds concurrent jobs, excluding unassigned and copied results. Compare the longest job, maximum wait and total wait for verification and merge readiness separately.
 
-After verifying a merge or closure, the coordinator can run `moon run root:retire-pull -- 101@fullSHA` from trusted main for the closed PR and exact head. This cancels remaining Quality work and removes only caches scoped to that PR. The closure workflow repeats the check for same-repository PRs. A reopened PR, a changed revision or a reused branch must never cause cancellation of new work.
+When a same-repository PR closes, the cleanup job runs the script from the PR's base commit on `main`. It cancels remaining Quality work for that head and removes only caches scoped to that PR. Check the **closed** job in **Retire obsolete checks**. If it could not run, verify the closure and run `moon run root:retire-pull -- 101@fullSHA` from trusted main with the closed PR number and full head SHA. A reopened PR, a changed revision or a reused branch must never cause cancellation of new work.
 
 Wait for `merge-ready` on the reviewed PR before adding it to the queue. The plan can pass before the other checks start. The final gate checks the plan, verification, coverage and mutation results, including intentional skips.
 
