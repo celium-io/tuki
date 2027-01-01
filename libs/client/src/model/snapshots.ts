@@ -30,5 +30,6 @@ export function patchChat(
     entries: patch?.entries ?? previous?.entries ?? [],
     commandGroups: patch?.regroup ? groupCommands(patch.entries) : previous?.commandGroups,
     historyStart: patch ? patch.historyStart : previous?.historyStart,
+    historyLater: entries ? entries.later : previous?.historyLater,
   };
 }

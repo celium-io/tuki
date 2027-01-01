@@ -32,6 +32,8 @@ interface Crate {
 
 // Some npm and crates.io archives omit their repository's MIT text.
 function mitOwner(name: string, id: string, repository?: string | null) {
+  if (repository === "https://github.com/oconnor663/blake2_simd" && id === "blake2b_simd 1.0.5")
+    return "2018 Jack O'Connor";
   if (
     repository === "https://github.com/madsmtm/objc2" &&
     ["objc2 0.6.5", "objc2-encode 4.1.0", "objc2-foundation 0.3.2"].includes(id)

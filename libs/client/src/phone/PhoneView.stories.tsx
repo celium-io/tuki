@@ -397,6 +397,14 @@ export const EmptyThreadOptions = meta.story({
     await expect(canvas.getByRole("button", { name: "Find in thread" })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Share conversation" })).toBeDisabled();
     await expect(canvas.queryByRole("button", { name: "Timeline" })).toBeNull();
+    const reader = canvas.getByRole("button", { name: "Screen reader" });
+    await userEvent.click(reader);
+    const dialog = await within(document.body).findByRole("dialog", { name: "On this device" });
+    await expect(within(dialog).getByRole("button", { name: "Status only" })).toBeVisible();
+    await expect(within(dialog).queryByRole("heading", { name: "Notifications" })).toBeNull();
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(reader).toHaveFocus());
     await expect(canvas.getByRole("button", { name: "Disconnect this device" })).toBeEnabled();
     await expect(share).not.toHaveBeenCalled();
   },

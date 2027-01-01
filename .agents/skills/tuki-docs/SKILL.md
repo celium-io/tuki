@@ -56,6 +56,8 @@ Use fictional data, English text and a disposable profile. A settings capture on
 moon run root:capture-docs -- queue schedule
 ```
 
+After editing a capture script, run `moon run root:format --force`. The edit dialog fixture produced the expected image but failed the root formatting check. The client formatter does not cover these scripts.
+
 A story can report success after an interaction throws. In the review discussion, two Reply buttons matched and the screenshot showed no draft. Scope the action to the expanded discussion. Keep the capture check for `playFunctionThrewException` and verify that `moon run root:capture-docs -- review-thread` shows the draft and **Review reply**.
 
 A shared control appears in more guides than the one you edit. A button added to the model picker left the handoff guide and the docs home page with an old screenshot. When a story’s visual baseline changes, search the capture script for its story ID and recapture every fixture that uses it. Compare each new PNG with the published one.

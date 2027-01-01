@@ -305,6 +305,7 @@ function Segments({ threadId, turnId, onJump }: TimelineProps & { turnId: string
   const [target, setTarget] = useState<number>();
   const [failed, setFailed] = useState(false);
   const start = useChats((s) => s.chats[threadId]?.historyStart);
+  const later = useChats((s) => s.chats[threadId]?.historyLater);
   const promptEntry = turn?.rewound ? undefined : turn?.entry;
   const showEntry = useEffectEvent(onJump);
   // Only request the next page after the preceding view arrives. A reply alone
@@ -325,7 +326,12 @@ function Segments({ threadId, turnId, onJump }: TimelineProps & { turnId: string
         setTarget(undefined);
       }
     }
-    if (start && entries[0] && target < entries[0].position) {
+    if (later && target > (entries.at(-1)?.position ?? -1)) {
+      // Stay in Timeline while the host restores the live window.
+      void host.platform.remote
+        .request({ type: "thread", threadId, action: { type: "selectThread" } })
+        .catch(fail);
+    } else if (start && entries[0] && target < entries[0].position) {
       void loadHistory(threadId, start).catch(fail);
     } else {
       // A rewind can reuse an entry position. Recheck the turn after paging,
@@ -351,7 +357,7 @@ function Segments({ threadId, turnId, onJump }: TimelineProps & { turnId: string
     return () => {
       current = false;
     };
-  }, [start, target, threadId, promptEntry, read]);
+  }, [start, later, target, threadId, promptEntry, read, host]);
   if (notice || !turn) return notice;
   const jump = (position: number) => {
     setFailed(false);

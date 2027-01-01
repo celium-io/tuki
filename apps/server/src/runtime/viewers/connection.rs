@@ -410,7 +410,7 @@ pub(super) async fn session(
                     _ => break,
                 };
                 let Ok(mut req) = serde_json::from_str::<Value>(&text) else { break };
-                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "generateWorkflowKey" | "registerPush" | "hosts"))
+                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "generateWorkflowKey" | "registerPush" | "webPush" | "hosts"))
                     || (req["command"]["type"] == "terminal" && req["command"]["command"]["type"] == "resume");
                 let private_edit = req["command"]["type"] == "saveProjectContext";
                 let forget = req["command"]["type"] == "phones" && req["command"]["action"] == "forget";
@@ -464,6 +464,7 @@ pub(super) async fn session(
                 }));
                 let publish_first = editing_draft || matches!(command, Ok(Cmd::OpenHomeDraft { .. } | Cmd::ThreadImpact { .. } | Cmd::DraftTask { .. } | Cmd::Thread {
                     action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
+                        | tuki_protocol::ThreadAction::SelectMessage { .. }
                         | tuki_protocol::ThreadAction::AppendPlanComments { .. }
                         | tuki_protocol::ThreadAction::InsertDraftText { .. }
                         | tuki_protocol::ThreadAction::SelectModel { .. }

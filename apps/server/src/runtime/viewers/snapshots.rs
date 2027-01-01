@@ -34,6 +34,8 @@ impl Data {
 
 #[derive(Default)]
 pub(in crate::runtime) struct Previous {
+    alert_cursor: Option<u64>,
+    local_waits: HashMap<String, String>,
     main: Transcript,
     side: Transcript,
     jobs_revision: Option<u64>,
@@ -86,6 +88,8 @@ struct SummaryRevision {
 #[derive(Default)]
 struct Transcript {
     activity: Vec<tuki_protocol::LiveJob>,
+    window: Option<HistoryWindow>,
+    reset_window: bool,
     // Parent link row to last known child receipt row, never cached content.
     links: std::collections::BTreeMap<usize, Option<usize>>,
     instance: u64,
@@ -101,7 +105,22 @@ struct Transcript {
 
 const HISTORY_PAGE: usize = 100;
 
+struct HistoryWindow {
+    instance: u64,
+    end: usize,
+}
+
 impl Previous {
+    pub(in crate::runtime) fn select_window(&mut self, thread: &Thread, focus: Option<usize>) {
+        let latest = thread.entries.len().saturating_sub(HISTORY_PAGE);
+        let window = focus.filter(|&i| i < latest).map(|i| HistoryWindow {
+            instance: thread.instance,
+            end: i.saturating_sub(HISTORY_PAGE / 2).min(latest) + HISTORY_PAGE,
+        });
+        self.main.reset_window = self.main.window.is_some() || window.is_some();
+        self.main.window = window;
+    }
+
     pub(in crate::runtime) fn load_history(
         &mut self,
         id: &str,
@@ -110,8 +129,15 @@ impl Previous {
     ) -> Result<()> {
         let transcript = [&mut self.main, &mut self.side]
             .into_iter()
-            .find(|page| page.selected == id && before > 0 && before == page.start)
+            .find(|page| {
+                page.selected == id
+                    && (before > 0 || (all && page.window.is_some()))
+                    && before == page.start
+            })
             .ok_or("History changed. Open the conversation again.")?;
+        if all {
+            transcript.window = None;
+        }
         transcript.prepend(if all {
             0
         } else {
@@ -608,6 +634,18 @@ impl Hub {
         if !updates.is_empty() {
             view.threads = Some(updates);
         }
+        let first = prev.alert_cursor.is_none();
+        if let Some(mut events) = d.alerts.since(&mut prev.alert_cursor) {
+            events.retain(|event| {
+                prev.threads.contains_key(&event.thread_id)
+                    && d.threads
+                        .get(&event.thread_id)
+                        .is_some_and(|t| t.accepts_alert(event))
+            });
+            if !events.is_empty() {
+                view.alerts = Some(events);
+            }
+        }
         view.main = prev.main.patch(&d, t, true, phone, workspace);
         if let Some(side) = v.watching.as_ref().and_then(|id| d.threads.get(id))
             && side.composer.is_none()
@@ -619,14 +657,26 @@ impl Hub {
             v.watching = None;
             prev.side = Transcript::default();
         }
+        if !phone && let Some(changes) = &view.threads {
+            for id in changes.keys() {
+                if let Some(event) = d.other_alert(id) {
+                    let previous = prev.local_waits.insert(id.clone(), event.id.clone());
+                    if !first && previous.as_ref() != Some(&event.id) {
+                        view.alerts.get_or_insert_default().push(event);
+                    }
+                } else {
+                    prev.local_waits.remove(id);
+                }
+            }
+        }
         let open: Vec<_> = std::iter::once(&v.selected)
             .chain(&v.watching)
             .cloned()
             .collect();
-        if let Some((_, visible)) = d
+        if let Some((_, visible, _)) = d
             .visible
             .iter_mut()
-            .find(|(viewer, _)| viewer.as_ptr() == std::sync::Arc::as_ptr(&v.connection))
+            .find(|(viewer, _, _)| viewer.as_ptr() == std::sync::Arc::as_ptr(&v.connection))
         {
             visible.retain(|id| open.contains(id));
         }
@@ -666,7 +716,17 @@ impl Transcript {
             selected: t.meta.id.clone(),
             ..Default::default()
         };
-        let reset = self.selected != t.meta.id || self.instance != t.instance;
+        let mut reset = std::mem::take(&mut self.reset_window)
+            || self.selected != t.meta.id
+            || self.instance != t.instance;
+        if self
+            .window
+            .as_ref()
+            .is_some_and(|w| w.instance != t.instance || w.end >= t.entries.len())
+        {
+            self.window = None;
+            reset = true;
+        }
         self.instance = t.instance;
         let latest = if phone {
             t.entries.len().saturating_sub(HISTORY_PAGE)
@@ -676,7 +736,10 @@ impl Transcript {
         if reset {
             self.links.clear();
             self.entries.clear();
-            self.start = latest;
+            self.start = self
+                .window
+                .as_ref()
+                .map_or(latest, |w| w.end - HISTORY_PAGE);
             self.selected.clone_from(&t.meta.id);
             self.outbox = None;
         } else if latest < self.start {
@@ -810,7 +873,8 @@ impl Transcript {
     }
 
     fn patch_rows(&mut self, t: &Thread, reset: bool, phone: bool, view: &mut ChatPatch<Value>) {
-        let rows = &t.entries[self.start..];
+        let end = self.window.as_ref().map_or(t.entries.len(), |w| w.end);
+        let rows = &t.entries[self.start..end];
         let old_len = self.entries.len();
         if !reset
             && old_len == rows.len()
@@ -867,6 +931,7 @@ impl Transcript {
         }
         if reset || old_len != rows.len() || !changed.is_empty() {
             view.entries = Some(EntryPatch {
+                later: self.window.as_ref().map(|_| true),
                 start: phone.then_some(self.start),
                 length: rows.len(),
                 changed,
