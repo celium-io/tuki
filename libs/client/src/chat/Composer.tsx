@@ -756,7 +756,7 @@ export function Composer({
             ) : (
               <>
                 {agents.some((agent) => agent.id === thread.provider)
-                  ? "Enable this agent in Settings to continue."
+                  ? "Enable this agent to continue."
                   : agents.some((agent) => agent.enabled)
                     ? "Select a model to start chatting."
                     : "Choose an agent before sending."}

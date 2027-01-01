@@ -354,7 +354,16 @@ export const SelectedMessage = meta.story({
     ).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: /Select model, Standard/ }));
     const menu = within(await within(document.body).findByRole("dialog", { name: "Select model" }));
-    await userEvent.click(await menu.findByRole("option", { name: /Quick/ }));
+    await expect(menu.queryByRole("button", { name: "Sort by coding score" })).toBeNull();
+    await expect(menu.queryByText("Agent default")).toBeNull();
+    await expect(menu.queryByText("Load models")).toBeNull();
+    await userEvent.click(menu.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(canvas.getByLabelText("Message app agent")).toHaveFocus());
+    await userEvent.click(canvas.getByRole("button", { name: /Select model, Standard/ }));
+    const reopened = within(
+      await within(document.body).findByRole("dialog", { name: "Select model" }),
+    );
+    await userEvent.click(await reopened.findByRole("option", { name: /Quick/ }));
     await waitFor(() => expect(canvas.getByLabelText("Message app agent")).toHaveFocus());
     await userEvent.click(canvas.getByRole("button", { name: "Send app message" }));
     await expect(request).toHaveBeenLastCalledWith({

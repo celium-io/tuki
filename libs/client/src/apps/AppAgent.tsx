@@ -1,7 +1,8 @@
 import { useId, useRef, useState, type Ref } from "react";
 import { ChevronDown } from "lucide-react";
 import type { AppChat } from "@tuki/protocol";
-import { ModelMenu } from "../chat/ModelPicker";
+import * as Popover from "@radix-ui/react-popover";
+import { ModelMenu, ModelMenuContent } from "../chat/ModelMenu";
 import { PromptInput, SendButton, useSendKeys } from "../chat/PromptInput";
 
 export type Recipient = { agent: string; model: string };
@@ -41,7 +42,8 @@ export function AppComposer({
 } & Pick<React.ComponentProps<"textarea">, "aria-label" | "value" | "onChange" | "placeholder">) {
   const id = useId();
   const anchor = useRef<HTMLDivElement>(null);
-  const visibility = useState(false);
+  const [open, setOpen] = useState(false);
+  const returnToPrompt = useRef(false);
   const { providers, agents, agent, model, valid, choose } = recipient;
   const keys = useSendKeys();
   const rows = providers
@@ -50,10 +52,7 @@ export function AppComposer({
         agent: provider,
         choice: { id: name, name },
         name,
-        detail: providers.length > 1 ? provider.name : undefined,
         selected: agent === provider.id && model === name,
-        disabled,
-        select: () => choose({ agent: provider.id, model: name }),
       })),
     )
     .sort((a, b) => Number(b.selected) - Number(a.selected));
@@ -74,27 +73,47 @@ export function AppComposer({
       {!valid && <small>Choose an available model.</small>}
       <div className="compose-tools row">
         <div className="spacer" />
-        <ModelMenu
-          anchor={anchor}
-          promptId={id}
-          visibility={visibility}
-          provider={agent}
-          selectedId={model}
-          providers={providers}
-          rows={rows}
-          closeOnChoice
-          trigger={{
-            "aria-label": ["Select model", model, agent].filter(Boolean).join(", "),
-            title: agent + " / " + model,
-            disabled,
-            children: (
-              <>
-                <span className="model-label">{valid ? model : "Select model"}</span>
-                <ChevronDown className="model-chevron" aria-hidden />
-              </>
-            ),
+        <Popover.Root
+          open={open}
+          onOpenChange={(next) => {
+            if (next) returnToPrompt.current = false;
+            setOpen(next);
           }}
-        />
+        >
+          <Popover.Anchor virtualRef={anchor} />
+          <Popover.Trigger
+            type="button"
+            className="text-action provider"
+            aria-label={["Select model", model, agent].filter(Boolean).join(", ")}
+            title={agent + " / " + model}
+            disabled={disabled}
+          >
+            <span className="model-label">{valid ? model : "Select model"}</span>
+            <ChevronDown className="model-chevron" aria-hidden />
+          </Popover.Trigger>
+          <ModelMenuContent
+            side="top"
+            aria-label="Select model"
+            promptId={id}
+            returnToPrompt={returnToPrompt}
+          >
+            <ModelMenu
+              provider={agent}
+              selectedId={model}
+              providers={providers}
+              rows={rows}
+              disabled={disabled}
+              onDone={() => {
+                returnToPrompt.current = true;
+              }}
+              onSelect={({ agent, choice }) => {
+                choose({ agent: agent.id, model: choice.id });
+                returnToPrompt.current = true;
+                setOpen(false);
+              }}
+            />
+          </ModelMenuContent>
+        </Popover.Root>
         <SendButton type="submit" aria-label={sendLabel} title={sendLabel} disabled={!canSend} />
       </div>
     </div>

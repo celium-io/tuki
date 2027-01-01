@@ -241,9 +241,10 @@ impl Data {
         provider: Option<String>,
         extra: Value,
     ) -> Result<Thread> {
-        let provider = provider
-            .as_deref()
-            .unwrap_or_else(|| self.default_provider(&root, &self.preferences));
+        let (provider, model) = match provider.as_deref() {
+            Some(id) => (id, None),
+            None => self.thread_defaults(&root, &self.preferences),
+        };
         let mut meta = json!({
             "id": uuid(),
             "workspace": root,
@@ -252,6 +253,12 @@ impl Data {
             "draft": "",
             "title": "New thread"
         });
+        if let Some(model) = model
+            && extra["parentId"].is_null()
+            && extra["setup"].is_null()
+        {
+            meta["initialModel"] = json!(model);
+        }
         merge(&mut meta, &extra);
         Thread::new(meta, vec![], Value::Null)
     }

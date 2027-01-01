@@ -2,8 +2,10 @@ import { expect, fn, spyOn, within, waitFor } from "storybook/test";
 import { browser } from "../browser/client";
 import preview from "../../.storybook/preview";
 import { setInstalled, useAgents } from "../agents/agents";
-import { useState } from "react";
-import { ModelMenu, ModelPicker } from "./ModelPicker";
+import * as Popover from "@radix-ui/react-popover";
+import { useRef } from "react";
+import { ModelPicker } from "./ModelPicker";
+import { ModelMenu, ModelMenuContent } from "./ModelMenu";
 import { PromptInput, SendButton } from "./PromptInput";
 import { scoreSource, useCodingScores } from "./codingScores";
 import { useModelPreviews } from "./modelPreviews";
@@ -308,7 +310,7 @@ export const MissingCodingScores = meta.story({
 function PendingControls({ send }: { send: () => void }) {
   const agent = { id: "sample", name: "Sample" };
   const choice = { id: "fern", name: "Fern" };
-  const visibility = useState(false);
+  const returnToPrompt = useRef(false);
   return (
     <>
       <PromptInput
@@ -318,29 +320,22 @@ function PendingControls({ send }: { send: () => void }) {
         sendKey="mod-enter"
         onSend={send}
       />
-      <ModelMenu
-        visibility={visibility}
-        provider={agent.id}
-        providers={[agent]}
-        promptId="draft"
-        trigger={{
-          "aria-label": "Select model",
-          title: "Model",
-          children: "Model",
-          disabled: false,
-        }}
-        rows={[
-          {
-            agent,
-            choice,
-            name: choice.name,
-            selected: false,
-            disabled: true,
-            pending: true,
-            select: noop,
-          },
-        ]}
-      />
+      <Popover.Root>
+        <Popover.Trigger aria-label="Select model">Model</Popover.Trigger>
+        <ModelMenuContent
+          promptId="draft"
+          returnToPrompt={returnToPrompt}
+          aria-label="Select model"
+        >
+          <ModelMenu
+            provider={agent.id}
+            providers={[agent]}
+            disabled
+            onSelect={noop}
+            rows={[{ agent, choice, name: choice.name, selected: false }]}
+          />
+        </ModelMenuContent>
+      </Popover.Root>
       <SendButton queueing onClick={send} />
     </>
   );

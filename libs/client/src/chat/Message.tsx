@@ -1,3 +1,4 @@
+import { SettingsText } from "../preferences/SettingsLink";
 import { recoverable } from "../host/recovery";
 import stripAnsi from "strip-ansi";
 import type { ReplyList } from "./ReplySuggestions";
@@ -862,8 +863,14 @@ export const Message = memo(function Message({
         <div className="notice">
           {entry.steered ? <CheckCircle2 /> : <TriangleAlert />}
           <div className="plain-text" dir="auto">
-            {entry.steered && <strong>Direction accepted </strong>}
-            {entry.text}
+            {entry.steered ? (
+              <>
+                <strong>Direction accepted </strong>
+                {entry.text}
+              </>
+            ) : (
+              <SettingsText text={entry.text} />
+            )}
           </div>
           {entry.newThread && <NewThreadButton threadId={entry.threadId} />}
           {host.platform.capabilities.controlSessions && entry.resumeId && (

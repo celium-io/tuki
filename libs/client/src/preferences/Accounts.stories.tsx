@@ -1,3 +1,5 @@
+import { useState } from "react";
+import type { Page } from "../app/Navigation";
 import { expect, fn, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { PreferencesPage } from "./PreferencesPage";
@@ -23,7 +25,19 @@ const meta = preview.meta({
 });
 
 export const Preferences = meta.story({
-  render: () => <PreferencesPage page="settings" onClose={noop} onPage={switchPage} />,
+  render: function PreferencesStory() {
+    const [page, setPage] = useState<Page>("settings");
+    return (
+      <PreferencesPage
+        page={page}
+        onClose={noop}
+        onPage={(v) => {
+          setPage(v);
+          switchPage(v);
+        }}
+      />
+    );
+  },
   play: async ({ canvas, userEvent }) => {
     const destination = within(canvas.getByRole("group", { name: "Open web links in" }));
     await expect(destination.getByRole("button", { name: "Sidebar browser" })).toHaveAttribute(
@@ -35,12 +49,13 @@ export const Preferences = meta.story({
       type: "preferences",
       changes: { openLinksExternally: true },
     });
-    await expect(canvas.getByRole("button", { name: "Settings" })).toHaveAttribute(
+    await expect(canvas.getByRole("button", { name: "General" })).toHaveAttribute(
       "aria-current",
       "page",
     );
     await expect(canvas.queryByRole("button", { name: "Workflows" })).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Scheduled tasks" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Lab" }));
     for (const [name, changes, error] of [
       ["Thread profiler", { labThreadProfiler: true }, "Permission denied."],
       ["Scheduled tasks", { labScheduledTasks: true }, "Settings could not be saved."],
@@ -52,10 +67,21 @@ export const Preferences = meta.story({
       await expect(await canvas.findByRole("alert")).toHaveTextContent(error);
       await expect(control).not.toBeChecked();
     }
-    await userEvent.click(canvas.getByRole("button", { name: "Agent access" }));
-    await expect(switchPage).toHaveBeenCalledWith("access");
-    await userEvent.click(canvas.getByRole("button", { name: "Agent Providers" }));
-    await expect(switchPage).toHaveBeenCalledWith("agents");
+    await userEvent.click(canvas.getByRole("button", { name: "Permissions" }));
+    await expect(switchPage).toHaveBeenCalledWith("permissions");
+    request.mockResolvedValueOnce([]);
+    await userEvent.click(canvas.getByRole("button", { name: "Providers & accounts" }));
+    await expect(switchPage).toHaveBeenCalledWith("providers");
+    await expect(canvas.queryByRole("button", { name: /^New thread/ })).toBeNull();
+    await expect(canvas.getByLabelText("Search agents")).not.toBeVisible();
+    await userEvent.click(canvas.getByText("Add an agent"));
+    const heading = canvas.getByRole("heading", { name: "Providers & accounts" });
+    const install = canvas.getByRole("searchbox", { name: "Search agents" });
+    await expect(
+      install.getBoundingClientRect().bottom - heading.getBoundingClientRect().top,
+    ).toBeLessThan(420);
+    await userEvent.click(canvas.getByText("Add an agent"));
+    await expect(install).not.toBeVisible();
   },
 });
 export const UsageHistory = meta.story({
@@ -71,11 +97,12 @@ export const AgentRegistry = meta.story({
   render: () => (
     <div className="prefs" style={{ display: "block" }}>
       <div className="prefs-body">
-        <Agents onClose={noop} />
+        <Agents />
       </div>
     </div>
   ),
-  play: async ({ canvas }) => {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Add an agent"));
     await expect(await canvas.findByText("OpenCode")).toBeVisible();
   },
 });

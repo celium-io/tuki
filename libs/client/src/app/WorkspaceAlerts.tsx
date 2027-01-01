@@ -1,3 +1,4 @@
+import { SettingsText } from "../preferences/SettingsLink";
 import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useChats, useChatActions } from "../chat/store";
@@ -56,7 +57,7 @@ export function useWorkspaceAlerts(openSettings: () => void) {
       <ExpiryWarning expires={host.platform.pairedHost?.expires} />
       {warning && (
         <div className="error-strip" role="alert">
-          {warning}
+          <SettingsText text={warning} />
         </div>
       )}
       {backupError && (
@@ -74,7 +75,7 @@ export function useWorkspaceAlerts(openSettings: () => void) {
       )}
       {error && (
         <div className="error-strip" role="alert">
-          {error}
+          <SettingsText text={error} />
           <IconButton title="Dismiss" icon={X} run={dismissError} />
         </div>
       )}
