@@ -8,7 +8,7 @@ test("Search restores its caller and distinguishes project messages from command
   const message = page.getByRole("textbox", { name: "Message", exact: true });
   await message.focus();
   await page.keyboard.press("Control+k");
-  const search = page.locator(".palette input");
+  const search = page.locator(".palette").getByRole("combobox");
   await expect(search).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(message).toBeFocused();
@@ -22,6 +22,8 @@ test("Search restores its caller and distinguishes project messages from command
   await search.fill("quartzbranch905");
   await expect(page.locator(".palette")).toContainText("No matching commands or threads");
   await page.getByRole("button", { name: "Search messages", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "This project" })).toBeChecked();
+  await expect(search).toBeFocused();
   await expect(search).toHaveValue("quartzbranch905");
   await page.keyboard.press("Escape");
   await expect(back).toBeFocused();

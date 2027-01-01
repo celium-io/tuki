@@ -470,6 +470,7 @@ fn arranges_home(changes: &PreferencePatch) -> bool {
             provider: None,
             default_model: None,
             prompt_suggestions: None,
+            git_suggestions: None,
         }
     )
 }

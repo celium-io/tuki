@@ -129,6 +129,8 @@ GitHub's merge limit does not reduce the number of candidate builds. Use the [ba
 
 Individual PRs once filled the runner pool while queue builds waited. In the [workflow tests](../../../.github/quality/repository/workflows.test.ts), compare ordinary PRs, forks using train branch names, trusted candidates and merge groups. Keep matrix slots distinct and gates outside worker queues. In the train tests, verify that only explicit [intake drafts](../../../DEVELOPMENT.md#combine-local-reviews-before-starting-hosted-quality) can start without hosted results, that two batches overlap and that a stale draft stops further publication.
 
+Normal cancellation left `merge-ready` queued after GitHub deleted the merge group because the gate uses `always()`. Keep that gate on live candidates. In [retirement tests](../../../.github/quality/repository/workflows.test.ts), require a cancelled worker, a complete job list, only the queued final gate and a second check that the ref is gone before forcing cancellation.
+
 ## 6. Record the evidence
 
 Fill the **Verification** and **Coverage and failure cases** sections of the [PR template](../../../.github/pull_request_template.md) with the following evidence.
@@ -169,6 +171,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 - Moving a draft starts a fresh session. A model selected only on the old adapter used to disappear when the first message moved to a worktree. Check the model on a second viewer after the move, with no saved effort or mode, in the [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts). Keep a phone's checkout permission tied to the current host setting even for restored drafts.
 - For a stored upload, check the attachment ID after moving the draft and restarting the server. In the [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), send the restored file and verify its size and distinct first and last bytes at the adapter. An intact draft alone cannot prove the file is readable.
 - In [message search](../../../apps/server/tests/integration/conversations/message-search.test.ts), wait for actual parent selection before continuing. Verify the child’s parent ID and draft from a second viewer. An early reply can leave the empty thread selected.
+- The palette contains scope radios alongside its query field. In the [keyboard journey](../../../e2e/conversations/keyboard.spec.ts), locate the combobox within the palette. Matching every input once made the query assertion ambiguous after switching to Messages. Check focus, the retained query and the selected scope together.
 - Wait for running status before checking unsupported steering. Deliver idle and reply together in both orders. Count one prompt. Persist only injections confirmed before idle.
 - Across restarts, wait for both `session/cancel` in the adapter log and Ready after Stop. Delay logging to catch cancellation leaking into the next sequence.
 - In [prediction tests](../../../apps/server/tests/integration/conversations/predictions.test.ts), hold settings after resume. Require live confirmation before prompting. Keep the exact message paused across mode changes and retry with original settings.
@@ -204,6 +207,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
+- Stacking commit actions hid the diagnostic after expanding **Show output** in a short split. A visible element can still be clipped by its scroll container. In the [failed commit story](../../../libs/client/src/workspace/WorkspacePanel.stories.tsx), compare the bottom of the first diagnostic with the alert boundary.
 - Branch search once held Windows projects open after restart because Git ran in each project. For primary checkouts, check for a regular `HEAD` and pass the exact Git directory without changing into the project. Run the [nested checkout regression](../../../apps/server/src/runtime/projects/worktrees.rs), the [immediate move after restart](../../../apps/server/tests/integration/projects/worktrees.test.ts) and the [suggestion restart and cleanup test](../../../apps/server/tests/integration/conversations/reply-suggestions.test.ts).
 
 - A collapsed conflict list once authorized replacing a different edit from the one previewed. In the [merge journey](../../../e2e/conversations/merge-conflicts.spec.ts), save a second version before expanding and restore the first before confirming. Check disk and index bytes, then refresh and retry. In the [socket tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), reject the stale preview for every choice, including deletion. Run the merge mutation.

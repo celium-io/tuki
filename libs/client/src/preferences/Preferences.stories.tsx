@@ -259,6 +259,7 @@ export const SearchSettings = meta.story({
       ["Tuki", "Theme"],
       ["Ctrl + Enter", "Send message"],
       ["Suggest next prompt", "Suggest next prompt"],
+      ["Git suggestions", "Suggest commit and pull request text"],
       ["waiting thread badge", "Notifications"],
       ["announcements", "Screen reader"],
       ["Font size", "Chat font size"],
@@ -267,6 +268,10 @@ export const SearchSettings = meta.story({
       await userEvent.type(input, query);
       await userEvent.click(canvas.getByRole("button", { name: new RegExp(name) }));
       await expect(input).toHaveValue("");
+      if (query === "Git suggestions")
+        await expect(
+          canvas.getByLabelText(/^Suggest commit and pull request text/).closest("[data-setting]"),
+        ).toHaveFocus();
       if (name === "Screen reader" || name === "Notifications")
         await expect(
           canvas.getByRole("heading", { name: new RegExp(name) }).closest("[data-setting]"),
