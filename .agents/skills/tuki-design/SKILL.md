@@ -25,7 +25,7 @@ Use the [same model menu](../../../libs/client/src/chat/ModelMenu.tsx) for chat 
 
 Scheduled tasks and workflows also use `.prefs`. Compact settings controls once clipped the text in both editors because their selects kept the form padding and inherited a shorter height. Keep form sizing in [automation.css](../../../libs/client/src/automation/automation.css). Check the available text height in [New Task](../../../libs/client/src/automation/schedules/Schedules.stories.tsx) and compare the workflow editor against its existing screenshots.
 
-When moving **Back to chat**, move the [macOS title bar inset](../../../apps/desktop/src/renderer/titlebar.css) with it. Leaving the inset on the navigation list put the button under the window controls. Run the [window controls tests](../../../apps/desktop/tests/window/controls.spec.ts) to verify the button clears the first 40 pixels on both desktop layouts.
+When moving **Back to chat**, move the [macOS title bar inset](../../../apps/desktop/src/renderer/titlebar.css) with it. Leaving the inset on the navigation list put the button under the window controls. On Windows, padding the entire Settings page left a strip above the sidebar. Extend the header background and divider to the top while keeping controls below the draggable caption. Run the [window controls tests](../../../apps/desktop/tests/window/controls.spec.ts) and check both the two-column and compact layouts.
 
 ## Dialog focus
 
