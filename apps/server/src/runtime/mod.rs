@@ -116,7 +116,7 @@ struct Data {
     jobs: Arc<Jobs>,
     apps_revision: String,
     app_builder: Option<apps::BuilderTurn>,
-    app_chats: HashMap<String, apps::Turn>,
+    app_chats: HashMap<apps::ChatKey, apps::Turn>,
     resource_revision: String,
     git_revisions: HashMap<String, String>,
     startup_thread: Option<StartupThread>,

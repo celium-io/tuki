@@ -46,7 +46,7 @@ export type AppBuilderMessage = { question: string, answer: string, };
 
 export type AppBuilderPreview = { id: string, definition: AppDesign, };
 
-export type AppChat = { failedQuestion: string | null, agents: { [key in string]: Array<string> }, settings: AppWriteSettings, history: Array<AppExchange>, older: boolean, pending: AppPending | null, error: string | null, };
+export type AppChat = { conversations: Array<AppConversation>, failedQuestion: string | null, agents: { [key in string]: Array<string> }, settings: AppWriteSettings, history: Array<AppExchange>, older: boolean, pending: AppPending | null, error: string | null, };
 
 export type AppChatAction = { "type": "read", before: string | null, } | { "type": "configure", revision: number, policy: AppPolicy, } | { "type": "send", agent: string, model: string, text: string, revision: number, selection: Array<AppRowKey>, scope: AppScope, } | { "type": "resolve", id: string, approve: boolean, } | { "type": "stop", id: string, };
 
@@ -56,13 +56,15 @@ export type AppCheckpoint = { revision: number, name: string, };
 
 export type AppCollection = { id: string, fields: Array<AppField>, };
 
-export type AppCommand = { "type": "builder", action: AppBuilderAction, } | { "type": "chat", target: AppTarget, action: AppChatAction, } | { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
+export type AppCommand = { "type": "builder", action: AppBuilderAction, } | { "type": "chat", conversation?: string, target: AppTarget, action: AppChatAction, } | { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
+
+export type AppConversation = { id: string | null, title: string, agent: string, model: string, pending: boolean, };
 
 export type AppDesign = { format: number, name: string, collections: Array<AppCollection>, views: Array<AppViewSpec>, };
 
 export type AppEditor = { current: AppDesign | null, draft: AppDesign | null, agents: { [key in string]: Array<string> }, };
 
-export type AppExchange = { id: string, question: string, answer: string, agent: string, model: string, scope: AppScope, selected: number, result: AppChatResult, };
+export type AppExchange = { conversation?: string, id: string, question: string, answer: string, agent: string, model: string, scope: AppScope, selected: number, result: AppChatResult, };
 
 export type AppField = { id: string, label: string, required: boolean, kind: AppFieldKind, };
 

@@ -1,7 +1,15 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Command, defaultFilter } from "cmdk";
 import { ArrowDownWideNarrow, Check, ChevronDown, Search, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { ConfigChoice, ConfigOption } from "@tuki/protocol";
 import type { InstalledAgent } from "../platform/session";
 import { preparing } from "../model/state";
@@ -239,12 +247,7 @@ export function ModelPicker({
   const { selectModel, setNextModel, setOption } = useChatActions();
   const local = useState(false);
   const [open, setOpen] = visibility ?? local;
-  const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<string>();
-  const input = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const keyboardChoice = useRef(false);
-  const returnToPrompt = useRef(false);
   const staging = useRef<{ model: string }[]>([]);
   const disconnected = useChats((s) => s.disconnected);
   const all = useAgents((state) => state.all);
@@ -398,8 +401,303 @@ export function ModelPicker({
     : (chat.status === "ready" || (working && model)) && effort
       ? effort.choices
       : [];
+  const account = chat.accountState && "Account " + chat.accountState.replaceAll("_", " ");
+  const changeOpen = (value: boolean) => {
+    setOpen(value);
+    if (!value) setFilter(undefined);
+  };
+  return (
+    <ModelMenu
+      anchor={anchor}
+      promptId={promptId}
+      visibility={[open, changeOpen]}
+      provider={provider}
+      selectedId={selectedId}
+      filtered={filtered}
+      providers={providers}
+      description={showNote ? noteId : undefined}
+      onAgents={available ? undefined : onAgents}
+      coding={coding}
+      setCoding={setCoding}
+      trigger={{
+        "aria-label": [activeAgent && "Select model", label, activeAgent && summary, warning]
+          .filter(Boolean)
+          .join(", "),
+        title: [label, next && "Next message", current, level, warning, account]
+          .filter(Boolean)
+          .join(" / "),
+        disabled: applying || (busy(chat) && !working && !preparing(chat)),
+        children: (
+          <>
+            {current && activeAgent && <AgentIcon provider={provider} />}
+            {next && <span className="model-next">Next </span>}
+            <span className="model-label">{current || "Select model"}</span>
+            {current && level && <ModelEffort level={level} />}
+            {warning && <TriangleAlert className="model-access-warning" size={14} aria-hidden />}
+            <ChevronDown className="model-chevron" aria-hidden />
+          </>
+        ),
+      }}
+      rows={rows.map((row) => {
+        const { agent, choice, name, selected } = row;
+        const active = provider === agent.id;
+        const handoff = !active && history;
+        return {
+          ...row,
+          disabled: changing || (active ? busy(chat) && !working : !canSwitch),
+          pending: active && chat.pendingModel === choice.id,
+          similar: alternatives.has(JSON.stringify([agent.id, choice.id])),
+          rating: ratings.get(row),
+          select() {
+            if (selected && !pendingModel() && !chat.modelError) return;
+            if (defer || (active && pendingModel())) stage(choice.id);
+            else {
+              const request = selectModel(thread, agent.id, choice.id, handoff);
+              if (onChoosing) onChoosing(choice.id, name, request);
+              else void request.catch(host.report);
+            }
+          },
+        };
+      })}
+      connections={connections}
+      renderConnections={(visibleConnections, clearQuery) => (
+        <>
+          {visibleConnections.length > 0 && (
+            <Command.Group heading="Load models">
+              {visibleConnections.map(({ id, name, enabled }) => {
+                const active = provider === id;
+                return (
+                  <Command.Item
+                    key={id}
+                    value={id}
+                    aria-current={active || undefined}
+                    disabled={
+                      applying ||
+                      changing ||
+                      !enabled ||
+                      (active ? chat.status !== "idle" : !canSwitch)
+                    }
+                    onSelect={() => {
+                      clearQuery();
+                      void selectModel(thread, id, null, !active && history).catch(host.report);
+                    }}
+                  >
+                    <AgentIcon provider={id} />
+                    <span>{name}</span>
+                    {active && (
+                      <small>
+                        {!enabled
+                          ? "Disabled"
+                          : chat.status === "idle"
+                            ? "Start session"
+                            : chat.status === "starting"
+                              ? "Starting…"
+                              : "No model list"}
+                      </small>
+                    )}
+                  </Command.Item>
+                );
+              })}
+            </Command.Group>
+          )}
+        </>
+      )}
+      filters={
+        <>
+          {providers.length > 1 && (
+            <div role="group" aria-label="Filter by provider" className="model-filters">
+              <button type="button" aria-pressed={!filtered} onClick={() => setFilter(undefined)}>
+                All
+              </button>
+              {providers.map((agent) => (
+                <button
+                  type="button"
+                  key={agent.id}
+                  aria-pressed={filtered === agent.id}
+                  title={"Filter by " + agent.name}
+                  onClick={() => setFilter(filtered === agent.id ? undefined : agent.id)}
+                >
+                  <AgentIcon provider={agent.id} />
+                  {agent.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      }
+      notice={
+        <>
+          {open && chat.modelError && (
+            <div role="alert" className="model-error">
+              {chat.modelError}
+            </div>
+          )}
+          {defer && (
+            <section className="next-model" aria-live="polite">
+              <strong>Next message</strong>
+              {chat.queue.length > 0
+                ? "Already queued messages stay unchanged."
+                : working && "The current turn stays unchanged."}
+              {next && model && (
+                <button
+                  className="text-action"
+                  disabled={applying}
+                  onClick={() => stage(model.value)}
+                >
+                  Reset
+                </button>
+              )}
+            </section>
+          )}
+        </>
+      }
+      options={
+        <>
+          {levels.length > 0 && (
+            <section className="model-options" role="group" aria-label="Effort">
+              <span>Effort</span>
+              <div>
+                {levels.map((choice) => (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    title={choice.group ?? undefined}
+                    aria-pressed={!inspecting && choice.id === levelId}
+                    disabled={applying || changing || inspecting}
+                    onClick={() => {
+                      if (inspecting || !effort) return;
+                      const pending = pendingModel();
+                      if (choice.id === levelId && !pending) return;
+                      const target = pending ?? (defer && selectedId);
+                      if (target) stage(target, choice.id);
+                      else void setOption(thread.id, effort.id, choice.id);
+                    }}
+                  >
+                    <EffortBars level={choice.name} />
+                    {choice.name}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      }
+    >
+      {coding && rows.length > 0 && (
+        <ScoreNote
+          found={rows.some((row) => ratings.get(row) !== undefined)}
+          onSidebar={() => changeOpen(false)}
+        />
+      )}
+      {speed && (
+        <footer className="model-footer">
+          <SessionOption thread={thread} option={speed} pending />
+        </footer>
+      )}
+      {thread.quotaPause && (
+        <small className="handoff-note">
+          Similar models are estimates. Models on one account may share a limit.
+        </small>
+      )}
+      {showNote && (
+        <small id={noteId} className="handoff-note">
+          {paused
+            ? history
+              ? "Switching providers resets access. Queued messages stay paused. Resuming sends them and conversation history to the provider you choose."
+              : "Queued messages stay paused. Resuming sends them to the provider you choose."
+            : "Switching providers resets access and shares history on your next message."}
+        </small>
+      )}
+      {chat.status === "ready" && (mode || other.length > 0) && (
+        <footer className="model-footer">
+          {mode && (
+            <SessionOption
+              thread={thread}
+              option={mode}
+              revision={chat.approvalRevision}
+              pending={applying || changing || !!chat.pendingMode}
+            />
+          )}
+          {other.map((option) => (
+            <SessionOption
+              key={option.id}
+              thread={thread}
+              option={option}
+              pending={applying || changing}
+            />
+          ))}
+        </footer>
+      )}
+    </ModelMenu>
+  );
+}
+
+type ModelProvider = Pick<InstalledAgent, "id" | "name">;
+type MenuRow = {
+  agent: ModelProvider;
+  choice: ConfigChoice;
+  name: string;
+  selected: boolean;
+  detail?: string;
+  recommended?: boolean;
+  pending?: boolean;
+  disabled?: boolean;
+  similar?: boolean;
+  rating?: number;
+  select: () => void;
+};
+
+export function ModelMenu({
+  anchor,
+  promptId,
+  visibility,
+  provider,
+  selectedId,
+  providers,
+  rows,
+  trigger,
+  closeOnChoice,
+  connections = [],
+  renderConnections,
+  onAgents,
+  description,
+  filtered,
+  filters,
+  coding,
+  setCoding,
+  notice,
+  options,
+  children,
+}: {
+  anchor?: Props["anchor"];
+  promptId?: string;
+  visibility: PickerVisibility;
+  provider: string;
+  selectedId?: string;
+  providers: ModelProvider[];
+  rows: MenuRow[];
+  trigger: { "aria-label": string; title: string; disabled: boolean; children: ReactNode };
+  closeOnChoice?: boolean;
+  connections?: InstalledAgent[];
+  renderConnections?: (connections: InstalledAgent[], clearQuery: () => void) => ReactNode;
+  onAgents?: () => void;
+  description?: string;
+  filtered?: string;
+  filters?: ReactNode;
+  coding?: boolean;
+  setCoding?: (value: boolean) => void;
+  notice?: ReactNode;
+  options?: ReactNode;
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = visibility;
+  const [query, setQuery] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const keyboardChoice = useRef(false);
+  const returnToPrompt = useRef(false);
   const providerName = query.trim().toLowerCase();
-  const matchesProvider = (agent: InstalledAgent) =>
+  const matchesProvider = (agent: ModelProvider) =>
     agent.name.trim().toLowerCase() === providerName;
   const byProvider = !filtered && providerName && providers.some(matchesProvider);
   const visibleRows = rows.filter(({ agent, choice, name, recommended }) => {
@@ -427,31 +725,13 @@ export function ModelPicker({
     setOpen(value);
     if (value) returnToPrompt.current = false;
     if (!value) {
-      setFilter(undefined);
       setQuery("");
     }
   }
-  const account = chat.accountState && "Account " + chat.accountState.replaceAll("_", " ");
   return (
     <Popover.Root open={open} onOpenChange={changeOpen}>
       {anchor && <Popover.Anchor virtualRef={anchor} />}
-      <Popover.Trigger
-        className="text-action provider"
-        aria-label={[activeAgent && "Select model", label, activeAgent && summary, warning]
-          .filter(Boolean)
-          .join(", ")}
-        title={[label, next && "Next message", current, level, warning, account]
-          .filter(Boolean)
-          .join(" / ")}
-        disabled={applying || (busy(chat) && !working && !preparing(chat))}
-      >
-        {current && activeAgent && <AgentIcon provider={provider} />}
-        {next && <span className="model-next">Next </span>}
-        <span className="model-label">{current || "Select model"}</span>
-        {current && level && <ModelEffort level={level} />}
-        {warning && <TriangleAlert className="model-access-warning" size={14} aria-hidden />}
-        <ChevronDown className="model-chevron" aria-hidden />
-      </Popover.Trigger>
+      <Popover.Trigger className="text-action provider" type="button" {...trigger} />
       <Popover.Portal>
         <Popover.Content
           className="popup model-picker"
@@ -460,7 +740,7 @@ export function ModelPicker({
           sideOffset={8}
           collisionPadding={10}
           aria-label="Select model"
-          aria-describedby={showNote ? noteId : undefined}
+          aria-describedby={description}
           onOpenAutoFocus={(event) => {
             if (!input.current) return;
             event.preventDefault();
@@ -482,7 +762,7 @@ export function ModelPicker({
             prompt.focus({ preventScroll: true });
           }}
         >
-          {!available ? (
+          {onAgents ? (
             <section className="no-providers">
               <span>No providers available</span>
               <button
@@ -497,28 +777,7 @@ export function ModelPicker({
             </section>
           ) : (
             <>
-              {open && chat.modelError && (
-                <div role="alert" className="model-error">
-                  {chat.modelError}
-                </div>
-              )}
-              {defer && (
-                <section className="next-model" aria-live="polite">
-                  <strong>Next message</strong>
-                  {chat.queue.length > 0
-                    ? "Already queued messages stay unchanged."
-                    : working && "The current turn stays unchanged."}
-                  {next && model && (
-                    <button
-                      className="text-action"
-                      disabled={applying}
-                      onClick={() => stage(model.value)}
-                    >
-                      Reset
-                    </button>
-                  )}
-                </section>
-              )}
+              {notice}
               <section className="model-selection">
                 <Command
                   loop
@@ -545,7 +804,7 @@ export function ModelPicker({
                   <section className="model-results">
                     <span>
                       Model
-                      {rows.length > 0 && (
+                      {setCoding && rows.length > 0 && (
                         <button
                           type="button"
                           aria-label="Sort by coding score"
@@ -571,8 +830,7 @@ export function ModelPicker({
                       {visibleRows.map((row) => {
                         const { agent, choice, name, detail, selected, recommended } = row;
                         const active = provider === agent.id;
-                        const handoff = !active && history;
-                        const hint = detail ?? (!active && showNote ? agent.name : null);
+                        const hint = detail ?? (!active && description ? agent.name : null);
                         const id = JSON.stringify([agent.id, choice.id]);
                         return (
                           <Command.Item
@@ -581,77 +839,32 @@ export function ModelPicker({
                             title={[agent.name, recommended ? name : choice.name, choice.group]
                               .filter(Boolean)
                               .join(" / ")}
-                            disabled={changing || (active ? busy(chat) && !working : !canSwitch)}
-                            aria-busy={(active && chat.pendingModel === choice.id) || undefined}
+                            disabled={row.disabled}
+                            aria-busy={row.pending || undefined}
                             aria-current={selected || undefined}
                             onSelect={() => {
-                              if (keyboardChoice.current) {
+                              if (keyboardChoice.current || closeOnChoice) {
                                 keyboardChoice.current = false;
                                 returnToPrompt.current = true;
                                 changeOpen(false);
                               } else setQuery("");
-                              if (selected && !pendingModel() && !chat.modelError) return;
-                              if (defer || (active && pendingModel())) stage(choice.id);
-                              else {
-                                const request = selectModel(thread, agent.id, choice.id, handoff);
-                                if (onChoosing) onChoosing(choice.id, name, request);
-                                else void request.catch(host.report);
-                              }
+                              row.select();
                             }}
                           >
                             <AgentIcon provider={agent.id} />
                             <span>{name}</span>
-                            {active && chat.pendingModel === choice.id && <small>Applying…</small>}
-                            {alternatives.has(id) && <small>Similar</small>}
+                            {row.pending && <small>Applying…</small>}
+                            {row.similar && <small>Similar</small>}
                             {recommended && <span className="model-default">Default</span>}
                             {hint && <small>{hint}</small>}
                             {coding && (
-                              <span className="model-score">{ratings.get(row) ?? "No score"}</span>
+                              <span className="model-score">{row.rating ?? "No score"}</span>
                             )}
                             {selected && <Check className="model-check" aria-hidden />}
                           </Command.Item>
                         );
                       })}
-                      {visibleConnections.length > 0 && (
-                        <Command.Group heading="Load models">
-                          {visibleConnections.map(({ id, name, enabled }) => {
-                            const active = provider === id;
-                            return (
-                              <Command.Item
-                                key={id}
-                                value={id}
-                                aria-current={active || undefined}
-                                disabled={
-                                  applying ||
-                                  changing ||
-                                  !enabled ||
-                                  (active ? chat.status !== "idle" : !canSwitch)
-                                }
-                                onSelect={() => {
-                                  setQuery("");
-                                  void selectModel(thread, id, null, !active && history).catch(
-                                    host.report,
-                                  );
-                                }}
-                              >
-                                <AgentIcon provider={id} />
-                                <span>{name}</span>
-                                {active && (
-                                  <small>
-                                    {!enabled
-                                      ? "Disabled"
-                                      : chat.status === "idle"
-                                        ? "Start session"
-                                        : chat.status === "starting"
-                                          ? "Starting…"
-                                          : "No model list"}
-                                  </small>
-                                )}
-                              </Command.Item>
-                            );
-                          })}
-                        </Command.Group>
-                      )}
+                      {renderConnections?.(visibleConnections, () => setQuery(""))}
                     </Command.List>
                   </section>
                 </Command>
@@ -664,102 +877,10 @@ export function ModelPicker({
                 >
                   Done
                 </Popover.Close>
-                {providers.length > 1 && (
-                  <div role="group" aria-label="Filter by provider" className="model-filters">
-                    <button
-                      type="button"
-                      aria-pressed={!filtered}
-                      onClick={() => setFilter(undefined)}
-                    >
-                      All
-                    </button>
-                    {providers.map((agent) => (
-                      <button
-                        type="button"
-                        key={agent.id}
-                        aria-pressed={filtered === agent.id}
-                        title={"Filter by " + agent.name}
-                        onClick={() => setFilter(filtered === agent.id ? undefined : agent.id)}
-                      >
-                        <AgentIcon provider={agent.id} />
-                        {agent.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {levels.length > 0 && (
-                  <section className="model-options" role="group" aria-label="Effort">
-                    <span>Effort</span>
-                    <div>
-                      {levels.map((choice) => (
-                        <button
-                          key={choice.id}
-                          type="button"
-                          title={choice.group ?? undefined}
-                          aria-pressed={!inspecting && choice.id === levelId}
-                          disabled={applying || changing || inspecting}
-                          onClick={() => {
-                            if (inspecting || !effort) return;
-                            const pending = pendingModel();
-                            if (choice.id === levelId && !pending) return;
-                            const target = pending ?? (defer && selectedId);
-                            if (target) stage(target, choice.id);
-                            else void setOption(thread.id, effort.id, choice.id);
-                          }}
-                        >
-                          <EffortBars level={choice.name} />
-                          {choice.name}
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
+                {filters}
+                {options}
               </section>
-              {coding && rows.length > 0 && (
-                <ScoreNote
-                  found={rows.some((row) => ratings.get(row) !== undefined)}
-                  onSidebar={() => changeOpen(false)}
-                />
-              )}
-              {speed && (
-                <footer className="model-footer">
-                  <SessionOption thread={thread} option={speed} pending />
-                </footer>
-              )}
-              {thread.quotaPause && (
-                <small className="handoff-note">
-                  Similar models are estimates. Models on one account may share a limit.
-                </small>
-              )}
-              {showNote && (
-                <small id={noteId} className="handoff-note">
-                  {paused
-                    ? history
-                      ? "Switching providers resets access. Queued messages stay paused. Resuming sends them and conversation history to the provider you choose."
-                      : "Queued messages stay paused. Resuming sends them to the provider you choose."
-                    : "Switching providers resets access and shares history on your next message."}
-                </small>
-              )}
-              {chat.status === "ready" && (mode || other.length > 0) && (
-                <footer className="model-footer">
-                  {mode && (
-                    <SessionOption
-                      thread={thread}
-                      option={mode}
-                      revision={chat.approvalRevision}
-                      pending={applying || changing || !!chat.pendingMode}
-                    />
-                  )}
-                  {other.map((option) => (
-                    <SessionOption
-                      key={option.id}
-                      thread={thread}
-                      option={option}
-                      pending={applying || changing}
-                    />
-                  ))}
-                </footer>
-              )}
+              {children}
             </>
           )}
         </Popover.Content>

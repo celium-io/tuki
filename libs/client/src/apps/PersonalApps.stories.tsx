@@ -1,6 +1,7 @@
 import { expect, fn, waitFor, within } from "storybook/test";
 import { useState } from "react";
 import { ViewInspector } from "./VisualDesigner";
+import type { Recipient } from "./AppAgent";
 import { AppChatPanel } from "./AppChatPanel";
 import { AppBuilder } from "./AppBuilder";
 import type { AppDesign, AppChat, AppCommand, AppView, AppScreen } from "@tuki/protocol";
@@ -252,6 +253,7 @@ export const RejectedEdit = meta.story({
 });
 
 const chat: AppChat = {
+  conversations: [],
   agents: { Sample: ["Standard", "Quick"] },
   settings: { revision: 3, policy: { mode: "askFirst" } },
   history: [],
@@ -261,12 +263,14 @@ const chat: AppChat = {
   failedQuestion: null,
 };
 const picked = [{ id: "mug", label: "Enamel mug", revision: 1, view: view.id, published: 1 }];
-function chatPanel(text: string = "") {
+function ChatPanel({ text = "" }: { text?: string }) {
+  const [recipient, choose] = useState<Recipient>();
   return (
     <div className="personal-apps">
       <div className="apps-content" style={{ maxWidth: 460 }}>
         <AppChatPanel
           app="kit"
+          switchChat={fn()}
           published={1}
           views={[view]}
           view={view.id}
@@ -276,7 +280,8 @@ function chatPanel(text: string = "") {
           rejectSelection={fn()}
           close={fn()}
           text={text}
-          draft={fn()}
+          recipient={recipient}
+          draft={(_, next) => choose(next)}
         />
       </div>
     </div>
@@ -287,7 +292,7 @@ export const AgentUnavailable = meta.story({
   beforeEach() {
     request.mockResolvedValue({ ...chat, agents: {} });
   },
-  render: () => chatPanel(),
+  render: () => <ChatPanel />,
   play: async ({ canvas }) => {
     await expect(await canvas.findByText(/No verified agent/)).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Send app message" })).toBeNull();
@@ -300,7 +305,7 @@ export const CustomPermissions = meta.story({
   beforeEach() {
     request.mockResolvedValue(chat);
   },
-  render: () => chatPanel(),
+  render: () => <ChatPanel />,
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: /Agent permissions/ }));
     await userEvent.selectOptions(canvas.getByLabelText("Access"), "Custom");
@@ -315,12 +320,15 @@ export const SelectedMessage = meta.story({
   beforeEach() {
     request.mockResolvedValue(chat);
   },
-  render: () => chatPanel("Mark this as a favorite"),
+  render: () => <ChatPanel text="Mark this as a favorite" />,
   play: async ({ canvas, userEvent }) => {
     await expect(
       await canvas.findByRole("button", { name: /Remove Enamel mug .*Row #mug/ }),
     ).toBeVisible();
-    await userEvent.selectOptions(canvas.getByLabelText("App model"), "Quick");
+    await userEvent.click(canvas.getByRole("button", { name: /Select model, Standard/ }));
+    const menu = within(document.body);
+    await userEvent.click(await menu.findByRole("option", { name: /Quick/ }));
+    await expect(canvas.getByLabelText("Message app agent")).toHaveFocus();
     await userEvent.click(canvas.getByRole("button", { name: "Send app message" }));
     await expect(request).toHaveBeenLastCalledWith({
       type: "apps",
@@ -346,6 +354,10 @@ export const PhoneReview = meta.story({
   beforeEach() {
     request.mockResolvedValue({
       ...chat,
+      conversations: [
+        { id: null, title: "Favorites", agent: "Sample", model: "Standard", pending: true },
+        { id: "other", title: "Compare prices", agent: "Sample", model: "Quick", pending: false },
+      ],
       pending: {
         type: "review",
         id: "review",
@@ -373,11 +385,13 @@ export const PhoneReview = meta.story({
       },
     } satisfies AppChat);
   },
-  render: () => chatPanel(),
+  render: () => <ChatPanel />,
   play: async ({ canvas }) => {
-    await expect(await canvas.findByRole("article")).toHaveTextContent("FavoriteYes → No");
+    const change = (
+      await canvas.findByText(/Row #mug · Revision 1$/, { selector: "small" })
+    ).closest("article");
+    await expect(change).toHaveTextContent("FavoriteYes → No");
     await expect(canvas.getByText("Changes limited to 1 selected record")).toBeVisible();
-    await expect(canvas.getByRole("article")).toHaveTextContent("Gallery · Row #mug · Revision 1");
     await expect(canvas.getByText("Next message")).toBeVisible();
     await expect(canvas.queryByRole("textbox")).toBeNull();
     await expect(canvas.getByRole("button", { name: "Decline" })).toBeEnabled();
