@@ -90,6 +90,22 @@ const signInFolder =
 const accountFile = signInFolder && join(signInFolder, "sign-in.json");
 let pending, cwd, terminalId, instructions, stopGate;
 let currentModel = "demo";
+let effort = "low";
+function modelOptions() {
+  const options = [modelOption(currentModel)];
+  if (process.env.TUKI_TEST_EFFORT)
+    options.push({
+      id: "reasoning_effort",
+      type: "select",
+      name: "Effort",
+      currentValue: effort,
+      options: [
+        { value: "low", name: "Low" },
+        { value: "high", name: "High" },
+      ],
+    });
+  return options;
+}
 let modelTrace = process.env.TUKI_TEST_MODEL_TRACE;
 let credentialCommand;
 let interruptedTab: string | undefined;
@@ -208,7 +224,15 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     if (modelTrace) appendFileSync(modelTrace, JSON.stringify({ method, params }) + "\n");
     currentModel = params.value;
-    reply(id, { configOptions: [modelOption(currentModel)] });
+    reply(id, { configOptions: modelOptions() });
+  }
+  if (
+    method === "session/set_config_option" &&
+    params.configId === "reasoning_effort" &&
+    process.env.TUKI_TEST_EFFORT
+  ) {
+    effort = params.value;
+    reply(id, { configOptions: modelOptions() });
   }
   if (method === "session/set_config_option" && params.configId === "mode" && modeGate) {
     if (params.value === "auto") {
@@ -244,7 +268,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     );
     reply(id, {
       sessionId,
-      configOptions: [modeGate ? modeOption("default") : modelOption("demo")],
+      configOptions: modeGate ? [modeOption("default")] : modelOptions(),
     });
     update({
       sessionUpdate: "available_commands_update",
@@ -849,6 +873,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     } else if (text === "setup")
       say("Instructions " + instructions?.mode + " " + instructions?.content[0].text);
     else if (text === "show checkout") say(cwd);
+    else if (text === "show new thread settings") say(JSON.stringify([currentModel, effort]));
     else if (text === "show checkout and model") say(JSON.stringify([cwd, currentModel]));
     else if (text === "report coverage")
       say(process.env.NODE_V8_COVERAGE ? "Coverage inherited" : "Coverage not inherited");

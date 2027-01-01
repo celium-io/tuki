@@ -333,7 +333,15 @@ impl Data {
         provider: Option<String>,
         draft: String,
     ) -> Result<String> {
-        let t = self.compose_thread(folder.root.clone(), provider, json!({"draft":draft}))?;
+        let mut t = self.compose_thread(
+            folder.root.clone(),
+            provider,
+            json!({"draft":draft,"mainDraft":true}),
+        )?;
+        if folder.id.is_some() {
+            t.meta.fields["newWorktree"] =
+                json!(self.draft_preference(&folder.root, "checkout") == "worktree");
+        }
         let id = t.id();
         self.register(store, folder, Some(t)).await?;
         Ok(id)
@@ -353,7 +361,9 @@ impl Data {
             if self.is_scratch(&folder.root) {
                 return Err("Turn this conversation into a project first.".into());
             }
-            return self.create(store, folder.root, provider, json!({})).await;
+            return self
+                .create(store, folder.root, provider, json!({"mainDraft":true}))
+                .await;
         }
         self.register_conversation(store, folder, provider, String::new())
             .await

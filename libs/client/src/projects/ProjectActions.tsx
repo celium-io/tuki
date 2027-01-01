@@ -330,7 +330,13 @@ export function ProjectActions({
                   const unattended = catalog.unattended.includes(action.id);
                   const changed = catalog.unattendedChanged.includes(action.id);
                   const allow = (allowed: boolean) =>
-                    change({ type: "unattended", revision, id: action.id, allowed });
+                    change({
+                      type: "unattended",
+                      revision,
+                      id: action.id,
+                      allowed,
+                      setup: allowed && action.hook === "setup" ? true : undefined,
+                    });
                   return (
                     <li key={`${local ? "local" : "shared"}:${action.id}`}>
                       <div>
@@ -426,6 +432,12 @@ export function ProjectActions({
                               <strong>You also trust future code it runs.</strong> If an agent or a
                               teammate changes a script this command calls, the new version runs.
                             </p>
+                            {action.hook === "setup" && (
+                              <p>
+                                New worktrees created from this branch will also run this setup
+                                command before the first message. It can read copied files.
+                              </p>
+                            )}
                             <p>
                               Workflows stop using it if this command, the branch or the checkout
                               changes, until you review it or change it back. Running it yourself

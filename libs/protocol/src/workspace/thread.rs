@@ -635,6 +635,12 @@ pub enum ThreadAction {
         action: String,
         data: Option<String>,
     },
+    UseCurrentCheckout {
+        root: String,
+    },
+    UseAgentSettings {
+        revision: String,
+    },
     SetOption {
         config_id: String,
         value: String,

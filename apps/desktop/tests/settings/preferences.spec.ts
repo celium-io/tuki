@@ -38,7 +38,7 @@ test("settings persist and project defaults apply to new threads", async ({
   await page.getByRole("option", { name: "Codex", exact: true }).click();
   await expect(model).toHaveText("Codex · Agent default");
   await model.click();
-  await page.getByRole("option", { name: /^Inherit/ }).click();
+  await page.getByRole("option", { name: "Inherit Other · Claude Code", exact: true }).click();
   await expect(model).toHaveText("Inherit Other · Claude Code");
   await model.click();
   await page.getByRole("option", { name: "Codex", exact: true }).click();
@@ -53,7 +53,11 @@ test("settings persist and project defaults apply to new threads", async ({
   await expect(prompt()).toHaveValue("New line\n");
   await button("New thread in workspace").click();
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex, Demo/);
+  await prompt().fill("Keep the project draft");
   await page.keyboard.press("Control+n");
+  await expect(prompt()).toHaveValue("");
+  await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex, Demo/);
+  await button("New thread in No Project").click();
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Claude Code, Other/);
   await page.keyboard.press("Control+Comma");
   await page.getByRole("button", { name: "Threads", exact: true }).click();

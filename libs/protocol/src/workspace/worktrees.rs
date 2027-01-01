@@ -56,3 +56,19 @@ pub struct WorktreeProposal {
     pub branch: Option<String>,
     pub base: Option<String>,
 }
+
+/// A first-send preparation never dispatches a prompt.
+#[derive(Debug, Serialize, TS)]
+#[serde(tag = "state", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum DraftCheckout {
+    Review {
+        revision: String,
+        branch: String,
+        commit: String,
+        files: Vec<String>,
+    },
+    Ready {
+        branch: String,
+    },
+}

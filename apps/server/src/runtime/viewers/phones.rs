@@ -374,6 +374,12 @@ pub(in crate::runtime) fn allowed(
 ) -> bool {
     use ThreadAction::*;
     match command {
+        Cmd::PrepareDraftWorktree {
+            thread_id,
+            branch: None,
+            review: None,
+            ..
+        } => thread_id == selected,
         Cmd::LaunchSuggestion {
             thread_id,
             suggestion,
@@ -526,6 +532,8 @@ pub(in crate::runtime) fn filter_thread(summary: &mut Value) {
                 | "provider"
                 | "title"
                 | "draft"
+                | "newWorktree"
+                | "checkingDefaults"
                 | "draftGeneration"
                 | "draftRevision"
                 | "draftFiles"
@@ -581,6 +589,9 @@ pub(in crate::runtime) fn filter_chat(chat: &mut Value, workspace: bool) {
                 | "permissions"
                 | "options"
                 | "nextModel"
+                | "defaultError"
+                | "modelError"
+                | "pendingModel"
                 | "applyingModel"
                 | "commands"
                 | "paused"

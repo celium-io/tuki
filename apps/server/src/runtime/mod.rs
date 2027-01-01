@@ -265,7 +265,19 @@ impl Data {
         {
             meta["initialModel"] = json!(model);
         }
+        if extra["mainDraft"] == true {
+            for (key, target) in [("effort", "initialEffort"), ("approvals", "initialMode")] {
+                let option = self.draft_preference(&root, key);
+                if option["provider"] == provider {
+                    meta[target] = option["value"].clone();
+                }
+            }
+            if self.folder(&root).is_some_and(|f| f.id.is_some()) {
+                meta["newWorktree"] = json!(self.draft_preference(&root, "checkout") == "worktree");
+            }
+        }
         merge(&mut meta, &extra);
+        meta.as_object_mut().unwrap().remove("mainDraft");
         Thread::new(meta, vec![], Value::Null)
     }
     async fn create(

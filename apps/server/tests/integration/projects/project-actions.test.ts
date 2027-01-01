@@ -1304,3 +1304,58 @@ test("linked pull results use the trusted action, actual checkout and exit, sepa
   });
   assert.deepEqual((await read(reopened)).localChecks, []);
 });
+
+test("new worktrees run only an explicitly allowed setup hook in the new checkout", async (t) => {
+  const { root, git } = project(t);
+  const setup = {
+    ...action,
+    id: "setup",
+    hook: "setup",
+    command: "echo ready > proof",
+  };
+  writeFileSync(join(root, "tuki.json"), JSON.stringify({ actions: [setup] }));
+  git("add", "tuki.json");
+  git("commit", "-qm", "define setup");
+  const { actions } = await open(root);
+  const viewer = await connect();
+  const trusted = await actions(trust((await actions(inspect)).revision, "setup"));
+  const workflows = await actions({
+    type: "unattended",
+    id: "setup",
+    revision: trusted.revision,
+    allowed: true,
+  });
+  const create = async (draft: string) => {
+    const threadId = await viewer.request({
+      type: "newThread",
+      root,
+      provider: null,
+      draft,
+      parentId: null,
+    });
+    const original = (await connect(threadId)).views[0].threads[threadId]!;
+    const result = await viewer.request({
+      type: "prepareDraftWorktree",
+      threadId,
+      root,
+      draftRevision: original.draftRevision!,
+    });
+    assert.equal(result.state, "ready");
+    const target = (await connect(threadId)).views[0].threads[threadId]!;
+    assert.equal(target.draft, draft);
+    assert.notEqual(target.workspace, root);
+    return target.workspace;
+  };
+  const previous = await create("Existing workflow grant");
+  assert.equal(existsSync(join(previous, "proof")), false);
+  await actions({
+    type: "unattended",
+    id: "setup",
+    revision: workflows.revision,
+    allowed: true,
+    setup: true,
+  });
+  const first = await create("Set up a map");
+  assert.equal(existsSync(join(first, "proof")), true);
+  assert.equal(existsSync(join(root, "proof")), false);
+});

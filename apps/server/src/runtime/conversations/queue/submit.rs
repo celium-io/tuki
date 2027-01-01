@@ -94,6 +94,10 @@ impl Thread {
         steer_turn.map(|_| self.send_reserved(prev_len)).transpose()
     }
 
+    pub(in crate::runtime) fn checkout_pending(&self) -> bool {
+        self.meta.fields["newWorktree"] == true || self.preparing_checkout.upgrade().is_some()
+    }
+
     pub(super) fn enqueue_prompt(
         &mut self,
         hub: &Arc<Hub>,
@@ -103,6 +107,18 @@ impl Thread {
     ) -> Result<()> {
         // Both ordinary sends and copies from another thread must wait for
         // a direct selection. Queued selections have their own dispatch gate.
+        if self.checkout_pending() {
+            return Err("Prepare the new worktree before sending.".into());
+        }
+        if self.checking_defaults() {
+            if let Some(error) = self.chat.default_error {
+                return Err(error.into());
+            }
+            if self.live.is_none() {
+                self.connect(hub)?;
+            }
+            return Err("Wait for the agent to confirm the new thread settings.".into());
+        }
         if self.direct_model_pending() {
             return Err(tuki_protocol::WorkspaceErrorCode::ModelPending.into());
         }

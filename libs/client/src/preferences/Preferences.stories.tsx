@@ -3,6 +3,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { ModelMenu, ModelMenuContent } from "../chat/ModelMenu";
 import { NewThreadAccess } from "./AgentAccess";
 import { DefaultModel } from "./DefaultModel";
+import { ThreadOptions } from "./ThreadOptions";
 import { OpenSettings, SettingsLink, SettingsText } from "./SettingsLink";
 import { PreferencesPage } from "./PreferencesPage";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
@@ -636,6 +637,14 @@ export const UnavailableDefault = meta.story({
     return () => useAgents.setState(agents, true);
   },
   play: async ({ mount, userEvent, args }) => {
+    const choices = await mount(
+      <ThreadOptions scope={atlas} parent={atlas} agent="codex" options={[]} />,
+    );
+    await expect(choices.getByRole("combobox", { name: "Effort" })).toBeDisabled();
+    await expect(choices.getByRole("combobox", { name: "Approval mode" })).toBeDisabled();
+    const checkout = choices.getByRole("combobox", { name: "Checkout" });
+    await expect(checkout).toHaveValue("");
+    await expect(checkout).toHaveAccessibleDescription("Tuki default");
     const inherit = fn();
     await mount(
       <Popover.Root defaultOpen>
@@ -762,8 +771,17 @@ export const ProjectOverride = meta.story({
       modelOverrides: { [atlas]: "mini" },
     });
     await waitFor(() => expect(model).toHaveTextContent("Mini · Codex"));
+    await expect(model).toHaveAccessibleDescription("This project");
+    await userEvent.selectOptions(canvas.getByRole("combobox", { name: "Checkout" }), "worktree");
+    await expect(window.tuki.remote.request).toHaveBeenCalledWith({
+      type: "setThreadDefaults",
+      root: atlas,
+      expected: {},
+      defaults: { checkout: "worktree" },
+    });
     await userEvent.selectOptions(canvas.getByLabelText("Apply to"), "D:/projects/atlas-notes");
     await expect(model).toHaveTextContent("Inherit Mini · Codex");
+    await expect(model).toHaveAccessibleDescription("Inherited from project");
     await userEvent.selectOptions(canvas.getByLabelText("Apply to"), atlas);
     await userEvent.tab();
   },

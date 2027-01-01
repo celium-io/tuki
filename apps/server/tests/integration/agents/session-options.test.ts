@@ -1,7 +1,14 @@
 import type { WorkspaceCommand, SessionPreview, ThreadAction } from "@tuki/protocol";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
@@ -39,8 +46,7 @@ test("the picker gets configured built-ins on each viewer's first snapshot", asy
 
 async function prepare(scenario: string) {
   const { root } = await request({ type: "projects" });
-  const dataDir = join(root, scenario);
-  mkdirSync(dataDir);
+  const dataDir = mkdtempSync(join(root, scenario + "-"));
   const options = { dataDir, codexScript: "session-options.ts", codexFlag: scenario };
   await restartAfter(0, options);
   const threadId = primary.views[0].selected;
@@ -1495,4 +1501,132 @@ test("a stale setup cannot overwrite, clear, or preview new choices and unsafe m
   assert.equal(switched.setup.initial, null);
   assert.equal(switched.setup.instructions, setup.instructions);
   assert.equal(switched.provider, "claude");
+});
+
+test("new threads confirm the scoped model, effort and approvals before delivery", async (t) => {
+  const { root, trace } = await prepare("v1-picker");
+  const settings = { provider: "codex", value: "high" };
+  const defaults = {
+    effort: settings,
+    approvals: { provider: "codex", value: "plan" },
+  };
+  await request({
+    type: "setProjectProvider",
+    root,
+    provider: "codex",
+    model: "plus",
+  });
+  await request({
+    type: "setThreadDefaults",
+    root: null,
+    expected: {},
+    defaults: { effort: { provider: "codex", value: "low" } },
+  });
+  await request({ type: "setThreadDefaults", root, expected: {}, defaults });
+  const viewer = await connect();
+  const id = await viewer.request({
+    type: "newThread",
+    root,
+    draft: "Check settings",
+    provider: null,
+    parentId: null,
+  });
+  const value = (key: string) => latestChat(viewer, id)?.options.find((o) => o.id === key)?.value;
+  await t.waitFor(
+    () => {
+      assert.equal(value("model"), "plus");
+      assert.equal(value("reasoning_effort"), "high");
+      assert.equal(value("mode"), "plan");
+    },
+    { timeout: 20000 },
+  );
+  assert.equal(trace().filter((r) => r.method === "session/prompt").length, 0);
+  await thread(viewer, id).act({
+    type: "submit",
+    text: "Check settings",
+    expectedModel: "plus",
+  });
+  await t.waitFor(
+    () => assert.equal(trace().filter((r) => r.method === "session/prompt").length, 1),
+    { timeout: 15000 },
+  );
+  await request({
+    type: "setThreadDefaults",
+    root,
+    expected: defaults,
+    defaults: { effort: settings },
+  });
+  await request({
+    type: "setProjectProvider",
+    root,
+    provider: "codex",
+    model: "retired",
+  });
+  const other = await viewer.request({
+    type: "newThread",
+    root,
+    draft: "Keep this draft",
+    provider: null,
+    parentId: null,
+  });
+  await t.waitFor(() => assert.match(latestChat(viewer, other)?.modelError ?? "", /model/i), {
+    timeout: 15000,
+  });
+  await assert.rejects(thread(viewer, other).act({ type: "submit", text: "Keep this draft" }));
+  assert.equal((await connect(other)).views[0].threads[other]?.draft, "Keep this draft");
+  assert.equal(trace().filter((r) => r.method === "session/prompt").length, 1);
+});
+
+test("approval defaults cannot silently give the agent more access", async (t) => {
+  const { root, trace } = await prepare("v1-picker");
+  const viewer = await connect();
+  const local = await connect(undefined, true);
+  await local.request({
+    type: "setThreadDefaults",
+    root,
+    expected: {},
+    defaults: { approvals: { provider: "codex", value: "bypassPermissions" } },
+  });
+  const id = await viewer.request({
+    type: "newThread",
+    root,
+    provider: "codex",
+    draft: "Review this",
+    parentId: null,
+  });
+  await t.waitFor(() => assert.match(latestChat(viewer, id)?.defaultError ?? "", /confirm/i), {
+    timeout: 15000,
+  });
+  const chat = latestChat(viewer, id)!;
+  assert.equal(chat.options.find((o) => o.id === "mode")?.value, "plan");
+  assert.ok(chat.defaultRevision);
+  const { act } = thread(viewer, id);
+  await assert.rejects(act({ type: "submit", text: "Review this" }));
+  await assert.rejects(act({ type: "useAgentSettings", revision: "stale" }), /changed/);
+  assert.ok(
+    !trace().some((r) => r.method === "session/prompt" || r.method === "session/set_config_option"),
+  );
+  await act({ type: "useAgentSettings", revision: chat.defaultRevision });
+  await t.waitFor(() => assert.equal(latestChat(viewer, id)?.defaultError, undefined));
+  assert.equal((await connect(id)).views[0].threads[id]?.draft, "Review this");
+});
+
+test("the current model ID alone cannot confirm a removed model-only default", async (t) => {
+  const { root, trace } = await prepare("v1-retired");
+  await request({ type: "setProjectProvider", root, provider: "codex", model: "old" });
+  const viewer = await connect();
+  const id = await viewer.request({
+    type: "newThread",
+    root,
+    provider: null,
+    parentId: null,
+    draft: "Keep this draft",
+  });
+  await t.waitFor(() => assert.equal(latestChat(viewer, id)?.status, "ready"), { timeout: 15000 });
+  await t.waitFor(() => assert.ok(latestChat(viewer, id)?.options.length));
+  const chat = latestChat(viewer, id)!;
+  assert.match(chat.modelError ?? "", /model/i);
+  await assert.rejects(thread(viewer, id).act({ type: "submit", text: "Keep this draft" }));
+  assert.equal((await connect(id)).views[0].threads[id]?.draft, "Keep this draft");
+  assert.ok(!trace().some((r) => r.method === "session/prompt"));
 });

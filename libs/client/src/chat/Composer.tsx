@@ -1,4 +1,5 @@
 import { sideInputId } from "../app/focusPrompt";
+import { useDraftCheckout } from "./DraftCheckout";
 import { setInstalled, useAgents, useProviderName } from "../agents/agents";
 import { detectedAction, type DetectedAgent, localAgent } from "../platform/agentRegistry";
 import { ModelEffort, ModelPicker, modelSummary, type PickerVisibility } from "./ModelPicker";
@@ -679,7 +680,17 @@ export function Composer({
       reason,
     });
   }
+  const checkout = useDraftCheckout(
+    thread,
+    !secondary &&
+      thread.newWorktree !== undefined &&
+      !thread.parentId &&
+      !thread.setup &&
+      !thread.worktreeProposal &&
+      !thread.archived,
+  );
   const ready =
+    !chat.defaultError &&
     !savingSpeech &&
     !pending &&
     !modelError &&
@@ -729,7 +740,8 @@ export function Composer({
   function send() {
     sendDraft(false);
   }
-  function sendDraft(opposite: boolean) {
+  function sendDraft(opposite: boolean, confirmCopy = false) {
+    if (checkout.review && !confirmCopy) return;
     if (!hasProvider && (draft.trim() || images.length)) setBlocked(id);
     if (pending && hasDraft && !sending)
       setSendNotice({ thread: id, generation: thread.draftGeneration, model: pending });
@@ -745,25 +757,31 @@ export function Composer({
     setBlocked(undefined);
     setSending(true);
     suggestions.dismiss();
+    async function sendTo(destination: typeof thread | undefined) {
+      if (!destination) return;
+      const accepted = await submit(destination, thread.draftFiles?.length ? draft : draft.trim(), {
+        steerTurn: (opposite ? !steerWhileBusy : steerWhileBusy) ? steerTurn : undefined,
+        attachmentIds: images.map((image) => image.id),
+        suggestedDraftId: chat.suggestedDraftId,
+        shown: destination === thread ? chat : host.chats.getState().chats[id],
+        onModelBlocked: modelBlocked,
+      });
+      if (accepted) onSent?.();
+    }
     const sendingPrompt =
       side && onSideChat
         ? onSideChat(draft.trim().slice(side[0].length), draft)
-        : submit(thread, thread.draftFiles?.length ? draft : draft.trim(), {
-            steerTurn: (opposite ? !steerWhileBusy : steerWhileBusy) ? steerTurn : undefined,
-            attachmentIds: images.map((image) => image.id),
-            suggestedDraftId: chat.suggestedDraftId,
-            shown: chat,
-            onModelBlocked: modelBlocked,
-          }).then((accepted) => {
-            if (accepted) onSent?.();
-          });
+        : checkout.selected
+          ? checkout.prepare().then(sendTo)
+          : sendTo(thread);
     void sendingPrompt.finally(() => {
       setSending(false);
     });
   }
   function phraseAction(text: string) {
     // Never replace work in progress. A side chat command also needs a draft to review.
-    if (!ready || hasDraft || sideCommand.test(text.trimStart())) return "Insert";
+    if (checkout.selected || !ready || hasDraft || sideCommand.test(text.trimStart()))
+      return "Insert";
     return queueing ? "Queue" : "Send";
   }
   function sendPhrase(text: string) {
@@ -1041,6 +1059,30 @@ export function Composer({
               panel={tools.panel}
               close={() => setTools(undefined)}
             />
+          )}
+          {checkout.controls(() => sendDraft(false, true), !canSend || sending)}
+          {chat.defaultError && (
+            <div role="alert" className="model-notice model-error">
+              {chat.defaultError}
+              {configureAgents && chat.defaultRevision && (
+                <button
+                  type="button"
+                  className="text-action"
+                  onClick={() =>
+                    void host.platform.remote
+                      .request({
+                        type: "thread",
+                        threadId: id,
+                        handoffPosition: thread.handoffPosition,
+                        action: { type: "useAgentSettings", revision: chat.defaultRevision! },
+                      })
+                      .catch(host.report)
+                  }
+                >
+                  Use current settings
+                </button>
+              )}
+            </div>
           )}
           <div
             className="prompt-editor"
@@ -1448,8 +1490,8 @@ export function Composer({
                           ? "Queue message"
                           : "Send message"
                 }
-                disabled={!canSend || sending}
-                onClick={send}
+                disabled={!canSend || sending || checkout.review}
+                onClick={() => send()}
               />
             )}
           </div>

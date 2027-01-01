@@ -39,7 +39,7 @@ interface WorkspaceCommands {
 
 export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]) {
   const { manageHost, terminal } = workspace.host.platform.capabilities;
-  const { newScratch } = chatActions(workspace.host);
+  const { newActiveThread, newScratch } = chatActions(workspace.host);
   const { features, navigate, setPage } = workspace.navigation;
   const actions: Action[] = [];
   function add(title: string, icon: Action["icon"], run: Action["run"], key?: string) {
@@ -47,7 +47,8 @@ export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]
   }
   if (workspace.showActions) add("Project actions", Play, workspace.showActions);
   actions.push(...workspace.threadActions);
-  add("New thread", SquarePen, () => newScratch(), workspace.bindings.newThread);
+  add("New thread", SquarePen, newActiveThread, workspace.bindings.newThread);
+  add("New thread in No Project", SquarePen, () => newScratch());
   for (const agent of workspace.agents)
     add("New " + agent.name + " thread", SquarePen, () => newScratch(agent.id));
   if (manageHost) {

@@ -19,7 +19,7 @@ pub(super) fn reply_text(event: &ServerMessage) -> bool {
 impl Thread {
     // A warning does not commit a draft to its provider. Task receipts and
     // interruption markers also render as notices, but belong to existing work.
-    fn unsent_draft(&self) -> bool {
+    pub(in crate::runtime) fn unsent_draft(&self) -> bool {
         self.meta.fields["scheduleStatus"].is_null()
             && self.meta.fields["workflowRunId"].is_null()
             && self.entries.iter().all(|entry| {
@@ -53,10 +53,15 @@ impl Thread {
     }
 
     pub(in crate::runtime) fn prepare_new(&mut self, hub: &Arc<Hub>) -> Result<()> {
-        if matches!(
+        if self.meta.fields["newWorktree"] == true {
+            return Ok(());
+        }
+        if (matches!(
             tuki_protocol::agent_of(&self.meta.provider),
             "claude" | "codex"
-        ) && self.fresh_agent()
+        ) || self.has_initial_options()
+            || self.initial_model().is_some())
+            && self.fresh_agent()
             && self.meta.fields["setup"].is_null()
         {
             self.connect(hub)?;

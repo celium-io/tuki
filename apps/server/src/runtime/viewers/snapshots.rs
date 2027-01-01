@@ -376,6 +376,7 @@ impl Hub {
             let fields = preferences.as_object_mut().unwrap();
             fields.remove("projectActions");
             fields.remove("unattendedActions");
+            fields.remove("worktreeIncludes");
         }
         view.preferences = changed(&mut prev.preferences, preferences);
         let mut updates = std::collections::BTreeMap::new();
@@ -471,6 +472,7 @@ impl Hub {
             // the viewer's current selection. Always project those afresh.
             if let Some(sent) = &previous
                 && sent.revision == revision
+                && (sent.value["checkingDefaults"] == true) == thread.checking_defaults()
                 && !sent.value["draft"].is_null()
                 && (revision.history.is_none() || !thread.has_unsaved_entries())
                 && meta.fields.get("quotaPause").is_none()
@@ -521,6 +523,9 @@ impl Hub {
                 summary["worktreeBranch"] = json!(branch);
             }
             summary["provider"] = json!(meta.provider);
+            if thread.checking_defaults() {
+                summary["checkingDefaults"] = json!(true);
+            }
             summary["draft"] = json!(meta.draft);
             summary["draftGeneration"] = json!(meta.draft_generation);
             summary["draftRevision"] = json!(meta.draft_revision);

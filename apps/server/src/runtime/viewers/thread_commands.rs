@@ -65,6 +65,7 @@ impl Hub {
         if matches!(
             action,
             Connect
+                | UseCurrentCheckout { .. }
                 | Submit { .. }
                 | SendIndependent { .. }
                 | SendAttachments { .. }
@@ -116,7 +117,12 @@ impl Hub {
         }
         if matches!(
             action,
-            Connect | Submit { .. } | Steer { .. } | SteerQueued { .. } | SendIndependent { .. }
+            Connect
+                | UseCurrentCheckout { .. }
+                | Submit { .. }
+                | Steer { .. }
+                | SteerQueued { .. }
+                | SendIndependent { .. }
         ) && let Some(thread) = d.threads.get(&id)
         {
             agent_tools::validate_provider(&d, &thread.meta.provider)?;
@@ -222,6 +228,8 @@ impl Hub {
                 | SteerQueued { .. }
                 | ResolveSteering { .. }
                 | ClearQueue { .. }
+                | UseCurrentCheckout { .. }
+                | UseAgentSettings { .. }
                 | RewindThread { .. }
                 | UseSuggestion { .. }
                 | StashPrompt { .. }
@@ -289,6 +297,8 @@ impl Hub {
                 }
                 if let Some(model) = model {
                     t.select_model(self, model)?;
+                } else if t.meta.fields["newWorktree"] == true {
+                    t.meta.fields["initialModel"] = serde_json::Value::Null;
                 } else {
                     t.connect(self)?;
                 }
@@ -1122,6 +1132,35 @@ impl Hub {
                 }
                 t.set_option("mode".into(), value)?;
             }
+            UseCurrentCheckout { root } => {
+                if t.meta.workspace != root
+                    || t.meta.fields["newWorktree"] != true
+                    || t.preparing_checkout.upgrade().is_some()
+                {
+                    return Err("The checkout changed. Review this thread again.".into());
+                }
+                t.meta.fields["newWorktree"] = json!(false);
+                if let Err(error) = t.save(store).await {
+                    t.meta.fields["newWorktree"] = json!(true);
+                    return Err(error);
+                }
+                return t.prepare_new(self);
+            }
+            UseAgentSettings { revision } => {
+                if t.chat.default_error.is_none() || t.chat.fields["defaultRevision"] != revision {
+                    return Err("Agent settings changed. Review the current choices again.".into());
+                }
+                let before = t.meta.clone();
+                t.meta.fields["initialEffort"] = serde_json::Value::Null;
+                t.meta.fields["initialMode"] = serde_json::Value::Null;
+                if let Err(error) = t.save(store).await {
+                    t.meta = before;
+                    return Err(error);
+                }
+                t.chat.default_error = None;
+                t.chat.fields["defaultRevision"] = serde_json::Value::Null;
+                return Ok(());
+            }
             SetOption { config_id, value } => {
                 if config_id == "mode" && crate::updates::full_access(&value) {
                     return Err("Confirm full access in the thread's approval settings.".into());
@@ -1138,6 +1177,8 @@ fn needs_agent(action: &ThreadAction) -> bool {
     matches!(
         action,
         Connect
+            | UseCurrentCheckout { .. }
+            | UseAgentSettings { .. }
             | UploadChunk { .. }
             | AttachImages { .. }
             | AnswerWithFiles { .. }

@@ -119,7 +119,7 @@ test("No Project, promotion and shared project context across Electron and web",
       "Instructions append Use short headings.",
     );
     expect(await readdir(linked)).toEqual([]);
-    await desktop.keyboard.press("Control+n");
+    await button(desktop, "New thread in No Project").click();
     await expect(crumb(desktop)).toHaveText("No Project");
     await expect(crumb(desktop)).not.toHaveAttribute("title", scratch);
     await expect(prompt(desktop)).toHaveValue("");

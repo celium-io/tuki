@@ -281,6 +281,13 @@ export const chatActions = perHost((host: Host) => {
         ? { type: "setSetup", target: setupTarget(thread), setup }
         : { type: "clearSetup", target: setupTarget(thread) },
     });
+  function newActiveThread() {
+    const { selected, threads, projectFolders } = host.chats.getState();
+    const root = threads[selected]?.workspace;
+    if (root && projectFolders?.some((folder) => folder.root === root && folder.kind !== "scratch"))
+      newThread(root);
+    else newScratch();
+  }
   function newScratch(provider: string | null = null) {
     void draftThread(undefined, "", provider).catch(report);
   }
@@ -727,6 +734,7 @@ export const chatActions = perHost((host: Host) => {
       ),
     setPinned,
     setSetup,
+    newActiveThread,
     newScratch,
     newThread,
     openHomeDraft,

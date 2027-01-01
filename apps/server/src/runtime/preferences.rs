@@ -58,7 +58,7 @@ pub(super) fn agent_messages(prefs: &Value) -> tuki_protocol::AgentMessages {
 }
 
 pub(super) fn defaults() -> Value {
-    json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"settleIdleDays":0,"settleClosedPulls":false,"provider":"claude","sendKey":"enter","overrides":{},"modelOverrides":{},
+    json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"settleIdleDays":0,"settleClosedPulls":false,"provider":"claude","sendKey":"enter","overrides":{},"modelOverrides":{},"threadDefaults":{},"worktreeIncludes":{},
         "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"gitSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,"agentMessages":tuki_protocol::AgentMessages::OnRequest,
         "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labApps":false,"labThreadProfiler":false,
         "labPinnedPhrases":false,"labHome":false,"homeLayout":[]})
@@ -106,6 +106,18 @@ pub(super) fn drop_account_models(prefs: &mut Value, gone: impl Fn(&str) -> bool
     if prefs["provider"].as_str().is_some_and(&gone) {
         prefs.as_object_mut().unwrap().remove("defaultModel");
     }
+    if let Some(scopes) = prefs
+        .get_mut("threadDefaults")
+        .and_then(Value::as_object_mut)
+    {
+        for settings in scopes.values_mut() {
+            for key in ["effort", "approvals"] {
+                if settings[key]["provider"].as_str().is_some_and(&gone) {
+                    settings.as_object_mut().unwrap().remove(key);
+                }
+            }
+        }
+    }
     if let Some(mut models) = prefs.get_mut("modelOverrides").map(Value::take) {
         if let Some(map) = models.as_object_mut() {
             map.retain(|root, _| !prefs["overrides"][root].as_str().is_some_and(&gone));
@@ -125,6 +137,8 @@ pub(super) fn loaded(value: &Value) -> Value {
     for key in [
         "overrides",
         "modelOverrides",
+        "threadDefaults",
+        "worktreeIncludes",
         "projectTitles",
         "projectIcons",
         "customThemes",
@@ -361,6 +375,8 @@ impl Data {
             "projectIcons",
             "overrides",
             "modelOverrides",
+            "threadDefaults",
+            "worktreeIncludes",
             "projectActions",
             "unattendedActions",
             "trackedRepositories",
@@ -575,6 +591,69 @@ impl Data {
             .ok_or("Project is no longer registered.")?;
         let next = self.patched_project_preferences(&project.root, title, icon, None)?;
         self.save_preferences(store, next).await
+    }
+
+    pub(super) async fn change_thread_defaults(
+        &mut self,
+        store: &Store,
+        root: Option<String>,
+        expected: tuki_protocol::ThreadDefaults,
+        defaults: tuki_protocol::ThreadDefaults,
+    ) -> Result<()> {
+        if let Some(path) = &root {
+            self.check_project(path)?;
+        }
+        let key = root.as_deref().unwrap_or("");
+        let current = &self.preferences["threadDefaults"][key];
+        if !current.is_null() && *current != json!(expected)
+            || current.is_null() && expected != tuki_protocol::ThreadDefaults::default()
+        {
+            return Err("New thread settings changed. Review them again.".into());
+        }
+        for option in [&defaults.effort, &defaults.approvals]
+            .into_iter()
+            .flatten()
+        {
+            agent_tools::validate_provider(self, &option.provider)?;
+            if !valid_model(&option.value) {
+                return Err("Choose an available agent setting.".into());
+            }
+        }
+        if defaults.branch_prefix.as_deref().is_some_and(|s| {
+            s.len() > 80
+                || s.starts_with(['-', '/'])
+                || s.contains("//")
+                || !s
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_/".contains(&c))
+        }) {
+            return Err(
+                "Use letters, numbers, hyphens, underscores and slashes in the branch prefix."
+                    .into(),
+            );
+        }
+        if defaults.worktree_folder.as_deref().is_some_and(|s| {
+            s.len() > 4096 || !std::path::Path::new(s).is_absolute() || s.contains(char::is_control)
+        }) {
+            return Err("Choose an absolute path for new worktrees.".into());
+        }
+        let mut next = self.preferences.clone();
+        if defaults == tuki_protocol::ThreadDefaults::default() {
+            apply_override(&mut next, "threadDefaults", key, Some(None));
+        } else {
+            next["threadDefaults"][key] = json!(defaults);
+        }
+        self.save_preferences(store, next).await
+    }
+
+    pub(super) fn draft_preference(&self, root: &str, key: &str) -> &Value {
+        let settings = &self.preferences["threadDefaults"];
+        let primary = self.primary_folder(root).map(|f| f.root.as_str());
+        [Some(root), primary, Some("")]
+            .into_iter()
+            .flatten()
+            .find_map(|scope| settings[scope].get(key))
+            .unwrap_or(&Value::Null)
     }
 
     pub(super) async fn change_project_provider(

@@ -34,6 +34,10 @@ fn command(root: &Path, args: &[&str], input: bool) -> Command {
     }
     #[cfg(windows)]
     cmd.args(["-c", "core.longpaths=true"]);
+    if args[0] == "submodule" {
+        cmd.env("GIT_ALLOW_PROTOCOL", "https:ssh")
+            .env("GCM_INTERACTIVE", "never");
+    }
     let network = matches!(args[0], "clone" | "fetch" | "push");
     if network {
         cmd.env("GIT_ALLOW_PROTOCOL", "https:ssh:file")
@@ -115,7 +119,11 @@ pub(super) async fn check_index(root: &Path) -> Result<()> {
     }
 }
 
-pub(super) async fn ls_files(root: &Path, args: &[&str], visit: impl FnMut(&[u8])) -> Result<bool> {
+pub(in crate::runtime) async fn ls_files(
+    root: &Path,
+    args: &[&str],
+    visit: impl FnMut(&[u8]),
+) -> Result<bool> {
     ls_files_in(root, args, None, visit).await
 }
 
@@ -210,7 +218,8 @@ pub(super) async fn write_index(
 
 async fn run(cmd: Command, args: &[&str], input: Option<&[u8]>, details: bool) -> Result<Vec<u8>> {
     let network = matches!(args[0], "clone" | "fetch" | "push");
-    let long = matches!(args[0], "commit" | "push") || (args[0] == "merge" && details);
+    let long =
+        matches!(args[0], "commit" | "push" | "submodule") || (args[0] == "merge" && details);
     let mut command = CommandWrap::from(cmd);
     command.wrap(KillOnDrop);
     #[cfg(windows)]

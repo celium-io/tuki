@@ -87,7 +87,7 @@ impl Hub {
                     path
                 }
             };
-            let t = d.compose_thread(path, None, json!({"draft":draft}))?;
+            let t = d.compose_thread(path, None, json!({"draft":draft,"mainDraft":true}))?;
             self.store
                 .run(CreateHomeDraft {
                     request,
@@ -128,7 +128,8 @@ impl Hub {
         let mut d = self.data.lock().await;
         v.check_connected()?;
         if draft.is_empty() {
-            let mut t = d.compose_thread(folder.root.clone(), provider, json!({}))?;
+            let mut t =
+                d.compose_thread(folder.root.clone(), provider, json!({"mainDraft":true}))?;
             t.composer = Some(Composer::Owned(Arc::downgrade(&v.connection)));
             d.check_removal(&folder.root)?;
             t.pending_folder = Some(folder.clone());
@@ -239,7 +240,7 @@ impl Hub {
             return Err("Start a new No Project conversation in its own folder.".into());
         }
         if draft.is_empty() && parent_id.is_none() {
-            let mut t = d.new_thread(root, provider, json!({}))?;
+            let mut t = d.new_thread(root, provider, json!({"mainDraft":true}))?;
             t.composer = Some(Composer::Owned(Arc::downgrade(&v.connection)));
             v.selected = t.id();
             d.threads.insert(t.id(), t);
@@ -254,7 +255,7 @@ impl Hub {
                     &self.store,
                     root,
                     provider,
-                    json!({"draft":draft,"parentId":parent_id}),
+                    json!({"draft":draft,"parentId":parent_id,"mainDraft":parent_id.is_none()}),
                 )
                 .await?;
         }

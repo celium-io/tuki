@@ -482,7 +482,9 @@ const { scratch, selected } = await launch(async (_app, page) => {
   await page.getByRole("option", { name: "Example peer", exact: true }).click();
   await expect(provider).toHaveText("Example peer · Agent default");
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Control+n");
+  await projects(page)
+    .getByRole("button", { name: "New thread in No Project", exact: true })
+    .click();
   await expect(crumb(page)).toHaveText("No Project");
   await saveDraft(page, scratchDraft);
   const scratch = await crumb(page).getAttribute("title");
@@ -495,6 +497,9 @@ const { scratch, selected } = await launch(async (_app, page) => {
   await expect(crumb(page)).toHaveAttribute("title", project);
   await saveDraft(page, "Newer project draft");
   assert.notEqual(await page.evaluate(() => localStorage.getItem("tuki.selectedThread")), selected);
+  await page.keyboard.press("Control+n");
+  await expect(composer(page)).toHaveValue("");
+  await expect(crumb(page)).toHaveAttribute("title", project);
   await projects(page)
     .locator("section")
     .filter({ has: page.getByRole("button", { name: "No Project", exact: true }) })
@@ -506,6 +511,7 @@ const { scratch, selected } = await launch(async (_app, page) => {
   // Leave an unsaved composer open at quit. A fresh process must still open the saved draft.
   await page.keyboard.press("Control+n");
   await expect(composer(page)).toHaveValue("");
+  await expect(crumb(page)).toHaveText("No Project");
   await expect(crumb(page)).not.toHaveAttribute("title", scratch);
   assert.notEqual(await page.evaluate(() => sessionStorage.getItem("lastThread")), selected);
   assert.equal(await page.evaluate(() => localStorage.getItem("tuki.selectedThread")), selected);

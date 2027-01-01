@@ -143,9 +143,6 @@ impl Thread {
     }
 
     fn record_front(&mut self, with_history: bool) {
-        if let Some(fields) = self.meta.fields.as_object_mut() {
-            fields.remove("initialModel");
-        }
         // A manual follow-up takes ownership of the session.
         self.release_after_run = false;
         let queued = self
@@ -177,6 +174,12 @@ impl Thread {
     }
 
     fn record_dispatch(&mut self, queued: QueuedPrompt, with_history: bool, wake: Option<&str>) {
+        if let Some(fields) = self.meta.fields.as_object_mut() {
+            fields.remove("initialModel");
+            fields.remove("initialEffort");
+            fields.remove("initialMode");
+            fields.remove("newWorktree");
+        }
         if let Some(selection) = &queued.next_model
             && self.owns_active_task(&queued.id)
         {

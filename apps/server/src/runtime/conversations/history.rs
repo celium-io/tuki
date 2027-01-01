@@ -769,7 +769,7 @@ impl Data {
                 store,
                 id,
                 json!(fork.meta),
-                Some(&parent),
+                Some((&parent, None)),
                 Some(&tree.branch),
                 (fork.outbox_revision != 0).then(|| fork.saved_queue()),
             )

@@ -47,7 +47,9 @@ impl Thread {
     }
 
     pub fn connect(&mut self, hub: &Arc<Hub>) -> Result<()> {
-        if self.meta.fields["worktreeProposal"].is_object() {
+        if self.meta.fields["worktreeProposal"].is_object()
+            || self.meta.fields["newWorktree"] == true
+        {
             return Err("Choose a Git worktree before starting this draft.".into());
         }
         if self.live.is_some() {
@@ -237,6 +239,10 @@ impl Thread {
                                             if thread.applying_model() { thread.pause_model_change(); }
                                             thread.chat.pending_settings = thread.chat.pending_settings.saturating_sub(1);
                                             if key == "mode" { thread.chat.pending_mode = None; }
+                                            if thread.chat.initial_change.take().is_some() {
+                                                thread.chat.default_error = Some("The agent refused a saved setting. Review it before sending.");
+                                                thread.chat.fields["defaultRevision"] = json!(crate::runtime::uuid());
+                                            }
                                             notice
                                         }
                                         (_, reply) => reply,

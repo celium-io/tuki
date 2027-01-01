@@ -4,6 +4,15 @@ import { isHomeSection } from "../model/home.ts";
 import { connection } from "./session.ts";
 
 const provider = connection.shape.provider;
+const agentDefault = z.object({ provider, value: z.string() });
+const threadDefaults = z.object({
+  effort: agentDefault.optional(),
+  approvals: agentDefault.optional(),
+  checkout: z.enum(["current", "worktree"]).optional(),
+  branchPrefix: z.string().optional(),
+  submodules: z.boolean().optional(),
+  worktreeFolder: z.string().optional(),
+});
 const color = z.string().regex(/^#[a-fA-F0-9]{6}$/);
 const palette = z.object({
   appearance: z.enum(["light", "dark"]),
@@ -93,6 +102,7 @@ const shared = z.object({
   gitSuggestions: promptSuggestions.catch({ mode: "agent" }),
   provider: provider.catch("claude"),
   defaultModel: z.string().catch(""),
+  threadDefaults: z.record(z.string(), threadDefaults).catch({}),
   modelOverrides: z.record(z.string(), z.string()).catch({}),
   overrides: z.record(z.string(), provider).catch({}),
 });

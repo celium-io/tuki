@@ -97,10 +97,10 @@ test("a saved swap follows focus from the message box to a shell and a native ta
 });
 
 test("numbered shortcuts use the visible sidebar order", async ({
-  desktop: { page, app, prompt },
+  desktop: { page, app, prompt, button },
 }) => {
   await prompt().fill("First draft");
-  await page.keyboard.press("Control+n");
+  await button("New thread in No Project").click();
   await expect(page.locator(".crumb")).toContainText("No Project");
   await prompt().fill("Second draft");
   const rows = page.locator(".sidebar .thread-line > .thread-name");

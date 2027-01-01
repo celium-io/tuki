@@ -249,6 +249,90 @@ for (const scenario of ["pick a route", "unnamed route"])
 test.describe("New thread on a narrow phone", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
 
+  test("a paired phone follows project defaults in a new worktree", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const root = join(workspace.dir, "Orchard");
+    await mkdir(root);
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true });
+    git("init", "-q");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "commit.gpgSign=false",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      "base",
+    );
+    const { desktop, close } = await openPhone(
+      { open: (script, options) => workspace.open(script, { ...options, TUKI_TEST_EFFORT: "1" }) },
+      phone,
+    );
+    try {
+      await desktop.evaluate(async (root) => {
+        const remote = window.tuki.remote;
+        await remote.request({ type: "addRoot", root });
+        await remote.request({
+          type: "setProjectProvider",
+          root,
+          provider: "claude",
+          model: "other",
+        });
+        await remote.request({
+          type: "setThreadDefaults",
+          root,
+          expected: {},
+          defaults: { checkout: "worktree", effort: { provider: "claude", value: "high" } },
+        });
+      }, root);
+      await button(phone, "Threads").tap();
+      await phone
+        .getByRole("combobox", { name: "New thread in project" })
+        .selectOption({ label: "Orchard" });
+      await expect(phone.getByText("New worktree", { exact: true })).toBeInViewport();
+      await expect(phone.getByLabel("New worktree branch")).toHaveCount(0);
+      await prompt(phone).fill("show new thread settings");
+      const allow = (enabled: boolean) =>
+        desktop.evaluate(
+          async ({ root, enabled }) => {
+            const defaults = {
+              checkout: "worktree",
+              effort: { provider: "claude", value: "high" },
+            } as const;
+            await window.tuki.remote.request({
+              type: "setThreadDefaults",
+              root,
+              expected: enabled ? {} : defaults,
+              defaults: enabled ? defaults : {},
+            });
+          },
+          { root, enabled },
+        );
+      await allow(false);
+      await button(phone, "Send message").tap();
+      await expect(
+        phone.getByRole("alert").filter({ hasText: "Review the current draft" }),
+      ).toBeVisible();
+      await expect(prompt(phone)).toHaveValue("show new thread settings");
+      expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+      await allow(true);
+      await button(phone, "Send message").tap();
+      await expect(phone.locator(".message.agent").last()).toContainText('["other","high"]');
+      expect(git("worktree", "list", "--porcelain")).toContain(
+        "refs/heads/show-new-thread-settings-",
+      );
+    } finally {
+      await close();
+    }
+  });
+
   test("a companion keeps side commands and attachments out of the main chat", async ({
     workspace,
     page: web,

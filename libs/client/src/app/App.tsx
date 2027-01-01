@@ -317,7 +317,7 @@ function ConnectedWorkspace({
     disconnect,
     forkThread,
     listSessions,
-    newScratch,
+    newActiveThread,
     onNavigate,
     returnToParent,
     selectMessage,
@@ -641,7 +641,7 @@ function ConnectedWorkspace({
       else if (page) return;
       else if (escape && compact && showProjects) setShowProjects(false);
       else if (action === "sidebar") toggleSidebar();
-      else if (action === "newThread") newScratch();
+      else if (action === "newThread") newActiveThread();
       else if (view && escape) returnToChat();
       else if (view) return;
       else if (
