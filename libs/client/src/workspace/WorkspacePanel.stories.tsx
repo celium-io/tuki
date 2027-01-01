@@ -10,6 +10,8 @@ import { WorkspacePanel } from "./index";
 import { CodeCheckpoints } from "./CodeCheckpoints";
 import { TurnChanges } from "./TurnChanges";
 import { PatchExcerpt } from "./PatchExcerpt";
+import { DiffViewer } from "./DiffViewer";
+import { turnDiffSources } from "./diffRows";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { FileActions, FileItems, FileOrigin } from "./FileActions";
 import DocumentPreview, { MarkdownPreview } from "./DocumentPreview";
@@ -268,6 +270,43 @@ export const EmptyCheckpoints = meta.story({
       await body().findByText(/Direct agent edits, shell commands and new files/),
     ).toBeVisible();
     await expect(body().queryByRole("button", { name: "Restore file" })).toBeNull();
+  },
+});
+
+export const TurnComparison = meta.story({
+  tags: ["phone"],
+  render: () => (
+    <div className="ws-panel" style={{ height: 480 }}>
+      <DiffViewer
+        root={root}
+        scope="Turn 1"
+        files={turnDiffSources("Turn 1", [working, extra], async (path) => ({
+          path,
+          binary: false,
+          before:
+            path === working.path
+              ? "Directions for visitors to the lakeside garden and the accessible entrance\nLake\n"
+              : null,
+          after:
+            path === working.path
+              ? "Directions for visitors to the lakeside garden and the accessible entrance\nGarden\n"
+              : "Add directions\n",
+        }))}
+      />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const diff = canvas.getByRole("region", { name: "Changed lines" });
+    await expect(await within(diff).findByText("+Garden")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Split" }));
+    await expect(await within(diff).findByText("+Add directions")).toBeVisible();
+    await waitFor(() => {
+      const context = within(diff).getByText(/Directions for visitors/);
+      const change = within(diff).getByText("+Garden");
+      expect(change.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        context.getBoundingClientRect().bottom - 1,
+      );
+    });
   },
 });
 
@@ -1060,7 +1099,21 @@ export const CommitFailed = meta.story({
     );
     await expect(message).toHaveValue("Update paths");
     await expect(canvas.getByRole("button", { name: "Unstage routes.txt" })).toBeEnabled();
-    await expect(canvas.getByRole("button", { name: "Stage plan.txt" })).toBeEnabled();
+    const stage = canvas.getByRole("button", { name: "Stage plan.txt" });
+    await expect(stage).toBeEnabled();
+    stage.focus();
+    await expect(stage).toHaveFocus();
+    const style = getComputedStyle(stage);
+    const outline = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+    const row = stage.getBoundingClientRect();
+    for (const region of [
+      stage.closest(".ws-list")!,
+      canvas.getByRole("region", { name: "Git changes" }),
+    ]) {
+      const bounds = region.getBoundingClientRect();
+      await expect(row.top - outline).toBeGreaterThanOrEqual(bounds.top);
+      await expect(row.bottom + outline).toBeLessThanOrEqual(bounds.bottom);
+    }
   },
 });
 

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { DiffViewer } from "./DiffViewer";
 import type { RepositoryInfo, RepositoryTarget, RepositoryHistory } from "@tuki/protocol";
 import { PatchExcerpt } from "./PatchExcerpt";
 import { compactPatch } from "./diffComments";
@@ -43,6 +44,33 @@ export function BranchHistory({
   const [error, setError] = useState("");
   const selected = branches.find(([ref]) => ref === source);
   const current = info.branch ?? info.head?.slice(0, 10);
+  const [all, setAll] = useState(false);
+  const sources = useMemo(
+    () =>
+      result?.files.map((path) => ({
+        path,
+        revision: commit ?? (incoming ? "incoming" : "branch"),
+        async load() {
+          const page = await host.platform.remote.request({
+            type: "repository",
+            root,
+            target,
+            action: {
+              type: "history",
+              snapshot: info.snapshot,
+              source: source || null,
+              incoming,
+              skip,
+              path,
+              commit,
+            },
+          });
+          if (page.patch == null) throw Error();
+          return { patch: page.patch };
+        },
+      })),
+    [result, commit, incoming, host, root, target, info.snapshot, source, skip],
+  );
   useEffect(() => {
     if (!info.head) return;
     let active = true;
@@ -227,36 +255,51 @@ export function BranchHistory({
           {(commit || selected) && (
             <>
               <h3>Changed files ({result.files.length})</h3>
-              <div className={result.patch ? "ws-review-files with-patch" : "ws-review-files"}>
-                <div className="ws-revisions">
-                  {result.files.map((file) => (
-                    <button
-                      className="ws-revision"
-                      key={file}
-                      aria-pressed={file === path}
-                      onClick={() => {
-                        setPath(file);
-                        setHeaders(false);
-                      }}
-                    >
-                      {file}
-                    </button>
-                  ))}
-                </div>
-                {result.patch && (
-                  <div>
-                    {compactPatch(result.patch) !== result.patch && (
-                      <button className="soft-btn" onClick={() => setHeaders(!headers)}>
-                        {headers ? "Hide Git headers" : "Show Git headers"}
+              {sources?.length ? (
+                <button className="soft-btn" onClick={() => setAll(!all)}>
+                  {all ? "Show file list" : "View all diffs"}
+                </button>
+              ) : null}
+              {all && sources ? (
+                <DiffViewer
+                  key={JSON.stringify([commit, source, incoming, info.snapshot])}
+                  files={sources}
+                  root={root}
+                  target={target}
+                  scope={commit ?? (incoming ? "Incoming · " : "On this branch · ") + source}
+                />
+              ) : (
+                <div className={result.patch ? "ws-review-files with-patch" : "ws-review-files"}>
+                  <div className="ws-revisions">
+                    {result.files.map((file) => (
+                      <button
+                        className="ws-revision"
+                        key={file}
+                        aria-pressed={file === path}
+                        onClick={() => {
+                          setPath(file);
+                          setHeaders(false);
+                        }}
+                      >
+                        {file}
                       </button>
-                    )}
-                    <PatchExcerpt
-                      label={"Changes to " + path}
-                      text={headers ? result.patch : compactPatch(result.patch)}
-                    />
+                    ))}
                   </div>
-                )}
-              </div>
+                  {result.patch && (
+                    <div>
+                      {compactPatch(result.patch) !== result.patch && (
+                        <button className="soft-btn" onClick={() => setHeaders(!headers)}>
+                          {headers ? "Hide Git headers" : "Show Git headers"}
+                        </button>
+                      )}
+                      <PatchExcerpt
+                        label={"Changes to " + path}
+                        text={headers ? result.patch : compactPatch(result.patch)}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           )}
         </>

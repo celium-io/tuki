@@ -930,6 +930,21 @@ impl Thread {
         }
         Ok(())
     }
+    pub(in crate::runtime) async fn save_review(
+        &mut self,
+        store: &Store,
+        text: String,
+    ) -> Result<()> {
+        let index = self.entries.len();
+        self.add(json!({"type":"notice", "text":text}));
+        if let Err(error) = self.save_with_link(store, None, None).await {
+            self.entries.truncate(index);
+            self.dirty.retain(|i| *i < index);
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub async fn save(&mut self, store: &Store) -> Result<()> {
         if self.composer.is_some()
             && self.meta.draft.is_empty()

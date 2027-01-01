@@ -256,6 +256,15 @@ export function useDiffReview(
   return {
     panel,
     comment,
+    openLine: (file: { path: string; revision: string }, line: ChangedLine) => {
+      if (!checking && (file.revision === "working" || file.revision === "staged"))
+        setOpen({ ...line, path: file.path, revision: file.revision });
+    },
+    count: (file: { path: string; revision: string }, line: ChangedLine) =>
+      notes.filter(
+        (note) =>
+          note.path === file.path && note.revision === file.revision && sameChange(note, line),
+      ).length,
     controls: (
       <>
         {!!notes.length && (

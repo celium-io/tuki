@@ -81,6 +81,10 @@ impl Hub {
         let mut d = if let AppendDiffComments {
             tracked_id: Some(tracked),
             ..
+        }
+        | SendIndependent {
+            tracked_id: Some(tracked),
+            ..
         } = &action
         {
             self.tracked_draft(&v.selected, &id, tracked).await?
@@ -620,6 +624,7 @@ impl Hub {
             SendIndependent {
                 expected_provider,
                 text,
+                ..
             } => {
                 if expected_provider != t.meta.provider {
                     return Err("The agent changed. Review this thread before sending.".into());

@@ -68,6 +68,7 @@ const phoneControls = new Set([
   "workspace-client--phone-uncertain-delivery",
   "workspace-client--more-suggestions",
   "workspace-files-and-changes--phone-diff",
+  "workspace-files-and-changes--turn-comparison",
   "workspace-files-and-changes--remove-diff-comment",
   "workspace-agent-failures--phone-sign-in-required",
   "workspace-agent-failures--phone-archived",
@@ -417,7 +418,9 @@ export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
       assert.deepEqual(
         result,
         {
-          lines: [{ ...target, action: { type: "reviewLines", id: "12", head: "c".repeat(40) } }],
+          lines: [
+            { ...target, action: { type: "reviewLines", id: "12", head: "c".repeat(40), page: 1 } },
+          ],
           staleDiff: false,
           reviewDraft: "Keep this",
           replyDraft: "Check this branch",

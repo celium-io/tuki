@@ -268,6 +268,8 @@ workspace_replies! {
     UntrackRepository: Vec<TrackedRepository>,
     #[ts(as = "CheckpointReplies")]
     CodeCheckpoints: CheckpointReply,
+    DiffReviewers: std::collections::BTreeMap<String, Vec<String>>,
+    ReviewDiff: Vec<ReviewFinding>,
     ReviewPublish: PublishReview,
     Publish: PublishResult,
     ReviewSuggestion: GitSuggestionReview,
