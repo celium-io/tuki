@@ -104,6 +104,14 @@ pub enum WorkspaceCommand {
         root: String,
         query: String,
     },
+    SearchThreads {
+        thread_id: String,
+        root: String,
+        query: String,
+        scope: SearchScope,
+        #[ts(optional)]
+        cursor: Option<String>,
+    },
     TaskGraph {
         thread_id: String,
         root: String,

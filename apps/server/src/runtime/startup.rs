@@ -108,6 +108,7 @@ pub async fn routes(
         threads: HashMap::new(),
         removed: HashMap::new(),
         worktree_branches: HashMap::new(),
+        primary_branches: HashMap::new(),
         unavailable_folders: Default::default(),
         preferences: store.run(Preferences).await?,
         configured: [

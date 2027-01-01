@@ -175,6 +175,7 @@ impl Hub {
         let mut d = self.data.lock().await;
         let old = &v.previous.main.selected;
         if old != &v.selected {
+            v.search = None;
             if d.threads
                 .get(old)
                 .and_then(|t| t.composer.as_ref())

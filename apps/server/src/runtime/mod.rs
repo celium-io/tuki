@@ -118,7 +118,7 @@ struct Data {
     jobs: Arc<Jobs>,
     apps_revision: String,
     app_builder: Option<apps::BuilderTurn>,
-    app_chats: HashMap<String, apps::Turn>,
+    app_chats: HashMap<apps::ChatKey, apps::Turn>,
     resource_revision: String,
     git_revisions: HashMap<String, String>,
     startup_thread: Option<StartupThread>,
@@ -130,6 +130,8 @@ struct Data {
     active_actions: Vec<(String, std::sync::Weak<std::path::Path>)>,
     removed: HashMap<String, projects::removal::Removed>,
     worktree_branches: HashMap<String, String>,
+    // Membership in worktree_branches also marks a linked checkout for removal checks.
+    primary_branches: HashMap<String, String>,
     unavailable_folders: std::collections::HashSet<String>,
     managed_worktrees: std::collections::HashSet<String>,
     removing_worktree: Option<String>,

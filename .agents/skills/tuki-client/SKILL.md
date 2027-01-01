@@ -225,6 +225,8 @@ A viewer can change an earlier copy of a quote after a save succeeds but before 
 
 Check what fits inside a scrolling control. A selected tab can pass a visibility assertion while clipped after a resize. Compare both edges with the strip in [side tabs](../../../e2e/conversations/side-tabs.spec.ts) and compare scroll width with client width in [sidebar activity](../../../e2e/conversations/sidebar-activity.spec.ts). Install the browser clock before mounting the client so idle-time assertions exercise its timers.
 
+The terminal’s first resize once focused the shell and dismissed **Add tab** while the viewer was choosing another tool. In [side tabs](../../../e2e/conversations/side-tabs.spec.ts), hold the terminal module until **Browser** has focus. Check that it keeps focus when the shell mounts and that selecting **Terminal** again focuses the shell.
+
 An idle session can be an import that disconnected without a local turn. Use the persisted turn marker when comparing agent activity with the local update time. Check [Home ordering](../../../libs/client/src/model/home.test.ts) and reopen the thread in [sidebar activity](../../../e2e/conversations/sidebar-activity.spec.ts).
 
 Exercise address input in Chromium as well as Node. Their URL parsers disagreed about spaces in hostnames. Verify the field's validation message and a successful local navigation in [browser links](../../../e2e/browser/links.spec.ts).
@@ -296,6 +298,8 @@ The approval card and the shared live region once repeated “Waiting for approv
 A queued prompt can start in the same patch that finishes the previous reply. Reading backward from the newest row can then announce half a message. Use the server’s final row position and a live event, keep the polite region outside virtualized rows and skip the initial snapshot. The [announcement tests](../../../libs/client/src/model/announcements.test.ts) include partial text after the completed turn. Check with a screen reader while typing and after reconnect.
 
 ## Keep React updates local
+
+A linked terminal once split a run of successful commands because grouping ignored both entries and their completion updates. Count the pair once and regroup when either status changes. In the [transcript tests](../../../libs/client/src/model/transcript.test.ts), check both arrival and completion orders. In the [paired reading test](../../../e2e/conversations/readability.spec.ts), check the expanded order and output even when the terminal arrives after a reply.
 
 The microphone button remounts when the conversation changes. Aborting on every unmount once lost completed Windows recordings. In the [dictation journey](../../../e2e/conversations/dictation.spec.ts), hold recognition across a switch while listening and after Stop. Check the original thread, another viewer editing or sending, cancellation and deletion. Always use a fake capture device. Repeat with a blank No Project thread. Hiding its scratch folder once left the recording window unable to reopen it. Check that only that viewer sees the thread and folder. A send advances the draft generation but typing can keep it unchanged. Check both the text and attachment positions on the server before inserting delayed words, as in the [socket test](../../../apps/server/tests/integration/conversations/dictation.test.ts).
 

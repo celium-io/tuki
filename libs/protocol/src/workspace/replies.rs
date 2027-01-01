@@ -245,6 +245,7 @@ workspace_replies! {
     ClaimAlert: bool,
     WebPush: WebPushState,
     SearchMessages: Vec<MessageMatch>,
+    SearchThreads: ThreadSearchPage,
     TaskGraph: TaskGraph,
     HostResources: HostResources,
     DraftTask: String,

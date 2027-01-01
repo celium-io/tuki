@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, SlidersHorizontal, X } from "lucide-react";
+import { Plus, SlidersHorizontal, X } from "lucide-react";
 import type {
   AppChatAction,
   AppSummary,
@@ -10,7 +10,8 @@ import type {
   AppValue,
   AppView,
 } from "@tuki/protocol";
-import { useAppAgent, type Recipient } from "./AppAgent";
+import { ChatMessage } from "../chat/Message";
+import { AppComposer, appAgent, type Recipient } from "./AppAgent";
 import { useHost } from "../host/host";
 import { usePage, useWrite } from "./requests";
 import { formatAmount } from "./values";
@@ -19,6 +20,9 @@ import { recordLabel, rowNumber, type Picked } from "./recordLabel";
 type Props = {
   openLatest?: (app: AppSummary) => void;
   app: string;
+  conversation?: string;
+  localChats?: string[];
+  switchChat: (id: string) => void;
   published: number;
   views: AppView[];
   view: string;
@@ -123,14 +127,12 @@ function Exchange({ turn }: { turn: AppExchange }) {
   const { result } = turn;
   return (
     <div className="apps-exchange">
-      <div className="apps-question" dir="auto">
-        {turn.question}
-      </div>
+      <ChatMessage type="user" text={turn.question} />
       <small>
         {turn.agent} · {turn.model} ·{" "}
         {turn.scope === "selected" ? turn.selected + " selected" : "Whole app"}
       </small>
-      <div dir="auto">{turn.answer}</div>
+      <ChatMessage type="agent" text={turn.answer} />
       {result.type === "saved" && (
         <strong>{result.count === 1 ? "1 change saved" : result.count + " changes saved"}</strong>
       )}
@@ -187,6 +189,9 @@ function Change({ change, views }: { change: AppReviewChange; views: AppView[] }
 export function AppChatPanel({
   openLatest,
   app,
+  conversation,
+  localChats = [],
+  switchChat,
   published,
   views,
   view,
@@ -213,6 +218,7 @@ export function AppChatPanel({
   const { data, notice } = usePage(
     {
       type: "chat",
+      conversation,
       target,
       action: { type: "read", before: pages.at(-1) ?? null },
     },
@@ -247,16 +253,15 @@ export function AppChatPanel({
   const last = data?.history.at(-1)?.id;
   const latest = pages.length === 0;
   const whole = !picked.length || expanded === picked;
-  const {
-    agent,
-    model: current,
-    available,
-    valid,
-    controls,
-  } = useAppAgent(data?.agents, recipient, (next) => {
+  const chats = new Map(data?.conversations?.map((chat) => [chat.id ?? "", chat]));
+  const currentChat = chats.get(conversation ?? "");
+  const choice = appAgent(data?.agents, recipient ?? currentChat, (next) => {
     expand(undefined);
-    if (text) draft(text, next);
+    draft(text, next);
   });
+  const { agent, model: current, valid, available } = choice;
+  const ids = Array.from(new Set(["", ...chats.keys(), ...localChats, conversation ?? ""]));
+  const form = useRef<HTMLFormElement>(null);
   const busy = write.busy || !!notice;
   useLayoutEffect(() => {
     panel.current?.focus({ preventScroll: true });
@@ -284,6 +289,7 @@ export function AppChatPanel({
           type: "apps",
           action: {
             type: "chat",
+            conversation,
             target: action.type === "send" ? { ...target, view: picked[0]?.view ?? view } : target,
             action,
           },
@@ -305,7 +311,7 @@ export function AppChatPanel({
       ref={panel}
       tabIndex={-1}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && e.currentTarget.contains(e.target as Node)) {
           e.stopPropagation();
           if (settings !== undefined) configure(undefined);
           else close();
@@ -313,7 +319,34 @@ export function AppChatPanel({
       }}
     >
       <div className="apps-chat-head">
-        <h3>App chat</h3>
+        <select
+          aria-label="App conversation"
+          value={conversation ?? ""}
+          disabled={write.busy}
+          onChange={(event) => switchChat(event.currentTarget.value)}
+        >
+          {ids.map((id, index) => {
+            const chat = chats.get(id);
+            return (
+              <option value={id} key={id}>
+                {chat?.pending ? "• " : ""}
+                {ids.length > 1 && index + 1 + ". "}
+                {chat?.title || (id ? "New chat" : "App chat")}
+              </option>
+            );
+          })}
+        </select>
+        <button
+          type="button"
+          className="icon"
+          title="New chat"
+          aria-label="New chat"
+          disabled={write.busy || !available || !data?.conversations}
+          onClick={() => switchChat(crypto.randomUUID())}
+        >
+          <Plus />
+        </button>
+
         {data && (
           <button
             className="text-action"
@@ -395,10 +428,10 @@ export function AppChatPanel({
               )}
               <div aria-live="polite">
                 {data.error && <p role="alert">{data.error}</p>}
-                {data.failedQuestion && <div className="apps-question">{data.failedQuestion}</div>}
+                {data.failedQuestion && <ChatMessage type="user" text={data.failedQuestion} />}
                 {pending?.type === "working" && (
                   <>
-                    <div className="apps-question">{pending.question}</div>
+                    <ChatMessage type="user" text={pending.question} />
                     <div className="apps-bar">
                       Thinking…
                       <button
@@ -455,6 +488,7 @@ export function AppChatPanel({
             </div>
             {(available || picked.length > 0) && (
               <form
+                ref={form}
                 className="apps-chat-form"
                 data-review={pending?.type === "review" && !text}
                 onSubmit={(event) => {
@@ -530,35 +564,20 @@ export function AppChatPanel({
                     <small>Whole app · No records selected</small>
                   ))}
                 {available && (
-                  <>
-                    <textarea
-                      aria-label="Message app agent"
-                      placeholder="Ask about this app…"
-                      rows={2}
-                      value={text}
-                      onChange={(e) => {
-                        expand(undefined);
-                        draft(e.currentTarget.value, { agent, model: current });
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                          e.preventDefault();
-                          e.currentTarget.form?.requestSubmit();
-                        }
-                      }}
-                    />
-                    {!valid && <small>Choose an available agent and model.</small>}
-                    <div className="apps-chat-head">
-                      {controls("App", busy || !!pending)}
-                      <button
-                        className="primary-btn"
-                        aria-label="Send app message"
-                        disabled={busy || stale || !!pending || !text.trim() || !valid}
-                      >
-                        <ArrowUp />
-                      </button>
-                    </div>
-                  </>
+                  <AppComposer
+                    recipient={choice}
+                    disabled={busy || !!pending}
+                    canSend={!busy && !stale && !pending && !!text.trim() && valid}
+                    sendLabel="Send app message"
+                    onSend={() => form.current?.requestSubmit()}
+                    aria-label="Message app agent"
+                    placeholder="Ask about this app…"
+                    value={text}
+                    onChange={(e) => {
+                      expand(undefined);
+                      draft(e.currentTarget.value, { agent, model: current });
+                    }}
+                  />
                 )}
               </form>
             )}

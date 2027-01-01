@@ -276,8 +276,36 @@ impl Hub {
                 query,
             } => {
                 v.require_selected(&thread_id)?;
-                let matches = self.search_messages(&thread_id, &root, &query).await?;
+                // Older clients expect a bare list of messages in one working folder.
+                let page = self.search_threads(v, root, query, None, None).await?;
+                let matches = page
+                    .hits
+                    .into_iter()
+                    .map(|hit| {
+                        let tuki_protocol::SearchSource::Message { position } = hit.source else {
+                            unreachable!("legacy search only returns messages");
+                        };
+                        tuki_protocol::MessageMatch {
+                            thread_id: hit.thread_id,
+                            position,
+                            excerpt: hit.excerpt,
+                        }
+                    })
+                    .collect();
                 return Ok(Reply::SearchMessages(matches));
+            }
+            Cmd::SearchThreads {
+                thread_id,
+                root,
+                query,
+                scope,
+                cursor,
+            } => {
+                v.require_selected(&thread_id)?;
+                let page = self
+                    .search_threads(v, root, query, Some(scope), cursor)
+                    .await?;
+                return Ok(Reply::SearchThreads(page));
             }
             Cmd::LoadProfile {
                 thread_id,

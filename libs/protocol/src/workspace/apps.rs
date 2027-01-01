@@ -233,6 +233,9 @@ pub enum AppCommand {
         action: AppBuilderAction,
     },
     Chat {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        conversation: Option<String>,
         target: AppTarget,
         action: AppChatAction,
     },
@@ -366,6 +369,9 @@ pub enum AppScope {
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct AppExchange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub conversation: Option<String>,
     pub id: String,
     pub question: String,
     pub answer: String,
@@ -388,7 +394,18 @@ pub enum AppChatResult {
 
 #[derive(Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
+pub struct AppConversation {
+    pub id: Option<String>,
+    pub title: String,
+    pub agent: String,
+    pub model: String,
+    pub pending: bool,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct AppChat {
+    pub conversations: Vec<AppConversation>,
     #[serde(rename = "failedQuestion")]
     pub failed_question: Option<String>,
     pub agents: BTreeMap<String, Vec<String>>,
