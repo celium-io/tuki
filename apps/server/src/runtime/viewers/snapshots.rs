@@ -34,6 +34,8 @@ impl Data {
 
 #[derive(Default)]
 pub(in crate::runtime) struct Previous {
+    alert_cursor: Option<u64>,
+    local_waits: HashMap<String, String>,
     main: Transcript,
     side: Transcript,
     jobs_revision: Option<u64>,
@@ -606,6 +608,18 @@ impl Hub {
         if !updates.is_empty() {
             view.threads = Some(updates);
         }
+        let first = prev.alert_cursor.is_none();
+        if let Some(mut events) = d.alerts.since(&mut prev.alert_cursor) {
+            events.retain(|event| {
+                prev.threads.contains_key(&event.thread_id)
+                    && d.threads
+                        .get(&event.thread_id)
+                        .is_some_and(|t| t.accepts_alert(event))
+            });
+            if !events.is_empty() {
+                view.alerts = Some(events);
+            }
+        }
         view.main = prev.main.patch(&d, t, true, phone, workspace);
         if let Some(side) = v.watching.as_ref().and_then(|id| d.threads.get(id))
             && side.composer.is_none()
@@ -617,14 +631,26 @@ impl Hub {
             v.watching = None;
             prev.side = Transcript::default();
         }
+        if !phone && let Some(changes) = &view.threads {
+            for id in changes.keys() {
+                if let Some(event) = d.other_alert(id) {
+                    let previous = prev.local_waits.insert(id.clone(), event.id.clone());
+                    if !first && previous.as_ref() != Some(&event.id) {
+                        view.alerts.get_or_insert_default().push(event);
+                    }
+                } else {
+                    prev.local_waits.remove(id);
+                }
+            }
+        }
         let open: Vec<_> = std::iter::once(&v.selected)
             .chain(&v.watching)
             .cloned()
             .collect();
-        if let Some((_, visible)) = d
+        if let Some((_, visible, _)) = d
             .visible
             .iter_mut()
-            .find(|(viewer, _)| viewer.as_ptr() == std::sync::Arc::as_ptr(&v.connection))
+            .find(|(viewer, _, _)| viewer.as_ptr() == std::sync::Arc::as_ptr(&v.connection))
         {
             visible.retain(|id| open.contains(id));
         }

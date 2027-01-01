@@ -20,6 +20,7 @@ import { webLink } from "@tuki/client/shared/webLink";
 import type { MarkdownSave } from "@tuki/client/shared/view";
 import icon from "./tuki.png?asset";
 
+import { waitingIcon } from "./waitingIcon";
 import { installTextMenu } from "./text-menu";
 import { windowPlacement } from "./window-state";
 import { desktopUpdates } from "./updates";
@@ -287,9 +288,18 @@ async function main() {
       trusted(event);
       return Notification.isSupported();
     });
-    host.ipc.handle("notifications:show", (event, target, type, context) => {
+    host.ipc.on("notifications:badge", (event, value) => {
+      if (event.senderFrame !== host.mainFrame || !Number.isSafeInteger(value) || value < 0) return;
+      const count = value;
+      if (process.platform === "win32") {
+        win.setOverlayIcon(count ? waitingIcon(count) : null, count + " waiting threads");
+      } else app.setBadgeCount(count);
+    });
+    host.ipc.handle("notifications:show", (event, target, type, context, silent) => {
       trusted(event);
-      const kind = z.enum(["attention", "completed", "workflow"]).parse(type);
+      const kind = z
+        .enum(["attention", "approval", "question", "completed", "failure", "workflow"])
+        .parse(type);
       const key = z.string().min(1).max(256);
       const id =
         kind === "workflow"
@@ -298,12 +308,15 @@ async function main() {
       if (!Notification.isSupported()) return;
       const alert = new Notification({
         title: context ? z.string().max(160).parse(context) : "Tuki",
-        body:
-          kind === "workflow"
-            ? "A workflow needs your attention."
-            : kind === "attention"
-              ? "A thread needs your attention."
-              : "A turn finished.",
+        silent: silent === true,
+        body: {
+          workflow: "A workflow needs your attention.",
+          attention: "A thread needs your attention.",
+          approval: "Approval needed.",
+          question: "A question needs your answer.",
+          completed: "A turn finished.",
+          failure: "A turn failed.",
+        }[kind],
       });
       alert.once("click", () => {
         if (win.isDestroyed()) return;

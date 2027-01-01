@@ -329,6 +329,8 @@ pub struct EditResult {
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct WorkspacePatch<Row> {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub alerts: Option<Vec<super::ThreadAlert>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_projects: Option<String>,
     #[serde(flatten)]
     #[ts(flatten)]

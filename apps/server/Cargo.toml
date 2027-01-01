@@ -8,6 +8,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+web-push-native = { version = "0.6.0", default-features = false, features = ["vapid"] }
 keyring = "4.2.0"
 trash.workspace = true
 process-wrap.workspace = true

@@ -121,6 +121,7 @@ pub async fn routes(
         models: Default::default(),
         predictions: Default::default(),
         visible: Vec::new(),
+        alerts: Default::default(),
         accounts: HashMap::new(),
         agent_accounts: serde_json::from_value::<Vec<super::accounts::AgentAccount>>(
             store.run(LoadAgentAccounts).await?,

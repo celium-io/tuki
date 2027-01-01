@@ -148,6 +148,8 @@ impl Entry {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct PendingRequest {
+    #[serde(skip, default = "uuid")]
+    pub alert_id: String,
     #[serde(rename = "requestId")]
     pub request_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]

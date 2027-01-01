@@ -66,6 +66,7 @@ export const sidebar: SidebarItem[] = [
     items: [
       "reference/features",
       "guides/settings",
+      "guides/notifications",
       "reference/shortcuts",
       "agents/models",
       "agents/registry",

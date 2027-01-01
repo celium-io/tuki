@@ -63,6 +63,7 @@ import type { Page } from "./Navigation";
 import type { Selection } from "./ThreadDialog";
 import { useHost } from "../host/host";
 import { preserveNewFocus } from "./focusPrompt";
+import { DeviceNotifications } from "../preferences/DeviceNotifications";
 import { RelativeTime, WakeTime } from "./RelativeTime";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
 
@@ -918,6 +919,7 @@ export const Sidebar = memo(function Sidebar({
         )}
         {host.platform.pairedHost && (
           <>
+            <DeviceNotifications />
             <span className="workspace-host" title={host.platform.pairedHost.origin}>
               {new URL(host.platform.pairedHost.origin).host}
             </span>

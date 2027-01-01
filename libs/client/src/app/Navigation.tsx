@@ -42,8 +42,7 @@ export function useNavigation(selected: string, manageHost: boolean) {
       if (typeof id !== "string") return;
       const state = host.chats.getState();
       const target = state.threads[id];
-      if (!target || state.disconnected || target.archived || target.sideChat || target.transient)
-        return;
+      if (!target || state.disconnected || target.archived || target.transient) return;
       setPage(undefined);
       showChat();
       void selectThread(id);

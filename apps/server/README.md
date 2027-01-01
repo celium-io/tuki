@@ -92,6 +92,7 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | `src/session.rs`, `src/session/` | Viewer-facing half of a live session, including cancellation and permission replies |
 | `src/agent.rs`, `src/agent/` | Typed ACP transport, prompt submission and agent management |
 | `src/runtime/conversations/predictions.rs`, `src/agent/predict.rs` | Prompt suggestions from a picked model: when to ask, and the isolated session that answers |
+| `src/runtime/alerts.rs`, `src/runtime/viewers/phones/devices/web_push.rs` | Local alert claims and encrypted browser notifications. Keep endpoints, keys and choices in the private phone database. Recheck requests, registration changes, expiry and revocation before delivery. Check [browser registration](tests/integration/pairing/phones-workspace.test.ts) and [revocation](src/runtime/viewers/phones/devices/tests.rs). |
 | `src/updates.rs`, `src/updates/` | Turns incremental ACP notifications into complete updates |
 | `src/browser/` | The shared browser engine over CDP, with native desktop tabs or headless Chromium |
 | `src/mcp.rs` | Select browser, visual, workspace and handoff tools for a thread, or a separate set of tools for one app request. |

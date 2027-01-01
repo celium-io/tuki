@@ -2610,8 +2610,13 @@ test("workflow alerts follow new live gates, including a second step in the same
   assert.deepEqual(
     show.mock.calls.map((call) => call.arguments),
     [
-      [{ workflowId: "flow", runId: "one", stepId: "second" }, "workflow", undefined],
-      [{ workflowId: "flow", runId: "two", stepId: "second" }, "workflow", "Orchard · Review"],
+      [{ workflowId: "flow", runId: "one", stepId: "second" }, "workflow", undefined, false],
+      [
+        { workflowId: "flow", runId: "two", stepId: "second" },
+        "workflow",
+        "Orchard · Review",
+        false,
+      ],
     ],
   );
 });

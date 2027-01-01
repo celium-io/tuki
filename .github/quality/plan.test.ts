@@ -1151,6 +1151,10 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   assert.deepEqual(change("apps/server/tests/integration/pairing/boards.test.ts").mutations, [
     "boards",
   ]);
+  assert.deepEqual(change("apps/server/src/runtime/viewers/phones/devices/web_push.rs"), {
+    ...backend,
+    mutations: ["phones-workspace"],
+  });
   assert.deepEqual(change("apps/server/src/runtime/viewers/phones/devices.rs"), {
     ...backend,
     mutations: ["phones-workspace", "phones", "hosts"],

@@ -21,6 +21,8 @@ const meta = preview.meta({
   beforeEach() {
     const previous = localStorage.getItem(alertKey);
     const preview = localStorage.getItem(previewKey);
+    const options = localStorage.getItem("tuki.notificationOptions");
+    localStorage.removeItem("tuki.notificationOptions");
     localStorage.removeItem(previewKey);
     const preferences = usePreferences.getState();
     localStorage.removeItem(alertKey);
@@ -30,6 +32,8 @@ const meta = preview.meta({
       else localStorage.setItem(alertKey, previous);
       if (preview === null) localStorage.removeItem(previewKey);
       else localStorage.setItem(previewKey, preview);
+      if (options === null) localStorage.removeItem("tuki.notificationOptions");
+      else localStorage.setItem("tuki.notificationOptions", options);
       usePreferences.setState(preferences);
     };
   },
@@ -110,6 +114,24 @@ export const NotificationsEnabled = meta.story({
     await expect(Notification.requestPermission).toHaveBeenCalledOnce();
     await expect(all).toHaveAttribute("aria-pressed", "true");
     await expect(localStorage.getItem(alertKey)).toBe("all");
+    // A second tab turns notifications off before its storage event arrives.
+    localStorage.setItem(alertKey, "off");
+    await userEvent.click(canvas.getByRole("switch", { name: "Sound" }));
+    await expect(localStorage.getItem(alertKey)).toBe("off");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Notifications changed");
+    await userEvent.click(all);
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+    for (const name of ["Approvals", "Questions", "Finished turns", "Failures", "Sound"]) {
+      await expect(canvas.getByRole("switch", { name })).toBeChecked();
+    }
+    const sides = canvas.getByRole("switch", { name: "Include side chats" });
+    await expect(sides).not.toBeChecked();
+    await userEvent.click(sides);
+    await expect(JSON.parse(localStorage.getItem("tuki.notificationOptions")!).sideChats).toBe(
+      true,
+    );
+    await userEvent.click(sides);
+    await expect(canvas.getByRole("button", { name: "Status only", pressed: true })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Private", pressed: true })).toBeVisible();
     await expect(canvas.getByText(/Names may appear on the lock screen/)).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Project name" }));

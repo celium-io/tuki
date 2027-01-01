@@ -242,6 +242,8 @@ workspace_replies! {
     RemoteResult: RemoteReceipt,
     Hosts: HostSettings,
     Phones: PhoneSettings,
+    ClaimAlert: bool,
+    WebPush: WebPushState,
     SearchMessages: Vec<MessageMatch>,
     TaskGraph: TaskGraph,
     HostResources: HostResources,

@@ -100,7 +100,10 @@ export function Approval({
           ) : (
             "Main agent"
           )}{" "}
-          · <span role="status">Waiting for approval</span>
+          ·{" "}
+          <span role="status" aria-live="off">
+            Waiting for approval
+          </span>
         </small>
         <strong>
           <ShieldQuestion aria-hidden />{" "}

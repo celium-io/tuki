@@ -84,6 +84,7 @@ export interface SideChatNotice {
 }
 
 export interface State {
+  announcements?: Record<string, { text: string; outcome?: import("@tuki/protocol").AlertKind }>;
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
   loadingHistory?: ReadonlySet<string>;
@@ -136,7 +137,7 @@ export function startingFirstSend(chat: Conversation) {
 
 export function progressText(chat: Conversation) {
   const { status, workState } = chat;
-  const request = chat.permissions[0];
+  const request = chat.permissions?.[0];
   if (request?.type === "permission") return "Waiting for approval";
   if (request?.type === "question") return "Waiting for your answer";
   if (chat.githubRequest || chat.agentMessageRequest) return "Waiting for approval";

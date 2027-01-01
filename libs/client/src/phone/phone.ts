@@ -121,6 +121,17 @@ export async function startPhone(options: Options) {
   const root = createRoot(document.getElementById("root")!);
   const render = (view: React.ReactElement) => root.render(protect(view));
   const browser = !!options.cookie;
+  let pairedDevice: string | undefined;
+  function followNotification(data: { device?: string; threadId?: string }) {
+    if (pairedDevice && data?.device === pairedDevice && typeof data.threadId === "string") {
+      openPhoneThread(data.threadId);
+    }
+  }
+  if (browser)
+    navigator.serviceWorker?.addEventListener("message", (event) => {
+      if (event.origin === location.origin && event.data?.type === "tuki-notification")
+        followNotification(event.data);
+    });
   const initial = pendingLink ?? options.initialUrl;
   pendingLink = undefined;
   let busy = true;
@@ -178,9 +189,10 @@ export async function startPhone(options: Options) {
         undefined,
         {
           cookie: browser,
-          connected(fullWorkspace, expires) {
+          connected(fullWorkspace, expires, grantId) {
             workspace = fullWorkspace;
             if (generation !== attempt) return;
+            pairedDevice = grantId;
             deadline = expires;
             if (browser && expires) {
               try {
@@ -194,6 +206,7 @@ export async function startPhone(options: Options) {
           },
           closed(code, expired) {
             if (generation !== attempt) return;
+            pairedDevice = undefined;
             const wasActive = active;
             active = false;
             navigation = undefined;
@@ -297,7 +310,15 @@ export async function startPhone(options: Options) {
   try {
     if (options.cookie) {
       if (initial && new URL(initial).hash.startsWith("#pair=")) return showPair(initial);
-      return await connect(location.origin, "", "resume");
+      await connect(location.origin, "", "resume");
+      if (active && initial) {
+        const hash = new URL(initial).hash;
+        if (hash.startsWith("#notification=")) {
+          const [device, threadId] = hash.slice(14).split("/");
+          followNotification({ device, threadId });
+        }
+      }
+      return;
     }
     const saved = await options.load();
     if (!saved) return showPair(initial?.startsWith("https:") ? initial : "");
