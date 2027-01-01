@@ -5,6 +5,8 @@ description: Choose, run and interpret Tuki's quality checks (verify, coverage, 
 
 # Tuki quality checks
 
+For [turn restores](../../../apps/server/tests/integration/projects/turn-snapshots.test.ts), run a child process that emits no edit paths. Compare the original index bytes before a pull, then the frozen change list after it. Git rejects literal pathspec magic in `check-ignore --stdin`. Exercise the actual restore preview on Windows and confirm that removing an ignore rule never turns an existing file into a deletion target. Undo must also recreate an absent file when the same restore reinstated its ignore rule.
+
 Start with the [project rules](../../../AGENTS.md) and [coverage floors](../../../DEVELOPMENT.md#coverage-and-regression-checks). Choose a focused run below. For timing, security and recovery checks, see [regression checks by area](#regression-checks-by-area).
 
 ## 1. Choose the evidence before writing code
@@ -91,6 +93,7 @@ Node loads the entire file before filtering names. Keep independent tests beside
 2. Give the assertion a unique `message` or list of `messages`. A log once made an unrelated failure count. Counting every TAP error also rejected a valid `assert.doesNotReject` failure because Node printed its cause under `actual`. The [runner controls](../../../.github/quality/clean.test.ts) check the primary diagnostic, misleading output, survivors and timeouts.
    For `rust` cases, use `assert_eq!` with the expected value and that message. A delegated permission test once panicked at `expect_err` when the guard was removed. The runner requires the equality diagnostic too. Compare the optional error directly so an unexpected success reaches the assertion.
 3. Specify the source and exact test file in `file` and `spec`. Node can count a nonmatching file as a passing subtest. Keep the suite name when splitting files. Compare test names and run all its cases. Use `shared` in [mutation-case.ts](../../../.github/quality/mutation-case.ts) for server modules that must select every Rust suite. Register a new suite in one shard, using recent hosted times to choose the lightest. The [inventory tests](../../../.github/quality/mutation-target.test.ts) check that each input exists and the [Moon task](../../../moon.yml) covers it independently.
+   A protocol change selected every suite and hid a missing input for the turn snapshot test. Add each new spec to `root:mutations` and run `moon run root:test-quality --force` to check [selection for a spec-only diff](../../../.github/quality/plan.test.ts).
 4. Prove it. Run `moon run root:mutations --force -- <suite>`. Expect a baseline line, then `Detected omitted operation in <file>` or `Detected missing <label>`. Then revert the fix in a scratch copy and confirm the test fails with your message.
 5. Run `moon run root:test-quality root:typecheck --force`. Node strips types and can miss a wrong `spec` type. Keep case details in the executable test. Update the [gate description](../../../DEVELOPMENT.md#coverage-and-regression-checks) only if the pass criteria change.
 
@@ -126,6 +129,7 @@ Individual PRs once filled the runner pool while queue builds waited. In the [wo
 Fill the **Verification** and **Coverage and failure cases** sections of the [PR template](../../../.github/pull_request_template.md) with the following evidence.
 
 - The tested revision, the commands and their results, and the printed mutation suites or the reason for a skip.
+  In a stack, run the affected checks on each PR head. A later UI change supplied the `Entry` fields used by the turn snapshot test, so the combined build hid a type error in the server PR. Keep the fields with the first reader and run `moon run server:typecheck --force` on that revision.
 - The regression and the assertion that catches it, with a short, sanitized excerpt of the assertion that failed before the fix. Keep raw logs out of the PR.
 - Scripted and real-provider evidence, labelled separately. Skipped checks and residual risk.
 - If `main` moved, name the compared commit, combined tree and focused results. Explain why hosted checks apply or link the new run. Follow the [integration rules](../../../AGENTS.md#before-merging) to avoid cancelling valid runs.

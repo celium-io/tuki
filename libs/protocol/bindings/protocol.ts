@@ -242,11 +242,11 @@ export type ChatReply = AppChat | null;
 
 export type CheckoutState = "clean" | "modified" | "unknown" | "changed";
 
-export type CheckpointAction = { "type": "list" } | { "type": "preview", id: string, } | { "type": "restore", id: string, preview: string, };
+export type CheckpointAction = { "type": "list" } | { "type": "preview", id: string, } | { "type": "restore", id: string, preview: string, } | { "type": "turn", id: string, } | { "type": "compare", id: string, path: string, } | { "type": "reviewFiles", id: string, paths: Array<string>, undo: boolean, } | { "type": "recovery" } | { "type": "nextFiles", id: string, preview: string, } | { "type": "applyFiles", id: string, preview: string, };
 
 export type CheckpointPreview = { preview: string, current: string, restored: string, lineEndings?: string, };
 
-export type CheckpointReplies = { list: Array<CodeCheckpoint>, preview: CheckpointPreview, restore: null, };
+export type CheckpointReplies = { list: Array<CodeCheckpoint>, preview: CheckpointPreview, turn: TurnFiles, compare: TurnComparison, reviewFiles: RestoreReview, recovery: string | null, nextFiles: RestoreReview, applyFiles: null, restore: null, };
 
 export type Cleanup = { removed: number, retained: number, };
 
@@ -734,6 +734,8 @@ export type ResourceReading = { cpu: number | null, memory: number, };
 
 export type ResourceSource = "thread" | "created" | "agent";
 
+export type RestoreReview = { preview: string, files: Array<TurnComparison>, remaining: number, };
+
 export type RetainedCheckout = { dirty: boolean | null, };
 
 export type ReviewedDraft = { draft: string, files: Array<DraftFile>, attachmentIds: Array<string>, provider: string, };
@@ -848,6 +850,14 @@ export type ThreadStatus = "idle" | "starting" | "ready" | "working" | "stopping
 export type Timing = { "type": "once", at: number, } | { "type": "interval", minutes: number, } | { "type": "weekly", time: string, days: Array<number>, zone: string, };
 
 export type TrackedRepository = { id: string, path: string, };
+
+export type TurnComparison = { path: string, before: string | null, after: string | null, lineEndings: string | null, binary: boolean, beforeSize: number | null, afterSize: number | null, beforeMode: number | null, afterMode: number | null, };
+
+export type TurnFile = { path: string, created: boolean, deleted: boolean, };
+
+export type TurnFiles = { changes: Array<TurnFile>, undo: Array<string>, interrupted: boolean, };
+
+export type TurnSummary = { id: string, files: number, incomplete: boolean, };
 
 /**
  * A partial update. Context and cost are snapshots, token counts are per turn.
