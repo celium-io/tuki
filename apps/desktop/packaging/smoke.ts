@@ -195,6 +195,10 @@ assert.match(
   /Artistic License/,
 );
 const notices = readFileSync(join(resources, "runtime/THIRD-PARTY-NOTICES.txt"), "utf8");
+assert.match(
+  notices,
+  /\nblake2b_simd 1\.0\.5\nMIT License\n\nCopyright \(c\) 2018 Jack O'Connor\n\nPermission is hereby granted/,
+);
 for (const required of [
   "FFmpeg-source.tar.gz",
   "crates.io/api/v1/crates/option-ext/",

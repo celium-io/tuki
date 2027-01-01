@@ -71,6 +71,40 @@ fn open_copy(path: &Path, dir: &Fixture) -> Result<Sqlite> {
 }
 
 #[test]
+fn restoring_records_does_not_reactivate_external_sources() -> Result<()> {
+    let (dir, mut db, _) = legacy()?;
+    let (app, record, _) = pair(&mut db)?;
+    let state = json!({"revision":"scheduled","next":1,"checked":0,"status":"",
+        "source":{"url":"https://example.org/books.json","key":"id",
+            "columns":{"title":"title"},"refresh":"daily"}});
+    db.0.execute(
+        "INSERT INTO app_sources VALUES(?,'shelf','books',?,1)",
+        params![app, state.to_string()],
+    )?;
+    db.0.execute(
+        "INSERT INTO app_source_rows VALUES(?,'shelf',zeroblob(32),?,zeroblob(32))",
+        params![app, record],
+    )?;
+    let path = dir.0.join("books.tuki");
+    export(&dir.0, &path)?;
+    let mut copy = open_copy(&path, &dir)?;
+    assert_eq!(
+        copy.app_json(get(&app, 1, &record))?,
+        db.app_json(get(&app, 1, &record))?
+    );
+    let counts = |profile: &Sqlite| {
+        profile.0.query_row(
+            "SELECT (SELECT count(*) FROM app_sources),(SELECT count(*) FROM app_source_rows)",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )
+    };
+    assert_eq!(counts(&db)?, (1, 1));
+    assert_eq!(counts(&copy)?, (0, 0));
+    Ok(())
+}
+
+#[test]
 fn restored_links_protect_their_targets() -> Result<()> {
     let (dir, mut db, _) = legacy()?;
     let (app, source, target) = pair(&mut db)?;

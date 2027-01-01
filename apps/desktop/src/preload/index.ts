@@ -25,7 +25,9 @@ const api: Native = {
     : undefined,
   notifications: {
     supported: () => ipcRenderer.invoke("notifications:supported"),
-    show: (id, kind, context) => ipcRenderer.invoke("notifications:show", id, kind, context),
+    badge: (count) => ipcRenderer.send("notifications:badge", count),
+    show: (id, kind, context, silent) =>
+      ipcRenderer.invoke("notifications:show", id, kind, context, silent),
     onOpen(handler) {
       const open = (_event: Electron.IpcRendererEvent, id: Parameters<typeof handler>[0]) =>
         handler(id);

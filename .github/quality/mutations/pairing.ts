@@ -7,6 +7,14 @@ export const phonesWorkspace: MutationSuite = {
   client: [
     {
       spec: phonesWorkspaceClientTest,
+      file: "runtime/viewers/phones/devices/web_push.rs",
+      from: "if revision != current.revision {",
+      to: "if false {",
+      pattern: "^only a paired browser can register Web Push and change its own current settings$",
+      messages: ["Reject a stale notification update"],
+    },
+    {
+      spec: phonesWorkspaceClientTest,
       file: shared.phones,
       from: "GitAction::Stage { .. } | GitAction::Unstage { .. }",
       to: "GitAction::StageAll { .. } | GitAction::Stage { .. } | GitAction::Unstage { .. }",
