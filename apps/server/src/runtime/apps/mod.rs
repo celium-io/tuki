@@ -9,6 +9,7 @@ use tokio::sync::oneshot;
 use tuki_protocol::{AppChat, AppChatResult, AppExchange, AppPending, AppPolicy, AppTarget};
 
 mod request;
+pub(super) mod sources;
 pub(super) use request::Message;
 
 pub(super) struct BuilderTurn {

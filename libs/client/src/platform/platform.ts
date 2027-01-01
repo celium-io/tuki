@@ -123,11 +123,18 @@ export interface Platform {
   ) => Promise<import("@tuki/protocol").PhoneSettings>;
   notifications?: {
     supported(): Promise<boolean>;
-    show(id: string, kind: "attention" | "completed", context?: string): Promise<void>;
+    badge?(count: number): void;
+    show(
+      id: string,
+      kind: "attention" | import("@tuki/protocol").AlertKind,
+      context?: string,
+      silent?: boolean,
+    ): Promise<void>;
     show(
       gate: import("../model/attention").WorkflowGate,
       kind: "workflow",
       context?: string,
+      silent?: boolean,
     ): Promise<void>;
     onOpen(
       handler: (target: string | import("../model/attention").WorkflowGate) => void,
@@ -197,6 +204,18 @@ export interface Platform {
   release(id: string): Promise<void>;
   // Browser downloads and share sheets cannot confirm a file was written.
   exportThread(content: string): Promise<import("./view").MarkdownSave | void>;
+  localFiles?: {
+    editors(): Promise<("VS Code" | "Cursor" | "Zed")[]>;
+    revealLabel: string;
+    open(input: {
+      root: string;
+      action: "VS Code" | "Cursor" | "Zed" | "reveal";
+      path: string;
+      line?: number;
+    }): Promise<void>;
+  };
+  copyImage?(png: Uint8Array): Promise<void>;
+  saveFile?(name: string, bytes: Uint8Array): Promise<void>;
   saveAttachment?(extension: "csv" | "pdf" | "txt", data: string): Promise<void>;
   visual(html: string): Promise<string>;
   releaseVisual(url: string): Promise<void>;

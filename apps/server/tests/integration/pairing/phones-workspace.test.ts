@@ -160,6 +160,126 @@ test("a paired viewer of the sending thread cannot see or release a live agent m
 const origin = "https://phone.example";
 const invite = (terminal: boolean) =>
   ({ type: "phones", action: "pairWorkspace", terminal }) as const;
+test("two local windows share an alert while the paired phone answers independently", async (t) => {
+  const profile = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, dataDir: profile.path });
+  const desktop = primary;
+  const { viewer: phone } = await browser(port, false);
+  t.after(() => phone.close());
+  const id = desktop.views[0].selected;
+  const local = await connect(id, true);
+  t.after(() => local.close());
+  await phone.request({ type: "thread", threadId: id, action: { type: "selectThread" } });
+  await thread(desktop, id).act({ type: "submit", text: "approval" });
+  const events = (viewer: typeof desktop) => viewer.views.flatMap((view) => view.alerts ?? []);
+  await t.waitFor(
+    () => {
+      assert.equal(events(desktop).length, 1);
+      assert.deepEqual(events(local), events(desktop));
+      assert.equal(requiredChat(phone, id).permissions.length, 1);
+    },
+    { timeout: 15000 },
+  );
+  const approval = events(desktop)[0]!;
+  assert.equal(approval.kind, "approval");
+  const claim = { type: "claimAlert", id: approval.id } as const;
+  await assert.rejects(phone.request(claim), /unavailable/);
+  assert.deepEqual((await Promise.all([desktop.request(claim), local.request(claim)])).sort(), [
+    false,
+    true,
+  ]);
+  const { requestId } = requiredChat(phone, id).permissions[0]!;
+  await thread(phone, id).act({ type: "respond", requestId, optionId: "once" });
+  await t.waitFor(
+    () => {
+      for (const viewer of [desktop, local, phone]) {
+        assert.deepEqual(
+          events(viewer).map((e) => e.kind),
+          ["approval", "completed"],
+        );
+        assert.equal(
+          viewer.views.findLast((view) => view.threads?.[id])?.threads?.[id]?.waiting,
+          false,
+        );
+      }
+    },
+    { timeout: 15000 },
+  );
+  assert.equal(await desktop.request(claim), false);
+  const fresh = await connect(id);
+  assert.equal(fresh.views[0].alerts, undefined);
+  await fresh.close();
+});
+
+test("only a paired browser can register Web Push and change its own current settings", async (t) => {
+  const profile = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
+  const port = await freePort();
+  const options = { remotePort: port, dataDir: profile.path, noAdapters: true };
+  await restartAfter(0, options);
+  const { viewer, login } = await browser(port, false);
+  const status = { type: "webPush", action: "status" } as const;
+  await assert.rejects(primary.request(status), /Pair a browser/);
+  const before = await viewer.request(status);
+  const subscription = {
+    endpoint: "https://web.push.apple.com/example-only",
+    p256dh: before.publicKey,
+    auth: Buffer.alloc(16, 1).toString("base64url"),
+  };
+  const choices = {
+    approvals: true,
+    questions: true,
+    failures: false,
+    finished: true,
+    sideChats: false,
+    sound: false,
+    preview: "private",
+  } as const;
+  const subscribe = {
+    type: "webPush",
+    action: "subscribe",
+    revision: null,
+    choices,
+    subscription,
+  } as const;
+  await assert.rejects(
+    viewer.request({
+      ...subscribe,
+      subscription: { ...subscription, endpoint: "https://example.org/test" },
+    }),
+    /Invalid browser subscription/,
+  );
+  const active = await viewer.request(subscribe);
+  assert.ok(active.revision);
+  assert.deepEqual(active.choices, choices);
+  assert.ok(!JSON.stringify(active).includes("example-only"));
+  await assert.rejects(
+    viewer.request(subscribe),
+    /Notifications changed/,
+    "Reject a stale notification update",
+  );
+  await viewer.close();
+  await restartAfter(0, options);
+  const again = await login();
+  assert.deepEqual(await again.request(status), active);
+  assert.ok(!JSON.stringify(again.views).includes("example-only"));
+  const off = await again.request({
+    type: "webPush",
+    action: "disable",
+    revision: active.revision,
+  });
+  assert.equal(off.choices, null);
+  await again.close();
+});
+
 async function browser(port: number, terminal: boolean, selected?: string) {
   const { pair } = await primary.request(invite(terminal));
   assert.ok(pair);
@@ -320,6 +440,16 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   await assert.rejects(local.request(invite(true)), /profile owner/);
   const limited = await browser(port, false);
   const { viewer } = limited;
+  const point = { cursorId: "earlier", messageId: "prompt", position: 0, revision: "old" };
+  for (const action of [
+    { type: "editFromHere", point, draftRevision: 0 },
+    { type: "forkFromHere", point },
+  ] as const) {
+    await assert.rejects(
+      viewer.request({ type: "thread", threadId: viewer.views[0].selected, action }),
+      /unavailable in a paired workspace/,
+    );
+  }
   const id = viewer.views[0].remoteAccess.id;
   const expires = viewer.views[0].remoteAccess.expires;
   assert.ok(expires && Math.abs(expires - Date.now() - 30 * 86400000) < 60000);
@@ -925,6 +1055,37 @@ test("workspace file access stays in the selected project and excludes private p
   const { viewer } = await browser(port, false, selected);
   const save = (root: string, path: string) =>
     viewer.request({ type: "saveDocument", root, path, expected: "original", text: "edited" });
+  const part = { type: "part", path: "note", offset: 0 } as const;
+  const readPart = (root: string, path: string) =>
+    viewer.request({ type: "query", root, query: { ...part, path } });
+  const first = await readPart(project, "note");
+  assert.equal(first.type, "part");
+  if (first.type !== "part") throw Error("Expected file contents.");
+  assert.equal(Buffer.from(first.data, "base64").toString(), "original");
+  await assert.rejects(readPart(nested, "note"), /Select this project/);
+  await assert.rejects(readPart(project, "alias/note"));
+  await assert.rejects(readPart(project, "linked-docs/note"));
+  await assert.rejects(readPart(project, join(project, "linked-docs", "note")));
+  await assert.rejects(readPart(project, join(project, "alias", "note")));
+  const location = await viewer.request({
+    type: "query",
+    root: project,
+    query: { type: "locate", path: "note" },
+  });
+  assert.deepEqual(location, {
+    type: "location",
+    path: "note",
+    absolute: "",
+    directory: false,
+  });
+  await assert.rejects(
+    viewer.request({
+      type: "query",
+      root: project,
+      query: { ...part, version: "stale" },
+    }),
+    /changed/,
+  );
   await assert.rejects(save(nested, "note"), /Select this project/);
   await assert.rejects(save(project, "alias/note"), /inside the project/);
   await assert.rejects(save(project, "linked-docs/note"), /unlinked/);

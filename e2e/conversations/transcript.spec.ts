@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "../fixtures/scripted-workspace.ts";
 import { peer } from "@tuki/testing/paths";
@@ -647,6 +647,94 @@ test.describe("paired phone", () => {
         .toBeLessThan(2);
       await button(phone, "Send message").tap();
       await expect(phone.getByText("Received: Keep this draft")).toBeInViewport();
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
+});
+
+test.describe("Thread search", () => {
+  test.use({ ignoreHTTPSErrors: true });
+  test("archived search opens an older side-chat message in another project on desktop and phone", async ({
+    workspace,
+    context,
+  }, testInfo) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      const project = join(workspace.dir, "Atlas");
+      async function captureSearch(page: Page, name: string) {
+        const path = testInfo.outputPath(name + ".png");
+        await page.locator(page === phone ? ".phone-search" : ".palette").screenshot({ path });
+        await testInfo.attach(name, { path, contentType: "image/png" });
+      }
+      await mkdir(project);
+      const parent = crypto.randomUUID();
+      const side = crypto.randomUUID();
+      await desktop.evaluate(
+        async ({ project, parent, side }) => {
+          for (const id of [parent, side]) {
+            const thread = {
+              id,
+              workspace: project,
+              provider: "claude",
+              updated: Date.now(),
+              title: id === side ? "Trail notes" : "Atlas index",
+              ...(id === side ? { archived: true, sideChat: true, parentId: parent } : {}),
+            };
+            const entries = Array.from({ length: id === side ? 10000 : 1 }, (_, position) => ({
+              threadId: id,
+              position,
+              time: thread.updated,
+              type: "user",
+              text: position === 5001 ? "North ridge trail" : "Field log " + position,
+            }));
+            await window.tuki.remote.request({
+              type: "importThread",
+              data: { thread, entries, usage: [] },
+            });
+          }
+        },
+        { project, parent, side },
+      );
+      for (const page of [desktop, phone]) {
+        if (page === phone) await button(page, "Threads").tap();
+        else await page.keyboard.press("Control+k");
+        await page.getByRole("button", { name: "Messages", exact: true }).click();
+        const input = page.locator(
+          page === phone ? ".phone-search [cmdk-input]" : ".palette [cmdk-input]",
+        );
+        await input.fill("North ridge");
+        await page.getByRole("radio", { name: "All projects" }).check();
+        await expect(page.getByText("No matching messages", { exact: true })).toBeVisible();
+        await page.getByRole("radio", { name: "Archived" }).check();
+        await expect(input).toHaveValue("North ridge");
+        const result = page.getByRole("option", { name: /Trail notes.*North ridge/ });
+        await expect(result).toBeVisible();
+        await expect(result).toContainText("Side chat");
+        await captureSearch(page, page === phone ? "phone-search" : "desktop-search");
+        if (page === phone) {
+          await page.setViewportSize({ width: 844, height: 700 });
+          await expect(page.locator('.phone[data-split="true"]')).toBeVisible();
+          await expect(result).toBeVisible();
+          await captureSearch(page, "split-search");
+          await page.setViewportSize({ width: 390, height: 780 });
+          await button(phone, "Threads").tap();
+          await page.getByRole("button", { name: "Messages", exact: true }).tap();
+          await input.fill("North ridge");
+          await page.getByRole("radio", { name: "Archived" }).check();
+          await result.tap();
+        } else await input.press("Enter");
+        await expect(page.locator('[data-timeline-entry="5001"]')).toBeInViewport();
+        await expect(page.getByText("North ridge trail", { exact: true })).toBeInViewport();
+        expect(await page.locator(".message").count()).toBeLessThan(80);
+        await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
+        if (page === phone) {
+          await button(phone, "Jump to latest").tap();
+          await expect(phone.getByText("Field log 9999", { exact: true })).toBeInViewport();
+        }
+      }
     } finally {
       await phone.close();
       await close();

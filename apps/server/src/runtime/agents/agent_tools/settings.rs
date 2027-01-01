@@ -230,7 +230,7 @@ pub(super) async fn call(
             if patch.default_model.is_some() {
                 return Err("Only viewers can choose a default model.".into());
             }
-            if patch.prompt_suggestions.is_some() {
+            if patch.prompt_suggestions.is_some() || patch.git_suggestions.is_some() {
                 return Err("Only viewers can choose where prompt suggestions come from.".into());
             }
             if patch.auto_resume.is_some()

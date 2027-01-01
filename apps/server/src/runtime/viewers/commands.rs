@@ -168,6 +168,20 @@ impl Hub {
                 v.require_owner()?;
                 return Ok(Reply::Hosts(self.manage_hosts(action).await?));
             }
+            Cmd::ClaimAlert { id } => {
+                if v.role.phone().is_some() {
+                    return Err("Local notifications only.".into());
+                }
+                return Ok(Reply::ClaimAlert(self.data.lock().await.claim_alert(&id)));
+            }
+            Cmd::WebPush { action } => {
+                let grant = v.role.phone().ok_or("Pair a browser first.")?;
+                return self
+                    .phone_registry()?
+                    .web_push(grant, action)
+                    .await
+                    .map(Reply::WebPush);
+            }
             Cmd::RegisterPush { platform, token } => {
                 let grant = v.role.phone().ok_or("Pair a phone first.")?;
                 return self
@@ -489,6 +503,54 @@ impl Hub {
                     .contexts(&v.selected, &thread_id, &provider, Some(id))
                     .await
                     .map(Reply::ReadContext);
+            }
+            Cmd::ReviewPublish {
+                thread_id,
+                tracked_id,
+                snapshot,
+            } => {
+                v.require_selected(&thread_id)?;
+                return self
+                    .review_publish(&thread_id, tracked_id.as_deref(), &snapshot)
+                    .await
+                    .map(Reply::ReviewPublish);
+            }
+            Cmd::Publish {
+                thread_id,
+                tracked_id,
+                plan,
+                ..
+            } => {
+                v.require_selected(&thread_id)?;
+                return self
+                    .publish(&thread_id, tracked_id.as_deref(), *plan)
+                    .await
+                    .map(Reply::Publish);
+            }
+            Cmd::ReviewSuggestion {
+                thread_id,
+                tracked_id,
+            } => {
+                v.require_selected(&thread_id)?;
+                return self
+                    .review_suggestion(&thread_id, tracked_id.as_deref())
+                    .await
+                    .map(Reply::ReviewSuggestion);
+            }
+            Cmd::SuggestGit {
+                thread_id,
+                tracked_id,
+                revision,
+                kind,
+            } => {
+                v.require_selected(&thread_id)?;
+                let hub = self.clone();
+                v.comparison = Some(Box::pin(async move {
+                    hub.suggest_git(thread_id, tracked_id, revision, kind)
+                        .await
+                        .map(Reply::SuggestGit)
+                }));
+                return Ok(Reply::Empty);
             }
             Cmd::Github {
                 tracked_id,
@@ -991,12 +1053,16 @@ impl Hub {
                 self.notify();
                 return Ok(Reply::NewSideChat(id));
             }
-            Cmd::VisibleThreads { main, side } => {
+            Cmd::VisibleThreads {
+                main,
+                side,
+                focused,
+            } => {
                 let mut d = self.data.lock().await;
                 v.check_connected()?;
                 let connection = Arc::downgrade(&v.connection);
                 d.visible
-                    .retain(|(other, _)| other.strong_count() > 0 && !other.ptr_eq(&connection));
+                    .retain(|(other, _, _)| other.strong_count() > 0 && !other.ptr_eq(&connection));
                 let mut visible = Vec::new();
                 // A delayed report must never mark another selection as read.
                 for id in main
@@ -1014,7 +1080,11 @@ impl Hub {
                     visible.push(id);
                 }
                 if !visible.is_empty() {
-                    d.visible.push((connection, visible));
+                    d.visible.push((
+                        connection,
+                        visible,
+                        v.role.phone().is_none() && focused == Some(true),
+                    ));
                 }
                 return Ok(Reply::Empty);
             }

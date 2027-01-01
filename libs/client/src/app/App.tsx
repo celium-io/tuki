@@ -1,3 +1,5 @@
+import { withReference } from "../workspace/FileActions";
+import { badgeKey, preferenceChange, readOption } from "../preferences/notificationOptions";
 import { OpenSettings } from "../preferences/SettingsLink";
 import { recoverable } from "../host/recovery";
 import { WorkspaceAccess, useWorkspaceAlerts } from "./WorkspaceAlerts";
@@ -121,7 +123,35 @@ export function App() {
   // The portal stays mounted on the signed-in host even when its pane is detached.
   const [terminalHost] = useState(() => document.createElement("div"));
   const [panel, setPanel] = useState<ShellPanel>();
-  const { pairedHost } = useHost().platform;
+  const home = useHost();
+  const { pairedHost, notifications } = home.platform;
+  useEffect(() => {
+    const badge = notifications?.badge;
+    if (!badge) return;
+    let previous = -1;
+    function update() {
+      const state = home.chats.getState();
+      const count =
+        state.disconnected || readOption(badgeKey) === "false"
+          ? 0
+          : Object.values(state.threads).filter((t) => t.waiting && !t.archived && !t.transient)
+              .length;
+      if (count !== previous) badge?.(count);
+      previous = count;
+    }
+    update();
+    const stop = home.chats.subscribe((next, old) => {
+      if (next.threads !== old.threads || next.disconnected !== old.disconnected) update();
+    });
+    window.addEventListener(preferenceChange, update);
+    window.addEventListener("storage", update);
+    return () => {
+      stop();
+      window.removeEventListener(preferenceChange, update);
+      window.removeEventListener("storage", update);
+      badge(0);
+    };
+  }, [home, notifications]);
   const workspace = (
     <HostSwitcher>
       <WorkspaceAccess>
@@ -270,6 +300,9 @@ function ConnectedWorkspace({
   const panel = useSidePanel(selected, compact && !!host.id);
   const { open: setSide, watching } = panel;
   const side = view ? undefined : panel.active;
+  const [turnRequest, setTurnRequest] = useState<{ thread: string; id: string; key: number }>();
+  if (turnRequest && (side !== "changes" || turnRequest.thread !== selected))
+    setTurnRequest(undefined);
   const hasBrowser = panel.tabs.includes("browser");
   const browserSession = useMemo<BrowserSession>(
     () => ({}),
@@ -576,9 +609,7 @@ function ConnectedWorkspace({
   function referenceFile(path: string, id = selected) {
     const target = panel.threads[id];
     if (!target) return;
-    const draft = target.draft.replace(/(^|\s)@$/, "$1");
-    const space = draft && !/\s$/.test(draft) ? " " : "";
-    setDraft(id, draft + space + "@" + JSON.stringify(path) + " ");
+    setDraft(id, withReference(target.draft, path));
     focusPrompt(id === watching);
   }
   function exportChat() {
@@ -937,7 +968,16 @@ function ConnectedWorkspace({
                 visible={mainVisible}
                 key={selected}
                 onNewProject={manageHost ? createProject : undefined}
-                onReview={scratch ? undefined : () => setSide("changes")}
+                onReview={
+                  scratch
+                    ? undefined
+                    : (id) => {
+                        setSide("changes");
+                        setTurnRequest((prev) =>
+                          id ? { thread: thread.id, id, key: (prev?.key ?? 0) + 1 } : undefined,
+                        );
+                      }
+                }
                 onOpenFiles={
                   host.platform.capabilities.browseProject ? () => setSide("files") : undefined
                 }
@@ -1014,7 +1054,8 @@ function ConnectedWorkspace({
                   />
                 ) : side === "files" || side === "changes" ? (
                   <WorkspacePanel
-                    key={fileRequest?.key}
+                    key={turnRequest ? "turn-" + turnRequest.key : fileRequest?.key}
+                    initialTurn={turnRequest?.id}
                     root={thread.workspace}
                     tab={side}
                     initialPath={fileRequest?.path}

@@ -44,8 +44,9 @@ export async function browserFlow(page: Page, app: ElectronApplication) {
     await expect(removeImage).toHaveCount(0);
     await button("Attach screenshot to draft").click();
     await expect(removeImage).toHaveCount(1);
-    await expect(removeImage).toHaveText("Pasted image");
-    const attachment = removeImage.locator("img");
+    const preview = button("Preview Pasted image");
+    await expect(preview).toHaveText("Pasted image");
+    const attachment = preview.locator("img");
     await expect(attachment).toHaveAttribute("src", /^data:image\/png;base64,iVBORw0KGgo.{32}/);
     await expect
       .poll(() => attachment.evaluate((image: HTMLImageElement) => image.naturalWidth))

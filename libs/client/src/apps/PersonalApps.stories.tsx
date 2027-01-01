@@ -12,6 +12,7 @@ import { useChats } from "../chat/store";
 import { usePreferences } from "../preferences/store";
 import { App } from "../app/App";
 import PersonalApps from "./PersonalApps";
+import { DataSource } from "./DataSource";
 import { NewApp } from "./NewApp";
 import { Records, sampleLayout } from "./Records";
 import { fieldsFor, screenView } from "./design";
@@ -164,7 +165,59 @@ export const PhoneGallery = meta.story({
     request.mockResolvedValue(page);
   },
   render: () => collection(view),
-  play: async ({ canvas }) => {
+  play: async ({ mount, userEvent }) => {
+    const target = { app: "kit", published: 1, view: view.id };
+    const state = { source: null, revision: "", checked: null, next: null, status: "" };
+    request.mockResolvedValueOnce({ state, preview: null, ticket: null });
+    const source = await mount(<DataSource view={view} target={target} disabled={false} />);
+    await userEvent.click(source.getByRole("button", { name: "Data source" }));
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "Data source" }),
+    );
+    await userEvent.selectOptions(await dialog.findByLabelText("Source"), "feed");
+    await userEvent.type(dialog.getByLabelText("Feed address"), "https://example.org/items.json");
+    await expect(dialog.getByLabelText("Refresh")).toHaveValue("manual");
+    await userEvent.selectOptions(dialog.getByLabelText("Refresh"), "hourly");
+    request.mockResolvedValueOnce({
+      state,
+      ticket: "review",
+      preview: {
+        changes: [{ key: "A", before: null, fields: { title: "Enamel mug" } }],
+        unchanged: 0,
+        skipped: 0,
+      },
+    });
+    await userEvent.click(dialog.getByRole("button", { name: "Preview changes" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "apps",
+      action: {
+        type: "source",
+        target,
+        action: {
+          type: "preview",
+          revision: "",
+          document: null,
+          source: {
+            url: "https://example.org/items.json",
+            key: "id",
+            columns: { title: "name" },
+            refresh: "hourly",
+          },
+        },
+      },
+    });
+    await expect(await dialog.findByText(/without asking again/)).toBeVisible();
+    request.mockRejectedValueOnce(Error("Preview expired."));
+    await userEvent.click(dialog.getByRole("button", { name: "Import and schedule" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "apps",
+      action: { type: "source", target, action: { type: "apply", ticket: "review" } },
+    });
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Preview expired.");
+    await userEvent.click(dialog.getByRole("button", { name: "Back" }));
+    await expect(dialog.getByLabelText("Refresh")).toHaveValue("hourly");
+    await userEvent.click(dialog.getByRole("button", { name: "Close data source" }));
+    const canvas = await mount(collection(view));
     await expect(await canvas.findByText("Enamel mug")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Favorite" })).toHaveAttribute(
       "aria-pressed",

@@ -97,13 +97,24 @@ for (const client of ["desktop", "web"]) {
           .evaluateAll((images) => images.map((img) => img.getAttribute("src")));
         expect(urls).toHaveLength(2);
         expect(urls[0]).not.toEqual(urls[1]);
+        const picture = button(page, "Preview Before screenshot");
+        await picture.click();
+        const viewer = page.getByRole("dialog", { name: "Before screenshot" });
+        await expect(viewer.getByRole("img")).toHaveAttribute("src", urls[0]!);
+        await viewer.getByRole("button", { name: "Next" }).click();
+        await expect(
+          page.getByRole("dialog", { name: "After screenshot" }).getByRole("img"),
+        ).toHaveAttribute("src", urls[1]!);
+        await page.keyboard.press("Escape");
+        await expect(picture).toBeFocused();
+        await expect(attach).toBeEnabled();
         await attach.click();
         for (const viewer of [page, other]) {
           await expect(viewer.locator(".attachment")).toHaveCount(3);
           await expect(composer(viewer)).toHaveValue(draft);
           await expect(button(viewer, "Remove image, Pasted image")).toBeVisible();
           for (const [index, name] of ["Before.png", "After.png"].entries()) {
-            await expect(button(viewer, "Remove image, " + name).locator("img")).toHaveAttribute(
+            await expect(button(viewer, "Preview " + name).locator("img")).toHaveAttribute(
               "src",
               urls[index]!,
             );

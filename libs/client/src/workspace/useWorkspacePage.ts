@@ -1,3 +1,4 @@
+import { previewQuery } from "./parts";
 import { useEffect, useEffectEvent, useState, useRef } from "react";
 import type { RepositoryTarget } from "@tuki/protocol";
 import type { WorkspacePage, WorkspaceQuery } from "../platform/workspace";
@@ -45,12 +46,24 @@ export function useWorkspacePage(
   );
   useEffect(() => {
     const id = ++readId.current;
+    const read = readQuery();
+    const preview =
+      read.type === "document" && !read.revision && !repository
+        ? previewQuery(read.path)
+        : undefined;
     void host.platform.workspace
-      .query(root, readQuery(), repository)
+      .query(root, preview ?? read, repository)
       .then((result) => {
         if (id !== readId.current) return;
         setError("");
-        setPage(result);
+        setPage((previous) =>
+          (result.type === "part" || result.type === "archive") &&
+          previous?.type === result.type &&
+          previous.path === result.path &&
+          previous.version === result.version
+            ? previous
+            : result,
+        );
         didLoad(result, requested);
       })
       .catch((reason: unknown) => {
