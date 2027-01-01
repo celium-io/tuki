@@ -36,8 +36,8 @@ test("an older open pull request inserts an editable link only after selection",
     await message.fill("Review #43");
     await expect(viewer.getByText("No matching open pull requests")).toBeVisible();
     await expect(input(other)).toHaveValue("Review #43");
-    await message.fill("Review #44");
-    await expect(viewer.getByText(/Could not check #44/)).toBeVisible();
+    await message.fill("Review #404");
+    await expect(viewer.getByText(/Could not check #404/)).toBeVisible();
     await expect(viewer.getByRole("option")).toHaveCount(0);
     await message.fill("Review #42");
     const option = viewer.getByRole("option", { name: /#42 Restore keyboard shortcuts/ });

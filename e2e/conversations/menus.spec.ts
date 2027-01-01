@@ -13,7 +13,10 @@ test("touch menus expose the same thread and project actions", async ({ workspac
   await page.getByRole("button", { name: "Toggle sidebar" }).tap();
   await page.getByRole("button", { name: "Actions for Check route" }).tap();
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: "Settle" })).toBeEnabled();
+  await expect(menu.getByRole("menuitem", { name: "Settle", exact: true })).toBeEnabled();
+  await expect(
+    menu.getByRole("menuitem", { name: "Never settle automatically", exact: true }),
+  ).toBeEnabled();
   await menu.getByRole("menuitem", { name: "Archive" }).tap();
   await page.getByRole("button", { name: "Cancel", exact: true }).tap();
   await page
