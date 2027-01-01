@@ -708,7 +708,7 @@ test("viewer and agent reject stale attachment destinations after a round-trip h
   await waitForAnswer(t, to.client, "image/png:QUJD");
 });
 
-test("an unsupported cross-thread attachment leaves the source files and both drafts intact", async (t) => {
+test("an agent without audio opens the host copy and both drafts stay intact", async (t) => {
   const from = await conversation(t, "source draft");
   const viewer = await connect();
   t.after(() => viewer.close());
@@ -740,27 +740,12 @@ test("an unsupported cross-thread attachment leaves the source files and both dr
     targetId: to.threadId,
     targetProvider: provider,
     attachmentIds: [source.images[0]!.id],
-    text: "unsupported",
+    text: "Inspect uploaded file",
   });
-  await t.waitFor(
-    () =>
-      assert.ok(
-        to.client.views.some((v) =>
-          v.entries?.changed.some(
-            ([, e]) => e.type === "notice" && e.text.includes("does not support this audio"),
-          ),
-        ),
-      ),
-    { timeout: 15000 },
-  );
+  await waitForAnswer(t, to.client, "Opened .wav 3 65 67");
   const destination = await snapshot(to.threadId);
   assert.equal(destination.threads[to.threadId]?.draft, "target draft");
-  assert.ok(
-    destination.entries.changed.some(
-      ([, entry]) => entry.type === "notice" && entry.text.includes("does not support this audio"),
-    ),
-  );
-  assert.ok(!destination.entries.changed.some(([, e]) => e.type === "agent"));
+  assert.ok(!JSON.stringify(destination.entries).includes("Attached file:"));
   const original = await snapshot(from.threadId);
   assert.deepEqual(original.outbox, source);
   assert.equal(original.threads[from.threadId]?.draft, "source draft");

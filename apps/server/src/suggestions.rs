@@ -136,6 +136,7 @@ mod tests {
             json!({"type":"image","mimeType":"image/png","data":""}),
         ];
         let file = PromptImage {
+            stored: None,
             name: None,
             mime_type: "image/png".into(),
             data: "AQ==".into(),

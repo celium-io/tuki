@@ -394,7 +394,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         Cmd::Query { query, .. } => query.is_diff(),
         // An edit can arrive after its viewer has opened another thread.
         Cmd::Thread {
-            action: SelectThread | SetDraft { .. },
+            action: SelectThread | SetDraft { .. } | CancelUpload { .. },
             ..
         } => true,
         Cmd::Thread {
@@ -414,6 +414,9 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
                 | Steer { .. }
                 | SendIndependent { .. }
                 | AttachImages { .. }
+                | UploadChunk { .. }
+                | AnswerWithFiles { .. }
+                | DenyWithNote { .. }
                 | RemoveImage { .. }
                 | Stop
                 | Connect

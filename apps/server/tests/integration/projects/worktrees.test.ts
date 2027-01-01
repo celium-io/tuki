@@ -1,6 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
   existsSync,
@@ -1536,6 +1537,70 @@ test("a first-message worktree reviews ignored files, rejects a stale plan and k
   assert.equal(existsSync(join(moved.workspace, "redirect")), false);
   await assert.rejects(request(accepted), /changed|review|project/i);
   assert.equal(git("branch", "--show-current"), "main");
+});
+
+test("a stored upload follows a draft into a new worktree and survives restart", async (t) => {
+  const { root } = repository(t);
+  await open(root);
+  await request({
+    type: "setThreadDefaults",
+    root,
+    expected: {},
+    defaults: { checkout: "worktree" },
+  });
+  const draft = "Inspect uploaded file";
+  const id = await request({ type: "newThread", root, draft, provider: null, parentId: null });
+  const uploadId = randomUUID();
+  const name = "rainfall.xlsx";
+  const chunk = 1024 * 1024;
+  const size = 2 * chunk;
+  for (const offset of [0, chunk]) {
+    await act(id, {
+      type: "uploadChunk",
+      uploadId,
+      name,
+      size,
+      offset,
+      data: Buffer.alloc(chunk, offset === 0 ? 42 : 43).toString("base64"),
+    });
+  }
+  await act(id, {
+    type: "attachImages",
+    images: [
+      { name, data: "", mimeType: "application/octet-stream", stored: { id: uploadId, size } },
+    ],
+  });
+  const before = (await connect(id)).views[0];
+  const attachmentIds = before.outbox.images.map((file) => file.id);
+  assert.equal(attachmentIds.length, 1);
+  const result = await request({
+    type: "prepareDraftWorktree",
+    threadId: id,
+    root,
+    draftRevision: savedThread(before, id).draftRevision!,
+  });
+  assert.equal(result.state, "ready");
+  await restartAfter(0);
+  const viewer = await connect(id);
+  const moved = savedThread(viewer.views[0], id);
+  assert.notEqual(moved.workspace, root);
+  assert.equal(moved.draft, draft);
+  assert.deepEqual(
+    viewer.views[0].outbox.images.map((file) => file.id),
+    attachmentIds,
+  );
+  await thread(viewer, id).act({ type: "submit", text: draft, attachmentIds });
+  await t.waitFor(
+    () =>
+      assert.ok(
+        viewer.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) => e.type === "agent" && e.text.includes(`Opened .xlsx ${size} 42 43`),
+          ),
+        ),
+      ),
+    { timeout: 30000 },
+  );
 });
 
 test("a new checkout initializes nested submodules over the configured Git transport", async (t) => {

@@ -11,7 +11,13 @@ At **Waiting for approval**, read the full command or path. Choose **Allow once*
 
 <GuideShot src="/images/approval.png" width={1130} height={354} alt="The main agent is waiting for approval to write a file. Cancel request, Deny and Allow once appear below the path." />
 
-For **Replace project file**, check the added and removed lines. **Deny** preserves the file. If it changes before approval, Tuki refuses the write. Ask the agent to retry.
+**Deny with a note** denies first. The main agent receives your note this turn if supported, or next turn.
+
+<GuideShot src="/images/deny-note.png" width={801} height={251} alt="A note asks the agent to use sample data. Back and Deny and send note appear below it." />
+
+In the request, **A** focuses **Allow once**, **D** focuses **Deny**, **N** opens the note. **Enter** confirms the focused button.
+
+For **Replace project file**, review the diff. **Deny** preserves the file. If it changes before approval, ask the agent to retry.
 
 <GuideShot src="/images/replace-file.png" width={1240} height={534} alt="Replace project file shows Lake removed and Garden added in routes.txt, with Deny and Allow once below." />
 
@@ -24,13 +30,15 @@ Chat explains blocked writes. Use existing folders without links and UTF-8 text 
 - **Tools.** Check the server, destination and inputs. **Full input** shows the original request.
 - **Links.** Check the address, choose **Copy URL** and open it in a browser you trust.
 
-Cancel incomplete requests and ask the agent to split them. For **Delivery unconfirmed**, check whether the request is still waiting. Tuki never sends your decision twice.
+Cancel incomplete requests. After **Delivery unconfirmed**, check whether approval is pending. Tuki never repeats a decision.
 
 **Approvals** in the [model picker](/agents/models#change-speed-and-approvals) controls when agents ask. **Full access** can allow commands and file changes outside your project without asking.
 
 ## Answer a question
 
-Choose **Expand questions** for more room. Switch threads without losing answers in this window. Reloading or resolving the question clears them.
+**Expand questions** gives more room. Answers survive thread switches in this window until reload or resolution.
+
+Press **1–9** within a choice group. Paste screenshots or attach files to text answers. The agent receives their paths. Another viewer answering first discards your draft.
 
 Check the count and choose **Send answers**. **Skip 1 and send** leaves an optional question blank. **Decline** skips the form.
 
@@ -40,7 +48,7 @@ Check the count and choose **Send answers**. **Skip 1 and send** leaves an optio
 
 ## Allow workspace tools
 
-With workspace tools, an agent can read other chats in the same working folder, start tasks and change shared settings. If [**Scheduled tasks**](/guides/scheduled-tasks) is on, it can also schedule future work. **Only allow this for an agent you trust.** See [what each permission allows](/agents/tools).
+[Workspace tools](/agents/tools) let trusted agents read other chats in the same working folder, start tasks, change shared settings and schedule work when [enabled](/guides/scheduled-tasks). Only grant access to agents you trust.
 
 1. Open the thread in the main view and choose **Settings → Permissions**.
 2. Check the thread name, then select **Workspace tools** under **This session**. Everyone viewing the thread shares the change.
@@ -53,13 +61,13 @@ Clear **Workspace tools** under **This session** to stop new requests. Disconnec
 
 ## Control agent messages
 
-Under **Settings → Permissions → Agent messages**, choose whether agents can send messages to existing threads. Set it on the computer that runs the sending thread, and update that server first. It applies to every thread there.
+Update the sending server first. **Settings → Permissions → Agent messages** controls messages to existing threads for every agent there.
 
 - **Off** blocks them, including follow-ups to a delegated task.
 - **On request** asks you before each one. This is the default.
 - **Automatic** sends them without asking, but only where the agent already has workspace access. The other thread has to be idle, with an empty queue, no extra permissions and no custom setup.
 
-To answer a request, open the sending thread on desktop or web and choose **Review message**. Check the destination, text and attachments. **Send once** starts a turn there. **Decline** leaves that thread alone. A request expires after 45 seconds. Changing the setting cancels open requests, but a turn that already started can finish.
+On desktop or web, choose **Review message** in the sending thread. Check destination, text and files. **Send once** starts a turn there. **Decline** cancels. Requests expire after 45 seconds or on settings changes. Started turns can finish.
 
 <GuideShot src="/images/agent-message.png" width={1032} height={576} alt="A request to send a message and a text file to the Search report thread, with Decline and Send once buttons." />
 

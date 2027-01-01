@@ -508,10 +508,13 @@ pub(super) async fn run(
                     item=commands.recv()=>match item { Some(c)=>c,None=>break }
                 };
                 let message = match command {
-                    Command::Prompt { mut blocks, history, cancelled, submission, .. } => {
+                    Command::Prompt { mut blocks, history, cancelled, submission, verbatim } => {
                         if let Some(s) = submission.as_ref().filter(|s| s.retry.is_some()) {
                             s.record(submission::Receipt::NotSent).await?;
                             return Err(Error::new(ErrorCode::INVALID_PARAMS, "This prompt can only be retried with ACP v2."));
+                        }
+                        if let Some(s) = &submission && !verbatim {
+                            crate::runtime::attachments::media_paths(&s.thread,&mut blocks,session.images,session.audio).await;
                         }
                         let unsupported = if blocks.iter().any(|b| {
                             matches!(b, acp::ContentBlock::Audio(_)) && !session.audio
