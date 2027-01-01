@@ -7,6 +7,35 @@ import { runShellCommand } from "../fixtures/desktop.ts";
 import { peer } from "@tuki/testing/paths";
 import type { Native } from "@tuki/client/shared/view";
 
+test("Ctrl+Enter completes a site name once in the browser address field", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  for (const page of [desktop, web]) {
+    const destinations: string[] = [];
+    await page.routeWebSocket(/\/browser\?/, (viewer) => {
+      const server = viewer.connectToServer();
+      viewer.onMessage((message) => {
+        const { command } = JSON.parse(String(message));
+        if (command.type === "navigate" || (command.type === "open" && command.url))
+          destinations.push(command.url);
+        else server.send(message);
+      });
+    });
+    await page.reload();
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+    await page.keyboard.press("Control+t");
+    const address = page.getByLabel("Browser address");
+    await address.fill("example");
+    await address.press("Control+Enter");
+    await expect.poll(() => destinations).toEqual(["https://www.example.com/"]);
+    await address.fill("example");
+    await address.press("Enter");
+    await expect.poll(() => destinations).toEqual(["https://www.example.com/", "https://example/"]);
+  }
+});
+
 test("the browser address field rejects search text and opens a bare port locally", async ({
   workspace,
   page: web,

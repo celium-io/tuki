@@ -18,27 +18,29 @@ function Address({
     field.current?.setCustomValidity("");
     setDraft((current) => (current?.id && current.id !== id ? undefined : current));
   }, [id]);
+  function submit(input: HTMLInputElement, completion?: "com") {
+    const url = addressUrl(input.value, completion);
+    if (!url) {
+      input.setCustomValidity("Enter an HTTP or HTTPS address, for example localhost:3000.");
+      input.reportValidity();
+      return;
+    }
+    input.closest<HTMLElement>(".tuki-browser")?.focus();
+    navigate(url, (opened) =>
+      setDraft((current) => {
+        if (current === draft) return undefined;
+        // The first navigation creates a tab. Only transfer edits made in the empty address.
+        if (opened && current && !current.id) return { ...current, id: opened };
+        return current;
+      }),
+    );
+  }
   return (
     <form
       className="bp-address"
       onSubmit={(event) => {
         event.preventDefault();
-        const input = event.currentTarget.elements.namedItem("address") as HTMLInputElement;
-        const url = addressUrl(input.value);
-        if (!url) {
-          input.setCustomValidity("Enter an HTTP or HTTPS address, for example localhost:3000.");
-          input.reportValidity();
-          return;
-        }
-        input.closest<HTMLElement>(".tuki-browser")?.focus();
-        navigate(url, (opened) =>
-          setDraft((current) => {
-            if (current === draft) return undefined;
-            // The first navigation creates a tab. Only transfer edits made in the empty address.
-            if (opened && current && !current.id) return { ...current, id: opened };
-            return current;
-          }),
-        );
+        if (field.current) submit(field.current);
       }}
     >
       <input
@@ -58,6 +60,18 @@ function Address({
           setDraft({ id, value: event.currentTarget.value });
         }}
         onKeyDown={(event) => {
+          if (
+            event.key === "Enter" &&
+            event.ctrlKey &&
+            !event.shiftKey &&
+            !event.altKey &&
+            !event.metaKey &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) submit(event.currentTarget, "com");
+          }
           if (event.key === "Escape") {
             event.currentTarget.setCustomValidity("");
             setDraft(undefined);

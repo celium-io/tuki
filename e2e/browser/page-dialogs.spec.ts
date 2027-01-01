@@ -143,6 +143,13 @@ for (const mode of ["desktop", "headless"]) {
           await expect(dialog).toContainText("Unsaved changes");
           await answer("Stay");
           await expect(dialog).toHaveCount(0);
+          await page
+            .getByRole("button", { name: "Workshop", exact: true })
+            .click({ button: "middle" });
+          await expect(dialog).toContainText("Unsaved changes");
+          await answer("Stay");
+          await expect(dialog).toHaveCount(0);
+          await expect(page.getByLabel("Browser address")).toHaveValue(origin + "/edit");
           await visit("/next");
           await expect(dialog).toContainText("Unsaved changes");
           await answer("Leave");
