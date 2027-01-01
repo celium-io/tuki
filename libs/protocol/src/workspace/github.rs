@@ -143,6 +143,9 @@ pub enum GithubAction {
     ReviewLines {
         id: String,
         head: String,
+        #[ts(optional)]
+        #[serde(skip_serializing_if = "Option::is_none")]
+        page: Option<u32>,
     },
     History {
         workflow_id: String,
@@ -289,9 +292,22 @@ pub struct GithubReviewLine {
 #[derive(Serialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct GithubReviewLines {
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<PullPatch>>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<u32>,
     pub rows: Vec<GithubPatchRow>,
     pub lines: Vec<GithubReviewLine>,
     pub partial: bool,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct PullPatch {
+    pub path: String,
+    pub patch: Option<String>,
 }
 
 #[derive(Serialize, TS)]

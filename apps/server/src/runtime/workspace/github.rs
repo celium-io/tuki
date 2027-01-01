@@ -340,8 +340,8 @@ impl Hub {
                 }
                 Reply::SearchPulls(search::pulls(repo, &title).await?)
             }
-            GithubAction::ReviewLines { id, head } => {
-                Reply::ReviewLines(lines::changed(repo, &id, &head).await?)
+            GithubAction::ReviewLines { id, head, page } => {
+                Reply::ReviewLines(lines::changed(repo, &id, &head, page).await?)
             }
             GithubAction::History {
                 workflow_id,

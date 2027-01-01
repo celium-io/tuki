@@ -26,7 +26,9 @@ test("a delayed GitHub comment cannot replace a newer draft or target another pu
   };
   const comment = { type: "comment", id: "12", body: "First" };
   const outcome = {
-    lines: [{ ...target, action: { type: "reviewLines", id: "12", head: "c".repeat(40) } }],
+    lines: [
+      { ...target, action: { type: "reviewLines", id: "12", head: "c".repeat(40), page: 1 } },
+    ],
     staleDiff: false,
     reviewDraft: "Keep this",
     replyDraft: "Check this branch",
@@ -39,6 +41,8 @@ test("a delayed GitHub comment cannot replace a newer draft or target another pu
   };
   checkStoryOutcome(id, outcome);
   for (const change of [
+    { lines: [{ ...target, action: { type: "reviewLines", id: "12", head: "c".repeat(40) } }] },
+    { lines: [{ ...target, action: { ...outcome.lines[0]!.action, page: 2 } }] },
     { write: [{ ...outcome.write[0], trackedId: "other-checkout" }] },
     { write: [{ ...target, action: { type: "write", change: { ...comment, id: "13" } } }] },
     { reviewType: "APPROVE" },

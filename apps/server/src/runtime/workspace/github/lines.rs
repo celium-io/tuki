@@ -13,16 +13,49 @@ pub(super) async fn check_open(repo: &str, id: &str, head: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) async fn changed(repo: &str, id: &str, head: &str) -> Result<GithubReviewLines> {
+pub(super) async fn changed(
+    repo: &str,
+    id: &str,
+    head: &str,
+    page: Option<u32>,
+) -> Result<GithubReviewLines> {
+    let number = page.unwrap_or(1);
+    if !(1..=30).contains(&number) {
+        return Err(CHANGED.into());
+    }
     check_open(repo, id, head).await?;
-    let data = cli::get(repo, &format!("pulls/{id}/files?per_page=100")).await?;
+    let mut endpoint = format!("pulls/{id}/files?per_page=100");
+    if number > 1 {
+        endpoint.push_str(&format!("&page={number}"));
+    }
+    let data = cli::get(repo, &endpoint).await?;
     check_open(repo, id, head).await?;
     let rows = data.as_array().ok_or(CHANGED)?;
     let mut result = GithubReviewLines {
+        files: None,
+        next: None,
         rows: vec![],
         lines: Vec::new(),
         partial: rows.len() >= 100,
     };
+    // Paged viewers parse the canonical patch once. Keep the bounded line
+    // excerpt for older callers that didn't request a page.
+    if page.is_some() {
+        result.next = (rows.len() == 100 && number < 30).then_some(number + 1);
+        result.partial = rows.len() == 100 && number == 30;
+        let mut files = Vec::new();
+        for row in rows {
+            let path = string(&row["filename"])?;
+            let patch = row["patch"]
+                .as_str()
+                .filter(|_| path.len() <= 1024)
+                .map(str::to_owned);
+            result.partial |= patch.is_none();
+            files.push(tuki_protocol::PullPatch { path, patch });
+        }
+        result.files = Some(files);
+        return Ok(result);
+    }
     for row in rows {
         if result.lines.len() >= 250 || result.rows.len() >= 2000 {
             result.partial = true;
@@ -43,7 +76,48 @@ pub(super) async fn changed(repo: &str, id: &str, head: &str) -> Result<GithubRe
     Ok(result)
 }
 
+pub(super) async fn contains(
+    repo: &str,
+    id: &str,
+    head: &str,
+    target: &GithubReviewLine,
+) -> Result<bool> {
+    let mut page = Some(1);
+    while let Some(number) = page {
+        let result = changed(repo, id, head, Some(number)).await?;
+        for file in result.files.unwrap_or_default() {
+            if file.path == target.path {
+                return Ok(file
+                    .patch
+                    .is_some_and(|patch| matches_target(&patch, target)));
+            }
+        }
+        page = result.next;
+    }
+    Ok(false)
+}
+
+fn matches_target(patch: &str, target: &GithubReviewLine) -> bool {
+    let mut result = GithubReviewLines {
+        rows: vec![],
+        lines: vec![],
+        files: None,
+        next: None,
+        partial: false,
+    };
+    collect_rows(&target.path, patch, &mut result, Some(target)).unwrap_or(false)
+}
+
 fn collect(path: &str, patch: &str, result: &mut GithubReviewLines) -> Result<()> {
+    collect_rows(path, patch, result, None).map(|_| ())
+}
+
+fn collect_rows(
+    path: &str,
+    patch: &str,
+    result: &mut GithubReviewLines,
+    target: Option<&GithubReviewLine>,
+) -> Result<bool> {
     let mut old = 0u32;
     let mut new = 0u32;
     for row in patch.lines() {
@@ -51,12 +125,14 @@ fn collect(path: &str, patch: &str, result: &mut GithubReviewLines) -> Result<()
             result.partial = true;
             break;
         }
-        if row.len() > 2048 && (row.starts_with("@@") || row.starts_with(' ')) {
+        if target.is_none() && row.len() > 2048 && (row.starts_with("@@") || row.starts_with(' ')) {
             result.partial = true;
             break;
         }
         if let Some(header) = row.strip_prefix("@@ -") {
-            result.rows.push(Context(row.to_owned()));
+            if target.is_none() {
+                result.rows.push(Context(row.to_owned()));
+            }
             let (left, right) = header.split_once(" +").ok_or(CHANGED)?;
             old = left.split(',').next().ok_or(CHANGED)?.parse()?;
             new = right.split([',', ' ']).next().ok_or(CHANGED)?.parse()?;
@@ -66,7 +142,9 @@ fn collect(path: &str, patch: &str, result: &mut GithubReviewLines) -> Result<()
             Some(b'-') => (old, "LEFT"),
             Some(b'+') => (new, "RIGHT"),
             Some(b' ') => {
-                result.rows.push(Context(row.to_owned()));
+                if target.is_none() {
+                    result.rows.push(Context(row.to_owned()));
+                }
                 old = old.checked_add(1).ok_or(CHANGED)?;
                 new = new.checked_add(1).ok_or(CHANGED)?;
                 continue;
@@ -82,8 +160,14 @@ fn collect(path: &str, patch: &str, result: &mut GithubReviewLines) -> Result<()
         } else {
             new = new.checked_add(1).ok_or(CHANGED)?;
         }
-        if row.len() > 2048 {
+        if target.is_none() && row.len() > 2048 {
             result.partial = true;
+            continue;
+        }
+        if let Some(target) = target {
+            if target.line == line && target.side == side && target.text == row[1..] {
+                return Ok(true);
+            }
             continue;
         }
         result.rows.push(Change(result.lines.len()));
@@ -94,7 +178,7 @@ fn collect(path: &str, patch: &str, result: &mut GithubReviewLines) -> Result<()
             text: row[1..].into(),
         });
     }
-    Ok(())
+    Ok(false)
 }
 
 #[cfg(test)]
@@ -102,8 +186,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn discussion_beyond_the_excerpt_checks_the_original_side_and_text() {
+        let patch = format!("@@ -0,0 +1,300 @@\n{}+last", "+earlier\n".repeat(299));
+        let mut target = GithubReviewLine {
+            path: "routes.txt".into(),
+            side: "RIGHT".into(),
+            line: 300,
+            text: "last".into(),
+        };
+        assert!(matches_target(&patch, &target));
+        target.side = "LEFT".into();
+        assert!(!matches_target(&patch, &target));
+        target.side = "RIGHT".into();
+        target.text = "changed".into();
+        assert!(!matches_target(&patch, &target));
+        target.text = "a".repeat(4096);
+        target.line = 2;
+        let long = format!("@@ -1 +1,2 @@\n {}\n+{}", "b".repeat(3000), target.text);
+        assert!(matches_target(&long, &target));
+        target.text.pop();
+        assert!(!matches_target(&long, &target));
+    }
+
+    #[test]
     fn changed_lines_follow_each_side_and_reset_at_hunks() -> Result<()> {
         let mut result = GithubReviewLines {
+            files: None,
+            next: None,
             rows: vec![],
             lines: vec![],
             partial: false,

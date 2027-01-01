@@ -21,6 +21,7 @@ const settings = () => ({
   ],
 });
 let builder = false;
+let reviewing = false;
 let server!: { name: string; url: string; headers: { value: string }[] };
 const send = (value: unknown) =>
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...(value as object) }) + "\n");
@@ -77,7 +78,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       const { tools } = await rpc("tools/list");
       const names = tools.map((tool: { name: string }) => tool.name);
       builder = names.includes("app_read_draft");
-      if (builder)
+      reviewing = names.includes("report_finding");
+      if (reviewing) {
+        assert.deepEqual(names, ["report_finding"]);
+        assert.equal((await call("report_finding", {})).isError, true);
+      } else if (builder)
         assert.deepEqual(names, ["app_read_draft", "app_preview_draft", "app_propose_draft"]);
       else
         assert(
@@ -92,6 +97,32 @@ for await (const line of createInterface({ input: process.stdin })) {
           tools.length +
           " tools",
       );
+    } else if (reviewing) {
+      if (process.argv[2] === "--hold-review") while (existsSync(process.argv[3]!)) await delay(20);
+      const { lines } = JSON.parse(text);
+      if (process.argv[2] === "--expect-lines")
+        assert.deepEqual(lines, JSON.parse(process.argv[3]!));
+      const { file, revision, side, line } = lines.find(
+        (l: { side: string }) => l.side !== "context",
+      );
+      const finding = {
+        file,
+        revision,
+        side,
+        line,
+        severity: "high",
+        finding: agent + " found a missing check.",
+      };
+      assert.equal((await call("report_finding", { ...finding, line: 0 })).isError, true);
+      assert.equal((await call("report_finding", { ...finding, file: "other.txt" })).isError, true);
+      assert.equal(
+        (await call("report_finding", { ...finding, severity: "urgent" })).isError,
+        true,
+      );
+      assert.equal((await call("report_finding", { ...finding, extra: true })).isError, true);
+      assert.equal((await call("app_describe", {})).isError, true);
+      assert.equal((await call("report_finding", finding)).isError, undefined);
+      say("Review complete.");
     } else {
       const { view, selected, message, history, focus } = JSON.parse(text) as {
         focus?: AppBuilderFocus;
@@ -148,7 +179,11 @@ for await (const line of createInterface({ input: process.stdin })) {
             const art = definition.collections
               .find((c) => c.id === target.collection)!
               .fields.find((f) => f.kind.type === "image")!;
-            target[focus.screen] = { ...target[focus.screen], layout: "list", hidden: [art.id] };
+            target[focus.screen] = {
+              ...target[focus.screen],
+              layout: "list",
+              hidden: [art.id],
+            };
           } else if (message === "Enlarge this artwork") {
             assert(focus?.field);
             const target = definition.views.find((v) => v.id === focus.view);

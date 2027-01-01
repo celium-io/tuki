@@ -69,6 +69,7 @@ test("removing a required state and its baseline still fails the built inventory
   checkStoryInventory(ids);
   for (const id of [
     "workspace-phone--disconnect-pending",
+    "workspace-files-and-changes--turn-comparison",
     "chat-message--copy-reset",
     "workspace-client--full-access-confirmation",
     "workspace-client--more-suggestions",

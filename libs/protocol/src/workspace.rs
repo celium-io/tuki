@@ -251,6 +251,16 @@ pub enum WorkspaceCommand {
         root: String,
         action: CheckpointAction,
     },
+    DiffReviewers,
+    ReviewDiff {
+        thread_id: String,
+        destination: String,
+        project: String,
+        reviewer: String,
+        model: String,
+        instructions: String,
+        lines: Vec<ReviewSourceLine>,
+    },
     ReviewSuggestion {
         thread_id: String,
         #[ts(optional)]
