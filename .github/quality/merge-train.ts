@@ -27,17 +27,20 @@ type Pull = {
   commits: { nodes: { commit: { oid: string; statusCheckRollup: Rollup | null } }[] };
 };
 
+function member(arg: string, publish: boolean) {
+  const match = /^([1-9]\d*)(?:@([0-9a-f]{40}))?$/.exec(arg);
+  const number = Number(match?.[1]);
+  if (!Number.isSafeInteger(number) || (publish && !match?.[2]))
+    throw Error("Use unique PR numbers and pin each published head with @fullSHA.");
+  return { number, sha: match?.[2] ?? "" };
+}
+
 export function members(args: string[], publish: boolean) {
-  const seen = new Set<number>();
   if (args.length < 2) throw Error("Select at least two PRs. Use number@fullSHA to publish.");
-  return args.map((arg) => {
-    const match = /^([1-9]\d*)(?:@([0-9a-f]{40}))?$/.exec(arg);
-    const number = Number(match?.[1]);
-    if (!Number.isSafeInteger(number) || seen.has(number) || (publish && !match?.[2]))
-      throw Error("Use unique PR numbers and pin each published head with @fullSHA.");
-    seen.add(number);
-    return { number, sha: match?.[2] ?? "" };
-  });
+  const selected = args.map((arg) => member(arg, publish));
+  if (new Set(selected.map((m) => m.number)).size !== selected.length)
+    throw Error("Use unique PR numbers.");
+  return selected;
 }
 
 function rollup(pr: Pull) {
@@ -118,7 +121,67 @@ export function gitAt(cwd: string) {
 }
 
 type Candidate = { base: string; head: string; group: Member[] };
-type Result = "passed" | "failed" | "preview";
+type Result = "passed" | "failed" | "preview" | "draft";
+
+const readyRef = (number: number) => "refs/heads/merge-train/ready/" + number;
+
+function readySources(git: ReturnType<typeof gitAt>["git"]) {
+  const ready = new Map<number, string>();
+  const claimed = new Set<number>();
+  const batches = new Map<string, string>();
+  for (const line of git("ls-remote", "--heads", "origin", "refs/heads/merge-train/*").split(
+    "\n",
+  )) {
+    const [sha, ref] = line.split("\t");
+    if (!ref || !sha) continue;
+    const name = ref.slice("refs/heads/merge-train/".length);
+    const mark = /^ready\/([1-9]\d*)$/.exec(name);
+    if (mark) {
+      const pin = member(mark[1] + "@" + sha, true);
+      ready.set(pin.number, pin.sha);
+    } else if (/^[1-9]\d*(?:-[1-9]\d*){1,4}(?:-[0-9a-f]{12}){2,5}$/.test(name)) {
+      const parts = name.split("-");
+      batches.set(ref, sha);
+      for (const id of parts.slice(0, parts.length / 2)) claimed.add(Number(id));
+    }
+  }
+  return { ready, claimed, batches };
+}
+
+function independent(
+  git: ReturnType<typeof gitAt>["git"],
+  base: string,
+  sources: Member[],
+  batches: Map<string, string>,
+) {
+  const commits = new Set<string>();
+  const paths = new Set<string>();
+  const heads = new Set(sources.map((m) => m.sha));
+  const changedPaths = (sha: string) =>
+    git("diff", "--name-status", "--no-renames", "-z", base + "..." + sha, "--")
+      .split("\0")
+      .filter((_, index) => index % 2 === 1);
+  if (batches.size) {
+    git("fetch", "--no-tags", "origin", ...batches.keys());
+    for (const id of git("rev-list", ...batches.values(), "^" + base).split("\n")) commits.add(id);
+    for (const head of batches.values()) for (const file of changedPaths(head)) paths.add(file);
+  }
+  return sources.filter(({ number, sha }) => {
+    const changes = git("rev-list", sha, "^" + base).split("\n");
+    const files = changedPaths(sha);
+    if (
+      !files.length ||
+      files.some((file) => paths.has(file)) ||
+      changes.some((id) => commits.has(id) || (id !== sha && heads.has(id)))
+    ) {
+      console.log("Review separately #" + number);
+      return false;
+    }
+    for (const file of files) paths.add(file);
+    for (const id of changes) commits.add(id);
+    return true;
+  });
+}
 
 export async function train(
   fetchBase: (group: Member[]) => string,
@@ -233,10 +296,13 @@ export async function runTrain(
   { git, combine }: ReturnType<typeof gitAt>,
   api: typeof github,
 ) {
-  const publish = args[0] === "--publish";
+  const mark = args[0] === "--ready";
+  const publish = mark || args[0] === "--publish";
   const options = publish ? args.slice(1) : args;
-  const intake = options[0] === "--intake";
-  const requests = members(intake ? options.slice(1) : options, publish);
+  const automatic = mark || options[0] === "--auto";
+  if (automatic && options.length !== 1) throw Error("Use --ready number@fullSHA or --auto.");
+  const intake = automatic || options[0] === "--intake";
+  const requests = automatic ? [] : members(intake ? options.slice(1) : options, publish);
   const origin = git("remote", "get-url", "origin");
   const repo = /^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(
     origin,
@@ -245,10 +311,12 @@ export async function runTrain(
     throw Error("Use one GitHub origin for fetch and push.");
   const [owner, name] = repo.split("/");
   const endpoint = "repos/" + repo + "/";
+  const previous = (branch: string) =>
+    api(endpoint + "pulls?state=all&base=main&head=" + encodeURIComponent(owner + ":" + branch))[0];
   const pull = (number: number): Pull =>
     api("graphql", { query, variables: { owner, name, number } }).data.repository.pullRequest;
-  const current = (request: Member) => admit(repo, request, pull(request.number), !publish, intake);
-  const selected = requests.map(current);
+  const current = (request: Member) =>
+    admit(repo, request, pull(request.number), !publish && !automatic, intake);
   const fetchBase = (group: Member[]) => {
     git(
       "fetch",
@@ -288,6 +356,7 @@ export async function runTrain(
     // Resume only the same sequence of merges. Matching the final tree alone
     // could accept different contributors or a different main revision.
     const existing = git("ls-remote", "origin", ref);
+    if (automatic && existing) throw Error("Candidate already exists. Inspect " + branch);
     if (existing) {
       git("fetch", "--no-tags", "origin", ref);
       head = git("rev-parse", "FETCH_HEAD");
@@ -300,13 +369,18 @@ export async function runTrain(
       if (parent !== base || git("rev-parse", head + "^{tree}") !== tree)
         throw Error("Train base or tree changed.");
     } else {
-      // An empty lease creates a new branch and refuses any existing tip.
+      const marks = automatic ? group : [];
+      if (automatic && git("ls-remote", "origin", "refs/heads/main").split("\t")[0] !== base)
+        throw Error("Main moved. Select again.");
       git(
         "push",
         "--no-follow-tags",
         "--force-with-lease=" + ref + ":",
+        ...(automatic ? ["--atomic"] : []),
+        ...marks.map((m) => "--force-with-lease=" + readyRef(m.number) + ":" + m.sha),
         "origin",
         head + ":" + ref,
+        ...marks.map((m) => ":" + readyRef(m.number)),
       );
     }
     const title = "chore: integrate " + group.map((m) => "#" + m.number).join(", ");
@@ -331,9 +405,7 @@ export async function runTrain(
       "## Documentation review",
       "Verify the source PR documentation against the combined changes.",
     ].join("\n");
-    const [prior] = existing
-      ? api(endpoint + "pulls?state=all&head=" + encodeURIComponent(owner + ":" + branch))
-      : [];
+    const prior = existing ? previous(branch) : undefined;
     const { number } =
       prior ??
       api(endpoint + "pulls", {
@@ -344,6 +416,21 @@ export async function runTrain(
         draft: true,
       });
     console.log("Draft https://github.com/" + repo + "/pull/" + number);
+    if (automatic) {
+      const candidate = pull(number);
+      if (
+        candidate.headRefName !== branch ||
+        candidate.headRepository?.nameWithOwner !== repo ||
+        candidate.headRefOid !== head ||
+        candidate.baseRefName !== "main" ||
+        candidate.state !== "OPEN" ||
+        !candidate.isDraft
+      )
+        throw Error("Unexpected draft. Inspect #" + number);
+      group.forEach(current);
+      console.log("Await Quality and independent review for #" + number);
+      return "draft";
+    }
     for (let attempt = 0; attempt < 90; attempt++) {
       const candidate = pull(number);
       if (candidate.headRefName !== branch || candidate.headRepository?.nameWithOwner !== repo)
@@ -364,7 +451,52 @@ export async function runTrain(
     }
     throw Error("Quality did not finish within 90 minutes. Inspect the draft.");
   };
-  return train(fetchBase, selected, combine, verify, (m) =>
+  if (automatic) {
+    if (mark) {
+      const pin = current(member(options[0]!, true));
+      const { ready, claimed } = readySources(git);
+      if (claimed.has(pin.number)) throw Error("Inspect the existing train for #" + pin.number);
+      const ref = readyRef(pin.number);
+      if (ready.get(pin.number) !== pin.sha) {
+        git("fetch", "--no-tags", "origin", "refs/pull/" + pin.number + "/head");
+        if (git("rev-parse", "FETCH_HEAD") !== pin.sha) throw Error("Source moved.");
+        git(
+          "push",
+          "--no-follow-tags",
+          "--force-with-lease=" + ref + ":" + (ready.get(pin.number) ?? ""),
+          "origin",
+          pin.sha + ":" + ref,
+        );
+      }
+    }
+    const { ready, claimed, batches } = readySources(git);
+    for (const [number, sha] of [...ready].sort(([a], [b]) => a - b)) {
+      if (claimed.has(number)) continue;
+      const pr = pull(number);
+      try {
+        requests.push(admit(repo, { number, sha }, pr, false, true));
+      } catch {
+        console.log("Ineligible or stale mark #" + number);
+      }
+    }
+    if (requests.length < 2) {
+      console.log("Waiting for two eligible intake drafts.");
+      return 0;
+    }
+    for (const [ref, sha] of batches) {
+      const prior = previous(ref.slice("refs/heads/".length));
+      if (prior?.state === "closed" && prior.head.sha === sha) batches.delete(ref);
+    }
+    const base = fetchBase(requests);
+    const selected = independent(git, base, requests, batches).slice(0, 10);
+    const separate = (m: Member) => console.log("Review separately #" + m.number);
+    // Six sources fit in two drafts without stranding the last source.
+    if (selected.length === 6) {
+      await train(() => base, selected.splice(0, 4), combine, verify, separate);
+    }
+    return train(() => base, selected, combine, verify, separate);
+  }
+  return train(fetchBase, requests.map(current), combine, verify, (m) =>
     console.log("Review separately #" + m.number),
   );
 }
