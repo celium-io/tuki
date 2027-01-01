@@ -449,7 +449,7 @@ impl Hub {
                 draft_generation,
                 attachment_ids,
                 feedback,
-                image,
+                images,
             } => {
                 if v.selected != id || expected_provider != t.meta.provider {
                     return Err(
@@ -462,7 +462,7 @@ impl Hub {
                     draft_generation,
                     &attachment_ids,
                     &feedback,
-                    image,
+                    images,
                 )
                 .await?;
                 v.previous.invalidate_draft(&id);

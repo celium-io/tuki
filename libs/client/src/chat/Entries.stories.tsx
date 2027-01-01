@@ -18,6 +18,7 @@ import {
   chartAttachment,
   entry,
   tool,
+  workEntry,
   child,
   chat,
   noop,
@@ -33,38 +34,50 @@ const meta = preview.meta({
 });
 
 export const CommandGroup = meta.story({
-  render: () => (
-    <div style={{ height: 620 }}>
-      <Chat
-        thread={thread}
-        chat={{
-          ...chat,
-          entries: [
-            { ...tool, attachments: [] },
-            { ...tool, position: 2, id: "lint", title: "Check formatting", attachments: [] },
-            {
-              ...tool,
-              position: 3,
-              id: "compile",
-              title: "Compile failed",
-              status: "failed",
-              attachments: [],
-            },
-            {
-              ...tool,
-              position: 4,
-              id: "watch",
-              title: "Watch changes",
-              status: "running",
-              attachments: [],
-            },
-          ],
-        }}
-        onFile={noop}
-        onAgents={noop}
-      />
-    </div>
-  ),
+  render: () => {
+    const done = { ...workEntry, status: "completed", cancellable: false };
+    return (
+      <div style={{ height: 620 }}>
+        <Chat
+          thread={thread}
+          chat={{
+            ...chat,
+            entries: [
+              { ...done, id: "run", terminalId: "tests", text: "Terminal tests" },
+              {
+                ...done,
+                position: 2,
+                kind: "terminal",
+                id: "tests",
+                title: "Run tests",
+                status: "Exit code 0",
+                text: "20 passed",
+              },
+              { ...done, position: 3, id: "lint", title: "Check formatting" },
+              {
+                ...tool,
+                position: 4,
+                id: "compile",
+                title: "Compile failed",
+                status: "failed",
+                attachments: [],
+              },
+              {
+                ...tool,
+                position: 5,
+                id: "watch",
+                title: "Watch changes",
+                status: "running",
+                attachments: [],
+              },
+            ],
+          }}
+          onFile={noop}
+          onAgents={noop}
+        />
+      </div>
+    );
+  },
   play: async ({ canvas, userEvent }) => {
     const group = await canvas.findByRole("button", { name: "Ran 2 commands" });
     await expect(canvas.queryByText("Check formatting")).toBeNull();
@@ -72,6 +85,7 @@ export const CommandGroup = meta.story({
     await expect(canvas.getByText("Watch changes")).toBeVisible();
     await userEvent.click(group);
     await expect(canvas.getByText("Check formatting")).toBeVisible();
+    await expect(canvas.queryByText("Build")).toBeNull();
     await userEvent.click(canvas.getByText("Run tests"));
     await expect(await canvas.findByText(/20 passed/)).toBeVisible();
     await userEvent.click(group);
