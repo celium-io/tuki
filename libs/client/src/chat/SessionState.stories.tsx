@@ -18,6 +18,18 @@ import {
   workEntry,
 } from "../../.storybook/workspace";
 
+const job = (kind: "tool" | "terminal" | "subagent", position = 1) => ({
+  run: kind + "-run",
+  kind,
+  position,
+  startedAt: Date.now(),
+  title: kind === "terminal" ? "npm test" : "Review changes",
+  output: "",
+  truncated: false,
+  background: false,
+  cancellable: true,
+});
+
 const meta = preview.meta({
   title: "Workspace/Client",
   beforeEach: setupWorkspace,
@@ -41,6 +53,7 @@ export const LiveAgentWork = meta.story({
       chats: {
         demo: {
           ...chat,
+          activity: [job("tool"), { ...job("terminal"), output: "Hello" }],
           liveWork: [
             ["root", "tool", "same"],
             ["root", "terminal", "same"],
@@ -55,7 +68,7 @@ export const LiveAgentWork = meta.story({
     for (const kind of ["tool", "terminal"]) {
       await userEvent.click(canvas.getByRole("button", { name: "Stop " + kind }));
       await expect(request).toHaveBeenCalledWith(
-        threadCommand({ type: "cancelWork", owner: "root", kind, id: "same" }),
+        threadCommand({ type: "stopWork", run: kind + "-run" }),
       );
     }
     useChats.setState({ chats: { demo: chat } });
@@ -77,7 +90,14 @@ export const ReusedSessionIds = meta.story({
   beforeEach() {
     useChats.setState({
       threads: { demo: { ...thread, restoredThrough: 2 } },
-      chats: { demo: { ...chat, liveWork: [["root", "tool", "same"]], liveChildren: ["worker"] } },
+      chats: {
+        demo: {
+          ...chat,
+          activity: [job("tool", 3), job("subagent", 4)],
+          liveWork: [["root", "tool", "same"]],
+          liveChildren: ["worker"],
+        },
+      },
     });
   },
   render: () => (
@@ -108,11 +128,11 @@ export const ReusedSessionIds = meta.story({
     await expect(request).toHaveBeenCalledTimes(2);
     await expect(request).toHaveBeenNthCalledWith(
       1,
-      threadCommand({ type: "cancelWork", owner: "root", kind: "tool", id: "same" }),
+      threadCommand({ type: "stopWork", run: "tool-run" }),
     );
     await expect(request).toHaveBeenNthCalledWith(
       2,
-      threadCommand({ type: "cancelChild", sessionId: "worker" }),
+      threadCommand({ type: "stopWork", run: "subagent-run" }),
     );
   },
 });
@@ -151,7 +171,9 @@ export const PreviewSessionState = meta.story({
   ),
   play: async ({ canvas }) => {
     await expect(canvas.getByText(/needs your attention/)).toBeVisible();
-    await expect(canvas.getByText(/Background work.*Terminal same/)).toBeVisible();
+    await expect(
+      within(canvas.getByRole("region", { name: "Background work" })).getByText("Terminal same"),
+    ).toBeVisible();
     await expect(canvas.queryByText(/session tokens/)).toBeNull();
   },
 });
@@ -162,7 +184,25 @@ export const BackgroundAfterIdle = meta.story({
       chat={{
         ...chat,
         canHandoff: false,
-        workState: { type: "workState", state: "idle", background: ["Tool watcher"] },
+        activity: [
+          {
+            ...job("terminal"),
+            background: true,
+            backgroundIndex: 0,
+            output: "✓ 128 tests passed",
+          },
+          {
+            ...job("subagent", 2),
+            background: true,
+            backgroundIndex: 1,
+            output: "Checking session handling",
+          },
+        ],
+        workState: {
+          type: "workState",
+          state: "idle",
+          background: ["Terminal tests", "Agent review"],
+        },
       }}
       onFile={noop}
       onAgents={noop}
@@ -170,7 +210,10 @@ export const BackgroundAfterIdle = meta.story({
   ),
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.queryByText(/needs your attention/)).toBeNull();
-    await expect(canvas.getByText(/Background work.*watcher/)).toBeVisible();
+    await expect(canvas.getByText("Background work (2)")).toBeVisible();
+    await expect(canvas.getByText("Checking session handling")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "npm test" }));
+    await expect(canvas.getByText("✓ 128 tests passed")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: /^Select model,/ }));
     await expect(
       await within(document.body).findByRole("option", { name: "Claude Code" }),

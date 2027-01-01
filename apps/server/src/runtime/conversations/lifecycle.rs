@@ -182,6 +182,13 @@ impl Thread {
                     cmd = rx.recv() => {
                         let event = match cmd {
                             None => break,
+                            Some(Input::StopWork(run)) => {
+                                let Some(hub) = weak.upgrade() else { break };
+                                let data = hub.data.lock().await;
+                                let Some(thread) = data.threads.get(&id).filter(|t| t.generation == generation) else { break };
+                                let Ok(target) = thread.stop_target(&run) else {continue};
+                                dispatch(target, &mut config, &mut session, access.as_ref())
+                            }
                             Some(Input::Control(cmd)) => {
                                 // A restored profile may name a project that is no longer open.
                                 // Check the actual startup payload after asynchronous preparation.

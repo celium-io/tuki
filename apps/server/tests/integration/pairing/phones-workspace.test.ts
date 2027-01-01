@@ -22,6 +22,47 @@ import { createThread, exchange, freePort, nativeSocket } from "@tuki/testing/ph
 
 useServer();
 
+test("a paired viewer sees live output but cannot stop a single execution", async (t) => {
+  const profile = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, codexFlag: "--live", dataDir: profile.path });
+  const { root } = await primary.request({ type: "projects" });
+  const text = "Run live checks";
+  const id = await primary.request({
+    type: "newThread",
+    provider: "codex",
+    root,
+    parentId: null,
+    draft: text,
+  });
+  const { viewer } = await browser(port, false, id);
+  const { act } = thread(primary, id);
+  await act({ type: "submit", text });
+  const active = () =>
+    viewer.views.findLast((v) => v.selected === id && v.activity)?.activity ?? [];
+  await t.waitFor(() => assert.ok(active().some((j) => j.output.includes("passed"))), {
+    timeout: 15000,
+  });
+  const jobs = active();
+  assert.equal(jobs.length, 2);
+  assert.ok(jobs.every((j) => !j.cancellable));
+  for (const { run } of jobs) {
+    await assert.rejects(
+      viewer.request({ type: "thread", threadId: id, action: { type: "stopWork", run } }),
+      /unavailable/,
+    );
+  }
+  await t.waitFor(() => assert.notDeepEqual(active(), jobs));
+  assert.deepEqual(
+    active().map((j) => j.run),
+    jobs.map((j) => j.run),
+  );
+});
+
 test("a paired workspace sees the draft preserved by stale Delete and Archive", async (t) => {
   const profile = createRpcProfile();
   t.after(async () => {

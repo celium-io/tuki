@@ -12,7 +12,7 @@ Start with the [project rules](../../../AGENTS.md) and [coverage floors](../../.
 1. Name the observable effect and the state owner, as in [keep changes simple](../../../AGENTS.md#keep-changes-simple).
 2. Find the row for the flow in the [regression cases](../../../AGENTS.md#regression-cases) table and extend that test file. Add a new file only when no row fits.
 3. An acknowledgement alone can hide a missing write. Read the state back on a fresh read or from a second viewer, check an unchanged neighbour and cover the stale, denied and malformed paths. See [test the effect of an action](../../../AGENTS.md#test-the-effect-of-an-action).
-4. Reproduce the bug first at the boundary where it is observable. For agent and shared state flows, use the scripted adapter through the real WebSocket. Keep the failing output locally. A test that passed before the fix proves nothing.
+4. Reproduce the bug first at the boundary where it is observable. For agent and shared state flows, use the scripted adapter through the real WebSocket. Keep the failing output locally. For running commands, measure serialized activity with escaped text and inspect both viewers before exit. A final result alone missed stalled output and growing transcript patches. See the [live work tests](../../../apps/server/tests/integration/conversations/live-work.test.ts). A test that passed before the fix proves nothing.
 
 | Area | Typical check | Focused rerun |
 | --- | --- | --- |

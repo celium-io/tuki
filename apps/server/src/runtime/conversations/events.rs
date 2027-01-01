@@ -228,6 +228,7 @@ impl Thread {
                         return Ok(None);
                     }
                     self.profile.detach(&positions);
+                    self.chat.activity.detach(&positions);
                     self.entries.retain(|e| !remove(e));
                     self.rows_removed();
                     if self.task_revision.is_some() {

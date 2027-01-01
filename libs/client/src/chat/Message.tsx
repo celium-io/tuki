@@ -1,3 +1,4 @@
+import { Elapsed, StopJob, useLiveJob } from "./LiveWork";
 import { recoverable } from "../host/recovery";
 import stripAnsi from "strip-ansi";
 import type { ReplyList } from "./ReplySuggestions";
@@ -36,7 +37,6 @@ import {
   childMessages,
   imageUrl,
   isTranscriptImage,
-  inCurrentSession,
   promptParts,
   documentLabel,
   type UserPrompt,
@@ -290,20 +290,6 @@ function patchHeaders(text: string, workspace?: string) {
   );
 }
 
-function Elapsed({ start }: { start: number }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const seconds = Math.max(0, Math.floor((now - start) / 1000));
-  return (
-    <small aria-label="Elapsed time">
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-    </small>
-  );
-}
-
 function AgentReport({ text, onFile }: { text: string; onFile?: (path: string) => void }) {
   const footer = text.match(/(?:^|\n)agentId:\s*\S+\s*\(use SendMessage[^\n]*\)\s*$/i);
   const body = footer ? text.slice(0, footer.index) : text;
@@ -333,6 +319,11 @@ export function ToolCall({
 }) {
   const workspace = useChats((state) => state.threads[entry.threadId]?.workspace);
   const [expanded, setExpanded] = useState(false);
+  const job = useLiveJob(
+    entry.threadId,
+    entry.position,
+    entry.type === "tool" ? "hosted" : entry.kind === "terminal" ? "terminal" : "tool",
+  );
   const toolStatus = linked && linked.status !== "completed" ? linked.status : undefined;
   const status =
     entry.status.replaceAll("_", " ") +
@@ -342,7 +333,8 @@ export function ToolCall({
   const split = tool?.hasInput ? text.indexOf("\n") : -1;
   const input = tool?.hasInput ? text.slice(0, split < 0 ? undefined : split) : "";
   const output = tool?.hasInput ? (split < 0 ? "" : text.slice(split + 1)) : text;
-  const detail = linked && output === "Terminal " + entry.id ? "" : output;
+  const detail =
+    linked && output === "Terminal " + entry.id ? "" : job && !linked ? job.output : output;
   const title = toolTitle(entry.title, workspace);
   const patch = tool?.hasDiff || /^@@ -\d+/m.test(detail);
   const report = /^agentId:.*SendMessage/im.test(detail);
@@ -374,7 +366,10 @@ export function ToolCall({
           {entry.type === "work" && entry.kind === "terminal" && (
             <ToolOutput text={entry.title} label="Command" />
           )}
-          {linked && entry.type === "work" && <ToolOutput text={entry.text} label="Output" />}
+          {job?.truncated && <small>Showing latest output</small>}
+          {linked && entry.type === "work" && (
+            <ToolOutput text={job?.output ?? entry.text} label="Output" />
+          )}
           {detail &&
             (patch ? (
               <PatchExcerpt label="Changes" text={patchHeaders(detail, workspace)} />
@@ -389,7 +384,9 @@ export function ToolCall({
               <ToolOutput text={input} label="Input" />
             </details>
           )}
-          {!text && !entry.attachments?.length && !linked && <small>No additional output.</small>}
+          {!text && !job?.output && !entry.attachments?.length && !linked && (
+            <small>No additional output.</small>
+          )}
           {linked?.attachments.map((file, i) => (
             <Attachment key={"tool" + i} file={file} />
           ))}
@@ -520,27 +517,14 @@ function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
   return <small>Unsupported attachment ({file.mimeType})</small>;
 }
 function StopWork({ entry }: { entry: Work }) {
-  const host = useHost();
-  const { cancelWork } = useChatActions();
-  const live = useChats(
-    (s) =>
-      inCurrentSession(s.threads[entry.threadId], entry) &&
-      s.chats[entry.threadId]?.liveWork?.some(
-        ([owner, kind, id]) => owner === entry.owner && kind === entry.kind && id === entry.id,
-      ),
+  const job = useLiveJob(
+    entry.threadId,
+    entry.position,
+    entry.kind === "terminal" ? "terminal" : "tool",
   );
-  return (
-    <>
-      {host.platform.capabilities.controlSessions && live && entry.cancellable && (
-        <button
-          className="soft-btn"
-          onClick={() => cancelWork(entry.threadId, entry.owner, entry.kind, entry.id)}
-        >
-          Stop {entry.kind}
-        </button>
-      )}
-    </>
-  );
+  return job && !job.background ? (
+    <StopJob key={job.run} job={job} threadId={entry.threadId} inline />
+  ) : null;
 }
 function ChildActivity({
   entry,
@@ -549,13 +533,7 @@ function ChildActivity({
   entry: Extract<Entry, { type: "subagent" }>;
   onFile?: (path: string) => void;
 }) {
-  const host = useHost();
-  const { cancelChild } = useChatActions();
-  const active = useChats(
-    (s) =>
-      inCurrentSession(s.threads[entry.threadId], entry) &&
-      s.chats[entry.threadId]?.liveChildren?.includes(entry.sessionId),
-  );
+  const job = useLiveJob(entry.threadId, entry.position, "subagent");
   return (
     <details className="agent-detail">
       <summary>
@@ -592,14 +570,9 @@ function ChildActivity({
           ))}
         </div>
       ))}
-      {host.platform.capabilities.controlSessions &&
-        active &&
-        entry.cancellable &&
-        entry.state !== "Idle" && (
-          <button className="soft-btn" onClick={() => cancelChild(entry.threadId, entry.sessionId)}>
-            Stop subagent
-          </button>
-        )}
+      {job && !job.background && (
+        <StopJob key={job.run} job={job} threadId={entry.threadId} inline />
+      )}
     </details>
   );
 }

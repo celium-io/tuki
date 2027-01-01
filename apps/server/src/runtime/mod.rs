@@ -322,6 +322,12 @@ impl Hub {
             return Ok(());
         }
         let t = d.thread(id)?;
+        if let Event::LiveOutput { hosted, previews } = event {
+            if t.preview_output(hosted, previews) {
+                self.notify();
+            }
+            return Ok(());
+        }
         let applied = matches!(&event, Event::Rewound { .. });
         let notification = match &event {
             Event::Question { .. } | Event::Permission { .. } => Some(true),

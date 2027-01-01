@@ -4,6 +4,7 @@ mod failure;
 pub(in crate::runtime) mod history;
 pub(super) mod idle;
 mod lifecycle;
+mod live;
 pub(in crate::runtime) mod new_thread;
 mod removal;
 mod search;
@@ -157,6 +158,8 @@ pub(super) struct PendingRequest {
 }
 #[derive(Serialize)]
 pub(super) struct ConversationState {
+    #[serde(skip)]
+    pub activity: live::Activity,
     #[serde(rename = "nextModel", skip_serializing_if = "Option::is_none")]
     pub next_model: Option<tuki_protocol::NextModel>,
     #[serde(skip)]
@@ -214,6 +217,7 @@ pub(super) struct ConversationState {
 impl ConversationState {
     fn new(paused: bool) -> Self {
         Self {
+            activity: Default::default(),
             configured: false,
             new_session: false,
             remembered_choice: false,
@@ -698,6 +702,7 @@ impl Thread {
 
     pub fn disconnect(&mut self) {
         self.settle_repeats();
+        self.retain_interrupted_output();
         self.cancel_open_tools(true);
         self.processes = Default::default();
         self.reconcile_work(true);

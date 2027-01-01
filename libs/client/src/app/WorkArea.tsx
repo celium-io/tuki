@@ -23,6 +23,7 @@ import { Composer } from "../chat/Composer";
 import { ArchivedConversation } from "../chat/AgentFailure";
 import { useReadingAttachments } from "../chat/PromptAttachments";
 import { SecretPrompt } from "../chat/SecretPrompt";
+import { BackgroundWork } from "../chat/LiveWork";
 import { Message } from "../chat/Message";
 import { ReplySuggestions, type ReplyList } from "../chat/ReplySuggestions";
 import { usePlanReview } from "../chat/PlanReview";
@@ -138,7 +139,7 @@ function StartupStatus({ chat }: { chat: Conversation }) {
   );
 }
 
-function TurnProgress({ chat }: { chat: Conversation }) {
+function TurnProgress({ chat, threadId }: { chat: Conversation; threadId: string }) {
   const { status, workState } = chat;
   const request = chat.permissions[0];
   const background = workState?.background ?? [];
@@ -148,15 +149,16 @@ function TurnProgress({ chat }: { chat: Conversation }) {
       ? null
       : (progressText(chat) ??
         (status === "starting" && !preparing(chat) ? <StartupStatus chat={chat} /> : null));
-  if (!message && !background.length) return null;
   return (
-    <div className="progress-label" role="status">
-      {busy(chat) && !request && <LoaderCircle className="spin" />}
-      <div>
-        {message}
-        {!!background.length && <div>Background work / {background.join(", ")}</div>}
-      </div>
-    </div>
+    <>
+      {message && (
+        <div className="progress-label" role="status">
+          {busy(chat) && !request && <LoaderCircle className="spin" />}
+          <div>{message}</div>
+        </div>
+      )}
+      <BackgroundWork threadId={threadId} jobs={chat.activity} labels={background} />
+    </>
   );
 }
 
@@ -481,7 +483,7 @@ const Transcript = memo(function Transcript({
                 ) : (
                   <>
                     {result}
-                    <TurnProgress chat={chat} />
+                    <TurnProgress chat={chat} threadId={id} />
                   </>
                 )}
               </div>
@@ -741,7 +743,7 @@ export function Chat({
           close={() => chooseSuggestions(undefined)}
         />
       )}
-      {empty && <TurnProgress chat={chat} />}
+      {empty && <TurnProgress chat={chat} threadId={thread.id} />}
       {quote && onSideChat && !thread.archived && (
         <div
           className="row ask-selection"

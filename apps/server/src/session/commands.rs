@@ -33,18 +33,33 @@ impl Session {
             {
                 Some(notice("Unknown work owner."))
             }
-            ClientMessage::CancelWork { owner, kind, id } => self
-                .commands
-                .try_send(Command::CancelWork(owner, kind, id))
-                .err()
-                .map(|_| notice("Agent busy. Try again.")),
+            ClientMessage::CancelWork { owner, kind, id } if kind == "hosted" => {
+                let host = self
+                    .children
+                    .get_mut(&owner)
+                    .map_or(&mut self.host, |c| &mut c.host);
+                (!host.stop(id)).then(|| notice("This command is no longer running."))
+            }
+            ClientMessage::CancelWork { owner, kind, id } => {
+                let key = (owner, kind, id);
+                let Some(&reported) = self.grants.get(&key) else {
+                    return Some(notice("This item cannot be stopped."));
+                };
+                self.commands
+                    .try_send(Command::CancelWork(key.0, key.1, key.2, reported))
+                    .err()
+                    .map(|_| notice("Agent busy. Try again."))
+            }
             ClientMessage::CancelChild { session_id } => {
                 let Some(child) = self.children.get_mut(&session_id) else {
                     return Some(notice("Unknown subagent."));
                 };
                 if !child.active
                     || !child.cancellable
-                    || self.child_cancel.try_send(session_id.clone()).is_err()
+                    || self
+                        .child_cancel
+                        .try_send((session_id.clone(), child.reported))
+                        .is_err()
                 {
                     return Some(notice("This subagent cannot be cancelled."));
                 }

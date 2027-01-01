@@ -7,6 +7,7 @@ use crate::agent::submission::{Pending, Receipt};
 use tokio::sync::oneshot;
 pub(in crate::runtime) enum Input {
     Control(ClientMessage),
+    StopWork(String),
     Prompt {
         prompt: Prompt,
         history: Option<String>,

@@ -13,6 +13,8 @@ use tuki_protocol::{ClientMessage, ConfigOption, PromptImage, ServerMessage};
 use crate::agent::{self, Command, Event, Launch};
 use crate::updates::{self, Updates};
 
+pub(crate) const PREVIEW_INTERVAL: Duration = Duration::from_millis(250);
+
 mod children;
 mod commands;
 use children::child_message;
@@ -58,6 +60,7 @@ enum Turn {
 }
 
 struct Child {
+    reported: std::time::Instant,
     updates: Updates,
     host: crate::host::Host,
     active: bool,
@@ -88,7 +91,8 @@ pub(super) struct Session {
     turn: Turn,
     browser_stop: Option<tokio::sync::watch::Sender<bool>>,
     calls: tuki_protocol::Usage,
-    child_cancel: mpsc::Sender<String>,
+    grants: std::collections::HashMap<(String, String, String), std::time::Instant>,
+    child_cancel: mpsc::Sender<(String, std::time::Instant)>,
     children: std::collections::HashMap<String, Child>,
     withdrawn: std::collections::VecDeque<String>,
     root: std::path::PathBuf,
@@ -98,6 +102,8 @@ pub(super) struct Session {
     config: Vec<ConfigOption>,
     updates: Updates,
     host: crate::host::Host,
+    output_tick: tokio::time::Interval,
+    published_terminals: bool,
 }
 
 impl Session {
@@ -138,6 +144,7 @@ impl Session {
             turn: Turn::Idle,
             browser_stop: access.map(crate::mcp::Access::browser_stop),
             calls: Default::default(),
+            grants: Default::default(),
             child_cancel,
             children: Default::default(),
             withdrawn: Default::default(),
@@ -147,6 +154,8 @@ impl Session {
             requested_mode: None,
             config: Vec::new(),
             updates: Updates::default(),
+            output_tick: tokio::time::interval(PREVIEW_INTERVAL),
+            published_terminals: false,
             host,
         }
     }
@@ -222,6 +231,9 @@ impl Session {
                         || c.host.waiting()
                         || c.host.outstanding().next().is_some()
                 });
+            let capture = self.published_terminals
+                || self.host.running()
+                || self.children.values().any(|c| c.host.running());
             let event = if !self.finishing_load
                 && let Some(event) = self.after_load.pop_front()
             {
@@ -229,6 +241,19 @@ impl Session {
             } else {
                 tokio::select! {
                     e=self.events.recv()=>e?,
+                    _ = self.output_tick.tick(), if capture && self.id.is_some() => {
+                        self.output_tick.reset();
+                        let mut previews = Vec::new();
+                        if let Some(owner) = &self.id {
+                            self.host.previews(owner, &self.updates, &mut previews);
+                        }
+                        for (id, child) in &self.children {
+                            child.host.previews(id, &child.updates, &mut previews);
+                        }
+                        if previews.is_empty() && !self.published_terminals { continue; }
+                        self.published_terminals = !previews.is_empty();
+                        return Some(ServerMessage::LiveOutput { hosted: true, previews });
+                    }
                     ()=tokio::time::sleep(Duration::from_millis(100)),if pending=>continue,
                 }
             };
@@ -237,7 +262,10 @@ impl Session {
             if self.finishing_load
                 && !matches!(
                     &event,
-                    Event::Message(_) | Event::LegacyConfig(_) | Event::Complete(_)
+                    Event::Message(_)
+                        | Event::Work(..)
+                        | Event::LegacyConfig(_)
+                        | Event::Complete(_)
                 )
                 && !matches!(&event,Event::Question(r,_) if matches!(r.scope(),acp::ElicitationScope::Request(_)))
             {
@@ -265,11 +293,10 @@ impl Session {
                 {
                     continue;
                 }
-                Event::Message(
-                    ServerMessage::Work { ref owner, .. }
-                    | ServerMessage::Extension { ref owner, .. },
-                ) if self.id.as_ref().or(self.replay.as_ref()) != Some(owner)
-                    && !self.children.contains_key(owner) =>
+                Event::Work(ServerMessage::Work { ref owner, .. }, _)
+                | Event::Message(ServerMessage::Extension { ref owner, .. })
+                    if self.id.as_ref().or(self.replay.as_ref()) != Some(owner)
+                        && !self.children.contains_key(owner) =>
                 {
                     continue;
                 }
@@ -298,6 +325,24 @@ impl Session {
                     confirmed_mode,
                     confirmed_config,
                 }) => self.settings(options, confirmed_mode, confirmed_config),
+                Event::Work(message, reported) => {
+                    if let ServerMessage::Work {
+                        owner,
+                        kind,
+                        id,
+                        cancellable,
+                        ..
+                    } = &message
+                    {
+                        let key = (owner.clone(), kind.clone(), id.clone());
+                        if *cancellable {
+                            self.grants.insert(key, reported);
+                        } else {
+                            self.grants.remove(&key);
+                        }
+                    }
+                    message
+                }
                 Event::Message(message) => message,
                 Event::Compaction(owner, update) => {
                     if self.id.as_ref().or(self.replay.as_ref()) == Some(&owner) {
@@ -595,7 +640,7 @@ impl Session {
                 | ServerMessage::QuotaExceeded { .. }
                 | ServerMessage::Error { .. } => {
                     self.turn = Turn::Idle;
-                    self.updates.clear();
+                    self.updates.finish_turn(&self.host);
                     self.host.clear();
                 }
                 _ => {}

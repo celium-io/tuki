@@ -50,6 +50,7 @@ impl Session {
         use agent::ChildReport;
         match report {
             ChildReport::State {
+                reported,
                 parent,
                 update,
                 background,
@@ -62,7 +63,10 @@ impl Session {
                         .parent
                         .clone(),
                 };
-                self.child(&parent, *update, Some(background))
+                let id = update.session_id.to_string();
+                let summary = self.child(&parent, *update, Some(background))?;
+                self.children.get_mut(&id)?.reported = reported;
+                Some(summary)
             }
             ChildReport::Options(id, options) => {
                 let child = self.children.get_mut(&id)?;
@@ -100,6 +104,7 @@ impl Session {
                 crate::host::Host::new(self.host.checkpoints.clone(), self.host.processes.clone());
             host.owner = Some(id.clone());
             Child {
+                reported: std::time::Instant::now(),
                 updates: Updates::child(id.clone()),
                 host,
                 active: !replay,
@@ -128,6 +133,11 @@ impl Session {
                 let mut caps = None;
                 update.capabilities.update_to(&mut caps);
                 c.cancellable = caps.is_some_and(|x| x.cancel.is_some());
+                if !c.cancellable && c.cancelling {
+                    c.cancelling = false;
+                    c.state = Some("Running".into());
+                    c.active = true;
+                }
             }
             if !update.state.is_undefined() {
                 let mut state = None;
@@ -153,7 +163,7 @@ impl Session {
                 if !c.active {
                     self.withdrawn
                         .extend(c.updates.outstanding().chain(c.host.outstanding()).cloned());
-                    c.updates.clear();
+                    c.updates.finish_turn(&c.host);
                     c.host.clear();
                 }
             }

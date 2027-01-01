@@ -18,6 +18,7 @@ export function anchorFor(entry: Entry, sessionId: string | undefined) {
   return undefined;
 }
 export interface Conversation {
+  activity?: import("@tuki/protocol").LiveJob[];
   delegatedTasks?: import("@tuki/protocol").DelegatedTaskSummary[];
   agentMessageRequest?: import("@tuki/protocol").AgentMessageRequest;
   githubRequest?: import("@tuki/protocol").GithubRequest;

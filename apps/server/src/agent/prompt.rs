@@ -5,7 +5,7 @@ pub(super) async fn prompt(
     id: &acp::SessionId,
     blocks: Vec<acp::ContentBlock>,
     mut cancelled: oneshot::Receiver<()>,
-    children: &mut mpsc::Receiver<String>,
+    children: &mut mpsc::Receiver<(String, std::time::Instant)>,
     steering: Option<&submission::Submission>,
 ) -> Result<ServerMessage, Error> {
     let stopped = ServerMessage::TurnEnded {
@@ -27,7 +27,7 @@ pub(super) async fn prompt(
         tokio::select! {
             biased;
             result = &mut response => break result,
-            Some(child)=children.recv()=>cx.peer.send_notification(acp::CancelNotification::new(child))?,
+            Some((child,_))=children.recv()=>cx.peer.send_notification(acp::CancelNotification::new(child))?,
             _ = &mut cancelled => {
                 // Release any ordered steering callback before awaiting ACP.
                 drop(steer);

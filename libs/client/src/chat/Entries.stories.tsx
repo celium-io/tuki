@@ -87,6 +87,28 @@ export const Output = meta.story({
   },
 });
 export const NestedAgent = meta.story({
+  beforeEach() {
+    useChats.setState({
+      chats: {
+        demo: {
+          ...chat,
+          activity: [
+            {
+              kind: "subagent",
+              position: child.position,
+              run: "review-run",
+              title: "Tests",
+              startedAt: Date.now(),
+              output: "",
+              background: false,
+              truncated: false,
+              cancellable: true,
+            },
+          ],
+        },
+      },
+    });
+  },
   decorators: [transcript],
   render: () => (
     <Message
@@ -118,7 +140,7 @@ export const NestedAgent = meta.story({
     await expect(canvas.getByText("Download text/plain")).toBeVisible();
     await userEvent.click(canvas.getByText("Stop subagent"));
     await expect(request).toHaveBeenCalledWith(
-      threadCommand({ type: "cancelChild", sessionId: "worker" }),
+      threadCommand({ type: "stopWork", run: "review-run" }),
     );
   },
 });

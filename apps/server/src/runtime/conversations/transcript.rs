@@ -445,6 +445,17 @@ impl Thread {
                 .expect("entry was added")
                 .masked_remaining = remaining;
         }
+        if !importing
+            && matches!(
+                kind.as_str(),
+                "work" | "subagent" | "childMessage" | "childText"
+            )
+        {
+            self.chat.activity.observe(
+                &self.entries[index.unwrap_or(self.entries.len() - 1)],
+                matches!(kind.as_str(), "childText" | "childMessage"),
+            );
+        }
     }
 }
 

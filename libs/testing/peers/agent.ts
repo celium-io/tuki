@@ -699,6 +699,19 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
+    if (text === "Run hosted checks") {
+      pending = id;
+      send({
+        id: "hosted",
+        method: "terminal/create",
+        params: {
+          sessionId,
+          command: process.execPath,
+          args: ["-e", "console.log('First result');setTimeout(()=>process.exit(0),20000)"],
+        },
+      });
+      continue;
+    }
     if (text === "missing benchmark") {
       pending = id;
       send({
@@ -1121,6 +1134,26 @@ for await (const line of createInterface({ input: process.stdin })) {
         outputByteLimit: 3,
       },
     });
+  if (id === "hosted" && result) {
+    terminalId = result.terminalId;
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "suite",
+      title: "Run suite",
+      kind: "execute",
+      status: "in_progress",
+      content: [{ type: "terminal", terminalId }],
+    });
+    send({ id: "exit", method: "terminal/wait_for_exit", params: { sessionId, terminalId } });
+  }
+  if (id === "exit" && result) {
+    send({ id: "release-suite", method: "terminal/release", params: { sessionId, terminalId } });
+  }
+  if (id === "release-suite" && result) {
+    update({ sessionUpdate: "tool_call_update", toolCallId: "suite", status: "failed" });
+    say("Command exited");
+    reply(pending, { stopReason: "end_turn" });
+  }
   if (id === "missing") {
     say(rpcError ? "Launch failed" : "Unexpected launch");
     reply(pending, { stopReason: "end_turn" });

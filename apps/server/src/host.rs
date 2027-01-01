@@ -129,12 +129,57 @@ impl Host {
             approved: Vec::new(),
         }
     }
+    pub fn owns_terminal(&self, id: &str) -> bool {
+        self.terminals
+            .contains_key(&acp::TerminalId::new(id.to_owned()))
+    }
+
+    pub fn running(&self) -> bool {
+        self.terminals
+            .values()
+            .any(|t| t.output.borrow().raw.exit_status.is_none())
+    }
+
+    pub fn stop(&mut self, id: String) -> bool {
+        self.terminals
+            .get_mut(&acp::TerminalId::new(id))
+            .filter(|t| t.output.borrow().raw.exit_status.is_none())
+            .and_then(|t| t.kill.take())
+            .is_some()
+    }
+
+    pub fn previews(
+        &self,
+        owner: &str,
+        updates: &crate::updates::Updates,
+        out: &mut Vec<tuki_protocol::OutputPreview>,
+    ) {
+        for (id, terminal) in &self.terminals {
+            let Some(call) = updates.linked.get(&id.to_string()) else {
+                continue;
+            };
+            let output = terminal.output.borrow();
+            if output.raw.exit_status.is_some() {
+                continue;
+            }
+            out.push(tuki_protocol::OutputPreview {
+                owner: owner.to_owned(),
+                kind: tuki_protocol::LiveKind::Hosted,
+                id: id.to_string(),
+                tool_id: Some(call.tool_call_id.to_string()),
+                text: crate::runtime::agent_tools::secrets::output_preview(output.display()),
+            });
+        }
+    }
+
     pub fn snapshot(&self, r: &Request) -> Option<(String, String)> {
         if let Request::Release(r, _) = r {
-            return self
-                .terminals
-                .get(&r.terminal_id)
-                .map(|t| (r.terminal_id.to_string(), t.output.borrow().output.clone()));
+            return self.terminals.get(&r.terminal_id).map(|t| {
+                (
+                    r.terminal_id.to_string(),
+                    t.output.borrow().display().to_owned(),
+                )
+            });
         }
         None
     }
@@ -382,7 +427,7 @@ impl Host {
                 let result = self
                     .terminals
                     .get(&r.terminal_id)
-                    .map(|t| t.output.borrow().clone())
+                    .map(|t| t.output.borrow().raw.clone())
                     .ok_or_else(agent_client_protocol::Error::invalid_params);
                 let _ = reply.respond_with_result(result);
             }
@@ -414,10 +459,10 @@ impl Host {
                 let mut output = t.output.clone();
                 tokio::spawn(async move {
                     let result = output
-                        .wait_for(|o| o.exit_status.is_some())
+                        .wait_for(|o| o.raw.exit_status.is_some())
                         .await
                         .ok()
-                        .and_then(|o| o.exit_status.clone())
+                        .and_then(|o| o.raw.exit_status.clone())
                         .map(acp::WaitForTerminalExitResponse::new)
                         .ok_or_else(agent_client_protocol::Error::invalid_params);
                     let _ = reply.respond_with_result(result);
@@ -512,9 +557,58 @@ fn read(root: &Path, r: &acp::ReadTextFileRequest) -> io::Result<String> {
         .collect())
 }
 
+// ACP reads the original bytes. Display and release share a separately masked
+// suffix, so a small outputByteLimit cannot cut the prefix off a credential.
+struct Capture {
+    raw: acp::TerminalOutputResponse,
+    masked: String,
+    remaining: usize,
+    limit: usize,
+}
+
+impl Capture {
+    fn new(limit: usize) -> Self {
+        Self {
+            raw: acp::TerminalOutputResponse::new("", false),
+            masked: String::new(),
+            remaining: 0,
+            limit,
+        }
+    }
+    fn display(&self) -> &str {
+        &self.masked[self
+            .masked
+            .ceil_char_boundary(self.masked.len().saturating_sub(self.limit))..]
+    }
+    fn push(&mut self, text: &str) {
+        let start = self.masked.len();
+        self.masked.push_str(text);
+        crate::runtime::agent_tools::secrets::redact_text(
+            &mut self.masked,
+            start,
+            &mut self.remaining,
+        );
+        // Preserve enough context to recognize a split prefix even at a tiny limit.
+        let keep = self.limit.max(64);
+        if self.masked.len() > keep {
+            self.masked
+                .drain(..self.masked.ceil_char_boundary(self.masked.len() - keep));
+        }
+        self.raw.output.push_str(text);
+        if self.raw.output.len() > self.limit {
+            let start = self
+                .raw
+                .output
+                .ceil_char_boundary(self.raw.output.len() - self.limit);
+            self.raw.output.drain(..start);
+            self.raw.truncated = true;
+        }
+    }
+}
+
 struct Terminal {
     kill: Option<oneshot::Sender<()>>,
-    output: watch::Receiver<acp::TerminalOutputResponse>,
+    output: watch::Receiver<Capture>,
 }
 impl Terminal {
     fn start(
@@ -551,16 +645,16 @@ impl Terminal {
         }
         let process = child.id().map(|pid| processes.track(pid));
         let (kill, stop) = oneshot::channel();
-        let (tx, output) = watch::channel(acp::TerminalOutputResponse::new("", false));
         let limit = r
             .output_byte_limit
             .unwrap_or(LIMIT as u64)
             .min(LIMIT as u64) as usize;
+        let (tx, output) = watch::channel(Capture::new(limit));
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
         tokio::spawn(async move {
-            let mut a = tokio::spawn(capture(stdout, tx.clone(), limit));
-            let mut b = tokio::spawn(capture(stderr, tx.clone(), limit));
+            let mut a = tokio::spawn(capture(stdout, tx.clone()));
+            let mut b = tokio::spawn(capture(stderr, tx.clone()));
             let status = tokio::select! {
                 result=child.wait()=>result,
                 _=stop=>{let _=child.start_kill();child.wait().await}
@@ -578,7 +672,7 @@ impl Terminal {
             }
             let code = status.ok().and_then(|s| s.code()).map(|c| c as u32);
             tx.send_modify(|o| {
-                o.exit_status = Some(acp::TerminalExitStatus::new().exit_code(code))
+                o.raw.exit_status = Some(acp::TerminalExitStatus::new().exit_code(code))
             });
         });
         Ok(Self {
@@ -588,11 +682,7 @@ impl Terminal {
     }
 }
 
-async fn capture(
-    mut pipe: impl AsyncRead + Unpin,
-    tx: watch::Sender<acp::TerminalOutputResponse>,
-    limit: usize,
-) {
+async fn capture(mut pipe: impl AsyncRead + Unpin, tx: watch::Sender<Capture>) {
     let mut buf = [0; 8192];
     let mut bytes = Vec::new();
     while let Ok(n) = pipe.read(&mut buf).await {
@@ -602,14 +692,7 @@ async fn capture(
             _ => bytes.len(),
         };
         let text = String::from_utf8_lossy(&bytes[..end]);
-        tx.send_modify(|o| {
-            o.output.push_str(&text);
-            if o.output.len() > limit {
-                let start = o.output.ceil_char_boundary(o.output.len() - limit);
-                o.output.drain(..start);
-                o.truncated = true;
-            }
-        });
+        tx.send_modify(|o| o.push(&text));
         bytes.drain(..end);
         if n == 0 {
             break;
@@ -660,11 +743,28 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn hosted_output_masks_split_credentials_before_the_adapter_limit() {
+        for limit in [0, 4, 36] {
+            let mut output = Capture::new(limit);
+            for piece in ["tuki_se", "cret_01234567-89ab-", "cdef-0123-456789abcdef"] {
+                output.push(piece);
+                assert!(!output.display().contains("0123"));
+                assert!(!output.display().contains("cdef"));
+            }
+            assert!(output.raw.truncated);
+            if limit == 36 {
+                assert!(output.raw.output.ends_with("456789abcdef"));
+                assert_eq!(output.display(), "[credential hidden]");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn terminal_output_keeps_a_valid_utf8_suffix() {
-        let (tx, rx) = watch::channel(acp::TerminalOutputResponse::new("", false));
-        capture("abc\u{20ac}x".as_bytes(), tx, 3).await;
-        assert!(rx.borrow().truncated);
-        assert_eq!(rx.borrow().output, "x");
+        let (tx, rx) = watch::channel(Capture::new(3));
+        capture("abc\u{20ac}x".as_bytes(), tx).await;
+        assert!(rx.borrow().raw.truncated);
+        assert_eq!(rx.borrow().raw.output, "x");
     }
 }
