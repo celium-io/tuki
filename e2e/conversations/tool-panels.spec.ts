@@ -157,6 +157,60 @@ test("closing or moving the tab next to a saved terminal never starts a shell", 
   }
 });
 
+test("dragging and tab actions share one saved order and maximizing is temporary", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const right = page.locator('[data-dock="right"]');
+  const bottom = page.locator('[data-dock="bottom"]');
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+  const action = async (name: string) => {
+    await right.getByRole("button", { name: "Tab actions" }).click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+  await page.keyboard.press("Control+Shift+g");
+  await page.keyboard.press("Control+Shift+e");
+  await action("Move left");
+  await expect(right.getByRole("tab")).toHaveText(["Files", "Changes"]);
+  await action("Move right");
+  await expect(right.getByRole("tab")).toHaveText(["Changes", "Files"]);
+  await tab("Files").dragTo(tab("Changes"), { targetPosition: { x: 5, y: 12 } });
+  await expect(right.getByRole("tab")).toHaveText(["Files", "Changes"]);
+  const source = (await tab("Changes").boundingBox())!;
+  await page.mouse.move(source.x + 12, source.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(source.x + 25, source.y + 25, { steps: 4 });
+  const target = page.locator(".panel-target.bottom");
+  await expect(target).toBeVisible();
+  await target.hover();
+  // The first move enters the newly mounted target. The next dispatches dragover.
+  await target.hover();
+  await expect(target).toHaveAttribute("data-over", "true");
+  await page.mouse.up();
+  await expect(bottom.getByRole("tab")).toHaveText("Changes");
+  await page.keyboard.press("Control+Shift+b");
+  await tab("Browser").dragTo(tab("Changes"), { targetPosition: { x: 5, y: 12 } });
+  await expect(bottom.getByRole("tab")).toHaveText(["Browser", "Changes"]);
+  await expect(right.getByRole("tab")).toHaveText("Files");
+  await tab("Changes").click();
+  await bottom.getByRole("button", { name: "Maximize tab" }).click();
+  await expect(right).toBeHidden();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
+  await expect.poll(() => bottom.evaluate((el) => el.clientWidth)).toBeGreaterThan(1400);
+  await bottom.getByRole("button", { name: "Restore layout" }).click();
+  await expect(right).toBeVisible();
+  await page.reload();
+  await expect(bottom.getByRole("tab")).toHaveText(["Browser", "Changes"]);
+  await expect(right.getByRole("tab")).toHaveText("Files");
+  await expect(tab("Changes")).toHaveAttribute("aria-selected", "true");
+  await bottom.getByRole("button", { name: "Tab actions" }).click();
+  await page.getByRole("menuitem", { name: "Move to right" }).click();
+  await expect(right.getByRole("tab")).toHaveText(["Files", "Changes"]);
+  await expect(bottom.getByRole("tab")).toHaveText("Browser");
+});
+
 test("a long active title fits between neighboring tabs and desktop window controls", async ({
   workspace,
 }) => {

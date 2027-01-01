@@ -110,6 +110,37 @@ function layoutSize() {
   return window.innerWidth <= 680 ? "compact" : window.innerWidth < 1100 ? "narrow" : "wide";
 }
 
+function PanelTarget({
+  panel,
+  dock,
+}: {
+  panel: ReturnType<typeof useSidePanel>;
+  dock: "right" | "bottom";
+}) {
+  const [over, setOver] = useState(false);
+  const id = panel.moving;
+  if (!id || panel.panes[dock].active || panel.panes[dock].tabs.includes(id)) return null;
+  return (
+    <div
+      className={"panel-target " + dock}
+      data-over={over}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        panel.move(id, dock);
+      }}
+    >
+      {dock === "right" ? "Move to right" : "Move to bottom"}
+    </div>
+  );
+}
+
 function BrowserStartup() {
   const status = useSyncExternalStore(browser.onStartup, browser.startup);
   return status ? (
@@ -790,6 +821,12 @@ function ConnectedWorkspace({
           )}
           {showSidebar && <Separator className="split" />}
           <Panel id="center" minSize="340px">
+            {panel.moving && (
+              <>
+                <PanelTarget panel={panel} dock="bottom" />
+                <PanelTarget panel={panel} dock="right" />
+              </>
+            )}
             <Group id="chat-column" orientation="vertical" {...column}>
               <Panel id="conversation" minSize="240px">
                 {view && (
