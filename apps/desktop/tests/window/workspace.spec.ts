@@ -53,8 +53,10 @@ test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
   await page.keyboard.press("Control+k");
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByRole("option", { name: /Settings/ }).click();
-  await expect(page.getByText("Appearance", { exact: true })).toBeVisible();
-  await page.getByText("Light", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: /^Appearance\b/, level: 2 })).toBeVisible();
+  const light = page.getByRole("radio", { name: "Light", exact: true });
+  await light.click();
+  await expect(light).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.keyboard.press("Escape");
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(790, 580));

@@ -9,6 +9,8 @@ Start with the nearest existing control and its [Storybook story](../../../DEVEL
 
 ## Settings navigation
 
+Settings headings include scope hints. An exact text match for **Appearance** missed **Appearance Shared**. Match the heading by role and title prefix. For server-backed radio buttons, `check()` can inspect the state before the update arrives. Click and wait for both the checked state and the applied theme in the [desktop workspace test](../../../apps/desktop/tests/window/workspace.spec.ts).
+
 Use [settings page IDs](../../../libs/client/src/preferences/settingsPages.ts) for chat links with destinations such as `#settings/providers`. Links only open a page. Keep the destination local to this viewer and leave restricted viewers with readable text. Check the [chat journey](../../../e2e/conversations/readability.spec.ts) and search by control name in the [composer journey](../../../e2e/conversations/composer.spec.ts). A navigation callback once invalidated the memoized sidebar on each keystroke. Keep it stable and check neighboring thread reads in the Application story.
 
 Check the [Providers & accounts story](../../../libs/client/src/preferences/Accounts.stories.tsx) when changing row density. Two configured providers once pushed the install search below a short window. Keep the install search in view when **Add an agent** is expanded and verify the [320 px touch layout](../../../e2e/settings/lab.spec.ts) keeps Back and Search separate with 44 px targets.
