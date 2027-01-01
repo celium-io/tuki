@@ -587,6 +587,7 @@ const addFeedback = fn<AddFeedback>();
 function inspectChart() {
   const inspect = spyOn(browser, "element").mockResolvedValue({
     revision: "visits",
+    surface: { width: 390, height: 200, masks: [] },
     element: {
       key: "thursday",
       kind: "Element",

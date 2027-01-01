@@ -289,8 +289,8 @@ export class BrowserClient {
     });
   }
 
-  element(tab: string, x: number, y: number): Promise<BrowserInspection> {
-    return this.inspect({ type: "inspectElement", id: tab, x, y }, (event) => {
+  element(tab: string, x: number, y: number, prepare = false): Promise<BrowserInspection> {
+    return this.inspect({ type: "inspectElement", id: tab, x, y, prepare }, (event) => {
       if (event.type !== "element") throw new Error("Missing element.");
       return event.inspection;
     });

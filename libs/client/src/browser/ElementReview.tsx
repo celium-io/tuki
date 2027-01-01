@@ -132,7 +132,7 @@ export function ElementReview({
       }
       if (!element) {
         setError(
-          "Choose a visible page element outside form fields, frames and embedded content, or cancel and use Attach screenshot.",
+          "Choose a visible page element outside form fields and unsupported embedded content, or cancel and use Attach screenshot.",
         );
         return;
       }
