@@ -1,6 +1,14 @@
 import * as Popover from "@radix-ui/react-popover";
 import { ChevronDown, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { ModelMenu, ModelMenuContent, providerKey, remembered } from "./ModelMenu";
 import { preparing } from "../model/state";
 import { useAgents } from "../agents/agents";
@@ -79,6 +87,15 @@ export function ModelEffort({ level }: { level: string }) {
   );
 }
 
+function focusOption(menu: HTMLElement, label: "Effort" | "Approvals") {
+  const group = menu.querySelector('[role="group"][aria-label="' + label + '"]');
+  const selected =
+    group?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:enabled') ??
+    group?.querySelector<HTMLButtonElement>("button:enabled");
+  selected?.focus();
+  return !!selected;
+}
+
 export function ModelPicker({
   anchor,
   thread,
@@ -94,6 +111,27 @@ export function ModelPicker({
   const [open, setOpen] = visibility ?? local;
   const [filter, setFilter] = useState<string>();
   const returnToPrompt = useRef(false);
+  const optionFocus = useRef<"Effort" | "Approvals" | undefined>(undefined);
+  // Radix can replace the anchored trigger after mount. Follow the actual button.
+  const trigger = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      const choose = (event: Event) => {
+        if (!(event instanceof CustomEvent) || button.disabled) return;
+        const label = event.detail === "effort" ? "Effort" : "Approvals";
+        if (open) {
+          const menu = document.getElementById(button.getAttribute("aria-controls") ?? "");
+          if (menu) focusOption(menu, label);
+        } else {
+          optionFocus.current = label;
+          button.click();
+        }
+      };
+      button.addEventListener("tuki:choose-option", choose);
+      return () => button.removeEventListener("tuki:choose-option", choose);
+    },
+    [open],
+  );
   const staging = useRef<{ model: string }[]>([]);
   const disconnected = useChats((s) => s.disconnected);
   const all = useAgents((state) => state.all);
@@ -196,6 +234,8 @@ export function ModelPicker({
     <Popover.Root open={open} onOpenChange={changeOpen}>
       {anchor && <Popover.Anchor virtualRef={anchor} />}
       <Popover.Trigger
+        ref={trigger}
+        data-model-trigger=""
         className="text-action provider"
         aria-label={[activeAgent && "Select model", label, activeAgent && summary, warning]
           .filter(Boolean)
@@ -214,6 +254,12 @@ export function ModelPicker({
       </Popover.Trigger>
       <ModelMenuContent
         side="top"
+        onOpenAutoFocus={(event) => {
+          const label = optionFocus.current;
+          optionFocus.current = undefined;
+          if (label && event.target instanceof HTMLElement && focusOption(event.target, label))
+            event.preventDefault();
+        }}
         aria-label="Select model"
         aria-describedby={showNote ? noteId : undefined}
         promptId={promptId}

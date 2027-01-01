@@ -1,0 +1,100 @@
+.key-settings {
+  font-size: 13px;
+}
+.key-tools,
+.key-row,
+.key-edit,
+.key-tools label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.key-tools {
+  margin: 16px 0 12px;
+}
+.key-tools label,
+.key-edit input,
+.key-bind {
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  padding: 6px 10px;
+  min-width: 0;
+  color: var(--fg);
+}
+.key-tools label,
+.key-edit input {
+  flex: 1 1 200px;
+}
+.key-tools input {
+  flex: 1;
+  min-width: 0;
+  color: var(--fg);
+  background: transparent;
+  border: none;
+}
+.key-tools label:focus-within {
+  outline: 2px solid var(--accent);
+}
+.prefs .key-tools input:focus-visible {
+  outline: none;
+}
+.key-row {
+  border-top: 1px solid var(--line);
+  min-height: 48px;
+  gap: 6px;
+  padding: 6px 0;
+}
+.key-row > span {
+  flex: 1 1 160px;
+  overflow-wrap: anywhere;
+}
+.key-row small {
+  display: block;
+  font-size: 12px;
+}
+.key-row button:disabled {
+  opacity: 0.4;
+}
+.key-bind {
+  min-width: 96px;
+  font-size: 12px;
+}
+.key-bind:hover {
+  background: var(--hover);
+  border-color: var(--muted);
+}
+.prefs .key-bind kbd {
+  color: var(--fg);
+  font-size: 12px;
+}
+.key-edit {
+  padding: 12px;
+  background: var(--surface);
+  margin: 0 0 12px;
+  border-radius: 8px;
+}
+.key-edit p {
+  flex-basis: 100%;
+}
+.key-edit input {
+  background: var(--bg);
+}
+@container (width < 440px) {
+  .key-row > span {
+    flex-basis: 100%;
+  }
+  .key-bind {
+    margin-right: auto;
+  }
+}
+@media (pointer: coarse) {
+  .key-settings button,
+  .key-settings input {
+    min-height: 44px;
+  }
+  .key-row .icon {
+    min-width: 44px;
+  }
+}

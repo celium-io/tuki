@@ -14,7 +14,7 @@ import { dictationReviews } from "./dictationReview";
 import type { usePromptEditor } from "./usePromptEditor";
 import "./dictation.css";
 
-const shortcut = keyLabel("Ctrl+Shift+D");
+import { useBindings } from "../app/bindings";
 type State =
   | { phase: "choose"; settings: SpeechSettings }
   | { phase: "download"; progress?: SpeechSettings["download"] }
@@ -59,6 +59,8 @@ export function DictationButton({
   const button = useRef<HTMLButtonElement>(null);
   const composer = useRef<Element>(null!);
   const host = useHost();
+  const { dictate } = useBindings();
+  const shortcut = dictate ? " (" + keyLabel(dictate) + ")" : "";
   const leave = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(
     () => () => {
@@ -338,7 +340,7 @@ export function DictationButton({
         }}
         className="icon"
         disabled={disabled}
-        aria-keyshortcuts={ariaKeys("Ctrl+Shift+D")}
+        aria-keyshortcuts={dictate ? ariaKeys(dictate) : undefined}
         onClick={(event) => {
           setByKeyboard(false);
           returnFocus.current = false;
@@ -350,10 +352,10 @@ export function DictationButton({
         }}
         title={
           listening
-            ? "Stop dictation (" + shortcut + ")"
+            ? "Stop dictation" + shortcut
             : localHost.platform?.dictation?.local === false
-              ? "Dictate (" + shortcut + ") · Your browser may send audio to its speech service"
-              : "Dictate (" + shortcut + ")"
+              ? "Dictate" + shortcut + " · Your browser may send audio to its speech service"
+              : "Dictate" + shortcut
         }
         aria-label={listening ? "Finish recording" : "Dictate"}
       >

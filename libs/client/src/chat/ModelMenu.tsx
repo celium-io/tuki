@@ -206,6 +206,7 @@ type FixedMenu = Pick<Props, "provider" | "selectedId" | "onSelect"> & {
 };
 
 export function ModelMenuContent({
+  onOpenAutoFocus,
   promptId,
   returnToPrompt,
   ...props
@@ -235,6 +236,8 @@ export function ModelMenuContent({
         }}
         onOpenAutoFocus={(event) => {
           if (!(event.target instanceof HTMLElement)) return;
+          onOpenAutoFocus?.(event);
+          if (event.defaultPrevented) return;
           const target = window.matchMedia("(pointer: coarse)").matches
             ? event.target
             : event.target.querySelector("input");
