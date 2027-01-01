@@ -3,6 +3,14 @@ title: "Profiles and startup"
 description: "A profile stores your conversations, projects and settings on this computer."
 ---
 
+## Turn snapshots
+
+Tuki keeps turn changes on the host for up to 30 days, with a 512 MiB database per profile. Older snapshots can expire sooner. An interrupted restore keeps its recovery record until you resolve it. The files stay out of Git and exported backups.
+
+Capture covers the conversation’s Git folder. It skips ignored files, links, read-only files, known credential locations and files over 2 MiB. Each scan has a 64 MiB content budget, a 20,000-path limit and a five-second file reading limit. Large or busy checkouts can have incomplete or unavailable snapshots. A change made by another program during a turn can appear in that turn. Paths changed by intervening commits are excluded.
+
+Keep private files outside your project or add them to your Git ignore rules. A snapshot can include untracked files. Save important work separately.
+
 ## Use a separate profile
 
 For the [CLI](/guides/headless), pass `--data-dir` with the same absolute folder on each command. This takes precedence over `TUKI_DATA_DIR`. The profile’s `host.json` stores the network choice you made in `tuki setup`. A foreground `tuki serve` flag such as `--local` changes it for that run only.

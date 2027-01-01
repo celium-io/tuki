@@ -1,13 +1,17 @@
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 
-function zoom(label: string, accelerator: string, change: (level: number) => number) {
+function zoom(
+  label: string,
+  accelerator: string,
+  action: import("@tuki/client/shared/zoom").ZoomAction,
+) {
   return {
     label,
     accelerator,
     click(_item, window) {
       // Electron's own items zoom whatever has focus, which can be a browser page.
       const host = (window as BrowserWindow | undefined)?.webContents;
-      if (host) host.zoomLevel = change(host.zoomLevel);
+      host?.send("tuki:zoom", action);
     },
   } satisfies MenuItemConstructorOptions;
 }
@@ -23,9 +27,9 @@ export const macMenu: MenuItemConstructorOptions[] = [
   {
     label: "View",
     submenu: [
-      zoom("Actual Size", "Command+0", () => 0),
-      zoom("Zoom In", "Command+Plus", (level) => level + 0.5),
-      zoom("Zoom Out", "Command+-", (level) => level - 0.5),
+      zoom("Actual Size", "Command+0", "zoomReset"),
+      zoom("Zoom In", "Command+Plus", "zoomIn"),
+      zoom("Zoom Out", "Command+-", "zoomOut"),
       { type: "separator" },
       { role: "togglefullscreen" },
     ],

@@ -180,6 +180,16 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
       target: "theme",
       terms: "appearance tuki dark light system " + Object.keys(themes).join(" "),
     },
+    ...(platform?.zoom
+      ? [
+          {
+            page: "general" as const,
+            label: "App zoom",
+            target: "zoom",
+            terms: "appearance scale size actual reset this device",
+          },
+        ]
+      : []),
     { page: "general", label: "Chat font size", target: "size", terms: "appearance preview" },
     {
       page: "general",
