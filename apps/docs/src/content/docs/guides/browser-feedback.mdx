@@ -1,6 +1,6 @@
 ---
-title: "Comment on a browser element"
-description: "Mark one part of a running app and review your screenshot and note before sharing them."
+title: "Comment on a browser page"
+description: "Mark elements or areas and review your screenshots and notes before sharing them."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
@@ -9,20 +9,24 @@ Open your app in [Tuki's browser](/guides/browser) beside the conversation that 
 
 ## Select an element
 
-Choose **Comment on element** beside the camera. The page freezes in your window. Select a visible button, heading or other element without activating it. You can also use the arrow keys and Enter.
+Choose **Comment on element** in the browser toolbar. The page freezes in your window. Select a visible button, heading or other element without activating it. You can also use the arrow keys and Enter.
 
-<GuideShot src="/images/browser-comment.png" width={1242} height={72} alt="The pointer button is highlighted between the address bar and the camera." caption="Choose the pointer to mark one element. The camera captures the whole visible page." />
+<GuideShot src="/images/browser-comment.png" width={604} height={36} alt="The pointer, dashed box and camera appear together beside the address." caption="Choose the pointer for an element or the dashed box for an area." />
 
-For form fields, embedded frames or a canvas, check the whole page for private details before using **Attach screenshot to draft**. The camera adds the visible page directly to the shared draft.
+You can select elements inside a frame with the same origin as the page. Tuki covers form fields and inaccessible frames in the frozen review. If the page moves, let it settle and try again. Check for private details elsewhere in the image. The separate **Attach screenshot to draft** button shares the visible page without these covers.
+
+For a group of controls, choose **Mark area** beside **Comment on element**. Drag a box or select two opposite corners. With a keyboard, move with the arrows and press Enter at each corner. Choose **Start over** to reset the first corner.
 
 ## Review the screenshot
 
-1. Check the marked crop for private details. Write what should change.
-2. Choose **Add to shared draft** to share the crop, note, element type, viewport size and zoom with other viewers. Until then, the review stays private.
-3. Check the message and attachments in the composer. Choose **Send** when you're ready.
+1. Check the crop for private details. Write what should change.
+2. For an element, choose **Include element text** to read up to 200 visible characters or **Include selector** to read its position in the page and frames. Both start off for every comment. Review each detail and remove anything private. Selectors can change when the page changes.
+3. Choose **Add another** to mark more targets on the frozen page. Select a numbered comment to edit or remove it. Each screenshot counts toward the draft’s eight-file limit. Screenshots and other [inline attachments](/guides/attachments) can total up to 9 MiB.
+4. Choose **Add to shared draft** to share the pictures and notes with other viewers. Until then, the review stays private.
+5. Check the message and attachments in the composer. Choose **Send** when you're ready.
 
-<GuideShot src="/images/browser-feedback.png" width={460} height={438} alt="A box marks the Save trip button. The note asks for a full-width button, with Cancel and Add to shared draft below." caption="The crop includes nearby content. Check everything inside it before sharing." />
+<GuideShot src="/images/browser-feedback.png" width={462} height={676} alt="The third comment marks the Dune button. Its text and selector appear above a note asking for a lighter shade." caption="Check the crop and remove any details you don't want other viewers to see." />
 
 Press **Escape** or choose **Cancel** to leave the shared draft alone. If you typed a note, choose **Keep editing** to return to it or **Discard changes** to close the review.
 
-If the page or draft changes, copy your note and check the latest version before selecting the element again. In the web app, dismiss the browser's reload warning to keep editing. The private review won't survive a reload.
+If the page or draft changes, copy your notes and check the latest version before selecting the element again. In the web app, dismiss the browser's reload warning to keep editing. The private review won't survive a reload.

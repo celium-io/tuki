@@ -1821,7 +1821,7 @@ test("a lost draft receipt cannot replay typing over saved plan feedback", async
         attachmentIds: [],
         expectedProvider: "demo",
         feedback: "Adjust the button.",
-        image: { mimeType: "image/png", data: "AA==" },
+        images: [{ mimeType: "image/png", data: "AA==" }],
       },
     }),
     /Check your draft/,
