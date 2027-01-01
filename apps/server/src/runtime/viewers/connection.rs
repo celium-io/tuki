@@ -230,6 +230,7 @@ pub(super) async fn session(
     let mut remote_id = None;
     let mut comparison: Option<(Value, String, super::PendingReply)> = None;
     let mut builder: Option<(Value, super::PendingReply)> = None;
+    let mut source: Option<(Value, super::PendingReply)> = None;
     let mut boards = tokio::task::JoinSet::new();
     // Only monitor this viewer's open folder. A disconnected drive must not
     // block the socket or build up filesystem requests.
@@ -341,6 +342,15 @@ pub(super) async fn session(
                 let Some(preview) = preview else { continue };
                 viewer.next_preview = Some(preview);
                 refresh = true;
+            }
+            result = async { source.as_mut().expect("pending source").1.as_mut().await }, if source.is_some() => {
+                let (id, _) = source.take().expect("pending source");
+                if viewer.check_connected().is_err() { continue; }
+                let reply = match result {
+                    Ok(value) => json!({"id":id,"value":value}),
+                    Err(error) => failure(&id, error.as_ref()),
+                };
+                if !send(&mut ws, reply).await { break }
             }
             result = async { builder.as_mut().expect("pending builder").1.as_mut().await }, if builder.is_some() => {
                 viewer.preview = None;
@@ -482,6 +492,11 @@ pub(super) async fn session(
                 }
                 if viewer.remote.is_some() && remote_id.is_none() && result.is_ok() {
                     remote_id=Some(req["id"].take());
+                    continue;
+                }
+                if let Some(request) = viewer.source.take() {
+                    if let Some((id, _)) = source.replace((req["id"].take(), request))
+                        && !send(&mut ws,json!({"id":id,"error":"Source preview replaced."})).await { break }
                     continue;
                 }
                 if let Some(request) = viewer.builder.take() {

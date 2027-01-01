@@ -1612,3 +1612,66 @@ test("a delayed create reply cannot clear newer input or replay the record", asy
   await button(page, "Cancel").click();
   await button(page, "Discard changes").click();
 });
+
+test("source previews stay private until import and repeated keys update one record", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  await button(desktop, "New app").click();
+  await desktop.getByRole("button", { name: /^Shopping/ }).click();
+  await desktop.getByLabel("App name").fill("Field supplies");
+  await button(desktop, "Save draft").click();
+  await button(desktop, "Publish app").click();
+  await apps(page).click();
+  await page.getByRole("button", { name: /Field supplies.*Version 1/ }).click();
+  const source = (p: Page) => p.getByRole("dialog", { name: "Data source" });
+  const upload = async (p: Page, price: number) => {
+    await source(p)
+      .locator('input[type="file"]')
+      .setInputFiles({
+        name: "offers.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify([{ id: "mug", product: "Trail mug", price }])),
+      });
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "Data source").click();
+  const kind = source(page).getByRole("combobox", { name: "Source", exact: true });
+  await expect(kind).toBeVisible();
+  await kind.selectOption("feed");
+  const refresh = source(page).getByRole("combobox", { name: "Refresh" });
+  await expect(refresh).toHaveValue("manual");
+  await refresh.selectOption("daily");
+  await source(page).getByLabel("Feed address").fill("https://127.0.0.1/offers.json");
+  await button(page, "Preview changes").click();
+  await expect(source(page).getByRole("alert")).toContainText("public HTTPS");
+  await kind.selectOption("file");
+  await upload(page, 1295);
+  await source(page).getByLabel(/Price/).fill("price");
+  await button(page, "Preview changes").click();
+  await expect(source(page)).toContainText("Add · mug");
+  await expect(source(page)).toContainText("USD 12.95");
+  expect(await source(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(desktop.getByText("No records yet")).toBeVisible();
+  await button(page, "Import now").click();
+  await expect(source(page).getByRole("status")).toContainText("1 added");
+  await button(page, "Close data source").click();
+  await expect(desktop.getByText("USD 12.95")).toBeVisible();
+  await button(desktop, "Data source").click();
+  await upload(desktop, 1050);
+  await expect(source(desktop).getByLabel(/Price/)).toHaveValue("price");
+  await button(desktop, "Preview changes").click();
+  await expect(source(desktop)).toContainText("Update · mug");
+  await expect(source(desktop)).toContainText("USD 12.95 → USD 10.50");
+  await button(desktop, "Import now").click();
+  await expect(source(desktop).getByRole("status")).toContainText("1 updated");
+  await expect(page.getByText("USD 10.50")).toBeVisible();
+  await button(desktop, "Disconnect source").click();
+  await button(desktop, "Confirm disconnect").click();
+  await expect(source(desktop).getByRole("status")).toContainText("Disconnected");
+  await button(desktop, "Close data source").click();
+  await expect(desktop.getByText("Trail mug")).toHaveCount(1);
+  await expect(desktop.getByText("USD 10.50")).toBeVisible();
+});

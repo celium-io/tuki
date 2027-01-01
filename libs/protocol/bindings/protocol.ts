@@ -56,7 +56,7 @@ export type AppCheckpoint = { revision: number, name: string, };
 
 export type AppCollection = { id: string, fields: Array<AppField>, };
 
-export type AppCommand = { "type": "builder", action: AppBuilderAction, } | { "type": "chat", conversation?: string, target: AppTarget, action: AppChatAction, } | { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
+export type AppCommand = { "type": "source", target: AppTarget, action: AppSourceAction, } | { "type": "builder", action: AppBuilderAction, } | { "type": "chat", conversation?: string, target: AppTarget, action: AppChatAction, } | { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
 
 export type AppConversation = { id: string | null, title: string, agent: string, model: string, pending: boolean, };
 
@@ -73,6 +73,10 @@ export type AppFieldKind = { "type": "text", } | { "type": "integer", } | { "typ
 export type AppHistory = { drafts: Array<AppCheckpoint>, versions: Array<AppVersion>, };
 
 export type AppImageSize = "small" | "medium" | "large";
+
+export type AppImport = { changes: Array<AppImportRow>, skipped: number, unchanged: number, };
+
+export type AppImportRow = { key: string, before: AppRow | null, fields: { [key in string]: AppValue }, };
 
 export type AppLayout = "table" | "list" | "gallery";
 
@@ -91,7 +95,9 @@ export type AppReceipt = { id: string, revision: number, published: number | nul
 
 export type AppRecords = { "type": "list", trash: boolean, after: AppRowKey | null, } | { "type": "create", fields: { [key in string]: AppValue }, } | { "type": "edit", row: AppRowKey, set: { [key in string]: AppValue }, clear: Array<string>, } | { "type": "setFlag", row: AppRowKey, field: string, value: boolean, } | { "type": "delete", row: AppRowKey, } | { "type": "restore", row: AppRowKey, };
 
-export type AppReplies = { builder: BuilderReplies, list: Array<AppSummary>, open: AppPage, createDraft: AppReceipt, publish: AppReceipt, records: RecordReply, chat: ChatReply, };
+export type AppRefresh = "manual" | "hourly" | "daily";
+
+export type AppReplies = { source: AppSourcePage, builder: BuilderReplies, list: Array<AppSummary>, open: AppPage, createDraft: AppReceipt, publish: AppReceipt, records: RecordReply, chat: ChatReply, };
 
 export type AppReviewChange = { view: string, before: AppRow | null, after: AppReviewRow, };
 
@@ -112,6 +118,14 @@ export type AppScope = "selected" | "wholeApp";
 export type AppScreen = "desktop" | "tablet" | "phone";
 
 export type AppSection = { start: number, title: string, };
+
+export type AppSource = { url: string | null, key: string, columns: { [key in string]: string }, refresh: AppRefresh, };
+
+export type AppSourceAction = { "type": "read", } | { "type": "preview", revision: string, source: AppSource, document: string | null, } | { "type": "apply", ticket: string, } | { "type": "pause", revision: string, } | { "type": "disconnect", revision: string, };
+
+export type AppSourcePage = { state: AppSourceState, preview: AppImport | null, ticket: string | null, };
+
+export type AppSourceState = { revision: string, source: AppSource | null, next: number | null, checked: number | null, status: string, };
 
 export type AppSpacing = "compact" | "normal" | "relaxed";
 
