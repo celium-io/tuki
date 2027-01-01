@@ -190,7 +190,7 @@ export const ChangedAttachments = meta.story({
         <PromptAttachments
           id={thread.id}
           images={images}
-          reading={[new File(["notes"], "notes.txt")]}
+          reading={[{ file: new File(["notes"], "notes.txt"), percent: 45, cancel: noop }]}
         />
         <ShareAttachments
           thread={thread}
@@ -354,10 +354,12 @@ export const UnsupportedAttachment = meta.story({
   play: async ({ canvas, userEvent }) => {
     const paste = new DataTransfer();
     paste.items.add(new File(["page"], "page.txt", { type: "text/plain" }));
-    paste.items.add(new File(["archive"], "files.zip", { type: "application/zip" }));
+    const archive = new File(["archive"], "files.zip", { type: "application/zip" });
+    Object.defineProperty(archive, "size", { value: 513 * 1024 * 1024 });
+    paste.items.add(archive);
     await userEvent.click(await canvas.findByRole("textbox", { name: "Message" }));
     await userEvent.paste(paste);
-    await checkRejectedFiles(canvas, "Choose an image, audio clip, text document, JSON or PDF.");
+    await checkRejectedFiles(canvas, "Choose a file of up to 512 MiB.");
   },
 });
 export const AttachmentCountLimit = meta.story({
@@ -373,7 +375,7 @@ export const AttachmentCountLimit = meta.story({
     const sizes = selectedFiles(picker);
     await userEvent.upload(picker, files);
     await checked(expect(sizes).toEqual(Array(8).fill(4)), { sizes });
-    await checkRejectedFiles(canvas, "Attach up to eight files totaling 9 MiB.");
+    await checkRejectedFiles(canvas, "Attach up to eight files.");
   },
 });
 export const AttachmentSizeLimit = meta.story({
@@ -382,11 +384,12 @@ export const AttachmentSizeLimit = meta.story({
   play: async ({ canvas, canvasElement, userEvent }) => {
     await canvas.findByText("notes.txt");
     const picker = canvasElement.querySelector<HTMLInputElement>('input[type="file"]')!;
-    const pdf = new File([new Uint8Array(9 * 1024 * 1024)], "map.pdf", { type: "application/pdf" });
+    const pdf = new File(["map"], "map.pdf", { type: "application/pdf" });
+    Object.defineProperty(pdf, "size", { value: 512 * 1024 * 1024 + 1 });
     const sizes = selectedFiles(picker);
     await userEvent.upload(picker, pdf);
-    await checked(expect(sizes).toEqual([9 * 1024 * 1024]), { sizes });
-    await checkRejectedFiles(canvas, "Attach up to eight files totaling 9 MiB.");
+    await checked(expect(sizes).toEqual([512 * 1024 * 1024 + 1]), { sizes });
+    await checkRejectedFiles(canvas, "Choose a file of up to 512 MiB.");
   },
 });
 export const AttachmentReadFailure = meta.story({

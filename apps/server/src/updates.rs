@@ -412,6 +412,7 @@ impl Updates {
             text: detail.clone(),
         });
         let message = ServerMessage::Permission {
+            can_deny_with_note: None,
             presentation: presentation.filter(|_| !truncated),
             tool_id: Some(call.tool_call_id.to_string()),
             owner,
@@ -446,7 +447,7 @@ impl Updates {
         };
         if pending.get().reply.cancelled() {
             pending.remove();
-            return None;
+            return Some(crate::session::notice("The agent closed this request."));
         }
         let mut rejected = false;
         let outcome = match choice {
@@ -669,6 +670,7 @@ pub(super) fn media(block: &acp::ContentBlock) -> Option<tuki_protocol::PromptIm
         acp::ContentBlock::Resource(r) => match &r.resource {
             acp::EmbeddedResourceResource::BlobResourceContents(b) => {
                 return Some(tuki_protocol::PromptImage {
+                    stored: None,
                     name: None,
                     mime_type: b
                         .mime_type
@@ -680,6 +682,7 @@ pub(super) fn media(block: &acp::ContentBlock) -> Option<tuki_protocol::PromptIm
             acp::EmbeddedResourceResource::TextResourceContents(t) => {
                 use base64::prelude::{BASE64_STANDARD, Engine as _};
                 return Some(tuki_protocol::PromptImage {
+                    stored: None,
                     name: None,
                     mime_type: t.mime_type.clone().unwrap_or_else(|| "text/plain".into()),
                     data: BASE64_STANDARD.encode(&t.text),
@@ -690,6 +693,7 @@ pub(super) fn media(block: &acp::ContentBlock) -> Option<tuki_protocol::PromptIm
         _ => return None,
     };
     Some(tuki_protocol::PromptImage {
+        stored: None,
         name: None,
         mime_type: mime_type.clone(),
         data: data.clone(),

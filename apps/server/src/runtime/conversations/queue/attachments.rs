@@ -90,6 +90,24 @@ impl Thread {
             self.meta.draft_files = files;
             return Err(error);
         }
+        // A draft upload has its own copy. Never remove a file still in sent
+        // history (for example after recovering an interrupted prompt).
+        if let Some(file) = &image.image.stored
+            && !self.entries.iter().any(|entry| {
+                entry.fields["images"]
+                    .as_array()
+                    .is_some_and(|images| images.iter().any(|img| img["stored"]["id"] == file.id))
+            })
+            && !self.outbox.queue.iter().any(|p| {
+                p.prompt.images.iter().any(|img| {
+                    img.stored
+                        .as_ref()
+                        .is_some_and(|stored| stored.id == file.id)
+                })
+            })
+        {
+            crate::runtime::attachments::discard(&self.meta.id, &image.image).await;
+        }
         Ok(())
     }
 

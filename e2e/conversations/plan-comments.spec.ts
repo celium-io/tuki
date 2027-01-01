@@ -1,3 +1,4 @@
+import { expectStoredText } from "../fixtures/stored-file.ts";
 import { expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -548,11 +549,10 @@ for (const version of ["v1", "v2"]) {
       await button(page, "Send message").click();
       await expect.poll(async () => (await prompts(workspace.dir)).length).toBe(5);
       const blocks = (await prompts(workspace.dir)).at(-1).params.prompt;
-      expect(blocks).toContainEqual(
-        expect.objectContaining({
-          type: "resource",
-          resource: expect.objectContaining({ text: "Map", mimeType: "text/plain" }),
-        }),
+      await expectStoredText(
+        blocks.find((block: { text?: string }) => block.text?.startsWith("\nAttached file ")),
+        "map.txt",
+        "Map",
       );
       expect(blocks.map((b: { text?: string }) => b.text).join("")).toContain(
         "Plan step 3\n> Test routes\nCheck the detour.",

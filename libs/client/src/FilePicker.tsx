@@ -9,7 +9,7 @@ import { useHost } from "./host/host";
 
 interface Props {
   workspace: string;
-  action: "open" | "attach";
+  action: "open" | "attach" | "folder";
   choose: (path: string) => void;
   sideChats?: Thread[];
   sideLabel?: (id: string) => string;
@@ -47,12 +47,30 @@ export function FilePicker({
 
   const needle = query.trim().replaceAll("\\", "/").toLowerCase();
   const found = usePathSearch(workspace, result, needle);
-  const paths = found?.paths.filter((path) => path.toLowerCase().includes(needle)) ?? [];
+  const folders = new Set<string>(["."]);
+  if (action === "folder") {
+    for (const file of found?.paths ?? []) {
+      let path = file.replaceAll("\\", "/");
+      while (path.includes("/")) {
+        path = path.slice(0, path.lastIndexOf("/"));
+        if (folders.has(path)) break;
+        folders.add(path);
+      }
+    }
+  }
+  const paths = (action === "folder" ? [...folders] : (found?.paths ?? [])).filter((path) =>
+    path.toLowerCase().includes(needle),
+  );
   const title = (t: Thread) => sideLabel?.(t.id) ?? t.title;
   const chats = sideChats?.filter(
     (t) => title(t).toLowerCase().includes(needle) && t.answerRevision,
   );
-  const label = action === "open" ? "Open file" : "Reference a project file";
+  const label =
+    action === "folder"
+      ? "Reference a project folder"
+      : action === "open"
+        ? "Open file"
+        : "Reference a project file";
   return (
     <Command.Dialog
       open
@@ -77,7 +95,12 @@ export function FilePicker({
       </div>
       <Command.Empty>
         <span role={error ? "alert" : "status"}>
-          {error ?? (result ? "No matching files" : "Reading project…")}
+          {error ??
+            (result
+              ? action === "folder"
+                ? "No matching folders"
+                : "No matching files"
+              : "Reading project…")}
         </span>
       </Command.Empty>
       <Command.List>
@@ -102,7 +125,15 @@ export function FilePicker({
           heading={found?.truncated ? "Partial list · Use Files to browse all folders" : label}
         >
           {paths.slice(0, 80).map((path) => (
-            <Command.Item key={path} value={path} onSelect={() => choose(path)}>
+            <Command.Item
+              key={path}
+              value={path}
+              onSelect={() =>
+                choose(
+                  action === "folder" ? (path === "." ? workspace : workspace + "/" + path) : path,
+                )
+              }
+            >
               <FileText />
               <span title={path}>{path}</span>
             </Command.Item>

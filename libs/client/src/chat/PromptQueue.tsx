@@ -66,7 +66,8 @@ function QueueFiles({ images }: Pick<Queued, "images">) {
     <ul className="queue-files">
       {images.map((file, index) => (
         <li key={index}>
-          <bdi>{fileName(file)}</bdi> · {file.mimeType} · {attachmentSize(file.data)}
+          <bdi>{fileName(file)}</bdi> · {file.mimeType} ·{" "}
+          {attachmentSize(file.data, file.stored?.size)}
         </li>
       ))}
     </ul>

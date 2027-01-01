@@ -122,7 +122,7 @@ test("structured file links, audio and documents reach ACP", async ({
   await expect(button("Remove attachment, note.txt")).toBeVisible();
   await expect(button("Remove attachment, sound.wav")).toBeVisible();
   await send('context test @"index.html"');
-  await expect(page.getByText("Blocks text,resource,audio,resource_link")).toBeVisible();
+  await expect(page.getByText("Blocks text,text,audio,resource_link")).toBeVisible();
   await expect(prompt()).toHaveValue("");
   await expect(page.getByRole("button", { name: /^Remove attachment,/ })).toHaveCount(0);
 });

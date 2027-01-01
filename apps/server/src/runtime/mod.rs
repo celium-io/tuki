@@ -1,6 +1,7 @@
 //! Shared state and coordination for long-lived sessions and independent viewers.
 mod agents;
 mod apps;
+pub(crate) mod attachments;
 mod automation;
 mod backup;
 mod boards;

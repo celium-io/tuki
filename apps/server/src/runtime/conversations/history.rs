@@ -500,6 +500,7 @@ impl Data {
                     .await?;
                 for key in &ids {
                     self.threads.remove(key);
+                    crate::runtime::attachments::delete(key).await;
                 }
                 for other in self.threads.values_mut() {
                     if other.meta.fields["parentId"]

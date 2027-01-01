@@ -1,10 +1,20 @@
 // Real ACP stdio and MCP HTTP, without a subscription or an external service.
 import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  fstatSync,
+  openSync,
+  readSync,
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { join, extname } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 const longCommand = "echo " + "sample ".repeat(112) + "; end-marker";
@@ -824,6 +834,21 @@ for await (const line of createInterface({ input: process.stdin })) {
         rawOutput: JSON.stringify({ files: ["notes.txt", "README.md"] }),
       });
       say("Two files found.");
+    } else if (text.startsWith("Inspect uploaded file\n")) {
+      const path = blocks
+        .find((b) => b.text?.startsWith("\nAttached file "))
+        ?.text?.match(/": (.+)\n$/)?.[1];
+      assert.ok(path);
+      const handle = openSync(path, "r");
+      try {
+        const size = fstatSync(handle).size;
+        const bytes = Buffer.alloc(2);
+        assert.equal(readSync(handle, bytes, 0, 1, 0), 1);
+        assert.equal(readSync(handle, bytes, 1, 1, size - 1), 1);
+        say(["Opened", extname(path), size, bytes[0], bytes[1]].join(" "));
+      } finally {
+        closeSync(handle);
+      }
     } else if (text === "check payload") {
       say(
         blocks
@@ -1092,7 +1117,13 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(pending, { stopReason: "end_turn" });
   }
   if (id === "report" && result) {
-    say("Report " + result.action + " " + JSON.stringify(result.content ?? null));
+    if (result.content?.heading?.endsWith?.(".png")) {
+      const [caption, path] = result.content.heading.split("\n");
+      assert.equal(caption, "Field map");
+      assert.equal(result.content.format, "list");
+      assert.equal(readFileSync(path).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      say("Opened the map screenshot for the list");
+    } else say("Report " + result.action + " " + JSON.stringify(result.content ?? null));
     reply(pending, { stopReason: "end_turn" });
   }
   if (id === "review-file") {

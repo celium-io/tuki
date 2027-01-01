@@ -17,14 +17,19 @@ export function Approval({
   request,
   workspace = "",
   onAnswer,
+  onDeny,
   onComment,
 }: {
   request: Request;
   workspace?: string;
   onComment?: (step: import("./planComments").Step) => void;
+  onDeny?: (note: string) => Promise<unknown>;
   onAnswer: (id: string | null) => void | Promise<unknown>;
 }) {
   const { send, notice, disabled } = useReply();
+  const [note, setNote] = useState<string>();
+  const allow = useRef<HTMLButtonElement>(null);
+  const deny = useRef<HTMLButtonElement>(null);
   const phone = useHost().platform?.phone;
   const label = useProjectLabel("compact");
   const name = useProjectLabel();
@@ -73,6 +78,37 @@ export function Approval({
       role="group"
       aria-label="Approval required"
       aria-description={project}
+      onKeyDown={(event) => {
+        if (
+          disabled ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          event.repeat ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.shiftKey ||
+          !(event.target instanceof HTMLElement) ||
+          !event.currentTarget.contains(event.target) ||
+          event.target.closest("input, textarea, select, [contenteditable]")
+        )
+          return;
+        switch (event.key.toLowerCase()) {
+          case "a":
+            allow.current?.focus();
+            break;
+          case "d":
+            deny.current?.focus();
+            break;
+          case "n":
+            if (onDeny) setNote((current) => current ?? "");
+            break;
+          default:
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+      }}
     >
       {overflow && !expanded && (
         <button
@@ -162,25 +198,86 @@ export function Approval({
       </div>
       {!expanded && more && !notice && <small role="status">Scroll for more</small>}
       {notice && <small role="status">{notice}</small>}
-      <div className="row">
-        <button
-          disabled={disabled}
-          className="soft-btn"
-          onClick={() => void send(() => onAnswer(null))}
-        >
-          {hostWrite ? "Deny" : "Cancel request"}
-        </button>
-        {request.options.map((option) => (
+      {onDeny && note !== undefined ? (
+        <div className="denial-note">
+          <label>
+            Note to the agent
+            <textarea
+              autoFocus
+              rows={2}
+              dir="auto"
+              value={note}
+              maxLength={32000}
+              disabled={disabled}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </label>
+          <small>Sent after denial, in this turn if possible or as the next message.</small>
+          <div className="row">
+            <button
+              type="button"
+              className="soft-btn"
+              disabled={disabled}
+              onClick={() => setNote(undefined)}
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              className="soft-btn"
+              disabled={disabled || !note.trim()}
+              onClick={() => void send(() => onDeny(note))}
+            >
+              Deny and send note
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="row">
           <button
-            key={option.id}
-            className={"soft-btn " + (option.kind === "allow_once" ? "approve" : "")}
             disabled={disabled}
-            onClick={() => void send(() => onAnswer(option.id))}
+            className="soft-btn"
+            onClick={() => void send(() => onAnswer(null))}
           >
-            <bdi>{option.name}</bdi>
+            {hostWrite ? "Deny" : "Cancel request"}
           </button>
-        ))}
-      </div>
+          {request.options.map((option) => (
+            <button
+              key={option.id}
+              ref={
+                option.kind === "allow_once"
+                  ? allow
+                  : option.kind === "reject_once"
+                    ? deny
+                    : undefined
+              }
+              title={
+                option.kind === "allow_once"
+                  ? "Press A to focus"
+                  : option.kind === "reject_once"
+                    ? "Press D to focus"
+                    : undefined
+              }
+              className={"soft-btn " + (option.kind === "allow_once" ? "approve" : "")}
+              disabled={disabled}
+              onClick={() => void send(() => onAnswer(option.id))}
+            >
+              <bdi>{option.name}</bdi>
+            </button>
+          ))}
+          {onDeny && (
+            <button
+              type="button"
+              className="soft-btn"
+              title="Press N to write a note"
+              disabled={disabled}
+              onClick={() => setNote("")}
+            >
+              Deny with a note
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
   if (!expanded) return card;

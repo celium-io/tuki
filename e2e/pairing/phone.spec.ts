@@ -1,3 +1,4 @@
+import { expectStoredText } from "../fixtures/stored-file.ts";
 import { expect, type Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
@@ -316,11 +317,9 @@ test.describe("New thread on a narrow phone", () => {
       await expect.poll(async () => (await prompts()).length).toBe(3);
       expect((await prompts())[2]).toEqual([
         { type: "text", text: "Review the map" },
-        {
-          type: "resource",
-          resource: { uri: "tuki://attachment/0/map.txt", mimeType: "text/plain", text },
-        },
+        expect.objectContaining({ type: "text" }),
       ]);
+      await expectStoredText((await prompts())[2][1], "map.txt", text);
       const command = "/sidebar Show /btw examples";
       await prompt(phone).fill(command);
       await send.tap();

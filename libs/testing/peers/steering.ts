@@ -25,7 +25,11 @@ function say(text: string) {
   });
 }
 for await (const line of createInterface({ input: process.stdin })) {
-  const { id, method, params } = JSON.parse(line);
+  const { id, method, params, result } = JSON.parse(line);
+  if (id === "review-permission" && result) {
+    appendFileSync(log!, JSON.stringify({ method: "permission", params: result }) + "\n");
+    continue;
+  }
   const reply = (result: unknown) => send({ id, result });
   if (method === "initialize") {
     const info = {
@@ -80,6 +84,19 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
     say("Review in progress");
+    if (mode?.startsWith("--v1-approval") && params.prompt[0].text === "Review tests")
+      send({
+        id: "review-permission",
+        method: "session/request_permission",
+        params: {
+          sessionId,
+          toolCall: { toolCallId: "review-file", title: "Read details" },
+          options: [
+            { kind: "reject_once", optionId: "refuse", name: "Deny" },
+            { kind: "allow_once", optionId: "once", name: "Allow" },
+          ],
+        },
+      });
     if (held !== undefined) {
       // An old response can arrive after the queued prompt starts.
       send({ id: held, result: { outcome: "injected" } });
@@ -94,7 +111,20 @@ for await (const line of createInterface({ input: process.stdin })) {
       prompt: [{ type: "text", text }],
       _meta: { steering: { idleBehavior: "promptRequired" } },
     });
-    if (text === "reject") {
+    if (text === "refuse and finish") {
+      const refusal = {
+        jsonrpc: "2.0",
+        id,
+        result: { outcome: "promptRequired" },
+      };
+      const finish = {
+        jsonrpc: "2.0",
+        id: active,
+        result: { stopReason: "end_turn" },
+      };
+      active = undefined;
+      process.stdout.write(JSON.stringify(refusal) + "\n" + JSON.stringify(finish) + "\n");
+    } else if (text === "reject") {
       reply({ outcome: "promptRequired", reason: "noRunningTurn" });
     } else if (text === "malformed") {
       reply({ text: "private adapter data" });
@@ -106,7 +136,11 @@ for await (const line of createInterface({ input: process.stdin })) {
             method: "session/update",
             params: {
               sessionId,
-              update: { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" },
+              update: {
+                sessionUpdate: "state_update",
+                state: "idle",
+                stopReason: "end_turn",
+              },
             },
           }
         : {
@@ -141,7 +175,10 @@ for await (const line of createInterface({ input: process.stdin })) {
         for (const state of ["requires_action", "running"]) {
           send({
             method: "session/update",
-            params: { sessionId, update: { sessionUpdate: "state_update", state } },
+            params: {
+              sessionId,
+              update: { sessionUpdate: "state_update", state },
+            },
           });
         }
       }

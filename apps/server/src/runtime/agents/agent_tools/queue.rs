@@ -117,6 +117,7 @@ async fn prepare(hub: &Hub, caller: &Caller, path: &str) -> Result<Value> {
         return Err("The project changed while reading the file.".into());
     }
     let file = Attachment::from(PromptImage {
+        stored: None,
         mime_type,
         data,
         name: Some(name),

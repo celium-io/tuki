@@ -16,6 +16,8 @@ allow = [
   "Zlib",
 ]
 exceptions = [
+  # The unmodified encoder includes Independent JPEG Group transforms.
+  { crate = "jpeg-encoder", allow = ["IJG"] },
   # File-level copyleft. Tuki uses the unmodified crate through `dirs`.
   { crate = "option-ext", allow = ["MPL-2.0"] },
 ]
