@@ -67,7 +67,10 @@ impl Thread {
         let prompt = Prompt::deserialize(row)?;
         Self::check_attachments(&[], &prompt.images)?;
         if (prompt.text.trim().is_empty() && prompt.images.is_empty())
-            || prompt.images.iter().any(|image| image.data.is_empty())
+            || prompt
+                .images
+                .iter()
+                .any(|image| image.data.is_empty() != image.stored.is_some())
             || prompt.file_offsets.as_ref().is_some_and(|offsets| {
                 offsets.len() != prompt.images.len()
                     || !offsets.is_sorted()
@@ -88,7 +91,7 @@ impl Thread {
             && self.outbox.suggestion.is_none()
     }
 
-    pub(in crate::runtime) fn edit_from_here(
+    pub(in crate::runtime) async fn edit_from_here(
         &mut self,
         point: MessageCheckpoint,
         draft_revision: u32,
@@ -101,6 +104,8 @@ impl Thread {
                 "Review your draft and attachments before editing an earlier message.".into(),
             );
         }
+        // A rewind removes the source entry. Verify its files before asking the agent.
+        crate::runtime::attachments::check_stored(&self.meta.id, &prompt.images).await?;
         self.rewind(point.cursor_id.clone())?;
         self.chat.editing = Some(Edit {
             cursor: point.cursor_id,

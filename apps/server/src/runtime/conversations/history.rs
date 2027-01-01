@@ -1,9 +1,72 @@
 //! Changes that affect more than one conversation.
 use crate::runtime::{
-    ArchiveThreads, Data, OrganizeThreads, Remove, Result, Store, Thread, Viewer, json, now,
+    ArchiveThreads, Data, Hub, OrganizeThreads, Remove, Result, Store, Thread, Viewer, json, now,
     string, uuid,
 };
 use std::collections::{HashMap, HashSet};
+use tuki_protocol::MessageCheckpoint;
+
+impl Hub {
+    pub(in crate::runtime) async fn fork_from_here(
+        &self,
+        viewer: &mut Viewer,
+        point: &MessageCheckpoint,
+        handoff: Option<i64>,
+    ) -> Result<String> {
+        let id = &viewer.selected;
+        let review = |viewer: &Viewer, t: &Thread| -> Result<()> {
+            viewer.check_connected()?;
+            t.require_owner(&viewer.connection)?;
+            t.require_fork(Some(&point.cursor_id))?;
+            if t.handoff_position() != handoff
+                || t.checkpoint_revision().as_ref() != Some(&point.revision)
+            {
+                return Err("The checkpoint changed. Review the message again.".into());
+            }
+            Ok(())
+        };
+        let mut d = self.data.lock().await;
+        let parent = d.thread(id)?;
+        review(viewer, parent)?;
+        let draft = parent.checkpoint_prompt(point)?;
+        let mut fork = d.new_fork(id, Some(&point.cursor_id))?;
+        let mut copies = None;
+        if let Some(mut prompt) = draft {
+            if prompt.images.iter().any(|image| image.stored.is_some()) {
+                // Copies can be large. Recheck the source after releasing the workspace lock.
+                drop(d);
+                copies = Some(
+                    crate::runtime::attachments::share(id, &fork.meta.id, &mut prompt.images)
+                        .await?,
+                );
+                d = self.data.lock().await;
+                let parent = d.thread(id)?;
+                review(viewer, parent)?;
+                if parent.meta.workspace != fork.meta.workspace {
+                    return Err("The folder changed. Review the message again.".into());
+                }
+            }
+            fork.restore_prompt_draft(prompt);
+        }
+        let fork_id = d.save_fork_thread(&self.store, id, fork).await?;
+        if let Some(copies) = copies {
+            copies.commit();
+        }
+        Ok(fork_id)
+    }
+}
+
+impl Thread {
+    fn require_fork(&self, cursor: Option<&str>) -> Result<()> {
+        if self.meta.fields["canFork"] != true
+            || self.busy()
+            || cursor.is_some_and(|id| !self.checkpoint(id).is_some_and(|(c, _)| c["fork"] == true))
+        {
+            return Err("Cannot fork this session".into());
+        }
+        Ok(())
+    }
+}
 
 // Largest millisecond timestamp that a JavaScript Date can display.
 pub(in crate::runtime) const MAX_WAKE_TIME: u64 = 8_640_000_000_000_000;
@@ -548,26 +611,16 @@ impl Data {
             .map(Thread::id)
     }
 
-    pub(in crate::runtime) async fn fork_thread(
+    pub(in crate::runtime) fn new_fork(
         &mut self,
-        store: &Store,
         id: &str,
-        cursor: Option<String>,
-        draft: Option<tuki_protocol::Prompt>,
-    ) -> Result<String> {
+        cursor: Option<&str>,
+    ) -> Result<Thread> {
         let t = self.thread(id)?;
-        if t.meta.fields["canFork"] != true
-            || t.busy()
-            || cursor
-                .as_deref()
-                .is_some_and(|id| !t.checkpoint(id).is_some_and(|(c, _)| c["fork"] == true))
-        {
-            return Err("Cannot fork this session".into());
-        }
+        t.require_fork(cursor)?;
         // Keep the original identity even when deleting a parent reparents its
         // children. Only a reviewed user message can seed the new draft.
         let boundary = cursor
-            .as_deref()
             .and_then(|key| t.checkpoint(key))
             .map(|(point, position)| (position, point["before"] == true));
         let excerpt = t.entries[t.session_start()..]
@@ -592,10 +645,15 @@ impl Data {
                 "cursorId": cursor
             }
         });
-        let mut fork = self.new_thread(root, Some(provider), extra)?;
-        if let Some(prompt) = draft {
-            fork.restore_prompt_draft(prompt);
-        }
+        self.new_thread(root, Some(provider), extra)
+    }
+
+    pub(in crate::runtime) async fn save_fork_thread(
+        &mut self,
+        store: &Store,
+        id: &str,
+        fork: Thread,
+    ) -> Result<String> {
         self.thread(id)?.save_fork(store, &fork).await?;
         let fork_id = fork.id();
         self.threads.insert(fork_id.clone(), fork);

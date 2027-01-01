@@ -381,20 +381,19 @@ impl Hub {
                 return Ok(());
             }
             ForkThread { cursor_id } => {
-                v.selected = d.fork_thread(store, &id, cursor_id, None).await?;
+                let fork = d.new_fork(&id, cursor_id.as_deref())?;
+                v.selected = d.save_fork_thread(store, &id, fork).await?;
                 return d.thread(&v.selected)?.connect(self);
             }
             ForkFromHere { point } => {
-                let draft = t.checkpoint_prompt(&point)?;
-                v.selected = d
-                    .fork_thread(store, &id, Some(point.cursor_id), draft)
-                    .await?;
-                return d.thread(&v.selected)?.connect(self);
+                drop(d);
+                v.selected = self.fork_from_here(v, &point, handoff_position).await?;
+                return self.data.lock().await.thread(&v.selected)?.connect(self);
             }
             EditFromHere {
                 point,
                 draft_revision,
-            } => t.edit_from_here(point, draft_revision)?,
+            } => t.edit_from_here(point, draft_revision).await?,
             ImportSession {
                 listing_id,
                 session_id,

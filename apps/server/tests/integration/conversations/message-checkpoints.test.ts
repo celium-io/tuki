@@ -1,17 +1,27 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { start, type Harness } from "./prompt-harness.ts";
 
 const image = { name: "trail.png", mimeType: "image/png", data: "AQID" };
 
-async function send(w: Harness, n: number, text: string, files = false) {
+async function send(w: Harness, n: number, text: string, files: boolean | "stored" = false) {
   let attachmentIds: string[] = [];
   if (files) {
     await w.request({ type: "setDraft", draft: text });
     await w.wait(() => w.thread()?.draft === text);
+    const uploadId = randomUUID();
+    const name = "survey.csv";
+    if (files === "stored")
+      await w.request({ type: "uploadChunk", uploadId, name, size: 3, offset: 0, data: "YWJj" });
     await w.request({
       type: "attachImages",
-      images: [image],
+      images:
+        files === "stored"
+          ? [{ name, mimeType: "text/csv", data: "", stored: { id: uploadId, size: 3 } }]
+          : [image],
       insertion: { draft: text, at: text ? 2 : 0 },
     });
     const chat = await w.wait((c) => c.images.length === 1);
@@ -132,6 +142,66 @@ test("a fork-only checkpoint restores an attachment-only draft independently of 
   assert.equal(w.requests(".forks")[0].cursorId, "before-1");
   assert.equal(w.requests(".forks").length, 1);
   assert.deepEqual(w.requests(".rewinds"), []);
+  assert.equal(w.requests().length, 1);
+});
+
+test("editing checks stored files before rewind and keeps them through restart", async (t) => {
+  const w = await start(t);
+  w.hold("points");
+  const point = await send(w, 1, "Read this", "stored");
+  const parent = w.selected();
+  const root = join(w.workspace, "attachments");
+  const original = join(root, readdirSync(root)[0]!);
+  const file = join(original, readdirSync(original)[0]!);
+  const edit = { type: "editFromHere", point, draftRevision: w.thread()!.draftRevision! } as const;
+  writeFileSync(file, "ab");
+  await assert.rejects(w.request(edit), /upload expired or changed/);
+  await assert.rejects(w.request({ type: "forkFromHere", point }), /upload expired or changed/);
+  assert.deepEqual(w.requests(".rewinds"), []);
+  assert.deepEqual(w.requests(".forks"), []);
+  writeFileSync(file, "abc");
+  await w.request(edit);
+  const edited = await w.wait((c) => c.status === "ready" && c.images.length === 1);
+  assert.equal(w.thread()?.draft, "Read this");
+  assert.equal(file, join(original, edited.images[0]!.stored!.id + ".csv"));
+  assert.deepEqual(w.thread()?.draftFiles, [{ id: edited.images[0]!.id, at: 2 }]);
+  await w.open(parent);
+  assert.deepEqual((await w.wait((c) => c.status === "idle")).images, edited.images);
+  assert.equal(readFileSync(file, "utf8"), "abc");
+  assert.equal(w.requests().length, 1);
+});
+
+test("a fork owns a stored file after its source thread is deleted", async (t) => {
+  const w = await start(t);
+  w.hold("points");
+  const point = await send(w, 1, "Read this", "stored");
+  const parent = w.selected();
+  const root = join(w.workspace, "attachments");
+  const original = join(root, readdirSync(root)[0]!);
+  const [name] = readdirSync(original);
+  w.sql(`CREATE TRIGGER refuse_fork BEFORE INSERT ON threads
+    WHEN json_extract(new.data, '$.forkOrigin') IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'write rejected'); END;`);
+  await assert.rejects(w.request({ type: "forkFromHere", point }));
+  assert.equal(w.selected(), parent);
+  assert.deepEqual(
+    readdirSync(root).flatMap((dir) => readdirSync(join(root, dir))),
+    [name],
+  );
+  w.sql("DROP TRIGGER refuse_fork");
+  await w.request({ type: "forkFromHere", point });
+  const child = await w.wait((c) => w.selected() !== parent && c.status === "ready");
+  const fork = w.selected();
+  const copy = child.images[0]!.stored!.id + ".csv";
+  assert.notEqual(copy, name);
+  assert.equal(w.thread()?.draft, "Read this");
+  await w.open(parent);
+  const { review } = await w.command({ type: "threadImpact", threadId: parent, archive: false });
+  await w.request({ type: "deleteThread", review });
+  await w.open(fork);
+  assert.deepEqual((await w.wait((c) => c.status === "idle")).images, child.images);
+  assert.ok(!existsSync(original));
+  assert.equal(readFileSync(join(root, readdirSync(root)[0]!, copy), "utf8"), "abc");
   assert.equal(w.requests().length, 1);
 });
 
