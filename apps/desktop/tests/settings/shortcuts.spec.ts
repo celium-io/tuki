@@ -7,19 +7,22 @@ test("a saved swap follows focus from the message box to a shell and a native ta
   desktop: { page, app, prompt, button },
 }) => {
   await prompt().fill("Keep this draft");
+  await page.keyboard.press("Control+Comma");
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("model");
   await page.keyboard.press("Control+Slash");
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
   const search = page.getByRole("searchbox", { name: "Search keyboard shortcuts" });
   await search.fill("ctrl shift e");
-  await button("Change Toggle files").click();
+  await button(/Change Toggle files/).click();
   const capture = page.getByLabel("Record shortcut");
   await capture.press("Control+c");
   await expect(page.getByRole("alert")).toContainText("Copy or interrupt");
   await capture.press("Control+Shift+KeyG");
-  await expect(page.getByRole("status")).toContainText("Review changes");
+  await expect(page.getByRole("status").filter({ hasText: "Review changes" })).toBeVisible();
   await button("Swap").click();
-  await expect(button("Change Review changes")).toBeVisible();
-  await expect(button("Change Toggle files")).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await expect(button(/Change Review changes/)).toBeVisible();
+  await expect(button(/Change Toggle files/)).toHaveCount(0);
   await search.clear();
   await page.keyboard.press("Escape");
   await page.reload();
@@ -69,11 +72,15 @@ test("a saved swap follows focus from the message box to a shell and a native ta
     }
     await page.keyboard.press("Control+Slash");
     await button("Unassign Toggle files").click();
-    await expect(button("Change Toggle files")).toHaveText("Unassigned");
+    await expect(button(/Change Toggle files/)).toHaveText("Unassigned");
     await button("Reset all").click();
     await button("Restore defaults").click();
     await expect(button("Reset Toggle files")).toBeDisabled();
     await page.keyboard.press("Escape");
+    const files = page.getByRole("tab", { name: "Files", exact: true });
+    await expect(files).toHaveAttribute("aria-selected", "true");
+    await prompt().press("Control+Shift+KeyE");
+    await expect(files).toBeHidden();
     await prompt().press("Control+Shift+KeyE");
     await expect(page.getByRole("tab", { name: "Files", exact: true })).toHaveAttribute(
       "aria-selected",
@@ -88,6 +95,7 @@ test("a saved swap follows focus from the message box to a shell and a native ta
 test("numbered shortcuts use the visible sidebar order", async ({ desktop: { page, prompt } }) => {
   await prompt().fill("First draft");
   await page.keyboard.press("Control+n");
+  await expect(page.locator(".crumb")).toContainText("No Project");
   await prompt().fill("Second draft");
   const rows = page.locator(".sidebar .thread-line > .thread-name");
   await expect(rows).toHaveCount(2);

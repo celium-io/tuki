@@ -180,11 +180,11 @@ export const SearchSettings = meta.story({
     const shortcuts = await mount(<KeyboardShortcuts navigate={fn()} />);
     const keys = shortcuts.getByRole("searchbox", { name: "Search keyboard shortcuts" });
     await userEvent.type(keys, "ctrl shift e");
-    await userEvent.click(shortcuts.getByRole("button", { name: "Change Toggle files" }));
+    await userEvent.click(shortcuts.getByRole("button", { name: /Change Toggle files/ }));
     await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
-    await expect(shortcuts.getByRole("status")).toHaveTextContent("Review changes");
+    await expect(shortcuts.getByText(/is assigned to Review changes/)).toBeVisible();
     await userEvent.keyboard("{Escape}");
-    await expect(shortcuts.getByRole("button", { name: "Change Toggle files" })).toHaveFocus();
+    await expect(shortcuts.getByRole("button", { name: /Change Toggle files/ })).toHaveFocus();
     const canvas = await mount(<SearchStory />);
     const input = canvas.getByRole("searchbox", { name: "Search settings" });
     await userEvent.type(input, "zzzz");

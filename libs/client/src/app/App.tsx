@@ -254,6 +254,7 @@ function ConnectedWorkspace({
   const projectTitle = usePreferences((s) => s.projectTitles[primary]) ?? folder?.name;
   const agents = useAgents((state) => state.all).filter((a) => a.enabled);
   const [settingsProject, setSettingsProject] = useState<string>();
+  const [shortcutVisit, setShortcutVisit] = useState(0);
   const navigation = useNavigation(selected, !!manageHost);
   const { page, setPage, view, heading, showProjects, setShowProjects, showChat, navigate } =
     navigation;
@@ -510,8 +511,10 @@ function ConnectedWorkspace({
       const sideTarget = inSide && (action !== "find" || !!watching);
       const focused = sideTarget ? sideChat : chat;
       const owner = sideTarget ? watching : selected;
-      if (manageHost && action === "shortcuts") navigate("shortcuts");
-      else if (manageHost && action === "settings") navigate("settings");
+      if (manageHost && action === "shortcuts") {
+        setShortcutVisit((visit) => visit + 1);
+        navigate("shortcuts");
+      } else if (manageHost && action === "settings") navigate("settings");
       else if (manageHost && action === "usage") navigate("usage");
       else if (action === "search" && page !== "usage" && !document.querySelector("dialog[open]"))
         showCommands();
@@ -602,6 +605,7 @@ function ConnectedWorkspace({
       {visits.preview}
       {page && (
         <PreferencesPage
+          key={shortcutVisit}
           page={page}
           project={settingsProject}
           onPage={setPage}

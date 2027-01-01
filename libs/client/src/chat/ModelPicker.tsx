@@ -1,6 +1,14 @@
 import * as Popover from "@radix-ui/react-popover";
 import { ChevronDown, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { ModelMenu, ModelMenuContent, providerKey, remembered } from "./ModelMenu";
 import { preparing } from "../model/state";
 import { useAgents } from "../agents/agents";
@@ -105,23 +113,26 @@ export function ModelPicker({
   const [filter, setFilter] = useState<string>();
   const returnToPrompt = useRef(false);
   const optionFocus = useRef<"Effort" | "Approvals" | undefined>(undefined);
-  const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const button = trigger.current;
-    function choose(event: Event) {
-      if (!(event instanceof CustomEvent) || button?.disabled) return;
-      const label = event.detail === "effort" ? "Effort" : "Approvals";
-      if (open) {
-        const menu = document.getElementById(button?.getAttribute("aria-controls") ?? "");
-        if (menu) focusOption(menu, label);
-      } else {
-        optionFocus.current = label;
-        button?.click();
-      }
-    }
-    button?.addEventListener("tuki:choose-option", choose);
-    return () => button?.removeEventListener("tuki:choose-option", choose);
-  }, [open]);
+  // Radix can replace the anchored trigger after mount. Follow the actual button.
+  const trigger = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      const choose = (event: Event) => {
+        if (!(event instanceof CustomEvent) || button.disabled) return;
+        const label = event.detail === "effort" ? "Effort" : "Approvals";
+        if (open) {
+          const menu = document.getElementById(button.getAttribute("aria-controls") ?? "");
+          if (menu) focusOption(menu, label);
+        } else {
+          optionFocus.current = label;
+          button.click();
+        }
+      };
+      button.addEventListener("tuki:choose-option", choose);
+      return () => button.removeEventListener("tuki:choose-option", choose);
+    },
+    [open],
+  );
   const staging = useRef<{ model: string }[]>([]);
   const disconnected = useChats((s) => s.disconnected);
   const all = useAgents((state) => state.all);

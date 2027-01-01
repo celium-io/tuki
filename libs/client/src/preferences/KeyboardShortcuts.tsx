@@ -31,6 +31,7 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
   const [reset, setReset] = useState(false);
   const [error, setError] = useState(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
+  const filter = useRef<HTMLInputElement>(null);
   const send = usePreferences((s) => s.sendKey);
   const web = !useHost().platform?.browser?.setBindings;
   const query = normalize(search);
@@ -52,6 +53,7 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
     try {
       saveBindings(next);
       cancel();
+      if (edit && !matches(commands[edit.id][0], next[edit.id])) filter.current?.focus();
     } catch {
       setError(true);
     }
@@ -66,6 +68,7 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
           <Search />
           <input
             type="search"
+            ref={filter}
             placeholder="Search by action or keys"
             aria-label="Search keyboard shortcuts"
             value={search}
@@ -139,7 +142,7 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
               </span>
               <button
                 className="key-bind"
-                aria-label={"Change " + name}
+                aria-label={(key ? keyLabel(key) : "Unassigned") + " · Change " + name}
                 onClick={(e) => {
                   trigger.current = e.currentTarget;
                   setError(false);
