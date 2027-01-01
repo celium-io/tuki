@@ -1049,7 +1049,7 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-browser--capturing":
       return expect(button("Capturing screenshot")).toBeDisabled();
     case "workspace-browser--screenshot-attached":
-      return expect(button("Remove image, Pasted image").locator("img")).toHaveAttribute(
+      return expect(button("Preview Pasted image").locator("img")).toHaveAttribute(
         "src",
         /^data:image\/png;base64,.+/,
       );

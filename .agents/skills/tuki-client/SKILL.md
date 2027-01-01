@@ -185,6 +185,8 @@ When refreshing requires leaving a rejected form, keep the edits available for c
 
 ## Choose the regression check
 
+In the [paired history test](../../../e2e/conversations/transcript.spec.ts), fill the first page with agent output. Check the actual page request, multiline cursor movement and the other viewer's empty draft before editing a recalled prompt. Loading all entries for recall would defeat phone paging.
+
 The settings forms also use `.question`. Styling all its textareas shrank the session and provider editors. Scope growing answers to `.question-field` and compare the [session setup and provider screenshots](../../../apps/desktop/tests/visuals) alongside the question stories.
 
 Upload progress joined the filename in the status text, and a partial **Deny** match also found **Deny with a note**. Check the filename and percentage separately during a [held paste](../../../e2e/conversations/composer.spec.ts). Match both denial buttons by exact accessible name and verify that each fits in the [narrow approval view](../../../e2e/conversations/display.spec.ts).

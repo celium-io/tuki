@@ -57,15 +57,21 @@ export async function openBrowserViewer(web: Page, data: string) {
 
 // A fresh desktop-owned server and browser viewer. Only an explicit restart
 // within the same test keeps the profile.
-export const test = base.extend<{ workspace: ScriptedWorkspace; switches: string[] }>({
+export const test = base.extend<{
+  workspace: ScriptedWorkspace;
+  switches: string[];
+  separateProject: boolean;
+}>({
   // Chromium switches for the desktop app. Set them with test.use.
   switches: [[], { option: true }],
-  workspace: async ({ page: web, switches }, use) => {
+  separateProject: [false, { option: true }],
+  workspace: async ({ page: web, switches, separateProject }, use) => {
     await web.route("https://models.dev/**", (route) => route.abort());
     // A Windows short path can disagree with context discovery and file URLs.
     const parent = await realpath(tmpdir());
-    const dir = await mkdtemp(join(parent, "tuki-scripted-"));
-    const data = join(dir, "profile");
+    const root = await mkdtemp(join(parent, "tuki-scripted-"));
+    const dir = separateProject ? await mkdtemp(join(root, "project-")) : root;
+    const data = join(root, "profile");
     const descriptor = join(data, "running.json");
     let app: ElectronApplication | undefined;
     const open: ScriptedWorkspace["open"] = async (script, options) => {
@@ -109,7 +115,7 @@ export const test = base.extend<{ workspace: ScriptedWorkspace; switches: string
       });
     } finally {
       await close();
-      await rm(dir, { recursive: true, force: true, maxRetries: 8 });
+      await rm(root, { recursive: true, force: true, maxRetries: 8 });
     }
   },
 });

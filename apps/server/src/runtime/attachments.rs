@@ -490,12 +490,26 @@ pub(crate) async fn media_paths(
     blocks: &mut [agent_client_protocol::v1::schema::ContentBlock],
     images: bool,
     audio: bool,
+    resources: bool,
 ) {
-    use agent_client_protocol::v1::schema::{ContentBlock, TextContent};
+    use agent_client_protocol::v1::schema::{ContentBlock, EmbeddedResourceResource, TextContent};
     for block in blocks {
         let (data, mime) = match block {
             ContentBlock::Image(image) if !images => (&image.data, &image.mime_type),
             ContentBlock::Audio(clip) if !audio => (&clip.data, &clip.mime_type),
+            ContentBlock::Resource(resource) if !resources => {
+                let EmbeddedResourceResource::BlobResourceContents(blob) = &resource.resource
+                else {
+                    continue;
+                };
+                let Some(mime) = &blob.mime_type else {
+                    continue;
+                };
+                if !matches!(mime.as_str(), "video/mp4" | "video/webm") {
+                    continue;
+                }
+                (&blob.blob, mime)
+            }
             _ => continue,
         };
         if let Ok(path) = save_media(thread, mime, data).await {
@@ -516,7 +530,8 @@ async fn save_media(thread: &str, mime: &str, data: &str) -> Result<PathBuf> {
         "audio/mpeg" => "mp3",
         "audio/wav" => "wav",
         "audio/ogg" => "ogg",
-        "audio/webm" => "webm",
+        "audio/webm" | "video/webm" => "webm",
+        "video/mp4" => "mp4",
         "audio/mp4" => "m4a",
         _ => return Err(INVALID.into()),
     };

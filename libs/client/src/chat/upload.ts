@@ -4,7 +4,7 @@ const chunkSize = 1024 * 1024;
 export const maxFileSize = 512 * chunkSize;
 export const inlineLimit = 9 * chunkSize;
 export const nativeMedia = (file: File) =>
-  /^(image\/(png|jpeg|gif|webp)|audio\/(mpeg|wav|webm|ogg|mp4))$/.test(file.type);
+  /^(image\/(png|jpeg|gif|webp)|video\/(mp4|webm)|audio\/(mpeg|wav|webm|ogg|mp4))$/.test(file.type);
 
 function readAttachment(file: Blob) {
   return new Promise<string>((resolve, reject) => {
