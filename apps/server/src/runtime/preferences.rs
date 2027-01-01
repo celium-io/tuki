@@ -380,6 +380,7 @@ impl Data {
         self.resource_revision = uuid();
         self.managed_worktrees.remove(root);
         self.worktree_branches.remove(root);
+        self.primary_branches.remove(root);
         self.unavailable_folders.remove(root);
         Ok(())
     }

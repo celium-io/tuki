@@ -353,3 +353,45 @@ for (const mode of [
     await stop(t, threadId);
   });
 }
+
+test("a denial is written before exactly one live direction", async (t) => {
+  const before = requests().length;
+  const { act, threadId: id } = await open(t, "--v1-approval");
+  await t.waitFor(() => assert.ok(latestChat(primary, id)?.permissions[0]));
+  const requestId = latestChat(primary, id)!.permissions[0]!.requestId;
+  await act({
+    type: "denyWithNote",
+    requestId,
+    note: "Check a sample instead",
+  });
+  assert.deepEqual(
+    requests()
+      .slice(before)
+      .map((r) => r.method),
+    ["session/prompt", "permission", "_session/steering"],
+  );
+  assert.deepEqual(requests()[before + 1].params.outcome, {
+    outcome: "selected",
+    optionId: "refuse",
+  });
+  assert.equal(requests()[before + 2].params.prompt[0].text, "Check a sample instead");
+  await stop(t, id);
+});
+
+test("a refused denial note precedes queued work even when the turn ends in the same read", async (t) => {
+  const before = requests().length;
+  const { act, threadId: id } = await open(t, "--v1-approval");
+  await t.waitFor(() => assert.ok(latestChat(primary, id)?.permissions[0]));
+  const requestId = latestChat(primary, id)!.permissions[0]!.requestId;
+  await act({ type: "submit", text: "later work" });
+  await act({ type: "denyWithNote", requestId, note: "refuse and finish" });
+  await t.waitFor(() => assert.equal(requests().length, before + 4));
+  assert.deepEqual(
+    requests()
+      .slice(before)
+      .map((r) => r.method),
+    ["session/prompt", "permission", "_session/steering", "session/prompt"],
+  );
+  assert.equal(requests()[before + 3].params.prompt[0].text, "refuse and finish");
+  await stop(t, id);
+});

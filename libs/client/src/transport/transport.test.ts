@@ -382,7 +382,7 @@ test("streaming text reuses command groups until the transcript structure change
   });
   await started;
   const { entries, commandGroups } = current();
-  assert.deepEqual(commandGroups?.get(0), { position: 10, count: 2 });
+  assert.deepEqual(commandGroups?.get(0), { position: 10, end: 2, label: "Ran 2 commands" });
   socket.receive({ view: { selected, entries: { length: 3, changed: [[2, text("AB")]] } } });
   assert.equal(current().commandGroups, commandGroups);
   assert.equal(current().entries[0], entries[0]);
@@ -397,13 +397,14 @@ test("streaming text reuses command groups until the transcript structure change
   socket.receive({ view: { selected, entries: { length: 3, changed: [[1, tool(11)]] } } });
   assert.deepEqual(current().commandGroups, commandGroups);
   socket.receive({ view: { selected, entries: { length: 3, changed: [[0, tool(9)]] } } });
-  assert.deepEqual(current().commandGroups?.get(0), { position: 9, count: 2 });
+  const rewound = { position: 9, end: 2, label: "Ran 2 commands" };
+  assert.deepEqual(current().commandGroups?.get(0), rewound);
   socket.receive({
     view: { selected, entries: { start: 1, length: 3, changed: [[2, tool(13)]] } },
   });
   assert.equal(current().commandGroups?.size, 0);
   socket.receive({ view: { selected, entries: { length: 4, changed: [[0, tool(9)]] } } });
-  assert.deepEqual(current().commandGroups?.get(0), { position: 9, count: 2 });
+  assert.deepEqual(current().commandGroups?.get(0), rewound);
   socket.receive({ view: { selected, entries: { length: 1, changed: [] } } });
   assert.equal(current().commandGroups?.size, 0);
 
@@ -1821,7 +1822,7 @@ test("a lost draft receipt cannot replay typing over saved plan feedback", async
         attachmentIds: [],
         expectedProvider: "demo",
         feedback: "Adjust the button.",
-        image: { mimeType: "image/png", data: "AA==" },
+        images: [{ mimeType: "image/png", data: "AA==" }],
       },
     }),
     /Check your draft/,
@@ -2882,6 +2883,39 @@ async function openHost(remote: Platform["remote"], title: string, pairing?: str
   await start;
   return ws;
 }
+
+test("a note delivery failure stays visible after the approval disappears", async () => {
+  const host = createHost("garden", () => api);
+  const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);
+  setWindow({ tuki: api });
+  const ws = await openHost(api.remote, "Garden");
+  ws.receive({
+    view: {
+      selected: "id",
+      chat: {
+        permissions: [
+          { type: "permission", requestId: "decision", canDenyWithNote: true, options: [] },
+        ],
+      },
+    },
+  });
+  const done = chatActions(host).denyWithNote(
+    host.chats.getState().threads.id!,
+    "decision",
+    "Use a sample.",
+  );
+  const ticket = ws.last.id;
+  assert.equal(ws.last.command?.action?.type, "denyWithNote");
+  ws.receive({ view: { selected: "id", chat: { permissions: [] } } });
+  await tick();
+  ws.receive({ id: ticket, error: "Note delivery unconfirmed" });
+  await assert.rejects(done, /unconfirmed/);
+  assert.equal(host.chats.getState().error, "Error: Note delivery unconfirmed");
+  assert.equal(
+    ws.sent.filter((packet) => packet.command?.action?.type === "denyWithNote").length,
+    1,
+  );
+});
 
 test("an answer retry dismisses only its own previous warning", async () => {
   const host = createHost("garden", () => api);

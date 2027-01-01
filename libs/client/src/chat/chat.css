@@ -1420,7 +1420,7 @@ details.queued pre {
   min-width: 0;
 }
 .approval.question legend,
-.approval.question .request-body > label {
+.approval.question .question-field > label {
   font-size: 14px;
   font-weight: 550;
 }
@@ -1472,7 +1472,56 @@ details.queued pre {
   gap: 5px;
   margin-top: 10px;
 }
+.answer-files {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block: 4px;
+}
+.question .answer-files label {
+  position: relative;
+  display: inline-flex;
+  margin: 0;
+  overflow: hidden;
+}
+.answer-files label:focus-within {
+  outline: 2px solid var(--accent);
+}
+.answer-files input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.answer-files button {
+  max-width: 100%;
+}
+.answer-files bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.denial-note,
+.denial-note label {
+  display: grid;
+  gap: 6px;
+}
+.question-field textarea,
+.denial-note textarea {
+  field-sizing: content;
+  box-sizing: border-box;
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.4rem;
+  max-height: min(12rem, 25dvh);
+  resize: vertical;
+}
 .question input,
+.question-field textarea,
+.denial-note textarea,
 .question select {
   color: inherit;
   background: var(--bg);
@@ -2009,6 +2058,9 @@ small + .model-score,
 
 .command-group {
   margin: 0;
+  max-width: 100%;
+  text-align: start;
+  text-wrap: balance;
   min-height: var(--row-height);
   padding: 3px;
   gap: 7px;
@@ -2027,6 +2079,11 @@ small + .model-score,
 }
 .command-group[aria-expanded="true"] svg:last-child {
   transform: rotate(90deg);
+}
+.group-member > :is(.tool, .tool-row) {
+  margin-inline-start: 9px;
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 9px;
 }
 
 .task-origin,

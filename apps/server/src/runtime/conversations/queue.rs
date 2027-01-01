@@ -201,6 +201,7 @@ mod tests {
         let old = json!({"queue":[{"id":"a","text":"same"},{"id":"b","text":"same","images":[{"mimeType":"text/plain","data":"QQ=="}]}]});
         let mut thread = Thread::new(meta.clone(), vec![], old)?;
         thread.uploads.push(Attachment::from(PromptImage {
+            stored: None,
             name: None,
             mime_type: "image/png".into(),
             data: "staged".into(),

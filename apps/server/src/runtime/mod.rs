@@ -1,6 +1,7 @@
 //! Shared state and coordination for long-lived sessions and independent viewers.
 mod agents;
 mod apps;
+pub(crate) mod attachments;
 mod automation;
 mod backup;
 mod boards;
@@ -129,6 +130,8 @@ struct Data {
     active_actions: Vec<(String, std::sync::Weak<std::path::Path>)>,
     removed: HashMap<String, projects::removal::Removed>,
     worktree_branches: HashMap<String, String>,
+    // Membership in worktree_branches also marks a linked checkout for removal checks.
+    primary_branches: HashMap<String, String>,
     unavailable_folders: std::collections::HashSet<String>,
     managed_worktrees: std::collections::HashSet<String>,
     removing_worktree: Option<String>,

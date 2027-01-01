@@ -109,6 +109,7 @@ pub async fn routes(
         threads: HashMap::new(),
         removed: HashMap::new(),
         worktree_branches: HashMap::new(),
+        primary_branches: HashMap::new(),
         unavailable_folders: Default::default(),
         preferences: store.run(Preferences).await?,
         configured: [
@@ -191,6 +192,9 @@ pub async fn routes(
         data.load_removed_projects();
         Vec::new()
     };
+    if startup.is_some() && super::attachments::recover(&data).await.is_err() {
+        tracing::warn!("Could not finish cleaning up old attachment files.");
+    }
     let changed = app.jobs.changed.clone();
     let hub = Arc::new(Hub {
         app,

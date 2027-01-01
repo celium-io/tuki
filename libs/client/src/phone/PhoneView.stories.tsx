@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { expect, fn, waitFor, within } from "storybook/test";
 import preview, { checked } from "../../.storybook/preview";
 import { setThreadAccounts } from "../../.storybook/threadAccounts";
-import type { ThreadProfile } from "@tuki/protocol";
+import type { ThreadProfile, WorkspaceCommand } from "@tuki/protocol";
 import type { Thread } from "../model/model";
 import { useChats } from "../chat/store";
 import { usePreferences } from "../preferences/store";
@@ -1155,15 +1155,34 @@ export const Conversation = meta.story({
     await userEvent.clear(message);
     const picker = canvasElement.querySelector<HTMLInputElement>('input[type="file"]')!;
     await userEvent.upload(picker, new File(["map"], "route.txt", { type: "text/plain" }));
-    const file = { name: "route.txt", mimeType: "text/plain", data: "bWFw" };
-    await waitFor(() =>
-      expect(request).toHaveBeenCalledExactlyOnceWith({
-        type: "thread",
-        threadId: thread.id,
-        action: { type: "attachImages", expectedProvider: "codex", images: [file] },
-        handoffPosition: undefined,
-      }),
-    );
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    const upload = request.mock.calls[0]![0] as WorkspaceCommand;
+    if (upload.type !== "thread" || upload.action.type !== "uploadChunk")
+      throw new Error("Expected the file upload before attaching it");
+    const { uploadId } = upload.action;
+    await expect(uploadId).toBeTruthy();
+    const target = { type: "thread", threadId: thread.id, handoffPosition: undefined };
+    await expect(request).toHaveBeenNthCalledWith(1, {
+      ...target,
+      action: {
+        type: "uploadChunk",
+        uploadId,
+        name: "route.txt",
+        offset: 0,
+        size: 3,
+        data: "bWFw",
+      },
+    });
+    const file = {
+      name: "route.txt",
+      mimeType: "text/plain",
+      data: "",
+      stored: { id: uploadId, size: 3 },
+    };
+    await expect(request).toHaveBeenNthCalledWith(2, {
+      ...target,
+      action: { type: "attachImages", expectedProvider: "codex", images: [file] },
+    });
     const { chats } = useChats.getState();
     const chat = chats.maps!;
     const entry = { threadId: thread.id, time: thread.updated };

@@ -4,6 +4,11 @@ import { test } from "../fixtures/scripted-workspace.ts";
 
 test("active tabs stay inside the strip when the panel narrows", async ({ workspace, page }) => {
   await workspace.open(peer);
+  const terminal = Promise.withResolvers<void>();
+  await page.route(/\/TerminalPanel-[^/]+\.js/, async (route) => {
+    await terminal.promise;
+    await route.continue();
+  });
   await page.setViewportSize({ width: 1440, height: 900 });
   const message = page.getByRole("textbox", { name: "Message", exact: true });
   await message.fill("Plan the route");
@@ -24,7 +29,16 @@ test("active tabs stay inside the strip when the panel narrows", async ({ worksp
   await page.keyboard.press("Control+Shift+g");
   for (const label of ["Files", "Terminal", "Browser", "Thread details", "New side chat"]) {
     await page.getByRole("button", { name: "Add tab", exact: true }).click();
-    await page.getByRole("menuitem", { name: new RegExp("^" + label) }).click();
+    const item = page.getByRole("menuitem", { name: new RegExp("^" + label) });
+    if (label === "Browser") {
+      await expect(page.getByText("Opening terminal…")).toBeVisible();
+      await item.hover();
+      await expect(item).toBeFocused();
+      terminal.resolve();
+      await expect(page.locator(".xterm-helper-textarea")).toBeAttached();
+      await expect(item).toBeFocused();
+    }
+    await item.click();
     await expect(
       page.getByRole("tab", {
         selected: true,
@@ -35,6 +49,8 @@ test("active tabs stay inside the strip when the panel narrows", async ({ worksp
   }
   await page.setViewportSize({ width: 1190, height: 900 });
   await insideStrip();
+  await page.getByRole("tab", { name: "Terminal" }).click();
+  await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
   await page.getByRole("tab", { name: "Thread details" }).click();
   await page.getByRole("button", { name: "New thread in No Project" }).click();
   await page.getByRole("button", { name: "Open thread sidebar" }).click();
