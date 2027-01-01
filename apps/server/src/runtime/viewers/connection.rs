@@ -218,6 +218,9 @@ pub(super) async fn session(
         }
     }
     let mut viewer = Viewer::new(role, output, selected, selection.watching);
+    if viewer.watching[0].is_some() && selection.also_watching != viewer.watching[0] {
+        viewer.watching[1] = selection.also_watching;
+    }
     let mut revoked = viewer.role.phone().cloned();
     let mut updates = h.changed.subscribe();
     let mut shutdown = h.app.shutdown.clone();

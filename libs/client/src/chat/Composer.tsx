@@ -1,3 +1,4 @@
+import { sideInputId } from "../app/focusPrompt";
 import { setInstalled, useAgents, useProviderName } from "../agents/agents";
 import { detectedAction, type DetectedAgent, localAgent } from "../platform/agentRegistry";
 import { ModelEffort, ModelPicker, modelSummary, type PickerVisibility } from "./ModelPicker";
@@ -472,7 +473,7 @@ export function Composer({
   const dictation = useDictation((s) => s.enabled);
   const configureAgents = capabilities.configureAgents && onAgents;
   const [folderPicker, setFolderPicker] = useState<Thread>();
-  const inputId = secondary ? "side-prompt" : "prompt";
+  const inputId = secondary ? sideInputId(id) : "prompt";
   const { images } = chat;
   const { attach, reading, recovery } = useAttachments(thread, images);
   const editor = usePromptEditor(thread, images, inputId);

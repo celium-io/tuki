@@ -38,6 +38,7 @@ pub(in crate::runtime) struct Previous {
     local_waits: HashMap<String, String>,
     main: Transcript,
     side: Transcript,
+    other_side: Transcript,
     jobs_revision: Option<u64>,
     apps_revision: Option<String>,
     resource_revision: Option<String>,
@@ -127,7 +128,7 @@ impl Previous {
         before: usize,
         all: bool,
     ) -> Result<()> {
-        let transcript = [&mut self.main, &mut self.side]
+        let transcript = [&mut self.main, &mut self.side, &mut self.other_side]
             .into_iter()
             .find(|page| {
                 page.selected == id
@@ -534,15 +535,14 @@ impl Hub {
             if !meta.draft_files.is_empty() {
                 summary["draftFiles"] = json!(meta.draft_files);
             }
+            let open = id == &v.selected || v.watching.iter().flatten().any(|side| side == id);
             if let Some(origin) = summary.get_mut("forkOrigin").and_then(Value::as_object_mut) {
                 let source = origin.get("threadId").and_then(Value::as_str);
-                if (id != &v.selected && v.watching.as_ref() != Some(id))
-                    || !source.is_some_and(|key| d.threads.contains_key(key))
-                {
+                if !open || !source.is_some_and(|key| d.threads.contains_key(key)) {
                     origin.remove("excerpt");
                 }
             }
-            if id != &v.selected && v.watching.as_ref() != Some(id) {
+            if !open {
                 summary.as_object_mut().unwrap().remove("quotaPause");
             } else if summary["quotaPause"].is_object() {
                 summary["quotaPause"]["blocked"] = json!(thread.quota_blocked());
@@ -657,15 +657,23 @@ impl Hub {
             }
         }
         view.main = prev.main.patch(&d, t, true, phone, workspace);
-        if let Some(side) = v.watching.as_ref().and_then(|id| d.threads.get(id))
-            && side.composer.is_none()
-            && side.meta.id != v.selected
-            && side.meta.fields["archived"] != true
+        for ((transcript, patch), watch) in [
+            (&mut prev.side, &mut view.side),
+            (&mut prev.other_side, &mut view.other_side),
+        ]
+        .into_iter()
+        .zip(&mut v.watching)
         {
-            view.side = Some(prev.side.patch(&d, side, false, phone, workspace));
-        } else {
-            v.watching = None;
-            prev.side = Transcript::default();
+            if let Some(side) = watch.as_ref().and_then(|id| d.threads.get(id))
+                && side.composer.is_none()
+                && side.meta.id != v.selected
+                && side.meta.fields["archived"] != true
+            {
+                *patch = Some(transcript.patch(&d, side, false, phone, workspace));
+            } else {
+                *watch = None;
+                *transcript = Transcript::default();
+            }
         }
         if !phone && let Some(changes) = &view.threads {
             for id in changes.keys() {
@@ -680,7 +688,7 @@ impl Hub {
             }
         }
         let open: Vec<_> = std::iter::once(&v.selected)
-            .chain(&v.watching)
+            .chain(v.watching.iter().flatten())
             .cloned()
             .collect();
         if let Some((_, visible, _)) = d
