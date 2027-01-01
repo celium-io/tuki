@@ -102,6 +102,7 @@ const illustratedSections: Record<string, string[]> = {
     "review-and-merge",
   ],
   "guides/usage": ["resume-after-a-usage-limit"],
+  "guides/terminal": ["run-tests-beside-a-diff", "copy-and-search-output"],
   "guides/side-chats": [
     "ask-a-side-question",
     "bring-the-answer-back",

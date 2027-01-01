@@ -234,7 +234,8 @@ function TerminalSession({
       } else {
         resize(terminal, fit);
       }
-      if (hidden) terminal.focus();
+      // Keyboard navigation through a merged strip must retain the next arrow key.
+      if (hidden && !document.activeElement?.matches(".panel-tab")) terminal.focus();
       hidden = false;
     });
     observer.observe(container);
