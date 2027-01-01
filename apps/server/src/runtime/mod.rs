@@ -116,6 +116,7 @@ impl Drop for RemoteTask {
 struct Data {
     jobs: Arc<Jobs>,
     apps_revision: String,
+    source_access: Arc<()>,
     app_builder: Option<apps::BuilderTurn>,
     app_chats: HashMap<apps::ChatKey, apps::Turn>,
     resource_revision: String,

@@ -84,6 +84,7 @@ replies!(
 );
 
 replies!(AppReply, AppReplies {
+    Source: Box<AppSourcePage>,
     #[ts(as = "BuilderReplies")]
     Builder: BuilderReply,
     List: Vec<AppSummary>,
