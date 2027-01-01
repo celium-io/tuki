@@ -88,6 +88,17 @@ for (const client of ["desktop", "web"]) {
             [82, 82, 91],
             [82, 82, 91],
           ]);
+        await button(page, "Mark area").click();
+        const area = button(page, "Select an area");
+        await expect(area).toBeFocused();
+        await area.press("Enter");
+        await area.press("ArrowRight");
+        await area.press("ArrowDown");
+        await area.press("Enter");
+        await expect(note).toBeVisible();
+        await button(page, "Cancel").click();
+        await expect(button(page, "Mark area")).toBeFocused();
+        await expect(other.locator(".attachment")).toHaveCount(1);
       } finally {
         site.close();
         site.closeAllConnections();

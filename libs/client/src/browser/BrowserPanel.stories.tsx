@@ -636,6 +636,7 @@ function CaptureDraft(props: React.ComponentProps<typeof BrowserPanel>) {
           tab={tab.id}
           shot={{ data: chart().toDataURL().split(",")[1]!, view: "visits" }}
           revision="visits"
+          surface={{ width: 390, height: 200, masks: [] }}
           stale={false}
           zoom={1}
           add={async (text, crop) => {

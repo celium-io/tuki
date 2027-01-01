@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { BrowserElement, BrowserShot, PromptImage } from "@tuki/protocol";
+import type { BrowserElement, BrowserShot, BrowserSurface, PromptImage } from "@tuki/protocol";
 import { useDiscard } from "../host/editorDrafts";
 import { browser } from "./client";
 
@@ -48,6 +48,8 @@ async function markedCrop(shot: BrowserShot, element: BrowserElement) {
 
 export function ElementReview({
   tab,
+  area = false,
+  surface,
   shot,
   revision,
   stale,
@@ -56,6 +58,8 @@ export function ElementReview({
   close,
 }: {
   tab: string;
+  area?: boolean;
+  surface: BrowserSurface;
   shot: BrowserShot;
   revision: string;
   stale: boolean;
@@ -65,6 +69,8 @@ export function ElementReview({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [point, setPoint] = useState<Point>({ x: 0.5, y: 0.5 });
+  const [corner, setCorner] = useState<Point>();
+  const press = useRef<Point | undefined>(undefined);
   const [hover, setHover] = useState<BrowserElement | null>(null);
   const [choice, setChoice] = useState<Selection>();
   const [note, setNote] = useState("");
@@ -86,7 +92,7 @@ export function ElementReview({
     return () => node.close();
   }, []);
   useEffect(() => {
-    if (choice || busy || outdated) return;
+    if (area || choice || busy || outdated) return;
     let stale = false;
     const timer = window.setTimeout(() => {
       void browser.element(tab, point.x, point.y).then(
@@ -104,7 +110,7 @@ export function ElementReview({
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [tab, point, choice, busy, outdated, revision]);
+  }, [area, tab, point, choice, busy, outdated, revision]);
   const context =
     choice &&
     choice.element.kind +
@@ -115,14 +121,51 @@ export function ElementReview({
       " CSS px · " +
       Math.round(zoom * 100) +
       "% zoom";
-  async function select(at: Point) {
+  function rectangle(from: Point, to: Point): BrowserElement {
+    const { width, height } = surface;
+    return {
+      kind: "Area",
+      key: "area",
+      width,
+      height,
+      left: Math.floor(Math.min(from.x, to.x) * width),
+      top: Math.floor(Math.min(from.y, to.y) * height),
+      right: Math.ceil(Math.max(from.x, to.x) * width),
+      bottom: Math.ceil(Math.max(from.y, to.y) * height),
+    };
+  }
+  const outline = corner ? rectangle(corner, point) : hover;
+  function position(
+    event: React.PointerEvent<HTMLButtonElement> | React.MouseEvent<HTMLButtonElement>,
+  ) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const clamp = (n: number) => Math.max(0, Math.min(0.99999, n));
+    return {
+      x: clamp((event.clientX - rect.left) / rect.width),
+      y: clamp((event.clientY - rect.top) / rect.height),
+    };
+  }
+  async function select(at: Point, from = corner) {
     if (busy || outdated) return;
+    if (area && !choice && !from) {
+      setCorner(at);
+      setPoint(at);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const hit = await browser.element(tab, at.x, at.y);
       if (!dialog.current?.open || !currentReview.current) return;
-      const element = hit.element;
+      const element = area ? (choice?.element ?? rectangle(from!, at)) : hit.element;
+      if (
+        area &&
+        element &&
+        (element.right - element.left < 8 || element.bottom - element.top < 8)
+      ) {
+        setError("Choose a larger area. Select two corners at least 8 pixels apart.");
+        return;
+      }
       if (
         hit.revision !== revision ||
         (choice && JSON.stringify(element) !== JSON.stringify(choice.element))
@@ -163,7 +206,7 @@ export function ElementReview({
   return (
     <dialog
       className="bp-feedback"
-      aria-label="Comment on element"
+      aria-label={area ? "Mark area" : "Comment on element"}
       ref={dialog}
       onKeyDown={(event) => event.stopPropagation()}
       onCancel={(event) => {
@@ -172,7 +215,7 @@ export function ElementReview({
       }}
     >
       <header>
-        <strong>Comment on element</strong>
+        <strong>{area ? "Mark area" : "Comment on element"}</strong>
         <span>Private until added to the draft</span>
       </header>
       {choice ? (
@@ -195,20 +238,36 @@ export function ElementReview({
       ) : (
         <>
           <p id="pick-help">
-            Select on the frozen page, or use the arrow keys and Enter. Escape cancels.
+            {area
+              ? "Drag a box or select two corners. Use the arrow keys and Enter for each corner."
+              : "Select on the frozen page, or use the arrow keys and Enter."}{" "}
+            Escape cancels.
           </p>
           <button
             type="button"
             disabled={outdated}
             className="bp-pick"
-            aria-label="Select an element"
+            aria-label={area ? "Select an area" : "Select an element"}
             aria-describedby="pick-help"
+            style={{ touchAction: area ? "none" : undefined }}
+            onPointerDown={(event) => {
+              if (!area || !event.isPrimary || event.button !== 0 || busy) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              const at = position(event);
+              press.current = corner;
+              setCorner(corner ?? at);
+              setPoint(at);
+            }}
             onPointerMove={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              setPoint({
-                x: (event.clientX - rect.left) / rect.width,
-                y: (event.clientY - rect.top) / rect.height,
-              });
+              if (event.isPrimary) setPoint(position(event));
+            }}
+            onPointerCancel={() => setCorner(undefined)}
+            onPointerUp={(event) => {
+              if (!area || !event.isPrimary || event.button !== 0 || !corner) return;
+              const at = position(event);
+              const box = rectangle(corner, at);
+              if (press.current || box.right - box.left >= 8 || box.bottom - box.top >= 8)
+                void select(at);
             }}
             onKeyDown={(event) => {
               const dx = Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft");
@@ -223,26 +282,18 @@ export function ElementReview({
               });
             }}
             onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              void select(
-                event.detail
-                  ? {
-                      x: (event.clientX - rect.left) / rect.width,
-                      y: (event.clientY - rect.top) / rect.height,
-                    }
-                  : point,
-              );
+              if (!event.detail || !area) void select(event.detail ? position(event) : point);
             }}
           >
             <img draggable={false} alt="" src={"data:image/png;base64," + shot.data} />
-            {hover && (
+            {outline && (
               <span
                 className="bp-highlight"
                 style={{
-                  left: (hover.left / hover.width) * 100 + "%",
-                  top: (hover.top / hover.height) * 100 + "%",
-                  width: ((hover.right - hover.left) / hover.width) * 100 + "%",
-                  height: ((hover.bottom - hover.top) / hover.height) * 100 + "%",
+                  left: (outline.left / outline.width) * 100 + "%",
+                  top: (outline.top / outline.height) * 100 + "%",
+                  width: ((outline.right - outline.left) / outline.width) * 100 + "%",
+                  height: ((outline.bottom - outline.top) / outline.height) * 100 + "%",
                 }}
               />
             )}
@@ -251,7 +302,15 @@ export function ElementReview({
               style={{ left: point.x * 100 + "%", top: point.y * 100 + "%" }}
             />
           </button>
-          <p role="status">{busy ? "Checking selection…" : (hover?.kind ?? "Choose an element")}</p>
+          <p role="status">
+            {busy
+              ? "Checking selection…"
+              : area
+                ? corner
+                  ? "Choose the opposite corner"
+                  : "Choose the first corner"
+                : (hover?.kind ?? "Choose an element")}
+          </p>
         </>
       )}
       {outdated ? (
@@ -263,6 +322,17 @@ export function ElementReview({
         <button disabled={saving} onClick={() => guard.confirm(close)}>
           Cancel
         </button>
+        {area && corner && !choice && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              setCorner(undefined);
+              setError("");
+            }}
+          >
+            Start over
+          </button>
+        )}
         {choice && (
           <button
             className="bp-add"
