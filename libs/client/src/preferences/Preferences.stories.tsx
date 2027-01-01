@@ -1,4 +1,9 @@
 import { useState } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { ModelMenu, ModelMenuContent } from "../chat/ModelMenu";
+import { NewThreadAccess } from "./AgentAccess";
+import { DefaultModel } from "./DefaultModel";
+import { OpenSettings, SettingsLink, SettingsText } from "./SettingsLink";
 import { PreferencesPage } from "./PreferencesPage";
 import type { Page } from "../app/Navigation";
 import { expect, fn, spyOn, waitFor, within } from "storybook/test";
@@ -153,12 +158,25 @@ export const NotificationsUnavailable = meta.story({
   },
 });
 
+function SearchStory() {
+  const [page, setPage] = useState<Page>("settings");
+  return <PreferencesPage page={page} onPage={setPage} onClose={() => {}} />;
+}
+
 export const SearchSettings = meta.story({
-  render: function SearchStory() {
-    const [page, setPage] = useState<Page>("settings");
-    return <PreferencesPage page={page} onPage={setPage} onClose={() => {}} />;
-  },
-  play: async ({ canvas, userEvent }) => {
+  render: () => <SearchStory />,
+  play: async ({ mount, userEvent }) => {
+    const open = fn();
+    const links = await mount(
+      <OpenSettings.Provider value={open}>
+        <SettingsLink page="threads">Choose a model</SettingsLink>
+        <SettingsText text="See Settings -> Providers." />
+      </OpenSettings.Provider>,
+    );
+    await userEvent.click(links.getByRole("link", { name: "Choose a model" }));
+    await userEvent.click(links.getByRole("link", { name: "Providers & accounts" }));
+    await expect(open.mock.calls).toEqual([["threads"], ["providers"]]);
+    const canvas = await mount(<SearchStory />);
     const input = canvas.getByRole("searchbox", { name: "Search settings" });
     await userEvent.type(input, "zzzz");
     await expect(canvas.getByText("No matching settings")).toBeVisible();
@@ -520,7 +538,29 @@ export const UnavailableDefault = meta.story({
     usePreferences.setState({ provider: "claude" });
     return () => useAgents.setState(agents, true);
   },
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ mount, userEvent, args }) => {
+    const inherit = fn();
+    await mount(
+      <Popover.Root defaultOpen>
+        <ModelMenuContent aria-label="Project model">
+          <ModelMenu
+            providers={[]}
+            project={atlas}
+            provider="claude"
+            inherit={{ label: "Codex", onSelect: inherit }}
+            onSelect={fn()}
+            onProvider={fn()}
+            onClose={fn()}
+          />
+        </ModelMenuContent>
+      </Popover.Root>,
+    );
+    const menu = within(
+      await within(document.body).findByRole("dialog", { name: "Project model" }),
+    );
+    await userEvent.click(menu.getByRole("option", { name: /Inherit.*Codex/ }));
+    await expect(inherit).toHaveBeenCalledOnce();
+    const canvas = await mount(<Settings {...args} />);
     const control = canvas.getByLabelText(/Default model/);
     await expect(control).toHaveTextContent("Claude Code · Agent default (unavailable)");
     await userEvent.click(control);
@@ -610,7 +650,18 @@ export const NoAgents = meta.story({
     setInstalled(localHost, [], []);
     return () => useAgents.setState(previous, true);
   },
-  play: async ({ canvas }) => {
+  play: async ({ mount, args }) => {
+    const defaults = await mount(
+      <>
+        <DefaultModel />
+        <NewThreadAccess />
+      </>,
+    );
+    await expect(defaults.getByLabelText("Default model")).toBeDisabled();
+    await expect(defaults.getByLabelText("Workspace tools for new threads")).toBeEnabled();
+    await expect(defaults.getByLabelText("Browser control for new threads")).toBeEnabled();
+    const canvas = await mount(<Settings {...args} />);
+    await expect(canvas.getByRole("heading", { name: "Recovery" })).toBeVisible();
     const provider = canvas.getByLabelText(/Default model/);
     await expect(provider).toBeDisabled();
     await expect(provider).toHaveTextContent("No agents enabled");
