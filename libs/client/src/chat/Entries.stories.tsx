@@ -101,6 +101,28 @@ export const Output = meta.story({
   },
 });
 export const NestedAgent = meta.story({
+  beforeEach() {
+    useChats.setState({
+      chats: {
+        demo: {
+          ...chat,
+          activity: [
+            {
+              kind: "subagent",
+              position: child.position,
+              run: "review-run",
+              title: "Tests",
+              startedAt: Date.now(),
+              output: "",
+              background: false,
+              truncated: false,
+              cancellable: true,
+            },
+          ],
+        },
+      },
+    });
+  },
   decorators: [transcript],
   render: () => (
     <Message
@@ -132,7 +154,7 @@ export const NestedAgent = meta.story({
     await expect(canvas.getByText("Download text/plain")).toBeVisible();
     await userEvent.click(canvas.getByText("Stop subagent"));
     await expect(request).toHaveBeenCalledWith(
-      threadCommand({ type: "cancelChild", sessionId: "worker" }),
+      threadCommand({ type: "stopWork", run: "review-run" }),
     );
   },
 });
@@ -602,6 +624,7 @@ export const DirectedMessage = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByText(/Reviewer.*Author/));
     await expect(canvas.getByRole("img", { name: "Agent attachment" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Preview Agent attachment" })).toBeEnabled();
     await expect(canvas.getByText(/Please verify the migration/)).toBeVisible();
   },
 });
@@ -734,6 +757,9 @@ export const Media = meta.story({
   ),
   play: async ({ canvas, canvasElement }) => {
     const image = canvas.getByRole("img", { name: "Agent attachment" });
+    await expect(canvas.getByRole("button", { name: "Preview Agent attachment" })).toContainElement(
+      image,
+    );
     await expect(image.getAttribute("src")).toMatch(/^data:image\/png;base64,iVBOR/);
     const audio = canvasElement.querySelector("audio");
     await expect(audio).toHaveAttribute("controls");
@@ -772,6 +798,7 @@ export const HistoricalChild = meta.story({
     await expect(canvas.queryByText("Reasoning")).toBeNull();
     await expect(canvas.queryByText(/Background work/)).toBeNull();
     await expect(canvas.queryByText(/Commands/)).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Preview application/pdf" })).toBeEnabled();
     await expect(canvas.getByText("Download application/pdf")).toHaveAttribute(
       "href",
       "data:application/pdf;base64,JVBERg==",

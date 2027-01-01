@@ -124,9 +124,9 @@ for (const client of ["desktop", "web"]) {
           [180, 83, 9],
         ];
         for (const [index, color] of colors.entries()) {
-          const crop = button(other, "Remove image, " + (index + 1) + ". Button.png").locator(
-            "img",
-          );
+          const name = index + 1 + ". Button.png";
+          await expect(button(other, "Remove image, " + name)).toBeVisible();
+          const crop = button(other, "Preview " + name).locator("img");
           await expect(crop).toBeVisible();
           await expect
             .poll(() =>

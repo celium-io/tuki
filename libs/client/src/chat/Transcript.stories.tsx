@@ -252,6 +252,9 @@ export const RichText = meta.story({
       ).toHaveAttribute("aria-disabled", "true");
       await userEvent.click(menu.getByRole("menuitem", { name: "Open in sidebar browser" }));
       await expect(open).toHaveBeenCalledWith("https://example.org/guide");
+      await expect(
+        canvas.getByRole("button", { name: "File actions for src/app.ts" }),
+      ).toBeEnabled();
       await userEvent.click(canvas.getByRole("link", { name: "source" }));
       await expect(chooseFile).toHaveBeenCalledWith("src/app.ts");
       await expect(open).toHaveBeenCalledTimes(1);

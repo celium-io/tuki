@@ -112,6 +112,7 @@ const illustratedSections: Record<string, string[]> = {
   "guides/queue": [
     "change-waiting-messages",
     "steer-the-current-turn",
+    "follow-a-running-command",
     "resolve-uncertain-delivery",
   ],
   "guides/threads": [

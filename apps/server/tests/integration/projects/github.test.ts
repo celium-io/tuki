@@ -166,6 +166,18 @@ test("issues, PRs and workflows use the reviewed data and reject stale operation
       ["created", "pull", title, "https://github.com/example/project/pull/12"],
     ],
   );
+  const linked = (await github(id, { type: "project" })).links.find(
+    (l) => l.kind === "pull" && l.id === "12",
+  );
+  assert.ok(linked);
+  assert.equal(linked.watching, false);
+  await github(id, {
+    type: "link",
+    kind: "pull",
+    id: "12",
+    mode: "remove",
+    revision: linked.revision,
+  });
   await write(update);
   await write({ type: "comment", id: "12", body });
   await write(review);

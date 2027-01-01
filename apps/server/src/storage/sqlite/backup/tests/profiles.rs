@@ -20,6 +20,7 @@ pub(super) fn recording() -> Result<(Fixture, Sqlite, String)> {
     };
     assert!(
         db.execute(SaveConversation {
+            pull_wake: None,
             fork: None,
             folder: None,
             thread,

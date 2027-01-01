@@ -1,3 +1,6 @@
+import { Elapsed, StopJob, useLiveJob } from "./LiveWork";
+import { DocumentAttachment } from "../media/DocumentAttachment";
+import { Media } from "../media/Media";
 import { SettingsText } from "../preferences/SettingsLink";
 import { recoverable } from "../host/recovery";
 import stripAnsi from "strip-ansi";
@@ -38,8 +41,7 @@ import {
   wakeLabel,
   childMessages,
   imageUrl,
-  isTranscriptImage,
-  inCurrentSession,
+  playable,
   promptParts,
   documentLabel,
   type UserPrompt,
@@ -293,20 +295,6 @@ function patchHeaders(text: string, workspace?: string) {
   );
 }
 
-function Elapsed({ start }: { start: number }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const seconds = Math.max(0, Math.floor((now - start) / 1000));
-  return (
-    <small aria-label="Elapsed time">
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-    </small>
-  );
-}
-
 function AgentReport({ text, onFile }: { text: string; onFile?: (path: string) => void }) {
   const footer = text.match(/(?:^|\n)agentId:\s*\S+\s*\(use SendMessage[^\n]*\)\s*$/i);
   const body = footer ? text.slice(0, footer.index) : text;
@@ -336,6 +324,11 @@ export function ToolCall({
 }) {
   const workspace = useChats((state) => state.threads[entry.threadId]?.workspace);
   const [expanded, setExpanded] = useState(false);
+  const job = useLiveJob(
+    entry.threadId,
+    entry.position,
+    entry.type === "tool" ? "hosted" : entry.kind === "terminal" ? "terminal" : "tool",
+  );
   const toolStatus = linked && linked.status !== "completed" ? linked.status : undefined;
   const status =
     entry.status.replaceAll("_", " ") +
@@ -345,7 +338,8 @@ export function ToolCall({
   const split = tool?.hasInput ? text.indexOf("\n") : -1;
   const input = tool?.hasInput ? text.slice(0, split < 0 ? undefined : split) : "";
   const output = tool?.hasInput ? (split < 0 ? "" : text.slice(split + 1)) : text;
-  const detail = linked && output === "Terminal " + entry.id ? "" : output;
+  const detail =
+    linked && output === "Terminal " + entry.id ? "" : job && !linked ? job.output : output;
   const title = toolTitle(entry.title, workspace);
   const patch = tool?.hasDiff || /^@@ -\d+/m.test(detail);
   const report = /^agentId:.*SendMessage/im.test(detail);
@@ -377,7 +371,10 @@ export function ToolCall({
           {entry.type === "work" && entry.kind === "terminal" && (
             <ToolOutput text={entry.title} label="Command" />
           )}
-          {linked && entry.type === "work" && <ToolOutput text={entry.text} label="Output" />}
+          {job?.truncated && <small>Showing latest output</small>}
+          {linked && entry.type === "work" && (
+            <ToolOutput text={job?.output ?? entry.text} label="Output" />
+          )}
           {detail &&
             (patch ? (
               <PatchExcerpt label="Changes" text={patchHeaders(detail, workspace)} />
@@ -392,12 +389,14 @@ export function ToolCall({
               <ToolOutput text={input} label="Input" />
             </details>
           )}
-          {!text && !entry.attachments?.length && !linked && <small>No additional output.</small>}
+          {!text && !job?.output && !entry.attachments?.length && !linked && (
+            <small>No additional output.</small>
+          )}
           {linked?.attachments.map((file, i) => (
-            <Attachment key={"tool" + i} file={file} />
+            <Attachment key={"tool" + i} file={file} group={linked?.attachments} />
           ))}
           {entry.attachments?.map((file, i) => (
-            <Attachment key={i} file={file} />
+            <Attachment key={i} file={file} group={entry.attachments} />
           ))}
         </>
       )}
@@ -491,10 +490,23 @@ function RemoteThreadLink({ host, threadId }: { host: string; threadId: string }
   );
 }
 
-function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
+function Attachment({
+  file,
+  group,
+}: {
+  file: import("@tuki/protocol").PromptImage;
+  group?: readonly import("@tuki/protocol").PromptImage[];
+}) {
   const host = useHost();
-  if (isTranscriptImage(file.mimeType))
-    return <img style={{ maxWidth: "100%" }} src={imageUrl(file)} alt="Agent attachment" />;
+  if (file.stored) return <span>{file.name || file.mimeType}</span>;
+  if (playable(file))
+    return (
+      <Media
+        file={file}
+        group={group}
+        alt={file.name || (file.mimeType.startsWith("video/") ? "Agent video" : "Agent attachment")}
+      />
+    );
   if (/^audio\/(wav|mpeg|ogg|webm|mp4)$/.test(file.mimeType))
     return <audio controls src={imageUrl(file)} />;
   if (
@@ -505,45 +517,35 @@ function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
     const extension =
       file.mimeType === "application/pdf" ? "pdf" : file.mimeType === "text/csv" ? "csv" : "txt";
     return (
-      <a
-        download={"attachment." + extension}
-        href={imageUrl(file)}
-        onClick={(event) => {
-          if (!host.platform.saveAttachment) return;
-          event.preventDefault();
-          void host.platform
-            .saveAttachment(extension, file.data)
-            .catch((error) => host.report(error));
-        }}
-      >
-        Download {file.mimeType}
-      </a>
+      <>
+        <DocumentAttachment file={file} />
+        <a
+          download={"attachment." + extension}
+          href={imageUrl(file)}
+          onClick={(event) => {
+            if (!host.platform.saveAttachment) return;
+            event.preventDefault();
+            void host.platform
+              .saveAttachment(extension, file.data)
+              .catch((error) => host.report(error));
+          }}
+        >
+          Download {file.mimeType}
+        </a>
+      </>
     );
   }
   return <small>Unsupported attachment ({file.mimeType})</small>;
 }
 function StopWork({ entry }: { entry: Work }) {
-  const host = useHost();
-  const { cancelWork } = useChatActions();
-  const live = useChats(
-    (s) =>
-      inCurrentSession(s.threads[entry.threadId], entry) &&
-      s.chats[entry.threadId]?.liveWork?.some(
-        ([owner, kind, id]) => owner === entry.owner && kind === entry.kind && id === entry.id,
-      ),
+  const job = useLiveJob(
+    entry.threadId,
+    entry.position,
+    entry.kind === "terminal" ? "terminal" : "tool",
   );
-  return (
-    <>
-      {host.platform.capabilities.controlSessions && live && entry.cancellable && (
-        <button
-          className="soft-btn"
-          onClick={() => cancelWork(entry.threadId, entry.owner, entry.kind, entry.id)}
-        >
-          Stop {entry.kind}
-        </button>
-      )}
-    </>
-  );
+  return job && !job.background ? (
+    <StopJob key={job.run} job={job} threadId={entry.threadId} inline />
+  ) : null;
 }
 function ChildActivity({
   entry,
@@ -552,13 +554,7 @@ function ChildActivity({
   entry: Extract<Entry, { type: "subagent" }>;
   onFile?: (path: string) => void;
 }) {
-  const host = useHost();
-  const { cancelChild } = useChatActions();
-  const active = useChats(
-    (s) =>
-      inCurrentSession(s.threads[entry.threadId], entry) &&
-      s.chats[entry.threadId]?.liveChildren?.includes(entry.sessionId),
-  );
+  const job = useLiveJob(entry.threadId, entry.position, "subagent");
   return (
     <details className="agent-detail">
       <summary>
@@ -583,7 +579,7 @@ function ChildActivity({
       )}
       {entry.transcript && <AgentReport text={entry.transcript} onFile={onFile} />}
       {entry.attachments?.map((file, i) => (
-        <Attachment key={i} file={file} />
+        <Attachment key={i} file={file} group={entry.attachments} />
       ))}
       {childMessages(entry).map(({ key, label, text, attachments }) => (
         <div key={key}>
@@ -591,18 +587,13 @@ function ChildActivity({
           {label && !text && !!attachments.length && " "}
           {text && <AgentReport text={text} onFile={onFile} />}
           {attachments.map((file, i) => (
-            <Attachment key={i} file={file} />
+            <Attachment key={i} file={file} group={attachments} />
           ))}
         </div>
       ))}
-      {host.platform.capabilities.controlSessions &&
-        active &&
-        entry.cancellable &&
-        entry.state !== "Idle" && (
-          <button className="soft-btn" onClick={() => cancelChild(entry.threadId, entry.sessionId)}>
-            Stop subagent
-          </button>
-        )}
+      {job && !job.background && (
+        <StopJob key={job.run} job={job} threadId={entry.threadId} inline />
+      )}
     </details>
   );
 }
@@ -780,7 +771,7 @@ export const Message = memo(function Message({
                 <summary>Agent details</summary>
                 <ToolOutput text={entry.text} />
                 {entry.attachments.map((file, i) => (
-                  <Attachment key={i} file={file} />
+                  <Attachment key={i} file={file} group={entry.attachments} />
                 ))}
               </details>
             )}
@@ -808,7 +799,9 @@ export const Message = memo(function Message({
               : (route ?? [entry.owner, entry.title].filter(Boolean).join(" / "))}
           </summary>
           {entry.type === "activity" &&
-            entry.attachments?.map((file, i) => <Attachment key={i} file={file} />)}
+            entry.attachments?.map((file, i) => (
+              <Attachment key={i} file={file} group={entry.attachments} />
+            ))}
           {route && entry.type === "activity" ? (
             <>
               <AgentReport text={entry.text} onFile={onFile} />
@@ -821,7 +814,7 @@ export const Message = memo(function Message({
             <bdi className="plain-text">{entry.text}</bdi>
           )}
           {entry.type === "thought" &&
-            entry.images?.map((file, i) => <Attachment key={i} file={file} />)}
+            entry.images?.map((file, i) => <Attachment key={i} file={file} group={entry.images} />)}
         </details>
       );
     case "extension":
@@ -969,7 +962,7 @@ export const Message = memo(function Message({
           }
         >
           {entry.type === "agent" &&
-            entry.images?.map((file, i) => <Attachment key={i} file={file} />)}
+            entry.images?.map((file, i) => <Attachment key={i} file={file} group={entry.images} />)}
           {entry.type === "agent" ? (
             <Suspense
               fallback={
@@ -1002,10 +995,18 @@ export const Message = memo(function Message({
               {promptParts(entry, 0).map((part, i, parts) =>
                 typeof part === "string" ? (
                   <Fragment key={i}>{linkedText(part)}</Fragment>
-                ) : !part.stored && part.mimeType.startsWith("image/") ? (
-                  <img key={i} src={imageUrl(part)} alt={part.name || "Attachment " + (i + 1)} />
+                ) : playable(part) ? (
+                  <Media
+                    key={i}
+                    file={part}
+                    group={entry.images}
+                    alt={part.name || "Attachment " + (i + 1)}
+                  />
                 ) : (
-                  <bdi key={i}>{documentLabel(part, parts[i + 1])}</bdi>
+                  <Fragment key={i}>
+                    <bdi>{documentLabel(part, parts[i + 1])}</bdi>
+                    <DocumentAttachment file={part} />
+                  </Fragment>
                 ),
               )}
             </div>

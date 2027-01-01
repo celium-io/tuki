@@ -22,6 +22,21 @@ fn token() -> String {
     format!("{PREFIX}{}", uuid())
 }
 
+pub(crate) fn output_preview(text: &str) -> String {
+    // Keep one extra character to distinguish a clipped view from a complete one.
+    // Mask before clipping. Redaction can shorten the tail by an arbitrary amount.
+    let mut masked;
+    let clean = if text.contains(PREFIX) {
+        masked = text.to_owned();
+        redact_text(&mut masked, 0, &mut 0);
+        &masked
+    } else {
+        text
+    };
+    let start = clean.floor_char_boundary(clean.len().saturating_sub(8193));
+    clean[start..].to_owned()
+}
+
 // Providers may echo a live bearer in tool output, shell commands, approval
 // details or messages. Redact before projection, including historical replay.
 pub(crate) fn redact(value: &mut Value) {
@@ -73,7 +88,7 @@ pub(in crate::runtime) fn redact_event(event: &mut Value) {
 
 // Scan only new text and a possible prefix spanning the chunk boundary.
 // Retain a count of masked bytes, never the secret or a copy of its bearer.
-pub(in crate::runtime) fn redact_text(text: &mut String, previous: usize, remaining: &mut usize) {
+pub(crate) fn redact_text(text: &mut String, previous: usize, remaining: &mut usize) {
     fn body_len(s: &str, limit: usize) -> usize {
         s.bytes()
             .take(limit)

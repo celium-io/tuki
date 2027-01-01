@@ -1,4 +1,5 @@
-import { useState, useRef, useLayoutEffect } from "react";
+import { useMemo, useState, useRef, useLayoutEffect } from "react";
+import { Media } from "../media/Media";
 import { ArrowLeft } from "lucide-react";
 import type { BrowserShot, BrowserSurface, PromptImage } from "@tuki/protocol";
 import type { BrowserTab } from "../platform/browser";
@@ -50,13 +51,22 @@ function Comparison({
   attach: () => void;
   pending: boolean;
 }) {
+  const shots = useMemo(
+    () =>
+      [before, after].map((shot, index) => ({
+        mimeType: "image/png",
+        data: shot.data,
+        name: (index ? "After" : "Before") + " screenshot",
+      })),
+    [before, after],
+  );
   const [showAfter, setShowAfter] = useState(false);
   return (
     <section
       className="bp-comparison"
       aria-label="Screenshot comparison"
       onKeyDown={(event) => {
-        if (event.key === "Escape" && !pending) {
+        if (event.key === "Escape" && !event.defaultPrevented && !pending) {
           event.stopPropagation();
           close();
         }
@@ -79,12 +89,12 @@ function Comparison({
         </button>
       </div>
       <div className="bp-pair">
-        {[before, after].map((shot, index) => {
+        {shots.map((shot, index, group) => {
           const label = index === 0 ? "Before" : "After";
           return (
             <figure key={label} data-selected={showAfter === (index === 1)}>
               <figcaption>{label}</figcaption>
-              <img alt={label + " screenshot"} src={"data:image/png;base64," + shot.data} />
+              <Media file={shot} group={group} alt={label + " screenshot"} />
             </figure>
           );
         })}

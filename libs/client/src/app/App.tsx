@@ -1,3 +1,4 @@
+import { withReference } from "../workspace/FileActions";
 import { badgeKey, preferenceChange, readOption } from "../preferences/notificationOptions";
 import { OpenSettings } from "../preferences/SettingsLink";
 import { recoverable } from "../host/recovery";
@@ -656,9 +657,7 @@ function ConnectedWorkspace({
   function referenceFile(path: string, id = selected) {
     const target = panel.threads[id];
     if (!target) return;
-    const draft = target.draft.replace(/(^|\s)@$/, "$1");
-    const space = draft && !/\s$/.test(draft) ? " " : "";
-    setDraft(id, draft + space + "@" + JSON.stringify(path) + " ");
+    setDraft(id, withReference(target.draft, path));
     focusPrompt(id === selected ? undefined : id);
   }
   function exportChat() {

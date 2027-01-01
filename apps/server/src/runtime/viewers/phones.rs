@@ -321,6 +321,9 @@ fn workspace_allowed(
             query,
             WorkspaceQuery::Paths { .. }
                 | WorkspaceQuery::Files { .. }
+                | WorkspaceQuery::Part { .. }
+                | WorkspaceQuery::Archive { .. }
+                | WorkspaceQuery::Locate { .. }
                 | WorkspaceQuery::Document { .. }
                 | WorkspaceQuery::DiffVersion {
                     revision: tuki_protocol::FileRevision::Untracked,

@@ -8,7 +8,7 @@ import type { DetectedAgent } from "./agentRegistry";
 export interface ChatView extends ChatPatch<Entry> {
   chat?: Omit<
     Conversation,
-    "entries" | "commandGroups" | "queue" | "queueRevision" | "images" | "stash"
+    "activity" | "entries" | "commandGroups" | "queue" | "queueRevision" | "images" | "stash"
   >;
   outbox?: Pick<Conversation, "queue" | "queueRevision" | "images" | "stash">;
 }
@@ -48,6 +48,9 @@ export interface Native {
   openExternal(url: string): Promise<void>;
   chooseFolder(): Promise<string | undefined>;
   exportThread(content: string): Promise<MarkdownSave>;
+  copyImage?: import("./platform").Platform["copyImage"];
+  saveFile?: import("./platform").Platform["saveFile"];
+  localFiles?: import("./platform").Platform["localFiles"];
   saveAttachment?: import("./platform").Platform["saveAttachment"];
   visual(html: string): Promise<string>;
   releaseVisual(url: string): Promise<void>;

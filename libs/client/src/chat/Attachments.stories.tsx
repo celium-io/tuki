@@ -1,4 +1,9 @@
-import { expect, spyOn, within, waitFor } from "storybook/test";
+import { expect, fn, spyOn, within, waitFor } from "storybook/test";
+import { AreaSelection } from "../media/AreaSelection";
+import AttachmentContents from "../media/AttachmentContents";
+import { DocumentAttachment } from "../media/DocumentAttachment";
+import { Media } from "../media/Media";
+import { Picture } from "../media/Picture";
 import preview, { checked } from "../../.storybook/preview";
 import { App } from "../app/App";
 import { Composer } from "./Composer";
@@ -179,7 +184,9 @@ export const ShareFiles = meta.story({
     await userEvent.click(await openShare());
     await expect(canvas.getByLabelText("Destination thread")).toHaveFocus();
     await userEvent.tab({ shift: true });
-    await expect(canvas.getByRole("button", { name: /chart\.png/ })).toHaveFocus();
+    await expect(canvas.getByRole("button", { name: "Remove image, chart.png" })).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await expect(canvas.getByRole("button", { name: "Preview chart.png" })).toHaveFocus();
   },
 });
 export const ChangedAttachments = meta.story({
@@ -426,8 +433,71 @@ export const AttachmentReadFailure = meta.story({
     await expect(project).toBeEnabled();
   },
 });
-export const DraftAttachments = meta.story({
-  render: () => (
+export const PictureViewer = meta.story({
+  render: () => <ShareComposer />,
+  play: async ({ mount, userEvent }) => {
+    const broken = await mount(<Picture src="data:image/png;base64,AA==" name="broken.png" />);
+    await expect(await broken.findByRole("alert")).toHaveTextContent(
+      "Could not display this picture.",
+    );
+
+    const chart = { name: "chart.png", mimeType: "image/png", data: chartAttachment() };
+    const choose = fn();
+    const area = await mount(
+      <div style={{ position: "relative", width: 120, height: 64 }}>
+        <img alt="Visits" src={"data:image/png;base64," + chart.data} />
+        <AreaSelection label="Visits" choose={choose} />
+      </div>,
+    );
+    const target = area.getByRole("img").nextElementSibling as HTMLElement;
+    const { left, top } = target.getBoundingClientRect();
+    // Synthetic pointers have no browser capture session.
+    const capture = spyOn(target, "setPointerCapture").mockImplementation(noop);
+    await userEvent.pointer([
+      { target, keys: "[MouseLeft>]", coords: { x: left, y: top } },
+      { target, keys: "[/MouseLeft]", coords: { x: left + 60, y: top + 32 } },
+    ]);
+    capture.mockRestore();
+    await expect(choose).toHaveBeenCalledWith("Visits · (0%, 0%) to (50%, 50%)");
+
+    const gallery = await mount(
+      <Media
+        file={chart}
+        group={[
+          chart,
+          { ...chart, name: "stored.png", data: "", stored: { id: "stored", size: 12000000 } },
+          { ...chart, name: "week.png" },
+        ]}
+        alt="Visits"
+      />,
+    );
+    const open = gallery.getByRole("button", { name: "Preview Visits" });
+    await userEvent.click(open);
+    const viewer = within(await within(document.body).findByRole("dialog"));
+    await userEvent.click(viewer.getByRole("button", { name: "Next" }));
+    await expect(viewer.getByRole("heading")).toHaveTextContent("week.png");
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect(viewer.getByRole("heading")).toHaveTextContent("chart.png");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(open).toHaveFocus());
+
+    const canvas = await mount(<ShareComposer />);
+    const trigger = canvas.getByRole("button", { name: "Preview chart.png" });
+    await userEvent.click(trigger);
+    const dialog = await within(document.body).findByRole("dialog", { name: "chart.png" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));
+    await expect(within(dialog).getByRole("button", { name: /^Actual size,/ })).toHaveTextContent(
+      "140%",
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await expect(canvas.getByRole("button", { name: "Remove image, chart.png" })).toBeVisible();
+    await userEvent.click(trigger);
+    await expect(await within(document.body).findByRole("button", { name: "Save" })).toBeEnabled();
+  },
+});
+function DraftWithFiles() {
+  return (
     <Composer
       thread={{ ...thread, draft: "Check this" }}
       chat={{
@@ -440,8 +510,30 @@ export const DraftAttachments = meta.story({
       onFiles={noop}
       onAgents={noop}
     />
-  ),
-  play: async ({ canvas, userEvent }) => {
+  );
+}
+
+export const DraftAttachments = meta.story({
+  render: () => <DraftWithFiles />,
+  play: async ({ mount, userEvent }) => {
+    const file = { name: "notes.md", mimeType: "text/markdown", data: btoa("# Visits") };
+    const contents = await mount(<AttachmentContents file={file} />);
+    await userEvent.click(contents.getByText("View source"));
+    await expect(contents.getByText("# Visits")).toBeVisible();
+    await userEvent.click(contents.getByText("Show preview"));
+    await expect(contents.getByRole("heading", { name: "Visits" })).toBeVisible();
+    const stored = await mount(
+      <DocumentAttachment file={{ ...file, data: "", stored: { id: "stored", size: 1024 } }} />,
+    );
+    await expect(stored.queryByRole("button", { name: "Preview notes.md" })).toBeNull();
+    const attachment = await mount(<DocumentAttachment file={file} />);
+    const open = attachment.getByRole("button", { name: "Preview notes.md" });
+    await userEvent.click(open);
+    const dialog = within(await within(document.body).findByRole("dialog", { name: "notes.md" }));
+    await expect(await dialog.findByRole("heading", { name: "Visits" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(open).toHaveFocus());
+    const canvas = await mount(<DraftWithFiles />);
     await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
     await expect(request).toHaveBeenCalledWith(
       threadCommand({

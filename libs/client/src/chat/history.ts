@@ -8,6 +8,7 @@ export function commandText(name: string) {
 }
 
 export function wakeLabel(entry: Extract<Entry, { type: "user" }>) {
+  if (entry.wakeId?.startsWith("pull:")) return "Pull request follow-up";
   if (delegationNotice(entry) === "question") return "A delegated task needs input";
   const count = entry.wakeChildren?.length;
   return count
@@ -73,13 +74,13 @@ export function promptSearchText(entry: UserPrompt) {
   if (entry.continuation || !entry.images?.length) return entry.text;
   return promptParts(entry, 0)
     .map((part, i, parts) =>
-      typeof part === "string"
-        ? part
-        : !part.stored && part.mimeType.startsWith("image/")
-          ? ""
-          : documentLabel(part, parts[i + 1]),
+      typeof part === "string" ? part : playable(part) ? "" : documentLabel(part, parts[i + 1]),
     )
     .join("");
+}
+
+export function playable({ mimeType, stored }: Pick<PromptImage, "mimeType" | "stored">) {
+  return !stored && (isTranscriptImage(mimeType) || /^video\/(mp4|webm)$/.test(mimeType));
 }
 
 export function isTranscriptImage(mimeType: string) {

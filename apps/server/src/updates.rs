@@ -599,6 +599,13 @@ impl Updates {
         self.respond(id.clone(), None);
         Some(id)
     }
+    pub fn finish_turn(&mut self, host: &crate::host::Host) {
+        let mut linked = std::mem::take(&mut self.linked);
+        linked.retain(|id, _| host.owns_terminal(id));
+        self.clear();
+        self.linked = linked;
+    }
+
     pub fn clear(&mut self) {
         self.forms.clear();
         self.linked.clear();

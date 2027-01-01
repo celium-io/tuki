@@ -201,7 +201,7 @@ impl Setup {
 pub(super) const NO_INSTRUCTIONS: &str = "This agent does not support custom instructions. Check project instructions and Session setup.";
 
 pub(super) enum Command {
-    CancelWork(String, String, String),
+    CancelWork(String, String, String, std::time::Instant),
     Prompt {
         blocks: Vec<acp::ContentBlock>,
         verbatim: bool,
@@ -233,6 +233,7 @@ pub(super) enum ChildReport {
         // Parent announcements establish ownership. Direct reports require a known child.
         parent: Option<String>,
         update: Box<acp::SubagentUpdate>,
+        reported: std::time::Instant,
         background: Vec<String>,
     },
     Options(String, Vec<ConfigOption>),
@@ -247,6 +248,7 @@ pub(super) enum Event {
         background: Vec<String>,
     },
     Child(ChildReport),
+    Work(ServerMessage, std::time::Instant),
     Message(ServerMessage),
     LegacyConfig(Vec<ConfigOption>),
     ModeChanged(String),
@@ -286,7 +288,7 @@ async fn require_workspace(cwd: &std::path::Path) -> Result<(), Error> {
 pub(super) async fn run(
     mut launch: Launch,
     commands: mpsc::Receiver<Command>,
-    children: mpsc::Receiver<String>,
+    children: mpsc::Receiver<(String, std::time::Instant)>,
     events: mpsc::Sender<Event>,
 ) -> Result<(), Error> {
     if let Some(project) = launch.project_instructions.take() {
@@ -504,7 +506,7 @@ pub(super) async fn run(
                 let command=tokio::select! {
                     // The provider can exit after replying while its background work is still live.
                     ()=cx.peer.incoming_closed()=>return Err(Error::new(ErrorCode::INTERNAL_ERROR, failure::DISCONNECTED)),
-                    Some(child)=children.recv()=>{cx.peer.send_notification(acp::CancelNotification::new(child))?;continue}
+                    Some((child,_))=children.recv()=>{cx.peer.send_notification(acp::CancelNotification::new(child))?;continue}
                     item=commands.recv()=>match item { Some(c)=>c,None=>break }
                 };
                 let message = match command {
@@ -514,7 +516,9 @@ pub(super) async fn run(
                             return Err(Error::new(ErrorCode::INVALID_PARAMS, "This prompt can only be retried with ACP v2."));
                         }
                         if let Some(s) = &submission && !verbatim {
-                            crate::runtime::attachments::media_paths(&s.thread,&mut blocks,session.images,session.audio).await;
+                            crate::runtime::attachments::media_paths(
+                                &s.thread, &mut blocks, session.images, session.audio, session.resources,
+                            ).await;
                         }
                         let unsupported = if blocks.iter().any(|b| {
                             matches!(b, acp::ContentBlock::Audio(_)) && !session.audio

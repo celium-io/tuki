@@ -48,6 +48,12 @@ async function refreshJobs(page: Page) {
 }
 
 const fixtures: Record<string, Fixture> = {
+  "background-work": {
+    story: "workspace-client--background-after-idle",
+    crop: ".background-work",
+    width: 560,
+    margin: 12,
+  },
   "plan-steps": {
     story: "chat-message--plan",
     crop: ".plan",
