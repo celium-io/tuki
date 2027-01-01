@@ -155,6 +155,8 @@ test("nightlies compare the entire package against the last published preview", 
     ".github/quality/site-preview.ts",
     "apps/website/src/pages/index.astro",
     ".github/ISSUE_TEMPLATE/config.yml",
+    ".agents/skills/tuki-anti-patterns/SKILL.md",
+    ".agents/skills/tuki-anti-patterns/references/design.md",
     ".agents/skills/tuki-client/SKILL.md",
     "apps/mobile/README.md",
     "libs/packaging/README.md",
@@ -309,6 +311,8 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
   assert.deepEqual(change("apps/docs/tests/visuals.ts"), { ...staticOnly, sites: ["docs"] });
   assert.deepEqual(change(preview), { ...staticOnly, sites, coverage: "server" });
   for (const path of [
+    ".agents/skills/tuki-anti-patterns/SKILL.md",
+    ".agents/skills/tuki-anti-patterns/references/design.md",
     "AGENTS.md",
     "CLAUDE.md",
     "CONTRIBUTING.md",
@@ -343,6 +347,7 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
   );
   for (const path of [
     scripts + "unknown.ts",
+    ".agents/skills/tuki-anti-patterns/references/unknown.ts",
     "apps/docs/tests/unknown.ts",
     "OTHER.md",
     ".github/ISSUE_TEMPLATE/unknown.yml",
