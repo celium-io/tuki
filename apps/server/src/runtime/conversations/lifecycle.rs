@@ -189,6 +189,16 @@ impl Thread {
                     cmd = rx.recv() => {
                         let event = match cmd {
                             None => break,
+                            Some(Input::Deny { message, turn, note, reply }) => {
+                                let Some(hub) = weak.upgrade() else {break};
+                                let result = dispatch(message, &mut config, &mut session, access.as_ref());
+                                if matches!(result, None | Some(ServerMessage::PlanDeclined { .. })) {
+                                    hub.denied(&id,generation,turn,note,reply).await;
+                                } else {
+                                    let _ = reply.send(Err("This request ended before the note could be sent."));
+                                }
+                                result
+                            }
                             Some(Input::Control(cmd)) => {
                                 // A restored profile may name a project that is no longer open.
                                 // Check the actual startup payload after asynchronous preparation.
@@ -227,7 +237,7 @@ impl Thread {
                                     Some(ServerMessage::failure(FailureKind::Setup, REOPEN_FOLDERS))
                                 }
                             }
-                            Some(Input::Prompt { prompt, history, position, retry }) => {
+                            Some(Input::Prompt { mut prompt, history, position, retry }) => {
                                 let Some(agent) = session.as_mut() else { break };
                                 // Retry an unconfirmed message in the session that may have it.
                                 if retry.is_none() && let Some(hub) = weak.upgrade() {
@@ -252,8 +262,11 @@ impl Thread {
                                     if rx.is_closed() { break; }
                                 }
                                 let reply = if available {
-                                    let submission = Submission { position, retry, receipts: receipts.clone() };
-                                    agent.prompt(prompt, history, Some(submission))
+                                    let submission = Submission { thread:id.clone(), position, retry, receipts: receipts.clone() };
+                                    match crate::runtime::attachments::resolve(&id, &mut prompt.images).await {
+                                        Ok(()) => agent.prompt(prompt, history, Some(submission)),
+                                        Err(_) => Some(ServerMessage::error("An attached file is missing. Attach it again.")),
+                                    }
                                 } else {
                                     Some(ServerMessage::error(crate::project::UNAVAILABLE))
                                 };

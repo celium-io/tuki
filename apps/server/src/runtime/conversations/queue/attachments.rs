@@ -46,8 +46,11 @@ impl Thread {
             .chain(images)
             .map(|i| i.data.len())
             .sum();
-        if current.len() + images.len() > 8 || bytes > 12 * 1024 * 1024 {
-            return Err("Attach up to eight files totaling 9 MiB.".into());
+        if current.len() + images.len() > 8 {
+            return Err("Attach up to eight files.".into());
+        }
+        if bytes > 12 * 1024 * 1024 {
+            return Err("Inline attachments can total up to 9 MiB.".into());
         }
         current
             .iter()
@@ -89,6 +92,24 @@ impl Thread {
             self.outbox.suggestion = suggestion;
             self.meta.draft_files = files;
             return Err(error);
+        }
+        // A draft upload has its own copy. Never remove a file still in sent
+        // history (for example after recovering an interrupted prompt).
+        if let Some(file) = &image.image.stored
+            && !self.entries.iter().any(|entry| {
+                entry.fields["images"]
+                    .as_array()
+                    .is_some_and(|images| images.iter().any(|img| img["stored"]["id"] == file.id))
+            })
+            && !self.outbox.queue.iter().any(|p| {
+                p.prompt.images.iter().any(|img| {
+                    img.stored
+                        .as_ref()
+                        .is_some_and(|stored| stored.id == file.id)
+                })
+            })
+        {
+            crate::runtime::attachments::discard(&self.meta.id, &image.image).await;
         }
         Ok(())
     }

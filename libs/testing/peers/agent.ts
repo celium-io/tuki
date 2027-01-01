@@ -2,13 +2,24 @@
 import { createInterface } from "node:readline";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  fstatSync,
+  openSync,
+  readSync,
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { join, extname } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 const longCommand = "echo " + "sample ".repeat(112) + "; end-marker";
+const attachmentPath = /^\nAttached file(?: ".+")?: (.+)\n$/;
 const sideTrace = process.env.TUKI_TEST_SIDE_TRACE;
 function traceSide(event: object) {
   if (sideTrace) appendFileSync(sideTrace, JSON.stringify({ peer: process.pid, ...event }) + "\n");
@@ -260,10 +271,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       mimeType?: string;
       data?: string;
     }[] = params.prompt;
-    const text = blocks
-      .filter((b) => b.type === "text")
-      .map((b) => b.text)
-      .join("\n");
+    const parts = blocks.filter((b) => b.type === "text").map((b) => b.text ?? "");
+    const text = parts.join("\n");
     traceSide({ text });
     if (process.env.TUKI_TEST_WAKE_CHECKPOINT && text.startsWith("Tuki delegation ")) {
       const messageId = "wake-" + id;
@@ -861,6 +870,19 @@ for await (const line of createInterface({ input: process.stdin })) {
         rawOutput: JSON.stringify({ files: ["notes.txt", "README.md"] }),
       });
       say("Two files found.");
+    } else if (text.startsWith("Inspect uploaded file\n")) {
+      const path = parts.map((part) => attachmentPath.exec(part)?.[1]).find(Boolean);
+      assert.ok(path);
+      const handle = openSync(path, "r");
+      try {
+        const size = fstatSync(handle).size;
+        const bytes = Buffer.alloc(2);
+        assert.equal(readSync(handle, bytes, 0, 1, 0), 1);
+        assert.equal(readSync(handle, bytes, 1, 1, size - 1), 1);
+        say(["Opened", extname(path), size, bytes[0], bytes[1]].join(" "));
+      } finally {
+        closeSync(handle);
+      }
     } else if (text === "check payload") {
       say(
         blocks
@@ -1041,7 +1063,10 @@ for await (const line of createInterface({ input: process.stdin })) {
         arguments: { url: "https://example.invalid/" },
       });
       say(result.isError ? "Agent web access blocked" : "Agent tab opened");
-    } else say("Received: " + text);
+    } else {
+      // Echo the user's prose without adding a second set of filenames and host paths to chat.
+      say("Received: " + parts.filter((part) => !attachmentPath.test(part)).join("\n"));
+    }
     update({
       sessionUpdate: "usage_update",
       used: 650,
@@ -1129,7 +1154,13 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(pending, { stopReason: "end_turn" });
   }
   if (id === "report" && result) {
-    say("Report " + result.action + " " + JSON.stringify(result.content ?? null));
+    if (result.content?.heading?.endsWith?.(".png")) {
+      const [caption, path] = result.content.heading.split("\n");
+      assert.equal(caption, "Field map");
+      assert.equal(result.content.format, "list");
+      assert.equal(readFileSync(path).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      say("Opened the map screenshot for the list");
+    } else say("Report " + result.action + " " + JSON.stringify(result.content ?? null));
     reply(pending, { stopReason: "end_turn" });
   }
   if (id === "review-file") {

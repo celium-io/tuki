@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assignBinding, browserTakes, normalizeShortcut } from "./keys.ts";
 import { test } from "node:test";
 import { defaults, readBindings, shortcutIndex, reservedFor, bindingKey } from "./keys.ts";
 
@@ -35,4 +36,26 @@ test("remapping both halves of a swap never leaves a second owner", () => {
   assert.equal(reservedFor("Ctrl+C"), "Copy or interrupt");
   assert.equal(reservedFor("Ctrl+0"), "Reset zoom");
   assert.equal(reservedFor("Ctrl+Shift+0"), "Reset zoom");
+});
+
+test("a swap, replacement and reset resolve the displaced action explicitly", () => {
+  const swapped = assignBinding(defaults, "files", defaults.changes, true);
+  assert.equal(swapped.changes, defaults.files);
+  assert.equal(swapped.files, defaults.changes);
+  assert.deepEqual(assignBinding(swapped, "files", defaults.files, true), defaults);
+  assert.equal(assignBinding(defaults, "files", defaults.changes, false).changes, "");
+  assert.equal(normalizeShortcut("ctrl shift l"), normalizeShortcut("⇧⌘L"));
+  for (const key of ["Ctrl+Shift+I", "Ctrl+Shift+J", "Ctrl+Shift+M", "Ctrl+E"]) {
+    assert.equal(browserTakes(key, false), true);
+    assert.equal(browserTakes(key, true), true);
+  }
+  for (const key of ["Ctrl+,", "Ctrl+[", "Ctrl+]"]) {
+    assert.equal(browserTakes(key, false), false);
+    assert.equal(browserTakes(key, true), true);
+  }
+  assert.equal(browserTakes("Ctrl+Shift+O", false), true);
+  assert.equal(browserTakes("Ctrl+9", false), true);
+  assert.equal(browserTakes("Ctrl+N", true), false);
+  assert.equal(browserTakes("Ctrl+N", false), true);
+  assert.equal(browserTakes("Ctrl+/", false), false);
 });

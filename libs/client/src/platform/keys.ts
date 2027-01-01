@@ -50,6 +50,18 @@ export const ariaKeys = (keys: string, keyboard = here) =>
 
 // Workspace shortcuts use physical keys so changing the input language never disables them.
 export const commands = {
+  shortcuts: ["Keyboard shortcuts", "Ctrl+/"],
+  effort: ["Choose effort level", "Ctrl+Shift+L"],
+  approvals: ["Choose approval mode", "Ctrl+Shift+Y"],
+  thread1: ["Go to thread 1", "Ctrl+1"],
+  thread2: ["Go to thread 2", "Ctrl+2"],
+  thread3: ["Go to thread 3", "Ctrl+3"],
+  thread4: ["Go to thread 4", "Ctrl+4"],
+  thread5: ["Go to thread 5", "Ctrl+5"],
+  thread6: ["Go to thread 6", "Ctrl+6"],
+  thread7: ["Go to thread 7", "Ctrl+7"],
+  thread8: ["Go to thread 8", "Ctrl+8"],
+  thread9: ["Go to thread 9", "Ctrl+9"],
   search: ["Search threads, projects and commands", "Ctrl+K"],
   settings: ["Settings", "Ctrl+,"],
   usage: ["Usage", "Ctrl+U"],
@@ -143,6 +155,26 @@ export function readBindings(value: unknown): Bindings {
   return next;
 }
 
+export function assignBinding(
+  bindings: Bindings,
+  id: CommandId,
+  key: string,
+  swap: boolean,
+): Bindings {
+  const conflict = commandIds.find((other) => other !== id && bindings[other] === key);
+  const next = { ...bindings, [id]: key };
+  if (conflict) next[conflict] = swap ? bindings[id] : "";
+  return next;
+}
+
+export function browserTakes(key: string, mac: boolean) {
+  // The Mac web labels for new thread and tab use Control instead of Command.
+  if (mac && reserved.includes(key)) return false;
+  if (mac && ["Ctrl+,", "Ctrl+[", "Ctrl+]", "Ctrl+Shift+H"].includes(key)) return true;
+  if (!mac && key === "Ctrl+Shift+O") return true;
+  return /^Ctrl\+(?:[1-9BDEFGJKNOPTU]|Shift\+[BDEGIJMNPT])$/.test(key);
+}
+
 export function shortcutIndex(bindings: Bindings) {
   const plain = new Map<string, CommandId>();
   const shifted = new Map<string, CommandId>();
@@ -155,3 +187,15 @@ export function shortcutIndex(bindings: Bindings) {
   return (code: string, command: boolean, alt: boolean, shift: boolean) =>
     command && !alt ? (shift ? shifted : plain).get(code) : undefined;
 }
+
+export function normalizeShortcut(value: string) {
+  return value
+    .toLowerCase()
+    .replaceAll(/command|cmd|control|⌘|⌃/g, "ctrl")
+    .replaceAll("⌥", "alt")
+    .replaceAll("⇧", "shift")
+    .replaceAll(/[+\s]/g, "")
+    .replace("shiftctrl", "ctrlshift");
+}
+export const sendShortcut = (modified: boolean) => (modified ? "Ctrl+Enter" : "Enter");
+export const phraseKeys = Array.from({ length: 9 }, (_, i) => "Alt+" + (i + 1));

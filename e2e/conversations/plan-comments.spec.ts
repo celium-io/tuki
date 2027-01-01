@@ -1,3 +1,4 @@
+import { expectStoredText } from "../fixtures/stored-file.ts";
 import { expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -72,13 +73,16 @@ test("keyboard review keeps private notes until the chosen comment is removed", 
   await expect(message(desktop)).toHaveValue("");
   expect(await canLeave(page)).toBe(false);
   const kept = "Plan step 1\n> Test routes\nMap the ferry.";
-  await button(page, "Unsaved edits").press("Enter");
+  const unsaved = button(page, "Unsaved edits");
+  await unsaved.press("Enter");
   const copy = dialog.getByRole("textbox");
   await expect(copy).toHaveAccessibleName("Plan comments · Plan review");
   await expect(copy).toHaveValue(kept);
   await button(page, "Close").press("Enter");
+  await expect(unsaved).toBeFocused();
   await review.press("Enter");
-  await button(page, "Add to draft").press("Enter");
+  await expect(title).toBeFocused();
+  await dialog.getByRole("button", { name: "Add to draft", exact: true }).press("Enter");
   await expect(message(desktop)).toHaveValue(kept);
   await expect(message(page)).toBeFocused();
   expect(await canLeave(page)).toBe(true);
@@ -548,11 +552,10 @@ for (const version of ["v1", "v2"]) {
       await button(page, "Send message").click();
       await expect.poll(async () => (await prompts(workspace.dir)).length).toBe(5);
       const blocks = (await prompts(workspace.dir)).at(-1).params.prompt;
-      expect(blocks).toContainEqual(
-        expect.objectContaining({
-          type: "resource",
-          resource: expect.objectContaining({ text: "Map", mimeType: "text/plain" }),
-        }),
+      await expectStoredText(
+        blocks.find((block: { text?: string }) => block.text?.startsWith("\nAttached file ")),
+        "map.txt",
+        "Map",
       );
       expect(blocks.map((b: { text?: string }) => b.text).join("")).toContain(
         "Plan step 3\n> Test routes\nCheck the detour.",

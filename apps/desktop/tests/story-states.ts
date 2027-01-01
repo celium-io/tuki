@@ -725,7 +725,7 @@ export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
       assert.deepEqual(result.sizes, Array(8).fill(4), "Select eight small files");
       break;
     case "workspace-client--attachment-size-limit":
-      assert.deepEqual(result.sizes, [9 * 1024 * 1024], "Select one large file");
+      assert.deepEqual(result.sizes, [512 * 1024 * 1024 + 1], "Select one large file");
       break;
   }
 }
@@ -1206,17 +1206,16 @@ export async function checkStoryResult(page: Page, id: string) {
       await expect(alert).toContainText("Could not read the attachment.");
       return expect(page.locator(".welcome h1 button")).toBeEnabled();
     case "workspace-client--unsupported-attachment":
-      return expect(alert).toContainText(
-        "Choose an image, audio clip, text document, JSON or PDF.",
-      );
+      return expect(alert).toContainText("Choose a file of up to 512 MiB.");
     case "workspace-client--more-suggestions":
       await expect(button("Thread options")).toBeVisible();
       return expect(
         page.getByRole("menuitem", { name: "Review attachment · 1 attached" }),
       ).toBeVisible();
     case "workspace-client--attachment-count-limit":
+      return expect(alert).toContainText("Attach up to eight files.");
     case "workspace-client--attachment-size-limit":
-      return expect(alert).toContainText("Attach up to eight files totaling 9 MiB.");
+      return expect(alert).toContainText("Choose a file of up to 512 MiB.");
     case "workspace-navigation--agent-updates":
       return expect(button("Confirm delete")).toBeEnabled();
     case "workspace-navigation--narrow-agent-updates":

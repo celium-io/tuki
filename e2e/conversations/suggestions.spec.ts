@@ -1,3 +1,4 @@
+import { expectStoredText } from "../fixtures/stored-file.ts";
 import { type Page, expect } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -86,20 +87,12 @@ for (const version of ["v1", "v2"]) {
         .press("Space");
       for (const page of [sender, viewer]) await expect(remove(page)).toHaveCount(2);
       await composer(sender).press("Enter");
-      await expect
-        .poll(async () => (await requests())[0]?.prompt)
-        .toEqual([
-          { type: "text", text: "Check" },
-          {
-            type: "resource",
-            resource: { uri: "tuki://attachment/0/west.txt", mimeType, text: "red" },
-          },
-          { type: "text", text: "X here" },
-          {
-            type: "resource",
-            resource: { uri: "tuki://attachment/1/west.txt", mimeType, text: "keep" },
-          },
-        ]);
+      await expect.poll(async () => (await requests())[0]?.prompt).toHaveLength(4);
+      const blocks = (await requests())[0].prompt;
+      expect(blocks[0]).toEqual({ type: "text", text: "Check" });
+      await expectStoredText(blocks[1], name, "red");
+      expect(blocks[2]).toEqual({ type: "text", text: "X here" });
+      await expectStoredText(blocks[3], name, "keep");
       await expect(remove(viewer)).toHaveCount(0);
     },
   );

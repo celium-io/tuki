@@ -129,6 +129,7 @@ impl Hub {
             })
             .await?;
         d.threads.remove(id);
+        crate::runtime::attachments::delete(id).await;
         Ok(())
     }
 }
