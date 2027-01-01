@@ -16,7 +16,7 @@ mod draft;
 mod lines;
 mod publish;
 mod read;
-pub(in crate::runtime) use read::{branch_pulls, lookup_pull};
+pub(in crate::runtime) use read::{branch_pulls, linked_pull};
 mod follow;
 mod linking;
 mod reviews;

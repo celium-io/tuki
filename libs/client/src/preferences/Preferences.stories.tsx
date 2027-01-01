@@ -705,6 +705,35 @@ export const ProjectOverride = meta.story({
     return <PreferencesPage page={page} onPage={setPage} onClose={() => {}} />;
   },
   play: async ({ canvas, userEvent }) => {
+    const idle = canvas.getByRole("checkbox", { name: /Settle idle threads/ });
+    const pulls = canvas.getByRole("checkbox", { name: /Settle after a pull request/ });
+    await expect(idle).not.toBeChecked();
+    await expect(pulls).not.toBeChecked();
+    const apply = async (changes: { settleIdleDays: number } | { settleClosedPulls: boolean }) => {
+      await expect(window.tuki.remote.request).toHaveBeenLastCalledWith({
+        type: "preferences",
+        changes,
+      });
+      usePreferences.setState(changes);
+    };
+    await userEvent.click(idle);
+    await expect(idle).not.toBeChecked();
+    await apply({ settleIdleDays: 14 });
+    const days = await canvas.findByLabelText("Days without activity");
+    await expect(days).toHaveValue(14);
+    await userEvent.clear(days);
+    await userEvent.type(days, "21{Enter}");
+    await apply({ settleIdleDays: 21 });
+    await expect(await canvas.findByDisplayValue("21")).toBeVisible();
+    await userEvent.click(idle);
+    await apply({ settleIdleDays: 0 });
+    await waitFor(() => expect(canvas.queryByLabelText("Days without activity")).toBeNull());
+    await userEvent.click(pulls);
+    await apply({ settleClosedPulls: true });
+    await waitFor(() => expect(pulls).toBeChecked());
+    await expect(idle).not.toBeChecked();
+    await userEvent.click(pulls);
+    await apply({ settleClosedPulls: false });
     await expect(canvas.getByLabelText("Workspace tools for new threads")).toBeChecked();
     await userEvent.click(canvas.getByLabelText("Browser control for new threads"));
     await expect(window.tuki.remote.request).toHaveBeenCalledWith({

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Workflow, WorkflowStatus } from "@tuki/protocol";
-import { inboxItems, isWaiting } from "./attention.ts";
+import { inboxItems, isWaiting, nextWaiting } from "./attention.ts";
 import { patchHosts } from "./linkedHosts.ts";
 
 const request = {
@@ -173,4 +173,17 @@ test("a paused workflow asks for attention with its reason until it runs or resu
   assert.ok(isWaiting([flow("interrupted", "Tuki restarted.")], gate));
   assert.deepEqual(inbox(flow("interrupted")).items, []);
   assert.deepEqual(inbox(flow("running", "Tuki restarted.")).items, []);
+});
+
+test("Next waiting wraps in Inbox order and skips completed, hidden and current requests", () => {
+  const threads = {
+    ...local,
+    done: { ...request, id: "done", updated: 5, waiting: false, unread: true },
+    hidden: { ...request, id: "hidden", updated: 4, archived: true },
+    pending: { ...request, id: "pending", updated: 2, sideChat: true },
+  };
+  assert.equal(nextWaiting(threads, "done")?.id, "pending");
+  assert.equal(nextWaiting(threads, "pending")?.id, "one");
+  assert.equal(nextWaiting(threads, "one")?.id, "pending");
+  assert.equal(nextWaiting(local, "one"), undefined);
 });

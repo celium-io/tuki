@@ -237,6 +237,8 @@ pub(super) async fn call(
                 return Err("Only viewers can choose how to send follow-ups.".into());
             }
             if patch.auto_resume.is_some()
+                || patch.settle_idle_days.is_some()
+                || patch.settle_closed_pulls.is_some()
                 || patch.default_browser_access.is_some()
                 || patch.default_workspace_tools.is_some()
                 || patch.agent_messages.is_some()

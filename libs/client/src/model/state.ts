@@ -96,6 +96,7 @@ export interface TurnAnnouncement {
 }
 
 export interface State {
+  threadUndo?: { id: string; threadId: string; title: string; message: string };
   announcements?: Record<string, TurnAnnouncement>;
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;

@@ -234,13 +234,44 @@ export const chatActions = perHost((host: Host) => {
         : chats,
     });
   }
-  const setOrganization = (thread: Thread, state: import("@tuki/protocol").ThreadOrganization) =>
-    requestAction(thread, {
+  async function undoable(
+    target: Thread | string,
+    action:
+      | Extract<ThreadAction, { type: "setOrganization" | "pin" | "setArchived" }>
+      | Omit<Extract<ThreadAction, { type: "discardDraft" }>, "undoId">,
+    message: string,
+  ) {
+    const thread = typeof target === "string" ? host.chats.getState().threads[target] : target;
+    if (!thread) throw new Error("This thread is no longer available.");
+    const id = crypto.randomUUID();
+    await requestAction(thread, { ...action, undoId: id });
+    host.chats.setState({ threadUndo: { id, threadId: thread.id, title: thread.title, message } });
+  }
+  async function finishUndo(restore: boolean) {
+    const undo = host.chats.getState().threadUndo;
+    if (!undo) return;
+    host.chats.setState({ threadUndo: undefined });
+    try {
+      await requestAction(undo.threadId, {
+        type: restore ? "undoThreadAction" : "forgetThreadAction",
+        undoId: undo.id,
+      });
+    } catch (error) {
+      if (restore) report(error);
+    }
+  }
+  const setOrganization = (thread: Thread, state: import("@tuki/protocol").ThreadOrganization) => {
+    const action = {
       type: "setOrganization",
       state,
       revision: thread.organizationRevision ?? "",
-    });
-  const setPinned = (id: string, pinned: boolean) => action(id, { type: "pin", pinned });
+    } as const;
+    return state.type === "snoozed"
+      ? undoable(thread, action, "Snoozed")
+      : requestAction(thread, action);
+  };
+  const setPinned = (id: string, pinned: boolean) =>
+    undoable(id, { type: "pin", pinned }, pinned ? "Pinned" : "Unpinned").catch(report);
   const setSetup = (thread: Thread, setup: Thread["setup"]) =>
     host.platform.remote.request({
       type: "thread",
@@ -368,7 +399,8 @@ export const chatActions = perHost((host: Host) => {
 
   // On a switchable viewer the cached thread can lag behind a previous tap.
   function revealThread(id: string) {
-    if (canSwitchHosts() || host.chats.getState().selected !== id) void selectThread(id);
+    const { selected, threads } = host.chats.getState();
+    if (canSwitchHosts() || selected !== id || threads[id]?.unread) void selectThread(id);
   }
 
   function selectMessage(
@@ -398,10 +430,9 @@ export const chatActions = perHost((host: Host) => {
   const restoreThread = (id: string | Thread, onError = reportAction) =>
     requestAction(id, { type: "setArchived", archived: false }).catch(onError);
   const removeThread = (thread: Thread, archive: boolean, review: string) =>
-    requestAction(
-      thread,
-      archive ? { type: "setArchived", archived: true, review } : { type: "deleteThread", review },
-    );
+    archive
+      ? undoable(thread, { type: "setArchived", archived: true, review }, "Archived")
+      : requestAction(thread, { type: "deleteThread", review });
   function returnToParent(parent: Thread, child: Thread, mentionAt?: number) {
     if (!child.answerRevision || parent.draftRevision === undefined) {
       report(new Error("Refresh the conversation before adding the answer."));
@@ -651,13 +682,49 @@ export const chatActions = perHost((host: Host) => {
     pendingPaste,
     setDraft,
     setOrganization,
-    settleThread: (thread: Thread, review: string) =>
+    finishUndo,
+    setUnread: (thread: Thread) =>
       requestAction(thread, {
-        type: "setOrganization",
-        state: { type: "settled" },
-        revision: thread.organizationRevision ?? "",
-        review,
-      }),
+        type: "setUnread",
+        unread: !thread.unread,
+        revision: thread.unreadRevision,
+      }).catch(report),
+    setNeverSettle: (thread: Thread) =>
+      requestAction(thread, { type: "setNeverSettle", enabled: !thread.neverSettle }).catch(report),
+    markAllRead: () => {
+      const revisions: Record<string, string> = {};
+      for (const t of Object.values(host.chats.getState().threads)) {
+        if (t.unread && t.unreadRevision && !t.transient && !t.archived)
+          revisions[t.id] = t.unreadRevision;
+      }
+      return host.platform.remote.request({ type: "markAllRead", revisions }).catch(report);
+    },
+    discardDraft: (thread: Thread) =>
+      undoable(
+        thread,
+        {
+          type: "discardDraft",
+          draftRevision: thread.draftRevision!,
+          reviewed: {
+            draft: thread.draft,
+            files: thread.draftFiles ?? [],
+            attachmentIds: thread.draftAttachmentIds ?? [],
+            provider: thread.provider,
+          },
+        },
+        "Draft discarded",
+      ),
+    settleThread: (thread: Thread, review: string) =>
+      undoable(
+        thread,
+        {
+          type: "setOrganization",
+          state: { type: "settled" },
+          revision: thread.organizationRevision ?? "",
+          review,
+        },
+        "Settled",
+      ),
     setPinned,
     setSetup,
     newScratch,

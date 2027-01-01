@@ -14,6 +14,7 @@ use super::{Arc, HashMap, mpsc, terminal};
 type PendingReply =
     std::pin::Pin<Box<dyn Future<Output = super::Result<tuki_protocol::WorkspaceReply>> + Send>>;
 pub(super) struct Viewer {
+    undo: Option<super::conversations::undo::Undo>,
     uploads: super::attachments::Uploads,
     pub(super) search: Option<super::conversations::search::Search>,
     comparison: Option<PendingReply>,
@@ -66,6 +67,7 @@ impl Viewer {
             account: None,
             steering: None,
             idle_review: None,
+            undo: None,
             search: None,
             comparison: None,
             remote: None,

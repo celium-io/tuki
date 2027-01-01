@@ -835,3 +835,124 @@ test("organization survives restart, wakes on new work and signals a completed t
   await run({ type: "setDraft", draft: "later" });
   assert.equal(summary(await connect(id))?.completedTurn, completed);
 });
+
+test("Undo restores the exact snooze and refuses another viewer's later edit", async () => {
+  const { root } = await primary.request({ type: "projects" });
+  const id = await primary.request({
+    type: "newThread",
+    root,
+    provider: "claude",
+    draft: "Keep this",
+    parentId: null,
+  });
+  const { act } = thread(primary, id);
+  const read = async () => (await connect(id)).views[0].threads[id]!;
+  const until = Date.now() + 3600000;
+  const snooze = { type: "snoozed", until } as const;
+  await act({
+    type: "setOrganization",
+    revision: (await read()).organizationRevision!,
+    state: snooze,
+    undoId: "snooze",
+  });
+  const settle = async (undoId: string) => {
+    const { settlement } = await primary.request({
+      type: "threadImpact",
+      threadId: id,
+      settle: true,
+    });
+    await act({
+      type: "setOrganization",
+      revision: (await read()).organizationRevision!,
+      state: { type: "settled" },
+      review: settlement!.revision,
+      undoId,
+    });
+    assert.equal((await read()).organization?.type, "settled");
+  };
+  await settle("first");
+  const other = thread(await connect(id), id);
+  await assert.rejects(
+    other.act({ type: "undoThreadAction", undoId: "first" }),
+    /no longer available/,
+  );
+  await act({ type: "undoThreadAction", undoId: "first" });
+  assert.deepEqual((await read()).organization, snooze);
+  await settle("second");
+  await other.act({ type: "setDraft", draft: "Newer" });
+  await assert.rejects(act({ type: "undoThreadAction", undoId: "second" }), /changed/);
+  await act({
+    type: "attachImages",
+    images: [{ mimeType: "image/png", data: "QQ==", name: "map.png" }],
+  });
+  const original = (await connect(id)).views[0].outbox.images;
+  assert.equal(original.length, 1);
+  const row = await read();
+  assert.equal(row.draft, "Newer");
+  assert.equal(row.organization?.type, "settled");
+  await act({
+    type: "discardDraft",
+    undoId: "draft",
+    draftRevision: row.draftRevision!,
+    reviewed: {
+      draft: "Newer",
+      provider: row.provider,
+      files: row.draftFiles ?? [],
+      attachmentIds: original.map((image) => image.id),
+    },
+  });
+  assert.equal((await read()).draft, "");
+  assert.deepEqual((await connect(id)).views[0].outbox.images, []);
+  await act({ type: "undoThreadAction", undoId: "draft" });
+  const restored = (await connect(id)).views[0];
+  assert.deepEqual(restored.outbox.images, original);
+  assert.deepEqual(restored.threads[id]?.draftFiles, row.draftFiles);
+  assert.equal((await read()).draft, "Newer");
+  await act({ type: "pin", pinned: true, undoId: "pin" });
+  assert.ok((await read()).pinned);
+  await act({ type: "undoThreadAction", undoId: "pin" });
+  assert.ok(!(await read()).pinned);
+  await act({ type: "setArchived", archived: true, undoId: "archive" });
+  assert.ok((await read()).archived);
+  await act({ type: "undoThreadAction", undoId: "archive" });
+  assert.ok(!(await read()).archived);
+  await restartAfter(Date.now());
+  assert.equal((await read()).draft, "Newer");
+  assert.deepEqual((await connect(id)).views[0].outbox.images, original);
+});
+
+test("manual unread survives passive visibility and stale bulk reads", async () => {
+  const { root } = await primary.request({ type: "projects" });
+  const id = await primary.request({
+    type: "newThread",
+    root,
+    provider: "claude",
+    draft: "Read later",
+    parentId: null,
+  });
+  const { act } = thread(primary, id);
+  const read = async () => (await connect()).views[0].threads[id]!;
+  await act({ type: "setUnread", unread: true });
+  await primary.request({ type: "visibleThreads", main: id, side: null });
+  const original = await read();
+  assert.equal(original.unread, true);
+  assert.ok(original.unreadRevision);
+  await act({
+    type: "setUnread",
+    unread: false,
+    revision: original.unreadRevision,
+  });
+  assert.equal((await read()).unread, false);
+  await act({ type: "setUnread", unread: true });
+  await primary.request({
+    type: "markAllRead",
+    revisions: { [id]: original.unreadRevision },
+  });
+  const next = await read();
+  assert.equal(next.unread, true);
+  await primary.request({
+    type: "markAllRead",
+    revisions: { [id]: next.unreadRevision! },
+  });
+  assert.equal((await read()).unread, false);
+});

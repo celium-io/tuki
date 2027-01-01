@@ -78,8 +78,10 @@ export const SharedActions = meta.story({
     for (const name of [
       "New side chat",
       "Continue in new thread",
+      "Mark as unread",
       "Pin",
       "Settle",
+      "Never settle automatically",
       "Snooze for 1 hour",
       "Snooze until tomorrow at 9 AM",
       "Snooze until next Monday at 9 AM",
@@ -195,6 +197,7 @@ export const ThreadMenu = meta.story({
     await expect(request).toHaveBeenCalledWith(
       threadCommand({
         type: "setOrganization",
+        undoId: expect.any(String),
         revision: "",
         review: "review",
         state: { type: "settled" },

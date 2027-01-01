@@ -12,6 +12,31 @@ use tuki_protocol::{
     ThreadImpact, ThreadOrganization,
 };
 
+struct ClosedPull {
+    state: String,
+    at: u64,
+    head: String,
+    branch: String,
+    base: String,
+    covers: Vec<String>,
+}
+type ClosedPulls = BTreeMap<(String, String), ClosedPull>;
+
+fn needs_review(evidence: &Settlement, remote_work: bool, merged: Option<&ClosedPull>) -> bool {
+    evidence.unknown
+        || !evidence.tasks.is_empty()
+        || remote_work
+        || !evidence.pulls.is_empty()
+        || evidence.repositories.iter().any(|r| {
+            r.dirty != Some(false)
+                || match r.ahead {
+                    None => true,
+                    Some(0) => false,
+                    Some(_) => !merged.is_some_and(|pr| pr.covers.contains(&r.thread_id)),
+                }
+        })
+}
+
 struct Comparison {
     repo: String,
     branch: String,
@@ -24,6 +49,7 @@ struct Review {
     roots: BTreeMap<String, (String, bool)>,
     links: BTreeMap<(String, String), (Option<String>, String, bool)>,
     digest: Sha256,
+    closed: ClosedPulls,
 }
 
 impl Data {
@@ -91,6 +117,15 @@ impl Hub {
         id: &str,
         restricted: bool,
     ) -> Result<(tokio::sync::MutexGuard<'_, Data>, ThreadImpact)> {
+        let (data, impact, _) = self.review_settlement(id, restricted).await?;
+        Ok((data, impact))
+    }
+
+    async fn review_settlement(
+        &self,
+        id: &str,
+        restricted: bool,
+    ) -> Result<(tokio::sync::MutexGuard<'_, Data>, ThreadImpact, ClosedPulls)> {
         let (mut impact, mut review) = self.data.lock().await.review_inputs(id)?;
         let original = review.digest.clone().finalize();
         if restricted {
@@ -108,18 +143,11 @@ impl Hub {
             return Err("Work changed. Review this thread again.".into());
         }
         let mut evidence = review.evidence;
-        evidence.needs_review = evidence.unknown
-            || !evidence.tasks.is_empty()
-            || impact.remote_tasks > 0
-            || !evidence.pulls.is_empty()
-            || evidence
-                .repositories
-                .iter()
-                .any(|r| r.dirty != Some(false) || r.ahead != Some(0));
+        evidence.needs_review = needs_review(&evidence, impact.remote_tasks > 0, None);
         review.digest.update(serde_json::to_vec(&evidence)?);
         evidence.revision = URL_SAFE_NO_PAD.encode(review.digest.finalize());
         impact.settlement = Some(evidence);
-        Ok((data, impact))
+        Ok((data, impact, review.closed))
     }
 }
 
@@ -164,15 +192,29 @@ impl Review {
                 if github::origin(path).await? != repo {
                     return Err("Origin changed".into());
                 }
-                let item = github::lookup_pull(&repo, &id).await?;
+                let item = github::linked_pull(&repo, &id).await?;
                 if github::origin(path).await? != repo {
                     return Err("Origin changed".into());
                 }
                 Result::Ok(item)
             };
             match timeout_at(deadline, check).await {
-                Ok(Ok(Some(item))) => self.record(repo, item),
-                Ok(Ok(None)) => (),
+                Ok(Ok((item, _))) if item.state == "open" => self.record(repo, item),
+                Ok(Ok((item, at))) if matches!(item.state.as_str(), "merged" | "closed") => {
+                    if let Some(at) = at {
+                        self.closed.insert(
+                            (repo, id),
+                            ClosedPull {
+                                state: item.state,
+                                at,
+                                head: item.head,
+                                branch: item.branch,
+                                base: item.base,
+                                covers: Vec::new(),
+                            },
+                        );
+                    }
+                }
                 _ => self.evidence.pulls.push(SettlementPull {
                     repo,
                     id,
@@ -297,12 +339,12 @@ impl Review {
             .ok_or("Missing branch")?;
         let mut needs_tracking_base = false;
         let mut remote = String::from("origin");
-        let base = if let Some(checked) = comparison {
+        let base = if let Some(checked) = &comparison {
             if branch != checked.branch || github::origin(root).await? != checked.repo {
                 return Err("Checkout changed during review.".into());
             }
             self.digest.update(checked.repo.as_bytes());
-            checked.base
+            checked.base.clone()
         } else {
             let names = git(path, &["remote"]).await?;
             if !names.is_empty() {
@@ -381,7 +423,7 @@ impl Review {
                 continue;
             };
             self.digest.update(target.as_bytes());
-            row.target = Some(name);
+            row.target = Some(name.clone());
             let head = status
                 .strip_prefix("# branch.oid ")
                 .and_then(|s| s.split('\0').next())
@@ -403,11 +445,215 @@ impl Review {
                 .trim()
                 .parse()?,
             );
+            // Local refs can still predate an offline merge. Only the exact linked
+            // head on this branch and base accounts for those commits.
+            if let Some(checked) = &comparison {
+                for ((repo, _), pull) in &mut self.closed {
+                    if pull.state == "merged"
+                        && repo == &checked.repo
+                        && pull.branch == branch
+                        && pull.head == head
+                        && (name == pull.base || name == format!("origin/{}", pull.base))
+                    {
+                        pull.covers.push(row.thread_id.clone());
+                    }
+                }
+            }
             break;
         }
         if needs_tracking_base && row.ahead.is_none() {
             self.unavailable("Fetch the remote base branch to compare local commits.");
         }
         Ok(true)
+    }
+}
+
+const DAY: u64 = 86_400_000;
+
+impl Data {
+    fn idle_days(&self) -> Option<u64> {
+        self.preferences["settleIdleDays"]
+            .as_u64()
+            .filter(|d| (1..=3650).contains(d))
+    }
+
+    fn idle_reason(&self, id: &str, at: u64) -> Option<String> {
+        let t = self.threads.get(id)?;
+        let fields = &t.meta.fields;
+        let updated = fields["updated"]
+            .as_u64()?
+            .max(fields["settleAfter"].as_u64().unwrap_or_default());
+        let agent = fields["agentUpdatedAt"]
+            .as_str()
+            .and_then(|date| date.parse::<jiff::Timestamp>().ok())
+            .and_then(|stamp| u64::try_from(stamp.as_millisecond()).ok())
+            .unwrap_or_default();
+        let elapsed = at.saturating_sub(updated.max(agent)) / DAY;
+        (updated > 0 && elapsed >= self.idle_days()?).then(|| {
+            format!(
+                "Idle for {elapsed} day{}",
+                if elapsed == 1 { "" } else { "s" }
+            )
+        })
+    }
+
+    fn auto_candidate(&self, id: &str, at: u64) -> bool {
+        self.threads.get(id).is_some_and(|t| {
+            let f = &t.meta.fields;
+            t.composer.is_none()
+                && f["archived"] != true
+                && f["sideChat"] != true
+                && f["pinned"] != true
+                && f["neverSettle"] != true
+                && f["organization"].is_null()
+                && !t.active_or_waiting()
+                && !t.has_pending_work()
+                && (self.idle_reason(id, at).is_some()
+                    || (self.preferences["settleClosedPulls"] == true
+                        && github::links(t).is_ok_and(|links| {
+                            links.iter().any(|link| link.kind == GithubKind::Pull)
+                        })))
+        })
+    }
+
+    fn auto_targets(&self, id: &str) -> Result<Option<Vec<String>>> {
+        let ids = self.organization_ids(id, &ThreadOrganization::Settled)?;
+        let jobs = self.jobs.thread_ids();
+        for t in self.threads.values().filter(|t| {
+            ids.contains(&t.meta.id)
+                || (t.meta.fields["sideChat"] == true
+                    && t.meta.fields["parentId"]
+                        .as_str()
+                        .is_some_and(|p| ids.iter().any(|key| key == p)))
+        }) {
+            // The manual review only samples moving workspace roots. A link
+            // to another checkout cannot establish that checkout is clean.
+            for link in github::links(t)? {
+                if link.kind == GithubKind::Pull && link.tracked_id.is_some() {
+                    let root = self.repository_root(&t.meta.id, link.tracked_id.as_deref())?;
+                    if !ids
+                        .iter()
+                        .any(|key| self.threads[key].meta.workspace == root)
+                    {
+                        return Ok(None);
+                    }
+                }
+            }
+            let f = &t.meta.fields;
+            if f["neverSettle"] == true
+                || f["pinned"] == true
+                || !f["organization"].is_null()
+                || t.active_or_waiting()
+                || t.has_pending_work()
+                || jobs.contains(&t.meta.id)
+                || self.action_in_use(Path::new(&t.meta.workspace))
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(ids))
+    }
+}
+
+impl Hub {
+    async fn auto_settle(&self, id: &str) -> Result<()> {
+        {
+            let data = self.data.lock().await;
+            if !data.auto_candidate(id, crate::runtime::now()) || data.auto_targets(id)?.is_none() {
+                return Ok(());
+            }
+        }
+        let (mut data, impact, closed) = self.review_settlement(id, false).await?;
+        let now = crate::runtime::now();
+        let Some(review) = impact.settlement else {
+            return Ok(());
+        };
+        if !data.auto_candidate(id, now) {
+            return Ok(());
+        }
+        let Some(ids) = data.auto_targets(id)? else {
+            return Ok(());
+        };
+        let t = &data.threads[id];
+        let mut reason = if review.needs_review {
+            None
+        } else {
+            data.idle_reason(id, now)
+        };
+        if data.preferences["settleClosedPulls"] == true {
+            for link in github::links(t)? {
+                if link.kind != GithubKind::Pull {
+                    continue;
+                }
+                if let Some(pull) = closed.get(&(link.repo, link.id.clone())) {
+                    let last = t.meta.fields["settleAfter"]
+                        .as_u64()
+                        .unwrap_or_default()
+                        .max(t.meta.fields["updated"].as_u64().unwrap_or_default());
+                    if pull.at > last
+                        && pull.at <= now
+                        && !needs_review(&review, impact.remote_tasks > 0, Some(pull))
+                    {
+                        reason = Some(format!("PR #{} {}", link.id, pull.state));
+                        break;
+                    }
+                }
+            }
+        }
+        let Some(reason) = reason else {
+            return Ok(());
+        };
+        let changes = ids
+            .into_iter()
+            .map(|key| {
+                let parent = (key != id).then(|| &data.threads[&key].meta.fields["parentId"]);
+                let fields = serde_json::json!({
+                    "organization": ThreadOrganization::Settled,
+                    "organizedWith": parent,
+                    "settledReason": reason,
+                });
+                (key, fields)
+            })
+            .collect();
+        data.update_thread_fields(&self.store, changes).await?;
+        self.notify();
+        Ok(())
+    }
+
+    pub(in crate::runtime) fn start_auto_settlement(self: &std::sync::Arc<Self>) {
+        let weak = std::sync::Arc::downgrade(self);
+        let mut shutdown = self.app.shutdown.clone();
+        tokio::spawn(async move {
+            let mut delay = Duration::from_secs(4);
+            loop {
+                tokio::select! {
+                    _ = shutdown.wait_for(|stop|*stop) => break,
+                    _ = tokio::time::sleep(delay) => {}
+                }
+                delay = Duration::from_secs(300);
+                let Some(hub) = weak.upgrade() else { break };
+                let mut candidates = {
+                    let data = hub.data.lock().await;
+                    if data.idle_days().is_none() && data.preferences["settleClosedPulls"] != true {
+                        continue;
+                    }
+                    let at = crate::runtime::now();
+                    data.threads
+                        .keys()
+                        .filter(|id| data.auto_candidate(id, at))
+                        .map(|id| (data.threads[id].meta.fields["updated"].as_u64(), id.clone()))
+                        .collect::<Vec<_>>()
+                };
+                // Review the oldest work first without holding the workspace lock.
+                candidates.sort_unstable();
+                for (_, id) in candidates {
+                    if *shutdown.borrow() {
+                        return;
+                    }
+                    // Errors, timeouts and stale reviews leave the conversation active.
+                    let _ = hub.auto_settle(&id).await;
+                }
+            }
+        });
     }
 }

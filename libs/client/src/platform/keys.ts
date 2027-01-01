@@ -18,7 +18,8 @@ export const onMac = here.mac;
 export const controlKey = here.mac ? "⌃" : "Ctrl";
 
 // ⌘Tab switches apps and ⌘` switches windows, so these stay on Control.
-const system = ["Ctrl+Tab", "Ctrl+`"];
+export const previousThreadKey = "Ctrl+Tab";
+const system = [previousThreadKey, "Ctrl+`"];
 // Browsers open their own window or tab for ⌘N, ⇧⌘N and ⌘T.
 const reserved = ["Ctrl+N", "Ctrl+Shift+N", "Ctrl+T"];
 
@@ -78,6 +79,7 @@ export const commands = {
   terminal: ["Toggle terminal", "Ctrl+`"],
   browser: ["Toggle browser", "Ctrl+Shift+B"],
   tab: ["New browser tab", "Ctrl+T"],
+  nextWaiting: ["Next waiting thread", "Ctrl+Shift+."],
 } as const;
 export type CommandId = keyof typeof commands;
 export const commandIds = Object.keys(commands) as CommandId[];
@@ -147,6 +149,11 @@ export function readBindings(value: unknown): Bindings {
   const next = { ...defaults };
   const seen = new Set<string>();
   for (const id of commandIds) {
+    // Existing profiles could already assign this new default to another command.
+    if (id === "nextWaiting" && !Object.hasOwn(value, id) && seen.has(defaults[id])) {
+      next[id] = "";
+      continue;
+    }
     const key = Object.hasOwn(value, id) ? (value as Record<string, unknown>)[id] : defaults[id];
     if (typeof key !== "string" || (key && (reservedFor(key) || seen.has(key)))) return defaults;
     next[id] = key;

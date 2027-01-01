@@ -160,8 +160,9 @@ async function stop() {
     await done;
   }
 }
-export async function restartAfter(at: number, options?: StartOptions) {
+export async function restartAfter(at: number, options?: StartOptions, whileStopped?: () => void) {
   await stop();
+  whileStopped?.();
   await new Promise((resolve) => setTimeout(resolve, Math.max(0, at - Date.now())));
   await start(options);
 }

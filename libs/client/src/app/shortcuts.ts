@@ -34,6 +34,7 @@ export function useWorkspaceShortcuts(
         (action !== "terminal" &&
           action !== "shortcuts" &&
           action !== "effort" &&
+          action !== "nextWaiting" &&
           action !== "approvals" &&
           !action.startsWith("thread") &&
           bindings[action] === defaults[action]))

@@ -27,6 +27,13 @@ const pull = {
   mergeable: existsSync(join(dir, "computing")) ? null : !existsSync(join(dir, "conflict")),
   number: 12,
   state: existsSync(join(dir, "pull-closed")) ? "closed" : "open",
+  ...(existsSync(join(dir, "pull-merged"))
+    ? {
+        state: "closed",
+        merged_at: readFileSync(join(dir, "pull-merged"), "utf8"),
+        updated_at: readFileSync(join(dir, "pull-merged"), "utf8"),
+      }
+    : {}),
   title: "Fix search",
   body: "Handle **spaces** in `query()`",
   head: { sha: current, ref: "topic", repo: { full_name: repo } },
@@ -482,7 +489,14 @@ if (args[3] === "graphql") {
         "pulls/12": pull,
         "pulls/12/files?per_page=100": [{ filename: root.path, patch: root.diff_hunk }],
         "pulls/42": older,
-        "pulls/43": { ...pull, number: 43, state: "closed" },
+        "pulls/43": {
+          ...pull,
+          number: 43,
+          state: "closed",
+          merged_at: "2020-01-01T00:00:00Z",
+          closed_at: "2020-01-01T00:00:00Z",
+        },
+        "pulls/44": { ...pull, number: 44, head: { ...pull.head, sha: "b".repeat(40) } },
         "pulls/46": {
           ...pull,
           number: 46,

@@ -191,3 +191,35 @@ test("custom snooze rejects skipped local minutes and previews repeated minutes"
     fall + "T05:30:00.000Z",
   );
 });
+
+test("the palette and menu agree, and snooze and Undo reach another viewer", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open("agent.ts");
+  await send(desktop, "Map the park");
+  await expect(desktop.getByText("Received: Map the park")).toBeVisible();
+  await desktop.getByRole("button", { name: "Thread menu", exact: true }).click();
+  const menu = await desktop.getByRole("menuitem").evaluateAll((items) =>
+    items.map((item) => ({
+      name: item.textContent!,
+      disabled: item.getAttribute("aria-disabled") === "true",
+    })),
+  );
+  await desktop.keyboard.press("Escape");
+  await desktop.keyboard.press("Control+k");
+  const palette = desktop.getByRole("dialog", { name: "Commands and threads" });
+  for (const item of menu) {
+    const action = palette.getByRole("option").filter({ hasText: item.name }).first();
+    if (item.disabled) await expect(action).toHaveAttribute("aria-disabled", "true");
+    else await expect(action).toBeEnabled();
+  }
+  await palette.getByRole("option", { name: "Snooze for 1 hour", exact: true }).click();
+  const wake = page.locator(".thread-name time[title]").first();
+  await expect(desktop.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Snoozed", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Snoozed", exact: true }).click();
+  await expect(wake).toBeVisible();
+  await desktop.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Snoozed", exact: true })).toHaveCount(0);
+});

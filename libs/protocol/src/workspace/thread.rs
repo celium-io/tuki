@@ -265,6 +265,8 @@ pub enum ThreadAction {
         files: Vec<AnswerFile>,
     },
     SetOrganization {
+        #[ts(optional)]
+        undo_id: Option<String>,
         revision: String,
         #[ts(optional)]
         review: Option<String>,
@@ -277,7 +279,28 @@ pub enum ThreadAction {
         excerpt: String,
         archived: bool,
     },
+    SetUnread {
+        unread: bool,
+        #[ts(optional)]
+        revision: Option<String>,
+    },
+    SetNeverSettle {
+        enabled: bool,
+    },
+    DiscardDraft {
+        undo_id: String,
+        draft_revision: u32,
+        reviewed: ReviewedDraft,
+    },
+    UndoThreadAction {
+        undo_id: String,
+    },
+    ForgetThreadAction {
+        undo_id: String,
+    },
     SetArchived {
+        #[ts(optional)]
+        undo_id: Option<String>,
         archived: bool,
         #[ts(optional)]
         review: Option<String>,
@@ -366,6 +389,8 @@ pub enum ThreadAction {
         draft_files: Option<Vec<DraftFile>>,
     },
     Pin {
+        #[ts(optional)]
+        undo_id: Option<String>,
         pinned: bool,
     },
     ClearSetup {

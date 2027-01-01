@@ -759,13 +759,12 @@ impl Storage for Sqlite {
                 put_outbox(&tx, &outbox)?;
                 tx.commit()?;
             }
-            OrganizeThreads { changes, state } => {
+            UpdateThreadFields(changes) => {
                 let tx = db.transaction()?;
-                for (id,parent) in changes {
-                    tx.execute(
-                        "UPDATE threads SET data=json_patch(json_remove(data,'$.organization'),?1) WHERE id=?2",
-                        params![json!({"organization":state,"organizedWith":parent}).to_string(),id],
-                    )?;
+                for (id, fields) in changes {
+                    if tx.execute("UPDATE threads SET data=json_patch(CASE WHEN json_type(?1,'$.organization') IS NOT NULL THEN json_remove(data,'$.organization') ELSE data END, ?1) WHERE id=?2",params![fields.to_string(),id])? != 1 {
+                        return Err("Thread no longer exists.".into());
+                    }
                 }
                 tx.commit()?;
             }

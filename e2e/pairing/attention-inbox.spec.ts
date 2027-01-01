@@ -58,6 +58,21 @@ test("answer one project from a phone and keep the other request live across rel
   };
   try {
     await request();
+    await button(phone, "Thread options").click();
+    await button(phone, "Mark as unread").click();
+    await expect(desktop.locator(".thread-name").getByLabel("Unread")).toBeVisible();
+    await button(phone, "Mark as read").click();
+    await expect(desktop.locator(".thread-name").getByLabel("Unread")).toHaveCount(0);
+    await button(phone, "Mark as unread").click();
+    await button(phone, "Back to chat").click();
+    await button(desktop, "Thread menu").click();
+    for (const action of ["Settle", "Archive", "Delete"])
+      await expect(desktop.getByRole("menuitem", { name: action, exact: true })).toBeDisabled();
+    await desktop.keyboard.press("Escape");
+    await desktop.keyboard.press("Control+k");
+    for (const action of ["Settle", "Archive", "Delete"])
+      await expect(desktop.getByRole("option", { name: action, exact: true })).toBeDisabled();
+    await desktop.keyboard.press("Escape");
     await button(desktop, "New project").click();
     await desktop.getByRole("textbox", { name: "Project name" }).fill("Notebook");
     await button(desktop, "Create project").click();
@@ -69,6 +84,27 @@ test("answer one project from a phone and keep the other request live across rel
       await expect(inbox(page).getByRole("button")).toHaveCount(2);
       await expect(inbox(page)).toContainText(basename(workspace.dir));
     }
+    await button(desktop, "Mark all as read").click();
+    await expect(button(phone, "Mark all as read")).toHaveCount(0);
+    await expect(inbox(desktop).getByRole("button")).toHaveCount(2);
+    await desktop.keyboard.press("Control+Shift+Period");
+    await expect(desktop.locator(".center .crumb span")).toHaveText(basename(workspace.dir));
+    await desktop.keyboard.press("Control+Shift+Period");
+    await expect(desktop.locator(".center .crumb span")).toHaveText("Notebook");
+    await desktop.keyboard.press("Control+Slash");
+    await desktop.getByRole("button", { name: /Change Next waiting thread/ }).click();
+    await desktop.getByLabel("Record shortcut").press("Control+Shift+KeyA");
+    await desktop.getByRole("button", { name: "Save", exact: true }).click();
+    await desktop.keyboard.press("Escape");
+    await desktop.keyboard.press("Control+k");
+    await expect(
+      desktop.getByRole("option", { name: /Next waiting thread/ }).locator("kbd"),
+    ).toHaveText(/(?:Ctrl Shift |⇧⌘)A/);
+    await desktop.keyboard.press("Escape");
+    await desktop.keyboard.press("Control+Shift+KeyA");
+    await expect(desktop.locator(".center .crumb span")).toHaveText(basename(workspace.dir));
+    await desktop.keyboard.press("Control+Shift+KeyA");
+    await expect(desktop.locator(".center .crumb span")).toHaveText("Notebook");
     await inbox(phone).getByRole("button").filter({ hasText: "Notebook" }).click();
     await expect(phone.locator(".phone-title small")).toHaveText("Notebook");
     await expect(button(desktop, "Allow once")).toBeVisible();

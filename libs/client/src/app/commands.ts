@@ -1,15 +1,10 @@
 import {
-  ArrowLeft,
   ChartNoAxesCombined,
   Files,
   FolderPlus,
-  GitBranch,
-  GitFork,
   Globe,
-  MessagesSquare,
   Play,
   Plus,
-  Search,
   Settings2,
   Keyboard,
   Sun,
@@ -22,22 +17,17 @@ import { chatActions } from "../chat/store";
 import type { Host } from "../host/host";
 import type { Action } from "./Palette";
 import { type Side, type useSidePanel, toolIcons } from "./SidePanel";
-import type { Thread } from "../chat/history";
 import type { InstalledAgent } from "../platform/session";
 
 interface WorkspaceCommands {
   bindings: import("../platform/keys").Bindings;
   host: Host;
-  thread: Thread;
+  threadActions: Action[];
   agents: InstalledAgent[];
-  targets: InstalledAgent[];
   navigation: ReturnType<typeof useNavigation>;
-  previous?: () => void;
   panel: ReturnType<typeof useSidePanel>;
   scratch: boolean;
-  canCreate: boolean;
   showActions?: () => void;
-  openWorktrees: () => void;
   createProject: () => void;
   openProject: () => void;
   openTab: () => void;
@@ -45,29 +35,18 @@ interface WorkspaceCommands {
   toggle: (side: Side) => void;
   toggleTerminal: () => void;
   toggleSidebar: () => void;
-  find?: () => void;
-  exportChat: () => void;
 }
 
 export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]) {
   const { manageHost, terminal } = workspace.host.platform.capabilities;
-  const { continueThread, newScratch, subthread } = chatActions(workspace.host);
+  const { newScratch } = chatActions(workspace.host);
   const { features, navigate, setPage } = workspace.navigation;
   const actions: Action[] = [];
   function add(title: string, icon: Action["icon"], run: Action["run"], key?: string) {
     actions.push({ title, icon, run, key });
   }
   if (workspace.showActions) add("Project actions", Play, workspace.showActions);
-  if (workspace.canCreate)
-    add(
-      "New side chat",
-      MessagesSquare,
-      () => void workspace.panel.create(),
-      workspace.bindings.sideChat,
-    );
-  add("New subthread", GitFork, () => subthread(workspace.thread));
-  if (manageHost && workspace.canCreate && !workspace.scratch)
-    add("Git worktrees", GitBranch, workspace.openWorktrees);
+  actions.push(...workspace.threadActions);
   add("New thread", SquarePen, () => newScratch(), workspace.bindings.newThread);
   for (const agent of workspace.agents)
     add("New " + agent.name + " thread", SquarePen, () => newScratch(agent.id));
@@ -95,15 +74,7 @@ export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]
       workspace.bindings.terminal,
     );
   add("Toggle sidebar", toolIcons.sidebar, workspace.toggleSidebar, workspace.bindings.sidebar);
-  if (workspace.previous) add("Previous thread", ArrowLeft, workspace.previous, "Ctrl+Tab");
   add("Thread details", toolIcons.details, () => workspace.panel.open("details"));
-  if (workspace.find) add("Find in thread", Search, workspace.find, workspace.bindings.find);
-  add("Export Markdown", toolIcons.export, workspace.exportChat);
-  if (workspace.canCreate) {
-    add("Continue in a new thread", GitFork, () => continueThread(workspace.thread));
-    for (const agent of workspace.targets)
-      add("Continue with " + agent.name, GitFork, () => continueThread(workspace.thread, agent.id));
-  }
   if (manageHost) {
     const { update } = workspace.host.preferences.getState();
     add("Light theme", Sun, () => update({ theme: "light" }));

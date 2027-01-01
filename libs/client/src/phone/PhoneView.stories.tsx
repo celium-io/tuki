@@ -1055,6 +1055,7 @@ export const WatchUnavailable = meta.story({
     await userEvent.click(canvas.getByLabelText("Thread options"));
     useChats.setState({ disconnected: true });
     await expect(await canvas.findByRole("alert")).toHaveTextContent("Reconnecting");
+    await expect(canvas.getByRole("button", { name: "Mark as unread" })).toBeDisabled();
     await expect(canvas.getByText("Read latest reply")).toBeDisabled();
     await expect(canvas.getByText("Read activity summary")).toBeDisabled();
     await expect(canvas.getByRole("button", { name: /Watch and widgets/ })).toBeDisabled();

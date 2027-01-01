@@ -1128,6 +1128,11 @@ impl Hub {
                 self.notify();
                 return Ok(Reply::NewSideChat(id));
             }
+            Cmd::MarkAllRead { revisions } => {
+                let mut data = self.data.lock().await;
+                v.check_connected()?;
+                data.mark_all_read(store, revisions).await?;
+            }
             Cmd::VisibleThreads {
                 main,
                 side,
@@ -1150,7 +1155,7 @@ impl Hub {
                     let Some(t) = d.threads.get_mut(&id) else {
                         continue;
                     };
-                    if t.meta.fields["unread"] == true {
+                    if t.meta.fields["unread"] == true && t.meta.fields["manualUnread"] != true {
                         t.set_flag(store, "unread", false).await?;
                         self.notify();
                     }
@@ -1191,7 +1196,7 @@ impl Hub {
                 }
                 for id in watching.iter().flatten() {
                     let t = d.thread(id)?;
-                    if t.meta.fields["unread"] == true {
+                    if t.meta.fields["unread"] == true && t.meta.fields["manualUnread"] != true {
                         t.set_flag(store, "unread", false).await?;
                     }
                 }

@@ -46,6 +46,9 @@ export interface Thread extends SavedMetadata {
   backgroundWork?: boolean;
   waiting?: boolean;
   organizationRevision?: string;
+  unreadRevision?: string;
+  neverSettle?: boolean;
+  settledReason?: string;
   completedTurn?: string;
   organization?: import("@tuki/protocol").ThreadOrganization;
   parentId?: string;

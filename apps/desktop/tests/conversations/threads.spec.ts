@@ -108,7 +108,10 @@ test("rename, pin, archive, restore and delete a thread without losing a second 
   await action("Theme choices", "Archive");
   await button("Archive").click();
   await expect(button("Archived")).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByText("Theme choices", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".thread-undo")).toContainText("Archived · Theme choices");
+  await expect(
+    page.locator(".thread-name").getByText("Theme choices", { exact: true }),
+  ).toHaveCount(0);
   await button("Archived").click();
   await expect(button("Archived")).toHaveAttribute("aria-expanded", "true");
   const body = page
@@ -127,6 +130,7 @@ test("rename, pin, archive, restore and delete a thread without losing a second 
   await button("Archived").click();
   await expect(page.getByRole("navigation", { name: "Archived" })).toHaveCount(0);
   await action("Theme choices", "Unpin");
+  await expect(page.locator(".thread-undo")).toContainText("Unpinned · Theme choices");
   await action("Theme choices", "Delete");
   await button("Delete").click();
   await expect(page.getByText("Theme choices", { exact: true })).toHaveCount(0);

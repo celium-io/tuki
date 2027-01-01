@@ -75,6 +75,13 @@ function waitingThreads(threads: Record<string, Thread>) {
   return waiting.map((t) => (t.sideChat ? { ...t, title: labels.get(t.id)! } : t));
 }
 
+export function nextWaiting(threads: Record<string, Thread>, selected: string) {
+  const waiting = waitingThreads(threads).sort((a, b) => b.updated - a.updated);
+  const index = waiting.findIndex((t) => t.id === selected);
+  const next = waiting[index + 1] ?? waiting[0];
+  return next?.id === selected ? undefined : next;
+}
+
 export function attentionItems(
   threads: Record<string, Thread>,
   workflows: Workflow[] = [],
