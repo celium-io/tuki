@@ -227,14 +227,19 @@ async fn handle(
         }
         InsertText { id: tab, text } => browser.insert_text(&tab, &text),
         Source { id: tab } => done(browser.source(&tab).map(Some)),
-        InspectElement { id: tab, x, y } => {
+        InspectElement {
+            id: tab,
+            x,
+            y,
+            prepare,
+        } => {
             if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
                 return done(Err("Choose a point inside the page.".into()));
             }
             let browser = browser.clone();
             let replies = replies.clone();
             tokio::spawn(async move {
-                let query = serde_json::json!({"type":"inspect","x":x,"y":y,"key":uuid::Uuid::new_v4().to_string()});
+                let query = serde_json::json!({"type":"inspect","prepare":prepare,"x":x,"y":y,"key":uuid::Uuid::new_v4().to_string()});
                 let result = tokio::time::timeout(
                     std::time::Duration::from_secs(3),
                     browser.run_current(&tab, &query),

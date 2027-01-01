@@ -170,7 +170,7 @@ drawing: string, access: BoardAccess, agent: BoardAccess, requests: Array<BoardR
 /**
  * A browser command from a client. Tab IDs come from [`BrowserState`].
  */
-export type BrowserCommand = { "type": "nativeViewer", key: string, } | { "type": "readPdf", id: string, document: string, } | { "type": "answerChallenge", id: string, challenge: string, accept: boolean, username: string, password: string, } | { "type": "open", url?: string, } | { "type": "render", html: string, title?: string, } | { "type": "navigate", id: string, url: string, } | { "type": "back", id: string, } | { "type": "forward", id: string, } | { "type": "reload", id: string, } | { "type": "stop", id: string, } | { "type": "close", id: string, } | { "type": "selection", id: string, } | { "type": "choose", id: string, picker: string, value: string, } | { "type": "answerDialog", id: string, dialogId: string, accept: boolean, promptText: string, } | { "type": "find", id: string, text: string, forward?: boolean, } | { "type": "pageWidth", id: string, } | { "type": "source", id: string, } | { "type": "capture", id: string, } | { "type": "inspectElement", id: string, x: number, y: number, } | { "type": "captureComparison", id: string, } | { "type": "watch", id?: string, } | { "type": "viewport", id: string, width: number, height: number, scale: number, mobile: boolean, } | { "type": "mouse", id: string, action: MouseAction, x: number, y: number, button: string, buttons: number, clickCount: number, modifiers: number, deltaX: number, deltaY: number, } | { "type": "key", id: string, action: KeyAction, key: string, code: string, keyCode: number, modifiers: number, text?: string, } | { "type": "insertText", id: string, text: string, };
+export type BrowserCommand = { "type": "nativeViewer", key: string, } | { "type": "readPdf", id: string, document: string, } | { "type": "answerChallenge", id: string, challenge: string, accept: boolean, username: string, password: string, } | { "type": "open", url?: string, } | { "type": "render", html: string, title?: string, } | { "type": "navigate", id: string, url: string, } | { "type": "back", id: string, } | { "type": "forward", id: string, } | { "type": "reload", id: string, } | { "type": "stop", id: string, } | { "type": "close", id: string, } | { "type": "selection", id: string, } | { "type": "choose", id: string, picker: string, value: string, } | { "type": "answerDialog", id: string, dialogId: string, accept: boolean, promptText: string, } | { "type": "find", id: string, text: string, forward?: boolean, } | { "type": "pageWidth", id: string, } | { "type": "source", id: string, } | { "type": "capture", id: string, } | { "type": "inspectElement", id: string, prepare: boolean, x: number, y: number, } | { "type": "captureComparison", id: string, } | { "type": "watch", id?: string, } | { "type": "viewport", id: string, width: number, height: number, scale: number, mobile: boolean, } | { "type": "mouse", id: string, action: MouseAction, x: number, y: number, button: string, buttons: number, clickCount: number, modifiers: number, deltaX: number, deltaY: number, } | { "type": "key", id: string, action: KeyAction, key: string, code: string, keyCode: number, modifiers: number, text?: string, } | { "type": "insertText", id: string, text: string, };
 
 /**
  * A website request pending in one tab. A reply is valid only for this ID.
@@ -198,7 +198,7 @@ export type BrowserHost = "desktop" | "headless";
 /**
  * Opaque page revision plus an optional visible hit. Never include page text or attributes.
  */
-export type BrowserInspection = { revision: string, element: BrowserElement | null, };
+export type BrowserInspection = { revision: string, element: BrowserElement | null, surface?: BrowserSurface, };
 
 /**
  * A numbered browser request. Comparison captures return [`BrowserEvent::Comparison`] on success.
@@ -214,6 +214,8 @@ export type BrowserShot = { data: string, view: string, };
  * Every tab in the environment, shared by all connected clients.
  */
 export type BrowserState = { startup?: string, host: BrowserHost, activeId: string | null, tabs: Array<BrowserTab>, };
+
+export type BrowserSurface = { width: number, height: number, masks: Array<[number, number, number, number]>, };
 
 /**
  * One browser tab as clients display it.
