@@ -1,19 +1,23 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Bell, X } from "lucide-react";
+import { AudioLines, Bell, X } from "lucide-react";
 import { BrowserAlerts } from "./BrowserAlerts";
 import { AnnouncementSettings } from "./AnnouncementSettings";
 import "./preferences.css";
 
-export function DeviceNotifications({ text = false }: { text?: boolean }) {
+export function DeviceNotifications({
+  text = false,
+  screenReaderOnly = false,
+}: {
+  text?: boolean;
+  screenReaderOnly?: boolean;
+}) {
+  const label = screenReaderOnly ? "Screen reader" : "Notifications";
+  const Icon = screenReaderOnly ? AudioLines : Bell;
   return (
     <Dialog.Root>
-      <Dialog.Trigger
-        className={text ? "text-action" : "icon"}
-        aria-label="Notifications"
-        title="Notifications"
-      >
-        <Bell aria-hidden />
-        {text && "Notifications"}
+      <Dialog.Trigger className={text ? undefined : "icon"} aria-label={label} title={label}>
+        <Icon aria-hidden />
+        {text && label}
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
@@ -28,7 +32,7 @@ export function DeviceNotifications({ text = false }: { text?: boolean }) {
               <X />
             </Dialog.Close>
           </div>
-          <BrowserAlerts />
+          {!screenReaderOnly && <BrowserAlerts />}
           <AnnouncementSettings />
         </Dialog.Content>
       </Dialog.Portal>
