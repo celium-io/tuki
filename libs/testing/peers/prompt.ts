@@ -27,6 +27,7 @@ const models = (currentValue: string) => [
   },
 ];
 let version;
+let sidePrompt: unknown;
 let profiledPrompt: number | string | undefined;
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params, result } = JSON.parse(line);
@@ -162,6 +163,9 @@ for await (const line of createInterface({ input: process.stdin })) {
         },
       });
     }
+  } else if (method === "session/fork") {
+    appendFileSync(log + ".forks", JSON.stringify(params) + "\n");
+    reply({ sessionId: "branch" });
   } else if (method === "session/rewind") {
     appendFileSync(log + ".rewinds", JSON.stringify({ version, params }) + "\n");
     await waitForRelease("rewind");
@@ -172,6 +176,13 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
+    if (existsSync(log + ".conflicting-anchor"))
+      update({
+        sessionUpdate: "cursor_update",
+        cursorId: params.cursorId,
+        capabilities: { rewind: {} },
+        anchor: { type: "user_message", messageId: "request-1", position: "after" },
+      });
     const event = {
       sessionUpdate: "session_rewound",
       cursorId: existsSync(log + ".mismatch") ? "later" : params.cursorId,
@@ -224,10 +235,49 @@ for await (const line of createInterface({ input: process.stdin })) {
       .split("\n")
       .map((line) => JSON.parse(line));
     const n = requests.length;
+    if (existsSync(log + ".points")) {
+      const messageId = "request-" + n;
+      reply({ messageId });
+      if (n === 3)
+        update({
+          sessionUpdate: "user_message",
+          messageId,
+          content: [{ type: "text", text: "Normalized without attachments" }],
+        });
+      update({
+        sessionUpdate: "cursor_update",
+        cursorId: "before-" + n,
+        capabilities: existsSync(log + ".fork-only") ? { fork: {} } : { fork: {}, rewind: {} },
+        anchor: { type: "user_message", messageId, position: "before" },
+      });
+      update({
+        sessionUpdate: "agent_message_chunk",
+        messageId: "answer-" + n,
+        content: { type: "text", text: "Reply " + n },
+      });
+      update({
+        sessionUpdate: "cursor_update",
+        cursorId: "after-" + n,
+        capabilities: { fork: {} },
+        anchor: {
+          type: "agent_message",
+          messageId: "answer-" + n,
+          position: "after",
+        },
+      });
+      update({
+        sessionUpdate: "state_update",
+        state: "idle",
+        stopReason: "end_turn",
+      });
+      continue;
+    }
     const text = params.prompt.findLast((block: { type: string }) => block.type === "text").text;
-    if (text.includes("Side question:\nExplain the result")) {
-      reply({ messageId: "side-echo" });
-      update({ sessionUpdate: "user_message", messageId: "side-echo", content: params.prompt });
+    const firstQuestion = text.includes("Side question:\nExplain the result");
+    if (firstQuestion || (sidePrompt && text === "Explain the next step")) {
+      if (firstQuestion) sidePrompt = params.prompt;
+      reply({ messageId: firstQuestion ? "side-echo" : "side-followup" });
+      update({ sessionUpdate: "user_message", messageId: "side-echo", content: sidePrompt });
       update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
       continue;
     }

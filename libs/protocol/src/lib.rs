@@ -1152,6 +1152,9 @@ pub enum BrowserCommand {
         id: String,
         #[serde(default)]
         prepare: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        detail: Option<BrowserDetailRequest>,
         x: f64,
         y: f64,
     },
@@ -1222,7 +1225,24 @@ pub struct BrowserShot {
     pub view: String,
 }
 
-/// Opaque page revision plus an optional visible hit. Never include page text or attributes.
+/// A deliberate request for a single preview on an already identified target.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct BrowserDetailRequest {
+    pub revision: String,
+    pub key: String,
+    pub kind: BrowserDetailKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum BrowserDetailKind {
+    Text,
+    Selector,
+}
+
+/// Opaque page revision plus an optional visible hit. Only explicit requests can return a detail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct BrowserInspection {
@@ -1231,6 +1251,9 @@ pub struct BrowserInspection {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub surface: Option<BrowserSurface>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub detail: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

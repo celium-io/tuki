@@ -380,6 +380,7 @@ impl Data {
         self.resource_revision = uuid();
         self.managed_worktrees.remove(root);
         self.worktree_branches.remove(root);
+        self.primary_branches.remove(root);
         self.unavailable_folders.remove(root);
         Ok(())
     }
@@ -680,6 +681,7 @@ impl Data {
             }
         }
         if value["labApps"] != true {
+            self.source_access = Default::default();
             self.app_chats.clear();
             self.app_builder = None;
         }

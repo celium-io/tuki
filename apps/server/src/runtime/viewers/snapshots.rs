@@ -174,6 +174,7 @@ impl Hub {
         let mut d = self.data.lock().await;
         let old = &v.previous.main.selected;
         if old != &v.selected {
+            v.search = None;
             if d.threads
                 .get(old)
                 .and_then(|t| t.composer.as_ref())
@@ -683,6 +684,12 @@ impl Transcript {
             self.prepend(latest);
         }
         let mut chat = json!(t.chat);
+        if selected
+            && !phone
+            && let Some(revision) = t.checkpoint_revision()
+        {
+            chat["checkpointRevision"] = json!(revision);
+        }
         if t.chat.status == tuki_protocol::ThreadStatus::Starting
             && (t.chat.resume_without_history
                 || t.meta.fields["pendingSession"]["type"] == "import")

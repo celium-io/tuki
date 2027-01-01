@@ -675,6 +675,7 @@ export function BrowserPanel({
           shot={capture.review.shot}
           area={capture.review.area}
           surface={capture.review.surface}
+          attachments={attachments}
           revision={capture.review.revision}
           stale={
             !!capture.review.stale ||

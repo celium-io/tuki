@@ -32,6 +32,7 @@ export interface Conversation {
   importing?: boolean;
   startingAt?: number | null;
   cursors?: Cursor[];
+  checkpointRevision?: string;
   toolRevision?: number;
   entries: Entry[];
   commandGroups?: import("./transcript").CommandGroups;

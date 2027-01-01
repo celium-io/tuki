@@ -247,11 +247,18 @@ impl Thread {
                     }
                     let side_prompt =
                         role == "user" && self.side_context(self.entries[i].position).is_some();
+                    // The agent can normalize the active prompt and omit its files.
+                    // Keep the exact local blocks for editing, while accepting metadata.
+                    let echo = role == "user"
+                        && !importing
+                        && self.chat.status == ThreadStatus::Working
+                        && self.last_in_session(|e| e["type"] == "user") == Some(i);
                     let entry = &mut self.entries[i];
                     entry.fields["messageId"] = m["messageId"].take();
                     apply_metadata(&mut entry.fields, &m);
                     // A provider echo includes the historical block. Keep the local prompt intact.
                     if m["contentChanged"] != false
+                        && !echo
                         && !side_prompt
                         // The adapter may echo absolute paths in place of uploaded or unsupported media.
                         && !(role == "user" && entry.fields["images"].as_array().is_some_and(|images| !images.is_empty()))
@@ -259,6 +266,16 @@ impl Thread {
                         && entry.fields["taskId"].is_null()
                     {
                         entry.masked_remaining = redact_replacement(&mut m);
+                        if role == "user"
+                            && (entry.fields["text"] != m["text"]
+                                || entry.fields["images"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .ne(m["images"].as_array().into_iter().flatten()))
+                        {
+                            entry.fields["promptChanged"] = json!(true);
+                        }
                         if entry.fields["startedSuggestions"].is_array()
                             && entry.fields["text"] != m["text"]
                         {

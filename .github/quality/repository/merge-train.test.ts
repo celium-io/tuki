@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { taskTemp } from "../clean.ts";
 import { admit, gitAt, members, outcome, runTrain, train, type Member } from "../merge-train.ts";
+import { root } from "./config.ts";
 
 const repo = "demo/project";
 const sha = "a".repeat(40);
@@ -118,6 +120,32 @@ test("publication pins unique, green, independent source PRs before queue admiss
   }
 });
 
+test("early batching only accepts same-repository intake drafts, never unchecked main PRs", () => {
+  const pin = { number: 1, sha };
+  const draft = {
+    ...source(),
+    isDraft: true,
+    baseRefName: "merge-train/intake",
+    commits: { nodes: [{ commit: { oid: sha, statusCheckRollup: null } }] },
+  };
+  assert.deepEqual(admit(repo, pin, draft, false, true), pin);
+  assert.throws(() => admit(repo, pin, draft));
+  for (const change of [
+    { isDraft: false },
+    { baseRefName: "main" },
+    { headRepository: null },
+    { reviewDecision: "CHANGES_REQUESTED" },
+    { isInMergeQueue: true },
+    { headRefOid: "b".repeat(40) },
+    { autoMergeRequest: {} },
+    { title: "invalid" },
+  ])
+    assert.throws(() => admit(repo, pin, { ...draft, ...change }, false, true));
+  const failed = source();
+  failed.commits.nodes[0]!.commit.statusCheckRollup.state = "FAILURE";
+  assert.throws(() => admit(repo, pin, { ...draft, commits: failed.commits }, false, true));
+});
+
 test("only confirmed Quality failures split drafts, even when a worker cancelled its run", () => {
   const pr = { ...source(), isDraft: true };
   const result = pr.commits.nodes[0]!.commit.statusCheckRollup;
@@ -151,6 +179,8 @@ test("twenty sources use four candidates and only the failing group splits from 
   const groups: number[][] = [];
   const separate: number[] = [];
   let revision = 0;
+  let active = 0;
+  let peak = 0;
   const failed = await train(
     () => "main" + ++revision,
     members(
@@ -162,26 +192,59 @@ test("twenty sources use four candidates and only the failing group splits from 
       const ids = group.map((m) => m.number);
       assert.equal(head, "main" + Math.ceil(ids[0]! / 5) + "-" + ids.join("-"));
       groups.push(ids);
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
       return ids.includes(8) ? "failed" : "passed";
     },
     (m) => separate.push(m.number),
   );
   assert.equal(failed, 2);
+  assert.equal(peak, 2);
   assert.equal(revision, 4);
-  assert.deepEqual(groups, [
-    [1, 2, 3, 4, 5],
-    [6, 7, 8, 9, 10],
-    [6, 7, 8],
-    [6, 7],
-    [9, 10],
-    [11, 12, 13, 14, 15],
-    [16, 17, 18, 19, 20],
-  ]);
+  assert.deepEqual(
+    groups.sort((a, b) => a[0]! - b[0]!),
+    [
+      [1, 2, 3, 4, 5],
+      [6, 7, 8, 9, 10],
+      [6, 7, 8],
+      [6, 7],
+      [9, 10],
+      [11, 12, 13, 14, 15],
+      [16, 17, 18, 19, 20],
+    ],
+  );
   assert.deepEqual(separate, [8]);
 });
 
+for (const delayed of [false, true])
+  test("a changed draft stops new work, delayed peer: " + delayed, async () => {
+    const seen: number[] = [];
+    await assert.rejects(
+      train(
+        () => "main",
+        members(
+          Array.from({ length: 15 }, (_, i) => String(i + 1)),
+          false,
+        ),
+        (head, m) => head + m.number,
+        async ({ group }) => {
+          const id = group[0]!.number;
+          seen.push(id);
+          if (id === 1) throw Error("moved");
+          if (delayed) await new Promise((resolve) => setImmediate(resolve));
+          seen.push(-id);
+          return "failed";
+        },
+        () => assert.fail("unexpected singleton"),
+      ),
+      /moved/,
+    );
+    assert.deepEqual(seen, [1, 6, -6]);
+  });
+
 test("preview and publication preserve the checkout, skip a conflict and verify the pushed tree", async (t) => {
-  using dir = mkdtempDisposableSync(join(taskTemp(), "train-"));
+  using dir = mkdtempDisposableSync(join(taskTemp(fileURLToPath(root)), "train-"));
   const { git, combine } = gitAt(dir.path);
   git("init", "-b", "main");
   git("config", "user.name", "Example");
@@ -242,6 +305,8 @@ test("preview and publication preserve the checkout, skip a conflict and verify 
   assert.equal(git("branch", "--list", "merge-train/*"), "");
   assert.ok(print.mock.calls.some((c) => c.arguments[0] === "Review separately #2"));
   const args = ["--publish", ...selected.map((m) => m.number + "@" + m.sha)];
+  await assert.rejects(runTrain(["--publish", "--intake", "1", "3"], local, api), /pin/);
+  await assert.rejects(runTrain(["--intake", "1", "3"], local, api), /Ineligible/);
   let reads = 0;
   await assert.rejects(
     runTrain(args, local, (path, body) => {
@@ -257,7 +322,24 @@ test("preview and publication preserve the checkout, skip a conflict and verify 
   );
   assert.equal(published, "");
   assert.equal(git("branch", "--list", "merge-train/*"), "");
-  assert.equal(await runTrain(args, local, api), 0);
+  const intakeApi: typeof api = (path, body) => {
+    const response = api(path, body)!;
+    if ("data" in response && response.data) {
+      const pr = response.data.repository.pullRequest;
+      if (pr.number !== 4) {
+        pr.isDraft = true;
+        pr.baseRefName = "merge-train/intake";
+        pr.commits.nodes[0]!.commit.statusCheckRollup.contexts.nodes = [];
+      }
+    }
+    return response;
+  };
+  const early = ["--publish", "--intake", ...args.slice(1)];
+  git("update-ref", "refs/heads/merge-train/intake", selected[0]!.sha);
+  await assert.rejects(runTrain(early, local, intakeApi), /merge-base/);
+  assert.equal(opened, 0);
+  git("update-ref", "refs/heads/merge-train/intake", base);
+  assert.equal(await runTrain(early, local, intakeApi), 0);
   assert.equal(await runTrain(args, local, api), 0);
   assert.equal(opened, 1);
   assert.equal(git("show", published + ":one"), "0");

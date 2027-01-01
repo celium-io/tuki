@@ -69,6 +69,162 @@ fn flag() -> Change {
 }
 
 #[test]
+fn scheduled_source_rechecks_due_time_access_and_publication_before_writing() -> Result<()> {
+    use crate::storage::{SourceAction, SourceRequest, SourceRows};
+    use std::sync::Arc;
+    use tuki_protocol::{AppRefresh, AppSource, AppTarget, AppValue};
+    let profile = Profile::new();
+    let mut db = profile.open()?;
+    let id = published(&mut db, &catalog())?;
+    let target = AppTarget {
+        app: id.clone(),
+        view: "catalog".into(),
+        published: 1,
+    };
+    let access = Arc::new(());
+    let (_stop, shutdown) = tokio::sync::watch::channel(false);
+    let fetch = |revision: &str, now, action| {
+        Source(Box::new(SourceRequest {
+            shutdown: shutdown.clone(),
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
+            access: Arc::downgrade(&access),
+            target: target.clone(),
+            revision: revision.into(),
+            now,
+            action,
+        }))
+    };
+    let source = AppSource {
+        url: Some("https://example.org/trees.json".into()),
+        key: "id".into(),
+        columns: [("species".into(), "name".into())].into(),
+        refresh: AppRefresh::Hourly,
+    };
+    let rows = |name: &str| {
+        SourceRows::from([(
+            "1".into(),
+            [("species".into(), AppValue::Text(name.into()))].into(),
+        )])
+    };
+    let prepare = |db: &mut Sqlite, revision: &str, now: i64| -> Result<String> {
+        let data = rows("Pear");
+        let AppResult::Source(page) = db.app(fetch(
+            revision,
+            now,
+            SourceAction::Preview(source.clone(), data.clone()),
+        ))?
+        else {
+            panic!()
+        };
+        let AppResult::Source(result) = db.app(fetch(
+            revision,
+            now,
+            SourceAction::Apply(source.clone(), data, page.preview.unwrap()),
+        ))?
+        else {
+            panic!()
+        };
+        let next = now + 3_600_000;
+        assert_eq!(result.state.next, Some(next));
+        assert!(matches!(db.app(DueSource(next - 1))?, AppResult::Done));
+        Ok(result.state.revision)
+    };
+    db.0.execute_batch("CREATE TEMP TRIGGER skip_link BEFORE INSERT ON app_source_rows BEGIN SELECT RAISE(IGNORE); END;")?;
+    assert!(
+        prepare(&mut db, "", 1).is_err(),
+        "Missing link must roll back record creation"
+    );
+    db.0.execute_batch("DROP TRIGGER skip_link")?;
+    assert_eq!(
+        run(&mut db, &id, List(RecordQuery::default()))?["items"],
+        json!([])
+    );
+    let revision = prepare(&mut db, "", 1)?;
+    assert!(db.0.query_row(
+        "SELECT typeof(external)='blob' AND length(external)=32 FROM app_source_rows",
+        [],
+        |r| r.get::<_, bool>(0)
+    )?);
+    drop(db);
+    let mut db = profile.open()?;
+    let due = 3_600_001;
+    let AppResult::DueSource(dest, state) = db.app(DueSource(due))? else {
+        panic!()
+    };
+    assert!(dest == target && state.revision == revision && state.source == Some(source.clone()));
+    let refresh = || SourceAction::Refresh(rows("Olive"));
+    assert!(db.app(fetch(&revision, due - 1, refresh())).is_err());
+    let Source(mut revoked) = fetch(&revision, due, refresh()) else {
+        panic!()
+    };
+    revoked.access = std::sync::Weak::new();
+    assert!(db.app(Source(revoked)).is_err());
+    let Source(mut expired) = fetch(&revision, due, refresh()) else {
+        panic!()
+    };
+    expired.deadline = std::time::Instant::now();
+    assert!(db.app(Source(expired)).is_err());
+    let Source(mut stopped) = fetch(&revision, due, refresh()) else {
+        panic!()
+    };
+    let (_shutdown, signal) = tokio::sync::watch::channel(true);
+    stopped.shutdown = signal;
+    assert!(db.app(Source(stopped)).is_err());
+    let values = |db: &mut Sqlite| -> Result<Value> {
+        Ok(run(db, &id, List(RecordQuery::default()))?["items"].clone())
+    };
+    let original = values(&mut db)?;
+    assert_eq!(original[0]["fields"]["species"], "Pear");
+    let mut invalid = rows("Olive");
+    invalid.insert(
+        "2".into(),
+        [("species".into(), AppValue::Flag(true))].into(),
+    );
+    assert!(
+        db.app(fetch(&revision, due, SourceAction::Refresh(invalid)))
+            .is_err()
+    );
+    assert_eq!(values(&mut db)?, original);
+    let refreshed = db.app_json(fetch(&revision, due, refresh()))?;
+    assert_eq!(refreshed["state"]["next"], due + 3_600_000);
+    assert_eq!(values(&mut db)?[0]["fields"]["species"], "Olive");
+    assert!(db.app(fetch(&revision, due, SourceAction::Failed)).is_err());
+    let current = field(&refreshed["state"], "revision")?;
+    db.0.execute_batch("CREATE TEMP TRIGGER skip_pause BEFORE UPDATE ON app_sources BEGIN SELECT RAISE(IGNORE); END;")?;
+    assert!(db.app(fetch(current, due, SourceAction::Pause)).is_err());
+    db.0.execute_batch("DROP TRIGGER skip_pause;
+        CREATE TEMP TRIGGER skip_unlink BEFORE DELETE ON app_source_rows BEGIN SELECT RAISE(IGNORE); END;")?;
+    assert!(
+        db.app(fetch(current, due, SourceAction::Disconnect))
+            .is_err()
+    );
+    db.0.execute_batch("DROP TRIGGER skip_unlink")?;
+    let paused = db.app_json(fetch(current, due, SourceAction::Pause))?;
+    assert!(db.app(fetch(current, due * 2, refresh())).is_err());
+    assert!(matches!(db.app(DueSource(i64::MAX))?, AppResult::Done));
+    let revision = prepare(&mut db, field(&paused["state"], "revision")?, due * 2)?;
+    let failed = db.app_json(fetch(&revision, due * 3, SourceAction::Failed))?;
+    assert_eq!(failed["state"]["source"]["refresh"], "manual");
+    assert!(matches!(db.app(DueSource(i64::MAX))?, AppResult::Done));
+    let revision = prepare(&mut db, field(&failed["state"], "revision")?, due * 4)?;
+    db.app_json(edit(&id, 2, save(&catalog())))?;
+    db.0.execute_batch("CREATE TEMP TRIGGER skip_stop BEFORE UPDATE ON app_sources BEGIN SELECT RAISE(IGNORE); END;")?;
+    assert!(db.app_json(edit(&id, 3, Publish)).is_err());
+    db.0.execute_batch("DROP TRIGGER skip_stop")?;
+    db.app_json(edit(&id, 3, Publish))?;
+    assert!(db.app(fetch(&revision, due * 5, refresh())).is_err());
+    assert!(matches!(db.app(DueSource(i64::MAX))?, AppResult::Done));
+    let Source(mut read) = fetch("", due * 5, SourceAction::Read) else {
+        panic!()
+    };
+    read.target.published = 2;
+    let published = db.app_json(Source(read))?;
+    assert_eq!(published["state"]["source"]["refresh"], "manual");
+    assert_eq!(published["state"]["next"], Value::Null);
+    Ok(())
+}
+
+#[test]
 fn stale_purge_cannot_remove_a_later_deletion() -> Result<()> {
     let profile = Profile::new();
     let mut db = profile.open()?;

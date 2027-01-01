@@ -361,6 +361,16 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   await assert.rejects(local.request(invite(true)), /profile owner/);
   const limited = await browser(port, false);
   const { viewer } = limited;
+  const point = { cursorId: "earlier", messageId: "prompt", position: 0, revision: "old" };
+  for (const action of [
+    { type: "editFromHere", point, draftRevision: 0 },
+    { type: "forkFromHere", point },
+  ] as const) {
+    await assert.rejects(
+      viewer.request({ type: "thread", threadId: viewer.views[0].selected, action }),
+      /unavailable in a paired workspace/,
+    );
+  }
   const id = viewer.views[0].remoteAccess.id;
   const expires = viewer.views[0].remoteAccess.expires;
   assert.ok(expires && Math.abs(expires - Date.now() - 30 * 86400000) < 60000);

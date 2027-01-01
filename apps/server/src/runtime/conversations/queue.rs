@@ -38,6 +38,9 @@ impl Thread {
         hub: &Arc<Hub>,
         revision: &str,
     ) -> Result<()> {
+        if self.chat.editing.is_some() {
+            return Err("Wait for the message edit to finish.".into());
+        }
         if self.applying_model() {
             return Err("Wait for the queued model change to finish.".into());
         }
