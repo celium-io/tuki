@@ -74,6 +74,8 @@ test("removing a required state and its baseline still fails the built inventory
     "workspace-client--full-access-confirmation",
     "workspace-client--more-suggestions",
     "workspace-github--issue-draft",
+    "workspace-git-suggestions--review",
+    "workspace-git-suggestions--suggested-text",
     "workspace-home--recover-prompt",
     "workspace-personal-apps--builder-failure",
     "workspace-personal-apps--builder-preview",

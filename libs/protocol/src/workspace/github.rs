@@ -1,5 +1,31 @@
 use super::*;
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum GitSuggestionKind {
+    Commit,
+    Pull,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct GitSuggestionReview {
+    pub revision: String,
+    pub provider: String,
+    pub model: String,
+    pub context: String,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum GitSuggestion {
+    Commit { message: String },
+    Pull { title: String, body: String },
+}
+
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]

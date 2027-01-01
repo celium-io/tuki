@@ -410,7 +410,7 @@ pub(super) async fn session(
                     _ => break,
                 };
                 let Ok(mut req) = serde_json::from_str::<Value>(&text) else { break };
-                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "generateWorkflowKey" | "registerPush" | "hosts"))
+                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "generateWorkflowKey" | "registerPush" | "webPush" | "hosts"))
                     || (req["command"]["type"] == "terminal" && req["command"]["command"]["type"] == "resume");
                 let private_edit = req["command"]["type"] == "saveProjectContext";
                 let private_review = req["command"]["type"] == "reviewDiff";
@@ -427,11 +427,6 @@ pub(super) async fn session(
                 // commands while Git runs, including revocation and a matching cancellation.
                 let reviewing = matches!(&command,Ok(Cmd::ReviewDiff { .. }));
                 match &command {
-                    Ok(Cmd::ReviewDiff { .. } | Cmd::Github {action:tuki_protocol::GithubAction::Trends {..},..})
-                       if comparison.as_ref().is_some_and(|(_,_,_,active)| reviewing || *active) => {
-                        if !send(&mut ws, json!({"id":req["id"],"error":"Wait for the current comparison or review to finish."})).await { break }
-                        continue;
-                    }
                     Ok(Cmd::CancelGit { job }) if git_job.as_ref().and_then(|pending| pending.key.as_ref()) == Some(job) => {
                         let pending = git_job.take().expect("pending Git action");
                         git_tasks.shutdown().await;
@@ -471,6 +466,7 @@ pub(super) async fn session(
                 }));
                 let publish_first = editing_draft || matches!(command, Ok(Cmd::OpenHomeDraft { .. } | Cmd::ThreadImpact { .. } | Cmd::DraftTask { .. } | Cmd::Thread {
                     action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
+                        | tuki_protocol::ThreadAction::SelectMessage { .. }
                         | tuki_protocol::ThreadAction::AppendPlanComments { .. }
                         | tuki_protocol::ThreadAction::InsertDraftText { .. }
                         | tuki_protocol::ThreadAction::SelectModel { .. }
@@ -521,6 +517,10 @@ pub(super) async fn session(
                     continue;
                 }
                 if let Some(read) = viewer.comparison.take() {
+                    if comparison.as_ref().is_some_and(|(_,_,_,active)| reviewing || *active) {
+                        if !send(&mut ws, json!({"id":req["id"],"error":"Wait for the current comparison or review to finish."})).await { break }
+                        continue;
+                    }
                     if let Some((id, _, _, _)) = comparison.replace((req["id"].take(), viewer.selected.clone(), read, reviewing))
                         && !send(&mut ws, json!({"id":id,"error":"Comparison replaced."})).await { break }
                     continue;

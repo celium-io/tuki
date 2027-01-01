@@ -986,14 +986,15 @@ export const CommitFailed = meta.story({
     await userEvent.click(
       await within(document.body).findByRole("button", { name: "Confirm commit" }),
     );
-    await expect(await canvas.findByRole("alert")).toHaveTextContent("The staged files changed.");
+    const alert = await canvas.findByRole("alert");
+    await expect(alert).toHaveTextContent("The staged files changed.");
     await userEvent.click(canvas.getByText("Show output"));
     const output = canvas.getByText(/unexpected character/);
     await expect(output).toBeVisible();
     const line = document.createRange();
     line.selectNodeContents(output);
     await expect(line.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      canvas.getByRole("alert").getBoundingClientRect().bottom,
+      alert.getBoundingClientRect().bottom,
     );
     await expect(git).toHaveBeenLastCalledWith(
       root,

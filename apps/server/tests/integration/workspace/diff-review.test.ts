@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { appPeer } from "@tuki/testing/paths";
-import { connect, primary, restartAfter, useServer } from "@tuki/testing/workspace-rpc";
+import {
+  connect,
+  primary,
+  restartAfter,
+  useServer,
+} from "@tuki/testing/workspace-rpc";
 
 useServer();
 
 test("two isolated reviewers report only selected lines and save to a side chat", async (t) => {
-  process.env.TUKI_TEST_APP_COMMAND = JSON.stringify([process.execPath, appPeer]);
+  const hold = mkdtempSync(join(tmpdir(), "tuki-review-"));
+  process.env.TUKI_TEST_APP_COMMAND = JSON.stringify([
+    process.execPath,
+    appPeer,
+    "--hold-review",
+    hold,
+  ]);
   t.after(() => {
     delete process.env.TUKI_TEST_APP_COMMAND;
   });
@@ -45,7 +59,10 @@ test("two isolated reviewers report only selected lines and save to a side chat"
     primary.request({ ...request, project: project + "-other" }),
     /project changed/,
   );
-  await assert.rejects(primary.request({ ...request, model: "other" }), /verified/);
+  await assert.rejects(
+    primary.request({ ...request, model: "other" }),
+    /verified/,
+  );
   await assert.rejects(primary.request({ ...request, lines: [] }), /verify/);
   await assert.rejects(
     primary.requestRaw({
@@ -55,7 +72,22 @@ test("two isolated reviewers report only selected lines and save to a side chat"
     /Invalid/,
   );
   for (const reviewer of Object.keys(models)) {
-    const findings = await primary.request({ ...request, reviewer });
+    const pending = primary.request({ ...request, reviewer });
+    const [findings] = await Promise.all([
+      pending,
+      reviewer === "Test assistant" &&
+        assert
+          .rejects(
+            primary.request({
+              type: "suggestGit",
+              threadId,
+              revision: "staged",
+              kind: "commit",
+            }),
+            /Wait for the current comparison or review/,
+          )
+          .finally(() => rmdirSync(hold)),
+    ]);
     assert.deepEqual(findings, [
       {
         file: "routes.ts",

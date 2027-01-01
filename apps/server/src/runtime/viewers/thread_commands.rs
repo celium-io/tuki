@@ -228,8 +228,10 @@ impl Hub {
             return Err("Select this thread first.".into());
         }
         // A delayed send or approval must never reach another provider's session.
-        if !matches!(action, SetDraft { .. } | SelectThread | Pin { .. })
-            && handoff_position != t.handoff_position()
+        if !matches!(
+            action,
+            SetDraft { .. } | SelectThread | SelectMessage { .. } | Pin { .. }
+        ) && handoff_position != t.handoff_position()
         {
             return Err("The agent changed. Review this thread and try again.".into());
         }
@@ -285,7 +287,32 @@ impl Hub {
                 t.handoff(store, from, provider).await?;
                 return t.connect(self);
             }
-            SelectThread => {
+            SelectThread | SelectMessage { .. } => {
+                let focus = if let SelectMessage {
+                    position,
+                    ref excerpt,
+                    archived,
+                } = action
+                {
+                    let index = t
+                        .entries
+                        .binary_search_by_key(&position, |entry| entry.position)
+                        .ok()
+                        .filter(|&index| {
+                            t.composer.is_none()
+                                && (t.meta.fields["archived"] == true) == archived
+                                && !excerpt.is_empty()
+                                && excerpt.len() <= 2048
+                                && t.entries[index]
+                                    .visible_message()
+                                    .is_some_and(|(_, text)| text.contains(excerpt))
+                        })
+                        .ok_or("This message changed. Search again.")?;
+                    v.role.phone().map(|_| index)
+                } else {
+                    None
+                };
+                v.previous.select_window(t, focus);
                 v.selected = id;
                 if t.meta.fields["unread"] == true {
                     t.set_flag(store, "unread", false).await?;

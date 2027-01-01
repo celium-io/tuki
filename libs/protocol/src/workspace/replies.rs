@@ -249,6 +249,8 @@ workspace_replies! {
     RemoteResult: RemoteReceipt,
     Hosts: HostSettings,
     Phones: PhoneSettings,
+    ClaimAlert: bool,
+    WebPush: WebPushState,
     SearchMessages: Vec<MessageMatch>,
     SearchThreads: ThreadSearchPage,
     TaskGraph: TaskGraph,
@@ -268,6 +270,8 @@ workspace_replies! {
     CodeCheckpoints: CheckpointReply,
     DiffReviewers: std::collections::BTreeMap<String, Vec<String>>,
     ReviewDiff: Vec<ReviewFinding>,
+    ReviewSuggestion: GitSuggestionReview,
+    SuggestGit: GitSuggestion,
     #[ts(as = "GithubReplies")]
     Github: Box<GithubReply>,
     DraftIssue: String,

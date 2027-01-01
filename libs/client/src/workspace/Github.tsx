@@ -1,3 +1,4 @@
+import { GitSuggest, type GitTarget } from "./GitSuggest";
 import { recoverable } from "../host/recovery";
 import { useDiscard } from "../host/editorDrafts";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -293,6 +294,7 @@ function GithubPanel({
             />
           ) : mode === "edit" && project && (kind === "pull" || kind === "issue") ? (
             <Editor
+              destination={{ threadId, trackedId }}
               defaultBranch={defaultBranch}
               fields={fields}
               write={writeFields}
@@ -722,6 +724,7 @@ function RunHistory({
 }
 
 function Editor({
+  destination,
   defaultBranch,
   fields,
   write,
@@ -731,6 +734,7 @@ function Editor({
   review,
   cancel,
 }: {
+  destination: GitTarget;
   defaultBranch: string;
   fields?: Fields;
   write: (next: Fields | undefined) => void;
@@ -796,6 +800,13 @@ function Editor({
       )}
       {creatingPull && (
         <>
+          <GitSuggest
+            target={destination}
+            kind="pull"
+            apply={(value) => {
+              if (value.kind === "pull") change({ title: value.title, body: value.body });
+            }}
+          />
           <p>
             Publish {branch || "a local branch"} at {head.slice(0, 10) || "a commit"} before opening
             a pull request.
