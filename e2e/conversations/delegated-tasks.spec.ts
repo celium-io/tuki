@@ -102,7 +102,7 @@ test("the browser releases a single agent follow-up from the desktop", async ({
   await send("Prepare review");
   await expect(web.getByText("Received: Prepare review", { exact: true })).toBeVisible();
   await desktop.keyboard.press("Control+Comma");
-  await desktop.getByRole("button", { name: "Agent access" }).click();
+  await desktop.getByRole("button", { name: "Permissions" }).click();
   await expect(desktop.getByRole("radio", { name: "On request" })).toBeChecked();
   await desktop.getByLabel("Workspace tools for this session").click();
   await expect(desktop.getByLabel("Workspace tools for this session")).toBeChecked();
@@ -175,7 +175,7 @@ test("a delegated model and live task stay visible to the parent while another v
   await expect(web.getByText("Received: Prepare review", { exact: true })).toBeVisible();
   await expect(input).toHaveValue("");
   await desktop.keyboard.press("Control+Comma");
-  await desktop.getByRole("button", { name: "Agent access" }).click();
+  await desktop.getByRole("button", { name: "Permissions" }).click();
   const tools = desktop.getByLabel("Workspace tools for this session");
   await expect(tools).toBeEnabled();
   await expect(tools).not.toBeChecked();
@@ -277,7 +277,7 @@ test("project dependencies follow the selected run across desktop and browser", 
   await expect(web.getByText("Received: Prepare release", { exact: true })).toBeVisible();
   await expect(input).toHaveValue("");
   await desktop.keyboard.press("Control+Comma");
-  await desktop.getByRole("button", { name: "Agent access" }).click();
+  await desktop.getByRole("button", { name: "Permissions" }).click();
   const tools = desktop.getByLabel("Workspace tools for this session");
   await expect(tools).toBeEnabled();
   await expect(tools).not.toBeChecked();

@@ -41,7 +41,7 @@ To use both clients, start each command in a separate terminal with the same pro
 
 Whenever a browser host is already running, `moon run web:start` prints its link and exits. If only the API is running, the command serves the page until you stop it or that server exits. Stopping this separate web host leaves the API and its agents running.
 
-Both clients start without any agents. In Electron, use **Settings → Agent Providers** to [connect an agent](apps/docs/src/content/docs/agents/setup.mdx) for the shared profile. For a standalone source host, set `TUKI_CLAUDE_ADAPTER` or `TUKI_CODEX_ADAPTER` to the absolute path of a trusted ACP adapter’s JavaScript entry point before starting the server. The server runs it with Node.js. Packaged desktop ignores these overrides.
+Both clients start without any agents. In Electron, use **Settings → Providers & accounts** to [connect an agent](apps/docs/src/content/docs/agents/setup.mdx) for the shared profile. For a standalone source host, set `TUKI_CLAUDE_ADAPTER` or `TUKI_CODEX_ADAPTER` to the absolute path of a trusted ACP adapter’s JavaScript entry point before starting the server. The server runs it with Node.js. Packaged desktop ignores these overrides.
 
 Desktop (installed or from source) and web start a fresh profile in **No Project**. Set `TUKI_WORKSPACE` to an existing folder before launch to start the first chat there. Desktop remembers the last saved conversation you selected. Each web window keeps its own selection. Open only projects you trust. The shell and Git run with your OS account, and a confirmed commit can run repository hooks and signing tools.
 
@@ -55,7 +55,7 @@ Access is off by default. Set `TUKI_REMOTE_ORIGIN` to the exact private HTTPS or
 
 For a phone browser, start web first or run `moon run web:build` before `moon run desktop:start`. The web host serves the phone page on the proxy’s port and passes paired requests to a separate restricted API listener. A server started without the web host can serve the native apps directly on that port. To add phone browser access in that case, restart with the web host.
 
-Choose **Settings → Phone access → Pair a phone** on desktop and scan the code. Closing the desktop window keeps a desktop-owned phone host in the tray when available. Choose **Quit** to stop it. To stop a server started by `web:start` or `server:start`, press **Ctrl+C** in its terminal.
+Choose **Settings → Connected devices → Phone access → Pair a phone** on desktop and scan the code. Closing the desktop window keeps a desktop-owned phone host in the tray when available. Choose **Quit** to stop it. To stop a server started by `web:start` or `server:start`, press **Ctrl+C** in its terminal.
 
 Install the web app from your phone browser or [build the native apps](apps/mobile/README.md) locally with `moon run mobile:android` or `moon run mobile:ios`. These tasks produce matching Android phone and Wear OS debug APKs or an iOS Simulator app with the watchOS app and widgets. Follow the [paired watch checks](apps/mobile/README.md#check-a-paired-watch) on each platform. Native notifications require a separately configured [notification relay](apps/push-relay/README.md) and provider credentials.
 

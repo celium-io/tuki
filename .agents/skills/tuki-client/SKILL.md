@@ -227,6 +227,8 @@ Keep non-React state in `src/model` and shell contracts in `src/platform`. Separ
 
 A parent story can exercise a dialog while the [component inventory](../../../apps/desktop/tests/story-coverage.test.ts) still misses its named export. Render each exported control directly in at least one story, for example its error and retry state. Keep the parent journey for navigation. Run both `moon run desktop:test` and `moon run desktop:test-storybook` to check the reference and the interaction.
 
+After `mount(<Fixture />)`, pass the parent explicitly to the next `mount`. Calling `mount()` kept the fixture in place and a repeated assertion on the same control still passed. Check a control or heading unique to the parent, as [No Agents](../../../libs/client/src/preferences/Preferences.stories.tsx) does with **Recovery**.
+
 Storybook starts a fresh interaction log on each `mount`. The [Application story](../../../libs/client/src/app/Application.stories.tsx) checked both expired drafts, but a later mount erased those assertions from the built runner's log. Check both values and read-only states after the final mount. Verify the [observed results](../../../apps/desktop/tests/story-states.ts) independently and omit each result in turn while keeping the later sidebar and Archive results.
 
 Check the empty, rejected and populated [dependency stories](../../../libs/client/src/app/DelegatedTasks.stories.tsx) together. An extra scrolling wrapper collapsed paragraph margins and clipped the refresh button’s focus outline in the empty dialog. Keep the list as the scroll container and wrap the editor only when it appears inline.

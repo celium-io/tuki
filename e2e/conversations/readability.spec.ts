@@ -39,6 +39,33 @@ async function seed(page: Page, dir: string, rows: object[]) {
   await expect(page.locator(".transcript-row").first()).toBeAttached();
   return id;
 }
+test("settings links open only the requested page and keep the chat draft", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  await seed(page, workspace.dir, [
+    {
+      type: "agent",
+      text: "[Manage providers](#settings/providers) or Settings → Agent access. [Change default model](#settings/threads). [Invalid](#settings/reset?confirm=1) and `Settings > Lab`.",
+    },
+    { type: "notice", text: "Enable this agent in Settings > Agent Providers first." },
+  ]);
+  const prompt = page.getByRole("textbox", { name: "Message", exact: true });
+  await prompt.fill("Keep this draft");
+  await expect(page.getByRole("link", { name: "Invalid" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Lab/ })).toHaveCount(0);
+  for (const [name, heading] of [
+    ["Manage providers", "Providers & accounts"],
+    ["Change default model", "Threads"],
+    ["Settings → Agent access", "Permissions"],
+    ["Providers & accounts", "Providers & accounts"],
+  ] as const) {
+    await page.getByRole("link", { name }).click();
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(prompt).toHaveValue("Keep this draft");
+  }
+});
 test("Home and Workflows preserve the visible row and the end", async ({ workspace }) => {
   const page = await workspace.open(peer);
   await page.evaluate(() =>
@@ -394,6 +421,26 @@ test.describe("reading on a paired phone", () => {
         await group(viewer).click();
         await expect(viewer.locator(".tool-title")).toHaveText(["Verify labels", "Build map"]);
       }
+    } finally {
+      await close();
+    }
+  });
+  test("settings links stay inert on a paired phone", async ({ workspace, context }) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      await seed(desktop, workspace.dir, [
+        {
+          type: "agent",
+          text: "[View permissions](#settings/permissions) or Settings > Providers.",
+        },
+      ]);
+      await button(phone, "Threads").tap();
+      await phone.getByRole("button", { name: /Wetland survey/ }).tap();
+      await expect(phone.locator(".prose")).toContainText(
+        "View permissions or Settings > Providers.",
+      );
+      await expect(phone.locator(".prose a")).toHaveCount(0);
     } finally {
       await close();
     }

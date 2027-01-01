@@ -2,23 +2,49 @@ import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect, type Page } from "@playwright/test";
 
 test("settings persist and project defaults apply to new threads", async ({
-  desktop: { page, workspace, button, prompt },
+  desktop: { page, workspace, button, prompt, send },
 }) => {
+  await send("Original model");
+  await expect(page.getByText("Received: Original model")).toBeVisible();
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
   const recovery = page.getByRole("checkbox", { name: /Automatically resume interrupted threads/ });
   await expect(recovery).toBeChecked();
   await recovery.click();
   await expect(recovery).not.toBeChecked();
+  await page.getByRole("button", { name: "General", exact: true }).click();
   await expect(page.getByRole("radio", { name: "Tuki", exact: true })).toBeChecked();
   await page.getByText("Light", { exact: true }).click();
+  await page.getByRole("button", { name: "Chat & dictation", exact: true }).click();
   await page
     .getByRole("group", { name: "Send message" })
     .getByRole("button", { name: /(\+ |⌘)Enter$/ })
     .click();
-  await page.locator("#project-scope").selectOption(workspace);
-  await page.locator("#default-provider").selectOption("codex");
-  // The project label changes only once the host has saved and broadcast the override.
-  await expect(page.locator("#project-scope option:checked")).toContainText("Codex");
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page.locator("#display-project")).toHaveAttribute("title", workspace);
+  await button("Threads").click();
+  const model = page.getByRole("button", { name: "Default model", exact: true });
+  await model.click();
+  const search = page.getByPlaceholder("Search models");
+  await expect(search).toBeFocused();
+  await search.press("Escape");
+  await expect(model).toBeFocused();
+  await model.click();
+  await search.fill("Other");
+  await page.getByRole("option", { name: /Other.*Claude Code/ }).click();
+  await expect(model).toHaveText("Other · Claude Code");
+  await page.locator("#model-scope").selectOption(workspace);
+  await model.click();
+  await page.getByRole("option", { name: "Codex", exact: true }).click();
+  await expect(model).toHaveText("Codex · Agent default");
+  await model.click();
+  await page.getByRole("option", { name: /^Inherit/ }).click();
+  await expect(model).toHaveText("Inherit Other · Claude Code");
+  await model.click();
+  await page.getByRole("option", { name: "Codex", exact: true }).click();
+  await expect(model).toHaveText("Codex · Agent default");
+  await page.keyboard.press("Escape");
+  await expect(button(/^Select model,/)).toHaveAccessibleName(/Claude Code, Demo/);
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Claude Code/);
@@ -26,12 +52,20 @@ test("settings persist and project defaults apply to new threads", async ({
   await prompt().press("Enter");
   await expect(prompt()).toHaveValue("New line\n");
   await button("New thread in workspace").click();
-  await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex/);
+  await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex, Demo/);
+  await page.keyboard.press("Control+n");
+  await expect(button(/^Select model,/)).toHaveAccessibleName(/Claude Code, Other/);
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
   await expect(recovery).not.toBeChecked();
+  await page.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await button("Restore defaults").click();
   await button("Reset settings").click();
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
   await expect(recovery).toBeChecked();
+  await expect(model).toHaveText("Claude Code · Agent default");
+  await page.locator("#model-scope").selectOption(workspace);
+  await expect(model).toHaveText("Inherit Claude Code · Agent default");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "tuki");
 });
 

@@ -1212,7 +1212,7 @@ export const SpeechInstallInProgress = meta.story({
     await userEvent.click(canvas.getByLabelText("Dictate"));
     const popup = within(document.body);
     await expect(await popup.findByRole("status")).toHaveTextContent(
-      "A speech model is installing. Check progress in Settings.",
+      "A speech model is installing. Check progress in Chat & dictation",
     );
     await expect(popup.getByLabelText("Dismiss")).toBeEnabled();
     await expect(settings).toHaveBeenCalledExactlyOnceWith();
