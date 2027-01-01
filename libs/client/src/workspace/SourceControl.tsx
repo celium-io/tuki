@@ -1,3 +1,4 @@
+import { GitSuggest, type GitTarget } from "./GitSuggest";
 import * as Dialog from "@radix-ui/react-dialog";
 import { GitCommitHorizontal, Minus, Plus } from "lucide-react";
 import { useHost } from "../host/host";
@@ -36,12 +37,13 @@ export function StageButton({
 }
 
 interface CommitProps extends Actions {
+  target?: GitTarget;
   page: Extract<WorkspacePage, { type: "changes" }>;
   message: string;
   setMessage: (text: string) => void;
 }
 
-export function Commit({ page, message, setMessage, busy, run }: CommitProps) {
+export function Commit({ target, page, message, setMessage, busy, run }: CommitProps) {
   const host = useHost();
   const { snapshot, branch, blocked } = page;
   const tooLong = Array.from(message).length > 8000;
@@ -72,6 +74,17 @@ export function Commit({ page, message, setMessage, busy, run }: CommitProps) {
           onChange={(event) => setMessage(event.target.value)}
         />
       </label>
+      {target && (
+        <GitSuggest
+          key={JSON.stringify([target, snapshot])}
+          target={target}
+          kind="commit"
+          disabled={busy}
+          apply={(value) => {
+            if (value.kind === "commit") setMessage(value.message);
+          }}
+        />
+      )}
       {tooLong && <p role="alert">Use at most 8,000 characters.</p>}
       <Dialog.Root key={snapshot}>
         <Dialog.Trigger

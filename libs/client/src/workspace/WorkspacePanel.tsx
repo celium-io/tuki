@@ -813,6 +813,7 @@ function Changes(
               <>
                 {editRepository && page.changes.length > 0 && (
                   <Commit
+                    target={manageHost ? { threadId, trackedId: repository?.id } : undefined}
                     page={page}
                     message={message}
                     setMessage={setMessage}

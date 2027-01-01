@@ -48,11 +48,27 @@ function useSuggestionModels() {
 }
 
 export function SuggestionSettings() {
+  const groups = useSuggestionModels();
+  return (
+    <>
+      <SuggestionChoice groups={groups} setting="promptSuggestions" />
+      <SuggestionChoice groups={groups} setting="gitSuggestions" />
+    </>
+  );
+}
+
+function SuggestionChoice({
+  groups,
+  setting,
+}: {
+  groups: ReturnType<typeof useSuggestionModels>;
+  setting: "promptSuggestions" | "gitSuggestions";
+}) {
+  const git = setting === "gitSuggestions";
   const providerName = useProviderName();
-  const choice = usePreferences((state) => state.promptSuggestions);
+  const choice = usePreferences((state) => state[setting]);
   const update = usePreferences((state) => state.update);
   const failed = useChats((state) => !!state.chats[state.selected]?.suggestionFailed);
-  const groups = useSuggestionModels();
   const [error, setError] = useState("");
   const choices: PromptSuggestions[] = [
     { mode: "off" },
@@ -65,18 +81,25 @@ export function SuggestionSettings() {
     const next = choices.find((item) => optionValue(item) === value);
     if (!next) return;
     setError("");
-    update({ promptSuggestions: next }, (failure) => setError(failure.message));
+    update({ [setting]: next }, (failure) => setError(failure.message));
   }
   return (
     <div className="prefs-field">
-      <label htmlFor="prompt-suggestions">
-        Suggest next prompt
-        <small>
-          Press Tab in an empty message box to use a suggestion. If you pick a model, Tuki sends it
-          your last three messages and the end of the reply. Suggestions use your agent plan or API
-          key.
-        </small>
-        {failed && choice.mode === "model" && (
+      <label htmlFor={setting}>
+        {git ? "Suggest commit and pull request text" : "Suggest next prompt"}
+        {git ? (
+          <small>
+            Review staged changes and project guidance before sending them to a separate session
+            with tools off.
+          </small>
+        ) : (
+          <small>
+            Press Tab in an empty message box to use a suggestion. If you pick a model, Tuki sends
+            it your last three messages and the end of the reply. Suggestions use your agent plan or
+            API key.
+          </small>
+        )}
+        {!git && failed && choice.mode === "model" && (
           <small role="status">
             The last suggestion failed. Check that {providerName(choice.provider)} is signed in and
             up to date, or pick another model.
@@ -84,13 +107,9 @@ export function SuggestionSettings() {
         )}
         {error && <small role="alert">{error}</small>}
       </label>
-      <select
-        id="prompt-suggestions"
-        value={selected}
-        onChange={(event) => change(event.target.value)}
-      >
+      <select id={setting} value={selected} onChange={(event) => change(event.target.value)}>
         <option value="off">Off</option>
-        <option value="agent">Agent’s own</option>
+        <option value="agent">{git ? "Thread agent and model" : "Agent’s own"}</option>
         {!listed && choice.mode === "model" && (
           <option value={selected}>
             {choice.model} · {providerName(choice.provider)} (not listed)

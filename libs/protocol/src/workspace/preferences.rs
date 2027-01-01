@@ -89,6 +89,9 @@ pub struct PreferencePatch {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_suggestions: Option<PromptSuggestions>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub git_suggestions: Option<PromptSuggestions>,
 }
 
 /// A part of Home. Viewers fill each one from the thread summaries they already have.

@@ -19,6 +19,7 @@ pub(super) use document::save_document;
 pub(super) use files::file_action;
 mod repository;
 mod staging;
+mod suggestions;
 pub(super) use repository::{GIT_JOB_PENDING, GitBusy, git_lock, repository};
 
 const LIMIT: usize = 2 * 1024 * 1024;

@@ -227,7 +227,7 @@ pub(super) async fn call(
             if patch.open_links_externally.is_some() {
                 return Err("Only viewers can choose where links open.".into());
             }
-            if patch.prompt_suggestions.is_some() {
+            if patch.prompt_suggestions.is_some() || patch.git_suggestions.is_some() {
                 return Err("Only viewers can choose where prompt suggestions come from.".into());
             }
             if patch.auto_resume.is_some()

@@ -42,6 +42,9 @@ fn command(root: &Path, args: &[&str], input: bool) -> Command {
     }
     if !(matches!(args[0], "commit" | "push") || args[0] == "merge" && args.contains(&"--no-edit"))
     {
+        if matches!(args[0], "status" | "diff") {
+            cmd.env("GIT_NO_LAZY_FETCH", "1");
+        }
         cmd.args(["-c", "core.hooksPath=/dev/null"]);
     }
 

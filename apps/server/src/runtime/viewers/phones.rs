@@ -455,6 +455,7 @@ fn arranges_home(changes: &PreferencePatch) -> bool {
             send_key: None,
             provider: None,
             prompt_suggestions: None,
+            git_suggestions: None,
         }
     )
 }
