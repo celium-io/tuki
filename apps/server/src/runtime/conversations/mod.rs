@@ -4,6 +4,7 @@ mod failure;
 pub(in crate::runtime) mod history;
 pub(super) mod idle;
 mod lifecycle;
+mod live;
 mod message_checkpoints;
 pub(in crate::runtime) mod new_thread;
 mod removal;
@@ -161,6 +162,8 @@ pub(super) struct PendingRequest {
 #[derive(Serialize)]
 pub(super) struct ConversationState {
     #[serde(skip)]
+    pub activity: live::Activity,
+    #[serde(skip)]
     pub(super) editing: Option<message_checkpoints::Edit>,
     #[serde(rename = "nextModel", skip_serializing_if = "Option::is_none")]
     pub next_model: Option<tuki_protocol::NextModel>,
@@ -219,6 +222,7 @@ pub(super) struct ConversationState {
 impl ConversationState {
     fn new(paused: bool) -> Self {
         Self {
+            activity: Default::default(),
             editing: None,
             configured: false,
             new_session: false,
@@ -291,6 +295,8 @@ pub(super) struct Outbox {
     pub diff_revision: u32,
     #[serde(skip_serializing)]
     pub pending: Option<Pending>,
+    #[serde(skip_serializing)]
+    pub steering_id: Option<String>,
     #[serde(skip_serializing)]
     suggestion: Option<DraftSuggestion>,
     pub queue: VecDeque<QueuedPrompt>,
@@ -488,7 +494,7 @@ impl Thread {
         &mut self.outbox
     }
     pub(super) fn saved_queue(&self) -> Value {
-        json!({
+        let mut value = json!({
             "id": self.meta.id,
             "plan_receipts": self.outbox.plan_receipts,
             "last_share": self.outbox.last_share,
@@ -500,7 +506,11 @@ impl Thread {
             "pending": self.outbox.pending,
             "suggestion": self.outbox.suggestion,
             "stash": self.outbox.stash,
-        })
+        });
+        if let Some(id) = &self.outbox.steering_id {
+            value["steering_id"] = json!(id);
+        }
+        value
     }
     pub(in crate::runtime) fn rename(&mut self, title: String) -> Result<()> {
         if self.meta.fields["canTitle"] == true && self.chat.status == ThreadStatus::Ready {
@@ -697,7 +707,7 @@ impl Thread {
         // Choosing an agent alone must not publish a viewer's blank composer.
         // Saving actual setup is an explicit edit, including in No Project.
         if self.composer.is_none() || !next.fields["setup"].is_null() {
-            self.save_snapshot(store, json!(next), None, None, None)
+            self.save_snapshot(store, json!(next), None, None, None, None)
                 .await?;
         }
         self.meta = next;
@@ -709,6 +719,7 @@ impl Thread {
 
     pub fn disconnect(&mut self) {
         self.settle_repeats();
+        self.retain_interrupted_output();
         self.cancel_open_tools(true);
         self.processes = Default::default();
         self.reconcile_work(true);
@@ -804,6 +815,7 @@ impl Thread {
             && self.meta.fields["workflowRunId"].is_null()
             && self.meta.fields["pendingSession"].is_null()
             && self.outbox.pending.is_none()
+            && self.outbox.steering_id.is_none()
             && self
                 .entries
                 .iter()
@@ -835,6 +847,7 @@ impl Thread {
             || self.resuming
             || self.meta.fields["archived"] == true
             || self.outbox.pending.is_some()
+            || self.outbox.steering_id.is_some()
             || self.meta.fields["pendingSession"].is_object()
             || !self.meta.fields["sessionId"].is_string()
             || self.meta.fields["sessionId"] != self.meta.fields["resumeSession"]
@@ -960,7 +973,7 @@ impl Thread {
         link: Option<&Entry>,
         checkout_project: Option<&str>,
     ) -> Result<()> {
-        self.save_snapshot(store, json!(self.meta), link, checkout_project, None)
+        self.save_snapshot(store, json!(self.meta), link, checkout_project, None, None)
             .await
     }
     pub(super) async fn save_fork(&mut self, store: &Store, fork: &Thread) -> Result<()> {
@@ -970,7 +983,7 @@ impl Thread {
             json!(fork.meta),
             (fork.outbox_revision != 0).then(|| fork.saved_queue()),
         );
-        self.save_snapshot(store, json!(self.meta), None, None, Some(child))
+        self.save_snapshot(store, json!(self.meta), None, None, Some(child), None)
             .await
     }
     async fn save_snapshot(
@@ -980,6 +993,7 @@ impl Thread {
         link: Option<&Entry>,
         checkout_project: Option<&str>,
         fork: Option<(Value, Option<Value>)>,
+        pull_wake: Option<crate::storage::PullWake>,
     ) -> Result<()> {
         if self.preparing() {
             Self::clear_prepared(&mut thread);
@@ -1007,6 +1021,7 @@ impl Thread {
             }
         } else {
             SaveConversation {
+                pull_wake,
                 profile,
                 folder: self.pending_folder.clone(),
                 fork,

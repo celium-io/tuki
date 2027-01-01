@@ -8,13 +8,14 @@ import type { DetectedAgent } from "./agentRegistry";
 export interface ChatView extends ChatPatch<Entry> {
   chat?: Omit<
     Conversation,
-    "entries" | "commandGroups" | "queue" | "queueRevision" | "images" | "stash"
+    "activity" | "entries" | "commandGroups" | "queue" | "queueRevision" | "images" | "stash"
   >;
   outbox?: Pick<Conversation, "queue" | "queueRevision" | "images" | "stash">;
 }
 export type View = WorkspaceUpdate<Entry>["view"] &
   ChatView & {
     side?: ChatView;
+    otherSide?: ChatView;
     threads?: Record<string, Thread | null>;
     preferences?: Preferences;
     agents?: InstalledAgent[];

@@ -70,7 +70,7 @@ impl Directions {
             *self = Self::default();
             return Ok(());
         };
-        if !input.denial && input.reply.is_closed() {
+        if !input.denial && input.ticket.is_none() && input.reply.is_closed() {
             return Ok(());
         }
         let request = cx

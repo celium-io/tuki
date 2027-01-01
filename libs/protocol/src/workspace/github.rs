@@ -104,6 +104,8 @@ pub enum GithubKind {
 pub enum GithubLinkMode {
     Linked,
     Watching,
+    Follow,
+    StopFollowing,
     Remove,
 }
 

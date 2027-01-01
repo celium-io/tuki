@@ -1,3 +1,4 @@
+import { useChats } from "../chat/store";
 import { GitSuggest, type GitTarget } from "./GitSuggest";
 import { recoverable } from "../host/recovery";
 import { useDiscard } from "../host/editorDrafts";
@@ -153,6 +154,9 @@ function GithubPanel({
 }) {
   const nav = useGithubNavigation(threadId, trackedId, initialLink);
   const { selection, project, result, navigate, link, root, defaultBranch } = nav;
+  const following = useChats(
+    (s) => !!link && !!s.threads[threadId]?.githubFollowing?.includes(link.revision),
+  );
   const { target, tab, days } = selection;
   const [form, setForm] = useState<{
     visit: typeof nav.visit;
@@ -341,6 +345,7 @@ function GithubPanel({
                     ))
                   }
                   link={link}
+                  following={following}
                   changeLink={changeLink}
                   run={run}
                   extra={output?.type === "text" ? output.text : undefined}
@@ -988,6 +993,7 @@ function LocalResult({ check, head }: { check: LocalCheck; head: string }) {
 }
 
 function Details({
+  following,
   close,
   issueAction,
   lineEditor,
@@ -1012,6 +1018,7 @@ function Details({
   detail: GithubDetail;
   edit: () => void;
   link?: GithubLink;
+  following: boolean;
   changeLink: (mode: GithubLinkMode) => void;
   run: (action: PanelAction) => Promise<void>;
   extra?: string;
@@ -1034,6 +1041,12 @@ function Details({
       <p>
         {state} · {item.author} · <Updated value={item.updatedAt} />
       </p>
+      {pull && link && (
+        <p>
+          Follow-up asks the thread agent about new failed checks and feedback from people with
+          write access. Up to six turns per 24 hours. Uses your agent plan or API key.
+        </p>
+      )}
       {head && (
         <p title={head}>
           {item.branch} {item.base && "→ " + item.base} · {head.slice(0, 10)}
@@ -1050,6 +1063,14 @@ function Details({
             <button className="soft-btn" onClick={() => changeLink(link ? "remove" : "linked")}>
               {link ? "Unlink" : "Link to thread"}
             </button>
+            {pull && link && (
+              <button
+                className="soft-btn"
+                onClick={() => changeLink(following ? "stopFollowing" : "follow")}
+              >
+                {following ? "Stop agent follow-up" : "Let the agent follow up"}
+              </button>
+            )}
             {issueAction}
             {kind === "pull" && (
               <button

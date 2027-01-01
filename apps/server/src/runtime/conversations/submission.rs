@@ -7,6 +7,7 @@ use crate::agent::submission::{Pending, Receipt};
 use tokio::sync::oneshot;
 pub(in crate::runtime) enum Input {
     Control(ClientMessage),
+    StopWork(String),
     Deny {
         message: ClientMessage,
         turn: u64,
@@ -25,6 +26,7 @@ impl Thread {
     pub(in crate::runtime) fn steering_turn(&self) -> Option<&str> {
         let offer = self.steering.as_ref()?;
         (self.live.is_some()
+            && self.outbox.steering_id.is_none()
             && self.chat.status == ThreadStatus::Working
             && self.chat.permissions.is_empty()
             && self.github_approval.is_none()
@@ -43,6 +45,14 @@ impl Thread {
         if text.trim().is_empty() || text.encode_utf16().count() > 32000 {
             return Err("Enter a direction of up to 32,000 characters.".into());
         }
+        self.send_direction(text, None)
+    }
+
+    pub(super) fn send_direction(
+        &mut self,
+        text: String,
+        ticket: Option<String>,
+    ) -> Result<Confirmation> {
         let (reply, response) = oneshot::channel();
         self.steering
             .take()
@@ -50,6 +60,7 @@ impl Thread {
             .send
             .send(Direction {
                 denial: false,
+                ticket,
                 turn: self.turn,
                 text,
                 reply,
@@ -144,6 +155,11 @@ impl Hub {
                 return Ok(());
             }
             Receipt::Refused(input) => {
+                if let Some(ticket) = input.ticket {
+                    t.finish_direction(&self.store, &ticket, false, true)
+                        .await?;
+                    self.notify();
+                }
                 // A refusal can arrive in the same read as the turn ending.
                 // Save the follow-up before releasing that ordered callback.
                 let result = if input.denial
@@ -166,7 +182,12 @@ impl Hub {
                 // A direction is part of the original turn. A second user
                 // prompt here would split tool updates and alter resume targets.
                 t.add(json!({"type":"notice","steered":true,"text":text}));
-                t.save(&self.store).await.map_err(|_| {
+                let saved = if let Some(ticket) = input.ticket {
+                    t.finish_direction(&self.store, &ticket, true, false).await
+                } else {
+                    t.save(&self.store).await
+                };
+                saved.map_err(|_| {
                     "Tuki could not save this direction. Check what ran before sending it again."
                 })?;
                 self.notify();

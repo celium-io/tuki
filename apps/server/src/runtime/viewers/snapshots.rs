@@ -38,6 +38,7 @@ pub(in crate::runtime) struct Previous {
     local_waits: HashMap<String, String>,
     main: Transcript,
     side: Transcript,
+    other_side: Transcript,
     jobs_revision: Option<u64>,
     apps_revision: Option<String>,
     resource_revision: Option<String>,
@@ -87,6 +88,7 @@ struct SummaryRevision {
 
 #[derive(Default)]
 struct Transcript {
+    activity: Vec<tuki_protocol::LiveJob>,
     window: Option<HistoryWindow>,
     reset_window: bool,
     // Parent link row to last known child receipt row, never cached content.
@@ -126,7 +128,7 @@ impl Previous {
         before: usize,
         all: bool,
     ) -> Result<()> {
-        let transcript = [&mut self.main, &mut self.side]
+        let transcript = [&mut self.main, &mut self.side, &mut self.other_side]
             .into_iter()
             .find(|page| {
                 page.selected == id
@@ -488,6 +490,13 @@ impl Hub {
             let mut summary = meta.fields.clone();
             if let Some(fields) = summary.as_object_mut() {
                 fields.remove("dismissedPulls");
+                fields.remove("githubWakeTimes");
+                if let Some(serde_json::Value::Object(states)) = fields.remove("githubFollowups") {
+                    fields.insert(
+                        "githubFollowing".into(),
+                        json!(states.keys().collect::<Vec<_>>()),
+                    );
+                }
             }
             if let Some(fields) = summary.as_object_mut() {
                 fields.remove("promptPreview");
@@ -526,15 +535,14 @@ impl Hub {
             if !meta.draft_files.is_empty() {
                 summary["draftFiles"] = json!(meta.draft_files);
             }
+            let open = id == &v.selected || v.watching.iter().flatten().any(|side| side == id);
             if let Some(origin) = summary.get_mut("forkOrigin").and_then(Value::as_object_mut) {
                 let source = origin.get("threadId").and_then(Value::as_str);
-                if (id != &v.selected && v.watching.as_ref() != Some(id))
-                    || !source.is_some_and(|key| d.threads.contains_key(key))
-                {
+                if !open || !source.is_some_and(|key| d.threads.contains_key(key)) {
                     origin.remove("excerpt");
                 }
             }
-            if id != &v.selected && v.watching.as_ref() != Some(id) {
+            if !open {
                 summary.as_object_mut().unwrap().remove("quotaPause");
             } else if summary["quotaPause"].is_object() {
                 summary["quotaPause"]["blocked"] = json!(thread.quota_blocked());
@@ -649,15 +657,23 @@ impl Hub {
             }
         }
         view.main = prev.main.patch(&d, t, true, phone, workspace);
-        if let Some(side) = v.watching.as_ref().and_then(|id| d.threads.get(id))
-            && side.composer.is_none()
-            && side.meta.id != v.selected
-            && side.meta.fields["archived"] != true
+        for ((transcript, patch), watch) in [
+            (&mut prev.side, &mut view.side),
+            (&mut prev.other_side, &mut view.other_side),
+        ]
+        .into_iter()
+        .zip(&mut v.watching)
         {
-            view.side = Some(prev.side.patch(&d, side, false, phone, workspace));
-        } else {
-            v.watching = None;
-            prev.side = Transcript::default();
+            if let Some(side) = watch.as_ref().and_then(|id| d.threads.get(id))
+                && side.composer.is_none()
+                && side.meta.id != v.selected
+                && side.meta.fields["archived"] != true
+            {
+                *patch = Some(transcript.patch(&d, side, false, phone, workspace));
+            } else {
+                *watch = None;
+                *transcript = Transcript::default();
+            }
         }
         if !phone && let Some(changes) = &view.threads {
             for id in changes.keys() {
@@ -672,7 +688,7 @@ impl Hub {
             }
         }
         let open: Vec<_> = std::iter::once(&v.selected)
-            .chain(&v.watching)
+            .chain(v.watching.iter().flatten())
             .cloned()
             .collect();
         if let Some((_, visible, _)) = d
@@ -763,6 +779,18 @@ impl Transcript {
         }
         if let Some(turn) = t.steering_turn() {
             chat["steeringTurn"] = json!(turn);
+            let eligible: Vec<_> = t
+                .outbox
+                .queue
+                .iter()
+                .filter(|item| t.can_steer_item(item))
+                .map(|item| &item.id)
+                .collect();
+            // Presence also advertises that Submit understands steerTurn.
+            chat["steerableQueue"] = json!(eligible);
+        }
+        if let Some((index, ticket)) = t.steering_ticket() {
+            chat["steeringReview"] = json!({"id":t.outbox.queue[index].id, "ticket":ticket, "pending":t.awaiting_direction()});
         }
         // Selection can span session startup and the subsequent settings RPC.
         if let Some(requested) = &t.requested_model {
@@ -834,6 +862,11 @@ impl Transcript {
             }
             view.outbox = Some(outbox);
             self.outbox = Some(t.outbox_revision);
+        }
+        let activity = t.live_jobs(phone);
+        if reset || self.activity != activity {
+            self.activity.clone_from(&activity);
+            view.activity = Some(activity);
         }
         self.patch_rows(t, reset, phone, &mut view);
         if selected && !phone && !self.links.is_empty() {

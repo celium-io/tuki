@@ -38,6 +38,88 @@ async function openSuggestions(
   return { sender, viewer, requests };
 }
 
+async function pasteLog(page: Page, text: string) {
+  return composer(page).evaluate((node: HTMLTextAreaElement, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    return node.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, text);
+}
+
+test("a large paste stays attached while typing and delivers every line after reload", async ({
+  page,
+  workspace,
+}) => {
+  const { sender, viewer, requests } = await openSuggestions(page, workspace, "v1", "Electron");
+  const log = "log 🦜 0123456789\n".repeat(110000) + "end\n";
+  const box = composer(sender);
+  await box.fill("Check ");
+  await box.press("End");
+  await sender.evaluate(() => {
+    window.addEventListener(
+      "input",
+      (event) =>
+        requestAnimationFrame(() => performance.measure("afterPaste", { start: event.timeStamp })),
+      { capture: true, once: true },
+    );
+  });
+  expect(await pasteLog(sender, log)).toBe(false);
+  await box.press("x");
+  await expect(box).toHaveValue(/x$/);
+  const frame = await sender.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    return performance.getEntriesByName("afterPaste")[0]?.duration;
+  });
+  console.log("Input to frame after 2 MiB paste (ms)", frame);
+  expect(frame).toBeLessThan(100);
+  const preview = (page: Page) => page.getByRole("button", { name: /Preview pasted text 1/ });
+  await expect(preview(viewer)).toBeVisible();
+  await expect(composer(viewer)).toHaveValue(/^Check \[1\. Pasted text\.txt.*\]x$/);
+  await viewer.reload();
+  await preview(viewer).click();
+  const dialog = viewer.getByRole("dialog", { name: /Pasted text/ });
+  await expect(dialog.locator("pre")).toContainText("log 🦜");
+  await dialog.screenshot({ path: test.info().outputPath("paste-preview.png") });
+  expect((await dialog.locator("pre").innerText()).length).toBeLessThan(4096);
+  await dialog.getByRole("button", { name: "Keep file" }).click();
+  await viewer.getByRole("button", { name: "Send message" }).click();
+  await expect.poll(async () => (await requests()).length).toBe(1);
+  const blocks = (await requests())[0].prompt;
+  expect(blocks.map((block: { type: string }) => block.type)).toEqual(["text", "resource", "text"]);
+  expect(blocks[0].text).toBe("Check ");
+  expect(blocks[1].resource.text === log).toBe(true);
+  expect(blocks[2].text).toBe("x");
+});
+
+test("large paste threshold, plain shortcut and conversion at the original caret", async ({
+  page,
+  workspace,
+}) => {
+  const { sender, viewer } = await openSuggestions(page, workspace, "v1", "web");
+  const box = composer(sender);
+  await box.fill("ab");
+  await box.press("Home");
+  await box.press("ArrowRight");
+  const log = "🦜".repeat(8192);
+  expect(await pasteLog(sender, log.slice(2))).toBe(true);
+  await sender.keyboard.down("Control");
+  await sender.keyboard.down("Shift");
+  await sender.keyboard.down("v");
+  expect(await pasteLog(sender, log)).toBe(true);
+  await sender.keyboard.up("v");
+  await sender.keyboard.up("Shift");
+  await sender.keyboard.up("Control");
+  expect(await pasteLog(sender, log)).toBe(false);
+  await sender.getByRole("button", { name: /Preview pasted text 1/ }).click();
+  await sender.getByRole("button", { name: "Insert as text" }).click();
+  for (const target of [sender, viewer]) {
+    await expect(composer(target)).toHaveValue("a" + log + "b");
+    await expect(target.getByRole("button", { name: /Preview pasted text/ })).toHaveCount(0);
+  }
+});
+
 for (const version of ["v1", "v2"]) {
   test(
     version + " sends only retained namesakes after reviewing picked and pasted files",

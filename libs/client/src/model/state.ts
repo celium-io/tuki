@@ -18,6 +18,7 @@ export function anchorFor(entry: Entry, sessionId: string | undefined) {
   return undefined;
 }
 export interface Conversation {
+  activity?: import("@tuki/protocol").LiveJob[];
   delegatedTasks?: import("@tuki/protocol").DelegatedTaskSummary[];
   agentMessageRequest?: import("@tuki/protocol").AgentMessageRequest;
   githubRequest?: import("@tuki/protocol").GithubRequest;
@@ -25,6 +26,8 @@ export interface Conversation {
   pendingWorkspaceTools?: import("@tuki/protocol").WorkspaceTools;
   secretRequest?: import("@tuki/protocol").SecretRequest;
   steeringTurn?: string;
+  steerableQueue?: string[];
+  steeringReview?: { id: string; ticket: string; pending: boolean };
   canHandoff?: boolean;
   resumeHistoryRecipient?: string;
   preparing?: boolean;

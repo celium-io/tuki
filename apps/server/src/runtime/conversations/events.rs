@@ -193,6 +193,7 @@ impl Thread {
                     ThreadStatus::Ready | ThreadStatus::Rewinding
                 ) || self.recovering_prompt()
                     || self.outbox.pending.is_some()
+                    || self.outbox.steering_id.is_some()
                 {
                     self.disconnect();
                     self.notice("Unexpected rewind. Check the agent history before continuing.");
@@ -223,6 +224,7 @@ impl Thread {
                         return Ok(None);
                     };
                     self.profile.detach(&positions);
+                    self.chat.activity.detach(&positions);
                     self.entries.retain(|e| !remove(e));
                     if let Some(notice) = notice {
                         self.entries.push(notice);
@@ -468,6 +470,9 @@ impl Thread {
                 self.secret = None;
                 self.turn += 1;
                 self.steering = None;
+                if self.outbox.steering_id.is_some() {
+                    self.chat.paused = true;
+                }
                 let workflow = self.running_workflow();
                 if workflow {
                     self.release_after_run = true;

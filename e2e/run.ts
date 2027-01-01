@@ -13,9 +13,11 @@ export function playwrightRuns(args: string[], cpus: number, ci: boolean) {
   const timed = String.raw`(?:${[
     "transcript",
     "unified-diff",
+    String.raw`[/\\]suggestions`,
     "readability",
     "session-options",
     "delegated-tasks",
+    "live-work",
     "managed-jobs",
     "quote-selection",
     "phone-reliability",

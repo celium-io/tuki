@@ -33,12 +33,13 @@ type Packet = {
   id?: number;
   target?: { id: string; revision: string };
   watching?: string | null;
+  alsoWatching?: string;
   selected?: string;
   lastSaved?: string;
   command?: {
     type: string;
     threadId?: string;
-    action?: { type: string; draft?: string; afterDraft?: number };
+    action?: { type: string; draft?: string; afterDraft?: number; steerTurn?: string };
     handoffPosition?: number;
     operation?: ProjectActionCommand;
   };
@@ -2239,7 +2240,7 @@ test("backups wait for the edit present at the start and manual export refuses o
   Reflect.deleteProperty(globalThis, "location");
 });
 
-test("reconnect restores only the current side tab and independent transcript patches", async (t) => {
+test("reconnect restores only the current side tabs and independent transcript patches", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const remote = platform(async () => ({ url: "mock", token: "test" })).remote;
   setWindow({ tuki: { remote } });
@@ -2256,13 +2257,20 @@ test("reconnect restores only the current side tab and independent transcript pa
   const main = snapshot("main", "Keep me");
   ws.receive({ view: main });
   await start;
-  const watch = remote.request({ type: "watchThread", threadId: "side" });
+  const watch = remote.request({ type: "watchThread", threadId: "side", otherThreadId: "second" });
   ws.receive({ id: ws.last.id, value: null });
   await watch;
-  ws.receive({ view: { selected: "main", side: snapshot("side", "First") } });
   ws.receive({
     view: {
       selected: "main",
+      side: snapshot("side", "First"),
+      otherSide: snapshot("second", "Other"),
+    },
+  });
+  ws.receive({
+    view: {
+      selected: "main",
+      otherSide: { selected: "second" },
       side: {
         selected: "side",
         entries: { length: 1, changed: [[0, { threadId: "side", text: "Updated" }]] },
@@ -2271,18 +2279,29 @@ test("reconnect restores only the current side tab and independent transcript pa
   });
   assert.equal(firstMessage("main"), "Keep me");
   assert.equal(firstMessage("side"), "Updated");
+  assert.equal(firstMessage("second"), "Other");
   ws.close();
   t.mock.timers.tick(500);
   await tick();
   const again = currentSocket();
   again.open();
   assert.equal(again.sent[0]!.watching, "side");
-  // Switch hosts after the greeting, while the server is still preparing that side chat.
-  await assert.rejects(remote.request({ type: "watchThread", threadId: null }), /Disconnected/);
-  again.receive({ view: { ...main, side: snapshot("side", "Latest") } });
+  assert.equal(again.sent[0]!.alsoWatching, "second");
+  // Close just the second chat while the server prepares the first snapshot.
+  await assert.rejects(remote.request({ type: "watchThread", threadId: "side" }), /Disconnected/);
+  again.receive({
+    view: { ...main, side: snapshot("side", "Latest"), otherSide: snapshot("second", "Last") },
+  });
   assert.equal(firstMessage("side"), "Latest");
+  assert.equal(firstMessage("second"), "Last");
+  assert.deepEqual(again.last.command, { type: "watchThread", threadId: "side" });
+  again.receive({ id: again.last.id, value: null });
+  again.receive({ view: { selected: "main", side: { selected: "side" } } });
+  assert.deepEqual(Object.keys(useChats.getState().chats), ["main", "side"]);
+  const close = remote.request({ type: "watchThread", threadId: null });
   assert.deepEqual(again.last.command, { type: "watchThread", threadId: null });
   again.receive({ id: again.last.id, value: null });
+  await close;
   again.receive({ view: { selected: "main" } });
   assert.deepEqual(Object.keys(useChats.getState().chats), ["main"]);
   again.close();
@@ -4421,6 +4440,39 @@ for (const offline of [true, false])
     if (!offline) assert.equal(ws.last.command?.action?.draft, "Newer");
     assert.ok(!ws.sent.some((p) => p.command?.action?.type === "submit"));
   });
+
+test("a direction already held in the queue needs no second recovery copy", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { owner, ws } = await openDraftPhone();
+  const actions = chatActions(owner);
+  actions.setDraft("id", "Check the route");
+  const pending = actions.submit(owner.chats.getState().threads.id!, "Check the route", {
+    steerTurn: "turn",
+  });
+  const save = ws.sent.at(-2)!;
+  const send = ws.last;
+  assert.equal(send.command?.action?.steerTurn, "turn");
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", draft: "Check the route", draftGeneration: 3, draftRevision: 1 } },
+    },
+  });
+  ws.receive({ id: save.id, value: null });
+  await tick();
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", draft: "", draftGeneration: 4, draftRevision: 2 } },
+      outbox: { queue: [{ id: "held", text: "Check the route", revision: "review" }], images: [] },
+    },
+  });
+  ws.receive({ id: send.id, error: "The agent did not accept this direction." });
+  assert.equal(await pending, false);
+  assert.equal(owner.chats.getState().threads.id?.draft, "");
+  assert.equal(owner.chats.getState().chats.id!.queue[0]!.id, "held");
+  assert.equal(owner.chats.getState().recoveredDrafts, undefined);
+});
 
 for (const outcome of ["conflict", "failed save", "saved", "revoked"] as const)
   test(

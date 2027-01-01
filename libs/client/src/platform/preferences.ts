@@ -86,6 +86,7 @@ const shared = z.object({
   agentMessages: z.enum(["off", "onRequest", "automatic"]).default("onRequest").catch("off"),
   defaultWorkspaceTools: z.boolean().default(true).catch(false),
   sendKey: z.enum(["enter", "mod-enter"]).catch("enter"),
+  steerWhileBusy: z.boolean().catch(false),
   promptSuggestions: promptSuggestions.catch({ mode: "agent" }),
   gitSuggestions: promptSuggestions.catch({ mode: "agent" }),
   provider: provider.catch("claude"),
