@@ -128,6 +128,8 @@ Complete the [project context review](../../../AGENTS.md#project-context-review)
 
 For [file previews](../../../e2e/conversations/document-preview.spec.ts), check rendered pixels and the final row after scrolling. A toolbar alone can hide an empty canvas. Use a page stream spanning several chunks. PDF.js completes a range on the first callback, so return the entire requested range at once. In the [viewer](../../../e2e/conversations/media.spec.ts) use distinct pictures, compare copied and saved content and check focus on the original picture after Escape. Verify file permissions with [paired viewers](../../../apps/server/tests/integration/pairing/phones-workspace.test.ts) and keep native actions on the local computer.
 
+An Office section within the byte limit could still mount 50,000 paragraphs at once. In [Preview File](../../../libs/client/src/workspace/WorkspacePanel.stories.tsx), count mounted paragraphs, jump to the last range and switch to a shorter section. The new section must start at its first paragraph.
+
 Use these checks alongside the [regression index](../../../AGENTS.md#regression-cases). Keep detailed sequences and expected values in the linked tests.
 
 ### Agent sessions and replies

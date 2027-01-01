@@ -100,8 +100,11 @@ function LocalMedia({
   );
 }
 
+const paragraphsPerPage = 250;
+
 function Package({ page, choose }: { page: Archive; choose: (text: string) => void }) {
   const [index, setIndex] = useState(0);
+  const [start, setStart] = useState(0);
   const section = page.sections[index];
   if (!section)
     return (
@@ -113,13 +116,17 @@ function Package({ page, choose }: { page: Archive; choose: (text: string) => vo
       />
     );
   const [label, rows] = section;
+  const sheet = label.startsWith("Sheet");
   return (
     <>
       <div className="preview-tools">
         <select
           value={index}
           aria-label="Document section"
-          onChange={(e) => setIndex(Number(e.target.value))}
+          onChange={(e) => {
+            setIndex(Number(e.target.value));
+            setStart(0);
+          }}
         >
           {page.sections.map(([name], i) => (
             <option key={i} value={i}>
@@ -127,13 +134,29 @@ function Package({ page, choose }: { page: Archive; choose: (text: string) => vo
             </option>
           ))}
         </select>
+        {!sheet && rows.length > paragraphsPerPage && (
+          <select
+            aria-label="Paragraphs"
+            value={start}
+            onChange={(e) => setStart(Number(e.target.value))}
+          >
+            {Array.from({ length: Math.ceil(rows.length / paragraphsPerPage) }, (_, i) => {
+              const offset = i * paragraphsPerPage;
+              return (
+                <option key={offset} value={offset}>
+                  Paragraphs {offset + 1}–{Math.min(offset + paragraphsPerPage, rows.length)}
+                </option>
+              );
+            })}
+          </select>
+        )}
         Read-only preview · Text and cached values
       </div>
-      {label.startsWith("Sheet") ? (
+      {sheet ? (
         <Grid key={index} label={label} count={rows.length} row={(i) => rows[i]} choose={choose} />
       ) : (
-        <div className="preview-prose">
-          {rows.map((cells, i) => (
+        <div className="preview-prose" key={index + ":" + start}>
+          {rows.slice(start, start + paragraphsPerPage).map((cells, i) => (
             <p key={i}>{cells.join(" · ")}</p>
           ))}
         </div>

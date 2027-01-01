@@ -611,6 +611,32 @@ export const PreviewFile = meta.story({
     await expect(query).not.toHaveBeenCalled();
     await expect(request).not.toHaveBeenCalled();
     await expect(writeDraft).not.toHaveBeenCalled();
+    const paragraphs = Array.from({ length: 50000 }, (_, i) => ["Paragraph " + (i + 1)]);
+    const report = await mount(
+      <DocumentPreview
+        root={root}
+        page={{
+          type: "archive",
+          path: "report.pptx",
+          version: snapshot,
+          entries: [],
+          sections: [
+            ["Slide 1", paragraphs],
+            ["Slide 2", [["Details"]]],
+          ],
+        }}
+      />,
+    );
+    await expect(report.getByText("Paragraph 1")).toBeVisible();
+    await expect(report.getAllByRole("paragraph")).toHaveLength(250);
+    await userEvent.selectOptions(report.getByLabelText("Paragraphs"), "Paragraphs 49751–50000");
+    await expect(report.getByText("Paragraph 50000")).toBeInTheDocument();
+    await expect(report.queryByText("Paragraph 1")).toBeNull();
+    await userEvent.selectOptions(report.getByLabelText("Document section"), "Slide 2");
+    await expect(report.getByText("Details")).toBeVisible();
+    await expect(report.queryByLabelText("Paragraphs")).toBeNull();
+    await userEvent.selectOptions(report.getByLabelText("Document section"), "Slide 1");
+    await expect(report.getByText("Paragraph 1")).toBeVisible();
     const canvas = await mount(<ProjectSwitch {...args} />);
     await userEvent.click(await canvas.findByRole("button", { name: "index.html" }));
     await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(html);
