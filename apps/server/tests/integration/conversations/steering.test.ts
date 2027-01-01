@@ -68,6 +68,48 @@ async function stop(t: TestContext, id: string, viewer = primary) {
   });
 }
 
+test("a draft can steer from the second watched chat only while it is displayed", async (t) => {
+  const { act, threadId } = await open(t);
+  const first = await primary.request({
+    type: "newSideChat",
+    parentId: threadId,
+    draft: "Keep this draft",
+    command: null,
+  });
+  const text = "Inspect the second chat";
+  await act({ type: "setDraft", draft: text });
+  const viewer = await connect(primary.views[0].selected);
+  const watch = (otherThreadId?: string) =>
+    viewer.request({ type: "watchThread", threadId: first, otherThreadId });
+  await watch(threadId);
+  const turn = () => viewer.views.findLast((v) => v.otherSide?.chat)?.otherSide?.chat?.steeringTurn;
+  await t.waitFor(() => assert.ok(turn()));
+  const submit = {
+    type: "submit",
+    text,
+    steerTurn: turn()!,
+    draftGeneration: viewer.views[0].threads[threadId]!.draftGeneration!,
+  } as const;
+  const second = thread(viewer, threadId);
+  const start = requests().length;
+  await watch();
+  await assert.rejects(second.act(submit), /Review this draft|Select this thread/);
+  assert.equal(requests().length, start);
+  await watch(threadId);
+  await second.act(submit);
+  assert.deepEqual(
+    requests()
+      .slice(start)
+      .map((r) => [r.method, r.params.prompt[0].text]),
+    [["_session/steering", text]],
+  );
+  const saved = (await connect(threadId)).views[0];
+  assert.equal(saved.threads[first]?.draft, "Keep this draft");
+  assert.equal(saved.threads[threadId]?.draft, "");
+  assert.deepEqual(saved.outbox.queue, []);
+  await stop(t, threadId);
+});
+
 test("ACP v1 steering targets one live turn, preserves the queue, attachment and draft and survives reopening", async (t) => {
   const start = requests().length;
   const { act, actRaw, threadId: id } = await open(t);
