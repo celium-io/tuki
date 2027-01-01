@@ -11,6 +11,10 @@ test("a saved swap follows focus from the message box to a shell and a native ta
   await page.getByRole("searchbox", { name: "Search settings" }).fill("model");
   await page.keyboard.press("Control+Slash");
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("model");
+  await page.keyboard.press("Control+k");
+  await page.getByRole("option", { name: /Keyboard shortcuts/ }).click();
+  await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
   const search = page.getByRole("searchbox", { name: "Search keyboard shortcuts" });
   await search.fill("ctrl shift e");
   await button(/Change Toggle files/).click();

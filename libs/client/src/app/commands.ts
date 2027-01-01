@@ -109,7 +109,7 @@ export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]
     add("Light theme", Sun, () => update({ theme: "light" }));
     add("Dark theme", Moon, () => update({ theme: "tuki" }));
     add("System theme", Monitor, () => update({ theme: "system" }));
-    add("Keyboard shortcuts", Keyboard, () => setPage("shortcuts"), workspace.bindings.shortcuts);
+    add("Keyboard shortcuts", Keyboard, () => navigate("shortcuts"), workspace.bindings.shortcuts);
     add("Settings", Settings2, () => setPage("settings"), workspace.bindings.settings);
     add("Usage", ChartNoAxesCombined, () => setPage("usage"), workspace.bindings.usage);
   }
