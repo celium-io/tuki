@@ -23,11 +23,11 @@ html[data-mac-titlebar] {
   #root > p {
     padding-left: 88px;
   }
-  .prefs > nav {
+  .prefs > .settings-header {
     position: relative;
     padding-top: var(--bar-height);
   }
-  .prefs > nav::before {
+  .prefs > .settings-header::before {
     content: "";
     position: absolute;
     inset: 0 0 auto;

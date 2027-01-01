@@ -29,6 +29,7 @@ test("the same side chat code identifies each approval and each answer", async (
     const win = await workspace.application.browserWindow(desktop);
     await win.evaluate((window) => window.setContentSize(1024, 720));
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Projects", exact: true }).click();
     const projects = desktop.getByRole("region", { name: "Projects" });
     await projects.getByRole("textbox", { name: "Display name" }).fill("Atlas");
     await projects.getByRole("button", { name: "Save changes" }).click();

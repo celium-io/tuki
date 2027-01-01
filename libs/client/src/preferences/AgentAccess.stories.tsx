@@ -2,7 +2,7 @@ import { expect, fn, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { AgentMessageApproval } from "../workspace/AgentMessageApproval";
 import { createHost, HostContext } from "../host/host";
-import { AgentAccess } from "./AgentAccess";
+import { AgentAccess, IdleAgents } from "./AgentAccess";
 import { useChats } from "../chat/store";
 import {
   setupWorkspace,
@@ -30,7 +30,7 @@ function accessSettings() {
 export const WorkspaceTools = meta.story({
   render: accessSettings,
   play: async ({ canvas, userEvent }) => {
-    await expect(canvas.queryByRole("heading")).toBeNull();
+    await expect(canvas.getByRole("heading", { name: /This session/ })).toBeVisible();
     await expect(
       canvas.getByText(/agent may still ask for approval to start a task or wait/),
     ).toBeVisible();
@@ -57,17 +57,12 @@ export const WorkspaceTools = meta.story({
       await expect(selected).toBeChecked();
     }
     for (const name of ["Browser control", "Workspace tools"]) {
-      const row = within(canvas.getByRole("group", { name }));
-      await expect(row.getByRole("checkbox", { name: name + " for this session" })).toBeVisible();
-      await expect(row.getByRole("checkbox", { name: name + " for new threads" })).toBeVisible();
+      await expect(
+        canvas.getByRole("checkbox", { name: name + " for this session" }),
+      ).toBeVisible();
+      await expect(canvas.queryByLabelText(name + " for new threads")).toBeNull();
     }
     await expect(canvas.getByLabelText("Workspace tools for this session")).toBeDisabled();
-    await expect(canvas.getByLabelText("Workspace tools for new threads")).toBeChecked();
-    await userEvent.click(canvas.getByLabelText("Browser control for new threads"));
-    await expect(request).toHaveBeenCalledWith({
-      type: "preferences",
-      changes: { defaultBrowserAccess: false },
-    });
     await userEvent.click(canvas.getByLabelText("Browser control for this session"));
     await expect(request).toHaveBeenCalledWith(
       threadCommand({ type: "setBrowserAccess", enabled: true }),
@@ -85,7 +80,11 @@ export const WorkspaceTools = meta.story({
   },
 });
 export const ReviewIdleAgents = meta.story({
-  render: accessSettings,
+  render: () => (
+    <div className="prefs-body">
+      <IdleAgents />
+    </div>
+  ),
   play: async ({ canvas, userEvent }) => {
     const review = async () => {
       request.mockResolvedValueOnce({
@@ -216,7 +215,7 @@ export const ArchivedAccess = meta.story({
       await expect(session).toBeDisabled();
       await userEvent.click(session);
       await expect(session).not.toBeChecked();
-      await expect(canvas.getByLabelText(name + " for new threads")).toBeEnabled();
+      await expect(canvas.queryByLabelText(name + " for new threads")).toBeNull();
     }
     await expect(request).not.toHaveBeenCalled();
   },
@@ -243,7 +242,7 @@ export const PendingWorkspaceTools = meta.story({
       chats: { demo: { ...chat, pendingWorkspaceTools: { revision: "confirmed", enabled: true } } },
     });
     await waitFor(() => expect(grant).toBeChecked());
-    await expect(canvas.queryByText(/The agent is connected/)).toBeNull();
+    await expect(canvas.queryByText(/Connected to Tuki’s MCP server/)).toBeNull();
   },
 });
 export const RevokeWorkspaceTools = meta.story({

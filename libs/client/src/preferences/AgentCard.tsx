@@ -6,7 +6,6 @@ import type { AgentAccount, InstalledAgent } from "../platform/session";
 import { AgentIcon } from "../agents/AgentIcon";
 import { signInStatus, type AgentGroup } from "../agents/agents";
 import { AddAccount, RenameAccount, RemoveAccount } from "./AccountDialogs";
-import { usePreferences } from "./store";
 import { useHost } from "../host/host";
 
 export type AccountRow = InstalledAgent & { account: AgentAccount };
@@ -38,25 +37,23 @@ function Account({
   removable,
   desktop,
   onAccount,
-  onThread,
 }: {
   row: AccountRow;
   status?: AgentAccountStatus;
   removable: boolean;
   desktop: boolean;
   onAccount: () => void;
-  onThread: () => void;
 }) {
   const [dialog, setDialog] = useState<"rename" | "remove">();
-  const preferred = usePreferences((state) => state.provider === row.id);
   const { signedOut, text } = signInStatus(status?.state);
   const { name } = row.account;
   return (
     <li>
       <div>
-        <strong dir="auto">{name}</strong>
-        {preferred && <span className="account-default"> · Used for new threads</span>}
-        <small className={signedOut ? "agent-warning" : undefined}>{text}</small>
+        <div className="agent-summary">
+          <strong dir="auto">{name}</strong>
+          <small className={signedOut ? "agent-warning" : undefined}>{text}</small>
+        </div>
         {status?.quota.slice(0, 2).map((line) => (
           <small key={line}>{line.replaceAll(" / ", " · ")}</small>
         ))}
@@ -67,38 +64,37 @@ function Account({
         )}
       </div>
       <div className="agent-actions">
-        {row.enabled &&
-          (signedOut ? (
-            <button className="primary-btn" aria-label={"Sign in to " + name} onClick={onAccount}>
-              Sign in
-            </button>
-          ) : (
-            <button className="soft-btn" aria-label={"New thread with " + name} onClick={onThread}>
-              New thread
-            </button>
-          ))}
-        <Menu.Root modal={false}>
-          <Menu.Trigger className="soft-btn" aria-label={"Manage " + name}>
+        {row.enabled && signedOut && (
+          <button className="primary-btn" aria-label={"Sign in to " + name} onClick={onAccount}>
+            Sign in
+          </button>
+        )}
+        {!desktop && row.enabled && !signedOut && (
+          <button className="text-action" aria-label={"Manage " + name} onClick={onAccount}>
             Manage
-          </Menu.Trigger>
-          <Menu.Portal>
-            <Menu.Content className="popup" align="end" sideOffset={6}>
-              {row.enabled && <Menu.Item onSelect={onAccount}>Sign-in and usage</Menu.Item>}
-              {signedOut && row.enabled && <Menu.Item onSelect={onThread}>New thread</Menu.Item>}
-              {desktop && (
-                <>
-                  <Menu.Item onSelect={() => setDialog("rename")}>Rename</Menu.Item>
-                  {removable && (
-                    <Menu.Item disabled={row.inUse} onSelect={() => setDialog("remove")}>
-                      {row.inUse ? "Disconnect to remove" : "Remove account"}
-                    </Menu.Item>
-                  )}
-                </>
-              )}
-              {!desktop && <small>Rename or remove accounts in Electron.</small>}
-            </Menu.Content>
-          </Menu.Portal>
-        </Menu.Root>
+          </button>
+        )}
+        {desktop && (
+          <Menu.Root modal={false}>
+            <Menu.Trigger className="text-action" aria-label={"Manage " + name}>
+              Manage
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Content className="popup" align="end" sideOffset={6}>
+                {row.enabled && !signedOut && (
+                  <Menu.Item onSelect={onAccount}>Sign-in and usage</Menu.Item>
+                )}
+
+                <Menu.Item onSelect={() => setDialog("rename")}>Rename</Menu.Item>
+                {removable && (
+                  <Menu.Item disabled={row.inUse} onSelect={() => setDialog("remove")}>
+                    {row.inUse ? "Disconnect to remove" : "Remove account"}
+                  </Menu.Item>
+                )}
+              </Menu.Content>
+            </Menu.Portal>
+          </Menu.Root>
+        )}
       </div>
       {dialog === "rename" && (
         <RenameAccount account={row} status={status} close={() => setDialog(undefined)} />
@@ -122,7 +118,6 @@ export function AgentCard({
   onToggle,
   onRemove,
   onAccount,
-  onThread,
 }: {
   group: AgentGroup;
   statuses: AgentAccountStatus[];
@@ -135,7 +130,6 @@ export function AgentCard({
   onToggle: () => void;
   onRemove: () => void;
   onAccount: (id: string) => void;
-  onThread: (id: string) => void;
 }) {
   const [adding, setAdding] = useState(false);
   const automatic = useAutomaticUpdates(desktop ? agent.installId : undefined);
@@ -146,35 +140,37 @@ export function AgentCard({
     <section className="agent-card" aria-label={name}>
       <div className="agent-head">
         <div>
-          <strong>
-            <AgentIcon provider={agent.id} /> {name}
-          </strong>
-          <small>
-            {agent.version}
-            {!agent.enabled && " · Disabled"}
-            {automatic.enabled && " · Updates automatically"}
-            {update && <span className="agent-warning"> · {update} available</span>}
-          </small>
+          <div className="agent-summary">
+            <strong>
+              <AgentIcon provider={agent.id} /> {name}
+            </strong>
+            <small>
+              {agent.version}
+              {!agent.enabled && " · Disabled"}
+              {automatic.enabled && " · Updates automatically"}
+              {update && <span className="agent-warning"> · {update} available</span>}
+            </small>
+          </div>
           {!agent.account && agent.enabled && (
             <small>Tuki can’t keep separate accounts for this agent.</small>
           )}
           {feedback}
         </div>
         <div className="agent-actions">
+          {agent.account && !agent.account.unavailable && agent.enabled && desktop && (
+            <button className="text-action" disabled={busy} onClick={() => setAdding(true)}>
+              <Plus /> {agent.account.preview ? "Add account (preview)" : "Add account"}
+            </button>
+          )}
           {update && editable && (
             <button className="soft-btn" disabled={busy || agent.inUse} onClick={onUpdate}>
               Update
             </button>
           )}
           {!agent.account && agent.enabled && (
-            <>
-              <button className="soft-btn" onClick={() => onThread(agent.id)}>
-                New thread
-              </button>
-              <button className="soft-btn" onClick={() => onAccount(agent.id)}>
-                Account
-              </button>
-            </>
+            <button className="text-action" onClick={() => onAccount(agent.id)}>
+              Account
+            </button>
           )}
           {agent.revision && !agent.enabled && (
             <button className="soft-btn" disabled={busy} onClick={onToggle}>
@@ -235,7 +231,6 @@ export function AgentCard({
               removable={row.id !== agent.id}
               desktop={desktop}
               onAccount={() => onAccount(row.id)}
-              onThread={() => onThread(row.id)}
             />
           ))}
         </ul>
@@ -245,11 +240,6 @@ export function AgentCard({
           This agent’s current version or settings can’t run added accounts. Rename or remove them
           in the desktop app.
         </small>
-      )}
-      {agent.account && !agent.account.unavailable && agent.enabled && desktop && (
-        <button className="text-action" disabled={busy} onClick={() => setAdding(true)}>
-          <Plus /> {agent.account.preview ? "Add account (preview)" : "Add account"}
-        </button>
       )}
       {adding && agent.account && !agent.account.unavailable && (
         <AddAccount

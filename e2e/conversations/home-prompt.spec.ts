@@ -15,6 +15,7 @@ const canLeave = (page: Page) =>
 
 async function toggleHome(desktop: Page, enabled: boolean) {
   await desktop.keyboard.press("Control+Comma");
+  await desktop.getByRole("button", { name: "Lab", exact: true }).click();
   const home = desktop.getByRole("switch", { name: "Home", exact: true });
   await home.click();
   await expect(home).toBeChecked({ checked: enabled });
@@ -208,6 +209,7 @@ test("paired Home warns on touch reload and drops private text on revocation", a
       text,
     );
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await button(desktop, "Revoke").click();
     await button(desktop, "Confirm revoke").click();
     await expect(phone.getByText("Access was revoked. Pair again to continue.")).toBeVisible();

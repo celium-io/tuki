@@ -27,7 +27,32 @@ test("Lab updates open commands and workspace views across desktop and web", asy
     await expect(command(name)).toHaveCount(0);
   }
 
+  await expect(web.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   await web.keyboard.press("Control+Comma");
+  await expect(web.getByRole("navigation", { name: "Preferences" })).toBeVisible();
+  const search = web.getByRole("searchbox", { name: "Search settings" });
+  const back = web.getByRole("button", { name: /^Back to chat/ });
+  const [searchBox, backBox] = await Promise.all([search.boundingBox(), back.boundingBox()]);
+  expect(searchBox!.height).toBeGreaterThanOrEqual(44);
+  expect(backBox!.height).toBeGreaterThanOrEqual(44);
+  expect(backBox!.x + backBox!.width).toBeLessThanOrEqual(searchBox!.x);
+  expect(searchBox!.x + searchBox!.width).toBeLessThanOrEqual(320);
+  const threads = web.getByRole("button", { name: "Threads", exact: true });
+  expect((await threads.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await threads.tap();
+  const model = web.getByRole("button", { name: "Default model", exact: true });
+  await expect(model).toBeVisible();
+  expect((await model.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await model.tap();
+  const picker = web.getByRole("dialog", { name: "Default model" });
+  await expect(picker.getByPlaceholder("Search models")).toBeVisible();
+  expect(await picker.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await picker.getByRole("button", { name: "Done" }).tap();
+  expect(
+    await web.locator(".settings-shell main").evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  await web.getByRole("button", { name: "All settings" }).tap();
+  await web.getByRole("button", { name: "Lab", exact: true }).click();
   const lab = web.getByRole("region", { name: "Lab" });
   const expectLabOff = async () => {
     const names = [
@@ -70,6 +95,7 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await desktop.getByRole("button", { name: "Create task" }).click();
   await expect(desktop.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await desktop.keyboard.press("Control+Comma");
+  await desktop.getByRole("button", { name: "Lab", exact: true }).click();
   await expect(desktop.getByRole("button", { name: /^Back to Scheduled tasks/ })).toBeVisible();
   await expect(desktop.getByRole("switch", { name: "Thread profiler" })).toBeChecked();
   await feature("Scheduled tasks").tap();
@@ -84,8 +110,12 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await expect(desktop.getByText("Check links", { exact: true })).toBeVisible();
   await expect(desktop.getByText("Paused", { exact: true })).toBeVisible();
 
+  await web.getByRole("button", { name: "All settings" }).tap();
+  await web.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await web.getByRole("button", { name: "Restore defaults" }).tap();
   await web.getByRole("button", { name: "Reset settings" }).tap();
+  await web.getByRole("button", { name: "All settings" }).tap();
+  await web.getByRole("button", { name: "Lab", exact: true }).click();
   await expectLabOff();
   await expect(shortcuts).toHaveText([/^New thread/, /^Search/]);
   await expect(prompt).toHaveValue("Keep this draft");
@@ -99,8 +129,12 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await command("Apps").click();
   const library = desktop.getByRole("heading", { name: "My apps" });
   await expect(library).toBeVisible();
+  await web.getByRole("button", { name: "All settings" }).tap();
+  await web.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await web.getByRole("button", { name: "Restore defaults" }).tap();
   await web.getByRole("button", { name: "Reset settings" }).tap();
+  await web.getByRole("button", { name: "All settings" }).tap();
+  await web.getByRole("button", { name: "Lab", exact: true }).click();
   await expectLabOff();
   await expect(library).toHaveCount(0);
   await expect(shortcuts).toHaveText([/^New thread/, /^Search/]);

@@ -9,7 +9,7 @@ test("the theme notice keeps readable controls and Undo reaches both viewers", a
   const desktop = await workspace.open(peer);
   await startAgent(desktop);
   await desktop.keyboard.press("Control+Comma");
-  await desktop.getByRole("button", { name: "Agent access" }).click();
+  await desktop.getByRole("button", { name: "Permissions" }).click();
   const access = desktop.getByLabel("Workspace tools for this session");
   await expect(access).toBeEnabled();
   await expect(access).not.toBeChecked();

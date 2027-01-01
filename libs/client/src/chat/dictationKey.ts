@@ -16,12 +16,12 @@ export function registerDictation(inputId: string, dictation: Dictation) {
 }
 
 const hold = 500;
-const keys = /^(KeyD|Control|Shift|Meta)/;
+const modifiers = /^(Control|Shift|Meta)/;
 let ignoreRepeats: AbortController | undefined;
 let held: AbortController | undefined;
 
 // Tap to start and tap again to finish, or hold while talking and let go to finish.
-export function pressDictation(inputId: string) {
+export function pressDictation(inputId: string, code = "KeyD") {
   const all = [...composers.values()];
   const active = all.find((c) => c.recording());
   // A phone-width window shows one chat at a time.
@@ -35,7 +35,7 @@ export function pressDictation(inputId: string) {
   window.addEventListener(
     "keydown",
     (event) => {
-      if (event.code !== "KeyD") return;
+      if (event.code !== code) return;
       if (event.repeat) event.preventDefault();
       else repeats.abort();
     },
@@ -56,7 +56,9 @@ export function pressDictation(inputId: string) {
   }
   window.addEventListener(
     "keyup",
-    (event) => keys.test(event.code) && release(performance.now() - pressed >= hold),
+    (event) =>
+      (event.code === code || modifiers.test(event.code)) &&
+      release(performance.now() - pressed >= hold),
     options,
   );
   // Another window took the release, so this can no longer become a tap.

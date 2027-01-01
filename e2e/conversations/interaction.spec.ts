@@ -132,6 +132,7 @@ test.describe("short phone", () => {
     const { desktop, close } = await openPhone(workspace, phone);
     try {
       await desktop.keyboard.press("Control+Comma");
+      await desktop.getByRole("button", { name: "Lab", exact: true }).click();
       await desktop.getByRole("switch", { name: "Pinned phrases" }).click();
       await desktop.keyboard.press("Escape");
       await button(desktop, "Pin a phrase").click();

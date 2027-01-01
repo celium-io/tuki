@@ -73,10 +73,12 @@ for (const name of [
     const click = (n: string) => button(p, n).click();
     if (name === "Pinned phrases" || name === "Display name") {
       await click("Settings");
+      await click(name === "Display name" ? "Projects" : "Lab");
       if (name === "Display name") {
         await field(p, name).fill("Trails");
         await escape(p);
         await click("Settings");
+        await click("Projects");
         await expect(field(p, name)).toHaveValue("Trails");
         return;
       }

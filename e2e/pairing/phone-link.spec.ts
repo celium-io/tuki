@@ -34,6 +34,7 @@ test("a late copy cannot confirm a replacement code and only the new link pairs 
   const { desktop, origin, close } = await openPairingHost(workspace);
   try {
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     const pair = button(desktop, "Pair a phone");
     const copy = button(desktop, "Copy private link");
     const clipboard = await desktop.evaluateHandle(() => {
@@ -76,6 +77,7 @@ test("copy recovers from unavailable and denied clipboard access and expires wit
     let errors = 0;
     desktop.on("pageerror", () => errors++);
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await desktop.clock.install();
     const pair = button(desktop, "Pair a phone");
     const copy = button(desktop, "Copy private link");

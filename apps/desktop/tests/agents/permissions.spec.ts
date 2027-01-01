@@ -9,7 +9,7 @@ test("a credential can be shared once without entering the transcript or the dra
 }) => {
   await startAgent(page);
   await page.keyboard.press("Control+Comma");
-  await button("Agent access").click();
+  await button("Permissions").click();
   const tools = page.getByLabel("Workspace tools for this session");
   await expect(tools).not.toBeChecked();
   await tools.click();
@@ -40,7 +40,7 @@ test("a credential can be shared once without entering the transcript or the dra
   await expect(page.locator("body")).not.toContainText(fixture);
   await expect(page.locator("body")).not.toContainText("tuki_secret_");
   await page.keyboard.press("Control+Comma");
-  await button("Agent access").click();
+  await button("Permissions").click();
   await tools.click();
   await expect(tools).not.toBeChecked();
   await page.keyboard.press("Escape");
