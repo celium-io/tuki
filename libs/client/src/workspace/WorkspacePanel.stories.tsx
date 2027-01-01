@@ -10,6 +10,10 @@ import { WorkspacePanel } from "./index";
 import { CodeCheckpoints } from "./CodeCheckpoints";
 import { TurnChanges } from "./TurnChanges";
 import { PatchExcerpt } from "./PatchExcerpt";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { FileActions, FileItems, FileOrigin } from "./FileActions";
+import DocumentPreview, { MarkdownPreview } from "./DocumentPreview";
+import { Csv, Grid } from "./Grid";
 
 import { useState } from "react";
 import { HostContext, localHost, createHost } from "../host/host";
@@ -30,7 +34,6 @@ const changes: Extract<WorkspacePage, { type: "changes" }> = {
   type: "changes",
   branch: "main",
   changes: [working, extra],
-  snapshot,
 };
 let page = changes;
 const html = "<h1>Garden plan</h1>";
@@ -73,6 +76,11 @@ const request = fn(async (command: { text?: string; type?: string; action?: { ty
 });
 const query = fn(async (_root: string, q: WorkspaceQuery): Promise<WorkspacePage> => {
   switch (q.type) {
+    case "locate":
+      return { type: "location", path: q.path, absolute: root + "/" + q.path, directory: false };
+    case "archive":
+    case "part":
+      throw Error("No binary fixture for this file.");
     case "files":
       return {
         ...q,
@@ -95,7 +103,7 @@ const query = fn(async (_root: string, q: WorkspaceQuery): Promise<WorkspacePage
     case "paths":
       return { ...q, paths: ["index.html"], truncated: true };
     case "changes":
-      return page;
+      return page.changes.some((row) => row.revision === "staged") ? { ...page, snapshot } : page;
   }
 });
 const git = fn(async (_root: string, action: GitAction) => {
@@ -557,7 +565,29 @@ export const NotRepository = meta.story({
 
 export const EmptyFolder = meta.story({
   args: { tab: "files" },
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ id, args, mount, userEvent }) => {
+    const folder = await mount(
+      <Menu.Root defaultOpen>
+        <Menu.Content>
+          <FileItems root={root} path="notes" folder />
+        </Menu.Content>
+      </Menu.Root>,
+    );
+    await expect(await folder.findByRole("menuitem", { name: "Copy path" })).toBeVisible();
+    await expect(folder.queryByRole("menuitem", { name: /Download|Attach/ })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    const file = await mount(
+      <FileOrigin value={id}>
+        <FileActions root={root} path="guide.md" line={40} />
+      </FileOrigin>,
+    );
+    const trigger = file.getByRole("button", { name: "File actions for guide.md" });
+    await userEvent.click(trigger);
+    await expect(await body().findByRole("menuitem", { name: "Attach" })).toBeVisible();
+    await expect(body().getByRole("menuitem", { name: "Download" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    const canvas = await mount(<WorkspacePanel {...args} />);
     const filter = await canvas.findByRole("searchbox", { name: "Filter files" });
     await userEvent.type(filter, "missing");
     await expect(canvas.getByText("No matching files.")).toBeVisible();
@@ -619,7 +649,70 @@ function ProjectSwitch(props: React.ComponentProps<typeof WorkspacePanel>) {
 export const PreviewFile = meta.story({
   render: (args) => <ProjectSwitch {...args} />,
   args: { tab: "files" },
-  play: async ({ args, canvas, userEvent }) => {
+  play: async ({ args, mount, userEvent }) => {
+    const choose = fn();
+    const grid = await mount(
+      <Grid
+        label="Beds"
+        count={2}
+        row={(i) => [String(i + 1), i ? "Tulips" : "Roses"]}
+        choose={choose}
+      />,
+    );
+    await userEvent.click(await grid.findByRole("button", { name: "Tulips" }));
+    await expect(choose).toHaveBeenCalledWith("Beds · row 2, column 2\nTulips");
+    const bytes = new TextEncoder().encode('Name,Color\n"Rose, wild",pink');
+    const csv = await mount(<Csv bytes={bytes} choose={choose} />);
+    await userEvent.click(await csv.findByRole("button", { name: "Rose, wild" }));
+    await expect(choose).toHaveBeenCalledWith("CSV · row 2, column 1\nRose, wild");
+    await userEvent.click(csv.getByText("View source"));
+    await expect(await csv.findByText('"Rose, wild",pink')).toBeVisible();
+
+    const text = "# Beds\n\n![Map](https://example.org/map.png)";
+    const markdown = await mount(<MarkdownPreview text={text} />);
+    await expect(markdown.getByRole("heading", { name: "Beds" })).toBeVisible();
+    await expect(markdown.queryByRole("img")).toBeNull();
+    const preview = await mount(
+      <DocumentPreview root={root} page={{ type: "document", path: "guide.md", text }} />,
+    );
+    window.getSelection()?.selectAllChildren(preview.getByRole("heading"));
+    await userEvent.click(preview.getByText("Comment on selection"));
+    await expect(await preview.findByLabelText("Document comment")).toBeVisible();
+    await expect(preview.getByText("Add to draft")).toBeDisabled();
+    await userEvent.type(preview.getByLabelText("Document comment"), "Review these beds");
+    await expect(preview.getByText("Add to draft")).toBeEnabled();
+    await userEvent.click(preview.getByText("Cancel"));
+    await expect(preview.queryByLabelText("Document comment")).toBeNull();
+    await expect(query).not.toHaveBeenCalled();
+    await expect(request).not.toHaveBeenCalled();
+    await expect(writeDraft).not.toHaveBeenCalled();
+    const paragraphs = Array.from({ length: 50000 }, (_, i) => ["Paragraph " + (i + 1)]);
+    const report = await mount(
+      <DocumentPreview
+        root={root}
+        page={{
+          type: "archive",
+          path: "report.pptx",
+          version: snapshot,
+          entries: [],
+          sections: [
+            ["Slide 1", paragraphs],
+            ["Slide 2", [["Details"]]],
+          ],
+        }}
+      />,
+    );
+    await expect(report.getByText("Paragraph 1")).toBeVisible();
+    await expect(report.getAllByRole("paragraph")).toHaveLength(250);
+    await userEvent.selectOptions(report.getByLabelText("Paragraphs"), "Paragraphs 49751–50000");
+    await expect(report.getByText("Paragraph 50000")).toBeInTheDocument();
+    await expect(report.queryByText("Paragraph 1")).toBeNull();
+    await userEvent.selectOptions(report.getByLabelText("Document section"), "Slide 2");
+    await expect(report.getByText("Details")).toBeVisible();
+    await expect(report.queryByLabelText("Paragraphs")).toBeNull();
+    await userEvent.selectOptions(report.getByLabelText("Document section"), "Slide 1");
+    await expect(report.getByText("Paragraph 1")).toBeVisible();
+    const canvas = await mount(<ProjectSwitch {...args} />);
     await userEvent.click(await canvas.findByRole("button", { name: "index.html" }));
     await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(html);
     await expect(canvas.getByRole("button", { name: "File tab index.html" })).toHaveAttribute(
@@ -822,6 +915,9 @@ export const Staging = meta.story({
     await userEvent.click(await canvas.findByRole("button", { name: "Stage routes.txt" }));
     await expect(canvas.getByRole("status")).toHaveTextContent("Updating the index…");
     await expect(canvas.getByRole("button", { name: "Stage plan.txt" })).toBeDisabled();
+    await expect(
+      canvas.queryByRole("button", { name: "Commit, push and open pull request" }),
+    ).toBeNull();
     await expect(canvas.getByRole("button", { name: "Refresh" })).toBeDisabled();
     await expect(git).toHaveBeenCalledExactlyOnceWith(
       root,
@@ -997,6 +1093,9 @@ export const Clean = meta.story({
     );
     await expect(await canvas.findByText("No local changes.")).toBeVisible();
     await expect(canvas.getByRole("status")).toHaveTextContent("Created local commit.");
+    await expect(
+      canvas.queryByRole("button", { name: "Commit, push and open pull request" }),
+    ).toBeNull();
     await expect(canvas.queryByLabelText("Commit message")).toBeNull();
     await expect(hasUnsavedEdits()).toBe(false);
   },
@@ -1095,7 +1194,10 @@ export const PhoneDiff = meta.story({
     patch = "@@ -1 +1 @@\n-Park\n+Garden\n";
   },
   play: async ({ canvas, userEvent, id }) => {
-    await expect(await canvas.findByRole("button", { name: /plan.txt/ })).toBeDisabled();
+    const plan = () => canvas.findByRole("button", { name: "? plan.txt" });
+    const menu = () => canvas.queryByRole("button", { name: "File actions for plan.txt" });
+    await expect(await plan()).toBeDisabled();
+    await expect(menu()).toBeNull();
     await expect(canvas.getByText("0/1 reviewed")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Repository" })).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Code checkpoints" })).toBeNull();
@@ -1103,14 +1205,16 @@ export const PhoneDiff = meta.story({
     const refresh = canvas.getByRole("button", { name: "Refresh" });
     window.tuki.capabilities = { browseProject: true };
     await userEvent.click(refresh);
-    await expect(await canvas.findByRole("button", { name: /plan.txt/ })).toBeEnabled();
+    await expect(await plan()).toBeEnabled();
+    await expect(menu()).toBeVisible();
     await expect(await canvas.findByText("0/2 reviewed")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Stage routes.txt" })).toBeNull();
     window.tuki.capabilities = {};
     await userEvent.click(refresh);
-    await expect(await canvas.findByRole("button", { name: /plan.txt/ })).toBeDisabled();
+    await expect(await plan()).toBeDisabled();
+    await expect(menu()).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Stage routes.txt" })).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: /routes.txt/ }));
+    await userEvent.click(canvas.getByRole("button", { name: "M routes.txt" }));
     await expect(await canvas.findByLabelText("File contents")).toHaveTextContent("+Garden");
     await expect(canvas.getByText("0/1 reviewed")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Next unread" })).toBeDisabled();

@@ -489,6 +489,9 @@ impl Hub {
             }
             let mut summary = meta.fields.clone();
             if let Some(fields) = summary.as_object_mut() {
+                fields.remove("dismissedPulls");
+            }
+            if let Some(fields) = summary.as_object_mut() {
                 fields.remove("promptPreview");
                 fields.remove("organizedWith");
                 fields.remove("archivedWith");

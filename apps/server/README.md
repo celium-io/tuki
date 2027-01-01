@@ -32,7 +32,7 @@ Run these from the repository root with Node.js 26 on `PATH`. Cargo uses Node to
 
 Workspace file queries return typed pages. Keep Git review decisions on the typed changes and serialize once at dispatch. Terminal frames carry an internal generation until the viewer checks it. Keep that field off the wire. Run `moon run server:integration-workspace server:integration-projects server:test` for query results, terminal output and exit events, and the generation check.
 
-[Git suggestions](src/runtime/workspace/suggestions.rs) recheck the selected model, account and reviewed inputs before sending and before returning text.
+[Git suggestions](src/runtime/workspace/suggestions.rs) recheck the selected model, account and reviewed inputs before sending and before returning text. [Publishing](src/runtime/workspace/github/publish.rs) holds the checkout lock through commit, push and pull creation. Retry receipts live only in the running server.
 
 Awaiting a Git remote in the viewer loop once blocked the same socket’s Cancel command. Run remote operations as socket-owned jobs, stop the whole process group on cancellation and recheck the tracked target before applying a fetched commit. While a job runs, inline commands must fail promptly on a busy checkout lock. The [remote tests](tests/integration/workspace/remote-jobs.test.ts) hold the transport open while the viewer edits a draft, inspects project actions, cancels or untracks the checkout.
 
@@ -82,6 +82,7 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | `src/runtime/viewers/admin.rs` | Owner commands from the local CLI without opening a viewer |
 | [Project resources](src/runtime/projects/resources.rs) | Combine explicit agent references and GitHub creations with current thread links on demand. Use the project ID for membership and the working folder for file access. Dismissing a resource must leave every thread watch intact. Check both viewers and restart in the [GitHub tests](tests/integration/projects/github.test.ts). |
 | `src/runtime/workspace/document.rs` | Compare reviewed text and save a project file |
+| [File previews](src/runtime/workspace/preview.rs) | Read a single file revision in 256 KiB parts. Check archive paths and decompression limits before parsing supported Office content locally with quick-xml. |
 | [File actions](src/runtime/workspace/files.rs) | Check the selected project and the reviewed file before removing or renaming it. Use system Trash. Refuse removal if recycling fails. Discard restores the index copy and leaves staged edits intact. |
 | [Git commands](src/runtime/workspace/git.rs) | Keep hook output local to the requesting viewer. Stream Git path records past the preview limit so long listings still respect ignores. Index flags once hid local edits from Changes and allowed Pull to proceed. Check tagged entries before reporting a clean folder and on both sides of fetch. The [workspace tests](tests/integration/workspace/workspace.test.ts) verify that hidden edits survive and the branch stays put. |
 | [Code checkpoints](src/runtime/workspace/checkpoints.rs) | Keep bounded before and after text for approved ACP file writes in the live thread. Check the checkout, index and working text again before restoring. |

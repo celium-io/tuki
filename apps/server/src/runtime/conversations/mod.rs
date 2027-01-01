@@ -330,6 +330,7 @@ pub(super) struct Thread {
     // Only live viewers compare this marker. Never replay alerts from storage.
     pub completed_turn: Option<String>,
     pub organization_revision: String,
+    pub publish_retry: Option<[u8; 32]>,
     pub wake_epoch: u64,
     // Only live delegation watchers can owe a notification.
     pending_results: std::collections::HashMap<String, std::sync::Weak<()>>,
@@ -431,6 +432,7 @@ impl Thread {
             steering: None,
             completed_turn: None,
             organization_revision: uuid(),
+            publish_retry: None,
             wake_epoch: 0,
             pending_results: Default::default(),
             active_task: None,

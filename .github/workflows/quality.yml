@@ -445,7 +445,7 @@ jobs:
 
   merge-ready:
     needs: [plan, verify, coverage, mutations, mutation-cases]
-    if: always()
+    if: always() && (github.event_name != 'push' || !cancelled())
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

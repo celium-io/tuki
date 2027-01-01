@@ -1,8 +1,10 @@
+import { DocumentAttachment } from "../media/DocumentAttachment";
+import { Media } from "../media/Media";
 import { FileText, LoaderCircle, X } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import { createStore } from "zustand";
 import { hostStore, perHost, useHost } from "../host/host";
-import { imageUrl, type Thread } from "./history";
+import { imageUrl, playable, type Thread } from "./history";
 import { attachmentSize } from "./promptText";
 import { type Conversation, useChatActions } from "./store";
 
@@ -150,20 +152,25 @@ export const PromptAttachments = memo(function PromptAttachments({
     <div className="attachments">
       {images.map((image, index) => {
         const remove = () => void removeImage(id, image.id);
-        if (!image.stored && image.mimeType.startsWith("image/")) {
+        if (playable(image)) {
           const name = image.name || "Pasted image";
           return (
-            <button
-              className="attachment"
-              key={image.id}
-              onClick={remove}
-              aria-label={"Remove image, " + name}
-              title={"Remove " + name}
-            >
-              <img src={imageUrl(image)} alt="" />
-              <bdi>{name}</bdi>
-              <X />
-            </button>
+            <div className="attachment draft-file" key={image.id}>
+              <Media file={image} group={images} alt={name}>
+                {image.mimeType.startsWith("image/") && <img src={imageUrl(image)} alt="" />}
+                <bdi>{name}</bdi>
+              </Media>
+              <button
+                type="button"
+                onClick={remove}
+                aria-label={
+                  (image.mimeType.startsWith("video/") ? "Remove video, " : "Remove image, ") + name
+                }
+                title={"Remove " + name}
+              >
+                <X />
+              </button>
+            </div>
           );
         }
         const name = image.name || image.mimeType;
@@ -198,6 +205,7 @@ export const PromptAttachments = memo(function PromptAttachments({
               </bdi>
               {open && <small> {details}</small>}
             </button>
+            {open && <DocumentAttachment file={image} />}
             <button type="button" aria-label={label} title={label} onClick={remove}>
               <X />
             </button>

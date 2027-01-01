@@ -55,6 +55,12 @@ for (const client of ["Electron", "web"]) {
     await expect(file(other)).toBeVisible();
     await page.keyboard.press("Control+Shift+g");
     const panel = page.getByRole("region", { name: "Git changes" });
+    const menu = panel.getByRole("button", { name: "File actions for guide.txt", exact: true });
+    await menu.click();
+    await expect(page.getByRole("menu").getByText("Working copy")).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Download", exact: true })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
     await panel.getByRole("button", { name: /M routes.txt/ }).click();
     await expect(page.locator(".cm-lineNumbers")).toHaveText(/122$/);
     await expect(page.locator(".cm-line.tok-inserted")).toHaveText("+Garden");
