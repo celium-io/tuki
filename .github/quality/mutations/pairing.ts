@@ -78,6 +78,17 @@ const hostsClientTest = "apps/server/tests/integration/pairing/hosts.test.ts";
 
 export const hosts: MutationSuite = {
   name: "hosts",
+  rust: [
+    {
+      spec: "apps/server/src/runtime/viewers/hosts/dispatch.rs",
+      file: "runtime/viewers/hosts/dispatch.rs",
+      from: "|| !parent.awaits_result(result)",
+      to: "",
+      test: "runtime::viewers::hosts::dispatch::tests::deferred_wake_rechecks_the_remote_result",
+      label: "remote result check before a deferred wake",
+      message: "Reading a completed result must suppress its deferred wake",
+    },
+  ],
   client: [
     {
       spec: hostsClientTest,
@@ -86,14 +97,6 @@ export const hosts: MutationSuite = {
       to: "true",
       pattern: "^remote execution pins a Git commit and runs once on an eligible controlled host$",
       messages: ["An incompatible OS must block remote execution"],
-    },
-    {
-      spec: hostsClientTest,
-      file: "runtime/viewers/hosts/dispatch.rs",
-      from: '|| !parent.awaits_result(&format!("{}:{id}", link.saved.id))',
-      to: "",
-      pattern: "^remote execution pins a Git commit and runs once on an eligible controlled host$",
-      messages: ["Reading a completed result must suppress its deferred wake"],
     },
     {
       spec: hostsClientTest,

@@ -209,6 +209,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Delegation and linked hosts
 
+- A remote task test missed a removed result check because sleeping past the retry interval could not prove that a retry ran. Exercise the [wake decision](../../../apps/server/src/runtime/viewers/hosts/dispatch.rs) with a busy parent, then read one result and make the parent ready. Only the unread result on a connected host should wake it. Run `moon run root:mutations --force -- hosts` to check the exact failure. Keep real receipts, messages and revocation in the [linked host tests](../../../apps/server/tests/integration/pairing/hosts.test.ts).
+
 - An untouched Home editor once replaced another viewer’s arrangement. In [Home](../../../e2e/conversations/home.spec.ts), count writes after undoing edits and delay incoming updates through **Done**. The [Home mutation](../../../.github/quality/mutations/pairing.ts) removes the server comparison. Check that the [workspace test](../../../apps/server/tests/integration/workspace/home.test.ts) rejects the whole stale patch, including unrelated settings.
 
 - A board update once forced a rename to restart with the saved title. In [Project activity](../../../e2e/conversations/delegated-tasks.spec.ts), change a neighbor, hold a rename until the server rejects it, then change the same title from another viewer. Follow a blocker during a second save. Keep late errors off the blocker and compare the exact local text on return. Check that stale deletion stays disabled. After removal, discard one of two identical titles in **Unsaved edits** and reopen the surviving task.
