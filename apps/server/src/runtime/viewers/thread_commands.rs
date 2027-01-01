@@ -868,7 +868,7 @@ impl Hub {
                     && (v.steering.is_some()
                         || draft_generation.is_none()
                         || empty_draft == Some(true)
-                        || (v.selected != id && v.watching.as_deref() != Some(&id)))
+                        || !v.displays(&id))
                 {
                     return Err("Review this draft before steering.".into());
                 }
