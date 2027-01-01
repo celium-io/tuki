@@ -77,7 +77,7 @@ test("only a completed Markdown save clears the export warning", async ({
 
   await choose(saved);
   await desktop.keyboard.press("ControlOrMeta+k");
-  const search = desktop.locator(".palette input");
+  const search = desktop.locator(".palette").getByRole("combobox");
   await search.fill("Export Markdown");
   await search.press("Enter");
   await expect(failure).toHaveCount(0);
