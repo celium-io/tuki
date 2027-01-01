@@ -1,6 +1,7 @@
 import { expect, waitFor, within } from "storybook/test";
 import preview, { checked } from "../../.storybook/preview";
 import { Chat } from "../app/WorkArea";
+import { CheckpointDialog } from "./MessageCheckpoint";
 import { Checkpoints } from "./SessionDialogs";
 import { useChats } from "./store";
 import {
@@ -113,6 +114,90 @@ export const RestoredCheckpoint = meta.story({
     );
   },
 });
+function prepareCheckpointConversation() {
+  const point = { ...chat.cursors![0]!, before: true };
+  const original = {
+    threadId: "demo",
+    position: 1,
+    time: thread.updated,
+    type: "user" as const,
+    messageId: "a",
+    text: "Check the path to the campsite",
+    images: [{ name: "trail.txt", mimeType: "text/plain", data: "b2s=" }],
+  };
+  useChats.setState({
+    threads: { demo: { ...thread, draftRevision: 2 } },
+    chats: {
+      demo: {
+        ...chat,
+        checkpointRevision: "review",
+        cursors: [point],
+        entries: [
+          original,
+          chat.entries[1]!,
+          { ...original, position: 3, messageId: "b", text: "Compare routes", images: [] },
+          { ...original, position: 4, messageId: "c", text: "Add a rest stop", images: [] },
+        ],
+      },
+    },
+  });
+  return original;
+}
+
+export const ForkWorktree = meta.story({
+  render: () => <CurrentConversation />,
+  play: async ({ userEvent, canvas }) => {
+    prepareCheckpointConversation();
+    request.mockResolvedValueOnce({
+      bases: [{ name: "refs/heads/main", commit: "b37ad482".repeat(5) }],
+      checkouts: [],
+      canMoveDraft: false,
+    });
+    await userEvent.click(await canvas.findByRole("button", { name: "Fork from here" }));
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "Fork from here?" }),
+    );
+    await userEvent.selectOptions(dialog.getByLabelText("Fork location"), "worktree");
+    const confirm = dialog.getByRole("button", { name: "Fork from here" });
+    await expect(confirm).toBeDisabled();
+    await userEvent.type(await dialog.findByLabelText("New branch"), "alternate-trail");
+    await expect(dialog.getByLabelText("Start from")).toHaveDisplayValue(/main.*b37ad482/);
+    await expect(confirm).toBeEnabled();
+    await expect(request).toHaveBeenCalledTimes(1);
+  },
+});
+
+export const EditEarlierMessage = meta.story({
+  render: () => <CurrentConversation />,
+  play: async ({ userEvent, mount }) => {
+    const original = prepareCheckpointConversation();
+    const point = { revision: "review", edit: "point", fork: "point" };
+    await mount(
+      <CheckpointDialog
+        review={{ entry: original, point, edit: true, opener: document.createElement("button") }}
+        current={{ ...point, revision: "changed" }}
+        chat={useChats.getState().chats.demo!}
+        close={noop}
+      />,
+    );
+    const stale = within(await within(document.body).findByRole("dialog"));
+    await expect(stale.getByRole("alert")).toHaveTextContent("review the message again");
+    await expect(stale.getByRole("button", { name: "Edit from here" })).toBeDisabled();
+    await expect(stale.getByRole("button", { name: "Fork instead" })).toBeDisabled();
+
+    const canvas = await mount(<CurrentConversation />);
+    await userEvent.click(await canvas.findByRole("button", { name: "Edit from here" }));
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "Edit from here?" }),
+    );
+    await expect(dialog.getByText("trail.txt")).toBeVisible();
+    await expect(dialog.getByText(/2 later prompts/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Fork instead" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Edit from here" })).toBeEnabled();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
 export const UncertainCheckpoint = meta.story({
   render: () => (
     <Checkpoints thread={thread} chat={{ ...chat, uncertainPrompt: "receipt" }} close={noop} />

@@ -403,8 +403,7 @@ test("only deterministic builds, static checks and audited units can resume", as
   assert.ok(tasks["test-quality"]!.inputs.includes("apps/{mobile,web}/index.html"));
   for (const input of [
     ".github/actions/install-workspace/action.yml",
-    ".github/workflows/website.yml",
-    ".github/workflows/docs.yml",
+    ".github/workflows/*.{yml,yaml}",
     "apps/mobile/tsconfig.json",
     "apps/server/tsconfig.json",
     "apps/push-relay/tsconfig.json",

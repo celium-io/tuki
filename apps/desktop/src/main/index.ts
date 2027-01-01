@@ -1,8 +1,11 @@
+import { installedEditors, openLocalFile } from "./editors";
 import { realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   app,
   BrowserWindow,
+  clipboard,
+  ClipboardItem,
   dialog,
   Menu,
   Notification,
@@ -20,6 +23,7 @@ import type { MarkdownSave } from "@tuki/client/shared/view";
 import icon from "./tuki.png?asset";
 import trayIcon from "./tray.png?asset";
 
+import { waitingIcon } from "./waitingIcon";
 import { installTextMenu } from "./text-menu";
 import { windowPlacement } from "./window-state";
 import { desktopUpdates } from "./updates";
@@ -287,9 +291,18 @@ async function main() {
       trusted(event);
       return Notification.isSupported();
     });
-    host.ipc.handle("notifications:show", (event, target, type, context) => {
+    host.ipc.on("notifications:badge", (event, value) => {
+      if (event.senderFrame !== host.mainFrame || !Number.isSafeInteger(value) || value < 0) return;
+      const count = value;
+      if (process.platform === "win32") {
+        win.setOverlayIcon(count ? waitingIcon(count) : null, count + " waiting threads");
+      } else app.setBadgeCount(count);
+    });
+    host.ipc.handle("notifications:show", (event, target, type, context, silent) => {
       trusted(event);
-      const kind = z.enum(["attention", "completed", "workflow"]).parse(type);
+      const kind = z
+        .enum(["attention", "approval", "question", "completed", "failure", "workflow"])
+        .parse(type);
       const key = z.string().min(1).max(256);
       const id =
         kind === "workflow"
@@ -298,12 +311,15 @@ async function main() {
       if (!Notification.isSupported()) return;
       const alert = new Notification({
         title: context ? z.string().max(160).parse(context) : "Tuki",
-        body:
-          kind === "workflow"
-            ? "A workflow needs your attention."
-            : kind === "attention"
-              ? "A thread needs your attention."
-              : "A turn finished.",
+        silent: silent === true,
+        body: {
+          workflow: "A workflow needs your attention.",
+          attention: "A thread needs your attention.",
+          approval: "Approval needed.",
+          question: "A question needs your answer.",
+          completed: "A turn finished.",
+          failure: "A turn failed.",
+        }[kind],
       });
       alert.once("click", () => {
         if (win.isDestroyed()) return;
@@ -368,6 +384,66 @@ async function main() {
           if (!host.isDestroyed()) host.send("agents:progress", id, progress);
         },
       );
+    });
+    host.ipc.handle("files:editors", (event) => {
+      trusted(event);
+      return installedEditors();
+    });
+    host.ipc.handle("files:open", (event, input) => {
+      trusted(event);
+      return openLocalFile(
+        input,
+        (path) => shell.showItemInFolder(path),
+        async (root, path) => {
+          const { url, token } = await server.endpoint();
+          const local = new URL("/admin", url);
+          local.protocol = "http:";
+          const command = {
+            type: "query",
+            root,
+            query: { type: "locate", path },
+          } satisfies import("@tuki/protocol").WorkspaceCommand;
+          const response = await fetch(local, {
+            method: "POST",
+            headers: { authorization: "Bearer " + token },
+            body: JSON.stringify(command),
+            redirect: "error",
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!response.ok) throw Error("Reopen a file inside the project.");
+          return z
+            .object({ type: z.literal("location"), absolute: z.string() })
+            .parse(await response.json()).absolute;
+        },
+      );
+    });
+    host.ipc.handle("files:copy-image", (event, bytes) => {
+      trusted(event);
+      if (!(bytes instanceof Uint8Array) || bytes.length < 33 || bytes.length > 64 * 1024 * 1024)
+        throw Error("Cannot copy this picture.");
+      const png = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      if (
+        png.toString("hex", 0, 16) !== "89504e470d0a1a0a0000000d49484452" ||
+        png.readUInt32BE(16) * png.readUInt32BE(20) > 32000000
+      )
+        throw Error("Choose a smaller picture.");
+      return clipboard.write([
+        new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) }),
+      ]);
+    });
+    host.ipc.handle("files:save", async (event, name, bytes) => {
+      trusted(event);
+      if (!(bytes instanceof Uint8Array) || bytes.length > 64 * 1024 * 1024)
+        throw Error("File exceeds the download limit.");
+      const defaultPath = z
+        .string()
+        .min(1)
+        .max(255)
+        .regex(/^[^\\/:\p{Cc}]+$/u)
+        .parse(name);
+      if (defaultPath === "." || defaultPath === "..") throw Error("Choose another name.");
+      const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath });
+      if (!canceled && filePath) await writeFile(filePath, bytes);
     });
     host.ipc.handle("attachment:save", async (event, extension, data) => {
       trusted(event);

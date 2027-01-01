@@ -3,7 +3,7 @@ use crate::agent::steering::Confirmation;
 use tuki_protocol::SteeringDecision;
 
 impl Thread {
-    pub(super) fn require_free_queue(&self) -> Result<()> {
+    pub(in crate::runtime::conversations) fn require_free_queue(&self) -> Result<()> {
         if self.outbox.steering_id.is_some() {
             return Err("Check delivery of the direction before changing the queue.".into());
         }

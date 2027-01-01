@@ -1,3 +1,4 @@
+import { DeviceNotifications } from "../preferences/DeviceNotifications";
 import { conversationTitle, sideChatLabels } from "../model/chatLabels";
 import { recoverable } from "../host/recovery";
 import { primaryRoot } from "../model/projects";
@@ -49,6 +50,8 @@ import { useHost } from "../host/host";
 import { HostSwitcher, HostPicker, ViewerEdits } from "../host/HostSwitcher";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
 import { useProviderName } from "../agents/agents";
+import { Command } from "cmdk";
+import { MessageSearch } from "../app/MessageSearch";
 
 const Home = recoverable(async () => ({ default: (await import("../app/Home")).Home }));
 const Chat = recoverable(async () => ({ default: (await import("../app/WorkArea")).Chat }));
@@ -414,8 +417,8 @@ function PhoneWorkspace({
     find(false);
   }, [selected]);
   useEffect(() => {
-    if (disconnected || chat?.historyStart) find(false);
-  }, [disconnected, chat?.historyStart]);
+    if (disconnected || chat?.historyStart || chat?.historyLater) find(false);
+  }, [disconnected, chat?.historyStart, chat?.historyLater]);
   useEffect(() => {
     function back(e: Event) {
       if (e.defaultPrevented) return;
@@ -505,7 +508,7 @@ function PhoneWorkspace({
           )}
         </div>
       )}
-      {showThreads && <ThreadList onHome={openHome} onChat={openChat} />}
+      {showThreads && <ThreadList onHome={openHome} onChat={openChat} onJump={jumpToEntry} />}
       {screen === "home" && (
         <Suspense fallback={<p className="empty-hint">Opening Home…</p>}>
           <Home onChat={action("chat")} />
@@ -541,6 +544,7 @@ function PhoneWorkspace({
             {loadingHistory && "Loading earlier messages…"}
           </div>
           {!host.id && companion && <PhoneTools companion={companion} />}
+          {!host.id && <DeviceNotifications text screenReaderOnly={!browser} />}
           <small>{origin}</small>
           {expires && <small>Browser access expires {new Date(expires).toLocaleString()}</small>}
           <button
@@ -599,11 +603,13 @@ function PhoneWorkspace({
 const ThreadList = memo(function ThreadList({
   onChat,
   onHome,
+  onJump,
 }: {
+  onJump: (target: TranscriptJump) => void;
   onChat: () => void;
   onHome: () => void;
 }) {
-  const { newScratch, newThread, revealThread } = useChatActions();
+  const { newScratch, newThread, revealThread, selectMessage, selectThread } = useChatActions();
   const providerName = useProviderName();
   const home = usePreferences((s) => s.labHome);
   const selected = useChats((s) => s.selected);
@@ -612,6 +618,9 @@ const ThreadList = memo(function ThreadList({
   const threads = useChats((s) => s.threads);
   const requests = useInbox(threads);
   const [search, setSearch] = useState("");
+  const [messages, setMessages] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const current = threads[selected];
   const [inbox, setInbox] = useState(false);
   const label = useProjectLabel("compact");
   const icon = useProjectIcon();
@@ -619,28 +628,29 @@ const ThreadList = memo(function ThreadList({
   const waiting = requests.items;
   const labels = sideChatLabels(Object.entries(threads));
   const title = (t: import("../model/model").Thread) => labels.get(t.id) ?? phoneTitle(t);
-  const visible = !inbox
-    ? Object.values(threads)
-        .filter(
-          (t) =>
-            !t.archived &&
-            (!t.transient || t.id === selected) &&
-            (hasWork(t) ||
-              t.pinned ||
-              t.organization ||
-              t.title !== "New thread" ||
-              t.id === selected) &&
-            (title(t) + " " + label(t.workspace) + " " + basename(t.workspace))
-              .toLowerCase()
-              .includes(search.toLowerCase()),
-        )
-        .sort(
-          (a, b) =>
-            Number(!!b.waiting) - Number(!!a.waiting) ||
-            Number(!!b.pinned) - Number(!!a.pinned) ||
-            threadUpdated(b) - threadUpdated(a),
-        )
-    : [];
+  const visible =
+    !inbox && !messages
+      ? Object.values(threads)
+          .filter(
+            (t) =>
+              !t.archived &&
+              (!t.transient || t.id === selected) &&
+              (hasWork(t) ||
+                t.pinned ||
+                t.organization ||
+                t.title !== "New thread" ||
+                t.id === selected) &&
+              (title(t) + " " + label(t.workspace) + " " + basename(t.workspace))
+                .toLowerCase()
+                .includes(search.toLowerCase()),
+          )
+          .sort(
+            (a, b) =>
+              Number(!!b.waiting) - Number(!!a.waiting) ||
+              Number(!!b.pinned) - Number(!!a.pinned) ||
+              threadUpdated(b) - threadUpdated(a),
+          )
+      : [];
   const threadButton = (t: import("../model/model").Thread, run = false) => (
     <button
       key={t.id}
@@ -696,58 +706,99 @@ const ThreadList = memo(function ThreadList({
         />
       ) : (
         <>
-          <input
-            dir="auto"
-            type="search"
-            aria-label="Search threads"
-            placeholder="Search threads"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          {projects.length > 0 && (
-            <label>
-              New thread in project
-              <select
-                value=""
-                onChange={(e) => {
-                  if (e.target.value) newThread(e.target.value);
+          <Command shouldFilter={false} label="Search threads" className="phone-search">
+            <div className="row">
+              {messages ? (
+                <Command.Input
+                  ref={input}
+                  dir="auto"
+                  aria-label="Search threads and messages"
+                  placeholder="Search messages…"
+                  value={search}
+                  onValueChange={setSearch}
+                />
+              ) : (
+                <input
+                  ref={input}
+                  dir="auto"
+                  type="search"
+                  aria-label="Search threads"
+                  placeholder="Search threads"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              )}
+              <button
+                className="soft-btn message-filter"
+                disabled={!current && !messages}
+                aria-pressed={messages}
+                onKeyDown={(event) => event.stopPropagation()}
+                onClick={() => {
+                  setMessages(!messages);
+                  requestAnimationFrame(() => input.current?.focus());
                 }}
               >
-                <option value="">Choose a project</option>
-                {projects.map((p) => (
-                  <option dir="auto" key={p} value={p}>
-                    {project(p)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                Messages
+              </button>
+            </div>
+            {messages && current && (
+              <MessageSearch
+                threadId={selected}
+                root={current.workspace}
+                query={search}
+                choose={(match) => void selectMessage(match, onJump)}
+                openThread={(id) => void selectThread(id, onChat)}
+              />
+            )}
+          </Command>
+          {!messages && (
+            <>
+              {projects.length > 0 && (
+                <label>
+                  New thread in project
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) newThread(e.target.value);
+                    }}
+                  >
+                    <option value="">Choose a project</option>
+                    {projects.map((p) => (
+                      <option dir="auto" key={p} value={p}>
+                        {project(p)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <LocalHostLabel search={search} />
+              {(["active", "snoozed", "settled"] as const).map((group) => {
+                const rows = visible.filter(
+                  (t) => (t.waiting ? "active" : (t.organization?.type ?? "active")) === group,
+                );
+                if (!rows.length) return null;
+                return (
+                  <div className="phone-threads" key={group}>
+                    {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
+                    {scheduleRows(rows, (root) => primaryRoot(projectFolders, root)).map((t) =>
+                      t.scheduleRuns && t.scheduleRuns.length > 1 ? (
+                        <ScheduleRuns
+                          key={t.id}
+                          title={t.title}
+                          runs={t.scheduleRuns}
+                          project={project(t.workspace)}
+                          renderRun={(thread) => threadButton(thread, true)}
+                        />
+                      ) : (
+                        threadButton(t)
+                      ),
+                    )}
+                  </div>
+                );
+              })}
+              <LinkedProjects search={search} />
+            </>
           )}
-          <LocalHostLabel search={search} />
-          {(["active", "snoozed", "settled"] as const).map((group) => {
-            const rows = visible.filter(
-              (t) => (t.waiting ? "active" : (t.organization?.type ?? "active")) === group,
-            );
-            if (!rows.length) return null;
-            return (
-              <div className="phone-threads" key={group}>
-                {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
-                {scheduleRows(rows, (root) => primaryRoot(projectFolders, root)).map((t) =>
-                  t.scheduleRuns && t.scheduleRuns.length > 1 ? (
-                    <ScheduleRuns
-                      key={t.id}
-                      title={t.title}
-                      runs={t.scheduleRuns}
-                      project={project(t.workspace)}
-                      renderRun={(thread) => threadButton(thread, true)}
-                    />
-                  ) : (
-                    threadButton(t)
-                  ),
-                )}
-              </div>
-            );
-          })}
-          <LinkedProjects search={search} />
         </>
       )}
     </nav>

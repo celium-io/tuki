@@ -397,6 +397,82 @@
 .compose-tools .stop svg {
   width: 13px;
 }
+.background-work {
+  font-size: 13px;
+  padding-block: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.background-work ul {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+}
+.background-work li {
+  padding-block: 4px;
+  border-top: 1px solid var(--line);
+}
+.job-line,
+.job-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.job-toggle {
+  flex: 1;
+  text-align: start;
+  padding: 0;
+  min-height: var(--row-height);
+  font-weight: 500;
+}
+.job-toggle bdi,
+.job-latest {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.job-toggle svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.job-toggle[aria-expanded="true"] svg:first-child {
+  transform: rotate(90deg);
+}
+.job-line small,
+.background-work small,
+.job-latest {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.job-stop [role="alert"] {
+  display: block;
+  color: var(--danger);
+}
+.background-work pre,
+.job-latest {
+  font: 12px/1.5 var(--mono);
+}
+.job-latest {
+  margin-inline-start: 20px;
+}
+.background-work pre {
+  max-height: min(28vh, 14rem);
+  overflow: auto;
+  margin: 4px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  white-space: pre-wrap;
+}
+@media (pointer: coarse) {
+  .job-toggle,
+  .job-stop button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
 .progress-label {
   display: flex;
   align-items: center;
@@ -544,6 +620,19 @@ button.attachment:hover {
   display: grid;
   gap: 6px;
   border-color: color-mix(in srgb, var(--orange) 38%, var(--line));
+}
+.search-window {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+.search-window button {
+  min-height: 44px;
 }
 .agent-failure,
 .archived-conversation {
@@ -709,6 +798,7 @@ details.queued pre {
   border-radius: 8px;
 }
 .message-meta {
+  max-width: 100%;
   display: flex;
   gap: 5px;
   align-items: center;
@@ -722,6 +812,29 @@ details.queued pre {
   font-size: 10.5px;
   opacity: 0;
   transition: opacity 0.12s;
+}
+.message-meta time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.checkpoint-folder {
+  margin: 14px 0;
+}
+.dialog .checkpoint-folder input {
+  width: 100%;
+  min-width: 0;
+}
+.message-checkpoint blockquote {
+  margin: 14px 0;
+  padding: 10px 12px;
+  background: var(--hover);
+  border-radius: var(--control-radius);
+  white-space: pre-wrap;
+}
+.message-checkpoint blockquote strong {
+  display: block;
+  font-size: 12px;
 }
 .message-meta .icon,
 .code-header .icon {

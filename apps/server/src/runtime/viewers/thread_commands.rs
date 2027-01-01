@@ -68,6 +68,7 @@ impl Hub {
                 | SteerQueued { .. }
                 | Handoff { .. }
                 | ForkThread { .. }
+                | ForkFromHere { .. }
                 | ImportSession { .. }
                 | ResumeQueue { .. }
                 | ResumeQuota { .. }
@@ -187,9 +188,13 @@ impl Hub {
         }
         let t = d.thread(&id)?;
         t.require_owner(&v.connection)?;
+        if matches!(action, EditFromHere { .. } | ForkFromHere { .. }) && v.selected != id {
+            return Err("Select this thread first.".into());
+        }
         if matches!(
             action,
             Handoff { .. }
+                | StopWork { .. }
                 | UploadChunk { .. }
                 | AnswerWithFiles { .. }
                 | DenyWithNote { .. }
@@ -225,8 +230,10 @@ impl Hub {
             return Err("Select this thread first.".into());
         }
         // A delayed send or approval must never reach another provider's session.
-        if !matches!(action, SetDraft { .. } | SelectThread | Pin { .. })
-            && handoff_position != t.handoff_position()
+        if !matches!(
+            action,
+            SetDraft { .. } | SelectThread | SelectMessage { .. } | Pin { .. }
+        ) && handoff_position != t.handoff_position()
         {
             return Err("The agent changed. Review this thread and try again.".into());
         }
@@ -282,7 +289,32 @@ impl Hub {
                 t.handoff(store, from, provider).await?;
                 return t.connect(self);
             }
-            SelectThread => {
+            SelectThread | SelectMessage { .. } => {
+                let focus = if let SelectMessage {
+                    position,
+                    ref excerpt,
+                    archived,
+                } = action
+                {
+                    let index = t
+                        .entries
+                        .binary_search_by_key(&position, |entry| entry.position)
+                        .ok()
+                        .filter(|&index| {
+                            t.composer.is_none()
+                                && (t.meta.fields["archived"] == true) == archived
+                                && !excerpt.is_empty()
+                                && excerpt.len() <= 2048
+                                && t.entries[index]
+                                    .visible_message()
+                                    .is_some_and(|(_, text)| text.contains(excerpt))
+                        })
+                        .ok_or("This message changed. Search again.")?;
+                    v.role.phone().map(|_| index)
+                } else {
+                    None
+                };
+                v.previous.select_window(t, focus);
                 v.selected = id;
                 if t.meta.fields["unread"] == true {
                     t.set_flag(store, "unread", false).await?;
@@ -375,9 +407,28 @@ impl Hub {
                 return Ok(());
             }
             ForkThread { cursor_id } => {
-                v.selected = d.fork_thread(store, &id, cursor_id).await?;
+                let fork = d.new_fork(&id, cursor_id.as_deref())?;
+                v.selected = d.save_fork_thread(store, &id, fork, None).await?;
                 return d.thread(&v.selected)?.connect(self);
             }
+            ForkFromHere { point, worktree } => {
+                drop(d);
+                v.selected = match worktree {
+                    Some(request) => {
+                        self.fork_in_worktree(v, &point, handoff_position, request)
+                            .await?
+                    }
+                    None => {
+                        self.fork_from_here(v, &point, handoff_position, None)
+                            .await?
+                    }
+                };
+                return self.data.lock().await.thread(&v.selected)?.connect(self);
+            }
+            EditFromHere {
+                point,
+                draft_revision,
+            } => t.edit_from_here(point, draft_revision).await?,
             ImportSession {
                 listing_id,
                 session_id,
@@ -563,7 +614,10 @@ impl Hub {
             ChangeProvider { provider } => return t.change_provider(self, provider).await,
             Connect => t.connect(self)?,
             Disconnect => t.disconnect_idle()?,
-            Stop => t.stop()?,
+            Stop => {
+                t.stop()?;
+                t.meta.fields["githubFollowups"] = serde_json::Value::Null;
+            }
             SendIndependent {
                 expected_provider,
                 text,
@@ -898,8 +952,10 @@ impl Hub {
                 }
                 return t.list_sessions(cursor).inspect_err(|_| self.notify());
             }
-            CancelWork { owner, kind, id } => return t.send(Msg::CancelWork { owner, kind, id }),
-            CancelChild { session_id } => return t.send(Msg::CancelChild { session_id }),
+            CancelWork { .. } | CancelChild { .. } => {
+                return Err("Refresh before stopping this job.".into());
+            }
+            StopWork { run } => return t.stop_work(&run),
             DeleteSession { session_id, .. } => return t.delete_session(session_id),
             InspectSession {
                 listing_id,
@@ -984,5 +1040,7 @@ fn needs_agent(action: &ThreadAction) -> bool {
             | Handoff { .. }
             | ChangeProvider { .. }
             | RewindThread { .. }
+            | EditFromHere { .. }
+            | ForkFromHere { .. }
     )
 }

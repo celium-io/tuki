@@ -9,6 +9,7 @@ import { NewApp, useAppSetup } from "./NewApp";
 import { AppChatPanel } from "./AppChatPanel";
 import type { Picked } from "./recordLabel";
 import { Records } from "./Records";
+import { DataSource } from "./DataSource";
 import { usePage, useWrite } from "./requests";
 import "./apps.css";
 
@@ -301,6 +302,14 @@ function Workspace({
             </button>
           )}
           {draft && <span className="apps-label">Draft</span>}
+          {live && (
+            <DataSource
+              key={view.id}
+              target={{ app: id, published, view: view.id }}
+              view={view}
+              disabled={busy || !!notice}
+            />
+          )}
           {live && (
             <button
               ref={button}

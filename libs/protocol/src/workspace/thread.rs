@@ -14,6 +14,27 @@ pub struct MessageMatch {
     pub excerpt: String,
 }
 
+/// The exact message boundary reviewed in the current conversation.
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct MessageCheckpoint {
+    pub cursor_id: String,
+    pub message_id: String,
+    #[ts(type = "number")]
+    pub position: i64,
+    pub revision: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ForkWorktree {
+    pub root: String,
+    pub branch: String,
+    pub base: super::WorktreeBase,
+}
+
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
@@ -250,6 +271,12 @@ pub enum ThreadAction {
         state: ThreadOrganization,
     },
     SelectThread,
+    SelectMessage {
+        #[ts(type = "number")]
+        position: i64,
+        excerpt: String,
+        archived: bool,
+    },
     SetArchived {
         archived: bool,
         #[ts(optional)]
@@ -269,6 +296,16 @@ pub enum ThreadAction {
     },
     ForkThread {
         cursor_id: Option<String>,
+    },
+    ForkFromHere {
+        point: MessageCheckpoint,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        worktree: Option<ForkWorktree>,
+    },
+    EditFromHere {
+        point: MessageCheckpoint,
+        draft_revision: u32,
     },
     ImportSession {
         listing_id: String,
@@ -537,6 +574,7 @@ pub enum ThreadAction {
         listing_id: Option<String>,
         cursor: Option<String>,
     },
+    // Old clients have no execution identity. Decode and refuse these requests.
     CancelWork {
         owner: String,
         kind: String,
@@ -544,6 +582,9 @@ pub enum ThreadAction {
     },
     CancelChild {
         session_id: String,
+    },
+    StopWork {
+        run: String,
     },
     DeleteSession {
         listing_id: String,

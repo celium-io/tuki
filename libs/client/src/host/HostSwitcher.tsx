@@ -267,14 +267,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
       }
       if (!shown.id) return;
       const target = state.threads[id];
-      if (
-        target &&
-        !state.disconnected &&
-        !target.archived &&
-        !target.sideChat &&
-        !target.transient
-      )
-        void open("", id);
+      if (target && !state.disconnected && !target.archived && !target.transient) void open("", id);
     }
     const click = (event: Event) => follow((event as CustomEvent<string>).detail);
     window.addEventListener("tuki:notification", click);

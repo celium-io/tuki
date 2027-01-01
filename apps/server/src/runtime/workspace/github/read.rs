@@ -115,6 +115,21 @@ pub(super) async fn current(repo: &str, kind: GithubKind, id: &str) -> Result<Gi
     Ok(result)
 }
 
+fn same_repository(repo: &str, row: &Value) -> bool {
+    ["head", "base"]
+        .iter()
+        .all(|side| text(&row[*side]["repo"]["full_name"]).eq_ignore_ascii_case(repo))
+}
+
+pub(super) async fn follow_pull(repo: &str, id: &str) -> Result<GithubItem> {
+    let row = get(repo, &path(Pull, id)?).await?;
+    let pull = item(Pull, &row)?;
+    if pull.id != id || pull.state != "open" || !same_repository(repo, &row) {
+        return Err("Follow-up requires an open pull request within this repository.".into());
+    }
+    Ok(pull)
+}
+
 pub(in crate::runtime) async fn branch_pulls(repo: &str, branch: &str) -> Result<Vec<GithubItem>> {
     let owner = repo.split_once('/').ok_or(CHANGED)?.0;
     let mut url = reqwest::Url::parse("https://github.com/")?;
@@ -135,10 +150,7 @@ pub(in crate::runtime) async fn branch_pulls(repo: &str, branch: &str) -> Result
     rows.iter()
         .map(|row| {
             let pull = item(Pull, row)?;
-            if pull.state != "open"
-                || pull.branch != branch
-                || !text(&row["base"]["repo"]["full_name"]).eq_ignore_ascii_case(repo)
-            {
+            if pull.state != "open" || !same_repository(repo, row) || pull.branch != branch {
                 return Err(CHANGED.into());
             }
             Ok(pull)

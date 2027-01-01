@@ -3,6 +3,14 @@ title: "Profiles and startup"
 description: "A profile stores your conversations, projects and settings on this computer."
 ---
 
+## Turn snapshots
+
+Tuki keeps [turn changes](/guides/files-and-git#restore-one-agent-edit) on the host for up to 30 days, with a 512 MiB database per profile. Older snapshots can expire sooner. An interrupted restore keeps its recovery record until you resolve it. The files stay out of Git and exported backups.
+
+Capture covers the conversation’s Git folder. It skips ignored files, links, read-only files, known credential locations and files over 2 MiB. Each scan has a 64 MiB content budget, a 20,000-path limit and a five-second file reading limit. Large or busy checkouts can have incomplete or unavailable snapshots. A change made by another program during a turn can appear in that turn. Paths changed by intervening commits are excluded.
+
+Keep private files outside your project or add them to your Git ignore rules. A snapshot can include untracked files. Save important work separately.
+
 ## Use a separate profile
 
 For the [CLI](/guides/headless), pass `--data-dir` with the same absolute folder on each command. This takes precedence over `TUKI_DATA_DIR`. The profile’s `host.json` stores the network choice you made in `tuki setup`. A foreground `tuki serve` flag such as `--local` changes it for that run only.
@@ -51,7 +59,7 @@ If Tuki cannot read the database or a conversation, keep the original folder int
 
 ## Protect the profile
 
-Keep it outside your projects. **tuki.sqlite3** stores unencrypted history, inline attachments and workflows. **attachments/** holds private file copies. Keep **running.json** and the private web link secret. If you enable [phone access](/guides/phone), protect **phones.sqlite3** too. It holds device records and optional notification addresses.
+Keep it outside your projects. **tuki.sqlite3** stores unencrypted history, inline attachments and workflows. **attachments/** holds private file copies. Keep **running.json** and the private web link secret. If you enable [phone access](/guides/phone), protect **phones.sqlite3** too. It holds device records and optional notification addresses, subscription keys and the server’s Web Push signing key.
 
 If you link computers, `phones.sqlite3` also contains the credentials to connect to other hosts. Copying the profile folder can give someone that access. [Backup and restore](/guides/backups) leaves those links out.
 
@@ -71,7 +79,7 @@ Set these before starting Tuki. Later windows use the running server's settings.
 | `TUKI_BROWSER_HOST` | Set `headless` to stream desktop tabs. Starting web first also enables streaming. |
 | `TUKI_REMOTE_ORIGIN` | Exact private HTTPS address for [phone access](/guides/phone#set-up-the-connection). Include any non-default port. Omit the path and trailing slash. Set both phone variables or leave both unset. |
 | `TUKI_REMOTE_PORT` | Dedicated local port on `127.0.0.1` for the private HTTPS proxy to forward to. Use this port for both the phone browser and the native apps. Keep the desktop and API ports private. |
-| `TUKI_PUSH_RELAY_FILE` | Absolute path to the private settings file for an optional local notification relay. Leave unset to keep notifications off. |
+| `TUKI_PUSH_RELAY_FILE` | Absolute path to the private settings file for the native phone notification relay. [Browser notifications](/guides/notifications) work independently. |
 | `TUKI_BACKGROUND_WINDOW` | Set `1` to open desktop off-screen, or `0` to watch desktop tests. |
 | `TUKI_WORKFLOW_KEYS_FILE` | Absolute path to the private JSON file of [workflow signing keys](#sign-a-webhook). |
 | `TUKI_ACP_PROXY_CHAINS` | Path to a private proxy configuration file. |

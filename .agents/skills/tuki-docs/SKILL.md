@@ -34,7 +34,7 @@ Use `GuideShot` with the original PNG dimensions and descriptive alt text. It re
 
 Keep the first useful image visible. A screenshot inside a closed disclosure hid the permission switches until readers opened troubleshooting. Place it beside the permission step and keep only optional detail in the disclosure.
 
-The [preview check](../../../apps/docs/tests/visuals.ts) requires a visible example on new pages. Add key section IDs to `illustratedSections` so another section’s image cannot mask an omission. The check assigns each image to the `##` heading above it, so a listed section needs its own `##`. `docs:validate` does not run this check. Keep downloads, troubleshooting and lookup pages in `textPages` only when text is clearer. Test by removing a required example in a disposable build and checking that the failure names the page and section.
+The [preview check](../../../apps/docs/tests/visuals.ts) requires a visible example on new pages. Add key section IDs to the page’s existing list in `illustratedSections` when present. A duplicate Queue key once replaced the check for the running command screenshot. Run `moon run root:lint` to catch duplicate keys. The check assigns each image to the `##` heading above it, so a listed section needs its own `##`. `docs:validate` does not run this check. Keep downloads, troubleshooting and lookup pages in `textPages` only when text is clearer. Test by removing a required example in a disposable build and checking that the failure names the page and section.
 
 A story can finish after signing out or revoking a device. Select a story that leaves the intended state visible, check the final controls after its play function and compare the new image with the guide. Never capture a pairing invitation or a login in progress.
 
@@ -55,6 +55,8 @@ Use fictional data, English text and a disposable profile. A settings capture on
 ```sh
 moon run root:capture-docs -- queue schedule
 ```
+
+After editing a capture script, run `moon run root:format --force`. The edit dialog fixture produced the expected image but failed the root formatting check. The client formatter does not cover these scripts.
 
 A story can report success after an interaction throws. In the review discussion, two Reply buttons matched and the screenshot showed no draft. Scope the action to the expanded discussion. Keep the capture check for `playFunctionThrewException` and verify that `moon run root:capture-docs -- review-thread` shows the draft and **Review reply**.
 

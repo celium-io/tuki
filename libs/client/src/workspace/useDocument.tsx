@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { recoverable } from "../host/recovery";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { CodeXml, FileCode2, Paperclip, Pencil, Play, Quote, Search, X } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -18,12 +20,14 @@ import { keyLabel } from "../platform/keys";
 import { useChats, useChatActions } from "../chat/store";
 import { fileSessions, saveFiles } from "./fileTabs";
 import { useDiscard } from "../host/editorDrafts";
+import { patchRows } from "./diffComments";
 import { patchView, type useDiffReview } from "./DiffReview";
 import { compactPatch } from "./diffComments";
 import { useHost } from "../host/host";
 import { errorText, type Workspace } from "./useWorkspacePage";
 import type { WorkspacePanelProps } from "./WorkspacePanel";
 
+const DocumentPreview = recoverable(() => import("./DocumentPreview"));
 export const htmlFile = /\.html?$/i;
 function CodeView({
   text,
@@ -399,6 +403,13 @@ export function useDocument(
     () => (patch && page?.type === "document" ? compactPatch(page.text) : undefined),
     [page, patch],
   );
+  const [previewPath, showPreview] = useState("");
+  const markdown =
+    tab === "files" &&
+    page?.type === "document" &&
+    /\.m(?:d|arkdown)$/i.test(path) &&
+    page.text.length <= 262144;
+  const formatted = markdown && previewPath === path;
   const headersLabel = showHeaders ? "Hide Git headers" : "Show Git headers";
 
   const preview = choosing &&
@@ -463,6 +474,11 @@ export function useDocument(
     );
   const tools = (
     <>
+      {markdown && (
+        <button className="soft-btn" onClick={() => showPreview(formatted ? "" : path)}>
+          {formatted ? "View source" : "Preview"}
+        </button>
+      )}
       {editDocument && tab === "files" && page?.type === "document" && (
         <EditDocument
           separator={format?.separator}
@@ -477,7 +493,7 @@ export function useDocument(
           }}
         />
       )}
-      {page?.type === "document" && (
+      {!formatted && page?.type === "document" && (
         <button
           className="ws-action"
           aria-label="Find in file"
@@ -487,7 +503,7 @@ export function useDocument(
           <Search size={15} />
         </button>
       )}
-      {page?.type === "document" && !patch && !repository && (
+      {!formatted && page?.type === "document" && !patch && !repository && (
         <>
           <button
             className="ws-action"
@@ -567,7 +583,13 @@ export function useDocument(
     </>
   );
   const view =
-    page?.type === "document" ? (
+    page?.type === "part" ||
+    page?.type === "archive" ||
+    (page?.type === "document" && formatted) ? (
+      <Suspense fallback={<p role="status">Opening…</p>}>
+        <DocumentPreview key={JSON.stringify([root, path])} root={root} page={page} />
+      </Suspense>
+    ) : page?.type === "document" ? (
       page.comparison ? (
         <div className="ws-comparison">
           <strong>{page.comparison.format} · Read only</strong>
@@ -611,5 +633,14 @@ export function useDocument(
         </>
       )
     ) : null;
-  return { preview, tools, view };
+  function selectedLine() {
+    const state = editor.current?.state;
+    if (!state || formatted) return;
+    const row = state.doc.lineAt(state.selection.main.head);
+    if (!patch) return row.number;
+    // A deleted line belongs to the old file. Only jump to a live row.
+    if (row.text.startsWith("-")) return;
+    return patchRows(state.doc.toString()).numbers.get(row.number);
+  }
+  return { preview, tools, view, selectedLine };
 }

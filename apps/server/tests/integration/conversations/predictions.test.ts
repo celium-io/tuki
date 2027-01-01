@@ -1,7 +1,9 @@
 // Suggest the next message with a model picked in Settings, in a hidden session.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempDisposableSync,
   readFileSync,
   readdirSync,
@@ -875,4 +877,54 @@ test("only viewers can pick a supported model, and the choice survives a restart
   assert.ok(reply.error, "an agent must not change where conversations go");
   await restartAfter(0, { codexScript: "predictions.ts", codexFlag: log });
   assert.deepEqual((await connect()).views[0].preferences.promptSuggestions, choice);
+});
+
+test("Git suggestions send only the reviewed index to a separate tools-off model", async (t) => {
+  const client = await connect();
+  t.after(() => client.close());
+  const project = mkdtempDisposableSync(join(tmpdir(), "tuki-orchard-"));
+  t.after(() => project.remove());
+  const root = project.path;
+  const previous = client.views[0].selected;
+  await client.request({ type: "addRoot", root });
+  await t.waitFor(() => assert.notEqual(client.views.at(-1)!.selected, previous), wait);
+  const threadId = client.views.at(-1)!.selected;
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { windowsHide: true });
+  git("init", "-q", "-b", "topic");
+  mkdirSync(join(root, ".github"), { recursive: true });
+  writeFileSync(join(root, ".github", "pull_request_template.md"), "## Change");
+  writeFileSync(join(root, "AGENTS.md"), "Use short titles");
+  writeFileSync(join(root, "trails.txt"), "staged trail");
+  git("add", "--", "trails.txt", "AGENTS.md", ".github/pull_request_template.md");
+  writeFileSync(join(root, "trails.txt"), "unstaged trail");
+  await client.request({
+    type: "preferences",
+    changes: {
+      gitSuggestions: { mode: "model", provider: "codex", model: "git-text" },
+    },
+  });
+  const review = await client.request({ type: "reviewSuggestion", threadId });
+  assert.equal(prompts().length, 0);
+  assert.match(review.context, /## Change/);
+  assert.match(review.context, /Use short titles/);
+  assert.match(review.context, /staged trail/);
+  assert.doesNotMatch(review.context, /unstaged trail/);
+  const send = () =>
+    client.request({
+      type: "suggestGit",
+      threadId,
+      revision: review.revision,
+      kind: "pull",
+    });
+  assert.deepEqual(await send(), {
+    kind: "pull",
+    title: "Update trails",
+    body: "## Change\nUpdate trails",
+  });
+  assert.equal(prompts()[0]!.text, review.context);
+  assert.equal(prompts()[0]!.settings.mode, "read-only");
+  git("add", "--", "trails.txt");
+  await assert.rejects(send(), /changed/);
+  assert.equal(prompts().length, 1);
 });

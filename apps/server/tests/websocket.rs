@@ -1020,8 +1020,19 @@ async fn preview_items_stream_and_cancel_independently() {
     let terminal = check(&mut ws, "work").await;
     assert_eq!(terminal["text"], "Hel");
     assert_eq!(terminal["status"], "in_progress");
-    assert_eq!(check(&mut ws, "work").await["text"], "Hello\n");
-    let state = check(&mut ws, "workState").await;
+    let mut next = receive(&mut ws, "first live update").await;
+    let first = matches!(next, ServerMessage::LiveOutput { .. });
+    if first {
+        assert_eq!(json!(next)["previews"][0]["text"], "Hello\n");
+        next = receive(&mut ws, "work state").await;
+    }
+    let state = json!(next);
+    if !first {
+        assert_eq!(
+            check(&mut ws, "liveOutput").await["previews"][0]["text"],
+            "Hello\n"
+        );
+    }
     assert_eq!(state["state"], "requires_action");
     assert_eq!(state["background"][0], "Terminal same");
     for kind in ["tool", "terminal"] {

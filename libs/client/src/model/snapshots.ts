@@ -4,15 +4,16 @@ import { groupCommands, patchEntries } from "./transcript.ts";
 
 export function patchChat(
   previous: Conversation | undefined,
-  { chat, outbox, entries }: ChatView,
+  { chat, outbox, entries, activity }: ChatView,
 ): Conversation | undefined {
-  if (!chat && !outbox && !entries) return previous;
+  if (!chat && !outbox && !entries && !activity) return previous;
   const state = chat ?? previous;
   const files = outbox ?? previous;
   if (!state || !files) return;
   const patch = entries && patchEntries(previous, entries);
   return {
     ...state,
+    activity: activity ?? previous?.activity,
     toolRevision:
       (previous?.toolRevision ?? 0) +
       (entries?.changed.some(
@@ -29,5 +30,6 @@ export function patchChat(
     entries: patch?.entries ?? previous?.entries ?? [],
     commandGroups: patch?.regroup ? groupCommands(patch.entries) : previous?.commandGroups,
     historyStart: patch ? patch.historyStart : previous?.historyStart,
+    historyLater: entries ? entries.later : previous?.historyLater,
   };
 }

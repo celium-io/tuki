@@ -6,6 +6,7 @@ import {
 } from "../model/automationHistory";
 import type { waitingWorkflows } from "../model/attention";
 import { AttentionList, openWorkflowApproval, useInbox } from "./AttentionList";
+import { FileItems } from "../workspace/FileActions";
 import { menuKeys } from "../platform/keys";
 import { useBindings } from "./bindings";
 import { ShortcutLabel } from "../ShortcutLabel";
@@ -64,6 +65,7 @@ import type { Page } from "./Navigation";
 import type { Selection } from "./ThreadDialog";
 import { useHost } from "../host/host";
 import { preserveNewFocus } from "./focusPrompt";
+import { DeviceNotifications } from "../preferences/DeviceNotifications";
 import { RelativeTime, WakeTime } from "./RelativeTime";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
 
@@ -710,6 +712,7 @@ export const Sidebar = memo(function Sidebar({
                           <Plus />
                           New thread
                         </Menu.Item>
+                        <FileItems root={root} path="" folder />
                         {folders && active && onActivity && (
                           <Menu.Item onSelect={() => onActivity(active.id)}>
                             <Network />
@@ -929,6 +932,7 @@ export const Sidebar = memo(function Sidebar({
         )}
         {host.platform.pairedHost && (
           <>
+            <DeviceNotifications />
             <span className="workspace-host" title={host.platform.pairedHost.origin}>
               {new URL(host.platform.pairedHost.origin).host}
             </span>

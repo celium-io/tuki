@@ -215,6 +215,16 @@ export function setupWorkspace() {
         git: async () => {},
         query: async (_root: string, q: WorkspaceQuery): Promise<WorkspacePage> => {
           switch (q.type) {
+            case "locate":
+              return {
+                type: "location",
+                path: q.path,
+                absolute: _root + "/" + q.path,
+                directory: false,
+              };
+            case "part":
+            case "archive":
+              throw Error("No preview fixture for this file.");
             case "changes":
               return changes;
             case "diffVersion":

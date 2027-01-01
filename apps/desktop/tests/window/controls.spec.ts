@@ -7,7 +7,10 @@ test("Windows header reserves native controls on the right as panels change", as
   const win = process.platform === "win32";
   await expect(page.locator("html[data-windows-titlebar]")).toHaveCount(win ? 1 : 0);
   if (!win)
-    await page.evaluate(() => document.documentElement.setAttribute("data-windows-titlebar", ""));
+    await page.evaluate(() => {
+      document.documentElement.removeAttribute("data-mac-titlebar");
+      document.documentElement.setAttribute("data-windows-titlebar", "");
+    });
   const clearOfControls = async (name: string) => {
     const control = button(name);
     await expect(control).toHaveCSS("app-region", "no-drag");
@@ -36,6 +39,20 @@ test("Windows header reserves native controls on the right as panels change", as
     BrowserWindow.getAllWindows()[0]!.setContentSize(760, 530),
   );
   await clearOfControls("Close panel");
+  await page.keyboard.press("Control+Shift+e");
+  const files = page.getByRole("tab", { name: "Files" });
+  await expect(files).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() => files.locator("span").evaluate((el) => el.clientWidth))
+    .toBeGreaterThan(20);
+  await button("Tab actions").click();
+  await page.getByRole("menuitem", { name: "Move to bottom" }).click();
+  const bottom = page.locator('[data-dock="bottom"]');
+  await expect(bottom.locator(".panel-head")).toHaveCSS("padding-right", "8px");
+  await bottom.getByRole("button", { name: "Maximize tab" }).click();
+  await clearOfControls("Close panel");
+  await button("Restore layout").click();
+  await bottom.getByRole("button", { name: "Close panel" }).click();
   await button("Close panel").click();
   await clearOfControls("Open thread sidebar");
   await expect(page.locator(".crumb strong")).toBeVisible();
@@ -93,4 +110,14 @@ test("macOS title bar leaves room for window controls across navigation changes"
   await expect(page.getByRole("menuitem", { name: /Browser/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(button("Thread menu")).toBeInViewport({ ratio: 1 });
+  for (const dock of ["right", "bottom"]) {
+    if (dock === "bottom") {
+      await button("Tab actions").click();
+      await page.getByRole("menuitem", { name: "Move to bottom" }).click();
+    }
+    await button("Maximize tab").click();
+    const tab = page.getByRole("tab", { name: "Files" });
+    await expect.poll(async () => (await tab.boundingBox())!.x).toBeGreaterThanOrEqual(88);
+    await button("Restore layout").click();
+  }
 });

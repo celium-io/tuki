@@ -159,7 +159,8 @@ for (const client of ["desktop", "web"]) {
             /^Keep the trail distance visible\.\n\nButton .*\nMake Save trip full width\.$/,
           );
           await expect(viewer.locator(".attachment")).toHaveCount(2);
-          await expect(button(viewer, "Remove image, Button.png").locator("img")).toHaveAttribute(
+          await expect(button(viewer, "Remove image, Button.png")).toBeVisible();
+          await expect(button(viewer, "Preview Button.png").locator("img")).toHaveAttribute(
             "src",
             data!,
           );

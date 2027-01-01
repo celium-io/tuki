@@ -188,4 +188,19 @@ test("scoped search pages visible messages and distinguishes metadata from messa
   await assert.rejects(client.requestRaw({ ...search, cursor: 3 }), /Invalid workspace command/);
   await assert.rejects(client.request({ ...search, threadId: parent }), /changed/);
   await assert.rejects(client.request({ ...search, root: project.path }), /changed/);
+  await secondViewer.request({
+    type: "thread",
+    threadId: side,
+    action: { type: "setArchived", archived: false },
+  });
+  await assert.rejects(
+    client.request({
+      type: "thread",
+      threadId: side,
+      action: { type: "selectMessage", position: 0, excerpt: "footbridge 0", archived: true },
+    }),
+    /message changed/i,
+  );
+  assert.equal(client.views.at(-1)?.selected, local);
+  assert.deepEqual((await client.request(archived)).hits, []);
 });

@@ -372,6 +372,19 @@ pub enum MessageRole {
     Thought,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct OutputPreview {
+    pub owner: String,
+    pub kind: LiveKind,
+    pub id: String,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tool_id: Option<String>,
+}
+
 /// A message the server sends to a client over the WebSocket.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(
@@ -464,6 +477,10 @@ pub enum ServerMessage {
         child: bool,
         id: String,
         text: String,
+    },
+    LiveOutput {
+        hosted: bool,
+        previews: Vec<OutputPreview>,
     },
     WorkState {
         state: String,

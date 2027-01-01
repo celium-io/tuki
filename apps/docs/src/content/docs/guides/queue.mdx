@@ -5,9 +5,9 @@ description: "Send your next message while the agent is still working."
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Keep typing while the agent works. **Queue message** sends your follow-up when the turn ends.
+**Queue message** sends your follow-up when the turn ends.
 
-In **Settings → Chat & dictation → While the agent works**, choose **Queue** (the default) or **Steer**. Steer sends plain text to the running turn when supported. Check the send button before sending files, commands or a message for a different model. Those wait in the queue.
+In **Settings → Chat & dictation → While the agent works**, choose **Queue** (default) or **Steer**. Steer sends supported text immediately. Files, commands and model changes wait.
 
 Use **Ctrl+Enter** (**⌘Enter** on Mac) for the other action. Add **Shift** if that’s already your send shortcut. On touch screens, choose **Send now** or **Queue** beside Send.
 
@@ -15,13 +15,13 @@ Use **Ctrl+Enter** (**⌘Enter** on Mac) for the other action. Add **Shift** if 
 
 ## Change waiting messages
 
-Waiting messages sit above the message box. With four or more waiting, choose **Show all** to see the rest.
+Above the message box, **Show all** reveals more than three messages.
 
-Select a message or press **Enter** or **Space** to review its text and files. The queue keeps running.
+Select a message or press **Enter** or **Space** to review text and files.
 
 <GuideShot src="/images/queue-review.png" width={1116} height={434} alt="The expanded second message lists South.txt and a pasted image with their file types and sizes." />
 
-You can edit, reorder or remove waiting messages. **Run next** moves one to the front.
+Edit, reorder or remove messages. **Run next** moves one first.
 
 **Send now** steers the running turn with one message. The others stay in order. **Clear queue** asks before removing waiting messages and files for everyone. It keeps your turn and draft.
 
@@ -29,7 +29,7 @@ You can edit, reorder or remove waiting messages. **Run next** moves one to the 
 
 <GuideShot src="/images/queue.png" width={1116} height={526} alt="A queued message open for editing." />
 
-If you switch threads or someone changes the agent, return to the thread in the same window to finish your edit. **Save edit** updates the queue for everyone. **Cancel edit** discards your changes.
+After switching threads or agents, finish editing in the original window. **Save edit** updates everyone’s queue. **Cancel edit** discards changes.
 
 Editing doesn’t pause the queue. If the message changes, goes out or gets removed, copy your text before closing the editor. You can also open [**Unsaved edits**](/guides/plans#recover-unsaved-edits) in the sidebar or under **Threads** on your phone. Copy anything you want to keep before you reload or close the window.
 
@@ -58,6 +58,14 @@ Tuki tries ACP v2 first.
 While the agent works, open the [model picker](/agents/models#choose-a-model-or-mode) and choose a model from the same provider. **Next** marks it. Messages already in the queue keep their own model.
 
 If the agent can’t confirm the model, the queue pauses. Check the settings, then choose **Resume queue**.
+
+## Follow a running command
+
+Expand a command for output. Some agents delay results until completion.
+
+Under **Background work**, select a command or subagent for details. The timer measures observed runtime. When supported, **Stop** ends only the selected job.
+
+<GuideShot src="/images/background-work.png" width={1064} height={404} alt="Background work shows the latest test output and a separate Stop button for the reviewing subagent." />
 
 ## Stop a turn
 

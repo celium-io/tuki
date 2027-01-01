@@ -1,3 +1,5 @@
+import { useChats } from "../chat/store";
+import { GitSuggest, type GitTarget } from "./GitSuggest";
 import { recoverable } from "../host/recovery";
 import { useDiscard } from "../host/editorDrafts";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -152,6 +154,9 @@ function GithubPanel({
 }) {
   const nav = useGithubNavigation(threadId, trackedId, initialLink);
   const { selection, project, result, navigate, link, root, defaultBranch } = nav;
+  const following = useChats(
+    (s) => !!link && !!s.threads[threadId]?.githubFollowing?.includes(link.revision),
+  );
   const { target, tab, days } = selection;
   const [form, setForm] = useState<{
     visit: typeof nav.visit;
@@ -293,6 +298,7 @@ function GithubPanel({
             />
           ) : mode === "edit" && project && (kind === "pull" || kind === "issue") ? (
             <Editor
+              destination={{ threadId, trackedId }}
               defaultBranch={defaultBranch}
               fields={fields}
               write={writeFields}
@@ -339,6 +345,7 @@ function GithubPanel({
                     ))
                   }
                   link={link}
+                  following={following}
                   changeLink={changeLink}
                   run={run}
                   extra={output?.type === "text" ? output.text : undefined}
@@ -719,6 +726,7 @@ function RunHistory({
 }
 
 function Editor({
+  destination,
   defaultBranch,
   fields,
   write,
@@ -728,6 +736,7 @@ function Editor({
   review,
   cancel,
 }: {
+  destination: GitTarget;
   defaultBranch: string;
   fields?: Fields;
   write: (next: Fields | undefined) => void;
@@ -793,6 +802,13 @@ function Editor({
       )}
       {creatingPull && (
         <>
+          <GitSuggest
+            target={destination}
+            kind="pull"
+            apply={(value) => {
+              if (value.kind === "pull") change({ title: value.title, body: value.body });
+            }}
+          />
           <p>
             Publish {branch || "a local branch"} at {head.slice(0, 10) || "a commit"} before opening
             a pull request.
@@ -974,6 +990,7 @@ function LocalResult({ check, head }: { check: LocalCheck; head: string }) {
 }
 
 function Details({
+  following,
   close,
   issueAction,
   lineEditor,
@@ -998,6 +1015,7 @@ function Details({
   detail: GithubDetail;
   edit: () => void;
   link?: GithubLink;
+  following: boolean;
   changeLink: (mode: GithubLinkMode) => void;
   run: (action: PanelAction) => Promise<void>;
   extra?: string;
@@ -1020,6 +1038,12 @@ function Details({
       <p>
         {state} · {item.author} · <Updated value={item.updatedAt} />
       </p>
+      {pull && link && (
+        <p>
+          Follow-up asks the thread agent about new failed checks and feedback from people with
+          write access. Up to six turns per 24 hours. Uses your agent plan or API key.
+        </p>
+      )}
       {head && (
         <p title={head}>
           {item.branch} {item.base && "→ " + item.base} · {head.slice(0, 10)}
@@ -1036,6 +1060,14 @@ function Details({
             <button className="soft-btn" onClick={() => changeLink(link ? "remove" : "linked")}>
               {link ? "Unlink" : "Link to thread"}
             </button>
+            {pull && link && (
+              <button
+                className="soft-btn"
+                onClick={() => changeLink(following ? "stopFollowing" : "follow")}
+              >
+                {following ? "Stop agent follow-up" : "Let the agent follow up"}
+              </button>
+            )}
             {issueAction}
             {kind === "pull" && (
               <button

@@ -6,6 +6,7 @@ struct Wake<'a> {
     id: &'a str,
     children: Vec<String>,
     host: Option<&'a str>,
+    pull: Option<crate::storage::PullWake>,
 }
 
 impl Thread {
@@ -196,6 +197,9 @@ impl Thread {
         self.warm_until = None;
         let mut entry = json!(queued.prompt);
         entry["type"] = json!("user");
+        // A later missed, rejected or interrupted capture must never expose
+        // the preceding turn as the current restore target.
+        entry["turnBoundary"] = json!(true);
         if let Some(id) = wake {
             entry["wakeId"] = json!(id);
         }
@@ -224,8 +228,37 @@ impl Thread {
         if self.entries.iter().any(|e| e.fields["wakeId"] == id) {
             return Ok(());
         }
-        self.dispatch_saved(store, Some(Wake { id, children, host }), text)
-            .await
+        self.dispatch_saved(
+            store,
+            Some(Wake {
+                id,
+                children,
+                host,
+                pull: None,
+            }),
+            text,
+        )
+        .await
+    }
+
+    pub(in crate::runtime) async fn wake_for_pull(
+        &mut self,
+        store: &Store,
+        text: String,
+        pull: crate::storage::PullWake,
+    ) -> Result<()> {
+        let id = format!("pull:{}", uuid());
+        self.dispatch_saved(
+            store,
+            Some(Wake {
+                id: &id,
+                children: vec![],
+                host: None,
+                pull: Some(pull),
+            }),
+            text,
+        )
+        .await
     }
 
     pub(in crate::runtime::conversations) async fn continue_turn(
@@ -292,7 +325,15 @@ impl Thread {
             wake,
         );
         self.chat.start_turn(true);
-        if let Some(Wake { children, host, .. }) = notification {
+        let mut budget = None;
+        if let Some(Wake {
+            children,
+            host,
+            pull,
+            ..
+        }) = notification
+        {
+            budget = pull;
             let entry = &mut self.entries.last_mut().expect("recorded wake").fields;
             entry["wakeChildren"] = json!(children);
             if let Some(host) = host {
@@ -304,7 +345,13 @@ impl Thread {
                 .expect("recorded continuation")
                 .fields["continuation"] = json!(true);
         }
-        if let Err(error) = self.save(store).await {
+        let result = if let Some(pull) = budget {
+            self.save_snapshot(store, json!(self.meta), None, None, None, Some(pull))
+                .await
+        } else {
+            self.save(store).await
+        };
+        if let Err(error) = result {
             self.entries.pop();
             self.profile.reject();
             self.dirty.retain(|i| *i < self.entries.len());

@@ -38,6 +38,7 @@ fn write(id: &str, entry: i64, duration: u64) -> ProfileWrite {
 
 fn save(thread: &str, draft: &str, profile: Vec<ProfileWrite>) -> Operation {
     SaveConversation {
+        pull_wake: None,
         thread: json!({"id":thread,"draft":draft}),
         entries: vec![],
         fork: None,
@@ -159,7 +160,7 @@ fn rewinding_detaches_reused_positions_and_deleting_removes_only_owned_rows() ->
         json!({"threadId":"t","position":0,"type":"user"}),
         json!({"threadId":"t","position":1,"type":"agent"}),
     ];
-    *fork = Some(json!({"id":"fork","parentId":"t"}));
+    *fork = Some((json!({"id":"fork","parentId":"t"}), None));
     db.execute(original)?;
     assert_eq!(read(&mut db, "fork", Some(&first))?, json!([]));
     db.execute(save("fork", "own", vec![write(&first, 0, 3)]))?;
@@ -167,6 +168,8 @@ fn rewinding_detaches_reused_positions_and_deleting_removes_only_owned_rows() ->
     let before = read(&mut db, "t", Some(&first))?;
     let truncate = |positions| Truncate {
         thread: json!({"id":"t"}),
+        outbox: None,
+        notice: None,
         positions,
     };
     assert!(db.execute(truncate(vec![1, 20])).is_err());
@@ -315,6 +318,7 @@ fn profile_read_5000_turns() -> Result<()> {
     let latest = profile.last().unwrap().turn.id.clone();
     assert!(
         db.execute(SaveConversation {
+            pull_wake: None,
             thread: json!({"id":"t"}),
             entries,
             profile,

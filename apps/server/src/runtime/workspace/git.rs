@@ -27,12 +27,11 @@ fn command(root: &Path, args: &[&str], input: bool) -> Command {
     cmd.current_dir(root)
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .args([
-            "--no-optional-locks",
-            "--literal-pathspecs",
-            "-c",
-            "core.fsmonitor=false",
-        ]);
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false"]);
+    // check-ignore rejects the literal pathspec magic even with --stdin.
+    if args[0] != "check-ignore" {
+        cmd.arg("--literal-pathspecs");
+    }
     #[cfg(windows)]
     cmd.args(["-c", "core.longpaths=true"]);
     let network = matches!(args[0], "clone" | "fetch" | "push");
@@ -42,6 +41,9 @@ fn command(root: &Path, args: &[&str], input: bool) -> Command {
     }
     if !(matches!(args[0], "commit" | "push") || args[0] == "merge" && args.contains(&"--no-edit"))
     {
+        if matches!(args[0], "status" | "diff") {
+            cmd.env("GIT_NO_LAZY_FETCH", "1");
+        }
         cmd.args(["-c", "core.hooksPath=/dev/null"]);
     }
 
@@ -310,6 +312,7 @@ async fn run(cmd: Command, args: &[&str], input: Option<&[u8]>, details: bool) -
         // --check returns 2 for findings, including ordinary whitespace warnings.
         if !status.success()
             && !(args.starts_with(&["diff", "--cached", "--check"]) && status.code() == Some(2))
+            && !(args.first() == Some(&"check-ignore") && status.code() == Some(1))
         {
             return Err(failure(args[0], &summary, &diagnostic).into());
         }
