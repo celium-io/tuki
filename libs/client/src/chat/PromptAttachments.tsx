@@ -6,37 +6,19 @@ import { imageUrl, type Thread } from "./history";
 import { attachmentSize } from "./promptText";
 import { type Conversation, useChatActions } from "./store";
 
-export const supported = [
-  "image/png",
-  "image/jpeg",
-  "image/gif",
-  "image/webp",
-  "audio/mpeg",
-  "audio/wav",
-  "audio/webm",
-  "audio/ogg",
-  "audio/mp4",
-  "text/plain",
-  "text/markdown",
-  "application/json",
-  "application/pdf",
-];
-
-function readAttachment(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const url = reader.result;
-      if (typeof url === "string") resolve(url.slice(url.indexOf(",") + 1));
-      else reject(new Error("Could not read the attachment. Choose the file again."));
-    };
-    reader.readAsDataURL(file);
-  });
-}
+import { inlineLimit, maxFileSize, uploadFiles } from "./upload";
 
 // Local file reads can outlive the selected composer. Serialize batches per
 // thread, including the server acknowledgement, so a second paste stays second.
-type Batch = { id: string; files: File[]; done: Promise<boolean>; interrupted?: boolean };
+type Reading = { file: File; percent: number; cancel: () => void };
+type Batch = {
+  id: string;
+  progress: Map<File, number>;
+  controller: AbortController;
+  files: File[];
+  done: Promise<boolean>;
+  interrupted?: boolean;
+};
 const readsFor = perHost(() => createStore<{ batches: Batch[] }>(() => ({ batches: [] })));
 const useReads = hostStore(readsFor);
 
@@ -45,7 +27,7 @@ export function useReadingAttachments(id: string) {
 }
 
 export function useAttachments(thread: Thread, images: Conversation["images"]) {
-  const { attachImages, pendingPaste } = useChatActions();
+  const { attachImages, pendingPaste, uploadAction } = useChatActions();
   const { id } = thread;
   const host = useHost();
   const reads = readsFor(host);
@@ -54,7 +36,13 @@ export function useAttachments(thread: Thread, images: Conversation["images"]) {
     () =>
       batches
         .filter((batch) => batch.id === id && !batch.interrupted)
-        .flatMap((batch) => batch.files),
+        .flatMap((batch) =>
+          batch.files.map((file) => ({
+            file,
+            percent: batch.progress.get(file) ?? 0,
+            cancel: () => batch.controller.abort(),
+          })),
+        ),
     [batches, id],
   );
   function remove(batch: Batch) {
@@ -65,42 +53,46 @@ export function useAttachments(thread: Thread, images: Conversation["images"]) {
   function attach(list: FileList | File[], caret?: number, before?: string) {
     const files = Array.from(list);
     if (!files.length) return false;
-    if (files.some((file) => !supported.includes(file.type))) {
-      host.report("Choose an image, audio clip, text document, JSON or PDF.");
+    const prior = reads.getState().batches.filter((batch) => batch.id === id && !batch.interrupted);
+    if (files.some((file) => file.size > maxFileSize)) {
+      host.report("Choose a file of up to 512 MiB.");
       return false;
     }
-    const prior = reads.getState().batches.filter((batch) => batch.id === id);
-    const all = [...prior.flatMap((batch) => batch.files), ...files];
-    const total = all.reduce(
-      (size, file) => size + 4 * Math.ceil(file.size / 3),
-      images.reduce((size, i) => size + i.data.length, 0),
-    );
-    if (all.length + images.length > 8 || total > 12 * 1024 * 1024) {
-      host.report("Attach up to eight files totaling 9 MiB.");
+    if (prior.reduce((n, batch) => n + batch.files.length, 0) + files.length + images.length > 8) {
+      host.report("Attach up to eight files.");
       return false;
     }
+    const controller = new AbortController();
+    const progress = new Map<File, number>();
     const paste = caret === undefined ? undefined : pendingPaste(thread, caret, before);
     async function upload() {
       await prior.at(-1)?.done;
-      const added = await Promise.all(
-        files.map(async (file) => ({
-          mimeType: file.type,
-          name: file.name.split(/[\\/]/).at(-1)?.trim() || undefined,
-          data: await readAttachment(file),
-        })),
+      const existing = host.chats.getState().chats[id]?.images ?? images;
+      return uploadFiles(
+        files,
+        (action) => uploadAction(thread, action),
+        (added) => attachImages(thread, added, paste?.insertion),
+        (file, percent) => {
+          if (progress.get(file) === percent) return;
+          progress.set(file, percent);
+          reads.setState((s) => ({ batches: [...s.batches] }));
+        },
+        controller.signal,
+        inlineLimit - existing.reduce((n, i) => n + Math.ceil((i.data.length * 3) / 4), 0),
       );
-      return attachImages(thread, added, paste?.insertion);
     }
     const batch: Batch = {
       id,
       files,
+      controller,
+      progress,
       done: upload()
         .catch((error) => {
-          host.report(error);
+          if (!controller.signal.aborted) host.report(error);
           return false;
         })
         .then((ok) => {
-          if (!ok && host.platform.phone && host.chats.getState().disconnected) {
+          if (!ok && !controller.signal.aborted && host.chats.getState().disconnected) {
             batch.interrupted = true;
             reads.setState((s) => ({ batches: [...s.batches] }));
           }
@@ -150,7 +142,7 @@ export const PromptAttachments = memo(function PromptAttachments({
 }: {
   id: string;
   images: Conversation["images"];
-  reading: File[];
+  reading: Reading[];
 }) {
   const { removeImage } = useChatActions();
   const [review, setReview] = useState<string>();
@@ -158,7 +150,7 @@ export const PromptAttachments = memo(function PromptAttachments({
     <div className="attachments">
       {images.map((image, index) => {
         const remove = () => void removeImage(id, image.id);
-        if (image.mimeType.startsWith("image/")) {
+        if (!image.stored && image.mimeType.startsWith("image/")) {
           const name = image.name || "Pasted image";
           return (
             <button
@@ -176,7 +168,7 @@ export const PromptAttachments = memo(function PromptAttachments({
         }
         const name = image.name || image.mimeType;
         const position = index + 1;
-        const size = attachmentSize(image.data);
+        const size = attachmentSize(image.data, image.stored?.size);
         const details = image.name ? image.mimeType + " · " + size : size;
         const open = review === image.id;
         // Keep a short trailing word or extension visible beside a clipped prefix.
@@ -212,10 +204,14 @@ export const PromptAttachments = memo(function PromptAttachments({
           </div>
         );
       })}
-      {reading.map((file, index) => (
+      {reading.map(({ file, percent, cancel }, index) => (
         <span className="attachment" role="status" key={index}>
           <LoaderCircle className="spin" />
           <bdi>{file.name || "Attaching file…"}</bdi>
+          <span>{percent}%</span>
+          <button type="button" aria-label={"Cancel upload batch, " + file.name} onClick={cancel}>
+            <X />
+          </button>
         </span>
       ))}
     </div>

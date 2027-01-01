@@ -35,6 +35,16 @@ export const AwaitingDecision = meta.story({
     await expect(args.onAnswer).toHaveBeenCalledOnce();
   },
 });
+export const DenyWithNote = meta.story({
+  args: { onDeny: fn().mockResolvedValue(undefined) },
+  play: async ({ canvas, userEvent, args }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Deny with a note" }));
+    await userEvent.type(canvas.getByRole("textbox", { name: "Note to the agent" }), "Use a copy.");
+    await userEvent.click(canvas.getByRole("button", { name: "Deny and send note" }));
+    await expect(args.onDeny).toHaveBeenCalledWith("Use a copy.");
+    await expect(args.onAnswer).not.toHaveBeenCalled();
+  },
+});
 export const ApproveOnce = meta.story({
   play: async ({ canvas, userEvent, args }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Allow once" }));

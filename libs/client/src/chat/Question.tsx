@@ -1,6 +1,6 @@
 import { HostName } from "../host/HostSwitcher";
 import { ExpandedReview } from "./ExpandedReview";
-import { Expand } from "lucide-react";
+import { Expand, Paperclip, X } from "lucide-react";
 import type { QuestionDraft } from "./questionDrafts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ServerMessage } from "@tuki/protocol";
@@ -12,6 +12,8 @@ import {
   questionProgress,
   type Field,
 } from "./questionForm";
+import { useHost } from "../host/host";
+import { maxFileSize, uploadFiles } from "./upload";
 import { useReply } from "./useReply";
 
 // Native forms omit empty names. Prefix every key so even an empty schema
@@ -36,10 +38,12 @@ function QuestionField({
   field: f,
   name,
   required,
+  hasFile,
 }: {
   field: Field;
   name: string;
   required: boolean;
+  hasFile: boolean;
 }) {
   const source = f.items ?? f;
   const choices =
@@ -59,7 +63,7 @@ function QuestionField({
     return (
       <label>
         {title}
-        <Input field={f} name={name} required={required} />
+        <Input field={f} name={name} required={required && !hasFile} />
       </label>
     );
   const multiple = f.type === "array";
@@ -103,9 +107,22 @@ function Input({ field: f, name, required }: { field: Field; name: string; requi
   if (f.type === "string") {
     const type =
       f.format === "uri" ? "url" : f.format === "email" || f.format === "date" ? f.format : "text";
+    if (type === "text")
+      return (
+        <textarea
+          rows={1}
+          dir="auto"
+          name={name}
+          defaultValue={initial}
+          required={required}
+          autoComplete="off"
+          minLength={f.minLength}
+          maxLength={f.maxLength}
+        />
+      );
     return (
       <input
-        dir={type === "text" ? "auto" : "ltr"}
+        dir="ltr"
         name={name}
         defaultValue={initial}
         required={required}
@@ -155,12 +172,41 @@ export function Question({
   onAnswer?: (action: string, content: string | null) => void;
   request: Extract<ServerMessage, { type: "question" }>;
 }) {
-  const { answer } = useChatActions();
+  const { answer, uploadAction } = useChatActions();
+  const host = useHost();
+  const [files, setFiles] = useState(() => draft?.files ?? new Map<string, File[]>());
+  const [uploading, setUploading] = useState("");
+  function withFiles(data: FormData, current = files) {
+    const result = new FormData();
+    for (const [key, value] of data) result.append(key, value);
+    for (const [key, items] of current)
+      if (items.length && !String(result.get(key) ?? "").trim())
+        result.set(key, items[0]!.name || "Attachment");
+    return result;
+  }
+  function changeFiles(name: string, items: File[]) {
+    if (!draft || !form.current || !schema || disabled) return;
+    const next = new Map(files);
+    if (items.length) next.set(name, items);
+    else next.delete(name);
+    if (
+      Array.from(next.values()).flat().length > 8 ||
+      items.some((file) => file.size > maxFileSize)
+    ) {
+      setError("Attach up to eight files of up to 512 MiB each.");
+      return;
+    }
+    draft.files = next;
+    setFiles(next);
+    setProgress(questionProgress(schema, withFiles(answers(form.current), next)));
+    setError("");
+    confirm(false);
+  }
   const schema = useMemo(
     () => (request.schema ? parseSchema(request.schema) : { properties: {} }),
     [request.schema],
   );
-  const host = secureHost(request.url);
+  const domain = secureHost(request.url);
   const fields = Object.entries(schema?.properties ?? {});
   const [error, setError] = useState("");
   const { send, notice, disabled, pending } = useReply(undefined, draft?.reply);
@@ -174,7 +220,14 @@ export function Question({
     if (!form.current || !schema) return;
     if (draft?.answers) {
       for (const control of form.current.elements) {
-        if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement))
+        if (
+          !(
+            control instanceof HTMLInputElement ||
+            control instanceof HTMLSelectElement ||
+            control instanceof HTMLTextAreaElement
+          ) ||
+          !control.name
+        )
           continue;
         const name = control.name.slice(1);
         if (control instanceof HTMLInputElement && ["radio", "checkbox"].includes(control.type))
@@ -182,37 +235,108 @@ export function Question({
         else control.value = String(draft.answers.get(name) ?? "");
       }
     }
-    setProgress(questionProgress(schema, answers(form.current)));
+    setProgress(questionProgress(schema, withFiles(answers(form.current))));
   }, [schema, draft, expanded]);
   const respond = (action: string, content: string | null = null) =>
     void send(async () => {
       if (onAnswer) return onAnswer(action, content);
-      await answer(id, request.requestId, action, content);
-      if (draft) draft.answers = undefined;
+      if (action === "accept" && content && draft && files.size) {
+        const thread = host.chats.getState().threads[id];
+        if (!thread) throw new Error("This question has ended.");
+        const selected = Array.from(files, ([field, list]) =>
+          list.map((file) => ({ field, file })),
+        ).flat();
+        try {
+          await uploadFiles(
+            selected.map((item) => item.file),
+            (command) => uploadAction(thread, command),
+            async (images) => {
+              await uploadAction(thread, {
+                type: "answerWithFiles",
+                requestId: request.requestId,
+                content,
+                files: images.map((image, index) => ({ image, field: selected[index]!.field })),
+              });
+              return true;
+            },
+            (file, percent) => setUploading(file.name + " " + percent + "%"),
+            host.lifetime.signal,
+            0,
+            request.requestId,
+          );
+        } finally {
+          setUploading("");
+        }
+      } else await answer(id, request.requestId, action, content);
+      if (draft) {
+        draft.answers = undefined;
+        draft.files = undefined;
+      }
     });
   const card = (
     <form
       className="approval question"
       autoComplete="off"
       ref={form}
+      onKeyDown={(event) => {
+        if (
+          disabled ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          event.repeat ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.altKey ||
+          event.shiftKey ||
+          !/^[1-9]$/.test(event.key) ||
+          !(event.target instanceof HTMLElement) ||
+          !event.currentTarget.contains(event.target) ||
+          event.target.closest(
+            'textarea,select,[contenteditable],input:not([type="radio"]):not([type="checkbox"])',
+          )
+        )
+          return;
+        const group =
+          event.target.closest("fieldset") ?? event.currentTarget.querySelector("fieldset");
+        const choice = group?.querySelectorAll<HTMLInputElement>(
+          'input[type="radio"],input[type="checkbox"]',
+        )[Number(event.key) - 1];
+        if (!choice || choice.disabled) return;
+        event.preventDefault();
+        event.stopPropagation();
+        choice.focus();
+        choice.click();
+      }}
+      onPaste={(event) => {
+        const target = event.target;
+        if (draft && target instanceof HTMLTextAreaElement && event.clipboardData.files.length) {
+          const name = target.name.slice(1);
+          event.preventDefault();
+          changeFiles(name, [...(files.get(name) ?? []), ...Array.from(event.clipboardData.files)]);
+        }
+      }}
       onChange={(event) => {
         setError("");
         confirm(false);
         const data = answers(event.currentTarget);
         if (draft) draft.answers = data;
-        if (schema) setProgress(questionProgress(schema, data));
+        if (schema) setProgress(questionProgress(schema, withFiles(data)));
       }}
       onSubmit={(e) => {
         e.preventDefault();
         if (!schema || disabled) return;
         if (request.url) return respond("accept");
         const data = answers(e.currentTarget);
-        const result = formAnswer(schema, data);
+        const result = formAnswer(schema, data, files);
         if ("error" in result) setError(result.error);
-        else if (fields.length && !Array.from(data.values()).some((value) => String(value).trim()))
+        else if (
+          fields.length &&
+          !files.size &&
+          !Array.from(data.values()).some((value) => String(value).trim())
+        )
           setError("Answer at least one question or choose Decline.");
         else {
-          const next = questionProgress(schema, data);
+          const next = questionProgress(schema, withFiles(data));
           const first = next.remaining[0];
           if (
             first !== undefined &&
@@ -261,7 +385,7 @@ export function Question({
           <>
             <p>Check this address before opening it in your browser.</p>
             <pre>{request.url}</pre>
-            {host && <strong>{host}</strong>}
+            {domain && <strong>{domain}</strong>}
             <button
               type="button"
               className="soft-btn"
@@ -281,14 +405,54 @@ export function Question({
           <small>Answers go to the agent. Do not enter passwords or tokens.</small>
         )}
         {fields.map(([name, f]) => (
-          <QuestionField
-            key={name}
-            name={":" + name}
-            field={f}
-            required={!!schema?.required?.includes(name)}
-          />
+          <div className="question-field" key={name}>
+            <QuestionField
+              hasFile={!!files.get(name)?.length}
+              name={":" + name}
+              field={f}
+              required={!!schema?.required?.includes(name)}
+            />
+            {draft && f.type === "string" && !f.format && !f.enum && !f.oneOf && !f.anyOf && (
+              <div className="answer-files">
+                <label className="soft-btn">
+                  <Paperclip size={14} /> Attach file
+                  <input
+                    type="file"
+                    multiple
+                    aria-label={"Attach to " + (f.description || f.title || name)}
+                    onChange={(event) => {
+                      event.stopPropagation();
+                      changeFiles(name, [
+                        ...(files.get(name) ?? []),
+                        ...Array.from(event.target.files ?? []),
+                      ]);
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+                {files.get(name)?.map((file, index) => (
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    key={index}
+                    aria-label={"Remove " + file.name}
+                    onClick={() =>
+                      changeFiles(
+                        name,
+                        files.get(name)!.filter((_, i) => i !== index),
+                      )
+                    }
+                  >
+                    <bdi>{file.name}</bdi>
+                    <X size={14} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         ))}
       </div>
+      {uploading && <small role="status">{uploading}</small>}
       {!schema && <p role="alert">{precisionError}</p>}
       {error && <p role="alert">{error}</p>}
       {progress.total > 1 && (

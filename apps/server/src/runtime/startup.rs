@@ -190,6 +190,9 @@ pub async fn routes(
         data.load_removed_projects();
         Vec::new()
     };
+    if startup.is_some() && super::attachments::recover(&data).await.is_err() {
+        tracing::warn!("Could not finish cleaning up old attachment files.");
+    }
     let changed = app.jobs.changed.clone();
     let hub = Arc::new(Hub {
         app,
