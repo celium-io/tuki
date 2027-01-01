@@ -862,6 +862,7 @@ export const CompareScreenshots = meta.story({
     ] as const) {
       const image = canvas.getByRole("img", { name: label + " screenshot" });
       await expect(image).toBeVisible();
+      await expect(image.clientWidth).toBe(image.closest("figure")?.clientWidth);
       await expect(image).toHaveAttribute("src", "data:image/png;base64," + checkout(after).data);
     }
     await expect(args.onCapture).not.toHaveBeenCalled();
