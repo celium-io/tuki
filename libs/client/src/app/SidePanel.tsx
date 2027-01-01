@@ -1,5 +1,6 @@
 import { recoverable } from "../host/recovery";
 import { revealTab } from "../revealTab";
+import { middleClickClose } from "../middleClickClose";
 import { AgentIcon } from "../agents/AgentIcon";
 import {
   Suspense,
@@ -316,13 +317,16 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     cancel();
     setLayouts((all) => ({ ...all, [selected]: moveTab(all[selected] ?? empty, id, to, before) }));
   }
-  function close(id: string) {
+  function close(id: string, via?: "middle") {
     cancel();
     const dock = location(current, id);
     const next = removeTab(current, id);
     const target = groups(next)[dock].active;
-    if (!target) returnFocus.current = selected;
+    const background = via === "middle" && id !== (compact ? active : panes[dock].active);
+    if (!target && !background) returnFocus.current = selected;
     setLayouts((all) => ({ ...all, [selected]: next }));
+    // Middle-click only dismisses the tab in this viewer, even for an unused chat.
+    if (via === "middle") return background ? undefined : target;
     const thread = threads[id];
     if (thread?.sideChat && !hasWork(thread) && !hasBoardRecord(host, id))
       void discardUnusedSideChat(id);
@@ -796,8 +800,8 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
   function focusTab(index: number) {
     strip.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
   }
-  function closeTab(id: string) {
-    const target = close(id);
+  function closeTab(id: string, via?: "middle") {
+    const target = close(id, via);
     if (target) focusTab(tabs.indexOf(target));
   }
   useLayoutEffect(() => {
@@ -872,6 +876,7 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
                 title={label}
                 aria-selected={id === active}
                 tabIndex={id === active ? 0 : -1}
+                {...middleClickClose(() => closeTab(id, "middle"))}
                 onClick={() => selectTab(id)}
                 onKeyDown={(e) => {
                   if (e.key === "Delete") {
@@ -894,7 +899,12 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
           })}
         </div>
         {tabs.map((id, index) => (
-          <div key={id} className="panel-tab-close" style={{ gridColumn: index + 1 }}>
+          <div
+            key={id}
+            className="panel-tab-close"
+            style={{ gridColumn: index + 1 }}
+            {...middleClickClose(() => closeTab(id, "middle"))}
+          >
             <IconButton
               icon={X}
               title={"Close " + labelFor(id) + " tab"}

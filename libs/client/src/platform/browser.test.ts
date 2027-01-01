@@ -59,6 +59,30 @@ test("bare ports are local and search text is not an address", () => {
   assert.equal(addressUrl("example.org/a b"), "https://example.org/a%20b");
 });
 
+test("Ctrl+Enter completes bare site names without rewriting addresses or ports", async () => {
+  assert.equal(addressUrl(" Garden-2 ", "com"), "https://www.garden-2.com/");
+  assert.equal(addressUrl("garden"), "https://garden/");
+  for (const input of [
+    "localhost",
+    "LOCALHOST",
+    "3000",
+    "localhost:3000",
+    "127.0.0.1",
+    "example.org",
+    "https://example.org/path",
+    "example/path",
+    "weather tomorrow",
+    "file:///private",
+    "",
+  ])
+    assert.equal(addressUrl(input, "com"), addressUrl(input), input);
+  await fc.assert(
+    fc.property(fc.webUrl(), (url) => {
+      assert.equal(addressUrl(url, "com"), addressUrl(url));
+    }),
+  );
+});
+
 test("only user input expands shorthand addresses", () => {
   for (const [input, url] of [
     [" localhost:5173 ", "http://localhost:5173/"],

@@ -11,6 +11,53 @@ async function previewFile(page: import("@playwright/test").Page) {
 
 for (const client of ["desktop", "web"]) {
   test(
+    client + " middle-click closes file and browser tabs and protects unsaved HTML",
+    async ({ workspace, page }) => {
+      for (const name of ["Fern", "Rose"])
+        writeFileSync(join(workspace.dir, name + ".html"), "<h1>" + name + "</h1>");
+      const desktop = await workspace.open(
+        peer,
+        client === "web" ? { TUKI_BROWSER_HOST: "headless" } : {},
+      );
+      const p = client === "web" ? page : desktop;
+      const button = (name: string) => p.getByRole("button", { name, exact: true });
+      await button("Files").click();
+      await p.getByTitle("Fern.html", { exact: true }).click();
+      await previewFile(p);
+      await expect(p.locator(".bp-select")).toHaveText("Fern.html");
+      await p.getByRole("tab", { name: "Files" }).click();
+      await button("Browse files").click();
+      await p.getByTitle("Rose.html", { exact: true }).click();
+      const fern = button("File tab Fern.html");
+      const rose = button("File tab Rose.html");
+      await fern.click({ button: "middle" });
+      await expect(fern).toHaveCount(0);
+      await expect(rose).toHaveAttribute("aria-pressed", "true");
+      await previewFile(p);
+      const pages = p.locator(".bp-select");
+      await expect(pages).toHaveCount(2);
+      await button("HTML source").click();
+      const source = p.getByRole("textbox", { name: "HTML source" });
+      await expect(source).toHaveValue("<h1>Rose</h1>");
+      await source.fill("Unsaved rose");
+      await pages.first().click({ button: "middle" });
+      await expect(pages).toHaveCount(1);
+      await expect(source).toHaveValue("Unsaved rose");
+      await expect(source).toBeFocused();
+      await pages.click({ button: "middle" });
+      await button("Keep editing").click();
+      await expect(source).toHaveValue("Unsaved rose");
+      await pages.click({ button: "middle" });
+      await button("Discard changes").click();
+      await expect(pages).toHaveCount(0);
+      await button("Files").click();
+      await rose.click({ button: "middle" });
+      await expect(rose).toHaveCount(0);
+      await expect(p.getByTitle("Rose.html", { exact: true })).toBeVisible();
+    },
+  );
+
+  test(
     client + " returns to the same preview and keeps the entire selected tab in view",
     async ({ workspace, page }) => {
       const file = "spring-checklist.html";
