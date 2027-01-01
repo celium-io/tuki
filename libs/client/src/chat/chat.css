@@ -713,6 +713,13 @@ details.queued pre {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.checkpoint-folder {
+  margin: 14px 0;
+}
+.dialog .checkpoint-folder input {
+  width: 100%;
+  min-width: 0;
+}
 .message-checkpoint blockquote {
   margin: 14px 0;
   padding: 10px 12px;
