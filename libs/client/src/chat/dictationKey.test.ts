@@ -52,18 +52,18 @@ test("a tap toggles dictation, a hold ends on release and one composer records a
   assert.deepEqual(main.calls, ["start", "finish"], "the second tap finishes the active recording");
   assert.deepEqual(side.calls, []);
 
-  pressDictation("side-prompt");
-  assert.equal(key("keydown", "KeyD", true), true, "a held key must not reach the browser");
+  pressDictation("side-prompt", "KeyY");
+  assert.equal(key("keydown", "KeyY", true), true, "a held key must not reach the browser");
   now += 900;
-  key("keyup", "KeyA");
-  assert.deepEqual(side.calls, ["start"]);
-  key("keyup", "ControlLeft");
-  assert.deepEqual(side.calls, ["start", "finish"], "letting go finishes a held recording");
-  assert.equal(key("keydown", "KeyD", true), true, "a key still held must not type");
   key("keyup", "KeyD");
+  assert.deepEqual(side.calls, ["start"]);
+  key("keyup", "KeyY");
+  assert.deepEqual(side.calls, ["start", "finish"], "letting go finishes a held recording");
+  assert.equal(key("keydown", "KeyY", true), true, "a key still held must not type");
+  key("keyup", "KeyY");
   assert.equal(side.calls.length, 2);
-  assert.equal(key("keydown", "KeyD"), false, "a new key press types as usual");
-  assert.equal(key("keydown", "KeyD", true), false);
+  assert.equal(key("keydown", "KeyY"), false, "a new key press types as usual");
+  assert.equal(key("keydown", "KeyY", true), false);
 
   pressDictation("prompt");
   now += 200;

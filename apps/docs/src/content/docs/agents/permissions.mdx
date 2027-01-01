@@ -42,18 +42,18 @@ Check the count and choose **Send answers**. **Skip 1 and send** leaves an optio
 
 With workspace tools, an agent can read other chats in the same working folder, start tasks and change shared settings. If [**Scheduled tasks**](/guides/scheduled-tasks) is on, it can also schedule future work. **Only allow this for an agent you trust.** See [what each permission allows](/agents/tools).
 
-1. Open the thread in the main view and choose **Settings → Agent access**.
-2. Check the thread name, then select **This session** beside **Workspace tools**. Everyone viewing the thread shares the change.
+1. Open the thread in the main view and choose **Settings → Permissions**.
+2. Check the thread name, then select **Workspace tools** under **This session**. Everyone viewing the thread shares the change.
 
-<GuideShot src="/images/workspace-tools.png" width={1360} height={1242} alt="Agent access shows session permissions, the Agent messages setting and Review idle agents." />
+<GuideShot src="/images/workspace-tools.png" width={1360} height={1108} alt="Permissions for this session, followed by Agent messages." />
 
-**New threads** sets the default for future chats. Workspace tools and [browser control](/guides/browser#let-an-agent-use-a-site) start on for new main chats you create. Handoffs, delegated tasks and automated runs start with both off.
+Set defaults for future chats under **Settings → Threads**. Workspace tools and [browser control](/guides/browser#let-an-agent-use-a-site) start on for new main chats you create. Handoffs, delegated tasks and automated runs start with both off.
 
-Clear **This session** to stop new requests. Disconnecting the agent ends access too, but reloading the window doesn't. [Scheduled tasks](/guides/scheduled-tasks) and [delegated work](/agents/delegation) can continue, and a [shared board](/guides/attachments#share-a-board) remembers its own permission. Check them separately.
+Clear **Workspace tools** under **This session** to stop new requests. Disconnecting the agent ends access too, but reloading the window doesn't. [Scheduled tasks](/guides/scheduled-tasks) and [delegated work](/agents/delegation) can continue, and a [shared board](/guides/attachments#share-a-board) remembers its own permission. Check them separately.
 
 ## Control agent messages
 
-Under **Settings → Agent access → Agent messages**, choose whether agents can send messages to existing threads. Set it on the computer that runs the sending thread, and update that server first. It applies to every thread there.
+Under **Settings → Permissions → Agent messages**, choose whether agents can send messages to existing threads. Set it on the computer that runs the sending thread, and update that server first. It applies to every thread there.
 
 - **Off** blocks them, including follow-ups to a delegated task.
 - **On request** asks you before each one. This is the default.

@@ -92,7 +92,7 @@ If a laptop shows the phone layout, disconnect the device and [pair again](/guid
 
 Check that the computer is awake, [Tuki is running](/desktop-and-web#keep-the-server-running) and both devices are on your private network. Check the proxy address and ports against the [setup instructions](/guides/phone#set-up-the-connection).
 
-For a phone browser, open the HTTPS address shown in desktop **Settings → Phone access**. Stop if you see a certificate warning. If the native app connects but the page is missing on a source build, finish active work and stop Tuki. Run `moon run web:build` and restart desktop with the same phone settings.
+For a phone browser, open the HTTPS address shown in desktop **Settings → Connected devices → Phone access**. Stop if you see a certificate warning. If the native app connects but the page is missing on a source build, finish active work and stop Tuki. Run `moon run web:build` and restart desktop with the same phone settings.
 
 If pairing is temporarily unavailable, wait a moment and choose **Pair device** again with the same link. If Tuki asks for a fresh link, [pair again](/guides/phone#pair-your-phone) with a new code.
 
@@ -136,7 +136,7 @@ Changing the prompt or project starts a separate draft. If someone deleted the t
 <details>
 <summary>No providers available</summary>
 
-In the desktop app, open **Settings → Agent Providers** and choose **Refresh**. If you recently changed your system path, quit and reopen Tuki first. [Choose and enable an agent](/agents/setup#choose-an-agent) before sending your message. In a browser, check that you’re using the [same profile](/desktop-and-web) as desktop.
+In the desktop app, open **Settings → Providers & accounts** and choose **Refresh**. If you recently changed your system path, quit and reopen Tuki first. [Choose and enable an agent](/agents/setup#choose-an-agent) before sending your message. In a browser, check that you’re using the [same profile](/desktop-and-web) as desktop.
 
 </details>
 <details>
@@ -145,8 +145,8 @@ In the desktop app, open **Settings → Agent Providers** and choose **Refresh**
 Read the message above the message box or in the conversation.
 
 - **Needs you to sign in** – [Sign in, then resume the queue](/agents/setup#sign-in-when-a-message-is-waiting).
-- **This version of the agent does not work with this version of Tuki** – Choose **Agent Providers** and [update the agent](/agents/registry#update-a-registry-agent), or [update Tuki](/nightly#update-or-uninstall).
-- **Could not start** or **closed before it was ready** – Choose **Agent Providers** and check that the agent is installed, enabled and up to date. Try again.
+- **This version of the agent does not work with this version of Tuki** – Choose **Providers & accounts** and [update the agent](/agents/registry#update-a-registry-agent), or [update Tuki](/nightly#update-or-uninstall).
+- **Could not start** or **closed before it was ready** – Choose **Providers & accounts** and check that the agent is installed, enabled and up to date. Try again.
 - **Could not answer this message** – Send it again. If the same message fails twice, start a new thread.
 - **It may have changed some files** – The agent stopped partway through. Review [Changes](/guides/files-and-git) before sending anything else.
 - **Reached its output limit** or **step limit** – Send a message to continue.
@@ -177,7 +177,7 @@ Look in the message box or at the front of the paused queue. Send the restored p
 <details>
 <summary>I can't switch agents</summary>
 
-Restore the thread if archived. Finish pending work. If the queue is waiting for the current agent, choose **Stop** to pause it. Check **Settings → Agent Providers**, or [continue in a new thread](/guides/handoffs).
+Restore the thread if archived. Finish pending work. If the queue is waiting for the current agent, choose **Stop** to pause it. Check **Settings → Providers & accounts**, or [continue in a new thread](/guides/handoffs).
 
 </details>
 <details>
@@ -189,7 +189,7 @@ Some agents can’t clear a conversation in Tuki. Choose **New thread** below th
 <details>
 <summary>Workspace tools are unavailable</summary>
 
-Choose **Open in main view** and connect the agent. Open **Settings → Agent access**. Workspace tools require a compatible agent. [Browser control](/guides/browser) is separate.
+Choose **Open in main view** and connect the agent. Open **Settings → Permissions**. Workspace tools require a compatible agent. [Browser control](/guides/browser) is separate.
 
 </details>
 <details>

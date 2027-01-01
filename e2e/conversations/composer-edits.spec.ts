@@ -74,7 +74,8 @@ test("Redo cannot replay an undone composition over a synced draft", async ({
   await expect(input).toBeFocused();
   await web.keyboard.press("ControlOrMeta+Shift+z");
   expect(await input.inputValue()).toBe("Desktop update");
-  await web.keyboard.type(" with edits");
+  // Test one new undo step after the remote edit. Continuous typing has a separate test.
+  await web.keyboard.insertText(" with edits");
   await expect(prompt(desktop)).toHaveValue("Desktop update with edits");
   await web.keyboard.press("ControlOrMeta+z");
   expect(await input.inputValue()).toBe("Desktop update");

@@ -24,9 +24,11 @@ test("installed Claude adapter keeps the provider name on both viewers", async (
   const desktop = await workspace.open(peer);
   for (const page of [desktop, web]) {
     await page.keyboard.press("Control+,");
-    await expect(page.locator('#default-provider option[value="registry-claude-acp"]')).toHaveText(
-      "Claude Code",
-    );
+    await page.getByRole("button", { name: "Threads", exact: true }).click();
+    await page.getByRole("button", { name: "Default model", exact: true }).click();
+    await expect(
+      page.locator('[role="option"][data-value="registry-claude-acp"]'),
+    ).toHaveAccessibleName("Claude Code");
   }
 });
 

@@ -11,20 +11,20 @@ Above the message box, choose **Use** or **Set up** beside your agent's name. **
 
 <GuideShot src="/images/choose-agent.png" width={1034} height={350} alt="Set up Claude Code and Choose another agent above the message box." />
 
-To see all options, open **Settings → Agent Providers**.
+To see all options, open **Settings → Providers & accounts**. **Add an agent** opens automatically when you have no agents.
 
-1. Under **Add an agent**, look for one marked **Found on this computer**. If you just installed it, choose **Refresh**.
+1. Expand **Add an agent** if needed. Look for an agent marked **Found on this computer**. If you just installed it, choose **Refresh**.
 2. Choose **Use Claude Code** or **Use Codex**. If you see **Install adapter** instead, choose that. The adapter connects the agent to Tuki.
 3. Check the program paths, download source and any warnings, then choose **Trust and enable**. Agents and install scripts can access your files and network.
 4. If the agent asks you to, [sign in](#sign-in).
 
-<GuideShot src="/images/providers.png" width={1188} height={552} alt="Add an agent offers Install adapter for Claude Code and Use Codex for an agent with an adapter." />
+<GuideShot src="/images/providers.png" width={1188} height={426} alt="Add an agent offers Install adapter for Claude Code and Use Codex for an agent with an adapter." />
 
 For other agents, [use the registry](/agents/registry). On a [headless host](/reference/cli#manage-projects-and-agents), run `tuki setup`.
 
 ## Sign in
 
-1. In **Settings → Agent Providers**, choose **Sign in** beside the account. In a thread, use **Thread menu → Agent account**.
+1. In **Settings → Providers & accounts**, choose **Sign in** beside the account. In a thread, use **Thread menu → Agent account**.
 2. Pick a method and follow the agent’s instructions. If none appear, sign in through the agent’s own app on this computer.
 3. Check your status and choose **Close**.
 
@@ -45,7 +45,7 @@ If the agent is signed out, your message waits in the paused queue.
 
 ## Set a project default
 
-In **Settings → New threads**, pick the folder under **Apply to** and set its **Default provider**.
+In **Settings → Threads**, select the project under **Apply to** and choose a [default model](/guides/settings#choose-a-default-model).
 
 To choose a model, change approvals or add a second account, see [Models and accounts](/agents/models).
 

@@ -165,6 +165,8 @@ Switching threads once discarded answers held only in form controls. Keep unsent
 
 Switching agents from another viewer once remounted the composer and erased a queued edit. Restoring text alone left focus in the main draft. Keep the item ID, revision and file positions with the private text. In the [queue journey](../../../e2e/conversations/queue-edits.spec.ts), switch agents remotely and type without clicking. Check the selection in the active editor, the unchanged main draft and the neighboring message. Change or remove the item and verify that each viewer can copy its own edit but cannot save it.
 
+In [keyboard plan review](../../../e2e/conversations/plan-comments.spec.ts), closing **Unsaved edits** restores focus asynchronously. Wait for its trigger to regain focus before pressing Enter on **Review comments**, then check the review heading has focus before adding to the draft.
+
 The plan editor once clipped pasted text and accepted comments that blocked the whole review. Measure the formatted UTF-8 feedback, including the quoted lines and separators. In [plan review](../../../e2e/conversations/plan-comments.spec.ts), check the pasted suffix, correct a note and compare the final prompt. Drop a reply near the draft limit and retry with the same receipts. Only the server knows which notes already count toward the draft.
 
 Closing a comment form once removed the reload warning while the review still held private notes. Keep the batch in the [viewer draft store](../../../libs/client/src/host/editorDrafts.tsx) until the matching reply or explicit removal. Drop the reply in [plan review](../../../e2e/conversations/plan-comments.spec.ts) and reject a stale [diff](../../../e2e/conversations/diff-feedback.spec.ts). Check the warning before and after retry. A commit message once blocked restart after its thread disappeared. Unstage the last file, delete the thread from another viewer and recover the text through **Unsaved edits** on the original host.
@@ -180,6 +182,8 @@ Follow dismissal through the next action. The [Home approval](../../../e2e/conve
 When refreshing requires leaving a rejected form, keep the edits available for comparison. Follow the instructions in the [GitHub issue test](../../../e2e/conversations/github-history.spec.ts) and check the earlier draft separately from the refreshed issue. For the commit message journey, use a 1024 px window and close Changes before selecting another thread. At this width the panel hides the project sidebar.
 
 ## Choose the regression check
+
+Workspace bindings once reached a native page through a fixed list while the terminal skipped most app commands. Resolve physical keys through the [shared index](../../../libs/client/src/platform/keys.ts) and use the same binding for menu labels, accessibility and key release. Check [swaps and reserved keys](../../../libs/client/src/platform/shortcuts.test.ts) and [hold a remapped dictation key](../../../libs/client/src/chat/dictationKey.test.ts) through release.
 
 A pinned phrase once kept its Delete button open after an edit and sent the newer revision. Bind confirmation to the reviewed ID and revision. In the [phrase journey](../../../e2e/conversations/phrases.spec.ts), change only the hidden end of a long phrase, move it or replace it from another viewer. Check the confirmation closes and reload the paired phone to verify the saved text and neighboring shortcut.
 
@@ -224,6 +228,8 @@ In the command palette, Enter on a mode button also selected the highlighted com
 Keep non-React state in `src/model` and shell contracts in `src/platform`. Separate source roots once required every consumer to repeat three sets of globs. Use `libs/client/src` as the source root and keep existing package exports stable. Run the boundary tests and check the resolved Moon inputs and client test discovery after a move.
 
 A parent story can exercise a dialog while the [component inventory](../../../apps/desktop/tests/story-coverage.test.ts) still misses its named export. Render each exported control directly in at least one story, for example its error and retry state. Keep the parent journey for navigation. Run both `moon run desktop:test` and `moon run desktop:test-storybook` to check the reference and the interaction.
+
+After `mount(<Fixture />)`, pass the parent explicitly to the next `mount`. Calling `mount()` kept the fixture in place and a repeated assertion on the same control still passed. Check a control or heading unique to the parent, as [No Agents](../../../libs/client/src/preferences/Preferences.stories.tsx) does with **Recovery**.
 
 Storybook starts a fresh interaction log on each `mount`. The [Application story](../../../libs/client/src/app/Application.stories.tsx) checked both expired drafts, but a later mount erased those assertions from the built runner's log. Check both values and read-only states after the final mount. Verify the [observed results](../../../apps/desktop/tests/story-states.ts) independently and omit each result in turn while keeping the later sidebar and Archive results.
 
@@ -296,6 +302,8 @@ In the [pending lookup story](../../../libs/client/src/chat/PromptTools.stories.
 The suggestion list once consumed Enter with no match and ranked descriptions before command names. Use the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts) to check the inserted text and the actual reply. The [file reference test](../../../e2e/conversations/references.spec.ts) once read the old draft before Send finished. With no match, wait for the literal text in the agent reply and an empty composer before typing again. Check the single sent message from the other viewer after completing a matching reference.
 
 Keep the textarea native while typing. Rewriting its default value split undo into characters. Assigning a new value let Chromium undo an IME replacement into another draft. Reset the edited textarea at draft boundaries. In the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts), replace one composition with another, edit from a second viewer and check Undo and Redo through reload. Check [Reuse prompt with a pasted file](../../../e2e/conversations/composer.spec.ts) and dismiss [Use original](../../../e2e/conversations/dictation.spec.ts) on replacement even when the button has focus.
+
+In the synced draft test, Undo once removed the words but left the first space of a typed suffix. Use one `keyboard.insertText` for the new edit and verify Undo and Redo in both viewers. Keep the separate continuous typing test on real keystrokes.
 
 Send advances the draft generation even if the displayed text stays the same. Undo once restored deleted text after sending a [pinned phrase](../../../e2e/conversations/phrases.spec.ts) from an empty field. Check that case and hold the Send reply while replacing the message. Keep the next draft and its selection even if focus moves to **Attach**. Undo must leave the sent text out.
 

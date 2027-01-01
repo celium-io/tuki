@@ -65,5 +65,8 @@ export interface Native {
     report?: (progress: InstallProgress) => void,
   ): Promise<{ id: string; agent: { version: string; installId?: string } } | null>;
   automatic(installId: string, enabled?: boolean): Promise<boolean | null>;
-  browser: Pick<import("./platform").Platform["browser"], "layout" | "onShortcut">;
+  browser: Pick<
+    import("./platform").Platform["browser"],
+    "layout" | "onShortcut" | "setBindings" | "onWorkspaceShortcut"
+  >;
 }

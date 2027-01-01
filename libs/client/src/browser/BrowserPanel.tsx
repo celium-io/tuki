@@ -49,6 +49,7 @@ import {
   type BrowserShortcut,
   type BrowserTab,
 } from "../platform/browser";
+import { useBindings, workspaceShortcut } from "../app/bindings";
 import { keyLabel } from "../platform/keys";
 import { WebsiteChallenge } from "./WebsiteChallenge";
 import { PageDialog } from "./PageDialog";
@@ -370,6 +371,7 @@ export function BrowserPanel({
     perform(action);
   });
   useEffect(() => browser.onShortcut((action) => onShortcut(action)), []);
+  const bindings = useBindings();
   const tabOrder = JSON.stringify(tabs.map((t) => t.id));
   useLayoutEffect(() => {
     const strip = panel.current?.querySelector<HTMLElement>(".bp-tabs");
@@ -391,12 +393,9 @@ export function BrowserPanel({
       ref={panel}
       aria-label="Browser"
       onKeyDown={(event) => {
-        const action = browserShortcut(
-          event.code,
-          event.ctrlKey || event.metaKey,
-          event.altKey,
-          event.shiftKey,
-        );
+        const { code, ctrlKey, metaKey, altKey, shiftKey } = event;
+        const workspace = workspaceShortcut(code, ctrlKey || metaKey, altKey, shiftKey);
+        const action = browserShortcut(code, ctrlKey || metaKey, altKey, shiftKey, workspace);
         if (!action || event.nativeEvent.isComposing || macMenuKey(event)) return;
         // Also claim a held key. The Mac menu acts on any key the panel leaves.
         event.preventDefault();
@@ -472,7 +471,7 @@ export function BrowserPanel({
           </>
         )}
         <Tool
-          label={"New browser tab (" + keyLabel("Ctrl+T") + ")"}
+          label={"New browser tab" + (bindings.tab ? " (" + keyLabel(bindings.tab) + ")" : "")}
           icon={Plus}
           onClick={() => perform("new")}
         />
@@ -543,7 +542,18 @@ export function BrowserPanel({
           )}
           {pageTools && (
             <Tool
-              label={"Find in page (" + keyLabel("Ctrl+F") + ")"}
+              label={
+                "Find in page" +
+                (browserShortcut(
+                  "KeyF",
+                  true,
+                  false,
+                  false,
+                  workspaceShortcut("KeyF", true, false, false),
+                )
+                  ? " (" + keyLabel("Ctrl+F") + ")"
+                  : "")
+              }
               icon={Search}
               pressed={finding}
               onClick={() => setFinding(!finding)}
