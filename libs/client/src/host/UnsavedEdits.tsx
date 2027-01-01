@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { NotebookPen } from "lucide-react";
-import type { PhraseContent, PinnedPhrase } from "@tuki/protocol";
+import type { PublishPlan, PhraseContent, PinnedPhrase } from "@tuki/protocol";
 import { planFeedback, type PlanComment } from "../chat/planComments";
 import { useChats } from "../chat/state";
 import type { RecoveredDraft, State } from "../model/state";
@@ -80,6 +80,9 @@ export const useDiffDraft = editorDrafts<
     notes: DiffComment[];
     saving?: boolean;
   }
+>();
+export const usePublishDraft = editorDrafts<
+  LocalEdit & { plan: PublishPlan; paths: string[]; busy?: boolean; error?: string }
 >();
 export const useCommitDraft = editorDrafts<LocalEdit & { message: string }>();
 export const useUnfinishedComment = editorDrafts<LocalEdit & { text: string }>();
@@ -198,6 +201,7 @@ function DiscardCopy({ target, discard }: { target: string; discard?: () => void
 
 // Keep recovery independent of the live thread list and the current Git index.
 function Edits({ label }: { label: string }) {
+  const publications = usePublishDraft.useAll();
   const commits = useCommitDraft.useAll();
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
@@ -252,6 +256,13 @@ function Edits({ label }: { label: string }) {
       ...value,
       discard,
     })),
+    ...publications.map(({ key, value, discard }) => ({
+      key: "publish" + key,
+      label: "Pull request",
+      source: value.source,
+      text: [value.plan.message, value.plan.title, value.plan.body].join("\n\n"),
+      discard,
+    })),
     ...commits.map(({ key, value, discard }) => ({
       key: "commit" + key,
       label: "Commit message",
@@ -297,6 +308,7 @@ export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
   const count =
     useTaskTitleDraft.useCount() +
     useHomePrompt.useCount() +
+    usePublishDraft.useCount() +
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
