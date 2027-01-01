@@ -14,6 +14,7 @@ export interface QuestionDraft {
   request: Question;
   session?: string;
   answers?: FormData;
+  files?: Map<string, File[]>;
   reply: ReturnType<typeof replyState>;
 }
 

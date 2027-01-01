@@ -324,6 +324,7 @@ test.describe("document labels", () => {
         .poll(() => readFile(path, "utf8").catch(() => ""))
         .toMatch(/May\.txt[^]*June\.txt/);
       const markdown = await readFile(path, "utf8");
+      expect(markdown).not.toContain("Attached file ");
       expect(markdown).not.toContain("private fixture");
       expect(markdown).not.toContain(Buffer.from("private fixture").toString("base64"));
       await message(desktop).fill("Save for later");

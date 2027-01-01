@@ -55,7 +55,11 @@ export async function sendCommand<C extends WorkspaceCommand>(
 
 export async function start(
   t: TestContext,
-  { workspace, adapter = "prompt.ts" }: { workspace?: string; adapter?: string } = {},
+  {
+    workspace,
+    adapter = "prompt.ts",
+    attachmentQuotaMiB,
+  }: { workspace?: string; adapter?: string; attachmentQuotaMiB?: number } = {},
 ) {
   const profile = mkdtempDisposableSync(join(tmpdir(), "tuki-prompt-"));
   const log = join(profile.path, "requests");
@@ -85,6 +89,7 @@ export async function start(
           TUKI_CODEX_COMMAND: JSON.stringify([process.execPath, promptPeer, log + ".codex"]),
           TUKI_WORKSPACE: workspace ?? profile.path,
           TUKI_DATA_DIR: profile.path,
+          TUKI_ATTACHMENT_QUOTA_MIB: attachmentQuotaMiB?.toString(),
           TUKI_TOKEN: token,
           TUKI_PORT: "0",
           TUKI_HOST: "127.0.0.1",

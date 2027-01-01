@@ -263,7 +263,8 @@ impl Thread {
             return Err("The draft changed. Check the message and attachments again.".into());
         }
         Self::check_attachments(&self.outbox.images, std::slice::from_ref(&image))?;
-        if image.mime_type != "image/png"
+        if image.stored.is_some()
+            || image.mime_type != "image/png"
             || !base64::engine::general_purpose::STANDARD
                 .decode(&image.data)
                 .is_ok_and(|bytes| bytes.starts_with(b"\x89PNG\r\n\x1a\n"))

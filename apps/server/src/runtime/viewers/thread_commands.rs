@@ -50,6 +50,10 @@ impl Hub {
         action: ThreadAction,
     ) -> Result<()> {
         use ThreadAction::*;
+        if let CancelUpload { upload_id } = action {
+            v.uploads.cancel(&upload_id);
+            return Ok(());
+        }
         let store = &self.store;
         if matches!(action, SetDraft { .. }) {
             v.saved_drafts.remove(&id);
@@ -185,6 +189,9 @@ impl Hub {
         if matches!(
             action,
             Handoff { .. }
+                | UploadChunk { .. }
+                | AnswerWithFiles { .. }
+                | DenyWithNote { .. }
                 | InsertDraftText { .. }
                 | SelectModel { .. }
                 | SetNextModel { .. }
@@ -571,9 +578,67 @@ impl Hub {
             }
             SetBrowserAccess { enabled } => return t.set_browser_access(enabled),
             RemoveImage { id } => return t.remove_image(store, &id).await,
+            UploadChunk {
+                upload_id,
+                name,
+                size,
+                offset,
+                data,
+                request_id,
+            } => {
+                if let Some(request) = request_id.as_deref() {
+                    t.check_question(request)?;
+                }
+                drop(d);
+                v.uploads
+                    .append(
+                        &id,
+                        request_id,
+                        tuki_protocol::StoredFile {
+                            id: upload_id.clone(),
+                            size,
+                        },
+                        name,
+                        offset,
+                        data,
+                    )
+                    .await?;
+                let mut d = self.data.lock().await;
+                if v.check_connected().is_err() || d.thread(&id).is_err() {
+                    v.uploads.cancel(&upload_id);
+                    return Err("This conversation is no longer available.".into());
+                }
+                return Ok(());
+            }
+            CancelUpload { .. } => unreachable!("viewer cleanup precedes thread lookup"),
+            AnswerWithFiles {
+                request_id,
+                content,
+                mut files,
+            } => {
+                t.check_question(&request_id)?;
+                let claims = v
+                    .uploads
+                    .claim(
+                        &id,
+                        Some(&request_id),
+                        files.iter_mut().map(|f| &mut f.image),
+                    )
+                    .await?;
+                t.answer_files(request_id, content, files)?;
+                claims.commit();
+                return Ok(());
+            }
+            DenyWithNote { request_id, note } => {
+                if v.steering.is_some() {
+                    return Err("Wait for the previous reply.".into());
+                }
+                v.steering = Some(t.deny_with_note(request_id, note)?);
+                return Ok(());
+            }
             AttachImages {
                 expected_provider,
-                images,
+                mut images,
                 insertion,
             } => {
                 if expected_provider.is_some_and(|p| p != t.meta.provider) {
@@ -581,7 +646,10 @@ impl Hub {
                         "The agent changed. Review this thread and attach the file again.".into(),
                     );
                 }
-                return t.receive_files(self, images, None, insertion).await;
+                let claims = v.uploads.claim(&id, None, &mut images).await?;
+                t.receive_files(self, images, None, insertion).await?;
+                claims.commit();
+                return Ok(());
             }
             SendAttachments {
                 share,
@@ -600,19 +668,48 @@ impl Hub {
                 if source_files.is_some_and(|files| files != t.meta.draft_files) {
                     return Err("Attachment positions changed. Review the files again.".into());
                 }
-                let images = t.draft_files(&attachment_ids)?;
+                let mut images = t.draft_files(&attachment_ids)?;
                 let root = t.meta.workspace.clone();
-                let target = d.thread(&target_id)?;
-                if target_title.is_some_and(|title| target.meta.fields["title"] != title)
-                    || target.meta.workspace != root
-                    || target.meta.fields["archived"] == true
-                    || target.meta.fields["sideChat"] == true
-                    || !target.meta.fields["worktreeProposal"].is_null()
+                let positions = t.meta.draft_files.clone();
+                let check_target = |target: &Thread| -> Result<()> {
+                    if target_title
+                        .as_ref()
+                        .is_some_and(|title| target.meta.fields["title"] != *title)
+                        || target.meta.workspace != root
+                        || target.meta.fields["archived"] == true
+                        || target.meta.fields["sideChat"] == true
+                        || !target.meta.fields["worktreeProposal"].is_null()
+                    {
+                        return Err("Choose another active thread in this project.".into());
+                    }
+                    target.check_attachment_target(&target_provider, target_handoff_position)
+                };
+                check_target(d.thread(&target_id)?)?;
+                drop(d);
+                let copies =
+                    crate::runtime::attachments::share(&id, &target_id, &mut images).await?;
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                let source = d.thread(&id)?;
+                source.require_owner(&v.connection)?;
+                if source.meta.workspace != root
+                    || source.meta.fields["archived"] == true
+                    || source.meta.draft_files != positions
+                    || source.handoff_position() != handoff_position
+                    || !source
+                        .outbox
+                        .images
+                        .iter()
+                        .map(|file| &file.id)
+                        .eq(&attachment_ids)
                 {
-                    return Err("Choose another active thread in this project.".into());
+                    return Err("Attachments changed. Review the files again.".into());
                 }
-                target.check_attachment_target(&target_provider, target_handoff_position)?;
-                return target.receive_share(self, images, text, share).await;
+                let target = d.thread(&target_id)?;
+                check_target(target)?;
+                target.receive_share(self, images, text, share).await?;
+                copies.commit();
+                return Ok(());
             }
             Submit {
                 after_draft,
@@ -822,6 +919,10 @@ fn needs_agent(action: &ThreadAction) -> bool {
     matches!(
         action,
         Connect
+            | UploadChunk { .. }
+            | AttachImages { .. }
+            | AnswerWithFiles { .. }
+            | DenyWithNote { .. }
             | Submit { .. }
             | SendIndependent { .. }
             | Steer { .. }
