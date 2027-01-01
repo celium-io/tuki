@@ -824,7 +824,15 @@ function ConnectedWorkspace({
         data-dock={dock}
         data-active={side}
         onFocusCapture={remember}
-        onPointerDownCapture={remember}
+        onPointerDownCapture={(event) => {
+          if (
+            event.button === 1 &&
+            event.target instanceof Element &&
+            event.target.closest(".panel-tabs")
+          )
+            return;
+          remember();
+        }}
       >
         <PanelTabs panel={panel} dock={dock} />
         {sideError && panel.shown(dock) && errorStrip}
