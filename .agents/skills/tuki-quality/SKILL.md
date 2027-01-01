@@ -115,6 +115,8 @@ Run `moon run root:plan` to inspect the local selection. Separate Moon runs repe
 
 ### Merge trains
 
+Server coverage runs the repository tests from `apps/desktop`. The train fixture once passed from the repository root but failed during coverage because `taskTemp()` used the current directory. Pass the checkout root from `repository/config.ts` and run `node --test ../../.github/quality/repository/merge-train.test.ts` from `apps/desktop` to check the same invocation.
+
 The train once rejected green PRs after the hosted title check was disabled. Read the current title on both sources and drafts and validate it with the [release notes parser](../../../.github/quality/title.ts). Test all five Quality gates without a title job, remove each gate in turn and change the title without a new commit.
 
 GitHub's merge limit does not reduce the number of candidate builds. Use the [batch procedure](../../../DEVELOPMENT.md#batch-reviewed-changes-before-queueing) before queue admission. In the [train tests](../../../.github/quality/repository/merge-train.test.ts), check the parent commits as well as the tree on resume, move a source between selection and publication and simulate a cancelled worker with and without a failed step. A failed final gate alone cannot distinguish cancellation from a failed test. Never report a passing half as success for the original group.
