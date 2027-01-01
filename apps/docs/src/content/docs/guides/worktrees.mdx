@@ -9,6 +9,12 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 You need a [project](/guides/projects) opened at the root of a Git repository, with at least one commit.
 
+Choose **New worktree** beside the first message. Enter a branch name or let Tuki use your first few words plus a short suffix. Choose your own name for private topics.
+
+Under **Settings → Threads**, choose **Checkout → New worktree**. Expand **Worktrees** for a branch prefix, nested submodules or an existing folder outside Git repositories.
+
+For another starting commit or conversation, use the menu.
+
 1. Choose **Thread menu → Git worktrees**.
 2. Enter a **New branch** name and choose where it starts.
 3. Under **Conversation**, start blank, copy recent messages or move your draft.
@@ -16,23 +22,27 @@ You need a [project](/guides/projects) opened at the root of a Git repository, w
 
 <GuideShot src="/images/worktree.png" width={1152} height={1212} alt="Check the new branch and starting commit before creating a worktree" />
 
-**Only committed files come across.** The branch name appears in the sidebar and above the chat.
+The Git worktrees menu brings over committed files. The branch name appears in the sidebar and above the chat.
 
 A separate folder keeps edits apart. It doesn’t limit what an agent can [reach on your computer](/agents/permissions).
 
-When the work is ready, [commit it](/guides/files-and-git#commit-a-reviewed-change) and [open a pull request](/guides/github). To merge it yourself, open a thread in the checkout that should receive the commits, choose **Review merge** beside the finished branch in **Git worktrees** and [check the changes](/guides/merge).
+[Commit](/guides/files-and-git#commit-a-reviewed-change) and [open a pull request](/guides/github). To [merge locally](/guides/merge), open **Git worktrees** in the receiving checkout and choose **Review merge** beside your branch.
 
 ## Use an existing checkout
 
-The project picker shows the primary folder and any worktree that a thread, scheduled task or workflow uses. If a worktree is missing from the picker, you can still open it from Git.
-
-Under **Checkouts** in **Git worktrees**, choose **New thread** beside the folder. Every thread in it shares the same files.
+In **Git worktrees → Checkouts**, choose **New thread** beside the folder. All threads there share files. The project picker includes checkouts used by threads, scheduled tasks and workflows.
 
 ## Set up or clean up a worktree
 
-A new checkout has no installed dependencies or local settings. Save a command to handle that. In [Project actions](/guides/project-actions#save-a-command-as-a-button), choose **Setup** or **Cleanup** under **Worktree hook**.
+For first-message worktrees, list files such as `.env` in `.worktreeinclude` at the project root, one Git ignore pattern per line. Only ignored files qualify. Tuki skips links and existing files.
 
-Tuki offers setup commands after it creates a worktree and cleanup commands before it removes one. It never runs either without asking.
+Review names on your computer before the first copy and when patterns or matches change. **Copy and send** lets setup commands and the agent read those files.
+
+<GuideShot src="/images/checkout-review.png" width={778} height={174} alt="The proposed branch and starting commit above Copy and send for the ignored .env file" />
+
+Save a command to install dependencies. In [Project actions](/guides/project-actions#save-a-command-as-a-button), choose **Setup** or **Cleanup** under **Worktree hook**.
+
+For automatic setup before the first message, choose [Allow unattended runs](/guides/project-actions#allow-unattended-runs) on the setup action. Tuki checks that the folder, branch and action still match. Cleanup always requires a separate decision.
 
 ## Remove a checkout
 
@@ -49,7 +59,7 @@ Git keeps the branch. Tuki only removes clean checkouts it created.
 
 Read the reason under the checkout path, fix it and choose **Refresh worktrees**.
 
-- **Something still uses it.** Look for linked threads (including archived ones), running actions, schedules and workflows, even paused ones. Turn on **Scheduled tasks** or **Workflows** in [Settings → Lab](/guides/settings#try-experimental-features-in-lab) to see hidden ones.
+- **Something still uses it.** Check archived threads, running actions, schedules and workflows, including paused ones. Enable hidden features in [Settings → Lab](/guides/settings#try-experimental-features-in-lab).
 - **Another thread has it in [Session setup](/agents/sessions).** Remove the folder there and save.
 - **Tuki started in this folder.** Restart Tuki somewhere else.
 - **A file is in use.** Close the program using it.

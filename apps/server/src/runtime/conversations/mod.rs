@@ -163,6 +163,12 @@ pub(super) struct ConversationState {
     applying: Option<(String, String)>,
     #[serde(skip)]
     pending_settings: usize,
+    #[serde(skip)]
+    initial_change: Option<String>,
+    #[serde(skip)]
+    defaults_ready: bool,
+    #[serde(rename = "defaultError", skip_serializing_if = "Option::is_none")]
+    pub(super) default_error: Option<&'static str>,
     #[serde(rename = "pendingModel", skip_serializing_if = "Option::is_none")]
     pending_model: Option<String>,
     #[serde(skip)]
@@ -221,6 +227,9 @@ impl ConversationState {
             next_model: None,
             applying: None,
             pending_settings: 0,
+            initial_change: None,
+            defaults_ready: false,
+            default_error: None,
             pending_model: None,
             selected_model: false,
             model_error: None,
@@ -323,6 +332,7 @@ pub(super) struct Thread {
     // The foreground turn ended, but its provider still owns background work.
     workflow_turn_end: Option<String>,
     pub(super) release_after_run: bool,
+    pub(super) preparing_checkout: std::sync::Weak<()>,
     pub(super) warm_until: Option<tokio::time::Instant>,
     pub meta: ThreadMetadata,
     pub chat: ConversationState,
@@ -430,6 +440,7 @@ impl Thread {
             idle_resume: None,
             prompt_receipts: false,
             release_after_run: false,
+            preparing_checkout: std::sync::Weak::new(),
             warm_until: None,
             meta: serde_json::from_value(meta)?,
             chat: ConversationState::new(!outbox.queue.is_empty()),
@@ -534,6 +545,8 @@ impl Thread {
             next.fields["lastModel"] = Value::Null;
             next.fields["lastModelId"] = Value::Null;
             next.fields["initialModel"] = Value::Null;
+            next.fields["initialEffort"] = Value::Null;
+            next.fields["initialMode"] = Value::Null;
             next.fields["lastMode"] = Value::Null;
         }
         next.provider = provider;
@@ -596,7 +609,14 @@ impl Thread {
         {
             return Err("Wait for the provider to finish starting.".into());
         }
+        if self.meta.fields["newWorktree"] == true {
+            self.meta.fields["initialModel"] = json!(model);
+            return Ok(());
+        }
         self.connect(hub)?;
+        if self.meta.fields["newWorktree"].is_boolean() {
+            self.meta.fields["initialModel"] = json!(model);
+        }
         self.chat.selected_model = true;
         self.requested_model = Some(model);
         Ok(())
@@ -608,7 +628,21 @@ impl Thread {
         value: String,
     ) -> Result<()> {
         let selecting = config_id == "model";
-        self.apply_option(config_id, value)?;
+        self.apply_option(config_id.clone(), value.clone())?;
+        if self.has_initial_options()
+            || self.meta.fields["initialModel"].is_string()
+            || self.meta.fields["newWorktree"].is_boolean()
+        {
+            if selecting {
+                self.meta.fields["initialModel"] = json!(value);
+            } else if config_id == "mode" {
+                self.meta.fields["initialMode"] = json!(value);
+            } else if next_model::effort(&config_id) {
+                self.meta.fields["initialEffort"] = json!(value);
+            }
+            self.chat.defaults_ready = false;
+            self.chat.initial_change = None;
+        }
         self.chat.selected_model |= selecting;
         Ok(())
     }
@@ -669,6 +703,9 @@ impl Thread {
         store: &Store,
         setup: Option<tuki_protocol::SessionSetup>,
     ) -> Result<()> {
+        if setup.is_some() && self.meta.fields["newWorktree"] == true {
+            return Err("Choose the current checkout before customizing session setup.".into());
+        }
         if self.live.is_some() && !self.can_abandon() {
             return Err("Disconnect the agent before changing session setup.".into());
         }

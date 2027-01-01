@@ -53,10 +53,15 @@ impl Thread {
     }
 
     pub(in crate::runtime) fn prepare_new(&mut self, hub: &Arc<Hub>) -> Result<()> {
-        if matches!(
+        if self.meta.fields["newWorktree"] == true {
+            return Ok(());
+        }
+        if (matches!(
             tuki_protocol::agent_of(&self.meta.provider),
             "claude" | "codex"
-        ) && self.fresh_agent()
+        ) || self.has_initial_options()
+            || self.initial_model().is_some())
+            && self.fresh_agent()
             && self.meta.fields["setup"].is_null()
         {
             self.connect(hub)?;

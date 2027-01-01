@@ -1,7 +1,7 @@
 use super::{Result, Thread, ThreadStatus};
 use tuki_protocol::{ConfigOption, NextModel};
 
-fn effort(key: &str) -> bool {
+pub(super) fn effort(key: &str) -> bool {
     matches!(
         key,
         "reasoning" | "reasoning_effort" | "thought_level" | "effort"
@@ -19,6 +19,89 @@ pub(in crate::runtime) fn available<'a>(
 }
 
 impl Thread {
+    pub(super) fn has_initial_options(&self) -> bool {
+        ["initialEffort", "initialMode"]
+            .iter()
+            .any(|k| self.meta.fields[*k].is_string())
+    }
+
+    pub(in crate::runtime) fn checking_defaults(&self) -> bool {
+        self.requested_model.is_some() && self.meta.fields["initialModel"].is_string()
+            || self.has_initial_options()
+                && (!self.chat.defaults_ready
+                    || self.chat.pending_settings != 0
+                    || self.chat.default_error.is_some())
+    }
+
+    // The model reply replaces the option list. Only then can we discover
+    // which effort levels and approval modes this account actually supports.
+    pub(super) fn apply_initial_options(&mut self, confirmed: Option<&str>) {
+        if self.chat.status != ThreadStatus::Ready
+            || self.chat.pending_settings != 0
+            || self.chat.model_error.is_some()
+            || self.requested_model.is_some()
+        {
+            return;
+        }
+        if let Some(model) = self.meta.fields["initialModel"].as_str()
+            && !available(&self.chat.options, |id| id == "model", model)
+                .is_some_and(|o| o.value == model)
+        {
+            self.chat.model_error =
+                Some("The saved model is unavailable. Choose an available model before sending.");
+            return;
+        }
+        if !self.has_initial_options() {
+            return;
+        }
+        for (field, matches, warning) in [
+            (
+                "initialEffort",
+                effort as fn(&str) -> bool,
+                "Saved effort unavailable. Review the agent settings before sending.",
+            ),
+            (
+                "initialMode",
+                (|s: &str| s == "mode") as fn(&str) -> bool,
+                "Saved approval mode unavailable. Review approvals before sending.",
+            ),
+        ] {
+            let Some(wanted) = self.meta.fields[field].as_str() else {
+                continue;
+            };
+            let option = available(&self.chat.options, matches, wanted);
+            if option.is_some_and(|o| o.value == wanted) {
+                continue;
+            }
+            if self.chat.defaults_ready
+                || self.chat.initial_change.as_deref() == Some(field)
+                || self.chat.initial_change.as_deref() == Some("initialMode")
+                || option.is_none()
+            {
+                self.chat.default_error = Some(warning);
+                return;
+            }
+            if field == "initialMode" && !crate::agent::is_review_mode(wanted) {
+                self.chat.default_error =
+                    Some("Confirm the saved approval mode in the model picker before sending.");
+                return;
+            }
+            if self.chat.default_error.is_some() && confirmed.is_none() {
+                return;
+            }
+            let key = option.unwrap().id.clone();
+            if self.apply_option(key, wanted.to_owned()).is_err() {
+                self.chat.default_error = Some(warning);
+            } else {
+                self.chat.initial_change = Some(field.to_owned());
+            }
+            return;
+        }
+        self.chat.initial_change = None;
+        self.chat.defaults_ready = true;
+        self.chat.default_error = None;
+    }
+
     fn validate_model(&self, selection: &NextModel) -> Result<&ConfigOption> {
         let model = available(&self.chat.options, |id| id == "model", &selection.model)
             .ok_or("Choose an available model.")?;

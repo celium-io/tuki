@@ -54,6 +54,8 @@ struct Summary {
     #[serde(skip_serializing_if = "Option::is_none")]
     worktree_proposal: Option<tuki_protocol::WorktreeProposal>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    new_worktree: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     schedule_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     schedule_started_at: Option<u64>,

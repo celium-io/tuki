@@ -553,7 +553,7 @@ export const Sidebar = memo(function Sidebar({
   onOpenBeside,
 }: SidebarProps) {
   const host = useHost();
-  const { newScratch, newThread } = useChatActions();
+  const { newScratch, newThread, newActiveThread } = useChatActions();
   const dictations = useStore(dictationReviews(host).store);
   const selectedThread = useChats((s) => s.selected);
   const [resources, setResources] = useState<string>();
@@ -633,10 +633,6 @@ export const Sidebar = memo(function Sidebar({
     ["settled", "Settled", CheckCircle],
     ["archived", "Archived", Archive],
   ] as const;
-  function startScratch() {
-    setFolded(folded.filter((id) => id !== ""));
-    newScratch();
-  }
   function projectList(group: string, label: string) {
     const grouped = group !== "active";
     return (
@@ -828,7 +824,7 @@ export const Sidebar = memo(function Sidebar({
         {onClose && <IconButton icon={X} title="Close sidebar" run={onClose} />}
       </div>
       <div className="shortcuts">
-        <button data-tooltip="Start a new thread in No Project" onClick={startScratch}>
+        <button data-tooltip="Start a new thread" onClick={newActiveThread}>
           <SquarePen />
           New thread<ShortcutLabel>{menuKeys("Ctrl+N")}</ShortcutLabel>
         </button>

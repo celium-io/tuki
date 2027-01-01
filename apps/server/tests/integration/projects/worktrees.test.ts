@@ -4,6 +4,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempDisposableSync,
   readFileSync,
@@ -1400,8 +1401,7 @@ test("a granted agent can launch, follow up, and cancel only its own isolated ta
   }
 });
 
-test("revoking a grant during checkout rolls back the new branch and worktree", async (t) => {
-  const { root, git } = repository(t);
+function pauseCheckout({ root, git }: ReturnType<typeof repository>) {
   // A local filter pauses the real checkout after Git has created the branch.
   const waiting = join(root, "..", "waiting");
   const release = join(root, "..", "release");
@@ -1429,6 +1429,12 @@ test("revoking a grant during checkout rolls back the new branch and worktree", 
   );
   git("config", "filter.gate.clean", "cat");
   git("config", "filter.gate.required", "true");
+  return { waiting, release };
+}
+
+test("revoking a grant during checkout rolls back the new branch and worktree", async (t) => {
+  const { root, git } = repository(t);
+  const { waiting, release } = pauseCheckout({ root, git });
   const source = await open(root);
   const { call, grant } = await agent(t, source.threadId);
   await grant(true);
@@ -1445,4 +1451,213 @@ test("revoking a grant during checkout rolls back the new branch and worktree", 
   assert.equal(list.checkouts.length, 1);
   const snapshot = (await connect(source.threadId)).views[0];
   assert.ok(!Object.values(snapshot.threads).some((v) => v?.parentId === source.threadId));
+});
+
+test("a first-message worktree reviews ignored files, rejects a stale plan and keeps the original draft", async (t) => {
+  const { root, git } = repository(t);
+  const folder = join(dirname(root), "checkouts");
+  mkdirSync(folder);
+  writeFileSync(join(root, ".gitignore"), ".env\ncache/\n");
+  writeFileSync(join(root, ".env"), "DEMO=example");
+  writeFileSync(join(root, "untracked"), "do not copy");
+  writeFileSync(join(root, ".worktreeinclude"), "../outside\n.env\n");
+  git("add", ".gitignore");
+  git("commit", "-qm", "ignore local settings");
+  await open(root);
+  const defaults = {
+    checkout: "worktree",
+    branchPrefix: "feature/",
+    worktreeFolder: folder,
+  } as const;
+  await request({ type: "setThreadDefaults", root, expected: {}, defaults });
+  await assert.rejects(
+    request({ type: "setThreadDefaults", root, expected: {}, defaults: {} }),
+    /changed/i,
+  );
+  const draft = "Build the map";
+  const threadId = await request({
+    type: "newThread",
+    root,
+    draft,
+    provider: null,
+    parentId: null,
+  });
+  const snapshot = (await connect(threadId)).views[0];
+  const current = savedThread(snapshot, threadId);
+  assert.equal(current.newWorktree, true);
+  const command = {
+    type: "prepareDraftWorktree",
+    root,
+    threadId,
+    draftRevision: current.draftRevision!,
+  } as const;
+  await assert.rejects(request(command), /relative patterns/);
+  assert.equal(git("worktree", "list", "--porcelain").match(/^worktree /gm)?.length, 1);
+  const outside = join(dirname(root), "outside");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "secret"), "outside");
+  linkSync(join(outside, "secret"), join(root, "linked"));
+  symlinkSync(outside, join(root, "redirect"), process.platform === "win32" ? "junction" : "dir");
+  writeFileSync(join(root, ".gitignore"), ".env\ncache/\nlinked\nredirect\n");
+  writeFileSync(
+    join(root, ".worktreeinclude"),
+    ".env\ntracked\nuntracked\ncache/**\nlinked\nredirect/**\n",
+  );
+  const review = await request(command);
+  assert.equal(review.state, "review");
+  assert.deepEqual(review.files, [".env"]);
+  assert.match(review.branch, /^feature\/build-the-map-/);
+  assert.ok(!JSON.stringify(review).includes("DEMO="));
+  const accepted = {
+    ...command,
+    branch: review.branch,
+    review: review.revision,
+  };
+  mkdirSync(join(root, "cache"));
+  writeFileSync(join(root, "cache", "local"), "local");
+  await assert.rejects(request(accepted), /changed/i);
+  const fresh = await request(command);
+  assert.equal(fresh.state, "review");
+  assert.deepEqual(fresh.files, [".env", "cache/local"]);
+  const result = await request({
+    ...command,
+    branch: fresh.branch,
+    review: fresh.revision,
+  });
+  assert.deepEqual(result, { state: "ready", branch: fresh.branch });
+  const moved = savedThread((await connect(threadId)).views[0], threadId);
+  assert.equal(dirname(moved.workspace), folder);
+  assert.equal(moved.draft, draft);
+  assert.equal(moved.newWorktree, undefined);
+  assert.equal(readFileSync(join(moved.workspace, ".env"), "utf8"), "DEMO=example");
+  assert.equal(readFileSync(join(moved.workspace, "cache", "local"), "utf8"), "local");
+  assert.equal(existsSync(join(moved.workspace, "untracked")), false);
+  assert.equal(existsSync(join(moved.workspace, "linked")), false);
+  assert.equal(existsSync(join(moved.workspace, "redirect")), false);
+  await assert.rejects(request(accepted), /changed|review|project/i);
+  assert.equal(git("branch", "--show-current"), "main");
+});
+
+test("a new checkout initializes nested submodules over the configured Git transport", async (t) => {
+  const outer = repository(t);
+  const middle = repository(t);
+  const leaf = repository(t);
+  // Serve the fixture repositories locally through Git's SSH command. The
+  // real checkout still enforces its protocol allowlist on every recursion.
+  const home = dirname(outer.root);
+  const script = join(home, "fixture-ssh");
+  const quote = (path: string) => "'" + path.replaceAll("\\", "/").replaceAll("'", "'\\''") + "'";
+  writeFileSync(
+    script,
+    [
+      'case "$*" in',
+      "  *example.invalid*middle*) exec git upload-pack " + quote(middle.root) + " ;;",
+      "  *example.invalid*leaf*) exec git upload-pack " + quote(leaf.root) + " ;;",
+      "  *) exit 1 ;;",
+      "esac",
+    ].join("\n"),
+  );
+  outer.git("config", "--file", join(home, ".gitconfig"), "core.sshCommand", "sh " + quote(script));
+  outer.git("config", "--file", join(home, ".gitconfig"), "ssh.variant", "ssh");
+  for (const [parent, child, name] of [
+    [middle, leaf, "leaf"],
+    [outer, middle, "middle"],
+  ] as const) {
+    parent.git(
+      "update-index",
+      "--add",
+      "--cacheinfo",
+      "160000",
+      child.git("rev-parse", "HEAD"),
+      name,
+    );
+    parent.git("config", "-f", ".gitmodules", "submodule." + name + ".path", name);
+    parent.git(
+      "config",
+      "-f",
+      ".gitmodules",
+      "submodule." + name + ".url",
+      "ssh://example.invalid/" + name,
+    );
+    parent.git("add", ".gitmodules");
+    parent.git("commit", "-qm", "add module");
+  }
+  await restartAfter(0, { contextHome: home });
+  t.after(() => restartAfter(0));
+  const root = outer.root;
+  await open(root);
+  await request({
+    type: "setThreadDefaults",
+    root,
+    expected: {},
+    defaults: { checkout: "worktree", submodules: true },
+  });
+  const threadId = await request({
+    type: "newThread",
+    root,
+    draft: "Build the tree",
+    provider: null,
+    parentId: null,
+  });
+  const current = savedThread((await connect(threadId)).views[0], threadId);
+  const result = await request({
+    type: "prepareDraftWorktree",
+    root,
+    threadId,
+    draftRevision: current.draftRevision!,
+  });
+  assert.equal(result.state, "ready");
+  const moved = savedThread((await connect(threadId)).views[0], threadId);
+  assert.equal(readFileSync(join(moved.workspace, "middle", "leaf", "tracked"), "utf8"), "base");
+});
+
+test("an explicit draft model survives a move without a saved effort", async (t) => {
+  const repo = repository(t);
+  const { root } = repo;
+  const { waiting, release } = pauseCheckout(repo);
+  await open(root);
+  const viewer = await connect();
+  const threadId = await viewer.request({
+    type: "newThread",
+    root,
+    provider: "claude",
+    draft: "Review the map",
+    parentId: null,
+  });
+  const selected = () => latestChat(viewer, threadId)?.options.find((o) => o.id === "model")?.value;
+  await t.waitFor(() => assert.equal(selected(), "demo"), { timeout: 15000 });
+  await thread(viewer, threadId).act({ type: "setOption", configId: "model", value: "other" });
+  await t.waitFor(() => assert.equal(selected(), "other"), { timeout: 15000 });
+  const draft = savedThread((await connect(threadId)).views[0], threadId);
+  const other = await connect(threadId);
+  const preparing = viewer.request({
+    type: "prepareDraftWorktree",
+    threadId,
+    root,
+    draftRevision: draft.draftRevision!,
+  });
+  try {
+    await t.waitFor(() => assert.ok(existsSync(waiting)), { timeout: 15000 });
+    await assert.rejects(
+      thread(other, threadId).act({
+        type: "submit",
+        text: "Review the map",
+        expectedModel: "other",
+      }),
+      /worktree/i,
+    );
+  } finally {
+    writeFileSync(release, "");
+  }
+  assert.equal((await preparing).state, "ready");
+  const moved = await connect(threadId);
+  assert.notEqual(savedThread(moved.views[0], threadId).workspace, root);
+  await t.waitFor(
+    () =>
+      assert.equal(
+        latestChat(moved, threadId)?.options.find((o) => o.id === "model")?.value,
+        "other",
+      ),
+    { timeout: 15000 },
+  );
 });

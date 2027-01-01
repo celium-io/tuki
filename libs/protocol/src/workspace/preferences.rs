@@ -151,3 +151,44 @@ pub struct PinnedPhrase {
     pub revision: String,
     pub content: PhraseContent,
 }
+
+/// Preferences for a new main conversation. Agent option IDs are account-specific.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ThreadDefaults {
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<AgentDefault>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<AgentDefault>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<CheckoutDefault>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch_prefix: Option<String>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub submodules: Option<bool>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree_folder: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AgentDefault {
+    pub provider: String,
+    pub value: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum CheckoutDefault {
+    Current,
+    Worktree,
+}

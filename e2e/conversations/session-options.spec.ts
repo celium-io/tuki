@@ -580,7 +580,7 @@ for (const version of ["v1", "v2"]) {
       });
       const editor = version === "v1" ? desktop : web;
       const picker = editor.getByRole("button", { name: /^Select model,/ });
-      await editor.keyboard.press("Control+n");
+      await editor.getByRole("button", { name: "New thread in No Project", exact: true }).click();
       await expect(editor.locator(".center .crumb span")).toHaveText("No Project");
       await picker.click();
       await editor.getByRole("option", { name: "Codex", exact: true }).click();
@@ -802,7 +802,7 @@ for (const version of ["v1", "v2"]) {
       const [editor, observer] = version === "v1" ? [desktop, web] : [web, desktop];
       const rows = observer.locator(".thread-name");
       await expect(rows).toHaveCount(1);
-      await editor.keyboard.press("Control+n");
+      await editor.getByRole("button", { name: "New thread in No Project", exact: true }).click();
       await expect(editor.locator(".center .crumb span")).toHaveText("No Project");
       const folder = await editor.locator(".center .crumb span").getAttribute("title");
       if (!folder) throw new Error("Missing folder for the new chat");

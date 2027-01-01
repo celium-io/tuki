@@ -227,7 +227,7 @@ function ConnectedWorkspace({
     disconnect,
     forkThread,
     listSessions,
-    newScratch,
+    newActiveThread,
     onNavigate,
     returnToParent,
     selectMessage,
@@ -526,7 +526,7 @@ function ConnectedWorkspace({
       else if (page) return;
       else if (event.key === "Escape" && compact && showProjects) setShowProjects(false);
       else if (mod && !event.shiftKey && event.code === "KeyB") toggleSidebar();
-      else if (mod && !event.shiftKey && event.code === "KeyN") newScratch();
+      else if (mod && !event.shiftKey && event.code === "KeyN") newActiveThread();
       else if (view && event.key === "Escape") returnToChat();
       else if (view) return;
       else if (

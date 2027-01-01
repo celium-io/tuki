@@ -264,8 +264,16 @@ test("a cold agent confirms the saved model before the first prompt", async (t) 
   const { act } = thread(viewer, threadId);
   await request({ type: "preferences", changes: { provider: "claude" } });
   assert.equal((await connect()).views[0].preferences.defaultModel, undefined);
+  await t.waitFor(
+    () =>
+      assert.equal(
+        latestChat(viewer, threadId)?.options.find((o) => o.id === "model")?.value,
+        "other",
+      ),
+    { timeout: 15000 },
+  );
   const before = viewer.views.length;
-  await act({ type: "submit", text: "show checkout and model" });
+  await act({ type: "submit", text: "show checkout and model", expectedModel: "other" });
   await t.waitFor(
     () => {
       const entries = viewer.views.slice(before).flatMap((v) => v.entries?.changed ?? []);
@@ -279,13 +287,26 @@ test("a cold agent confirms the saved model before the first prompt", async (t) 
   await act({ type: "disconnect" });
 
   await request({ type: "setProjectProvider", root, provider: id, model: "unavailable" });
-  await viewer.request({ type: "newThread", root, provider: null, draft: "", parentId: null });
+  await viewer.request({
+    type: "newThread",
+    root,
+    provider: null,
+    draft: "Do not send on another model",
+    parentId: null,
+  });
   await t.waitFor(() => assert.notEqual(viewer.views.at(-1)!.selected, threadId));
   const second = viewer.views.at(-1)!.selected;
   const { act: retry } = thread(viewer, second);
   const start = viewer.views.length;
-  await retry({ type: "submit", text: "Do not send on another model" });
-  await t.waitFor(() => assert.equal(latestChat(viewer, second)?.paused, true), { timeout: 15000 });
+  await t.waitFor(() => assert.match(latestChat(viewer, second)?.modelError ?? "", /model/i), {
+    timeout: 15000,
+  });
+  await assert.rejects(retry({ type: "submit", text: "Do not send on another model" }));
+  assert.equal(
+    (await connect(second)).views[0].threads[second]?.draft,
+    "Do not send on another model",
+  );
+  assert.equal(!!latestChat(viewer, second)?.paused, false);
   const entries = viewer.views.slice(start).flatMap((v) => v.entries?.changed ?? []);
   assert.ok(!entries.some(([, e]) => e.type === "user" || e.type === "agent"));
   await retry({ type: "disconnect" });

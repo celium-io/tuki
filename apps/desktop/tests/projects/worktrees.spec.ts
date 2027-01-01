@@ -1,7 +1,7 @@
 import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
 import { resolve } from "node:path";
-import { rename } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 
 test("a moved project keeps its history and warns until the folder returns", async ({
   desktop: { page, workspace, button, prompt },
@@ -64,4 +64,46 @@ test("review an isolated worktree proposal and reconnect to the child checkout",
   await expect(branch).toHaveCount(0);
   await threadAction("Git worktrees");
   await expect(page.getByRole("dialog").getByText("review/changes", { exact: true })).toBeVisible();
+});
+
+test("a new thread reviews ignored files before sending to its worktree", async ({
+  desktop: { page, workspace, button, prompt, git },
+}) => {
+  await writeFile(resolve(workspace, ".gitignore"), ".env\n");
+  await writeFile(resolve(workspace, ".worktreeinclude"), ".env\n");
+  await writeFile(resolve(workspace, ".env"), "COLOR=blue");
+  git("add", "index.html", ".gitignore", ".worktreeinclude");
+  git("commit", "-qm", "base");
+  await page.keyboard.press("Control+Comma");
+  await button("Threads").click();
+  await page.locator("#model-scope").selectOption(workspace);
+  await page.locator("#new-checkout").selectOption("worktree");
+  await expect(page.locator("#new-checkout")).toHaveValue("worktree");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+n");
+  await expect(button("New worktree")).toHaveAttribute("aria-pressed", "true");
+  await prompt().fill("Build the map");
+  await button("Send message").click();
+  const review = page.getByRole("group", { name: "Review local files" });
+  await expect(review).toContainText(".env");
+  await expect(page.getByLabel("New worktree branch")).toHaveValue(/^build-the-map-/);
+  await expect(button("Send message")).toBeDisabled();
+  const composer = page.locator(".composer-area");
+  await composer.evaluate((el) => {
+    el.style.width = "320px";
+  });
+  await expect(button("Copy and send")).toBeInViewport();
+  expect(await composer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await composer.evaluate((el) => {
+    el.style.width = "";
+  });
+  await prompt().press("Enter");
+  await expect(review).toBeVisible();
+  await button("Copy and send").click();
+  await expect(page.getByText("Received: Build the map")).toBeVisible({ timeout: 30000 });
+  const checkout = git("worktree", "list", "--porcelain")
+    .split("\n")
+    .filter((s) => s.startsWith("worktree "))[1]!
+    .slice(9);
+  expect(await readFile(resolve(checkout, ".env"), "utf8")).toBe("COLOR=blue");
 });

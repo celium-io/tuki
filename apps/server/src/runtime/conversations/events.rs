@@ -418,6 +418,10 @@ impl Thread {
                 {
                     self.chat.pending_mode = None;
                 }
+                self.apply_initial_options(confirmed_config.as_deref());
+                if self.chat.default_error.is_some() {
+                    self.chat.fields["defaultRevision"] = json!(uuid());
+                }
             }
             Event::Question { .. } | Event::Permission { .. } => {
                 let mut m = project(&event);

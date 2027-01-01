@@ -362,6 +362,15 @@ pub enum WorkspaceCommand {
         thread_id: String,
         root: String,
     },
+    PrepareDraftWorktree {
+        thread_id: String,
+        root: String,
+        draft_revision: u32,
+        #[ts(optional)]
+        branch: Option<String>,
+        #[ts(optional)]
+        review: Option<String>,
+    },
     CreateWorktree {
         #[ts(optional)]
         tracked_id: Option<String>,
@@ -483,6 +492,11 @@ pub enum WorkspaceCommand {
     UnpinPhrase {
         id: String,
         revision: String,
+    },
+    SetThreadDefaults {
+        root: Option<String>,
+        expected: ThreadDefaults,
+        defaults: ThreadDefaults,
     },
     SetProjectProvider {
         root: String,

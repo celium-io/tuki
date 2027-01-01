@@ -724,6 +724,20 @@ impl Hub {
                 }
                 return Ok(Reply::Empty);
             }
+            Cmd::PrepareDraftWorktree {
+                thread_id,
+                root,
+                draft_revision,
+                branch,
+                review,
+            } => {
+                v.require_selected(&thread_id)?;
+                let checkout = self
+                    .prepare_draft_worktree((&*v).into(), &root, draft_revision, branch, review)
+                    .await?;
+                self.notify();
+                return Ok(Reply::PrepareDraftWorktree(checkout));
+            }
             Cmd::Worktrees {
                 thread_id,
                 root,
@@ -932,6 +946,17 @@ impl Hub {
             Cmd::UnpinPhrase { id, revision } => {
                 let mut d = self.data.lock().await;
                 d.unpin_phrase(store, &id, &revision).await?;
+            }
+            Cmd::SetThreadDefaults {
+                root,
+                expected,
+                defaults,
+            } => {
+                self.data
+                    .lock()
+                    .await
+                    .change_thread_defaults(store, root, expected, defaults)
+                    .await?;
             }
             Cmd::SetProjectProvider {
                 root,

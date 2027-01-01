@@ -7,6 +7,7 @@ import { primaryRoot, useChats } from "../chat/state";
 import { previewFor, useModelPreviews } from "../chat/modelPreviews";
 import { AgentIcon } from "../agents/AgentIcon";
 import { ModelMenu, ModelMenuContent } from "../chat/ModelMenu";
+import { ThreadOptions } from "./ThreadOptions";
 import { modelName } from "../chat/modelChoices";
 import { folderLabel } from "./ProjectSettings";
 
@@ -71,7 +72,7 @@ export function DefaultModel() {
         <div className="prefs-field">
           <label htmlFor="model-scope">Apply to</label>
           <select id="model-scope" value={scope} onChange={(e) => setRoot(e.target.value)}>
-            <option value="">All projects</option>
+            <option value="">Server default</option>
             {projects.map((f) => (
               <option key={f.root} value={f.root}>
                 {f.primary ? (projectTitles[f.root] ?? f.name) + " — " : ""}
@@ -82,11 +83,25 @@ export function DefaultModel() {
         </div>
       )}
       <div className="prefs-field">
-        <label htmlFor="default-model">Default model</label>
+        <div>
+          <label htmlFor="default-model">Default model</label>
+          <small id="default-model-source">
+            {!scope
+              ? "Server default"
+              : selected
+                ? scope === parent
+                  ? "This project"
+                  : "This folder"
+                : inherited
+                  ? "Inherited from project"
+                  : "Inherited from server"}
+          </small>
+        </div>
         <Popover.Root open={open} onOpenChange={setOpen}>
           <Popover.Trigger
             className="text-action provider"
             id="default-model"
+            aria-describedby="default-model-source"
             title={title}
             disabled={!providers.length && !scope}
           >
@@ -121,6 +136,13 @@ export function DefaultModel() {
           </ModelMenuContent>
         </Popover.Root>
       </div>
+      <ThreadOptions
+        key={scope}
+        scope={scope}
+        parent={parent}
+        agent={agent}
+        options={live === agent && options?.length ? options : previewFor(previews, current)}
+      />
     </section>
   );
 }

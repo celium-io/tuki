@@ -55,7 +55,19 @@ fn checked(root: &Path, path: &str) -> Result<PathBuf> {
     Ok(file)
 }
 mod git;
-pub(super) use git::git;
+pub(super) use git::{git, ls_files};
+
+pub(super) async fn ignored_files(root: &Path, files: &[String]) -> Result<bool> {
+    let input = format!("{}\0", files.join("\0"));
+    let output = git::execute(
+        root,
+        &["check-ignore", "--stdin", "-z"],
+        Some(input.as_bytes()),
+        false,
+    )
+    .await?;
+    Ok(output == input)
+}
 
 // Read the whole checkout even when the project starts in a subdirectory.
 pub(super) async fn checkout_root(path: &Path) -> Result<PathBuf> {

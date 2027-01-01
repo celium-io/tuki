@@ -42,6 +42,8 @@ export interface Conversation {
   applyingModel?: boolean;
   pendingModel?: string;
   modelError?: string;
+  defaultError?: string;
+  defaultRevision?: string;
   pendingMode?: string;
   commands: SlashCommand[];
   contextRevision?: string;

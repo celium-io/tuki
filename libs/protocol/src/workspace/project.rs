@@ -197,6 +197,9 @@ pub enum ProjectActionCommand {
         trusted: bool,
     },
     Unattended {
+        #[ts(optional)]
+        #[serde(skip_serializing_if = "Option::is_none")]
+        setup: Option<bool>,
         revision: String,
         id: String,
         allowed: bool,

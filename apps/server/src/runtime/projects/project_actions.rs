@@ -31,10 +31,12 @@ impl std::fmt::Display for Blocked {
 
 impl std::error::Error for Blocked {}
 
-/// A standing permission for workflows only. The token identifies one approval,
+/// A standing permission for workflows and explicitly included setup hooks. The token identifies one approval,
 /// so revoking and allowing again cannot release an action that already waits.
 #[derive(Clone, Serialize, Deserialize)]
 struct Grant {
+    #[serde(default)]
+    setup: bool,
     token: String,
     scope: String,
 }
@@ -140,6 +142,10 @@ struct Definitions {
 }
 
 async fn load(root: &str) -> Result<Definitions> {
+    read_definitions(root, false).await
+}
+
+async fn read_definitions(root: &str, locked: bool) -> Result<Definitions> {
     let path = fs::canonicalize(root)
         .await
         .map_err(|_| Blocked("Project folder is missing.".into()))?;
@@ -154,11 +160,13 @@ async fn load(root: &str) -> Result<Definitions> {
     let mut guard = None;
     for dir in path.ancestors() {
         if fs::try_exists(dir.join(".git")).await? {
-            guard = Some(workspace::git_lock(&path).await?);
+            if !locked {
+                guard = Some(workspace::git_lock(&path).await?);
+            }
             break;
         }
     }
-    if guard.is_some() {
+    if guard.is_some() || locked {
         let git = workspace::git;
         let head = git(
             &path,
@@ -841,7 +849,9 @@ impl Hub {
                 }
                 review.revision = uuid();
             }
-            Unattended { id, allowed, .. } => {
+            Unattended {
+                id, allowed, setup, ..
+            } => {
                 let grant = if allowed {
                     if let Some(conflict) = catalog.conflict {
                         return Err(conflict.into());
@@ -854,6 +864,7 @@ impl Hub {
                         return Err("Review and trust this action first.".into());
                     }
                     Some(Grant {
+                        setup: setup == Some(true) && action.hook == Some(WorktreeHook::Setup),
                         token: uuid(),
                         scope: grant_scope(&files.scope, shared.is_some(), action)?,
                     })
@@ -902,5 +913,133 @@ impl Hub {
             }
         }
         Ok(Some(d.catalog(root, &files)?))
+    }
+}
+
+// The source grant covers one reviewed setup action only. Recheck its token
+// after resource admission and compare the actual checkout's definition.
+pub(super) struct Setup {
+    action: ProjectAction,
+    token: String,
+    shared: bool,
+}
+impl Hub {
+    pub(super) async fn worktree_setup(&self, source: &str) -> Result<Vec<Setup>> {
+        let before = read_definitions(source, true).await?;
+        self.data.lock().await.setup_grants(source, &before)
+    }
+    pub(super) async fn admit_setup(&self, thread: &str, setup: &Setup) -> Result<Option<Ticket>> {
+        let action = &setup.action;
+        let resource = action.resource.unwrap_or_else(|| {
+            let mut words = action.command.split_whitespace();
+            jobs::classify(words.next().unwrap_or_default(), words)
+        });
+        if resource == tuki_protocol::JobResource::Light {
+            return Ok(None);
+        }
+        let mut ticket = self.app.jobs.enqueue(
+            resource,
+            action.label.clone(),
+            Some(thread.to_owned()),
+            None,
+            None,
+        )?;
+        ticket.wait().await?;
+        Ok(Some(ticket))
+    }
+    pub(super) async fn run_worktree_setup(
+        &self,
+        viewer: &worktrees::DraftOwner<'_>,
+        source: &str,
+        target: &str,
+        hook: Setup,
+        ticket: Option<Ticket>,
+    ) -> Result<()> {
+        let Setup {
+            action,
+            token,
+            shared,
+        } = hook;
+        let current = read_definitions(source, true).await?;
+        let destination = read_definitions(target, true).await?;
+        let same = destination.shared.iter().find(|a| a.id == action.id);
+        if destination.problem.is_some()
+            || if shared {
+                !same.is_some_and(|a| json!(a) == json!(action))
+            } else {
+                same.is_some()
+            }
+        {
+            return Err(CHANGED.into());
+        }
+        let mut process = {
+            let mut data = self.data.lock().await;
+            viewer.check_setup(&data, source)?;
+            if !data
+                .setup_grants(source, &current)?
+                .iter()
+                .any(|s| s.token == token)
+            {
+                return Err(CHANGED.into());
+            }
+            let directory: Arc<std::path::Path> = destination.directory.into();
+            data.active_actions
+                .retain(|(_, path)| path.strong_count() > 0);
+            data.active_actions
+                .push((target.to_owned(), Arc::downgrade(&directory)));
+            terminal::action(directory, &action.command, None, ticket)?
+        };
+        let mut reading = true;
+        let mut shutdown = self.app.shutdown.clone();
+        let deadline = tokio::time::sleep(std::time::Duration::from_secs(900));
+        tokio::pin!(deadline);
+        loop {
+            tokio::select! {
+                _ = shutdown.wait_for(|stop| *stop) => return Err("Server shutting down.".into()),
+                _ = &mut deadline => return Err("Worktree setup timed out.".into()),
+                chunk = process.output.recv(), if reading => reading = chunk.is_some(),
+                result = &mut process.exit => {
+                    if !matches!(result, Ok(0)) {
+                        return Err("Worktree setup failed. Check the setup action before trying again.".into());
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+impl Data {
+    fn setup_grants(&self, root: &str, files: &Definitions) -> Result<Vec<Setup>> {
+        self.check_project(root)?;
+        let grants = self.unattended(root);
+        if !grants.values().any(|grant| grant.setup) {
+            return Ok(vec![]);
+        }
+        let local = self.local_actions(root)?;
+        if files.problem.is_some() || conflict(&files.shared, &local).is_some() {
+            return Err(CHANGED.into());
+        }
+        let mut setup = Vec::new();
+        for (shared, actions) in [(true, &files.shared), (false, &local)] {
+            for action in actions {
+                if let Some(grant) = grants.get(&action.id).filter(|grant| grant.setup) {
+                    if action.hook != Some(WorktreeHook::Setup)
+                        || grant.scope != grant_scope(&files.scope, shared, action)?
+                    {
+                        return Err(CHANGED.into());
+                    }
+                    setup.push(Setup {
+                        action: action.clone(),
+                        token: grant.token.clone(),
+                        shared,
+                    });
+                }
+            }
+        }
+        if setup.len() != grants.values().filter(|grant| grant.setup).count() {
+            return Err(CHANGED.into());
+        }
+        Ok(setup)
     }
 }

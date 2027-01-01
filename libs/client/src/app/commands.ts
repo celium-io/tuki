@@ -49,7 +49,7 @@ interface WorkspaceCommands {
 
 export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]) {
   const { manageHost, terminal } = workspace.host.platform.capabilities;
-  const { continueThread, newScratch, subthread } = chatActions(workspace.host);
+  const { continueThread, newActiveThread, newScratch, subthread } = chatActions(workspace.host);
   const { features, navigate, setPage } = workspace.navigation;
   const actions: Action[] = [];
   function add(title: string, icon: Action["icon"], run: Action["run"], key?: string) {
@@ -61,7 +61,8 @@ export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]
   add("New subthread", GitFork, () => subthread(workspace.thread));
   if (manageHost && workspace.canCreate && !workspace.scratch)
     add("Git worktrees", GitBranch, workspace.openWorktrees);
-  add("New thread", SquarePen, () => newScratch(), "Ctrl+N");
+  add("New thread", SquarePen, newActiveThread, "Ctrl+N");
+  add("New thread in No Project", SquarePen, () => newScratch());
   for (const agent of workspace.agents)
     add("New " + agent.name + " thread", SquarePen, () => newScratch(agent.id));
   if (manageHost) {

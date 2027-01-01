@@ -27,11 +27,15 @@ Under **General → Links → Open web links in**, choose **Sidebar browser** or
 
 Open **Threads → Default model**. Search or filter by agent and [account](/agents/models#use-more-than-one-account), just as you would in chat. Choosing a model here leaves the current conversation unchanged. **Agent default** lets the agent choose. If an agent only lists models during a session, connect it first.
 
-Leave **Apply to** on **All projects** for the server default, including **No Project**. Select a project or folder to override the model there. Linked folders and worktrees inherit their project's choice until you set their own. Choose **Inherit** to clear an override.
+Under **Apply to**, choose **Server default** or a project. Set **Default model**, **Effort**, **Approval mode** and **Checkout** independently. Each label shows where its value comes from. Linked folders and worktrees inherit from their project. Clear an override to use the inherited value again.
+
+**No Project** uses the server settings and its own folder. On a phone, new project threads use the same settings as the desktop. Review unavailable choices and confirm any mode that gives the agent more access before sending. See [Worktrees](/guides/worktrees) to set up a new checkout.
+
+<GuideShot src="/images/thread-settings.png" width={744} height={313} alt="Server default selected for model, effort, approval mode and checkout" />
 
 Existing threads keep their model. If the selected agent is disabled, Tuki tries the folder's most recent available agent, then the first enabled agent. If the agent is available but can't confirm a model, choose another before sending.
 
-<GuideShot src="/images/settings.png" width={1920} height={1082} alt="Threads settings with Mini selected for the Atlas project" />
+<GuideShot src="/images/settings.png" width={1920} height={1182} alt="Threads settings with Mini selected for the Atlas project" />
 
 ## Change a project’s display name and icon
 

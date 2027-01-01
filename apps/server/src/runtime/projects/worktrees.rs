@@ -7,6 +7,10 @@ use std::{collections::HashSet, path::Path};
 use tuki_protocol::{WorktreeBase, WorktreeInfo, WorktreeList, WorktreeMode, WorktreeTarget};
 use workspace::{CheckoutChanges, git, git_lock};
 
+mod draft;
+pub(in crate::runtime) use draft::DraftOwner;
+mod include;
+
 const CHANGED: &str = "The worktree or branch changed. Refresh and review it again.";
 
 pub(crate) fn check_proposal(
@@ -458,7 +462,7 @@ impl Source<'_> {
 
 // Serialize Git changes from validation through registration or cleanup.
 pub(in crate::runtime) struct NewWorktree<'a> {
-    _guard: tokio::sync::OwnedMutexGuard<()>,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
     root: &'a Path,
     pub(in crate::runtime) branch: String,
     commit: String,
@@ -474,7 +478,7 @@ impl<'a> NewWorktree<'a> {
         base: &str,
         reviewed: Option<&str>,
     ) -> Result<Self> {
-        Self::prepare_at(root, project_id, branch, Some(base), reviewed).await
+        Self::prepare_at(root, project_id, branch, Some(base), reviewed, None).await
     }
 
     pub(in crate::runtime) async fn from_current(
@@ -482,7 +486,7 @@ impl<'a> NewWorktree<'a> {
         project_id: String,
         branch: &str,
     ) -> Result<Self> {
-        Self::prepare_at(root, project_id, branch, None, None).await
+        Self::prepare_at(root, project_id, branch, None, None, None).await
     }
 
     pub(in crate::runtime) async fn pinned(
@@ -491,7 +495,7 @@ impl<'a> NewWorktree<'a> {
         branch: &str,
         commit: &str,
     ) -> Result<Self> {
-        Self::prepare_at(root, project_id, branch, None, Some(commit)).await
+        Self::prepare_at(root, project_id, branch, None, Some(commit), None).await
     }
 
     async fn prepare_at(
@@ -500,6 +504,7 @@ impl<'a> NewWorktree<'a> {
         branch: &str,
         base: Option<&str>,
         reviewed: Option<&str>,
+        destination: Option<String>,
     ) -> Result<Self> {
         let path = Path::new(root);
         let guard = git_lock(path).await?;
@@ -556,7 +561,11 @@ impl<'a> NewWorktree<'a> {
         };
         let branch = unused_branch(path, branch, &list).await?;
         let (project_id, parent) = tokio::task::spawn_blocking(move || {
-            projects::worktrees_dir(&project_id).map(|dir| (project_id, dir))
+            let parent = match destination {
+                Some(folder) => draft::worktrees_dir(Path::new(&folder))?,
+                None => projects::worktrees_dir(&project_id)?,
+            };
+            Result::Ok((project_id, parent))
         })
         .await??;
         let parent_path = parent.to_str().ok_or("Invalid worktree path.")?;
@@ -574,7 +583,7 @@ impl<'a> NewWorktree<'a> {
             .collect();
         let destination = parent.join(format!("tuki-{slug}-{}", &uuid()[..12]));
         Ok(Self {
-            _guard: guard,
+            guard: Some(guard),
             project_id,
             root: path,
             branch,
@@ -603,6 +612,9 @@ impl<'a> NewWorktree<'a> {
     }
 
     async fn rollback(&self) -> Result<()> {
+        if self.guard.is_none() {
+            return Err(CHANGED.into());
+        }
         let rows = checkouts(self.root).await?;
         for row in rows {
             if row.target.path == self.path {
@@ -982,7 +994,7 @@ impl Hub {
                 id,
                 checkout.path.clone(),
                 mode,
-                Some(root),
+                Some((root, None)),
                 Some(&checkout.branch),
             )
             .await
@@ -1062,7 +1074,7 @@ impl Hub {
         id: &str,
         root: String,
         mode: WorktreeMode,
-        created_from: Option<&str>,
+        created_from: Option<(&str, Option<&str>)>,
         branch: Option<&str>,
     ) -> Result<String> {
         let source = &d.threads[id];
@@ -1087,6 +1099,7 @@ impl Hub {
                 "canTitle",
                 "canList",
                 "worktreeProposal",
+                "newWorktree",
             ] {
                 meta.as_object_mut().unwrap().remove(key);
             }
@@ -1109,15 +1122,20 @@ impl Hub {
         // A new checkout gets a local copy of hook definitions only. Reviews
         // never follow a branch or a draft to another working directory.
         let mut preferences = None;
-        if let Some(parent) = created_from {
+        if let Some((parent, include_grant)) = created_from {
             let hooks = d
                 .local_actions(parent)?
                 .into_iter()
                 .filter(|a| a.hook.is_some())
                 .collect::<Vec<_>>();
-            if !hooks.is_empty() {
+            if !hooks.is_empty() || include_grant.is_some() {
                 let mut next = d.preferences.clone();
-                next["projectActions"][&root] = json!(hooks);
+                if !hooks.is_empty() {
+                    next["projectActions"][&root] = json!(hooks);
+                }
+                if let Some(grant) = include_grant {
+                    next["worktreeIncludes"][parent] = json!(grant);
+                }
                 preferences = Some(next);
             }
         }

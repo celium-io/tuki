@@ -200,6 +200,15 @@ export function platform(
         return send({ ...command, action: { ...action, draftRevision } });
       });
     }
+    if (command.type === "prepareDraftWorktree" && drafts.has(command.threadId)) {
+      const id = command.threadId;
+      return syncDraft(id).then(() => {
+        const draftRevision = savedRevisions.get(id);
+        if (draftRevision === undefined || drafts.has(id) || command.review)
+          throw new Error("Check your draft and try again.");
+        return send({ ...command, draftRevision });
+      });
+    }
     const dependency =
       command.type === "newSideChat" && command.command != null
         ? command.parentId

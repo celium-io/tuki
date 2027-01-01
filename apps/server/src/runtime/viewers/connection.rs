@@ -17,6 +17,7 @@ impl GitJob {
     fn for_command(command: &Cmd, request: &mut Value) -> Option<Self> {
         use GitOperation::*;
         let (key, cancelled) = match command {
+            Cmd::PrepareDraftWorktree { .. } => (&None, "Check worktree setup before retrying."),
             Cmd::Repository {
                 action: RepositoryAction::Clone { job, .. },
                 ..
@@ -425,7 +426,7 @@ pub(super) async fn session(
                         }
                         continue;
                     }
-                    Ok(Cmd::Git { .. } | Cmd::Repository { .. }) if git_job.is_some() => {
+                    Ok(Cmd::Git { .. } | Cmd::Repository { .. } | Cmd::PrepareDraftWorktree { .. }) if git_job.is_some() => {
                         let busy = json!({"id":req["id"],"error":crate::runtime::workspace::GitBusy.to_string()});
                         if !send(&mut ws, busy).await { break }
                         continue;
@@ -438,6 +439,7 @@ pub(super) async fn session(
                         git_job = Some(pending);
                         let action = command.expect("parsed Git action");
                         let mut caller = Viewer::new(viewer.role.clone(), viewer.output.clone(), viewer.selected.clone(), None);
+                        caller.connection = viewer.connection.clone();
                         let hub = h.clone();
                         // Other commands on this socket may also need the checkout lock.
                         // Drive Git independently so it can finish and release the lock.
