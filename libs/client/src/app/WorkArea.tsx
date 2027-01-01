@@ -24,6 +24,7 @@ import { ArchivedConversation } from "../chat/AgentFailure";
 import { useReadingAttachments } from "../chat/PromptAttachments";
 import { SecretPrompt } from "../chat/SecretPrompt";
 import { Message } from "../chat/Message";
+import { CheckpointDialog, messagePoints, type CheckpointReview } from "../chat/MessageCheckpoint";
 import { ReplySuggestions, type ReplyList } from "../chat/ReplySuggestions";
 import { usePlanReview } from "../chat/PlanReview";
 import type { Step } from "../chat/planComments";
@@ -242,6 +243,17 @@ const Transcript = memo(function Transcript({
   const host = useHost();
   const { loadHistory } = useChatActions();
   const { entries, historyStart, commandGroups: groups = groupCommands(entries) } = chat;
+  const [review, setReview] = useState<CheckpointReview>();
+  const canFork = useChats((s) => s.threads[id]?.canFork);
+  const boundary = useChats(
+    (s) => s.threads[id]?.handoffPosition ?? s.threads[id]?.restoredThrough,
+  );
+  const revision =
+    host.platform.capabilities.manageHost && reuse ? chat.checkpointRevision : undefined;
+  const points = useMemo(
+    () => messagePoints(chat.cursors, revision, canFork),
+    [chat.cursors, revision, canFork],
+  );
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   // Ungrouped rows already use entry indices. Text edits preserve this mapping.
   const { indices, nested } = useMemo(() => {
@@ -419,6 +431,14 @@ const Transcript = memo(function Transcript({
     <div className="scrollbox">
       {controls}
       {recovery}
+      {review && review.entry.threadId === id && (
+        <CheckpointDialog
+          review={review}
+          current={points?.get(review.entry.type + ":" + review.entry.messageId)}
+          chat={chat}
+          close={() => setReview(undefined)}
+        />
+      )}
       <div
         className="transcript-scroll"
         ref={scroll}
@@ -501,6 +521,12 @@ const Transcript = memo(function Transcript({
                       linked={linked?.type === "work" ? linked : undefined}
                       onFile={onFile}
                       reuse={reuse}
+                      checkpoint={
+                        entry.position > (boundary ?? -1) && entry.messageId != null
+                          ? points?.get(entry.type + ":" + entry.messageId)
+                          : undefined
+                      }
+                      reviewCheckpoint={setReview}
                       match={active === index ? needle : undefined}
                       streaming={chat.status === "working" && index === entries.length - 1}
                     />
