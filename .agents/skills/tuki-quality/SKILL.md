@@ -130,6 +130,8 @@ Complete the [project context review](../../../AGENTS.md#project-context-review)
 
 Rewind can release queued work when the agent replies. In the [message checkpoint tests](../../../apps/server/tests/integration/conversations/message-checkpoints.test.ts), hold the history update and the reply separately. Race another draft and a queued prompt against the edit, then check the adapter count, paused queue, file positions and committed history after restart. A failed outbox write must leave the original transcript intact.
 
+Preserving the active prompt once masked a missing side-chat check. In the [side question test](../../../apps/server/tests/integration/conversations/prompt.test.ts), echo the first question with its background again during a follow-up. Check the original text from another viewer after both turns. Removing the side-chat guard must fail that assertion in the `prompt` mutation suite.
+
 Use these checks alongside the [regression index](../../../AGENTS.md#regression-cases). Keep detailed sequences and expected values in the linked tests.
 
 ### Agent sessions and replies

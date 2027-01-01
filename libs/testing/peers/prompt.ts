@@ -27,6 +27,7 @@ const models = (currentValue: string) => [
   },
 ];
 let version;
+let sidePrompt: unknown;
 let profiledPrompt: number | string | undefined;
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params, result } = JSON.parse(line);
@@ -265,9 +266,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
     const text = params.prompt.findLast((block: { type: string }) => block.type === "text").text;
-    if (text.includes("Side question:\nExplain the result")) {
-      reply({ messageId: "side-echo" });
-      update({ sessionUpdate: "user_message", messageId: "side-echo", content: params.prompt });
+    const firstQuestion = text.includes("Side question:\nExplain the result");
+    if (firstQuestion || (sidePrompt && text === "Explain the next step")) {
+      if (firstQuestion) sidePrompt = params.prompt;
+      reply({ messageId: firstQuestion ? "side-echo" : "side-followup" });
+      update({ sessionUpdate: "user_message", messageId: "side-echo", content: sidePrompt });
       update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
       continue;
     }
