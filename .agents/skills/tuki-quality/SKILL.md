@@ -129,6 +129,8 @@ GitHub's merge limit does not reduce the number of candidate builds. Use the [ba
 
 Individual PRs once filled the runner pool while queue builds waited. In the [workflow tests](../../../.github/quality/repository/workflows.test.ts), compare ordinary PRs, forks using train branch names, trusted candidates and merge groups. Keep matrix slots distinct and gates outside worker queues. In the train tests, verify that only explicit [intake drafts](../../../DEVELOPMENT.md#combine-local-reviews-before-starting-hosted-quality) can start without hosted results, that two batches overlap and that a stale draft stops further publication.
 
+Normal cancellation left `merge-ready` queued after GitHub deleted the merge group because the gate uses `always()`. Keep that gate on live candidates. In [retirement tests](../../../.github/quality/repository/workflows.test.ts), require a cancelled worker, a complete job list, only the queued final gate and a second check that the ref is gone before forcing cancellation.
+
 ## 6. Record the evidence
 
 Fill the **Verification** and **Coverage and failure cases** sections of the [PR template](../../../.github/pull_request_template.md) with the following evidence.
