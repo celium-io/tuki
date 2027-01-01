@@ -48,7 +48,7 @@ export type AppBuilderMessage = { question: string, answer: string, };
 
 export type AppBuilderPreview = { id: string, definition: AppDesign, };
 
-export type AppChat = { failedQuestion: string | null, agents: { [key in string]: Array<string> }, settings: AppWriteSettings, history: Array<AppExchange>, older: boolean, pending: AppPending | null, error: string | null, };
+export type AppChat = { conversations: Array<AppConversation>, failedQuestion: string | null, agents: { [key in string]: Array<string> }, settings: AppWriteSettings, history: Array<AppExchange>, older: boolean, pending: AppPending | null, error: string | null, };
 
 export type AppChatAction = { "type": "read", before: string | null, } | { "type": "configure", revision: number, policy: AppPolicy, } | { "type": "send", agent: string, model: string, text: string, revision: number, selection: Array<AppRowKey>, scope: AppScope, } | { "type": "resolve", id: string, approve: boolean, } | { "type": "stop", id: string, };
 
@@ -58,13 +58,15 @@ export type AppCheckpoint = { revision: number, name: string, };
 
 export type AppCollection = { id: string, fields: Array<AppField>, };
 
-export type AppCommand = { "type": "builder", action: AppBuilderAction, } | { "type": "chat", target: AppTarget, action: AppChatAction, } | { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
+export type AppCommand = { "type": "builder", action: AppBuilderAction, } | { "type": "chat", conversation?: string, target: AppTarget, action: AppChatAction, } | { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
+
+export type AppConversation = { id: string | null, title: string, agent: string, model: string, pending: boolean, };
 
 export type AppDesign = { format: number, name: string, collections: Array<AppCollection>, views: Array<AppViewSpec>, };
 
 export type AppEditor = { current: AppDesign | null, draft: AppDesign | null, agents: { [key in string]: Array<string> }, };
 
-export type AppExchange = { id: string, question: string, answer: string, agent: string, model: string, scope: AppScope, selected: number, result: AppChatResult, };
+export type AppExchange = { conversation?: string, id: string, question: string, answer: string, agent: string, model: string, scope: AppScope, selected: number, result: AppChatResult, };
 
 export type AppField = { id: string, label: string, required: boolean, kind: AppFieldKind, };
 
@@ -240,11 +242,11 @@ export type ChatReply = AppChat | null;
 
 export type CheckoutState = "clean" | "modified" | "unknown" | "changed";
 
-export type CheckpointAction = { "type": "list" } | { "type": "preview", id: string, } | { "type": "restore", id: string, preview: string, };
+export type CheckpointAction = { "type": "list" } | { "type": "preview", id: string, } | { "type": "restore", id: string, preview: string, } | { "type": "turn", id: string, } | { "type": "compare", id: string, path: string, } | { "type": "reviewFiles", id: string, paths: Array<string>, undo: boolean, } | { "type": "recovery" } | { "type": "nextFiles", id: string, preview: string, } | { "type": "applyFiles", id: string, preview: string, };
 
 export type CheckpointPreview = { preview: string, current: string, restored: string, lineEndings?: string, };
 
-export type CheckpointReplies = { list: Array<CodeCheckpoint>, preview: CheckpointPreview, restore: null, };
+export type CheckpointReplies = { list: Array<CodeCheckpoint>, preview: CheckpointPreview, turn: TurnFiles, compare: TurnComparison, reviewFiles: RestoreReview, recovery: string | null, nextFiles: RestoreReview, applyFiles: null, restore: null, };
 
 export type Cleanup = { removed: number, retained: number, };
 
@@ -732,6 +734,8 @@ export type ResourceReading = { cpu: number | null, memory: number, };
 
 export type ResourceSource = "thread" | "created" | "agent";
 
+export type RestoreReview = { preview: string, files: Array<TurnComparison>, remaining: number, };
+
 export type RetainedCheckout = { dirty: boolean | null, };
 
 export type ReviewedDraft = { draft: string, files: Array<DraftFile>, attachmentIds: Array<string>, provider: string, };
@@ -846,6 +850,14 @@ export type ThreadStatus = "idle" | "starting" | "ready" | "working" | "stopping
 export type Timing = { "type": "once", at: number, } | { "type": "interval", minutes: number, } | { "type": "weekly", time: string, days: Array<number>, zone: string, };
 
 export type TrackedRepository = { id: string, path: string, };
+
+export type TurnComparison = { path: string, before: string | null, after: string | null, lineEndings: string | null, binary: boolean, beforeSize: number | null, afterSize: number | null, beforeMode: number | null, afterMode: number | null, };
+
+export type TurnFile = { path: string, created: boolean, deleted: boolean, };
+
+export type TurnFiles = { changes: Array<TurnFile>, undo: Array<string>, interrupted: boolean, };
+
+export type TurnSummary = { id: string, files: number, incomplete: boolean, };
 
 /**
  * A partial update. Context and cost are snapshots, token counts are per turn.

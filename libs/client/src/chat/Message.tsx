@@ -636,6 +636,55 @@ function NewThreadButton({ threadId }: { threadId: string }) {
   );
 }
 
+// App exchanges have no workspace thread, attachments or delivery metadata.
+export function ChatMessage({
+  type,
+  text,
+  time,
+  position,
+  match,
+  actions,
+  children,
+}: {
+  type: "agent" | "user";
+  text: string;
+  time?: number;
+  position?: number;
+  match?: SearchHit;
+  actions?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  return (
+    <article
+      data-position={position}
+      data-search-match={match ? true : undefined}
+      className={"message " + type}
+    >
+      {children ?? (
+        <div className={type === "user" ? "bubble plain-text" : "prose plain-text"} dir="auto">
+          {text}
+        </div>
+      )}
+      <div className="message-meta">
+        {time !== undefined && (
+          <time>
+            {new Date(time).toLocaleString([], {
+              ...(new Date(time).toDateString() === new Date().toDateString()
+                ? {}
+                : { month: "short", day: "numeric", year: "numeric" }),
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </time>
+        )}
+
+        <CopyButton getText={() => text} />
+        {actions}
+      </div>
+    </article>
+  );
+}
+
 export const Message = memo(function Message({
   route,
   entry,
@@ -848,10 +897,26 @@ export const Message = memo(function Message({
           </div>
         );
       return (
-        <article
-          data-position={entry.position}
-          data-search-match={match ? true : undefined}
-          className={"message " + entry.type}
+        <ChatMessage
+          type={entry.type}
+          text={entry.text}
+          time={entry.timeUnknown ? undefined : entry.time}
+          position={entry.position}
+          match={match}
+          actions={
+            reuse &&
+            entry.type === "user" &&
+            !!entry.text.trim() && (
+              <button
+                className="icon"
+                aria-label="Reuse prompt"
+                title="Reuse prompt"
+                onClick={() => reuse(entry)}
+              >
+                <CornerUpLeft />
+              </button>
+            )
+          }
         >
           {entry.type === "agent" &&
             entry.images?.map((file, i) => <Attachment key={i} file={file} />)}
@@ -903,31 +968,7 @@ export const Message = memo(function Message({
               ))}
             </div>
           )}
-          <div className="message-meta">
-            {!entry.timeUnknown && (
-              <time>
-                {new Date(entry.time).toLocaleString([], {
-                  ...(new Date(entry.time).toDateString() === new Date().toDateString()
-                    ? {}
-                    : { month: "short", day: "numeric", year: "numeric" }),
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </time>
-            )}
-            <CopyButton getText={() => entry.text} />
-            {reuse && entry.type === "user" && !!entry.text.trim() && (
-              <button
-                className="icon"
-                aria-label="Reuse prompt"
-                title="Reuse prompt"
-                onClick={() => reuse(entry)}
-              >
-                <CornerUpLeft />
-              </button>
-            )}
-          </div>
-        </article>
+        </ChatMessage>
       );
   }
 });

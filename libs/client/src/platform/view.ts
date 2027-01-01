@@ -37,6 +37,7 @@ export interface InstallProgress {
 export type MarkdownSave = "saved" | "canceled" | "failed";
 
 export interface Native {
+  zoom?: import("./platform").Platform["zoom"];
   runningWork?(running: boolean): void;
   updates?: import("./platform").Platform["updates"];
   notifications?: import("./platform").Platform["notifications"];

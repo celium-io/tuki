@@ -22,6 +22,7 @@ impl Hub {
     pub(in crate::runtime) async fn start_app_turn(
         self: &Arc<Self>,
         target: AppTarget,
+        key: super::ChatKey,
         message: Message,
     ) -> Result<()> {
         let Message {
@@ -51,6 +52,7 @@ impl Hub {
             .store
             .app(AppOperation::Chat {
                 target: target.clone(),
+                conversation: key.1.clone(),
                 before: None,
                 selection: selection.clone(),
                 revision: Some(revision),
@@ -73,6 +75,7 @@ impl Hub {
         }
         let id = uuid();
         let exchange = AppExchange {
+            conversation: key.1.clone(),
             id: id.clone(),
             question: text.clone(),
             answer: String::new(),
@@ -93,17 +96,41 @@ impl Hub {
         data.require_lab(LabFeature::Apps)?;
         let selected =
             Selection::resolve(&self.app, &data.agents, &exchange.agent, &exchange.model)?;
-        if let Some(t) = data.app_chats.get_mut(&app)
+        if let Some(t) = data.app_chats.get_mut(&key)
             && t.published == published
             && !t.expire(Instant::now())
             && !matches!(t.state, State::Failed(_))
         {
             return Err("Finish the current app request first.".into());
         }
+        // Keep parallel sessions bounded, even when clients supply fresh chat IDs.
+        if !data.app_chats.contains_key(&key)
+            && data
+                .app_chats
+                .keys()
+                .filter(|(owner, _)| owner == &app)
+                .count()
+                >= 8
+        {
+            let failed = data
+                .app_chats
+                .iter()
+                .find(|((owner, _), t)| {
+                    owner == &app
+                        && (t.published != published || matches!(t.state, State::Failed(_)))
+                })
+                .map(|(k, _)| k.clone());
+            if let Some(old) = failed {
+                data.app_chats.remove(&old);
+            } else {
+                return Err("Finish an active chat in this app first.".into());
+            }
+        }
         data.app_chats.insert(
-            app.clone(),
+            key.clone(),
             Turn {
                 agent: exchange.agent.clone(),
+                model: exchange.model.clone(),
                 id: id.clone(),
                 published,
                 question: text,
@@ -125,7 +152,7 @@ impl Hub {
                 Ok(prepared) => {
                     {
                         let mut data = hub.data.lock().await;
-                        let Some(current) = data.app_chats.get_mut(&app).filter(|t| t.id == id)
+                        let Some(current) = data.app_chats.get_mut(&key).filter(|t| t.id == id)
                         else {
                             return;
                         };
@@ -158,7 +185,7 @@ impl Hub {
                     "Request failed. Check your selection and permissions before trying again.",
                 )),
             };
-            hub.finish_app_turn(&app, &id, next).await;
+            hub.finish_app_turn(&key, &id, next).await;
         });
 
         Ok(())
