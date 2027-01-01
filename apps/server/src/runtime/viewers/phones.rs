@@ -377,6 +377,7 @@ pub(in crate::runtime) fn allowed(
         | Cmd::VisibleThreads { .. }
         | Cmd::WatchThread { .. }
         | Cmd::LoadHistory { .. }
+        | Cmd::SearchThreads { .. }
         | Cmd::RegisterPush { .. }
         | Cmd::Phones {
             action: PhoneAction::Forget,
