@@ -404,7 +404,7 @@ kbd {
   gap: 4px;
 }
 .brand img {
-  width: 26px;
+  display: block;
 }
 .brand .icon {
   margin-left: auto;

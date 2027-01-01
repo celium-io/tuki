@@ -63,6 +63,7 @@ import { usePreferences, useProjectLabel } from "../preferences/store";
 import { useEnabledFeatures, type WorkspaceView } from "../preferences/lab";
 import { useChats, useChatActions } from "../chat/store";
 import logo from "../marks/tuki.svg";
+import smallLogo from "../marks/tuki-small.svg";
 import { UpdateButton } from "./DesktopUpdates";
 import { ViewerEdits } from "../host/HostSwitcher";
 import { IconButton } from "./IconButton";
@@ -885,7 +886,10 @@ export const Sidebar = memo(function Sidebar({
         />
       )}
       <div className="brand">
-        <img src={logo} alt="" />
+        <picture>
+          <source media="(max-resolution: 1.5dppx)" srcSet={smallLogo} />
+          <img src={logo} alt="" width="26" height="26" />
+        </picture>
         tuki
         {onClose && <IconButton icon={X} title="Close sidebar" run={onClose} />}
       </div>

@@ -20,8 +20,9 @@ import {
 import { z } from "zod";
 import { webLink } from "@tuki/client/shared/webLink";
 import type { MarkdownSave } from "@tuki/client/shared/view";
-import icon from "./tuki.png?asset";
-import trayIcon from "./tray.png?asset";
+import pngIcon from "./tuki.png?asset";
+import smallIcon from "./tray.png?asset";
+import windowsIcon from "./tuki.ico?asset&asarUnpack";
 
 import { waitingIcon } from "./waitingIcon";
 import { installTextMenu } from "./text-menu";
@@ -43,6 +44,9 @@ import { installDictation } from "./dictation";
 import { openRecorder, recorderScheme } from "./recorder";
 import { installBackups, startBackups } from "./backups";
 import { mainFrameHandler } from "./main-frame";
+
+const icon = process.platform === "win32" ? windowsIcon : pngIcon;
+const trayIcon = process.platform === "win32" ? windowsIcon : smallIcon;
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "tuki-visual", privileges: { standard: true, secure: true } },
