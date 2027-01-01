@@ -172,6 +172,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
+- Stacking commit actions hid the diagnostic after expanding **Show output** in a short split. A visible element can still be clipped by its scroll container. In the [failed commit story](../../../libs/client/src/workspace/WorkspacePanel.stories.tsx), compare the bottom of the first diagnostic with the alert boundary.
+
 - A collapsed conflict list once authorized replacing a different edit from the one previewed. In the [merge journey](../../../e2e/conversations/merge-conflicts.spec.ts), save a second version before expanding and restore the first before confirming. Check disk and index bytes, then refresh and retry. In the [socket tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), reject the stale preview for every choice, including deletion. Run the merge mutation.
 - In the [paired commit draft test](../../../e2e/pairing/workspace.spec.ts), start in **No Project**, then wait for the intended project path before opening **Changes**. Pairing can already show that path. A late switch can close the panel before the test enters a commit message.
 - A path-only Stage fixture failed to parse before the phone access check ran. Build [permission cases](../../../apps/server/src/runtime/viewers/phones/tests.rs) with typed actions so new required fields break the build. Test malformed requests separately over the socket and run the server unit tests as well as the paired workspace journey.

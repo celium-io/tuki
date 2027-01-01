@@ -1,5 +1,5 @@
 import "./preferences.css";
-import { expect, fn, waitFor } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { SuggestionSettings } from "./SuggestionSettings";
 import { usePreferences } from "./store";
@@ -70,6 +70,8 @@ export const ModelChoices = meta.story({
   beforeEach: () => suggestionModels(),
   play: async ({ canvas, userEvent }) => {
     const setting = canvas.getByLabelText(/^Suggest next prompt/);
+    const git = canvas.getByLabelText(/^Suggest commit and pull request text/);
+    await expect(git).toHaveDisplayValue("Thread agent and model");
     await expect(setting).toHaveDisplayValue("Agent’s own");
     await expect(canvas.getByText(/Tuki sends it your last three messages/)).toBeVisible();
     const options = Array.from(setting.querySelectorAll("option"), (o) => o.textContent);
@@ -82,7 +84,7 @@ export const ModelChoices = meta.story({
       "Open a thread to load models",
     ]);
     await expect(
-      canvas.getByRole("option", { name: "Open a thread to load models" }),
+      within(setting).getByRole("option", { name: "Open a thread to load models" }),
     ).toBeDisabled();
     await userEvent.selectOptions(setting, "Haiku 5.5 (recommended)");
     const promptSuggestions = { mode: "model", provider: "claude", model: "haiku 5.5" } as const;
@@ -92,6 +94,15 @@ export const ModelChoices = meta.story({
     });
     usePreferences.setState({ promptSuggestions });
     await waitFor(() => expect(setting).toHaveDisplayValue("Haiku 5.5 (recommended)"));
+    await userEvent.selectOptions(git, "Sonnet 5.5");
+    const gitSuggestions = { mode: "model", provider: "claude", model: "sonnet 5.5" } as const;
+    await expect(window.tuki.remote.request).toHaveBeenLastCalledWith({
+      type: "preferences",
+      changes: { gitSuggestions },
+    });
+    usePreferences.setState({ gitSuggestions });
+    await waitFor(() => expect(git).toHaveDisplayValue("Sonnet 5.5"));
+    await expect(setting).toHaveDisplayValue("Haiku 5.5 (recommended)");
   },
 });
 

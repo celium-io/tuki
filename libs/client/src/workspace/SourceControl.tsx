@@ -74,6 +74,7 @@ export function Commit({ target, page, message, setMessage, busy, run }: CommitP
           onChange={(event) => setMessage(event.target.value)}
         />
       </label>
+      {tooLong && <p role="alert">Use at most 8,000 characters.</p>}
       {target && (
         <GitSuggest
           key={JSON.stringify([target, snapshot])}
@@ -85,7 +86,6 @@ export function Commit({ target, page, message, setMessage, busy, run }: CommitP
           }}
         />
       )}
-      {tooLong && <p role="alert">Use at most 8,000 characters.</p>}
       <Dialog.Root key={snapshot}>
         <Dialog.Trigger
           className="primary-btn"

@@ -186,11 +186,20 @@
   min-width: 0;
 }
 .ws-commit {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   flex: none;
   gap: 7px;
   padding: 10px;
   border-bottom: 1px solid var(--line);
+}
+.ws-commit > .primary-btn {
+  flex: auto;
+}
+.ws-commit > p,
+.ws-commit label {
+  flex-basis: 100%;
+  min-width: 0;
 }
 .ws-commit label {
   display: grid;
@@ -258,6 +267,7 @@
   padding-bottom: 6px;
 }
 .ws-feedback:has(details[open]) {
+  min-height: min(8em, 24%);
   max-height: 45vh;
 }
 .ws-feedback[role="alert"] {

@@ -18,6 +18,8 @@ const confirmations = new Map([
   ["workspace-files-and-changes--remove-diff-comment", "Remove comment"],
   ["workspace-worktrees--removal-confirmation", "Remove checkout"],
   ["workspace-files-and-changes--commit-confirmation", "Confirm commit"],
+  ["workspace-git-suggestions--review", "Send to model"],
+  ["workspace-git-suggestions--suggested-text", "Use suggestion"],
   ["workspace-scheduled-tasks--delete-confirmation", "Confirm deletion"],
   ["workspace-prompt-tools--review-stash-deletion", "Delete"],
   ["workspace-pinned-phrases--delete-confirmation", "Delete"],
@@ -32,6 +34,7 @@ const confirmations = new Map([
 ]);
 
 const phoneControls = new Set([
+  "workspace-git-suggestions--suggested-text",
   "workspace-client--review-queue",
   "workspace-files-and-changes--html-link",
   "chat-reply-suggestions--retry",
