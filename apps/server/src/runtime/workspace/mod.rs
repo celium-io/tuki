@@ -439,17 +439,22 @@ pub(super) async fn apply_git(
             .await?;
         }
         GitAction::Commit { message, .. } => {
-            git::execute(
-                &root,
-                &["commit", "--quiet", "-m", message.trim()],
-                None,
-                viewer.role.phone().is_none(),
-            )
-            .await?;
+            commit(&root, message, viewer.role.phone().is_none()).await?;
         }
         _ => unreachable!("stage and discard already handled"),
     }
     Ok(None)
+}
+
+async fn commit(root: &Path, message: &str, details: bool) -> Result<()> {
+    git::execute(
+        root,
+        &["commit", "--quiet", "-m", message.trim()],
+        None,
+        details,
+    )
+    .await?;
+    Ok(())
 }
 
 async fn review_checkout(root: &Path) -> Result<String> {
