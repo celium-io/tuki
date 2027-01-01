@@ -41,7 +41,7 @@ import { useWorkspaceRefresh } from "../workspace/useWorkspaceRefresh";
 import { useReadingPosition } from "./useReadingPosition";
 
 interface ResultActions {
-  onReview?: () => void;
+  onReview?: (turn?: string) => void;
   onOpenFiles?: () => void;
   onRunProject?: () => void;
 }
@@ -79,21 +79,37 @@ function GitReview({ root, open }: { root: string; open: () => void }) {
 
 function WorkResult({
   result,
+  turn,
   root,
   onReview,
   onOpenFiles,
   onRunProject,
-}: ResultActions & { result: EditResult; root: string }) {
+}: ResultActions & {
+  result?: EditResult;
+  turn?: import("@tuki/protocol").TurnSummary;
+  root: string;
+}) {
   return (
     <section className="work-result" aria-label="Work summary">
-      <strong>{result.partial ? "Partial work" : "Agent edits"}</strong>{" "}
-      {result.files > 0
-        ? (result.incomplete ? "At least " : "") +
-          result.files +
-          (result.files === 1 ? " file reported" : " files reported")
-        : "File count unavailable"}
+      <strong>{result?.partial ? "Partial work" : turn ? "Last turn" : "Agent edits"}</strong>{" "}
+      {turn
+        ? turn.incomplete
+          ? "Some files were skipped."
+          : null
+        : result && result.files > 0
+          ? (result.incomplete ? "At least " : "") +
+            result.files +
+            (result.files === 1 ? " file reported" : " files reported")
+          : "File count unavailable"}
       <div className="row">
-        {onReview && <GitReview root={root} open={onReview} />}
+        {onReview &&
+          (turn ? (
+            <button type="button" className="text-action" onClick={() => onReview(turn.id)}>
+              Review changes ({turn.files} {turn.files === 1 ? "file" : "files"})
+            </button>
+          ) : (
+            <GitReview root={root} open={() => onReview()} />
+          ))}
         {onOpenFiles && (
           <button type="button" className="text-action" onClick={onOpenFiles}>
             Open files
@@ -638,12 +654,13 @@ export function Chat({
   }, [onSideChat]);
   const agent = useAgents((s) => s.all.find((a) => a.enabled && a.id === thread.provider)?.name);
   const folder = useFolder(thread.workspace);
-  const result =
-    !secondary &&
-    !thread.sideChat &&
-    !thread.archived &&
-    !busy(chat) &&
-    chat.entries.at(-1)?.editResult;
+  const last =
+    !secondary && !thread.sideChat && !thread.archived && !busy(chat) && chat.entries.at(-1);
+  const result = last ? last.editResult : undefined;
+  const turn =
+    host.platform.capabilities.manageHost && last && last.turnChanges?.files
+      ? last.turnChanges
+      : undefined;
   const empty = !thread.sideChat && chat.entries.length === 0 && !startingFirstSend(chat);
   const [suggestions, chooseSuggestions] = useState<ReplyList>();
   const canChoose = !secondary && !thread.sideChat && !thread.archived;
@@ -710,8 +727,9 @@ export function Chat({
           visible={visible}
           sent={sent}
           result={
-            result ? (
+            result || turn ? (
               <WorkResult
+                turn={turn}
                 key={thread.workspace}
                 result={result}
                 root={thread.workspace}
