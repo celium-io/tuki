@@ -542,6 +542,41 @@ body:has(
 .bp-feedback footer .bp-add {
   color: var(--accent);
 }
+.bp-feedback .bp-switch {
+  color: var(--accent);
+  padding: 6px;
+}
+.bp-details {
+  max-width: min(76vw, 52ch);
+  margin-bottom: 12px;
+}
+.bp-details code {
+  display: block;
+  max-height: 6em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: 6px;
+}
+.bp-feedback .bp-details button {
+  color: var(--accent);
+  padding: 6px 0;
+}
+.bp-comments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block: 8px 12px;
+}
+.bp-feedback .bp-comments button {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+}
+.bp-comments button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--hover);
+  outline: 1px solid currentColor;
+}
 .bp-feedback .bp-pick {
   display: block;
   position: relative;
