@@ -2,6 +2,7 @@ import type {
   BrowserCommand,
   BrowserEvent,
   BrowserInspection,
+  BrowserDetailRequest,
   BrowserShot,
   BrowserState,
   FrameHeader,
@@ -289,8 +290,14 @@ export class BrowserClient {
     });
   }
 
-  element(tab: string, x: number, y: number): Promise<BrowserInspection> {
-    return this.inspect({ type: "inspectElement", id: tab, x, y }, (event) => {
+  element(
+    tab: string,
+    x: number,
+    y: number,
+    prepare = false,
+    detail?: BrowserDetailRequest,
+  ): Promise<BrowserInspection> {
+    return this.inspect({ type: "inspectElement", id: tab, x, y, prepare, detail }, (event) => {
       if (event.type !== "element") throw new Error("Missing element.");
       return event.inspection;
     });

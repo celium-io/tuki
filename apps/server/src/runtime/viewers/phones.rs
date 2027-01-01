@@ -375,6 +375,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         | Cmd::VisibleThreads { .. }
         | Cmd::WatchThread { .. }
         | Cmd::LoadHistory { .. }
+        | Cmd::SearchThreads { .. }
         | Cmd::RegisterPush { .. }
         | Cmd::Phones {
             action: PhoneAction::Forget,

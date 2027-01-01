@@ -169,6 +169,7 @@ pub enum AppOperation {
         change: AppChange,
     },
     Chat {
+        conversation: Option<String>,
         target: tuki_protocol::AppTarget,
         before: Option<String>,
         selection: Vec<tuki_protocol::AppRowKey>,
@@ -208,6 +209,7 @@ pub enum AppResult {
     Receipt(tuki_protocol::AppReceipt),
     Settings(app_writes::Settings),
     Chat {
+        conversations: Vec<tuki_protocol::AppConversation>,
         settings: app_writes::Settings,
         history: Vec<tuki_protocol::AppExchange>,
     },
