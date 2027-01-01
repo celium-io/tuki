@@ -760,6 +760,7 @@ impl Data {
             }
         }
         if value["labApps"] != true {
+            self.source_access = Default::default();
             self.app_chats.clear();
             self.app_builder = None;
         }

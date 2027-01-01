@@ -1,4 +1,5 @@
-import type { Workflow } from "@tuki/protocol";
+import { accepts, localOptions } from "../preferences/notificationOptions";
+import type { ThreadAlert, Workflow } from "@tuki/protocol";
 import { isWaiting, waitingWorkflows } from "../model/attention";
 import type { Thread } from "../model/model";
 import type { Platform } from "../platform/platform";
@@ -45,7 +46,7 @@ export function threadAlert(
     visible ||
     next.transient ||
     next.archived ||
-    next.sideChat ||
+    (next.sideChat && !localOptions(mode, previewMode()).sideChats) ||
     (mode !== "all" && mode !== "attention")
   )
     return;
@@ -66,11 +67,15 @@ export function notifyWorkflows(
   label?: (path: string) => string,
 ) {
   if (!native || !["attention", "all"].includes(alertMode())) return;
+  const options = localOptions(alertMode(), previewMode());
+  if (!options.approvals) return;
   for (const { gate, workspace, title } of waitingWorkflows(next)) {
     if (isWaiting(previous, gate)) continue;
-    void native.show(gate, "workflow", notificationContext(workspace, title, label)).catch(() => {
-      /* The window may already be closed. */
-    });
+    void native
+      .show(gate, "workflow", notificationContext(workspace, title, label), !options.sound)
+      .catch(() => {
+        /* The window may already be closed. */
+      });
   }
 }
 
@@ -93,9 +98,42 @@ export function notifyThread(
       !!document.querySelector('.center[data-host=""] .composer')?.checkVisibility(),
   );
   if (!kind) return;
+  const options = localOptions(mode, previewMode());
+  if (kind === "completed" ? !options.finished : !options.approvals && !options.questions) return;
+  show(native, next, kind, !options.sound, label);
+}
+
+export async function notifyEvent(
+  platform: Platform,
+  event: ThreadAlert,
+  next: Thread,
+  label: (path: string) => string,
+) {
+  const native = platform.notifications;
+  const mode = alertMode();
+  if (!["all", "attention"].includes(mode) || next.archived || next.transient) return;
+  if (!native && (typeof Notification === "undefined" || Notification.permission !== "granted"))
+    return;
+  if (!accepts(localOptions(mode, previewMode()), event.kind, next.sideChat)) return;
+  // Local browser windows and Electron share one claim on the host. Never retry
+  // a lost reply: a different viewer may already have displayed this event.
+  if (!(await platform.remote.request({ type: "claimAlert", id: event.id }))) return;
+  const current = alertMode();
+  const options = localOptions(current, previewMode());
+  if (current === "off" || !accepts(options, event.kind, next.sideChat)) return;
+  show(native, next, event.kind, !options.sound, label);
+}
+
+function show(
+  native: Platform["notifications"],
+  next: Thread,
+  kind: ThreadAlert["kind"] | "attention",
+  silent: boolean,
+  label?: (path: string) => string,
+) {
   const context = notificationContext(next.workspace, next.title, label);
   if (native) {
-    void native.show(next.id, kind, context).catch(() => {
+    void native.show(next.id, kind, context, silent).catch(() => {
       /* The window may already be closed. */
     });
     return;
@@ -103,7 +141,14 @@ export function notifyThread(
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
   try {
     const alert = new Notification(context ?? "Tuki", {
-      body: kind === "attention" ? "A thread needs your attention." : "A turn finished.",
+      body: {
+        attention: "A thread needs your attention.",
+        approval: "Approval needed.",
+        question: "A question needs your answer.",
+        completed: "A turn finished.",
+        failure: "A turn failed.",
+      }[kind],
+      silent,
       tag: "tuki-" + next.id,
     });
     alert.onclick = () => {

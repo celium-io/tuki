@@ -110,6 +110,9 @@ type ChildTranscriptItem = SavedMetadata &
 type Content =
   | ({
       type: "user";
+      automated?: boolean;
+      promptChanged?: boolean;
+      taskId?: string;
       continuation?: boolean;
       wakeId?: string;
       delegationNotice?: "question" | "completion";

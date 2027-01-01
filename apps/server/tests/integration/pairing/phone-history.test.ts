@@ -195,4 +195,49 @@ test("a phone can search archived side chats on another project without receivin
       { threadId: side, source: { kind: "message", position: 5001 }, excerpt: "North ridge trail" },
     ],
   });
+  const open = {
+    type: "thread",
+    threadId: side,
+    action: { type: "selectMessage", position: 5001, excerpt: "North ridge trail", archived: true },
+  } as const;
+  await assert.rejects(
+    phone.request({ ...open, action: { ...open.action, excerpt: "Different text" } }),
+    /message changed/i,
+  );
+  await assert.rejects(
+    phone.request({ ...open, action: { ...open.action, archived: false } }),
+    /message changed/i,
+  );
+  assert.equal(phone.views.at(-1)?.selected, local);
+  const start = phone.views.length;
+  await phone.request(open);
+  const windows = phone.views
+    .slice(start)
+    .flatMap((v) => (v.selected === side && v.entries ? [v.entries] : []));
+  assert.equal(windows.length, 1);
+  const window = windows[0]!;
+  assert.equal(window.later, true);
+  assert.equal(window.start, 4951);
+  assert.equal(window.changed.length, 100);
+  const target = window.changed[50]?.[1];
+  assert.equal(target?.type, "user");
+  assert.equal(target.text, "North ridge trail");
+  const size = Buffer.byteLength(JSON.stringify(window));
+  t.diagnostic("10,000 entries, phone search window " + size + " bytes");
+  assert.ok(size < 20000);
+  await phone.request({ type: "loadHistory", threadId: side, before: 4951, all: false });
+  const last = () => phone.views.findLast((v) => v.selected === side && v.entries)?.entries;
+  await t.waitFor(() => assert.equal(last()?.start, 4851));
+  assert.equal(last()?.changed.length, 100);
+  await phone.request({ type: "thread", threadId: side, action: { type: "selectThread" } });
+  await t.waitFor(() => assert.equal(last()?.start, 9900));
+  assert.equal(last()?.later, undefined);
+  assert.equal(last()?.length, 100);
+  assert.ok(desktop.views.every((v) => v.selected !== side || !v.entries?.later));
+  await phone.request({ ...open, action: { ...open.action, position: 3, excerpt: "Update 3" } });
+  assert.equal(last()?.start, 0);
+  assert.equal(last()?.later, true);
+  await phone.request({ type: "loadHistory", threadId: side, before: 0, all: true });
+  await t.waitFor(() => assert.equal(last()?.length, 10000));
+  assert.equal(last()?.later, undefined);
 });

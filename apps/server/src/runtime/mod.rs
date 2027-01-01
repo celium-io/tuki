@@ -1,5 +1,6 @@
 //! Shared state and coordination for long-lived sessions and independent viewers.
 mod agents;
+mod alerts;
 mod apps;
 pub(crate) mod attachments;
 mod automation;
@@ -116,6 +117,7 @@ impl Drop for RemoteTask {
 struct Data {
     jobs: Arc<Jobs>,
     apps_revision: String,
+    source_access: Arc<()>,
     app_builder: Option<apps::BuilderTurn>,
     app_chats: HashMap<apps::ChatKey, apps::Turn>,
     resource_revision: String,
@@ -145,7 +147,8 @@ struct Data {
     models: session_options::ModelCatalog,
     predictions: predictions::Pace,
     // A selection survives hiding the window. Only rendered conversations count as read.
-    visible: Vec<(std::sync::Weak<()>, Vec<String>)>,
+    visible: Vec<(std::sync::Weak<()>, Vec<String>, bool)>,
+    alerts: alerts::Alerts,
     // The last sign-in and limits each agent reported, by provider and project.
     accounts: HashMap<(String, String), Value>,
     agent_accounts: std::collections::BTreeMap<String, accounts::AgentAccount>,
@@ -318,7 +321,7 @@ impl Hub {
         self.changed.send_modify(|seq| *seq += 1)
     }
     async fn receive(
-        &self,
+        self: &Arc<Self>,
         id: &str,
         generation: u64,
         event: tuki_protocol::ServerMessage,
@@ -336,7 +339,7 @@ impl Hub {
             return Ok(());
         }
         let finished_unseen = t.ends_user_turn(&event)
-            && !d.visible.iter().any(|(viewer, threads)| {
+            && !d.visible.iter().any(|(viewer, threads, _)| {
                 viewer.strong_count() > 0 && threads.iter().any(|thread| thread == id)
             });
         if !t.chat.pending_session_changes.is_empty() && d.session_event(id, &event)? {
@@ -345,16 +348,25 @@ impl Hub {
         }
         let t = d.thread(id)?;
         let applied = matches!(&event, Event::Rewound { .. });
+        use tuki_protocol::AlertKind;
         let notification = match &event {
-            Event::Question { .. } | Event::Permission { .. } => Some(true),
+            Event::Question { .. } => Some(AlertKind::Question),
+            Event::Permission { .. } => Some(AlertKind::Approval),
             Event::TurnEnded { stop_reason }
                 if t.chat.status == tuki_protocol::ThreadStatus::Working
                     && stop_reason == "end_turn"
                     && t.meta.fields["pendingSession"]["type"] != "import" =>
             {
-                Some(false)
+                Some(AlertKind::Completed)
             }
+            _ if t.ends_user_turn(&event) => Some(AlertKind::Failure),
             _ => None,
+        };
+        // receive() may immediately drain the queue and append the next user row.
+        let last_position = if notification == Some(AlertKind::Completed) {
+            t.entries.last().map(|entry| entry.position)
+        } else {
+            None
         };
         let rewind = applied
             || matches!(&event, Event::RewindComplete)
@@ -444,13 +456,21 @@ impl Hub {
             }
             return Err(error);
         }
-        if notification == Some(false) {
-            d.thread(id)?.completed_turn = Some(uuid());
+        let thread = d.thread(id)?;
+        let alert = notification.and_then(|kind| thread.alert(kind, last_position));
+        if let Some(event) = &alert {
+            if event.kind == AlertKind::Completed {
+                thread.completed_turn = Some(event.id.clone());
+            }
+            d.alerts.record(event.clone());
         }
         drop(d);
         self.notify();
-        if let (Some(phones), Some(approval)) = (&self.phones, notification) {
-            phones.notify(id, approval);
+        if let (Some(phones), Some(event)) = (&self.phones, alert) {
+            if event.kind != AlertKind::Failure {
+                phones.notify(id, event.kind != AlertKind::Completed);
+            }
+            phones.notify_web(self, event);
         }
         Ok(())
     }
