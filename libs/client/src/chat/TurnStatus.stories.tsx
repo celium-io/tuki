@@ -144,6 +144,29 @@ function prepareCheckpointConversation() {
   return original;
 }
 
+export const ForkWorktree = meta.story({
+  render: () => <CurrentConversation />,
+  play: async ({ userEvent, canvas }) => {
+    prepareCheckpointConversation();
+    request.mockResolvedValueOnce({
+      bases: [{ name: "refs/heads/main", commit: "b37ad482".repeat(5) }],
+      checkouts: [],
+      canMoveDraft: false,
+    });
+    await userEvent.click(await canvas.findByRole("button", { name: "Fork from here" }));
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "Fork from here?" }),
+    );
+    await userEvent.selectOptions(dialog.getByLabelText("Fork location"), "worktree");
+    const confirm = dialog.getByRole("button", { name: "Fork from here" });
+    await expect(confirm).toBeDisabled();
+    await userEvent.type(await dialog.findByLabelText("New branch"), "alternate-trail");
+    await expect(dialog.getByLabelText("Start from")).toHaveDisplayValue(/main.*b37ad482/);
+    await expect(confirm).toBeEnabled();
+    await expect(request).toHaveBeenCalledTimes(1);
+  },
+});
+
 export const EditEarlierMessage = meta.story({
   render: () => <CurrentConversation />,
   play: async ({ userEvent, mount }) => {

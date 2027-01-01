@@ -35,7 +35,8 @@ impl GitJob {
                 job,
                 "Git cancelled. Remote branches may have updated. Check the checkout before retrying.",
             ),
-            Cmd::Git {
+            Cmd::Publish { job, .. }
+            | Cmd::Git {
                 action: GitAction::Commit { job, .. },
                 ..
             }
@@ -435,7 +436,7 @@ pub(super) async fn session(
                         }
                         continue;
                     }
-                    Ok(Cmd::Git { .. } | Cmd::Repository { .. }) if git_job.is_some() => {
+                    Ok(Cmd::Git { .. } | Cmd::Publish { .. } | Cmd::Repository { .. }) if git_job.is_some() => {
                         let busy = json!({"id":req["id"],"error":crate::runtime::workspace::GitBusy.to_string()});
                         if !send(&mut ws, busy).await { break }
                         continue;

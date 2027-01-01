@@ -268,6 +268,10 @@ workspace_replies! {
     UntrackRepository: Vec<TrackedRepository>,
     #[ts(as = "CheckpointReplies")]
     CodeCheckpoints: CheckpointReply,
+    ReviewPublish: PublishReview,
+    Publish: PublishResult,
+    ReviewSuggestion: GitSuggestionReview,
+    SuggestGit: GitSuggestion,
     #[ts(as = "GithubReplies")]
     Github: Box<GithubReply>,
     DraftIssue: String,

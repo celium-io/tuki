@@ -251,6 +251,32 @@ pub enum WorkspaceCommand {
         root: String,
         action: CheckpointAction,
     },
+    ReviewSuggestion {
+        thread_id: String,
+        #[ts(optional)]
+        tracked_id: Option<String>,
+    },
+    SuggestGit {
+        thread_id: String,
+        #[ts(optional)]
+        tracked_id: Option<String>,
+        revision: String,
+        kind: GitSuggestionKind,
+    },
+    ReviewPublish {
+        thread_id: String,
+        #[ts(optional)]
+        tracked_id: Option<String>,
+        snapshot: String,
+    },
+    Publish {
+        thread_id: String,
+        #[ts(optional)]
+        tracked_id: Option<String>,
+        plan: Box<PublishPlan>,
+        #[ts(optional)]
+        job: Option<String>,
+    },
     Github {
         #[ts(optional)]
         tracked_id: Option<String>,

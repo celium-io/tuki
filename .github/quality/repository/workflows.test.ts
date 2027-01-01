@@ -446,7 +446,27 @@ test("Verify requires every scheduled group and the repository checks", async ()
 test("merge-ready rejects missing, failed or cancelled checks and allows only planned skips", async () => {
   const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
   const ready = jobs["merge-ready"];
-  assert.equal(ready.if, "always()");
+  const runGate = new Function("github", "always", "cancelled", "return " + ready.if);
+  for (const event_name of [
+    "push",
+    "pull_request",
+    "merge_group",
+    "schedule",
+    "workflow_dispatch",
+    "release",
+  ]) {
+    for (const cancelled of [true, false]) {
+      assert.equal(
+        runGate(
+          { event_name },
+          () => true,
+          () => cancelled,
+        ),
+        event_name !== "push" || !cancelled,
+        event_name,
+      );
+    }
+  }
   assert.deepEqual(ready.needs, ["plan", "verify", "coverage", "mutations", "mutation-cases"]);
   const gate = ready.steps[0]!;
   assert.equal(gate.run, 'test "$READY" = true');

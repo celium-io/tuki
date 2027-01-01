@@ -20,6 +20,11 @@ pub(in crate::runtime) async fn origin(root: &str) -> Result<String> {
     .await
     .map_err(|_| INVALID)?;
     let value = raw.trim_end_matches(['\n', '\r']);
+    repository_name(value)
+}
+
+pub(super) fn repository_name(value: &str) -> Result<String> {
+    const INVALID: &str = "Choose a single GitHub destination without credentials.";
     let slug = [
         "https://github.com/",
         "git@github.com:",

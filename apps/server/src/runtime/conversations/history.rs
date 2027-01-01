@@ -2,31 +2,96 @@
 use crate::runtime::{
     ArchiveThreads, Data, Hub, OrganizeThreads, Remove, Result, Store, Thread, Viewer, json, now,
     string, uuid,
+    worktrees::{NewWorktree, Source},
 };
 use std::collections::{HashMap, HashSet};
-use tuki_protocol::MessageCheckpoint;
+use tuki_protocol::{ForkWorktree, MessageCheckpoint};
+
+impl Data {
+    fn fork_project(
+        &self,
+        viewer: &Viewer,
+        point: &MessageCheckpoint,
+        handoff: Option<i64>,
+        root: &str,
+    ) -> Result<&str> {
+        self.check(root)?;
+        let parent = self.source(Source {
+            selected: &viewer.selected,
+            id: &viewer.selected,
+            root,
+            tracked_id: None,
+        })?;
+        parent.review_fork(viewer, point, handoff)?;
+        parent.checkpoint_entry(point)?;
+        if parent.has_unsaved_entries() {
+            return Err("The conversation changed. Review the message again.".into());
+        }
+        self.worktree_project(root)
+    }
+}
 
 impl Hub {
+    pub(in crate::runtime) async fn fork_in_worktree(
+        &self,
+        viewer: &mut Viewer,
+        point: &MessageCheckpoint,
+        handoff: Option<i64>,
+        request: ForkWorktree,
+    ) -> Result<String> {
+        let project = {
+            let mut d = self.data.lock().await;
+            let project = d
+                .fork_project(viewer, point, handoff, &request.root)?
+                .to_owned();
+            d.thread(&viewer.selected)?.checkpoint_prompt(point)?;
+            project
+        };
+        let tree = NewWorktree::prepare(
+            &request.root,
+            project,
+            &request.branch,
+            &request.base.name,
+            Some(&request.base.commit),
+        )
+        .await?;
+        if self
+            .data
+            .lock()
+            .await
+            .fork_project(viewer, point, handoff, &request.root)?
+            != tree.project_id
+        {
+            return Err("The project changed. Review the worktree again.".into());
+        }
+        tree.add().await?;
+        let result = self
+            .fork_from_here(viewer, point, handoff, Some((&request.root, &tree)))
+            .await;
+        tree.finish(result).await
+    }
+
     pub(in crate::runtime) async fn fork_from_here(
         &self,
         viewer: &mut Viewer,
         point: &MessageCheckpoint,
         handoff: Option<i64>,
+        checkout: Option<(&str, &NewWorktree<'_>)>,
     ) -> Result<String> {
         let id = &viewer.selected;
-        let review = |viewer: &Viewer, t: &Thread| -> Result<()> {
-            viewer.check_connected()?;
-            t.require_owner(&viewer.connection)?;
-            t.require_fork(Some(&point.cursor_id))?;
-            if t.handoff_position() != handoff {
-                return Err("The checkpoint changed. Review the message again.".into());
+        let review = |viewer: &Viewer, d: &mut Data| -> Result<()> {
+            if let Some((root, tree)) = checkout {
+                if d.fork_project(viewer, point, handoff, root)? != tree.project_id {
+                    return Err("The project changed. Review the worktree again.".into());
+                }
+            } else {
+                d.thread(id)?.review_fork(viewer, point, handoff)?;
             }
             Ok(())
         };
         let mut d = self.data.lock().await;
-        let parent = d.thread(id)?;
-        review(viewer, parent)?;
-        let draft = parent.checkpoint_prompt(point)?;
+        review(viewer, &mut d)?;
+        let draft = d.thread(id)?.checkpoint_prompt(point)?;
         let mut fork = d.new_fork(id, Some(&point.cursor_id))?;
         let mut copies = None;
         if let Some(mut prompt) = draft {
@@ -38,13 +103,15 @@ impl Hub {
                         .await?,
                 );
                 d = self.data.lock().await;
-                let parent = d.thread(id)?;
-                review(viewer, parent)?;
-                parent.check_fork_after_copy(point, &fork.meta.workspace)?;
+                review(viewer, &mut d)?;
+                d.thread(id)?
+                    .check_fork_after_copy(point, &fork.meta.workspace)?;
             }
             fork.restore_prompt_draft(prompt);
         }
-        let fork_id = d.save_fork_thread(&self.store, id, fork).await?;
+        let fork_id = d
+            .save_fork_thread(&self.store, id, fork, checkout.map(|(_, tree)| tree))
+            .await?;
         if let Some(copies) = copies {
             copies.commit();
         }
@@ -53,6 +120,21 @@ impl Hub {
 }
 
 impl Thread {
+    fn review_fork(
+        &self,
+        viewer: &Viewer,
+        point: &MessageCheckpoint,
+        handoff: Option<i64>,
+    ) -> Result<()> {
+        viewer.check_connected()?;
+        self.require_owner(&viewer.connection)?;
+        self.require_fork(Some(&point.cursor_id))?;
+        if self.handoff_position() != handoff {
+            return Err("The checkpoint changed. Review the message again.".into());
+        }
+        Ok(())
+    }
+
     fn check_fork_after_copy(&self, point: &MessageCheckpoint, workspace: &str) -> Result<()> {
         if self.meta.workspace != workspace {
             return Err("The folder changed. Review the message again.".into());
@@ -658,9 +740,24 @@ impl Data {
         &mut self,
         store: &Store,
         id: &str,
-        fork: Thread,
+        mut fork: Thread,
+        checkout: Option<&NewWorktree<'_>>,
     ) -> Result<String> {
-        self.thread(id)?.save_fork(store, &fork).await?;
+        if let Some(tree) = checkout {
+            fork.meta.workspace.clone_from(&tree.path);
+            let parent = self.threads[id].meta.workspace.clone();
+            self.save_checkout(
+                store,
+                id,
+                json!(fork.meta),
+                Some(&parent),
+                Some(&tree.branch),
+                (fork.outbox_revision != 0).then(|| fork.saved_queue()),
+            )
+            .await?;
+        } else {
+            self.thread(id)?.save_fork(store, &fork).await?;
+        }
         let fork_id = fork.id();
         self.threads.insert(fork_id.clone(), fork);
         Ok(fork_id)
