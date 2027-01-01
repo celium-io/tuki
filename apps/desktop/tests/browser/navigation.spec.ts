@@ -66,7 +66,7 @@ test("MCP controls only the agent's own tabs and revocation cancels a pending re
     await page.keyboard.press("Control+t");
     await expect(page.getByLabel("Browser address")).toBeVisible();
     await page.keyboard.press("Control+Comma");
-    await button("Agent access").click();
+    await button("Permissions").click();
     const access = page.getByLabel("Browser control for this session");
     await access.click();
     await expect(access).toBeChecked();
@@ -97,7 +97,7 @@ test("MCP controls only the agent's own tabs and revocation cancels a pending re
     await agentTabs.last().click();
     await expect(page.getByLabel("Browser address")).toHaveValue(url + "/hold");
     await page.keyboard.press("Control+Comma");
-    await button("Agent access").click();
+    await button("Permissions").click();
     await access.click();
     await expect(access).not.toBeChecked();
     await page.keyboard.press("Escape");

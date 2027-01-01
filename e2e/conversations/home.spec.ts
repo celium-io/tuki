@@ -17,6 +17,7 @@ const home = (page: Page) => page.locator(".shortcuts").getByRole("button", { na
 
 async function enable(page: Page) {
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
   await page.getByRole("switch", { name: "Home", exact: true }).click();
   await expect(page.getByRole("switch", { name: "Home", exact: true })).toBeChecked();
   await page.keyboard.press("Escape");
@@ -369,6 +370,7 @@ test("Home keeps drafts on the chosen host through a switch and revocation", asy
     await enable(desktop);
     const { invitation } = await studio.manage({ action: "inviteControl" });
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await desktop.getByLabel("This host’s name").fill("Desk");
     await button(desktop, "Save name").click();
     await desktop
@@ -623,6 +625,7 @@ test("the arrangement follows a keyboard, a touch screen and a restart", async (
     await home(reopened).click();
     await expect(headings(reopened)).toHaveText(shared);
     await reopened.keyboard.press("Control+Comma");
+    await reopened.getByRole("button", { name: "Lab", exact: true }).click();
     await reopened.getByRole("switch", { name: "Home", exact: true }).click();
     await reopened.keyboard.press("Escape");
     await expect(message(reopened)).toBeVisible();
@@ -671,6 +674,7 @@ test("workflow requests open the exact approval from Inbox, Home and desktop ale
   const desktop = await workspace.open(peer);
   await enable(desktop);
   await desktop.keyboard.press("Control+Comma");
+  await desktop.getByRole("button", { name: "Lab", exact: true }).click();
   await desktop.getByRole("switch", { name: "Workflows" }).click();
   await desktop.keyboard.press("Escape");
   await workspace.application.evaluate(({ Notification }) => {

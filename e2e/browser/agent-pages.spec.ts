@@ -34,7 +34,7 @@ for (const mode of ["native", "headless"]) {
   }) => {
     const desktop = await workspace.open(peer, { TUKI_BROWSER_HOST: mode });
     await desktop.keyboard.press("Control+Comma");
-    await desktop.getByRole("button", { name: "Agent access" }).click();
+    await desktop.getByRole("button", { name: "Permissions" }).click();
     const control = desktop.getByLabel("Browser control for this session");
     await control.click();
     await expect(control).toBeChecked();

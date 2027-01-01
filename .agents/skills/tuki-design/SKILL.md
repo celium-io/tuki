@@ -7,6 +7,22 @@ description: Design and review Tuki interfaces and branding. Use for workspace l
 
 Start with the nearest existing control and its [Storybook story](../../../DEVELOPMENT.md#storybook). Identify what the user needs to choose, what changes after the action and which state must stay visible.
 
+## Settings navigation
+
+Settings headings include scope hints. An exact text match for **Appearance** missed **Appearance Shared**. Match the heading by role and title prefix. For server-backed radio buttons, `check()` can inspect the state before the update arrives. Click and wait for both the checked state and the applied theme in the [desktop workspace test](../../../apps/desktop/tests/window/workspace.spec.ts).
+
+Use [settings page IDs](../../../libs/client/src/preferences/settingsPages.ts) for chat links with destinations such as `#settings/providers`. Links only open a page. Keep the destination local to this viewer and leave restricted viewers with readable text. Check the [chat journey](../../../e2e/conversations/readability.spec.ts) and search by control name in the [composer journey](../../../e2e/conversations/composer.spec.ts). A navigation callback once invalidated the memoized sidebar on each keystroke. Keep it stable and check neighboring thread reads in the Application story.
+
+Check the [Providers & accounts story](../../../libs/client/src/preferences/Accounts.stories.tsx) when changing row density. Two configured providers once pushed the install search below a short window. Keep the install search in view when **Add an agent** is expanded and verify the [320 px touch layout](../../../e2e/settings/lab.spec.ts) keeps Back and Search separate with 44 px targets.
+
+Keep thread creation in the workspace and project removal in the project menu. Settings once duplicated both, including a second **New thread** action in signed-out menus. Check the [account actions](../../../libs/client/src/preferences/AgentManagement.stories.tsx), [account-specific command](../../../e2e/agents/accounts.spec.ts) and [project menu](../../../e2e/settings/project-display.spec.ts) when changing these paths.
+
+Keep new thread defaults in **Threads** and live access in **Permissions**. Use the [same model menu](../../../libs/client/src/chat/ModelMenu.tsx) for chat and defaults. Check that picking a default leaves the active model unchanged and Escape returns to the settings control. A provider alone cannot select the model for a new conversation. Check both a [prepared draft](../../../apps/desktop/tests/settings/preferences.spec.ts) and the [first prompt to a cold agent](../../../apps/server/tests/integration/agents/agent-management.test.ts). The [project override story](../../../libs/client/src/preferences/Preferences.stories.tsx) checks that linked folders inherit the model and account together.
+
+Scheduled tasks and workflows also use `.prefs`. Compact settings controls once clipped the text in both editors because their selects kept the form padding and inherited a shorter height. Keep form sizing in [automation.css](../../../libs/client/src/automation/automation.css). Check the available text height in [New Task](../../../libs/client/src/automation/schedules/Schedules.stories.tsx) and compare the workflow editor against its existing screenshots.
+
+When moving **Back to chat**, move the [macOS title bar inset](../../../apps/desktop/src/renderer/titlebar.css) with it. Leaving the inset on the navigation list put the button under the window controls. Run the [window controls tests](../../../apps/desktop/tests/window/controls.spec.ts) to verify the button clears the first 40 pixels on both desktop layouts.
+
 ## Dialog focus
 
 Opening a review once focused the first trash button, so a second Enter erased a private comment. Focus the heading when the first control deletes work. In [plan comments](../../../e2e/conversations/plan-comments.spec.ts), repeat Enter, distinguish two notes on one step by name and description, then check focus after cancellation and removal. On a phone, Back should dismiss only the confirmation.

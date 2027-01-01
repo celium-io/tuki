@@ -650,7 +650,7 @@ test("managed names never choose paths, Git is opt-in and linking does not move 
   await assert.rejects(request({ ...command, root: context.directory }), /managed home/);
   await assert.rejects(request({ type: "addRoot", root: context.directory }), /managed home/);
   assert.equal(primary.views.at(-1)!.selected, source.selected);
-  await request({ type: "setProjectProvider", root: f.root, provider: "codex" });
+  await request({ type: "setProjectProvider", root: f.root, provider: "codex", model: "other" });
   const created = await createThread(t, {
     type: "newThread",
     root: other.path,
@@ -662,6 +662,7 @@ test("managed names never choose paths, Git is opt-in and linking does not move 
   assert.equal(folder(linked).id, f.id);
   assert.equal(folder(linked).kind, "linked");
   assert.equal(linked.threads[linked.selected]?.provider, "codex");
+  assert.equal(linked.threads[linked.selected]?.initialModel, "other");
   assert.equal(linked.threads[linked.selected]?.workspace, other.path);
   assert.equal(existsSync(join(other.path, ".git")), false);
   assert.equal(existsSync(join(other.path, ".tuki")), false);

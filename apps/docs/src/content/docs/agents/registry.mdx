@@ -9,10 +9,10 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 If you already use Claude Code or Codex, [check for a local installation](/agents/setup#choose-an-agent) first. Agents and installers can access your files and network. Only install software you trust.
 
-1. Open **Settings → Agent Providers**. Under **Add an agent**, search by name for agents on your computer or in the ACP Registry. If Tuki has no icon for an agent, you’ll see a dot beside its name.
+1. Open **Settings → Providers & accounts → Add an agent**. Search your computer and the ACP Registry by name. If Tuki has no icon for an agent, you’ll see a dot beside its name.
 2. Choose **Install**. In the Tuki review window, check the source, version and warnings before choosing **Trust and enable**. Press **Esc** to cancel. Tuki warns when a download has no publisher checksum and installs nothing if the checksum doesn't match.
 3. Follow the progress bar beside the provider. Downloads show a percentage when the size is known. If installation fails, check the error and choose **Try again**.
-4. Under **Your agents**, [sign in](/agents/setup#sign-in), then choose **New thread**.
+4. Under **Your agents**, [sign in](/agents/setup#sign-in). Close Settings and choose **New thread** in the sidebar. Pick the installed agent in the model picker.
 
 Claude Code and Codex can [keep several accounts](/agents/models#use-more-than-one-account). Other agents use one.
 
@@ -29,7 +29,7 @@ Pi's ACP adapter gets its own copy of Pi, separate from any Pi you installed you
 
 Finish work and choose **Thread menu → Disconnect agent** in each connected thread. Under **Add an agent**, choose **Refresh**. An available update adds an **Update** button beside the agent. Cancel the review to keep the current version. **Update** stays available.
 
-<GuideShot src="/images/agent-management.png" width={1460} height={368} alt="An installed agent’s menu with Automatic updates turned on." />
+<GuideShot src="/images/agent-management.png" width={1460} height={340} alt="An installed agent’s menu with Automatic updates turned on." />
 
 To let a trusted installer run without asking again, open the **⋯** menu beside the agent, select **Automatic updates**, check the installed version and choose **Allow automatic updates**. Tuki checks at startup and every six hours. Only stable releases with plain version numbers such as `1.2.3` qualify. Tuki skips disabled or connected agents and asks you to review changes to the source or launcher.
 
@@ -42,4 +42,4 @@ Open the **⋯** menu beside the agent.
 - **Disable** blocks new connections for all its accounts. Pause its [schedules](/guides/scheduled-tasks) and [workflow triggers](/guides/workflows) first. **Enable** brings it back.
 - **Uninstall** clears saved sign-in status and defaults but keeps conversations. For a local agent, **Remove** leaves the programs on your computer. First disconnect all threads and reassign or delete every schedule, including paused ones. Remove workflows that use the agent. Accounts you added keep their folders and return if you add the agent again.
 
-At the bottom of the page, **Clean up old versions** frees disk space after updates or removal.
+Expand **Add an agent** and choose **Clean up old versions** to free disk space after updates or removal.
