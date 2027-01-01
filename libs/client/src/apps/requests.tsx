@@ -4,6 +4,7 @@ import type {
   AppCommand,
   AppSummary,
   AppRecords,
+  AppSourceAction,
   AppChatAction,
   AppBuilderAction,
 } from "@tuki/protocol";
@@ -20,6 +21,9 @@ type PageAction =
       action: Extract<AppBuilderAction, { type: "open" | "history" | "previewVersion" }>;
     }
   | Extract<AppCommand, { type: "list" | "open" }>
+  | (Extract<AppCommand, { type: "source" }> & {
+      action: Extract<AppSourceAction, { type: "read" }>;
+    })
   | (Extract<AppCommand, { type: "records" }> & { change: Extract<AppRecords, { type: "list" }> })
   | (Extract<AppCommand, { type: "chat" }> & { action: Extract<AppChatAction, { type: "read" }> });
 
@@ -33,7 +37,7 @@ async function changedApp(
   const target =
     action.type === "open"
       ? action
-      : action.type === "records" || action.type === "chat"
+      : action.type === "records" || action.type === "chat" || action.type === "source"
         ? action.target
         : action.type === "builder"
           ? action.action.target

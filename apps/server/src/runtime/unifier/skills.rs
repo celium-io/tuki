@@ -40,7 +40,7 @@ fn entries(dir: &Path, remaining: &mut usize) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-fn private(name: &str) -> bool {
+pub(in crate::runtime) fn private(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     matches!(
         name.as_str(),

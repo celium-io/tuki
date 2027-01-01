@@ -27,7 +27,7 @@ export function AgentFailure({
   if (!failure || busy(chat)) return null;
   const local = host.platform.capabilities.configureAgents;
   return (
-    <section className="queued agent-failure" role="alert">
+    <section className="queued agent-failure" role="alert" aria-live="off">
       <div>
         <SettingsText text={failure.text} />
       </div>

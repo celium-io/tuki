@@ -130,7 +130,7 @@
   flex-wrap: nowrap;
   cursor: pointer;
 }
-.prefs input[role="switch"] {
+:is(.prefs, .phone-alerts) input[role="switch"] {
   appearance: none;
   flex: none;
   width: 36px;
@@ -140,7 +140,7 @@
   background: var(--muted);
   cursor: pointer;
 }
-.prefs input[role="switch"]::before {
+:is(.prefs, .phone-alerts) input[role="switch"]::before {
   content: "";
   display: block;
   width: 14px;
@@ -148,14 +148,14 @@
   border-radius: 50%;
   background: var(--bg);
 }
-.prefs input[role="switch"]:checked {
+:is(.prefs, .phone-alerts) input[role="switch"]:checked {
   background: var(--accent);
 }
-.prefs input[role="switch"]:checked::before {
+:is(.prefs, .phone-alerts) input[role="switch"]:checked::before {
   margin-left: auto;
 }
 @media (forced-colors: active) {
-  .prefs input[role="switch"] {
+  :is(.prefs, .phone-alerts) input[role="switch"] {
     appearance: auto;
   }
 }

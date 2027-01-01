@@ -35,7 +35,8 @@ impl GitJob {
                 job,
                 "Git cancelled. Remote branches may have updated. Check the checkout before retrying.",
             ),
-            Cmd::Git {
+            Cmd::Publish { job, .. }
+            | Cmd::Git {
                 action: GitAction::Commit { job, .. },
                 ..
             }
@@ -230,6 +231,7 @@ pub(super) async fn session(
     let mut remote_id = None;
     let mut comparison: Option<(Value, String, super::PendingReply)> = None;
     let mut builder: Option<(Value, super::PendingReply)> = None;
+    let mut source: Option<(Value, super::PendingReply)> = None;
     let mut boards = tokio::task::JoinSet::new();
     // Only monitor this viewer's open folder. A disconnected drive must not
     // block the socket or build up filesystem requests.
@@ -342,6 +344,15 @@ pub(super) async fn session(
                 viewer.next_preview = Some(preview);
                 refresh = true;
             }
+            result = async { source.as_mut().expect("pending source").1.as_mut().await }, if source.is_some() => {
+                let (id, _) = source.take().expect("pending source");
+                if viewer.check_connected().is_err() { continue; }
+                let reply = match result {
+                    Ok(value) => json!({"id":id,"value":value}),
+                    Err(error) => failure(&id, error.as_ref()),
+                };
+                if !send(&mut ws, reply).await { break }
+            }
             result = async { builder.as_mut().expect("pending builder").1.as_mut().await }, if builder.is_some() => {
                 viewer.preview = None;
                 let (id, _) = builder.take().expect("pending builder");
@@ -400,7 +411,7 @@ pub(super) async fn session(
                     _ => break,
                 };
                 let Ok(mut req) = serde_json::from_str::<Value>(&text) else { break };
-                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "generateWorkflowKey" | "registerPush" | "hosts"))
+                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "generateWorkflowKey" | "registerPush" | "webPush" | "hosts"))
                     || (req["command"]["type"] == "terminal" && req["command"]["command"]["type"] == "resume");
                 let private_edit = req["command"]["type"] == "saveProjectContext";
                 let forget = req["command"]["type"] == "phones" && req["command"]["action"] == "forget";
@@ -425,7 +436,7 @@ pub(super) async fn session(
                         }
                         continue;
                     }
-                    Ok(Cmd::Git { .. } | Cmd::Repository { .. }) if git_job.is_some() => {
+                    Ok(Cmd::Git { .. } | Cmd::Publish { .. } | Cmd::Repository { .. }) if git_job.is_some() => {
                         let busy = json!({"id":req["id"],"error":crate::runtime::workspace::GitBusy.to_string()});
                         if !send(&mut ws, busy).await { break }
                         continue;
@@ -454,6 +465,7 @@ pub(super) async fn session(
                 }));
                 let publish_first = editing_draft || matches!(command, Ok(Cmd::OpenHomeDraft { .. } | Cmd::ThreadImpact { .. } | Cmd::DraftTask { .. } | Cmd::Thread {
                     action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
+                        | tuki_protocol::ThreadAction::SelectMessage { .. }
                         | tuki_protocol::ThreadAction::AppendPlanComments { .. }
                         | tuki_protocol::ThreadAction::InsertDraftText { .. }
                         | tuki_protocol::ThreadAction::InsertTextFile { .. }
@@ -483,6 +495,11 @@ pub(super) async fn session(
                 }
                 if viewer.remote.is_some() && remote_id.is_none() && result.is_ok() {
                     remote_id=Some(req["id"].take());
+                    continue;
+                }
+                if let Some(request) = viewer.source.take() {
+                    if let Some((id, _)) = source.replace((req["id"].take(), request))
+                        && !send(&mut ws,json!({"id":id,"error":"Source preview replaced."})).await { break }
                     continue;
                 }
                 if let Some(request) = viewer.builder.take() {

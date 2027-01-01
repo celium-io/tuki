@@ -142,11 +142,20 @@ test.describe("short phone", () => {
       await desktop.keyboard.press("Escape");
       await expect(button(phone, "Review directions")).toBeVisible();
       await checkSendSize(phone, "Send message");
+      await phone.bringToFront();
+      const live = phone.locator(".turn-announcements");
+      await expect(live).toHaveAttribute("aria-live", "polite");
       await send(desktop, "approval");
+      await expect(live).toHaveText("Approval needed. Choose an option.");
       await expect(button(phone, "Allow once")).toBeVisible();
       for (const viewer of [desktop, phone]) {
         const approval = viewer.getByRole("group", { name: "Approval required" });
-        await expect(approval.getByRole("status")).toHaveText("Waiting for approval");
+        const status = approval.getByRole("status");
+        await expect(status).toHaveText("Waiting for approval");
+        await expect(status).toHaveAttribute("aria-live", "off");
+        await expect(viewer.locator(".turn-announcements")).not.toContainText(
+          "Waiting for approval",
+        );
         await expect(viewer.getByText("Waiting for approval", { exact: true })).toHaveCount(1);
       }
       expect(
@@ -164,6 +173,7 @@ test.describe("short phone", () => {
       await phone.touchscreen.tap(queue.x + 3, queue.y + queue.height / 2);
       await expect(desktop.locator(".prompt-queue .row span")).toHaveCount(3);
       await button(phone, "Allow once").tap();
+      await expect(live).not.toContainText("Approval needed");
       await expect(desktop.getByText(/Received: More details/)).toBeVisible();
       for (const viewer of [desktop, phone]) {
         await expect(viewer.getByText("Waiting for approval", { exact: true })).toHaveCount(0);

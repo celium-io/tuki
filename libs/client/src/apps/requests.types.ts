@@ -67,6 +67,8 @@ function contracts(
   // @ts-expect-error An unrestricted action could write.
   page(action);
   const target = { app: "notes", published: 1, view: "List" };
+  // @ts-expect-error A reconnect cannot consume a source preview or start its schedule.
+  page({ type: "source", target, action: { type: "apply", ticket: "once" } });
   const records: Promise<AppRows> = request({
     type: "apps",
     action: { type: "records", target, change: { type: "list", after: null, trash: false } },

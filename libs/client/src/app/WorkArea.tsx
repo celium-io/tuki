@@ -1,3 +1,5 @@
+import { FileOrigin } from "../workspace/FileActions";
+import { TurnAnnouncements } from "./TurnAnnouncements";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -24,6 +26,7 @@ import { ArchivedConversation } from "../chat/AgentFailure";
 import { useReadingAttachments } from "../chat/PromptAttachments";
 import { SecretPrompt } from "../chat/SecretPrompt";
 import { Message } from "../chat/Message";
+import { CheckpointDialog, messagePoints, type CheckpointReview } from "../chat/MessageCheckpoint";
 import { ReplySuggestions, type ReplyList } from "../chat/ReplySuggestions";
 import { usePlanReview } from "../chat/PlanReview";
 import type { Step } from "../chat/planComments";
@@ -41,7 +44,7 @@ import { useWorkspaceRefresh } from "../workspace/useWorkspaceRefresh";
 import { useReadingPosition } from "./useReadingPosition";
 
 interface ResultActions {
-  onReview?: () => void;
+  onReview?: (turn?: string) => void;
   onOpenFiles?: () => void;
   onRunProject?: () => void;
 }
@@ -79,21 +82,37 @@ function GitReview({ root, open }: { root: string; open: () => void }) {
 
 function WorkResult({
   result,
+  turn,
   root,
   onReview,
   onOpenFiles,
   onRunProject,
-}: ResultActions & { result: EditResult; root: string }) {
+}: ResultActions & {
+  result?: EditResult;
+  turn?: import("@tuki/protocol").TurnSummary;
+  root: string;
+}) {
   return (
     <section className="work-result" aria-label="Work summary">
-      <strong>{result.partial ? "Partial work" : "Agent edits"}</strong>{" "}
-      {result.files > 0
-        ? (result.incomplete ? "At least " : "") +
-          result.files +
-          (result.files === 1 ? " file reported" : " files reported")
-        : "File count unavailable"}
+      <strong>{result?.partial ? "Partial work" : turn ? "Last turn" : "Agent edits"}</strong>{" "}
+      {turn
+        ? turn.incomplete
+          ? "Some files were skipped."
+          : null
+        : result && result.files > 0
+          ? (result.incomplete ? "At least " : "") +
+            result.files +
+            (result.files === 1 ? " file reported" : " files reported")
+          : "File count unavailable"}
       <div className="row">
-        {onReview && <GitReview root={root} open={onReview} />}
+        {onReview &&
+          (turn ? (
+            <button type="button" className="text-action" onClick={() => onReview(turn.id)}>
+              Review changes ({turn.files} {turn.files === 1 ? "file" : "files"})
+            </button>
+          ) : (
+            <GitReview root={root} open={() => onReview()} />
+          ))}
         {onOpenFiles && (
           <button type="button" className="text-action" onClick={onOpenFiles}>
             Open files
@@ -150,7 +169,7 @@ function TurnProgress({ chat }: { chat: Conversation }) {
         (status === "starting" && !preparing(chat) ? <StartupStatus chat={chat} /> : null));
   if (!message && !background.length) return null;
   return (
-    <div className="progress-label" role="status">
+    <div className="progress-label" role="status" aria-live="off">
       {busy(chat) && !request && <LoaderCircle className="spin" />}
       <div>
         {message}
@@ -226,6 +245,17 @@ const Transcript = memo(function Transcript({
   const host = useHost();
   const { loadHistory } = useChatActions();
   const { entries, historyStart, commandGroups: groups = groupCommands(entries) } = chat;
+  const [review, setReview] = useState<CheckpointReview>();
+  const canFork = useChats((s) => s.threads[id]?.canFork);
+  const boundary = useChats(
+    (s) => s.threads[id]?.handoffPosition ?? s.threads[id]?.restoredThrough,
+  );
+  const revision =
+    host.platform.capabilities.manageHost && reuse ? chat.checkpointRevision : undefined;
+  const points = useMemo(
+    () => messagePoints(chat.cursors, revision, canFork),
+    [chat.cursors, revision, canFork],
+  );
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   // Ungrouped rows already use entry indices. Text edits preserve this mapping.
   const { indices, nested } = useMemo(() => {
@@ -403,6 +433,14 @@ const Transcript = memo(function Transcript({
     <div className="scrollbox">
       {controls}
       {recovery}
+      {review && review.entry.threadId === id && (
+        <CheckpointDialog
+          review={review}
+          current={points?.get(review.entry.type + ":" + review.entry.messageId)}
+          chat={chat}
+          close={() => setReview(undefined)}
+        />
+      )}
       <div
         className="transcript-scroll"
         ref={scroll}
@@ -476,23 +514,34 @@ const Transcript = memo(function Transcript({
                 )}
                 {entry ? (
                   (!group || open) && (
-                    <Message
-                      key={entry.position}
-                      onSuggestions={onSuggestions}
-                      onComment={onComment}
-                      entry={entry}
-                      route={groups.routes.get(index)}
-                      linked={linked?.type === "work" ? linked : undefined}
-                      onFile={onFile}
-                      reuse={reuse}
-                      match={active === index ? needle : undefined}
-                      streaming={chat.status === "working" && index === entries.length - 1}
-                    />
+                    <FileOrigin key={entry.position} value={entry.threadId}>
+                      <Message
+                        onSuggestions={onSuggestions}
+                        onComment={onComment}
+                        entry={entry}
+                        route={groups.routes.get(index)}
+                        linked={linked?.type === "work" ? linked : undefined}
+                        onFile={onFile}
+                        reuse={reuse}
+                        checkpoint={
+                          entry.position > (boundary ?? -1) && entry.messageId != null
+                            ? points?.get(entry.type + ":" + entry.messageId)
+                            : undefined
+                        }
+                        reviewCheckpoint={setReview}
+                        match={active === index ? needle : undefined}
+                        streaming={
+                          !chat.historyLater &&
+                          chat.status === "working" &&
+                          index === entries.length - 1
+                        }
+                      />
+                    </FileOrigin>
                   )
                 ) : (
                   <>
                     {result}
-                    <TurnProgress chat={chat} />
+                    {!chat.historyLater && <TurnProgress chat={chat} />}
                   </>
                 )}
               </div>
@@ -500,7 +549,7 @@ const Transcript = memo(function Transcript({
           })}
         </div>
       </div>
-      {!list.isAtEnd() && (
+      {!chat.historyLater && !list.isAtEnd() && (
         <button
           className="jump"
           title="Jump to latest"
@@ -618,12 +667,13 @@ export function Chat({
 }: ChatProps) {
   const secondary = !!sidePromptRef;
   const host = useHost();
+  const { selectThread } = useChatActions();
   const { id } = thread;
   const replacePrompt = useRef<((value: string | UserPrompt) => void) | null>(null);
   const reuse = useCallback((entry: UserPrompt) => replacePrompt.current?.(entry), []);
   const [quote, setQuote] = useState<{ text: string; x: number; y: number }>();
   useLayoutEffect(() => {
-    if (!onSideChat) return;
+    if (!onSideChat || chat.historyLater) return;
     function update() {
       const selection = window.getSelection();
       const text = selection?.toString().trim();
@@ -646,24 +696,37 @@ export function Chat({
       document.removeEventListener("selectionchange", update);
       document.removeEventListener("scroll", clear, true);
     };
-  }, [onSideChat]);
+  }, [onSideChat, chat.historyLater]);
   const agent = useAgents((s) => s.all.find((a) => a.enabled && a.id === thread.provider)?.name);
   const folder = useFolder(thread.workspace);
-  const result =
+  const last =
     !secondary &&
+    !chat.historyLater &&
     !thread.sideChat &&
     !thread.archived &&
     !busy(chat) &&
-    chat.entries.at(-1)?.editResult;
+    chat.entries.at(-1);
+  const result = last ? last.editResult : undefined;
+  const turn =
+    host.platform.capabilities.manageHost && last && last.turnChanges?.files
+      ? last.turnChanges
+      : undefined;
   const empty = !thread.sideChat && chat.entries.length === 0 && !startingFirstSend(chat);
   const [suggestions, chooseSuggestions] = useState<ReplyList>();
-  const canChoose = !secondary && !thread.sideChat && !thread.archived;
+  const canChoose = !secondary && !thread.sideChat && !thread.archived && !chat.historyLater;
   const review = usePlanReview(thread, chat.entries, secondary);
   // A handoff resets provider-specific controls. Keep the open picker on
   // this thread so the new agent can offer its effort and speed choices.
   const modelPicker = useState(false);
   const [sent, setSent] = useState(0);
-  const composer = thread.archived ? (
+  const composer = chat.historyLater ? (
+    <div className="search-window" role="status">
+      <span>{thread.archived ? "Archived · Earlier messages" : "Earlier messages"}</span>
+      <button className="soft-btn" onClick={() => void selectThread(id)}>
+        Jump to latest
+      </button>
+    </div>
+  ) : thread.archived ? (
     <ArchivedConversation thread={thread} chat={chat} />
   ) : (
     <Composer
@@ -688,6 +751,7 @@ export function Chat({
   );
   return (
     <main className="chat">
+      {visible && <TurnAnnouncements key={id} thread={thread} chat={chat} secondary={secondary} />}
       {thread.forkOrigin && <ForkOrigin origin={thread.forkOrigin} />}
       {empty ? (
         <div className="welcome">
@@ -718,11 +782,13 @@ export function Chat({
         </div>
       ) : (
         <Transcript
+          key={chat.historyLater ? "earlier" : "live"}
           visible={visible}
           sent={sent}
           result={
-            result ? (
+            result || turn ? (
               <WorkResult
+                turn={turn}
                 key={thread.workspace}
                 result={result}
                 root={thread.workspace}
@@ -738,7 +804,7 @@ export function Chat({
           sideParent={thread.sideChat ? (thread.parentId ?? "") : undefined}
           chat={chat}
           onFile={onFile}
-          reuse={thread.archived ? undefined : reuse}
+          reuse={thread.archived || chat.historyLater ? undefined : reuse}
           closeSearch={closeSearch}
           jump={jump}
           onJumped={onJumped}
@@ -753,7 +819,7 @@ export function Chat({
         />
       )}
       {empty && <TurnProgress chat={chat} />}
-      {quote && onSideChat && !thread.archived && (
+      {quote && onSideChat && !thread.archived && !chat.historyLater && (
         <div
           className="row ask-selection"
           style={{ left: quote.x, top: quote.y }}

@@ -25,7 +25,9 @@ const api: Native = {
     : undefined,
   notifications: {
     supported: () => ipcRenderer.invoke("notifications:supported"),
-    show: (id, kind, context) => ipcRenderer.invoke("notifications:show", id, kind, context),
+    badge: (count) => ipcRenderer.send("notifications:badge", count),
+    show: (id, kind, context, silent) =>
+      ipcRenderer.invoke("notifications:show", id, kind, context, silent),
     onOpen(handler) {
       const open = (_event: Electron.IpcRendererEvent, id: Parameters<typeof handler>[0]) =>
         handler(id);
@@ -108,6 +110,18 @@ const api: Native = {
     ipcRenderer.invoke("agents:automatic", installId, enabled, enabled ? colorScheme() : undefined),
   browser: browserApi,
   exportThread: (content) => ipcRenderer.invoke("thread:export", content),
+  localFiles: {
+    editors: () => ipcRenderer.invoke("files:editors"),
+    revealLabel:
+      process.platform === "win32"
+        ? "Show in Explorer"
+        : process.platform === "darwin"
+          ? "Show in Finder"
+          : "Show in file manager",
+    open: (input) => ipcRenderer.invoke("files:open", input),
+  },
+  copyImage: (bytes) => ipcRenderer.invoke("files:copy-image", bytes),
+  saveFile: (name, bytes) => ipcRenderer.invoke("files:save", name, bytes),
   saveAttachment: (extension, data) => ipcRenderer.invoke("attachment:save", extension, data),
   visual: (html) => ipcRenderer.invoke("visual:create", html),
   releaseVisual: (url) => ipcRenderer.invoke("visual:release", url),

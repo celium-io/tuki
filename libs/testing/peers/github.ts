@@ -29,7 +29,7 @@ const pull = {
   state: existsSync(join(dir, "pull-closed")) ? "closed" : "open",
   title: "Fix search",
   body: "Handle **spaces** in `query()`",
-  head: { sha: current, ref: "topic" },
+  head: { sha: current, ref: "topic", repo: { full_name: repo } },
   base: { ref: "main", repo: { full_name: repo } },
 };
 const run = {

@@ -877,9 +877,15 @@ test("tracked Git changes, commits, local push, GitHub and isolated checkout all
     id: "12",
     revision: null,
   };
-  const [saved]: GithubLink[] = await peer.request({ ...github, action: link });
+  const { links }: { links: GithubLink[] } = await viewer.request(github);
+  assert.equal(links.length, 1);
+  const [saved] = links;
   assert.ok(saved);
   assert.equal(saved.trackedId, repo.id);
+  assert.equal(saved.id, String(created.number));
+  assert.equal(saved.kind, "pull");
+  assert.equal(saved.watching, false);
+  await assert.rejects(peer.request({ ...github, action: link }), /changed/i);
   const trackedPull: GithubDetail = await peer.request({
     ...github,
     action: { type: "read", id: "12", kind: "pull" },

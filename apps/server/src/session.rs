@@ -44,8 +44,10 @@ impl AttachmentKind {
             "audio/wav" | "audio/mpeg" | "audio/webm" | "audio/ogg" | "audio/mp4" => {
                 Some(Self::Audio)
             }
-            "text/plain" | "text/markdown" | "application/json" => Some(Self::Text),
-            "application/pdf" | "application/octet-stream" => Some(Self::Blob),
+            "text/plain" | "text/markdown" | "application/json" | "text/csv" => Some(Self::Text),
+            "application/pdf" | "application/octet-stream" | "video/mp4" | "video/webm" => {
+                Some(Self::Blob)
+            }
             _ => None,
         }
     }
