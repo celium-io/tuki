@@ -45,11 +45,15 @@ test("a swap, replacement and reset resolve the displaced action explicitly", ()
   assert.deepEqual(assignBinding(swapped, "files", defaults.files, true), defaults);
   assert.equal(assignBinding(defaults, "files", defaults.changes, false).changes, "");
   assert.equal(normalizeShortcut("ctrl shift l"), normalizeShortcut("⇧⌘L"));
-  for (const key of ["Ctrl+Shift+I", "Ctrl+Shift+J"]) {
+  for (const key of ["Ctrl+Shift+I", "Ctrl+Shift+J", "Ctrl+Shift+M", "Ctrl+E"]) {
     assert.equal(browserTakes(key, false), true);
-    assert.equal(browserTakes(key, true), false);
+    assert.equal(browserTakes(key, true), true);
   }
-  assert.equal(browserTakes("Ctrl+Shift+C", true), true);
+  for (const key of ["Ctrl+,", "Ctrl+[", "Ctrl+]"]) {
+    assert.equal(browserTakes(key, false), false);
+    assert.equal(browserTakes(key, true), true);
+  }
+  assert.equal(browserTakes("Ctrl+Shift+O", false), true);
   assert.equal(browserTakes("Ctrl+9", false), true);
   assert.equal(browserTakes("Ctrl+N", true), false);
   assert.equal(browserTakes("Ctrl+N", false), true);

@@ -169,9 +169,10 @@ export function assignBinding(
 
 export function browserTakes(key: string, mac: boolean) {
   // The Mac web labels for new thread and tab use Control instead of Command.
-  if (mac && ["Ctrl+N", "Ctrl+Shift+N", "Ctrl+T"].includes(key)) return false;
-  if (!mac && /^Ctrl\+Shift\+[IJ]$/.test(key)) return true;
-  return /^Ctrl\+(?:[1-9BDFJKNOPTU]|Shift\+[BCDEGNPT])$/.test(key);
+  if (mac && reserved.includes(key)) return false;
+  if (mac && ["Ctrl+,", "Ctrl+[", "Ctrl+]", "Ctrl+Shift+H"].includes(key)) return true;
+  if (!mac && key === "Ctrl+Shift+O") return true;
+  return /^Ctrl\+(?:[1-9BDEFGJKNOPTU]|Shift\+[BDEGIJMNPT])$/.test(key);
 }
 
 export function shortcutIndex(bindings: Bindings) {
