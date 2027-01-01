@@ -118,7 +118,7 @@ export function Settings({
   page,
   project,
 }: {
-  page: Exclude<SettingsPage, "permissions">;
+  page: Exclude<SettingsPage, "permissions" | "shortcuts">;
   project?: string;
 }) {
   const host = useHost();

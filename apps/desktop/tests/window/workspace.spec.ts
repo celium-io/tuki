@@ -66,11 +66,17 @@ test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
 });
 
 test("a remapped New thread keeps the active project across the keyboard, sidebar and palette", async ({
-  desktop: { page, workspace, prompt },
+  desktop: { page, workspace, prompt, button },
 }) => {
-  await page.evaluate(() => {
-    localStorage.setItem("tuki.shortcuts", JSON.stringify({ newThread: "Ctrl+Shift+Y" }));
-  });
+  await page.keyboard.press("Control+Slash");
+  await button(/Change New thread$/).click();
+  await page.getByLabel("Record shortcut").press("Control+Shift+KeyY");
+  await expect(page.getByRole("status").filter({ hasText: "Choose approval mode" })).toBeVisible();
+  await button("Swap").click();
+  await expect(button(/Change Choose approval mode$/)).toHaveText(
+    process.platform === "darwin" ? "⌘N" : "Ctrl+N",
+  );
+  await page.keyboard.press("Escape");
   await page.reload();
   const keys = process.platform === "darwin" ? "⇧⌘Y" : "Ctrl Shift Y";
   const sidebar = page.locator(".shortcuts").getByRole("button", { name: /^New thread/ });

@@ -510,7 +510,8 @@ function ConnectedWorkspace({
       const sideTarget = inSide && (action !== "find" || !!watching);
       const focused = sideTarget ? sideChat : chat;
       const owner = sideTarget ? watching : selected;
-      if (manageHost && action === "settings") navigate("settings");
+      if (manageHost && action === "shortcuts") navigate("shortcuts");
+      else if (manageHost && action === "settings") navigate("settings");
       else if (manageHost && action === "usage") navigate("usage");
       else if (action === "search" && page !== "usage" && !document.querySelector("dialog[open]"))
         showCommands();
@@ -529,7 +530,25 @@ function ConnectedWorkspace({
         find(owner);
       else if (escape && finding) closeSearch();
       else if (escape && (side === "details" || side === "timeline") && inSide) panel.dismiss();
-      else if (action === "open") setPalette("open");
+      else if (action?.startsWith("thread")) {
+        const rows = document.querySelectorAll<HTMLButtonElement>(
+          ".sidebar .thread-line > .thread-name:not([inert] *)",
+        );
+        const row = rows[Number(action.slice(6)) - 1];
+        if (!row) return;
+        row.click();
+      } else if (action === "effort" || action === "approvals") {
+        const picker = [lastChat, "prompt", "side-prompt"]
+          .map((id) =>
+            document
+              .getElementById(id)
+              ?.closest(".composer-area")
+              ?.querySelector<HTMLButtonElement>("[data-model-trigger]"),
+          )
+          .find((button) => button?.checkVisibility());
+        if (!picker || picker.disabled) return;
+        picker.dispatchEvent(new CustomEvent("tuki:choose-option", { detail: action }));
+      } else if (action === "open") setPalette("open");
       else if (action === "sideChat" && canCreate) void panel.create();
       else if (manageHost && action === "tab") openTab();
       else if (manageHost && action === "project") openProject();
@@ -583,6 +602,7 @@ function ConnectedWorkspace({
       {visits.preview}
       {page && (
         <PreferencesPage
+          key={navigation.shortcutVisit}
           page={page}
           project={settingsProject}
           onPage={setPage}
