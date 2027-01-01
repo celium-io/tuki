@@ -500,71 +500,57 @@ function ConnectedWorkspace({
     },
     !page && !view && side && sideChat ? watching : null,
   );
-  const { markMain, markSide } = useWorkspaceShortcuts(
+  const { markMain, markSide, bindings } = useWorkspaceShortcuts(
     !!(selection || remoteThread || projectDialog || palette || worktrees || projectActions),
-    (event, lastChat) => {
-      const mod = event.ctrlKey || event.metaKey;
-      const phrase = phraseSlot(event);
-      const inSide = !!(event.target as HTMLElement).closest(".side-view");
-      const focused = inSide ? sideChat : chat;
-      const owner = inSide ? watching : selected;
-      if (
-        terminal &&
-        (event.target as HTMLElement).closest(".ws-terminal") &&
-        event.code !== "Backquote"
-      )
-        return;
-      if (manageHost && mod && event.code === "Comma") navigate("settings");
-      else if (manageHost && mod && event.code === "KeyU") navigate("usage");
-      else if (
-        mod &&
-        event.code === "KeyK" &&
-        page !== "usage" &&
-        !document.querySelector("dialog[open]")
-      )
+    (action, lastChat, code, event) => {
+      const target = event?.target instanceof Element ? event.target : undefined;
+      const escape = event?.key === "Escape";
+      const phrase = event && phraseSlot(event);
+      const inSide = !!target?.closest(".side-view");
+      const sideTarget = inSide && (action !== "find" || !!watching);
+      const focused = sideTarget ? sideChat : chat;
+      const owner = sideTarget ? watching : selected;
+      if (manageHost && action === "settings") navigate("settings");
+      else if (manageHost && action === "usage") navigate("usage");
+      else if (action === "search" && page !== "usage" && !document.querySelector("dialog[open]"))
         showCommands();
       else if (page) return;
-      else if (event.key === "Escape" && compact && showProjects) setShowProjects(false);
-      else if (mod && !event.shiftKey && event.code === "KeyB") toggleSidebar();
-      else if (mod && !event.shiftKey && event.code === "KeyN") newScratch();
-      else if (view && event.key === "Escape") returnToChat();
+      else if (escape && compact && showProjects) setShowProjects(false);
+      else if (action === "sidebar") toggleSidebar();
+      else if (action === "newThread") newScratch();
+      else if (view && escape) returnToChat();
       else if (view) return;
       else if (
-        mod &&
-        event.code === "KeyF" &&
+        action === "find" &&
         focused?.entries.length &&
         owner &&
-        !(event.target as HTMLElement).closest(".tuki-browser,.ws-panel")
+        (code !== "KeyF" || !target?.closest(".tuki-browser,.ws-panel"))
       )
         find(owner);
-      else if (event.key === "Escape" && finding) closeSearch();
-      else if (event.key === "Escape" && (side === "details" || side === "timeline") && inSide)
-        panel.dismiss();
-      else if (mod && event.code === "KeyP") setPalette("open");
-      else if (mod && event.shiftKey && event.code === "KeyN") {
-        if (canCreate) void panel.create();
-      } else if (manageHost && mod && event.code === "KeyT") openTab();
-      else if (manageHost && mod && event.code === "KeyO") openProject();
-      else if (canOpenTerminal && mod && event.code === "Backquote") toggleTerminal();
-      else if (mod && event.shiftKey && event.code === "KeyE") toggle("files");
-      else if (!scratch && mod && event.shiftKey && event.code === "KeyG") toggle("changes");
-      else if (manageHost && mod && event.shiftKey && event.code === "KeyB") toggle("browser");
-      else if (phrase) {
-        if (!pressPhrase(lastChat, phrase)) return;
-      } else if (mod && event.code === "KeyJ") focusPrompt(inSide && !!watching);
-      else if (mod && event.shiftKey && event.code === "KeyD") {
-        if (!pressDictation(lastChat)) return;
-      } else if (
-        event.key === "Escape" &&
+      else if (escape && finding) closeSearch();
+      else if (escape && (side === "details" || side === "timeline") && inSide) panel.dismiss();
+      else if (action === "open") setPalette("open");
+      else if (action === "sideChat" && canCreate) void panel.create();
+      else if (manageHost && action === "tab") openTab();
+      else if (manageHost && action === "project") openProject();
+      else if (canOpenTerminal && action === "terminal") toggleTerminal();
+      else if (action === "files") toggle("files");
+      else if (!scratch && action === "changes") toggle("changes");
+      else if (manageHost && action === "browser") toggle("browser");
+      else if (phrase) return pressPhrase(lastChat, phrase);
+      else if (action === "focus") focusPrompt(inSide && !!watching);
+      else if (action === "dictate") return pressDictation(lastChat, code);
+      else if (
+        escape &&
         owner &&
         focused &&
         !focused.applyingModel &&
         busy(focused) &&
-        !(event.target as HTMLElement).closest(".tuki-browser,.ws-panel")
+        !target?.closest(".tuki-browser,.ws-panel")
       )
         stop(owner);
       else return;
-      event.preventDefault();
+      return true;
     },
   );
   if (!thread || !chat) return <p className="empty-hint">{error || "Opening Tuki…"}</p>;
@@ -1108,6 +1094,7 @@ function ConnectedWorkspace({
           onMessage={(match) => void selectMessage(match, jumpToEntry)}
           actions={workspaceCommands(
             {
+              bindings,
               host,
               thread,
               agents,
