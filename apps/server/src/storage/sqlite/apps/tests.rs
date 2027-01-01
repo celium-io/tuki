@@ -445,6 +445,7 @@ fn prompt_context_stops_at_the_first_exchange_over_budget_without_truncating_the
             app: id.into(),
             published: 1,
             exchange: AppExchange {
+                conversation: None,
                 id: Uuid::new_v4().to_string(),
                 question: "Which tree?".into(),
                 answer,
@@ -458,6 +459,7 @@ fn prompt_context_stops_at_the_first_exchange_over_budget_without_truncating_the
     }
     let mut history = |revision| -> Result<Vec<AppExchange>> {
         let AppResult::Chat { history, .. } = db.app(Chat {
+            conversation: None,
             target: tuki_protocol::AppTarget {
                 app: id.into(),
                 published: 1,

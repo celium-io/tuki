@@ -67,6 +67,7 @@ impl Hub {
                 | Steer { .. }
                 | Handoff { .. }
                 | ForkThread { .. }
+                | ForkFromHere { .. }
                 | ImportSession { .. }
                 | ResumeQueue { .. }
                 | ResumeQuota { .. }
@@ -186,6 +187,9 @@ impl Hub {
         }
         let t = d.thread(&id)?;
         t.require_owner(&v.connection)?;
+        if matches!(action, EditFromHere { .. } | ForkFromHere { .. }) && v.selected != id {
+            return Err("Select this thread first.".into());
+        }
         if matches!(
             action,
             Handoff { .. }
@@ -397,9 +401,19 @@ impl Hub {
                 return Ok(());
             }
             ForkThread { cursor_id } => {
-                v.selected = d.fork_thread(store, &id, cursor_id).await?;
+                let fork = d.new_fork(&id, cursor_id.as_deref())?;
+                v.selected = d.save_fork_thread(store, &id, fork).await?;
                 return d.thread(&v.selected)?.connect(self);
             }
+            ForkFromHere { point } => {
+                drop(d);
+                v.selected = self.fork_from_here(v, &point, handoff_position).await?;
+                return self.data.lock().await.thread(&v.selected)?.connect(self);
+            }
+            EditFromHere {
+                point,
+                draft_revision,
+            } => t.edit_from_here(point, draft_revision).await?,
             ImportSession {
                 listing_id,
                 session_id,
@@ -953,5 +967,7 @@ fn needs_agent(action: &ThreadAction) -> bool {
             | Handoff { .. }
             | ChangeProvider { .. }
             | RewindThread { .. }
+            | EditFromHere { .. }
+            | ForkFromHere { .. }
     )
 }

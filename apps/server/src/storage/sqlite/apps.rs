@@ -19,6 +19,7 @@ pub(super) fn execute(db: &mut Connection, op: AppOperation) -> Result<AppResult
     use AppOperation::*;
     Ok(match op {
         Chat {
+            conversation,
             target,
             before,
             selection,
@@ -36,9 +37,18 @@ pub(super) fn execute(db: &mut Connection, op: AppOperation) -> Result<AppResult
             } else {
                 usize::MAX
             };
-            let history = chat_history(&tx, &target.app, before, budget)?;
+            let history = chat_history(&tx, &target.app, conversation.as_deref(), before, budget)?;
+            let conversations = if revision.is_none() {
+                chat_list(&tx, &target.app)?
+            } else {
+                Vec::new()
+            };
             tx.commit()?;
-            AppResult::Chat { settings, history }
+            AppResult::Chat {
+                settings,
+                history,
+                conversations,
+            }
         }
         CheckView(target) => {
             let tx = db.transaction()?;
@@ -125,6 +135,8 @@ pub(super) fn open(db: &Connection) -> Result<()> {
             id TEXT NOT NULL UNIQUE,
             exchange TEXT NOT NULL);
          CREATE INDEX IF NOT EXISTS app_history ON app_exchanges(app,seq);
+         CREATE INDEX IF NOT EXISTS app_chat_history ON app_exchanges(app, json_extract(exchange,'$.conversation'),seq)
+            WHERE json_valid(exchange);
          CREATE TABLE IF NOT EXISTS app_write_settings(
             app TEXT PRIMARY KEY NOT NULL REFERENCES apps(id),
             revision INTEGER NOT NULL CHECK(revision > 0),
@@ -147,6 +159,10 @@ pub(in crate::storage::sqlite) fn save_exchange(
     use tuki_protocol::{AppChatResult, AppScope};
     let data = serde_json::to_string(exchange)?;
     if !Uuid::parse_str(&exchange.id).is_ok_and(|id| id.to_string() == exchange.id)
+        || exchange
+            .conversation
+            .as_ref()
+            .is_some_and(|s| !Uuid::parse_str(s).is_ok_and(|id| id.to_string() == *s))
         || exchange.question.trim().is_empty()
         || exchange.answer.trim().is_empty()
         || exchange.agent.is_empty()
@@ -171,24 +187,49 @@ pub(in crate::storage::sqlite) fn save_exchange(
     Ok(())
 }
 
+// A missing conversation identifies the original chat, including restored profiles.
+// Project only a short title and the most recent recipient for the switcher.
+fn chat_list(db: &Connection, app: &str) -> Result<Vec<tuki_protocol::AppConversation>> {
+    let mut stmt = db.prepare(
+        "WITH chats AS (
+            SELECT json_extract(exchange,'$.conversation') AS chat, min(seq) AS first, max(seq) AS last
+            FROM app_exchanges WHERE app=? AND json_valid(exchange) GROUP BY json_extract(exchange,'$.conversation'))
+         SELECT chat, substr(json_extract(f.exchange,'$.question'),1,64),
+                json_extract(l.exchange,'$.agent'), json_extract(l.exchange,'$.model')
+         FROM chats JOIN app_exchanges f ON f.seq=first JOIN app_exchanges l ON l.seq=last
+         ORDER BY first",
+    )?;
+    let rows = stmt.query_map([app], |row| {
+        Ok(tuki_protocol::AppConversation {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            agent: row.get(2)?,
+            model: row.get(3)?,
+            pending: false,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 fn chat_history(
     tx: &Connection,
     app: &str,
+    conversation: Option<&str>,
     before: Option<String>,
     mut budget: usize,
 ) -> Result<Vec<AppExchange>> {
     let end = match before {
         None => i64::MAX,
         Some(id) => tx.query_row(
-            "SELECT seq FROM app_exchanges WHERE app=? AND id=?",
-            params![app, id],
+            "SELECT seq FROM app_exchanges WHERE app=? AND id=? AND json_extract(exchange,'$.conversation') IS ?",
+            params![app, id, conversation],
             |row| row.get(0),
         )?,
     };
     let mut statement = tx.prepare(
-        "SELECT exchange FROM app_exchanges WHERE app=? AND seq<? ORDER BY seq DESC LIMIT 11",
+        "SELECT exchange FROM app_exchanges WHERE app=? AND json_valid(exchange) AND json_extract(exchange,'$.conversation') IS ? AND seq<? ORDER BY seq DESC LIMIT 11",
     )?;
-    let mut rows = statement.query(params![app, end])?;
+    let mut rows = statement.query(params![app, conversation, end])?;
     let mut turns = Vec::new();
     while let Some(row) = rows.next()? {
         // Saved exchanges already have the exact JSON encoding used in prompts.

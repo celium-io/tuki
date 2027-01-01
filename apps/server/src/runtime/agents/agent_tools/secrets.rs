@@ -13,7 +13,7 @@ use tuki_protocol::SecretRequest;
 const PROMPT_TTL: Duration = Duration::from_secs(50);
 const REDEEM_TTL: Duration = Duration::from_secs(60);
 const EXPIRED: &str = "Credential request expired or already resolved.";
-const PREFIX: &str = "tuki_secret_";
+pub(in crate::runtime) const PREFIX: &str = "tuki_secret_";
 const MASK: &str = "[credential hidden]";
 // A hyphenated UUID. Keep trailing shell syntax visible.
 const BODY_LEN: usize = 36;

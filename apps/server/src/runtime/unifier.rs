@@ -2,7 +2,7 @@
 //! metadata are accepted from a client, exposed to agent tools or backed up.
 mod catalog;
 mod files;
-mod skills;
+pub(super) mod skills;
 mod sync;
 use super::{
     Hub, Result,
