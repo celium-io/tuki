@@ -1,10 +1,35 @@
 import { useMemo, useState, useRef, useLayoutEffect } from "react";
 import { Media } from "../media/Media";
 import { ArrowLeft } from "lucide-react";
-import type { BrowserShot, PromptImage } from "@tuki/protocol";
+import type { BrowserShot, BrowserSurface, PromptImage } from "@tuki/protocol";
 import type { BrowserTab } from "../platform/browser";
 import type { AddFeedback } from "./ElementReview";
 import { browser, type Shot, type BrowserView, type BrowserSession } from "./client";
+// The page is captured once, before Electron hides its guest. Only the
+// masked copy may reach the dialog or the shared draft.
+async function reviewImage(shot: BrowserShot, surface: BrowserSurface) {
+  if (!surface.masks.length) return shot;
+  const image = new Image();
+  image.src = "data:image/png;base64," + shot.data;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  const sx = (canvas.width = image.naturalWidth) / surface.width;
+  const sy = (canvas.height = image.naturalHeight) / surface.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Could not mask fields.");
+  ctx.drawImage(image, 0, 0);
+  ctx.fillStyle = "#52525b";
+  for (const [left, top, right, bottom] of surface.masks) {
+    ctx.fillRect(
+      Math.floor(left * sx) - 2,
+      Math.floor(top * sy) - 2,
+      Math.ceil((right - left) * sx) + 5,
+      Math.ceil((bottom - top) * sy) + 5,
+    );
+  }
+  return { ...shot, data: canvas.toDataURL().split(",")[1]! };
+}
+
 async function takeShot(id: string, url: string, phone: boolean): Promise<Shot> {
   const shot = await browser.comparison(id);
   const image = new Image();
@@ -110,6 +135,8 @@ export function useBrowserCapture({
     id: string;
     shot: BrowserShot;
     revision: string;
+    surface: BrowserSurface;
+    area: boolean;
     add: AddFeedback;
     zoom: number;
     stale?: boolean;
@@ -193,7 +220,9 @@ export function useBrowserCapture({
       files.reduce((sum, file) => sum + file.data.length, 0) > 12 * 1024 * 1024
     ) {
       setError(
-        "Attach up to eight files totaling 9 MiB. Remove files or take smaller screenshots.",
+        files.length > 8
+          ? "Attach up to eight files."
+          : "Inline attachments can total up to 9 MiB. Remove files or take smaller screenshots.",
       );
       return;
     }
@@ -212,16 +241,21 @@ export function useBrowserCapture({
     }
   }
 
-  async function inspect(id: string) {
+  async function inspect(id: string, area = false) {
     if (!onFeedback) return;
     const current = generation.current;
     setPending("capture");
     setError("");
     try {
-      const { revision } = await browser.element(id, 0.5, 0.5);
+      const { revision, surface } = await browser.element(id, 0.5, 0.5, true);
+      if (!surface) throw new Error("Unavailable review");
       if (current !== generation.current) return;
-      const shot = await browser.comparison(id);
-      if (current === generation.current) setReview({ id, shot, revision, add: onFeedback, zoom });
+      const capture = await browser.comparison(id);
+      const check = await browser.element(id, 0.5, 0.5, true);
+      if (check.revision !== revision || !check.surface) throw new Error("Page changed");
+      const shot = await reviewImage(capture, surface);
+      if (current === generation.current)
+        setReview({ id, shot, revision, surface, area, add: onFeedback, zoom });
     } catch {
       if (current === generation.current)
         setError("Could not capture the page. Try again after it loads.");
