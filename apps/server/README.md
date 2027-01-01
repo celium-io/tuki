@@ -40,6 +40,8 @@ A single draft edit once rebuilt every summary and searched the selected history
 
 The [prompt harness](tests/integration/conversations/prompt-harness.ts) starts a separate server and profile per test. Delivery, [recovery](tests/integration/conversations/prompt-recovery.test.ts) and [rewind](tests/integration/conversations/prompt-rewind.test.ts) run in separate files so the existing conversation workers can share the work. Keep each mutation pointed at the one file containing its assertion. Node counts an extra passing file when no test name matches there.
 
+Submitting a side chat can return before its adapter starts. The default one-second wait once expired with only the parent prompt recorded. Use `waitForPrompts` to check both requests in order, then verify the [second viewer sees only the typed question](tests/integration/conversations/prompt.test.ts) when the adapter echoes the full context.
+
 The [raw frame test](tests/integration/conversations/prompt.test.ts) sends a patch and an unrelated reply before a rejection in the same read. A truthiness check once accepted an empty error. Check for a string, preserve unknown codes and accept falsy success values.
 
 For live steering, [the v1 adapter check](src/agent/steering.rs) uses `semver` and the advertised extension flag together. Older adapters can start another turn on idle or interrupt a running tool despite advertising support. Keep the idle refusal and verify the [scripted steering cases](tests/integration/conversations/steering.test.ts) when changing version ranges.
