@@ -53,7 +53,7 @@ import { questionDrafts } from "./questionDrafts";
 import { Approval } from "./Approval";
 import { AgentAccount } from "./AgentAccount";
 import { AgentFailure } from "./AgentFailure";
-import { approvalName, isFullAccess } from "./SessionOption";
+import { isFullAccess } from "./SessionOption";
 import { preview } from "./MessageActions";
 import { usePromptSuggestions } from "./usePromptSuggestions";
 import { usePromptEditor } from "./usePromptEditor";
@@ -78,6 +78,12 @@ function WhiteboardItem({ id, open }: { id: string; open: () => void }) {
   );
 }
 
+function composerApproval(mode: Conversation["options"][number]) {
+  if (isFullAccess(mode.value)) return "Full access";
+  const name = mode.choices.find((choice) => choice.id === mode.value)?.name || mode.value;
+  return name.trim().toLowerCase() === "manual" ? undefined : name;
+}
+
 function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
   const providerName = useProviderName();
   const host = useHost();
@@ -87,7 +93,7 @@ function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
     chat,
     thread,
   );
-  const approvals = mode && approvalName(mode);
+  const approvals = mode && composerApproval(mode);
   const name = providerName(thread.provider);
   return (
     <small className="phone-model" title={[name, summary, approvals].filter(Boolean).join(" / ")}>
@@ -138,8 +144,9 @@ function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
 /** The agent's confirmed approval mode, where people look before they send. */
 function ApprovalMode({ chat, open }: { chat: Conversation; open: () => void }) {
   const mode = chat.options.find((o) => o.id === "mode");
-  if (!mode) return null;
-  const title = "Approvals: " + approvalName(mode);
+  const name = mode && composerApproval(mode);
+  if (!mode || !name) return null;
+  const title = "Approvals: " + name;
   return (
     <button
       type="button"
@@ -153,7 +160,7 @@ function ApprovalMode({ chat, open }: { chat: Conversation; open: () => void }) 
       onClick={open}
     >
       <ShieldCheck size={13} aria-hidden />
-      <span>{approvalName(mode)}</span>
+      <span>{name}</span>
     </button>
   );
 }
