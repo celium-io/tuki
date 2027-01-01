@@ -727,6 +727,44 @@ pub(in crate::runtime) async fn has_local_files(path: &str) -> Result<bool> {
     Ok(checkout_changes(path).await?.dirty())
 }
 
+async fn primary_branch(root: &Path) -> Option<String> {
+    // A partial .git directory isn't a checkout. Never discover a parent branch.
+    let dir = root.join(".git");
+    if !tokio::fs::symlink_metadata(&dir).await.ok()?.is_dir()
+        || !tokio::fs::symlink_metadata(dir.join("HEAD"))
+            .await
+            .ok()?
+            .is_file()
+    {
+        return None;
+    }
+    // A background Git process with the project as its working directory
+    // blocks moving or removing that folder on Windows, even after restart.
+    let name = git(
+        Path::new("."),
+        &["--git-dir", dir.to_str()?, "branch", "--show-current"],
+    )
+    .await
+    .ok()?;
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+#[tokio::test]
+async fn a_partial_git_directory_does_not_inherit_the_parent_branch() {
+    let root = std::env::temp_dir().join(uuid());
+    let child = root.join("child");
+    std::fs::create_dir_all(child.join(".git")).unwrap();
+    git(&root, &["init", "--quiet", "-b", "parent"])
+        .await
+        .unwrap();
+    let parent = primary_branch(&root).await;
+    let nested = primary_branch(&child).await;
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(parent.as_deref(), Some("parent"));
+    assert_eq!(nested, None);
+}
+
 // A checkout can already belong to an independent project or use an alias.
 // A .git file also occurs in submodules, so confirm against Git's linked rows.
 pub(in crate::runtime) async fn checkout_branch(root: &str, registered: bool) -> Option<String> {
@@ -863,17 +901,33 @@ impl Hub {
         if self.require_folder(root).await.is_err() {
             return;
         }
-        let (previous, registered) = {
+        let (previous, primary, registered) = {
             let d = self.data.lock().await;
             let Some(folder) = d.folder(root) else {
                 return;
             };
             (
                 d.worktree_branches.get(root).cloned(),
+                d.primary_branches.get(root).cloned(),
                 folder.kind == tuki_protocol::ProjectFolderKind::Worktree,
             )
         };
         let Some(branch) = checkout_branch(root, registered).await else {
+            if registered || previous.is_some() {
+                return;
+            }
+            let branch = primary_branch(Path::new(root)).await;
+            let mut d = self.data.lock().await;
+            if d.folder(root).is_some()
+                && !d.is_worktree(root)
+                && d.primary_branches.get(root) == primary.as_ref()
+            {
+                if let Some(name) = branch {
+                    d.primary_branches.insert(root.into(), name);
+                } else {
+                    d.primary_branches.remove(root);
+                }
+            }
             return;
         };
         let mut d = self.data.lock().await;

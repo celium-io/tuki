@@ -14,6 +14,46 @@ pub struct MessageMatch {
     pub excerpt: String,
 }
 
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum SearchScope {
+    Project,
+    All,
+    Archived,
+}
+
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum SearchSource {
+    Message {
+        #[ts(type = "number")]
+        position: i64,
+    },
+    Title,
+    Branch,
+    PullRequest,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ThreadSearchHit {
+    pub thread_id: String,
+    pub source: SearchSource,
+    pub excerpt: String,
+}
+
+#[derive(Default, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ThreadSearchPage {
+    pub hits: Vec<ThreadSearchHit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]

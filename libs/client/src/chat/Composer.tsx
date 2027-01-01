@@ -7,15 +7,12 @@ import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { dictationReviews, sameDraft } from "./dictationReview";
 import {
-  ArrowUp,
   ArrowUpLeft,
-  LoaderCircle,
   Ellipsis,
   FilePlus2,
   Forward,
   ImagePlus,
   PencilRuler,
-  ListPlus,
   MonitorPlay,
   Paperclip,
   FolderOpen,
@@ -37,7 +34,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import { ariaKeys, keyLabel } from "../platform/keys";
 import { modelName } from "./modelChoices";
 import { preparing } from "../model/state";
-import { useViewerPreferences } from "../preferences/store";
+import { PromptInput, SendButton, useSendKeys } from "./PromptInput";
 import { type Thread, type UserPrompt, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
 import { RecoveredDrafts } from "../host/UnsavedEdits";
@@ -603,11 +600,8 @@ export function Composer({
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLDivElement>(null);
-  const phoneInput =
-    host.platform.phone &&
-    (!host.platform.pairedHost || window.matchMedia("(pointer: coarse)").matches);
+  const { phoneInput, sendKey } = useSendKeys();
   const touch = window.matchMedia("(pointer: coarse)").matches || phoneInput;
-  const sendKey = useViewerPreferences((s) => s.sendKey);
   const working = busy(chat);
   const stoppable = working && !chat.applyingModel;
   const ticket = chat.uncertainPrompt;
@@ -1061,10 +1055,11 @@ export function Composer({
             className="prompt-editor"
             data-hint={prediction && !touch ? (moreSuggestions ? "more" : "tab") : undefined}
           >
-            <textarea
+            <PromptInput
+              phoneInput={phoneInput}
+              sendKey={sendKey}
+              onSend={send}
               key={editor.history.key}
-              dir="auto"
-              enterKeyHint={phoneInput ? "enter" : undefined}
               id={inputId}
               data-thread={id}
               placeholder={
@@ -1141,9 +1136,8 @@ export function Composer({
                 const { at, before } = editor.remember(event.currentTarget);
                 attach(event.clipboardData.files, at, before);
               }}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-                if (suggestions.handleKey(event)) return;
+              intercept={(event) => {
+                if (suggestions.handleKey(event)) return true;
                 if (
                   prediction &&
                   !event.shiftKey &&
@@ -1155,19 +1149,15 @@ export function Composer({
                     event.preventDefault();
                     event.stopPropagation();
                     setDismissed(prediction.id);
-                    return;
+                    return true;
                   }
                   if (event.key === "Tab") {
                     event.preventDefault();
                     if (!event.repeat) accept(prediction.id);
-                    return;
+                    return true;
                   }
                 }
-                if (event.key !== "Enter" || event.shiftKey) return;
-                if ((phoneInput || sendKey === "mod-enter") && !(event.ctrlKey || event.metaKey))
-                  return;
-                event.preventDefault();
-                if (!event.repeat) send();
+                return false;
               }}
             />
             {editor.decoration}
@@ -1385,8 +1375,9 @@ export function Composer({
               </button>
             )}
             {(!stoppable || canSend || preparing(chat)) && (
-              <button
-                className="send"
+              <SendButton
+                queueing={queueing}
+                sending={sending}
                 title={
                   reading.length
                     ? "Attaching files"
@@ -1402,19 +1393,9 @@ export function Composer({
                           ? "Queue message"
                           : "Send message"
                 }
-                aria-label={queueing ? "Queue message" : "Send message"}
-                aria-busy={sending}
                 disabled={!canSend || sending || checkout.review}
                 onClick={() => send()}
-              >
-                {sending ? (
-                  <LoaderCircle className="spin" />
-                ) : queueing ? (
-                  <ListPlus />
-                ) : (
-                  <ArrowUp />
-                )}
-              </button>
+              />
             )}
           </div>
         </div>
