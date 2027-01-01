@@ -123,7 +123,7 @@ await build({
         for (const file of ["server/tuki-server", "runtime/node"])
           chmodSync(join(resources, file), 0o755);
     },
-    win: { icon },
+    win: { icon: resolve("src/main/tuki.ico"), asarUnpack: "**/*.ico" },
     nsis: {
       artifactName: "Tuki-Setup-${version}-${arch}.${ext}",
       include: resolve("packaging/installer.nsh"),
