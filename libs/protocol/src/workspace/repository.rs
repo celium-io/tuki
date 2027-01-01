@@ -35,11 +35,10 @@ pub enum RepositoryAction {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum GitOperation {
     Merge {
         source: String,
-        #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         job: Option<String>,
     },
@@ -50,7 +49,6 @@ pub enum GitOperation {
         review: String,
     },
     CompleteMerge {
-        #[ts(optional)]
         #[serde(
             default,
             rename = "allowMarkers",
@@ -58,25 +56,21 @@ pub enum GitOperation {
         )]
         #[ts(rename = "allowMarkers")]
         allow_markers: Option<bool>,
-        #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         job: Option<String>,
     },
     Fetch {
         remote: String,
-        #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         job: Option<String>,
     },
     Push {
         remote: String,
-        #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         job: Option<String>,
     },
     Pull {
         remote: String,
-        #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         job: Option<String>,
     },

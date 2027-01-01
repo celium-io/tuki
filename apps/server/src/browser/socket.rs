@@ -29,7 +29,7 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
             },
             frame = frames.recv() => match frame {
                 Ok(frame) if watching.as_deref() == Some(&*frame.id) => {
-                    Some(Message::Binary(frame.message.to_vec().into()))
+                    Some(frame.message)
                 }
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => None,
                 Err(broadcast::error::RecvError::Closed) => break,

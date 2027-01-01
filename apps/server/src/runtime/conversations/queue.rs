@@ -199,13 +199,61 @@ impl Thread {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::conversations::{Attachment, PromptImage, Store, json};
+    use crate::runtime::conversations::{
+        Attachment, Input, PromptImage, Store, ThreadStatus, json, mpsc,
+    };
+    use crate::storage::{AppOperation, AppResult, Operation, Storage};
+
+    pub(super) struct Reject;
+    impl Storage for Reject {
+        fn app(&mut self, _: AppOperation) -> Result<AppResult> {
+            unreachable!()
+        }
+
+        fn execute(&mut self, _: Operation) -> Result<serde_json::Value> {
+            Err("Write failed".into())
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_dispatch_preserves_the_queue_and_retries_the_file_once() -> Result<()> {
+        let queue = json!([
+            {"id":"a","revision":"r","text":"file","fileOffsets":[2],
+             "images":[{"mimeType":"text/plain","data":"QQ=="}]},
+            {"id":"b","text":"next"}
+        ]);
+        let mut thread = Thread::new(
+            json!({"id":"t","workspace":"project","provider":"claude"}),
+            vec![],
+            json!({"queue":queue}),
+        )?;
+        let (tx, mut rx) = mpsc::channel(2);
+        thread.live = Some(tx);
+        thread.chat.status = ThreadStatus::Ready;
+        thread.chat.paused = false;
+        thread.dispatch_saved_queue(&Store::new(Reject)).await;
+        assert!(thread.chat.paused);
+        assert_eq!(json!(thread.outbox.queue), queue);
+        assert!(rx.try_recv().is_err());
+
+        let store = Store::in_memory();
+        thread.chat.paused = false;
+        thread.dispatch_saved_queue(&store).await;
+        let Input::Prompt { prompt, .. } = rx.try_recv()? else {
+            panic!("Expected a prompt");
+        };
+        assert_eq!(prompt.text, "file");
+        assert_eq!(prompt.file_offsets, Some(vec![2]));
+        assert_eq!(json!(prompt.images), queue[0]["images"]);
+        assert!(rx.try_recv().is_err());
+        let saved = store.run(Operation::Outbox { id: thread.id() }).await?;
+        assert_eq!(saved["queue"], json!([queue[1]]));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn reordered_edits_and_revisions_survive_restart_without_staged_uploads() -> Result<()> {
-        let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-            ":memory:",
-        ))?);
+        let store = Store::in_memory();
         let meta = json!({"id":"t","workspace":"project","provider":"claude"});
         let old = json!({"queue":[{"id":"a","text":"same"},{"id":"b","text":"same","images":[{"mimeType":"text/plain","data":"QQ=="}]}]});
         let mut thread = Thread::new(meta.clone(), vec![], old)?;
@@ -250,9 +298,7 @@ mod tests {
 
     #[tokio::test]
     async fn legacy_queue_ids_survive_draft_edits_and_reopening() -> Result<()> {
-        let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-            ":memory:",
-        ))?);
+        let store = Store::in_memory();
         let meta = json!({"id":"t","workspace":"project","provider":"claude"});
         let old = json!({"queue":[{"text":"same"},{"text":"same"}],"images":[{"mimeType":"text/plain","data":"QQ=="}]});
         let mut thread = Thread::new(meta.clone(), vec![], old)?;

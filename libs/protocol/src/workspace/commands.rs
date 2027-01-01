@@ -154,7 +154,7 @@ pub enum FileRevision {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum WorkspaceQuery {
     Locate {
         path: String,
@@ -162,7 +162,6 @@ pub enum WorkspaceQuery {
     Part {
         path: String,
         offset: u32,
-        #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         version: Option<String>,
     },
@@ -170,7 +169,6 @@ pub enum WorkspaceQuery {
         path: String,
     },
     Paths {
-        #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         search: Option<String>,
     },
@@ -178,7 +176,6 @@ pub enum WorkspaceQuery {
         path: String,
     },
     Changes {
-        #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         staging: Option<bool>,
     },
@@ -189,14 +186,12 @@ pub enum WorkspaceQuery {
     Document {
         path: String,
         // A link can point to a directory. File-only reads still reject one.
-        #[ts(optional)]
         #[serde(
             default,
             rename = "allowFolder",
             skip_serializing_if = "Option::is_none"
         )]
         allow_folder: Option<bool>,
-        #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         revision: Option<FileRevision>,
     },
@@ -329,15 +324,13 @@ pub struct FileChange {
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct WorkspaceChanges {
     pub branch: String,
     pub changes: Vec<FileChange>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub snapshot: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub blocked: Option<String>,
 }
 
@@ -404,18 +397,16 @@ pub enum WorkspacePage {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(untagged, deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum TerminalEvent {
     Queued {
         queued: bool,
         #[serde(rename = "jobId", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         job_id: Option<String>,
     },
     Data {
         data: String,
         #[serde(rename = "previewError", skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         preview_error: Option<bool>,
     },
     Preview {
@@ -426,7 +417,6 @@ pub enum TerminalEvent {
         #[ts(type = "number")]
         exit_code: i64,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         error: Option<String>,
     },
 }

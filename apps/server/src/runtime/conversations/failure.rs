@@ -269,9 +269,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_message_with_an_open_receipt_never_returns_to_the_queue() -> Result<()> {
-        let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-            ":memory:",
-        ))?);
+        let store = Store::in_memory();
         let mut thread = Thread::new(
             json!({"id":"t","workspace":"project","provider":"claude","sessionId":"session"}),
             vec![],
