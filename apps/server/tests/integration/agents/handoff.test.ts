@@ -135,7 +135,8 @@ test("a rejected attachment keeps history available without replaying the reject
   await act({ type: "submit", text: "source question" });
   await wait((v) => v.chat?.canHandoff);
   await act({ type: "handoff", from: "claude", provider: "codex" });
-  await act({ type: "attachImages", images: [{ mimeType: "image/png", data: "AQ==" }] }, 2);
+  // Legacy inline documents still require embedded context. Images can fall back to a path.
+  await act({ type: "attachImages", images: [{ mimeType: "text/plain", data: "bm90ZQ==" }] }, 2);
   const [file] = (await connect(threadId)).views[0].outbox.images;
   assert.ok(file);
   await act(

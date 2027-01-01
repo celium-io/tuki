@@ -178,8 +178,8 @@ export const stories: MutationSuite = {
     },
     {
       ...storiesFiles,
-      name: "identical upload errors must exercise separate file and byte limits",
-      from: "[9 * 1024 * 1024]",
+      name: "upload errors must exercise separate file and byte limits",
+      from: "[512 * 1024 * 1024 + 1]",
       to: "[4]",
       message: "Select one large file",
     },

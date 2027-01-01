@@ -1219,7 +1219,7 @@ test("cancelling and attachment limits keep the draft, files and sketch", async 
   // The board stays open, so a sketch that could not be saved is not lost.
   await expect(board(web).getByRole("alert")).toContainText("The message has no room");
   await button(web, "Close").click();
-  await expect(web.getByRole("alert")).toContainText("Attach up to eight files totaling 9 MiB.");
+  await expect(web.getByRole("alert")).toContainText("Attach up to eight files.");
   for (const viewer of [web, desktop]) {
     await expect(removals(viewer)).toHaveCount(8);
     await expect(input(viewer)).toHaveValue("Compare the routes");
@@ -1237,7 +1237,7 @@ test("cancelling and attachment limits keep the draft, files and sketch", async 
   await finish();
   await expect(board(web).getByRole("alert")).toContainText("Check the draft before retrying");
   await button(web, "Close").click();
-  await expect(web.getByRole("alert")).toContainText("Attach up to eight files totaling 9 MiB.");
+  await expect(web.getByRole("alert")).toContainText("Attach up to eight files.");
   await expect(picture(web)).toHaveCount(0);
   await expect(removals(desktop)).toHaveCount(8);
 });
