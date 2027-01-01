@@ -1,5 +1,5 @@
 import { DocumentAttachment } from "../media/DocumentAttachment";
-import { Media, playable } from "../media/Media";
+import { Media } from "../media/Media";
 import { SettingsText } from "../preferences/SettingsLink";
 import { recoverable } from "../host/recovery";
 import stripAnsi from "strip-ansi";
@@ -38,6 +38,7 @@ import {
   wakeLabel,
   childMessages,
   imageUrl,
+  playable,
   inCurrentSession,
   promptParts,
   documentLabel,
@@ -498,7 +499,8 @@ function Attachment({
   group?: readonly import("@tuki/protocol").PromptImage[];
 }) {
   const host = useHost();
-  if (playable(file.mimeType))
+  if (file.stored) return <span>{file.name || file.mimeType}</span>;
+  if (playable(file))
     return (
       <Media
         file={file}
@@ -905,7 +907,7 @@ export const Message = memo(function Message({
               {promptParts(entry, 0).map((part, i, parts) =>
                 typeof part === "string" ? (
                   <Fragment key={i}>{linkedText(part)}</Fragment>
-                ) : playable(part.mimeType) ? (
+                ) : playable(part) ? (
                   <Media
                     key={i}
                     file={part}

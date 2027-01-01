@@ -170,7 +170,7 @@ test("only an explicit retry delivers answers after rejection and disconnect", a
   await expect(send).toHaveCount(0);
   await page.locator(".thread-name").filter({ hasText: "pick a route" }).click();
   await expect(send).toBeDisabled();
-  await expect(page.locator('input[name=":question_1_custom"]')).toHaveValue("Sunrise");
+  await expect(page.locator('textarea[name=":question_1_custom"]')).toHaveValue("Sunrise");
   deliver!();
   await expect(desktop.getByText("Report accept " + payload)).toBeVisible();
   await expect(send).toHaveCount(0);

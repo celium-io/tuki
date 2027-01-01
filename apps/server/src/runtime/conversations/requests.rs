@@ -1,4 +1,6 @@
-use super::{ClientMessage, Result, Thread};
+use super::{Arc, ClientMessage, Hub, Input, Prompt, QueuedPrompt, Result, Thread, now, uuid};
+use crate::agent::steering::{Confirmation, Input as Direction};
+use tokio::sync::oneshot;
 
 impl Thread {
     fn request_index(&self, id: &str, kind: &str) -> Result<usize> {
@@ -7,6 +9,45 @@ impl Thread {
             .iter()
             .position(|p| p.request_id == id && p.fields["type"] == kind)
             .ok_or_else(|| "This request was already resolved.".into())
+    }
+
+    pub(super) fn can_deny_with_note(&self, id: &str, child: bool) -> bool {
+        !child && !id.starts_with("host-") && !self.chat.automated_turn && !self.has_active_task()
+    }
+
+    pub(in crate::runtime) fn deny_with_note(
+        &mut self,
+        id: String,
+        note: String,
+    ) -> Result<Confirmation> {
+        let index = self.request_index(&id, "permission")?;
+        let request = &self.chat.permissions[index];
+        if note.trim().is_empty() || note.encode_utf16().count() > 32000 {
+            return Err("Enter a note of up to 32,000 characters.".into());
+        }
+        if !self.can_deny_with_note(&id, request.owner.is_some()) {
+            return Err("This request cannot receive a follow-up note.".into());
+        }
+        // Never silently select a persistent rejection. Cancellation also denies
+        // the operation when the adapter did not offer a one-time rejection.
+        let option_id = request.fields["options"]
+            .as_array()
+            .and_then(|choices| choices.iter().find(|c| c["kind"] == "reject_once"))
+            .and_then(|c| c["id"].as_str())
+            .map(str::to_owned);
+        let (reply, confirmation) = oneshot::channel();
+        self.enqueue(Input::Deny {
+            turn: self.turn,
+            note,
+            reply,
+            message: ClientMessage::PermissionResponse {
+                request_id: id.clone(),
+                option_id,
+            },
+        })?;
+        self.chat.permissions.remove(index);
+        self.profile.answer(&id);
+        Ok(confirmation)
     }
 
     pub(in crate::runtime) fn respond_permission(
@@ -38,6 +79,55 @@ impl Thread {
         Ok(())
     }
 
+    pub(in crate::runtime) fn check_question(&self, id: &str) -> Result<()> {
+        let index = self.request_index(id, "question")?;
+        if !self.chat.permissions[index].fields["schema"].is_string() {
+            return Err("Only form answers accept files.".into());
+        }
+        Ok(())
+    }
+
+    pub(in crate::runtime) fn answer_files(
+        &mut self,
+        id: String,
+        content: String,
+        files: Vec<tuki_protocol::AnswerFile>,
+    ) -> Result<()> {
+        if !(1..=8).contains(&files.len()) {
+            return Err("Attach one to eight files.".into());
+        }
+        let index = self.request_index(&id, "question")?;
+        let schema: serde_json::Value = serde_json::from_str(
+            self.chat.permissions[index].fields["schema"]
+                .as_str()
+                .ok_or("Missing form.")?,
+        )?;
+        let mut answers: std::collections::BTreeMap<String, serde_json::Value> =
+            serde_json::from_str(&content)?;
+        for file in files {
+            let field = &schema["properties"][&file.field];
+            if field["type"] != "string"
+                || ["format", "enum", "oneOf", "anyOf"]
+                    .iter()
+                    .any(|key| !field[*key].is_null())
+            {
+                return Err("Only free-text answers accept files.".into());
+            }
+            let path = crate::runtime::attachments::file_path(&self.meta.id, &file.image)?;
+            let value = answers
+                .entry(file.field)
+                .or_insert_with(|| serde_json::Value::String(String::new()));
+            let serde_json::Value::String(text) = value else {
+                return Err("Invalid text answer.".into());
+            };
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&path.to_string_lossy());
+        }
+        self.answer_question(id, "accept".into(), Some(serde_json::to_string(&answers)?))
+    }
+
     pub(in crate::runtime) fn answer_question(
         &mut self,
         request_id: String,
@@ -65,6 +155,74 @@ impl Thread {
         self.send(message)?;
         let resolved = self.chat.permissions.remove(index);
         self.profile.answer(&resolved.request_id);
+        Ok(())
+    }
+}
+
+impl Hub {
+    // The session loop calls this only after the ACP responder accepted the
+    // denial. Never block that loop waiting for a steering receipt it must save.
+    pub(super) async fn denied(
+        self: &Arc<Self>,
+        id: &str,
+        generation: u64,
+        turn: u64,
+        note: String,
+        reply: oneshot::Sender<std::result::Result<(), &'static str>>,
+    ) {
+        let mut data = self.data.lock().await;
+        let Some(thread) = data
+            .threads
+            .get_mut(id)
+            .filter(|t| t.generation == generation && t.turn == turn)
+        else {
+            let _ = reply.send(Err("This turn ended before the note could be sent."));
+            return;
+        };
+        let mut direction = Direction {
+            turn,
+            text: note,
+            reply,
+            denial: true,
+        };
+        if thread.steering_turn().is_some()
+            && let Some(offer) = thread.steering.take()
+        {
+            match offer.send.send(direction) {
+                Ok(()) => {
+                    self.notify();
+                    return;
+                }
+                Err(unsent) => direction = unsent,
+            }
+        }
+        let _ = direction
+            .reply
+            .send(thread.queue_note(self, direction.text).await);
+    }
+}
+
+impl Thread {
+    pub(super) async fn queue_note(
+        &mut self,
+        hub: &Hub,
+        text: String,
+    ) -> std::result::Result<(), &'static str> {
+        self.outbox_mut().queue.push_front(QueuedPrompt {
+            queued_at: Some(now()),
+            next_model: None,
+            id: uuid(),
+            revision: None,
+            prompt: Prompt {
+                text,
+                ..Default::default()
+            },
+        });
+        if self.save(&hub.store).await.is_err() {
+            self.outbox_mut().queue.pop_front();
+            return Err("The request was denied but the note could not be saved.");
+        }
+        hub.notify();
         Ok(())
     }
 }

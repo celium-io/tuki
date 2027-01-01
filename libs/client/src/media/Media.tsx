@@ -3,13 +3,9 @@ import { ChevronLeft, ChevronRight, Copy, Download, Play, X } from "lucide-react
 import { useRef, useState, useEffect, type ReactNode } from "react";
 import type { PromptImage } from "@tuki/protocol";
 import { useHost } from "../host/host";
-import { imageUrl, isTranscriptImage } from "../chat/history";
+import { imageUrl, isTranscriptImage, playable } from "../chat/history";
 import { Picture } from "./Picture";
 import "./media.css";
-
-export function playable(mime: string) {
-  return isTranscriptImage(mime) || /^video\/(mp4|webm)$/.test(mime);
-}
 
 type MediaFile = PromptImage | { name: string; mimeType: string; blob: Blob; url: string };
 function mediaUrl(file: MediaFile) {
@@ -117,7 +113,7 @@ export function Media({
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [selection, select] = useState<MediaFile>();
-  const items = selection ? (group ?? [file]).filter((item) => playable(item.mimeType)) : [];
+  const items = selection ? (group ?? [file]).filter(playable) : [];
   const index = items.findIndex(
     (item) =>
       item === selection ||

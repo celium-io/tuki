@@ -1,3 +1,4 @@
+import { expectStoredText } from "../fixtures/stored-file.ts";
 import { expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -145,21 +146,20 @@ test("share notes stay private through file changes and thread switches", async 
         .map((line) => JSON.parse(line))
         .filter((call) => call.method === "session/prompt")
         .map((call) => call.params.prompt);
-    await expect.poll(prompts).toEqual([
-      [{ type: "text", text: "Source" }],
-      [{ type: "text", text: "Review" }],
-      [
-        { type: "text", text: "Check the west route" },
-        ...["west.txt", "north.txt"].map((name, index) => ({
-          type: "resource",
-          resource: {
-            text: name,
-            mimeType: "text/plain",
-            uri: "tuki://attachment/" + index + "/" + name,
-          },
-        })),
-      ],
-    ]);
+    await expect
+      .poll(prompts)
+      .toEqual([
+        [{ type: "text", text: "Source" }],
+        [{ type: "text", text: "Review" }],
+        [
+          { type: "text", text: "Check the west route" },
+          expect.objectContaining({ type: "text" }),
+          expect.objectContaining({ type: "text" }),
+        ],
+      ]);
+    const sent = (await prompts())[2];
+    await expectStoredText(sent[1], "west.txt", "west.txt");
+    await expectStoredText(sent[2], "north.txt", "north.txt");
   } finally {
     await phone.close();
     await close();

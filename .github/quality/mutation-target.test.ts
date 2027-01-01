@@ -159,6 +159,13 @@ test("every feature suite runs in one shard and its cases still target one opera
       assert.notEqual(source.replace(change.from, change.to), source, file);
       const messages = "messages" in change ? change.messages : [change.message];
       assert.ok(messages.length && messages.every(Boolean), file);
+      if ("root" in change) {
+        const spec = join(change.root, change.spec);
+        assert.ok(
+          readFileSync(spec, "utf8").includes(JSON.stringify(change.name)),
+          spec + " must contain the mutation test " + change.name,
+        );
+      }
       if ("test" in change)
         assert.ok(
           readFileSync(change.spec, "utf8").includes("fn " + change.test.split("::").at(-1) + "("),

@@ -73,13 +73,13 @@ export function promptSearchText(entry: UserPrompt) {
   if (entry.continuation || !entry.images?.length) return entry.text;
   return promptParts(entry, 0)
     .map((part, i, parts) =>
-      typeof part === "string"
-        ? part
-        : isTranscriptImage(part.mimeType) || /^video\/(mp4|webm)$/.test(part.mimeType)
-          ? ""
-          : documentLabel(part, parts[i + 1]),
+      typeof part === "string" ? part : playable(part) ? "" : documentLabel(part, parts[i + 1]),
     )
     .join("");
+}
+
+export function playable({ mimeType, stored }: Pick<PromptImage, "mimeType" | "stored">) {
+  return !stored && (isTranscriptImage(mimeType) || /^video\/(mp4|webm)$/.test(mimeType));
 }
 
 export function isTranscriptImage(mimeType: string) {

@@ -167,11 +167,23 @@ pub struct SessionSummary {
     pub updated_at: Option<String>,
 }
 
+/// Files on the host use an opaque id. Only the server resolves a path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct StoredFile {
+    pub id: String,
+    pub size: u32,
+}
+
 /// Inline content. A display name is optional, including on old drafts and screenshots.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub struct PromptImage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stored: Option<StoredFile>,
     pub mime_type: String,
     pub data: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -637,6 +649,9 @@ pub enum ServerMessage {
     },
     /// The provider requires an explicit decision before proceeding.
     Permission {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        can_deny_with_note: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         presentation: Option<PermissionPresentation>,

@@ -7,7 +7,8 @@ import { recoverable } from "../host/recovery";
 const Contents = recoverable(() => import("./AttachmentContents"));
 
 export function DocumentAttachment({ file }: { file: PromptImage }) {
-  if (!["application/pdf", "text/markdown", "text/csv"].includes(file.mimeType)) return null;
+  if (file.stored || !["application/pdf", "text/markdown", "text/csv"].includes(file.mimeType))
+    return null;
   const name = file.name || file.mimeType;
   return (
     <Dialog.Root>
