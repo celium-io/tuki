@@ -68,14 +68,12 @@ pub enum WorkflowAction {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct WorkflowAgent {
     pub provider: String,
     pub prompt: String,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inputs: Option<Vec<String>>,
 }
@@ -167,10 +165,9 @@ pub struct WorkflowLabels {
 }
 
 #[derive(Clone, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct WorkflowCheckpoint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub labels: Option<WorkflowLabels>,
     pub id: String,
     pub status: WorkflowStatus,
@@ -179,7 +176,6 @@ pub struct WorkflowCheckpoint {
     #[ts(optional, type = "number")]
     pub exit_code: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub message: Option<String>,
 }
 

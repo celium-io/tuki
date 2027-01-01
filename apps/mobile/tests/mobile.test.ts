@@ -81,8 +81,13 @@ test("forgetting a phone cancels a pending permission request and drops late not
   const listeners = new EventEmitter();
   const requested = Promise.withResolvers<void>();
   const decision = Promise.withResolvers<PermissionStatus>();
+  let failOnce = true;
   const plugin: Push = {
     async addListener(event, callback) {
+      if (event === "registrationError" && failOnce) {
+        failOnce = false;
+        throw new Error("Listener unavailable");
+      }
       assert.equal(listeners.listenerCount(event), 0, "native listener installed twice");
       listeners.on(event, callback);
       return {
@@ -114,9 +119,13 @@ test("forgetting a phone cancels a pending permission request and drops late not
   );
   const prompt = plugin.requestPermissions;
   plugin.requestPermissions = async () => ({ receive: "granted" });
+  await push.start(() => events.push("incomplete"));
+  listeners.emit("registration", { value: "early" });
+  assert.deepEqual(events.splice(0), ["failed"]);
   await push.start(() => events.push("first"));
   assert.deepEqual([...events], ["register"]);
-  events.length = 0;
+  listeners.emit("registrationError");
+  assert.deepEqual(events.splice(0), ["register", "failed"]);
   plugin.requestPermissions = prompt;
   const reconnecting = push.start(() => events.push("reconnecting"));
   await requested.promise;

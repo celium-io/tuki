@@ -106,8 +106,7 @@ impl Thread {
         let Some((input, with_history)) = self.front_input() else {
             return;
         };
-        let queued = self.outbox.queue[0].clone();
-        self.record_front(with_history);
+        let queued = self.record_front(with_history);
         if self.save_with_link(store, None, None).await.is_err() {
             self.meta = previous;
             self.entries.truncate(len);
@@ -142,7 +141,7 @@ impl Thread {
         Some((input, with_history))
     }
 
-    fn record_front(&mut self, with_history: bool) {
+    fn record_front(&mut self, with_history: bool) -> QueuedPrompt {
         // A manual follow-up takes ownership of the session.
         self.release_after_run = false;
         let queued = self
@@ -170,10 +169,11 @@ impl Thread {
                 json!(title)
             };
         }
-        self.record_dispatch(queued, with_history, None);
+        self.record_dispatch(&queued, with_history, None);
+        queued
     }
 
-    fn record_dispatch(&mut self, queued: QueuedPrompt, with_history: bool, wake: Option<&str>) {
+    fn record_dispatch(&mut self, queued: &QueuedPrompt, with_history: bool, wake: Option<&str>) {
         if let Some(fields) = self.meta.fields.as_object_mut() {
             fields.remove("initialModel");
             fields.remove("initialEffort");
@@ -316,17 +316,14 @@ impl Thread {
         } else {
             None
         };
-        self.record_dispatch(
-            QueuedPrompt {
-                queued_at: Some(crate::runtime::now()),
-                next_model: None,
-                id: wake.map(str::to_owned).unwrap_or_else(uuid),
-                revision: None,
-                prompt: prompt.clone(),
-            },
-            history.is_some(),
-            wake,
-        );
+        let queued = QueuedPrompt {
+            queued_at: Some(crate::runtime::now()),
+            next_model: None,
+            id: wake.map(str::to_owned).unwrap_or_else(uuid),
+            revision: None,
+            prompt,
+        };
+        self.record_dispatch(&queued, history.is_some(), wake);
         self.chat.start_turn(true);
         let mut budget = None;
         if let Some(Wake {
@@ -363,7 +360,7 @@ impl Thread {
             return Err(error);
         }
         slot.send(Input::Prompt {
-            prompt,
+            prompt: queued.prompt,
             position,
             history,
             retry: None,

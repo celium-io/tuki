@@ -44,9 +44,7 @@ mod tests {
 
     #[tokio::test]
     async fn transcript_patches_survive_import_and_reopen_without_restoring_controls() {
-        let store = Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        );
+        let store = Store::in_memory();
         let mut t = Thread::new(
             json!({"id":"thread","workspace":"project","provider":"agent","pendingSession":{"type":"import"}}),
             vec![],

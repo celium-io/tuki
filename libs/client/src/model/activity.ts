@@ -39,10 +39,22 @@ export function shorten(text: string, limit: number) {
 
 export const activityTitle = ({ title }: ActivitySource) => shorten(title, 80) || "New thread";
 
+function listed<T extends ActivitySource>(threads: Record<string, T>) {
+  return Object.values(threads).filter(isListed);
+}
+
+function counts(threads: ActivitySource[]) {
+  const total = { waiting: 0, running: 0, finished: 0, idle: 0 };
+  for (const thread of threads) total[activityStatus(thread)]++;
+  return { running: total.running, waiting: total.waiting, completed: total.finished };
+}
+
+export function activityCounts(threads: Record<string, ActivitySource>) {
+  return counts(listed(threads));
+}
+
 export function activity<T extends ActivitySource>(threads: Record<string, T>) {
-  const recent = Object.values(threads).filter(isListed);
-  const count = (status: ActivityStatus) =>
-    recent.filter((thread) => activityStatus(thread) === status).length;
+  const recent = listed(threads);
   recent.sort(
     (a, b) =>
       Number(!!b.waiting) - Number(!!a.waiting) ||
@@ -50,10 +62,5 @@ export function activity<T extends ActivitySource>(threads: Record<string, T>) {
       b.updated - a.updated ||
       a.id.localeCompare(b.id),
   );
-  return {
-    running: count("running"),
-    waiting: count("waiting"),
-    completed: count("finished"),
-    recent,
-  };
+  return { ...counts(recent), recent };
 }

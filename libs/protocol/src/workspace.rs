@@ -79,12 +79,10 @@ pub enum WorkspaceCommand {
     },
     Phones {
         #[serde(flatten)]
-        #[ts(flatten)]
         action: PhoneAction,
     },
     Hosts {
         #[serde(flatten)]
-        #[ts(flatten)]
         action: HostAction,
     },
     ClaimAlert {
@@ -92,7 +90,6 @@ pub enum WorkspaceCommand {
     },
     WebPush {
         #[serde(flatten)]
-        #[ts(flatten)]
         action: WebPushAction,
     },
     RegisterPush {
@@ -201,7 +198,6 @@ pub enum WorkspaceCommand {
         thread_id: String,
         project_id: String,
         #[serde(flatten)]
-        #[ts(flatten)]
         edit: ProjectEdit,
     },
     ProjectActions {

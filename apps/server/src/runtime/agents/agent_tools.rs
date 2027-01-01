@@ -465,7 +465,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::{Store, sqlite::Sqlite};
+    use crate::storage::Store;
     use tokio::sync::mpsc;
 
     fn config(options: Value) -> Value {
@@ -534,7 +534,7 @@ mod tests {
 
     #[tokio::test]
     async fn delegated_reports_wait_for_the_new_connection_mode() {
-        let store = Store::new(Sqlite::open(std::path::Path::new(":memory:")).unwrap());
+        let store = Store::in_memory();
         let (mut data, caller, _rx) = first_turn(&store, true).await;
         data.projects.push("project".into());
         data.folders.push(tuki_protocol::ProjectFolder {
@@ -602,7 +602,7 @@ mod tests {
 
     #[tokio::test]
     async fn writes_wait_until_the_session_reports_its_mode() {
-        let store = Store::new(Sqlite::open(std::path::Path::new(":memory:")).unwrap());
+        let store = Store::in_memory();
         let review = Some("read-only or planning");
         for (settings, refusal) in [
             (mode("plan"), review),

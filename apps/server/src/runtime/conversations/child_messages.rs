@@ -122,9 +122,7 @@ mod tests {
 
     #[tokio::test]
     async fn child_messages_survive_replay_save_and_replacement_without_crossing_owners() {
-        let store = Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        );
+        let store = Store::in_memory();
         let mut thread = Thread::new(
             json!({"id":"thread","workspace":"project","provider":"agent","pendingSession":{"type":"import"}}),
             vec![],

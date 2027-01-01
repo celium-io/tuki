@@ -106,13 +106,11 @@ pub struct SessionPreview {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct SessionSetup {
     pub instructions: String,
     pub replace: bool,
     pub directories: Vec<String>,
-    #[ts(optional)]
     pub servers: Option<String>,
-    #[ts(optional)]
     pub initial: Option<String>,
 }

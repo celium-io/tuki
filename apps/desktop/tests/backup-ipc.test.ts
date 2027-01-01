@@ -49,14 +49,17 @@ export function spawn(exe: string, args: string[], options: LaunchOptions) {
 
 describe("native backup commands", () => {
   type Backups = Omit<NonNullable<Platform["backups"]>, "onDailyError">;
-  type Handler = (frame: object, ...args: unknown[]) => unknown;
+  type Handler = (event: { senderFrame: object }, ...args: unknown[]) => unknown;
   const handlers = new Map<string, Handler>();
   let start: () => void;
-  const frame = {};
+  const host = {
+    mainFrame: {},
+    ipc: { handle: (name: string, handler: Handler) => handlers.set(name, handler) },
+  };
   async function invoke<K extends keyof Backups>(name: K, ...args: Parameters<Backups[K]>) {
     const handler = handlers.get("backup:" + name);
     assert.ok(handler, "Missing backup handler for " + name);
-    return handler(frame, ...args) as ReturnType<Backups[K]>;
+    return handler({ senderFrame: host.mainFrame }, ...args) as ReturnType<Backups[K]>;
   }
 
   before(async () => {
@@ -72,14 +75,20 @@ describe("native backup commands", () => {
     });
     const { startBackups, installBackups } = await import("../src/main/backups.ts");
     hooks.deregister();
-    const ipc = { handle: (name: string, handler: Handler) => handlers.set(name, handler) };
-    start = () =>
-      installBackups(
-        { webContents: { ipc } } as unknown as Electron.BrowserWindow,
-        (event) => assert.equal(event, frame),
-        startBackups(dataDir),
-      );
+    const win = { webContents: host } as unknown as Electron.BrowserWindow;
+    start = () => installBackups(win, startBackups(dataDir));
     start();
+  });
+
+  test("only the current main frame can open a backup dialog after navigation", async (t) => {
+    const open = t.mock.method(dialog, "showOpenDialog", async () => ({ filePaths: [] }));
+    const previous = host.mainFrame;
+    host.mainFrame = {};
+    const review = handlers.get("backup:review")!;
+    await assert.rejects(async () => review({ senderFrame: previous }), /Invalid frame/);
+    assert.equal(open.mock.callCount(), 0);
+    await invoke("review");
+    assert.equal(open.mock.callCount(), 1);
   });
 
   test("Settings shares a review and hourly checks still verify the copy after restart", async (t) => {

@@ -29,79 +29,55 @@ pub enum AgentMessages {
 /// commands so an older viewer cannot replace another project's settings.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct PreferencePatch {
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_workflows: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_scheduled_tasks: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_contexts: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_apps: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_thread_profiler: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_pinned_phrases: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_home: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub home_layout: Option<Vec<HomePlacement>>,
     // Required with home_layout. Compare the saved list before filling missing sections.
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_home_layout: Option<Vec<HomePlacement>>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_resume: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settle_idle_days: Option<u16>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settle_closed_pulls: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open_links_externally: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_browser_access: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_workspace_tools: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_messages: Option<AgentMessages>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_size: Option<u8>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub send_key: Option<String>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steer_while_busy: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_suggestions: Option<PromptSuggestions>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub git_suggestions: Option<PromptSuggestions>,
 }
@@ -167,24 +143,18 @@ pub struct PinnedPhrase {
 /// Preferences for a new main conversation. Agent option IDs are account-specific.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct ThreadDefaults {
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<AgentDefault>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approvals: Option<AgentDefault>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checkout: Option<CheckoutDefault>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch_prefix: Option<String>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub submodules: Option<bool>,
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree_folder: Option<String>,
 }

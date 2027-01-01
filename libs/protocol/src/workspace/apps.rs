@@ -93,25 +93,19 @@ pub enum AppScreen {
 /// Only presentation can vary with the space available to the view.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct AppLayoutOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub layout: Option<AppLayout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub image_size: Option<AppImageSize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub spacing: Option<AppSpacing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub alignment: Option<AppAlignment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub order: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub hidden: Option<Vec<String>>,
 }
 
@@ -127,22 +121,18 @@ pub enum AppAction {
 }
 
 #[derive(Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct AppView {
     pub id: String,
     pub collection: String,
     pub layout: AppLayout,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub appearance: Option<AppAppearance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub desktop: Option<AppLayoutOverride>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub tablet: Option<AppLayoutOverride>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub phone: Option<AppLayoutOverride>,
     pub fields: Vec<AppField>,
     pub actions: Vec<AppAction>,
@@ -555,22 +545,18 @@ impl AppCollection {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct AppViewSpec {
     pub id: String,
     pub collection: String,
     pub layout: AppLayout,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub appearance: Option<AppAppearance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub desktop: Option<AppLayoutOverride>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub tablet: Option<AppLayoutOverride>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub phone: Option<AppLayoutOverride>,
     pub fields: Vec<String>,
     pub actions: Vec<AppAction>,
@@ -601,14 +587,12 @@ pub struct AppRevision {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct AppBuilderFocus {
     pub view: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub field: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub screen: Option<AppScreen>,
 }
 

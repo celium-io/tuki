@@ -179,9 +179,7 @@ mod tests {
 
     #[tokio::test]
     async fn unsent_session_is_live_only_and_expires_without_losing_the_draft() {
-        let store = Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        );
+        let store = Store::in_memory();
         for provider in ["claude", "codex"] {
             let mut thread = Thread::new(
                 json!({"id":provider,"workspace":"project","provider":provider,"draft":"unsent"}),

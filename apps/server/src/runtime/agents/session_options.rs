@@ -377,9 +377,7 @@ mod tests {
 
     #[tokio::test]
     async fn archived_setups_keep_exact_project_references_until_cleared() {
-        let store = Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        );
+        let store = Store::in_memory();
         let mut thread = Thread::new(
             json!({
                 "id":"draft", "workspace":"primary", "provider":"agent", "archived":true,

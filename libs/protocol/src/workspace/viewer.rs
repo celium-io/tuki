@@ -122,14 +122,12 @@ pub enum ViewerHandshake {
     Local {
         token: String,
         #[serde(flatten)]
-        #[ts(flatten)]
         selection: ViewerSelection,
     },
     Device {
         version: u32,
         device: String,
         #[serde(flatten)]
-        #[ts(flatten)]
         selection: ViewerSelection,
     },
     Browser {
@@ -137,7 +135,6 @@ pub enum ViewerHandshake {
         #[ts(type = "true")]
         cookie: bool,
         #[serde(flatten)]
-        #[ts(flatten)]
         selection: ViewerSelection,
     },
     Pair(PhonePairing),
@@ -145,14 +142,12 @@ pub enum ViewerHandshake {
 
 /// Changed indices are relative to the new window. Local viewers omit start.
 #[derive(Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct EntryPatch<Row> {
     // This viewer is reading a bounded window around an older search result.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub later: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub start: Option<usize>,
     pub length: usize,
     pub changed: Vec<(usize, Row)>,
@@ -262,7 +257,7 @@ pub struct HostResources {
 /// Stable identities belong to individual runs or work items, never list offsets.
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct ProjectTask {
     pub task_id: String,
     pub child_id: String,
@@ -276,10 +271,8 @@ pub struct ProjectTask {
     pub status: DelegatedTaskStatus,
     pub blockers: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub source: Option<TaskSource>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub stage: Option<WorkStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
@@ -374,7 +367,6 @@ pub struct WorkspacePatch<Row> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_projects: Option<String>,
     #[serde(flatten)]
-    #[ts(flatten)]
     pub main: ChatPatch<Row>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote_access: Option<RemoteAccess>,
