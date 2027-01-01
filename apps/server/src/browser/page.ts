@@ -1,7 +1,14 @@
 // Runs in an isolated world of the inspected page. The page's own scripts can't see
 // these variables, and replacing a snapshot invalidates every earlier control ref.
 type PageAction =
-  | { type: "inspect"; prepare: boolean; x: number; y: number; key: string }
+  | {
+      type: "inspect";
+      prepare: boolean;
+      detail?: { key: string; revision: string; kind: "text" | "selector" };
+      x: number;
+      y: number;
+      key: string;
+    }
   | { type: "pageWidth" }
   | { type: "selection" }
   | { type: "picker"; picker: string; x?: number; y?: number }
@@ -314,6 +321,96 @@ type PageAction =
     if (right <= left || bottom <= top) return miss;
     const key = keys.get(node) ?? action.key;
     keys.set(node, key);
+    // Structural positions are scoped to each document. Never use attribute
+    // values, including IDs and classes which can contain account identifiers.
+    function path(element: Element) {
+      const parts: string[] = [];
+      for (let current: Element | null = element; current; current = current.parentElement) {
+        if (parts.length >= 32) return;
+        let index = 1;
+        for (
+          let sibling = current.previousElementSibling;
+          sibling;
+          sibling = sibling.previousElementSibling
+        )
+          index++;
+        parts.unshift(current.parentElement ? "*:nth-child(" + index + ")" : ":root");
+      }
+      const selector = parts.join(" > ");
+      return element.ownerDocument.querySelector(selector) === element ? selector : undefined;
+    }
+    function selectorFor(element: Element) {
+      const selectors: string[] = [];
+      for (
+        let current: Element | null = element;
+        current;
+        current = current.ownerDocument.defaultView?.frameElement ?? null
+      ) {
+        const selector = path(current);
+        if (!selector) return;
+        selectors.unshift(selector);
+      }
+      const result = selectors.join(" >> frame >> ");
+      return result.length <= 1024 ? result : undefined;
+    }
+    function visibleText(element: Element) {
+      const doc = element.ownerDocument;
+      const walker = doc.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const range = doc.createRange();
+      let text = "";
+      let remaining = 256;
+      const view = target!.frame;
+      for (
+        let child = walker.nextNode();
+        child && remaining-- && text.length < 200;
+        child = walker.nextNode()
+      ) {
+        const parent = child.parentElement;
+        if (
+          !parent ||
+          parent.closest(
+            "input,textarea,select,option,output,script,style,noscript,[contenteditable],[role=textbox],[role=combobox],[role=searchbox],[role=spinbutton],[aria-hidden=true],[hidden]",
+          )
+        )
+          continue;
+        if (!parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+        const style = getComputedStyle(parent);
+        // Text with layout boxes can still be transparent or password-masked.
+        // Only accept an opaque computed color in Chromium's canonical RGB form.
+        if (
+          style.getPropertyValue("-webkit-text-security") !== "none" ||
+          !style.color.startsWith("rgb(") ||
+          !style.getPropertyValue("-webkit-text-fill-color").startsWith("rgb(") ||
+          parseFloat(style.fontSize) < 1
+        )
+          continue;
+        range.selectNodeContents(child);
+        const rects = Array.from(range.getClientRects());
+        if (
+          !rects.length ||
+          !rects.every(
+            (rect) =>
+              rect.width &&
+              rect.height &&
+              rect.left + view.dx >= left &&
+              rect.right + view.dx <= right &&
+              rect.top + view.dy >= top &&
+              rect.bottom + view.dy <= bottom &&
+              parent ===
+                doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2),
+          )
+        )
+          continue;
+        const part = child.nodeValue?.slice(0, 200).replace(/\s+/g, " ").trim();
+        if (part) text += (text ? " " : "") + part;
+      }
+      return text.slice(0, 200) || undefined;
+    }
+    const request = action.detail;
+    let detail: string | undefined;
+    if (request && request.revision === revision && request.key === key) {
+      detail = request.kind === "selector" ? selectorFor(node) : visibleText(node);
+    }
     const kind = node.matches("button, [role=button]")
       ? "Button"
       : node.matches("a")
@@ -326,6 +423,7 @@ type PageAction =
     return {
       revision,
       surface,
+      detail,
       element: { key, kind, width, height, left, top, right, bottom },
     };
   }

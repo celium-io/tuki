@@ -585,20 +585,23 @@ export const CaptureFailed = meta.story({
 
 const addFeedback = fn<AddFeedback>();
 function inspectChart() {
-  const inspect = spyOn(browser, "element").mockResolvedValue({
-    revision: "visits",
-    surface: { width: 390, height: 200, masks: [] },
-    element: {
-      key: "thursday",
-      kind: "Element",
-      width: 390,
-      height: 200,
-      left: 174,
-      top: 88,
-      right: 210,
-      bottom: 170,
-    },
-  });
+  const inspect = spyOn(browser, "element").mockImplementation(
+    async (_tab, _x, _y, _prepare, detail) => ({
+      ...(detail ? { detail: detail.kind === "text" ? "Thursday" : ":root > *:nth-child(2)" } : {}),
+      revision: "visits",
+      surface: { width: 390, height: 200, masks: [] },
+      element: {
+        key: "thursday",
+        kind: "Element",
+        width: 390,
+        height: 200,
+        left: 174,
+        top: 88,
+        right: 210,
+        bottom: 170,
+      },
+    }),
+  );
   addFeedback.mockReset();
   return () => inspect.mockRestore();
 }
@@ -889,8 +892,26 @@ export const PhoneComparison = meta.story({
     await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
     await userEvent.keyboard("{Enter}");
     await expect(await canvas.findByRole("img", { name: "Marked screenshot" })).toBeVisible();
+    const include = canvas.getByRole("button", { name: "Include element text" });
+    await expect(canvas.queryByText("Thursday")).toBeNull();
+    await userEvent.click(include);
+    await expect(await canvas.findByText("Thursday")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Remove element text" }));
+    await expect(canvas.queryByText("Thursday")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Include selector" }));
+    await expect(await canvas.findByText(":root > *:nth-child(2)")).toBeVisible();
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
     await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(comment).toHaveFocus());
+    compare.mockResolvedValueOnce({ data: chart().toDataURL().split(",")[1]!, view: "visits" });
+    const area = canvas.getByRole("button", { name: "Mark area" });
+    await userEvent.click(area);
+    await expect(await canvas.findByRole("button", { name: "Select an area" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}{ArrowRight}{ArrowDown}{Enter}");
+    await expect(await canvas.findByRole("img", { name: "Marked screenshot" })).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Include selector" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(area).toHaveFocus());
     await expect(addFeedback).not.toHaveBeenCalled();
     compare.mockRejectedValueOnce(new Error("Unavailable"));
     const page = await canvas.findByLabelText("Page");

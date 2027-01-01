@@ -1,11 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { BrowserElement, BrowserShot, BrowserSurface, PromptImage } from "@tuki/protocol";
+import type {
+  BrowserDetailKind,
+  BrowserElement,
+  BrowserShot,
+  BrowserSurface,
+  PromptImage,
+} from "@tuki/protocol";
 import { useDiscard } from "../host/editorDrafts";
 import { browser } from "./client";
 
 type Point = { x: number; y: number };
 export type AddFeedback = (text: string, images: PromptImage[]) => Promise<void>;
 type Selection = {
+  text?: string;
+  selector?: string;
   number: number;
   note: string;
   point: Point;
@@ -55,6 +63,7 @@ async function markedCrop(shot: BrowserShot, element: BrowserElement, number: nu
 export function ElementReview({
   tab,
   area: initialArea = false,
+  attachments = [],
   surface,
   shot,
   revision,
@@ -65,6 +74,7 @@ export function ElementReview({
 }: {
   tab: string;
   area?: boolean;
+  attachments?: readonly PromptImage[];
   surface: BrowserSurface;
   shot: BrowserShot;
   revision: string;
@@ -91,7 +101,14 @@ export function ElementReview({
   }
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const remaining = 8 - comments.length;
+  const remaining = 8 - attachments.length - comments.length;
+  const tooLarge =
+    remaining < 0 ||
+    comments.reduce(
+      (n, c) => n + c.data.length - "data:image/png;base64,".length,
+      attachments.reduce((n, a) => n + a.data.length, 0),
+    ) >
+      12 * 1024 * 1024;
   const saving = busy && !!choice;
   const [invalid, setInvalid] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -154,6 +171,48 @@ export function ElementReview({
         ?.focus(),
     );
   }
+  async function preview(item: Selection, kind: BrowserDetailKind) {
+    if (busy || outdated) return;
+    setError("");
+    if (item[kind]) {
+      update({ [kind]: undefined });
+      return;
+    }
+    setBusy(true);
+    try {
+      const hit = await browser.element(tab, item.point.x, item.point.y, false, {
+        kind,
+        key: item.element.key,
+        revision,
+      });
+      if (!dialog.current?.open || !currentReview.current) return;
+      if (
+        hit.revision !== revision ||
+        JSON.stringify(hit.element) !== JSON.stringify(item.element)
+      ) {
+        setInvalid(true);
+        return;
+      }
+      if (!hit.detail) {
+        setError("No verified " + kind + " available for this element.");
+        return;
+      }
+      update({ [kind]: hit.detail });
+    } catch {
+      setError("Could not check the element. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const prefix = (item: Selection) =>
+    comments.length > 1 || item.number !== 1 ? item.number + ". " : "";
+  function feedback(item: Selection) {
+    const lines = [prefix(item) + describe(item)];
+    if (item.text) lines.push("Page text (quoted): " + JSON.stringify(item.text));
+    if (item.selector) lines.push("Selector: " + item.selector);
+    lines.push(item.note.trim());
+    return lines.join("\n");
+  }
   async function share() {
     if (busy || outdated) return;
     setBusy(true);
@@ -171,11 +230,7 @@ export function ElementReview({
           return;
         }
       }
-      const prefix = (item: Selection) =>
-        comments.length > 1 || item.number !== 1 ? item.number + ". " : "";
-      const text = comments
-        .map((item) => prefix(item) + describe(item) + "\n" + item.note.trim())
-        .join("\n\n");
+      const text = comments.map(feedback).join("\n\n");
       await add(
         text,
         comments.map((item) => ({
@@ -241,9 +296,7 @@ export function ElementReview({
         return;
       }
       if (!element) {
-        setError(
-          "Choose a visible page element outside form fields and unsupported embedded content, or cancel and use Attach screenshot.",
-        );
+        setError("Choose a visible element outside form fields and unsupported embedded content.");
         return;
       }
       const number = nextNumber.current;
@@ -261,7 +314,7 @@ export function ElementReview({
   return (
     <dialog
       className="bp-feedback"
-      aria-label={area ? "Mark area" : "Comment on element"}
+      aria-label={choice ? "Review browser feedback" : area ? "Mark area" : "Comment on element"}
       ref={dialog}
       onKeyDown={(event) => event.stopPropagation()}
       onCancel={(event) => {
@@ -270,7 +323,9 @@ export function ElementReview({
       }}
     >
       <header>
-        <strong>{area ? "Mark area" : "Comment on element"}</strong>
+        <strong>
+          {choice ? "Review browser feedback" : area ? "Mark area" : "Comment on element"}
+        </strong>
         <span>Private until added to the draft</span>
       </header>
       {comments.length > 0 && (
@@ -303,6 +358,20 @@ export function ElementReview({
         <>
           <img className="bp-crop" alt="Marked screenshot" src={choice.data} />
           <p>{describe(choice)}</p>
+          {choice.element.kind !== "Area" && (
+            <div className="bp-details">
+              <p>Optional page details are read only when you choose them.</p>
+              {(["text", "selector"] as const).map((kind) => (
+                <div key={kind}>
+                  <button disabled={busy || outdated} onClick={() => void preview(choice, kind)}>
+                    {choice[kind] ? "Remove" : "Include"}{" "}
+                    {kind === "text" ? "element text" : "selector"}
+                  </button>
+                  {choice[kind] && <code dir="auto">{choice[kind]}</code>}
+                </div>
+              ))}
+            </div>
+          )}
           <label>
             What should change?
             <textarea
@@ -314,7 +383,7 @@ export function ElementReview({
               onChange={(event) => update({ note: event.target.value })}
             />
           </label>
-          <p>Check the crop for private details. Other viewers can see the draft.</p>
+          <p>Check the crop for private details. Other viewers can see the shared draft.</p>
         </>
       ) : (
         <>
@@ -406,6 +475,13 @@ export function ElementReview({
           </p>
         </>
       )}
+      {tooLarge && (
+        <p role="alert">
+          {remaining < 0
+            ? "The draft can hold eight files. Remove a comment or attachment."
+            : "Inline attachments can total up to 9 MiB. Remove a comment or choose a smaller area."}
+        </p>
+      )}
       {outdated ? (
         <p role="alert">The page changed. Copy any notes, cancel and select the element again.</p>
       ) : (
@@ -434,7 +510,7 @@ export function ElementReview({
         {choice && (
           <button
             className="bp-add"
-            disabled={busy || outdated || comments.some((item) => !item.note.trim())}
+            disabled={busy || outdated || tooLarge || comments.some((item) => !item.note.trim())}
             onClick={() => void share()}
           >
             Add to shared draft
