@@ -1,3 +1,4 @@
+import { sideInputId } from "../app/focusPrompt";
 import { useDraftCheckout } from "./DraftCheckout";
 import { setInstalled, useAgents, useProviderName } from "../agents/agents";
 import { detectedAction, type DetectedAgent, localAgent } from "../platform/agentRegistry";
@@ -38,7 +39,13 @@ import { PromptInput, SendButton, useSendKeys } from "./PromptInput";
 import { type Thread, type UserPrompt, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
 import { RecoveredDrafts } from "../host/UnsavedEdits";
-import { PromptQueue, ShareAttachments, shareKey, shareTargets } from "./PromptQueue";
+import {
+  PromptQueue,
+  useQueueDelivery,
+  ShareAttachments,
+  shareKey,
+  shareTargets,
+} from "./PromptQueue";
 import { preserveNewFocus } from "../app/focusPrompt";
 import { PromptAttachments, useAttachments } from "./PromptAttachments";
 import { Question } from "./Question";
@@ -473,7 +480,7 @@ export function Composer({
   const dictation = useDictation((s) => s.enabled);
   const configureAgents = capabilities.configureAgents && onAgents;
   const [folderPicker, setFolderPicker] = useState<Thread>();
-  const inputId = secondary ? "side-prompt" : "prompt";
+  const inputId = secondary ? sideInputId(id) : "prompt";
   const { images } = chat;
   const { attach, reading, recovery } = useAttachments(thread, images);
   const editor = usePromptEditor(thread, images, inputId);
@@ -702,8 +709,14 @@ export function Composer({
       : images.length
         ? "Open a side chat on your computer and attach the files there."
         : "Start a side chat on your computer. Remove " + side[0].trim() + " to send here.";
-  const canSend = ready && hasDraft && !sideBlocked;
+  const canSubmit = ready && hasDraft && !sideBlocked;
+  const request = chat.permissions[0];
   const queueing = !!chat.applyingModel || (working && !preparing(chat)) || chat.paused || !!ticket;
+  const delivery = useQueueDelivery(thread, chat, !!side);
+  const steerTurn = stoppable && !preparing(chat) ? delivery.steerTurn : undefined;
+  const { steerWhileBusy } = delivery;
+  const steering = canSubmit && !!steerTurn && steerWhileBusy;
+  const canSend = canSubmit && !steering;
   const canSuggest = ready && !draft && !images.length && !queueing && !chat.queue.length;
   const [dismissed, setDismissed] = useState<string>();
   const prediction =
@@ -721,16 +734,24 @@ export function Composer({
     document.getElementById(inputId)?.focus();
   }
   const moreSuggestions = (chat.suggestions?.length ?? 0) > 1;
-  const request = chat.permissions[0];
   const question = request?.type === "question" ? questionDrafts(host).get(id) : undefined;
   const [sending, setSending] = useState(false);
   const [blocked, setBlocked] = useState<string>();
-  function send(confirmCopy = false) {
+  function send() {
+    sendDraft(false);
+  }
+  function sendDraft(opposite: boolean, confirmCopy = false) {
     if (checkout.review && !confirmCopy) return;
     if (!hasProvider && (draft.trim() || images.length)) setBlocked(id);
     if (pending && hasDraft && !sending)
       setSendNotice({ thread: id, generation: thread.draftGeneration, model: pending });
-    if (!canSend || sending) return;
+    if (!canSubmit || sending) return;
+    if (opposite && !steerTurn && !steerWhileBusy) {
+      modelBlocked(
+        "This message can't steer the current turn. Choose Queue message to send it later.",
+      );
+      return;
+    }
     recall.commit();
     setSendNotice(undefined);
     setBlocked(undefined);
@@ -739,6 +760,7 @@ export function Composer({
     async function sendTo(destination: typeof thread | undefined) {
       if (!destination) return;
       const accepted = await submit(destination, thread.draftFiles?.length ? draft : draft.trim(), {
+        steerTurn: (opposite ? !steerWhileBusy : steerWhileBusy) ? steerTurn : undefined,
         attachmentIds: images.map((image) => image.id),
         suggestedDraftId: chat.suggestedDraftId,
         shown: destination === thread ? chat : host.chats.getState().chats[id],
@@ -1038,7 +1060,7 @@ export function Composer({
               close={() => setTools(undefined)}
             />
           )}
-          {checkout.controls(() => send(true), !canSend || sending)}
+          {checkout.controls(() => sendDraft(false, true), !canSend || sending)}
           {chat.defaultError && (
             <div role="alert" className="model-notice model-error">
               {chat.defaultError}
@@ -1096,6 +1118,21 @@ export function Composer({
                   (event.ctrlKey || event.metaKey) &&
                   event.key.toLowerCase() === "v";
                 if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                if (event.key === "Enter" && event.altKey) {
+                  event.stopPropagation();
+                  return;
+                }
+                if (
+                  event.key === "Enter" &&
+                  queueing &&
+                  (event.ctrlKey || event.metaKey) &&
+                  (phoneInput || sendKey === "mod-enter" ? event.shiftKey : !event.shiftKey)
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (!event.repeat) sendDraft(true);
+                  return;
+                }
                 if (!suggestions.popup && !reading.length && !sending) recall.key(event);
               }}
               onBlur={(event) => {
@@ -1410,6 +1447,28 @@ export function Composer({
                 onClick={() => stop(id)}
               >
                 {chat.importing ? <X /> : <Square fill="currentColor" />}
+              </button>
+            )}
+            {touch && canSubmit && steerTurn && (
+              <button
+                type="button"
+                className="text-action"
+                disabled={sending}
+                onClick={() => sendDraft(true)}
+              >
+                {steering ? "Queue" : "Send now"}
+              </button>
+            )}
+            {steering && (
+              <button
+                className="send"
+                aria-label="Steer with message"
+                title="Steer with message"
+                aria-busy={sending}
+                disabled={sending}
+                onClick={send}
+              >
+                <Forward />
               </button>
             )}
             {(!stoppable || canSend || preparing(chat)) && (

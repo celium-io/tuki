@@ -58,7 +58,11 @@ impl Thread {
         if self.retrying {
             return self.retry();
         }
-        if self.chat.paused || self.outbox.pending.is_some() || self.outbox.queue.is_empty() {
+        if self.outbox.steering_id.is_some()
+            || self.chat.paused
+            || self.outbox.pending.is_some()
+            || self.outbox.queue.is_empty()
+        {
             return Ok(());
         }
         if self.model_blocks_queue() {
@@ -78,6 +82,9 @@ impl Thread {
     }
 
     pub(in crate::runtime::conversations) async fn dispatch_saved_queue(&mut self, store: &Store) {
+        if self.outbox.steering_id.is_some() {
+            return;
+        }
         if self.model_blocks_queue() {
             self.chat.paused = !self.outbox.queue.is_empty();
             return;
@@ -136,12 +143,6 @@ impl Thread {
     }
 
     fn record_front(&mut self, with_history: bool) {
-        if let Some(fields) = self.meta.fields.as_object_mut() {
-            fields.remove("initialModel");
-            fields.remove("initialEffort");
-            fields.remove("initialMode");
-            fields.remove("newWorktree");
-        }
         // A manual follow-up takes ownership of the session.
         self.release_after_run = false;
         let queued = self
@@ -173,6 +174,12 @@ impl Thread {
     }
 
     fn record_dispatch(&mut self, queued: QueuedPrompt, with_history: bool, wake: Option<&str>) {
+        if let Some(fields) = self.meta.fields.as_object_mut() {
+            fields.remove("initialModel");
+            fields.remove("initialEffort");
+            fields.remove("initialMode");
+            fields.remove("newWorktree");
+        }
         if let Some(selection) = &queued.next_model
             && self.owns_active_task(&queued.id)
         {

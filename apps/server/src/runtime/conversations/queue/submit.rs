@@ -8,7 +8,8 @@ impl Thread {
         links: Vec<String>,
         attachment_ids: Vec<String>,
         suggested_draft_id: Option<String>,
-    ) -> Result<()> {
+        steer_turn: Option<String>,
+    ) -> Result<Option<crate::agent::steering::Confirmation>> {
         let images = self.draft_files(&attachment_ids)?;
         let files = &self.meta.draft_files;
         let file_offsets = (!files.is_empty()).then(|| {
@@ -38,6 +39,19 @@ impl Thread {
         // Project links are inferred from typed text. An agent suggestion already
         // contains exactly the resources the user reviewed.
         let links = if layout.is_some() { Vec::new() } else { links };
+        let prompt = Prompt {
+            text,
+            images,
+            links,
+            layout,
+            file_offsets,
+        };
+        if let Some(turn) = &steer_turn {
+            self.check_direction(turn)?;
+            if !Self::plain_direction(&prompt) || self.chat.next_model.is_some() {
+                return Err("Queue messages with files, commands or a different model.".into());
+            }
+        }
         let prev_len = self.outbox.queue.len();
         self.enqueue_prompt(
             hub,
@@ -45,15 +59,12 @@ impl Thread {
                 .next_model
                 .clone()
                 .or_else(|| self.queued_selection()),
-            Prompt {
-                text,
-                images,
-                links,
-                layout,
-                file_offsets,
-            },
+            prompt,
             false,
         )?;
+        if steer_turn.is_some() {
+            self.reserve_direction(prev_len);
+        }
         let selected = self.chat.next_model.take();
         let images = std::mem::take(&mut self.outbox_mut().images);
         let suggestion = self.outbox.suggestion.take();
@@ -67,6 +78,9 @@ impl Thread {
             // prompt may have already reached the adapter.
             if self.outbox.queue.len() > prev_len {
                 self.outbox_mut().queue.pop_back();
+                if steer_turn.is_some() {
+                    self.outbox.steering_id = None;
+                }
                 self.chat.next_model = selected;
                 self.outbox.images = images;
                 self.outbox.suggestion = suggestion;
@@ -77,7 +91,11 @@ impl Thread {
             }
             return Err(error);
         }
-        Ok(())
+        steer_turn.map(|_| self.send_reserved(prev_len)).transpose()
+    }
+
+    pub(in crate::runtime) fn checkout_pending(&self) -> bool {
+        self.meta.fields["newWorktree"] == true || self.preparing_checkout.upgrade().is_some()
     }
 
     pub(super) fn enqueue_prompt(
@@ -89,7 +107,7 @@ impl Thread {
     ) -> Result<()> {
         // Both ordinary sends and copies from another thread must wait for
         // a direct selection. Queued selections have their own dispatch gate.
-        if self.meta.fields["newWorktree"] == true || self.preparing_checkout.upgrade().is_some() {
+        if self.checkout_pending() {
             return Err("Prepare the new worktree before sending.".into());
         }
         if self.checking_defaults() {

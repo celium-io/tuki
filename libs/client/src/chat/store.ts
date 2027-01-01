@@ -318,8 +318,10 @@ export const chatActions = perHost((host: Host) => {
       command,
     });
   }
-  function watchThread(threadId: string | null) {
-    return host.platform.remote.request({ type: "watchThread", threadId }).catch(report);
+  function watchThread(threadId: string | null, otherThreadId?: string) {
+    return host.platform.remote
+      .request({ type: "watchThread", threadId, ...(otherThreadId && { otherThreadId }) })
+      .catch(report);
   }
   function discardUnusedSideChat(threadId: string) {
     return host.platform.remote.request({ type: "discardUnusedSideChat", threadId }).catch(report);
@@ -477,12 +479,14 @@ export const chatActions = perHost((host: Host) => {
     {
       attachmentIds = [],
       suggestedDraftId,
+      steerTurn,
       emptyDraft,
       shown = host.chats.getState().chats[thread.id],
       onModelBlocked,
     }: {
       attachmentIds?: string[];
       suggestedDraftId?: string;
+      steerTurn?: string;
       emptyDraft?: true;
       shown?: Conversation;
       onModelBlocked?: (reason: string) => void;
@@ -490,6 +494,7 @@ export const chatActions = perHost((host: Host) => {
   ) {
     return requestAction(thread, {
       type: "submit",
+      steerTurn,
       draftGeneration: thread.draftGeneration,
       emptyDraft,
       expectedProvider: thread.provider,

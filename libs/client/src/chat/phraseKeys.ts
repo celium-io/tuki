@@ -1,3 +1,4 @@
+import { visibleComposerButton } from "../app/focusPrompt.ts";
 import { onMac } from "../platform/keys.ts";
 
 type Key = Pick<KeyboardEvent, "code" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey"> & {
@@ -26,15 +27,7 @@ export function phraseShortcut(button: HTMLButtonElement | null, use: () => void
 }
 
 export function pressPhrase(inputId: string, slot: number) {
-  const button = [inputId, "prompt", "side-prompt"]
-    .map((id) =>
-      document
-        .getElementById(id)
-        ?.closest(".composer-area")
-        ?.querySelector<HTMLButtonElement>(`[data-phrase="${slot}"]`),
-    )
-    // A phone-width window shows one chat at a time.
-    .find((candidate) => candidate?.checkVisibility());
+  const button = visibleComposerButton(inputId, `[data-phrase="${slot}"]`);
   button?.dispatchEvent(new Event("tuki:use-phrase"));
   return !!button;
 }

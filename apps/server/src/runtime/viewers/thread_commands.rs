@@ -66,6 +66,7 @@ impl Hub {
                 | SendIndependent { .. }
                 | SendAttachments { .. }
                 | Steer { .. }
+                | SteerQueued { .. }
                 | Handoff { .. }
                 | ForkThread { .. }
                 | ForkFromHere { .. }
@@ -112,6 +113,7 @@ impl Hub {
                 | UseCurrentCheckout { .. }
                 | Submit { .. }
                 | Steer { .. }
+                | SteerQueued { .. }
                 | SendIndependent { .. }
         ) && let Some(thread) = d.threads.get(&id)
         {
@@ -215,6 +217,9 @@ impl Hub {
                 | RetryPrompt { .. }
                 | DismissPrompt { .. }
                 | Steer { .. }
+                | SteerQueued { .. }
+                | ResolveSteering { .. }
+                | ClearQueue { .. }
                 | UseCurrentCheckout { .. }
                 | UseAgentSettings { .. }
                 | RewindThread { .. }
@@ -227,8 +232,7 @@ impl Hub {
                 | EditQueued { .. }
                 | MoveQueued { .. }
                 | RemoveQueued { .. }
-        ) && v.selected != id
-            && v.watching.as_deref() != Some(id.as_str())
+        ) && !v.displays(&id)
         {
             return Err("Select this thread first.".into());
         }
@@ -576,7 +580,7 @@ impl Hub {
                     return Err("The submitted draft was already consumed.".into());
                 }
                 if let Some(expected) = reviewed {
-                    if (v.selected != id && v.watching.as_deref() != Some(id.as_str()))
+                    if !v.displays(&id)
                         || handoff_position != t.handoff_position()
                         || draft_files.is_some()
                     {
@@ -776,6 +780,7 @@ impl Hub {
                 return Ok(());
             }
             Submit {
+                steer_turn,
                 after_draft,
                 draft_generation,
                 expected_provider,
@@ -854,8 +859,28 @@ impl Hub {
                     );
                 }
                 let ignored = t.chat.prediction.offered();
-                t.submit(self, text, links, attachment_ids, suggested_draft_id)
-                    .await?;
+                if steer_turn.is_some()
+                    && (v.steering.is_some()
+                        || draft_generation.is_none()
+                        || empty_draft == Some(true)
+                        || (v.selected != id && v.watching.as_deref() != Some(&id)))
+                {
+                    return Err("Review this draft before steering.".into());
+                }
+                if let Some(confirmation) = t
+                    .submit(
+                        self,
+                        text,
+                        links,
+                        attachment_ids,
+                        suggested_draft_id,
+                        steer_turn,
+                    )
+                    .await?
+                {
+                    v.steering = Some(confirmation);
+                    self.notify();
+                }
                 if ignored {
                     d.predictions.unused();
                 }
@@ -869,6 +894,25 @@ impl Hub {
             RetryPrompt { ticket } => t.resolve_prompt(self, &ticket, true)?,
             DismissPrompt { ticket } => t.resolve_prompt(self, &ticket, false)?,
             ResumeQueue { revision } => t.resume_queue(self, &revision)?,
+            ClearQueue { revision } => return t.clear_queue(store, &revision).await,
+            ResolveSteering { ticket, decision } => {
+                return t.resolve_steering(store, &ticket, decision).await;
+            }
+            SteerQueued {
+                turn_id,
+                id,
+                revision,
+            } => {
+                if v.steering.is_some() {
+                    return Err("Wait for the agent to confirm the last direction.".into());
+                }
+                v.steering = Some(
+                    t.steer_queued(store, &turn_id, &id, revision.as_deref())
+                        .await?,
+                );
+                self.notify();
+                return Ok(());
+            }
             EditQueued {
                 id,
                 revision,
@@ -1023,6 +1067,9 @@ fn needs_agent(action: &ThreadAction) -> bool {
             | Submit { .. }
             | SendIndependent { .. }
             | Steer { .. }
+            | SteerQueued { .. }
+            | ClearQueue { .. }
+            | ResolveSteering { .. }
             | ResumeQueue { .. }
             | RetryPrompt { .. }
             | ContinueTask { .. }

@@ -406,6 +406,7 @@ pub(super) async fn poll(
                     return Err(CHANGED.into());
                 }
                 if t.chat.paused
+                    || t.checkout_pending()
                     || t.has_active_task()
                     || t.recovering_prompt()
                     || !t.outbox.queue.is_empty()
@@ -455,6 +456,10 @@ pub(super) async fn poll(
             || t.recovering_prompt()
             || !t.outbox.queue.is_empty()
             || t.chat.pending_mode.is_some()
+            || t.checkout_pending()
+            || t.checking_defaults()
+            || t.direct_model_pending()
+            || t.chat.model_error.is_some()
         {
             return Ok(());
         }

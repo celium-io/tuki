@@ -4,7 +4,15 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import type { GithubAction, PublishPlan } from "@tuki/protocol";
-import { connect, primary, request, restartAfter, useServer } from "@tuki/testing/workspace-rpc";
+import {
+  connect,
+  latestChat,
+  primary,
+  request,
+  restartAfter,
+  thread,
+  useServer,
+} from "@tuki/testing/workspace-rpc";
 
 useServer();
 let root: string;
@@ -74,6 +82,21 @@ test("one review rejects an invented retry and a failed hook stops publishing", 
 });
 
 test("branch linking honors unlink, then follow-up wakes once per failure and trusted review across restarts", async (t) => {
+  const defaults = { approvals: { provider: "claude", value: "removed-mode" } };
+  await request({ type: "setThreadDefaults", root, expected: {}, defaults });
+  threadId = await request({
+    type: "newThread",
+    root,
+    provider: "claude",
+    parentId: null,
+    draft: "",
+  });
+  await request({
+    type: "setThreadDefaults",
+    root,
+    expected: defaults,
+    defaults: {},
+  });
   const list = () => github({ type: "list", kind: "pull", page: 1, state: "open" });
   await list();
   const [auto] = await links();
@@ -128,8 +151,23 @@ test("branch linking honors unlink, then follow-up wakes once per failure and tr
   // The checks feed must still wake the agent if line comments are unavailable.
   writeFileSync(file("comments-unavailable"), "");
   await restartAfter(0);
+  // The status is written after polling. The failed check must still be pending.
+  await t.waitFor(async () => assert.match((await links())[0]?.status ?? "", /incomplete/i), wait);
+  assert.deepEqual(await wakes(), []);
+  const blocked = await connect(threadId);
+  await t.waitFor(
+    () => assert.match(latestChat(blocked, threadId)?.defaultError ?? "", /approval/i),
+    wait,
+  );
+  const revision = latestChat(blocked, threadId)?.defaultRevision;
+  assert.ok(revision);
+  await thread(blocked, threadId).act({ type: "useAgentSettings", revision });
+  await restartAfter(0);
   await t.waitFor(async () => assert.equal((await wakes()).length, 1), wait);
   assert.match((await wakes())[0]!, /Untrusted GitHub failed checks.*desktop/);
+  const delivered = await connect(threadId);
+  assert.equal(delivered.views[0].threads[threadId]?.newWorktree, undefined);
+  delivered.close();
   rmSync(file("comments-unavailable"));
   writeFileSync(file("feedback"), "");
   await restartAfter(0);
