@@ -15,13 +15,15 @@ export function entryAt(entries: Entry[], position: number) {
   }
 }
 
-export class CommandGroups extends Map<
-  number,
-  { position: number; count: number; label?: string }
-> {
+// The exclusive end is a transcript index. One visible command can span two entries.
+export class CommandGroups extends Map<number, { position: number; end: number; label: string }> {
   // Both indices point to each other. Keep the earlier row mounted in either arrival order.
   readonly routes = new Map<number, string>();
   readonly linked = new Map<number, number>();
+
+  visibleIndex(index: number) {
+    return Math.min(index, this.linked.get(index) ?? index);
+  }
 }
 
 function routed(entry: Entry) {
@@ -44,24 +46,37 @@ function workKey(entry: Entry) {
   ]);
 }
 
-export function completedPosition(entry: Entry) {
-  if (entry.type === "tool" && entry.status === "completed") return entry.position;
-  // A linked terminal owns its own visible row and may still be running.
-  if (
-    entry.type === "work" &&
-    entry.kind === "tool" &&
-    entry.status === "completed" &&
-    !entry.terminalId &&
-    !entry.declinedPlan
-  )
-    return entry.position;
+function completed(entry: Entry) {
+  if (entry.type === "tool" && entry.status === "completed") return entry;
+  if (entry.type !== "work" || entry.declinedPlan || entry.cancellable) return;
+  if (entry.kind === "terminal" && entry.status === "Exit code 0") return entry;
+  if (entry.kind === "tool" && entry.status === "completed") return entry;
 }
 
-function isEdit(entry: Entry) {
-  if (entry.type === "work" && entry.hasDiff) return true;
-  const kind =
-    entry.type === "tool" ? entry.kind : entry.type === "work" ? entry.toolKind : undefined;
-  return kind === "edit" || kind === "delete" || kind === "move";
+function commandKind(entry: Entry, linked?: Entry) {
+  const row = completed(entry);
+  if (!row) return;
+  if (linked && !completed(linked)) return;
+  if (!linked && row.type === "work" && row.terminalId) {
+    // Its terminal may still be running outside the loaded history window.
+    return;
+  }
+  const tool = linked?.type === "work" && linked.kind === "tool" ? linked : row;
+  const kind = tool.type === "tool" ? tool.kind : tool.toolKind;
+  if ((tool.type === "work" && tool.hasDiff) || kind === "delete" || kind === "move") return "edit";
+  return kind ?? "other";
+}
+
+function summary(reads: number, searches: number, runs: number, edits: number) {
+  if (!reads && !searches && !edits) return `Ran ${runs} commands`;
+  return [
+    reads && (reads === 1 ? "1 read" : reads + " reads"),
+    searches && (searches === 1 ? "1 search" : searches + " searches"),
+    runs && (runs === 1 ? "1 command" : runs + " commands"),
+    edits && (edits === 1 ? "1 file edit" : edits + " file edits"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 // Runs start at a window index. Expansion follows the original position across prepends.
@@ -113,40 +128,44 @@ export function groupCommands(entries: readonly Entry[]): CommandGroups {
       if (i - start > 1)
         groups.set(start, {
           position: entries[start]!.position,
-          count: i - start,
+          end: i,
           label: i - start + " agent messages",
         });
       continue;
     }
-    const first = entries[i++]!;
-    const position = completedPosition(first);
-    if (position === undefined) continue;
+    const first = entries[i]!;
+    if ((first.type !== "tool" && first.type !== "work") || groups.visibleIndex(i) !== i) {
+      i++;
+      continue;
+    }
+    let reads = 0,
+      searches = 0,
+      runs = 0,
+      edits = 0;
     while (i < entries.length) {
+      const pair = groups.linked.get(i);
+      if (pair !== undefined && pair < i) {
+        i++;
+        continue;
+      }
       const next = entries[i]!;
-      if (completedPosition(next) === undefined || next.type !== first.type) break;
+      if (next.type !== first.type) break;
       if (first.type === "work" && next.type === "work" && first.owner !== next.owner) break;
+      const kind = commandKind(next, pair === undefined ? undefined : entries[pair]);
+      if (kind === undefined) break;
+      if (kind === "edit") edits++;
+      else if (kind === "read") reads++;
+      else if (kind === "search") searches++;
+      else runs++;
       i++;
     }
-    if (i - start > 1) {
-      const count = i - start;
-      const edits = entries.slice(start, i).filter(isEdit).length;
-      const runs = count - edits;
-      groups.set(
-        start,
-        edits
-          ? {
-              position,
-              count,
-              label: [
-                runs ? runs + (runs === 1 ? " command" : " commands") : "",
-                edits + (edits === 1 ? " file edit" : " file edits"),
-              ]
-                .filter(Boolean)
-                .join(" · "),
-            }
-          : { position, count },
-      );
-    }
+    if (i === start) i++;
+    if (reads + searches + runs + edits > 1)
+      groups.set(start, {
+        position: first.position,
+        end: i,
+        label: summary(reads, searches, runs, edits),
+      });
   }
   return groups;
 }
@@ -165,7 +184,7 @@ export function patchEntries(
   if (added > 0) entries.copyWithin(added, 0);
   let regroup = added !== 0 || patch.length !== data.length;
   for (const [index, entry] of patch.changed) {
-    regroup ||= completedPosition(data[index]!) !== completedPosition(entry);
+    regroup ||= completed(data[index]!)?.position !== completed(entry)?.position;
     regroup ||= workKey(data[index]!) !== workKey(entry);
     entries[index] = entry;
   }

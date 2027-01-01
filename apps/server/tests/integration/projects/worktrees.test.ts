@@ -8,6 +8,7 @@ import {
   mkdtempDisposableSync,
   readFileSync,
   realpathSync,
+  renameSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -1445,4 +1446,71 @@ test("revoking a grant during checkout rolls back the new branch and worktree", 
   assert.equal(list.checkouts.length, 1);
   const snapshot = (await connect(source.threadId)).views[0];
   assert.ok(!Object.values(snapshot.threads).some((v) => v?.parentId === source.threadId));
+});
+
+test("restoring branch search leaves a primary checkout movable", async (t) => {
+  const { root } = repository(t);
+  const { threadId } = await open(root);
+  await restartAfter(0);
+  const restored = await connect(threadId);
+  assert.equal(savedThread(restored.views[0], threadId).workspace, root);
+  const moved = join(dirname(root), "moved project");
+  renameSync(root, moved);
+  assert.equal(readFileSync(join(moved, "tracked"), "utf8"), "base");
+});
+
+test("This project finds a primary checkout by its current branch", async (t) => {
+  const { root, git } = repository(t);
+  git("branch", "-m", "feature/river-path");
+  const source = await open(root);
+  const viewer = await connect(source.threadId);
+  t.after(() => viewer.close());
+  const search = (query: string) =>
+    viewer.request({ type: "searchThreads", ...source, scope: "project", query });
+  const check = (excerpt: string) =>
+    t.waitFor(
+      async () =>
+        assert.deepEqual((await search(excerpt)).hits, [
+          { threadId: source.threadId, source: { kind: "branch" }, excerpt },
+        ]),
+      { timeout: 15000 },
+    );
+  await check("feature/river-path");
+  git("branch", "-m", "feature/lake-path");
+  await act(source.threadId, { type: "selectThread" });
+  await check("feature/lake-path");
+  assert.deepEqual((await search("river-path")).hits, []);
+  assert.equal(savedThread(viewer.views[0], source.threadId).worktreeBranch, undefined);
+});
+
+test("This project finds a linked checkout by its current branch", async (t) => {
+  const { root, git } = repository(t);
+  const source = await open(root);
+  const viewer = await connect(source.threadId);
+  t.after(() => viewer.close());
+  const branch = "feature/west-path";
+  const id = await request({
+    type: "createWorktree",
+    ...source,
+    base: baseFor(await viewer.request({ type: "worktrees", ...source })),
+    branch,
+    mode: "child",
+  });
+  const search = (query: string) =>
+    viewer.request({ type: "searchThreads", ...source, scope: "project", query });
+  const match = (excerpt: string) => [{ threadId: id, source: { kind: "branch" }, excerpt }];
+  assert.deepEqual((await search("WEST-PATH")).hits, match(branch));
+  const path = savedThread((await connect(id)).views[0], id).workspace;
+  git("-C", path, "branch", "-m", "feature/east-path");
+  await act(id, { type: "selectThread" });
+  await t.waitFor(
+    () =>
+      assert.equal(
+        viewer.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.worktreeBranch,
+        "feature/east-path",
+      ),
+    { timeout: 15000 },
+  );
+  assert.deepEqual((await search("east-path")).hits, match("feature/east-path"));
+  assert.deepEqual((await search("west-path")).hits, []);
 });

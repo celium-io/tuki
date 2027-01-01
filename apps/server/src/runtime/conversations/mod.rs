@@ -7,7 +7,7 @@ mod lifecycle;
 mod message_checkpoints;
 pub(in crate::runtime) mod new_thread;
 mod removal;
-mod search;
+pub(in crate::runtime) mod search;
 mod settlement;
 pub(in crate::runtime) mod side_chat;
 use super::{
