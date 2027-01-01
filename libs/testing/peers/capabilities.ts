@@ -114,6 +114,17 @@ const modeOptions = (currentValue: string) => [
 ];
 let preview = false,
   pending;
+let stream: ReturnType<typeof setInterval> | undefined;
+let checking = false;
+let waitingForStop: number | undefined;
+const reportJobs = () =>
+  update("root", "state_update", {
+    state: "idle",
+    background: [
+      ...(stream ? [{ type: "terminal", terminalId: "tests" }] : []),
+      ...(checking ? [{ type: "subagent", sessionId: "review" }] : []),
+    ],
+  });
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params: p, result } = JSON.parse(line);
   if (process.argv[4] && method) {
@@ -758,6 +769,31 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (method === "session/prompt") {
     pending = id;
     const text = p.prompt[0].text;
+    if (text === "Run live checks") {
+      assert.ok(preview);
+      reply(id, { messageId: "checks" });
+      update("root", "state_update", { state: "running" });
+      update("root", "terminal_update", {
+        terminalId: "tests",
+        command: "npm test",
+        capabilities: { cancel: {} },
+      });
+      checking = true;
+      child("root", "review");
+      update("review", "agent_message_chunk", {
+        messageId: "result",
+        content: { type: "text", text: "Reviewing changes" },
+      });
+      let line = 0;
+      stream = setInterval(() => {
+        update("root", "terminal_output_chunk", {
+          terminalId: "tests",
+          data: Buffer.from(".".repeat(1024) + "\nTest " + ++line + " passed\n").toString("base64"),
+        });
+      }, 50);
+      reportJobs();
+      continue;
+    }
     if (projectContext) {
       assert.deepEqual(p.prompt, [{ type: "text", text: "Check the outline" }]);
       const content = { type: "text", text: "Outline checked" };
@@ -1326,6 +1362,35 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       reply(id, { stopReason: "end_turn" });
     }
+  } else if (method === "session/cancel" && checking) {
+    assert.equal(p.sessionId, "review");
+    checking = false;
+    if (waitingForStop !== undefined) {
+      reply(waitingForStop, {});
+      waitingForStop = undefined;
+    }
+    update("root", "subagent_update", {
+      sessionId: "review",
+      state: { state: "idle", stopReason: "cancelled" },
+    });
+    reportJobs();
+  } else if (method === "terminal/cancel" && stream) {
+    assert.deepEqual(p, { sessionId: "root", terminalId: "tests" });
+    clearInterval(stream);
+    stream = undefined;
+    if (flag === "--slow-stop") {
+      // Don't acknowledge until the viewer sees more work and stops the child.
+      waitingForStop = id;
+      update("review", "agent_message_chunk", {
+        messageId: "result",
+        content: { type: "text", text: " while command stops" },
+      });
+    } else reply(id, {});
+    update("root", "terminal_update", {
+      terminalId: "tests",
+      exitStatus: { exitCode: 9 },
+    });
+    reportJobs();
   } else if (method === "session/cancel" && flag === "--child-state") {
     assert.equal(p.sessionId, "worker");
     update("worker", "state_update", { state: "running" });

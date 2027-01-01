@@ -5,7 +5,7 @@ export const status: MutationSuite = {
   rust: [
     {
       file: "agent/work.rs",
-      from: '"pending"',
+      from: /if kind == "tool" \{\s*"pending"\s*\} else \{\s*"in_progress"\s*\}/,
       to: '"in_progress"',
       test: "preview_items_stream_and_cancel_independently",
       label: "pending status",
