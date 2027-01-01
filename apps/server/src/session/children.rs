@@ -188,6 +188,7 @@ pub(super) fn child_message(session_id: String, message: ServerMessage) -> Serve
             mime_type, data, ..
         } => {
             attachments = Some(vec![PromptImage {
+                stored: None,
                 mime_type,
                 data,
                 name: None,

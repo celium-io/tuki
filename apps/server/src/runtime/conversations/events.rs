@@ -423,6 +423,14 @@ impl Thread {
                 let mut m = project(&event);
                 self.profile.observe(&m, 0);
                 m.as_object_mut().unwrap().remove("toolId");
+                if matches!(event, Event::Permission { .. })
+                    && self.can_deny_with_note(
+                        m["requestId"].as_str().unwrap_or_default(),
+                        !m["owner"].is_null(),
+                    )
+                {
+                    m["canDenyWithNote"] = json!(true);
+                }
                 self.chat.permissions.push(serde_json::from_value(m)?);
             }
             Event::Withdraw { mut request_id } => {

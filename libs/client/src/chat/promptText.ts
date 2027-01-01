@@ -11,9 +11,9 @@ type Label = DraftFile & {
   remove: string;
 };
 
-export function attachmentSize(data: string) {
+export function attachmentSize(data: string, bytes?: number) {
   const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
-  const size = Math.floor((data.length * 3) / 4) - padding;
+  const size = bytes ?? Math.floor((data.length * 3) / 4) - padding;
   return size.toLocaleString() + (size === 1 ? " byte" : " bytes");
 }
 
@@ -28,12 +28,12 @@ export function promptText(
   for (const file of files?.toSorted((a, b) => a.at - b.at) ?? []) {
     const image = images.find((image) => image.id === file.id);
     if (!image) continue;
-    const picture = image.mimeType.startsWith("image/");
+    const picture = !image.stored && image.mimeType.startsWith("image/");
     const name = image.name || (picture ? "Pasted image" : image.mimeType);
     value += draft.slice(start, file.at);
     const labelStart = value.length;
     const position = labels.length + 1;
-    const size = picture ? "" : attachmentSize(image.data);
+    const size = picture ? "" : attachmentSize(image.data, image.stored?.size);
     // Removing a later file must not shorten a label before the caret.
     const type = image.name ? image.mimeType + " · " : "";
     const caption = picture ? name : `${position}. ${name} · ${type}${size}`;

@@ -86,6 +86,7 @@ export function parseSchema(schema: string): Schema | null {
 export function formAnswer(
   schema: Schema,
   data: FormData,
+  files?: Map<string, File[]>,
 ): { error: string } | { content: string } {
   const result = new Map<string, unknown>();
   for (const [name, field] of Object.entries(schema.properties)) {
@@ -100,6 +101,10 @@ export function formAnswer(
       continue;
     }
     const value = values[0];
+    if (files?.get(name)?.length && field.type === "string") {
+      if (value?.trim()) result.set(name, value);
+      continue;
+    }
     if (!value?.trim() && required) return { error: "Complete all required fields." };
     if (!value?.trim()) continue;
     // Browsers skip native length validation for programmatically restored values.
