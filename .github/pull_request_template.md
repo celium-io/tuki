@@ -63,7 +63,7 @@ New features and changes to user-visible behavior require updated guides in apps
 
 ## Verification
 
-<!-- Link the Quality run on the exact PR head. Give the results of `title`, `plan`, `verify`, `coverage`, `mutations` and `merge-ready`, with the selected mutation suites or the reason for a skip. List the focused tests you ran locally. If main moved, name the commit you compared with and the combined tree you reviewed. Integrate and wait for new checks only when AGENTS.md#before-merging calls for it. -->
+<!-- Link the Quality run on the exact PR head. Give the results of `plan`, `verify`, `coverage`, `mutations` and `merge-ready`, with the selected mutation suites or the reason for a skip. List the focused tests you ran locally. If main moved, name the commit you compared with and the combined tree you reviewed. Integrate and wait for new checks only when AGENTS.md#before-merging calls for it. -->
 <!-- Separate scripted evidence from real-provider checks. State skipped checks, remaining risks and any required client, host or profile updates. -->
 
 </details>

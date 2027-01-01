@@ -147,6 +147,10 @@ pub enum ViewerHandshake {
 #[derive(Serialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct EntryPatch<Row> {
+    // This viewer is reading a bounded window around an older search result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub later: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub start: Option<usize>,
@@ -332,6 +336,8 @@ pub struct EditResult {
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct WorkspacePatch<Row> {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub alerts: Option<Vec<super::ThreadAlert>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_projects: Option<String>,
     #[serde(flatten)]
     #[ts(flatten)]
@@ -479,6 +485,7 @@ mod tests {
                 main: ChatPatch {
                     selected: "main".into(),
                     entries: Some(EntryPatch {
+                        later: None,
                         start: Some(100),
                         length: 2,
                         changed: vec![(1, json!({"position":101}))],

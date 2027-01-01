@@ -2630,8 +2630,13 @@ test("workflow alerts follow new live gates, including a second step in the same
   assert.deepEqual(
     show.mock.calls.map((call) => call.arguments),
     [
-      [{ workflowId: "flow", runId: "one", stepId: "second" }, "workflow", undefined],
-      [{ workflowId: "flow", runId: "two", stepId: "second" }, "workflow", "Orchard · Review"],
+      [{ workflowId: "flow", runId: "one", stepId: "second" }, "workflow", undefined, false],
+      [
+        { workflowId: "flow", runId: "two", stepId: "second" },
+        "workflow",
+        "Orchard · Review",
+        false,
+      ],
     ],
   );
 });
@@ -2858,7 +2863,9 @@ test("message search waits for its selection and rejects a position reused after
   await pending;
   assert.equal(jumps.length, 0);
   assert.match(useChats.getState().error ?? "", /message changed/);
-  selectMessage({ ...match, excerpt: "…" }, jump);
+  const literal = selectMessage({ ...match, excerpt: "…" }, jump);
+  socket.receive({ id: socket.last.id, value: null });
+  await literal;
   assert.equal(jumps.length, 0, "A literal ellipsis must match the original message");
   socket.receive({ view: view("source", "Before") });
   const second = selectMessage(match, jump);
@@ -3469,7 +3476,7 @@ test("a linked search waits for the requested snapshot before jumping to the cac
     type: "thread",
     threadId: "id",
     handoffPosition: 7,
-    action: { type: "selectThread" },
+    action: { type: "selectMessage", position: 4, excerpt: "Orchard", archived: false },
   });
   socket.receive({ id: socket.last.id, value: null });
   await tick();
@@ -3532,7 +3539,7 @@ test("history, message jumps and agent installs follow their own host", async (t
     typeof actions.selectMessage
   >[0];
   const selection = actions.selectMessage(match, jump);
-  assert.equal(socket.last.command?.action?.type, "selectThread");
+  assert.equal(socket.last.command?.action?.type, "selectMessage");
   assert.equal(jump.mock.callCount(), 0);
   socket.receive({ id: socket.last.id, value: null });
   await selection;

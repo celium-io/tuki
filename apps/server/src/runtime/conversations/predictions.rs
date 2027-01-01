@@ -127,6 +127,13 @@ pub(in crate::runtime) fn check_shape(choice: &PromptSuggestions) -> Result<()> 
     Ok(())
 }
 
+pub(in crate::runtime) fn git_choice(preferences: &Value) -> PromptSuggestions {
+    serde_json::from_value(preferences["gitSuggestions"].clone())
+        .ok()
+        .filter(|choice| check_shape(choice).is_ok())
+        .unwrap_or(PromptSuggestions::Off)
+}
+
 /// Whether a person wrote this message, rather than a schedule, a workflow,
 /// another agent or Tuki.
 pub(in crate::runtime) fn typed(entry: &Value) -> bool {
@@ -381,7 +388,6 @@ impl Hub {
         conversation: String,
         ticket: &watch::Receiver<()>,
     ) -> Result<Option<String>> {
-        let _permit = self.predictions.acquire().await?;
         let ready: Gate = {
             let (hub, id, ticket) = (self.clone(), id.to_owned(), ticket.clone());
             Arc::new(move || {
@@ -389,6 +395,32 @@ impl Hub {
                 Box::pin(async move { hub.still_wanted(&id, &ticket).await })
             })
         };
+        let conversation = format!(
+            "<conversation>\n{conversation}\n</conversation>\nPredict the user's next message."
+        );
+        Ok(self
+            .isolated_suggestion(
+                provider,
+                model,
+                conversation,
+                ticket,
+                ready,
+                crate::agent::predict::INSTRUCTIONS,
+            )
+            .await?
+            .and_then(|text| clean(&text)))
+    }
+
+    pub(in crate::runtime) async fn isolated_suggestion(
+        self: &Arc<Self>,
+        provider: &str,
+        model: String,
+        conversation: String,
+        ticket: &watch::Receiver<()>,
+        ready: Gate,
+        instructions: &'static str,
+    ) -> Result<Option<String>> {
+        let _permit = self.predictions.acquire().await?;
         let cwd = projects::suggestions_folder().await?;
         let mut servers = {
             let data = self.data.lock().await;
@@ -406,6 +438,7 @@ impl Hub {
                 .map_err(crate::unavailable)?
                 .ok_or("Agent unavailable")?;
             let question = Question {
+                instructions,
                 model: model.clone(),
                 conversation: conversation.clone(),
                 servers: servers.iter().cloned().collect(),
@@ -414,7 +447,7 @@ impl Hub {
             };
             match predict(launch, question).await {
                 Ok(Outcome::Answer(text)) => {
-                    let text = clean(&text);
+                    let text = Some(text);
                     tracing::debug!(%provider, offered = text.is_some(), elapsed_ms = started.elapsed().as_millis(), "prompt suggestion answered");
                     return Ok(text);
                 }

@@ -210,6 +210,21 @@
 .apps-editor fieldset {
   margin: 0;
 }
+.apps-source .apps-bar {
+  margin-top: 0;
+}
+.apps-source .apps-form p {
+  margin: 8px 0;
+}
+.apps-source .apps-form input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.apps-source-row {
+  border-top: 1px solid var(--panel-line);
+  padding-top: 8px;
+  white-space: pre-wrap;
+}
 .apps-form {
   max-width: 560px;
   margin: 0 auto;

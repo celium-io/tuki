@@ -366,3 +366,61 @@ async fn selection_distinguishes_an_explicit_quota_clear_from_an_omitted_field()
         );
     }
 }
+
+#[tokio::test]
+async fn simultaneous_windows_claim_each_live_request_once_and_drop_withdrawn_requests() {
+    let hub = hub(1, 0);
+    let mut first = viewer(ViewerRole::Owner);
+    let mut second = viewer(ViewerRole::Local);
+    hub.view(&mut first).await;
+    hub.view(&mut second).await;
+    for request in ["first", "second"] {
+        let event = json!({"type":"question","requestId":request,"message":"Continue?"});
+        hub.receive("0", 0, serde_json::from_value(event).unwrap())
+            .await
+            .unwrap();
+    }
+    let events = hub.view(&mut first).await.alerts.unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(
+        json!(events),
+        json!(hub.view(&mut second).await.alerts.unwrap())
+    );
+    assert_eq!(json!(events[0])["kind"], "question");
+    assert_ne!(events[0].id, events[1].id);
+    assert!(
+        hub.view(&mut viewer(ViewerRole::Local))
+            .await
+            .alerts
+            .is_none()
+    );
+    assert!(hub.view(&mut first).await.alerts.is_none());
+    assert!(hub.data.lock().await.claim_alert(&events[0].id));
+    assert!(!hub.data.lock().await.claim_alert(&events[0].id));
+    hub.receive(
+        "0",
+        0,
+        tuki_protocol::ServerMessage::Withdraw {
+            request_id: "second".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!hub.data.lock().await.claim_alert(&events[1].id));
+}
+
+#[tokio::test]
+async fn a_late_window_receives_the_same_claimed_usage_alert() {
+    let hub = hub(1, 0);
+    let mut first = viewer(ViewerRole::Owner);
+    let mut second = viewer(ViewerRole::Local);
+    hub.view(&mut first).await;
+    hub.view(&mut second).await;
+    hub.data.lock().await.thread("0").unwrap().meta.fields["quotaPause"] =
+        json!({"scheduled":false});
+    let events = hub.view(&mut first).await.alerts.unwrap();
+    assert!(hub.data.lock().await.claim_alert(&events[0].id));
+    let later = hub.view(&mut second).await.alerts.unwrap();
+    assert_eq!(events[0].id, later[0].id);
+    assert!(!hub.data.lock().await.claim_alert(&later[0].id));
+}

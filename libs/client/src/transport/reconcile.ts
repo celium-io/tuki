@@ -1,3 +1,5 @@
+import { announcement } from "../model/announcements";
+import { accessibilityKey, readOption } from "../preferences/notificationOptions";
 import { patchHosts } from "../model/linkedHosts";
 import { moveFile } from "../chat/promptText";
 import { questionDrafts } from "../chat/questionDrafts";
@@ -7,7 +9,7 @@ import { setInstalled } from "../agents/agents";
 import type { Host } from "../host/host";
 import { legacyPreferences, schema as preferencesSchema } from "../platform/preferences";
 import { projectLabels } from "../model/projects";
-import { notifyThread, notifyWorkflows } from "./notifications";
+import { notifyEvent, notifyThread, notifyWorkflows } from "./notifications";
 import { deleteSketch, sweepSketches } from "../whiteboard/sketches";
 import type { pendingDrafts } from "./drafts";
 import { savedSelection } from "./selection";
@@ -98,7 +100,8 @@ export function reconcileViews(
           deleteSketch(host, id);
           continue;
         }
-        if (notify) notifyThread(native?.notifications, state.threads[id], thread, selected, label);
+        if (notify && !view.alerts?.some((event) => event.threadId === id))
+          notifyThread(native?.notifications, state.threads[id], thread, selected, label);
         edits.reconcile(id, thread);
         const pending = drafts.get(id);
         if (pending) {
@@ -119,6 +122,15 @@ export function reconcileViews(
       }
       changes.threads = next;
       if (recovered().length) changes.recoveredDrafts = recovered();
+    }
+    if (notify && view.alerts) {
+      for (const event of view.alerts) {
+        const thread = (changes.threads ?? state.threads)[event.threadId];
+        if (thread)
+          void notifyEvent(host.platform, event, thread, label).catch(() => {
+            // Disconnects must not replay alerts or interfere with view delivery.
+          });
+      }
     }
     if (initial || view.jobs) changes.jobs = view.jobs ?? [];
     if (initial || view.appsRevision) changes.appsRevision = view.appsRevision;
@@ -153,11 +165,26 @@ export function reconcileViews(
       changes.errorSource = undefined;
     }
     const chats: typeof state.chats = {};
+    changes.announcements = undefined;
     for (const part of [view, view.side, view.otherSide]) {
       if (!part) continue;
       const previous = !initial ? state.chats[part.selected] : undefined;
       const chat = patchChat(previous, part);
       if (chat) {
+        if (
+          previous &&
+          (part === view.side || selected === state.selected) &&
+          (part.entries || part.chat || view.alerts)
+        ) {
+          const value = announcement(
+            previous,
+            chat,
+            part,
+            view.alerts,
+            readOption(accessibilityKey),
+          );
+          if (value) (changes.announcements ??= {})[part.selected] = value;
+        }
         // A pending edit also overrides the old draft's origin on reconnect.
         chats[part.selected] =
           chat.suggestedDraftId && drafts.has(part.selected)
