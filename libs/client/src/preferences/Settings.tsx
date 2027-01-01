@@ -1,6 +1,7 @@
 import { Monitor, Moon, RotateCcw, Sun, TriangleAlert } from "lucide-react";
 import { alertKey, alertMode, previewKey, previewMode } from "../transport/notifications";
-import { useState, useEffect } from "react";
+import { zoomSteps } from "../platform/zoom";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import { usePreferences } from "./store";
 import { ProjectSettings } from "./ProjectSettings";
 import { DefaultModel } from "./DefaultModel";
@@ -114,6 +115,11 @@ function Alerts() {
   );
 }
 
+function watchZoom(listener: () => void) {
+  window.addEventListener("resize", listener);
+  return () => window.removeEventListener("resize", listener);
+}
+
 export function Settings({
   page,
   project,
@@ -124,6 +130,8 @@ export function Settings({
   const host = useHost();
   const linking = useChats((s) => !!s.hosts);
   const preferences = usePreferences();
+  const zoom = host.platform?.zoom;
+  const percent = useSyncExternalStore(watchZoom, () => zoom?.get() ?? 100);
   const { theme, customThemes, fontSize, autoResume, openLinksExternally, sendKey, update, reset } =
     preferences;
   const [confirm, setConfirm] = useState(false);
@@ -139,8 +147,36 @@ export function Settings({
         <>
           <section className="prefs-section" data-setting="appearance">
             <h2>
-              Appearance <small>Shared</small>
+              Appearance <small>{zoom ? "Theme and chat size are shared" : "Shared"}</small>
             </h2>
+            {zoom && (
+              <div data-setting="zoom" className="prefs-field">
+                <label htmlFor="app-zoom">
+                  App zoom <small>This device</small>
+                </label>
+                <div className="row">
+                  <select
+                    id="app-zoom"
+                    aria-label="App zoom"
+                    value={percent}
+                    onChange={(e) => zoom.set(Number(e.target.value))}
+                  >
+                    {zoomSteps.map((value) => (
+                      <option key={value} value={value}>
+                        {value}%
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="text-action"
+                    disabled={percent === 100}
+                    onClick={() => zoom.set(100)}
+                  >
+                    Reset zoom
+                  </button>
+                </div>
+              </div>
+            )}
             <div data-setting="theme" className="prefs-field prefs-themes">
               <span>Theme</span>
               <div className="prefs-choice" role="radiogroup" aria-label="Theme">
