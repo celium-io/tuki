@@ -4,9 +4,10 @@ mod failure;
 pub(in crate::runtime) mod history;
 pub(super) mod idle;
 mod lifecycle;
+mod message_checkpoints;
 pub(in crate::runtime) mod new_thread;
 mod removal;
-mod search;
+pub(in crate::runtime) mod search;
 mod settlement;
 pub(in crate::runtime) mod side_chat;
 use super::{
@@ -148,6 +149,8 @@ impl Entry {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct PendingRequest {
+    #[serde(skip, default = "uuid")]
+    pub alert_id: String,
     #[serde(rename = "requestId")]
     pub request_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -157,6 +160,8 @@ pub(super) struct PendingRequest {
 }
 #[derive(Serialize)]
 pub(super) struct ConversationState {
+    #[serde(skip)]
+    pub(super) editing: Option<message_checkpoints::Edit>,
     #[serde(rename = "nextModel", skip_serializing_if = "Option::is_none")]
     pub next_model: Option<tuki_protocol::NextModel>,
     #[serde(skip)]
@@ -214,6 +219,7 @@ pub(super) struct ConversationState {
 impl ConversationState {
     fn new(paused: bool) -> Self {
         Self {
+            editing: None,
             configured: false,
             new_session: false,
             remembered_choice: false,
@@ -302,6 +308,7 @@ struct DraftSuggestion {
 }
 pub(super) struct Thread {
     pub checkpoints: crate::runtime::Checkpoints,
+    turn_changes: Option<tuki_protocol::TurnSummary>,
     pub processes: crate::host::Processes,
     pub profile: profile::Recorder,
     // Agent uploads belong to this live grant, never to a viewer's draft or SQLite.
@@ -405,6 +412,7 @@ impl Thread {
         let mut thread = Self {
             profile: Default::default(),
             checkpoints: Default::default(),
+            turn_changes: None,
             processes: Default::default(),
             uploads: Vec::new(),
             secret: None,
@@ -943,7 +951,11 @@ impl Thread {
     pub(super) async fn save_fork(&mut self, store: &Store, fork: &Thread) -> Result<()> {
         // An empty parent and its folder are still private. Publish them only
         // if SQLite can also insert the child that refers to them.
-        self.save_snapshot(store, json!(self.meta), None, None, Some(json!(fork.meta)))
+        let child = (
+            json!(fork.meta),
+            (fork.outbox_revision != 0).then(|| fork.saved_queue()),
+        );
+        self.save_snapshot(store, json!(self.meta), None, None, Some(child))
             .await
     }
     async fn save_snapshot(
@@ -952,7 +964,7 @@ impl Thread {
         mut thread: Value,
         link: Option<&Entry>,
         checkout_project: Option<&str>,
-        fork: Option<Value>,
+        fork: Option<(Value, Option<Value>)>,
     ) -> Result<()> {
         if self.preparing() {
             Self::clear_prepared(&mut thread);

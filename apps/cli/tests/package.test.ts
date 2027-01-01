@@ -30,6 +30,10 @@ test("the extracted CLI works without Electron", { timeout: 120000 }, async () =
     /Artistic License/,
   );
   const notices = readFileSync(join(dir.path, "runtime/THIRD-PARTY-NOTICES.txt"), "utf8");
+  assert.match(
+    notices,
+    /\nblake2b_simd 1\.0\.5\nMIT License\n\nCopyright \(c\) 2018 Jack O'Connor\n\nPermission is hereby granted/,
+  );
   for (const required of [
     "crates.io/api/v1/crates/option-ext/",
     "@fontsource-variable/inter",

@@ -261,7 +261,10 @@ impl Grant {
         if self.host.is_some()
             && matches!(
                 command,
-                Cmd::RegisterPush { .. } | Cmd::Phones { .. } | Cmd::Board { .. }
+                Cmd::RegisterPush { .. }
+                    | Cmd::WebPush { .. }
+                    | Cmd::Phones { .. }
+                    | Cmd::Board { .. }
             )
         {
             return Err("Device management is unavailable through a linked host.".into());
@@ -375,7 +378,9 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         | Cmd::VisibleThreads { .. }
         | Cmd::WatchThread { .. }
         | Cmd::LoadHistory { .. }
+        | Cmd::SearchThreads { .. }
         | Cmd::RegisterPush { .. }
+        | Cmd::WebPush { .. }
         | Cmd::Phones {
             action: PhoneAction::Forget,
         }
@@ -388,7 +393,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         Cmd::Query { query, .. } => query.is_diff(),
         // An edit can arrive after its viewer has opened another thread.
         Cmd::Thread {
-            action: SelectThread | SetDraft { .. } | CancelUpload { .. },
+            action: SelectThread | SelectMessage { .. } | SetDraft { .. } | CancelUpload { .. },
             ..
         } => true,
         Cmd::Thread {

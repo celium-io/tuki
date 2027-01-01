@@ -347,6 +347,84 @@ test("Find visits the same phrase in formatted text and a closed note", async ({
 
 test.describe("reading on a paired phone", () => {
   test.use({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 390, height: 780 } });
+  test("sequential tools share a summary and reveal each command once", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      const work = {
+        type: "work",
+        owner: "root",
+        kind: "tool",
+        status: "completed",
+        attachments: [],
+        cancellable: false,
+        text: "",
+      };
+      await seed(desktop, workspace.dir, [
+        { ...work, id: "read", toolKind: "read", title: "Read survey" },
+        { ...work, id: "run", title: "Run check", terminalId: "check", text: "Terminal check" },
+        { ...work, id: "find", toolKind: "search", title: "Find rivers" },
+        { ...work, id: "edit", toolKind: "edit", title: "Edit map" },
+        { type: "agent", text: "The map is ready." },
+        {
+          ...work,
+          id: "check",
+          kind: "terminal",
+          title: "test map",
+          status: "Exit code 0",
+          text: "Map passed",
+        },
+        { ...work, id: "verify", title: "Verify labels" },
+        { ...work, id: "build", title: "Build map", status: "failed" },
+      ]);
+      await phone.setViewportSize({ width: 320, height: 740 });
+      await button(phone, "Threads").tap();
+      await phone.getByRole("button", { name: /Wetland survey/ }).tap();
+      const group = (page: Page) => button(page, "1 read · 1 search · 1 command · 1 file edit");
+      for (const viewer of [desktop, phone]) {
+        await expect(group(viewer)).toHaveAttribute("aria-expanded", "false");
+        await expect(viewer.locator(".tool-title")).toHaveText(["Verify labels", "Build map"]);
+        await expect(viewer.getByText("The map is ready.")).toBeVisible();
+        const lines = await group(viewer).evaluate((button) => {
+          const label = Array.from(button.childNodes).find(
+            (node) => node.nodeType === Node.TEXT_NODE,
+          )!;
+          const range = document.createRange();
+          return Array.from(label.textContent!.matchAll(/\d+[^·]*\w/g), (match) => {
+            range.setStart(label, match.index);
+            range.setEnd(label, match.index + match[0].length);
+            return range.getClientRects().length;
+          });
+        });
+        expect(lines).toEqual([1, 1, 1, 1]);
+      }
+      await button(desktop, "Open thread sidebar").click();
+      await group(desktop).press("Enter");
+      await expect(group(phone)).toHaveAttribute("aria-expanded", "false");
+      await group(phone).tap();
+      for (const viewer of [desktop, phone]) {
+        await expect(viewer.locator(".tool-title")).toHaveText([
+          "Read survey",
+          "test map",
+          "Find rivers",
+          "Edit map",
+          "Verify labels",
+          "Build map",
+        ]);
+        await viewer.getByText("test map", { exact: true }).click();
+        await expect(viewer.getByText("Map passed", { exact: true })).toBeVisible();
+        const chat = viewer.locator(".transcript-scroll");
+        expect(await chat.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+        await group(viewer).click();
+        await expect(viewer.locator(".tool-title")).toHaveText(["Verify labels", "Build map"]);
+      }
+    } finally {
+      await close();
+    }
+  });
   test("settings links stay inert on a paired phone", async ({ workspace, context }) => {
     const phone = await context.newPage();
     const { desktop, close } = await openPhone(workspace, phone);

@@ -101,6 +101,7 @@ export interface DesktopUpdate {
 export type UpdateAction =
   "check" | "download" | "dismiss" | "notes" | "restart" | "enable" | "disable";
 export interface Platform {
+  zoom?: { get(): number; set(percent: number): void };
   panelStorage?: "session" | "local";
   updates?: {
     watch(listener: (value: DesktopUpdate) => void): () => void;
@@ -122,11 +123,18 @@ export interface Platform {
   ) => Promise<import("@tuki/protocol").PhoneSettings>;
   notifications?: {
     supported(): Promise<boolean>;
-    show(id: string, kind: "attention" | "completed", context?: string): Promise<void>;
+    badge?(count: number): void;
+    show(
+      id: string,
+      kind: "attention" | import("@tuki/protocol").AlertKind,
+      context?: string,
+      silent?: boolean,
+    ): Promise<void>;
     show(
       gate: import("../model/attention").WorkflowGate,
       kind: "workflow",
       context?: string,
+      silent?: boolean,
     ): Promise<void>;
     onOpen(
       handler: (target: string | import("../model/attention").WorkflowGate) => void,

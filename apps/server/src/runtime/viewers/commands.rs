@@ -168,6 +168,20 @@ impl Hub {
                 v.require_owner()?;
                 return Ok(Reply::Hosts(self.manage_hosts(action).await?));
             }
+            Cmd::ClaimAlert { id } => {
+                if v.role.phone().is_some() {
+                    return Err("Local notifications only.".into());
+                }
+                return Ok(Reply::ClaimAlert(self.data.lock().await.claim_alert(&id)));
+            }
+            Cmd::WebPush { action } => {
+                let grant = v.role.phone().ok_or("Pair a browser first.")?;
+                return self
+                    .phone_registry()?
+                    .web_push(grant, action)
+                    .await
+                    .map(Reply::WebPush);
+            }
             Cmd::RegisterPush { platform, token } => {
                 let grant = v.role.phone().ok_or("Pair a phone first.")?;
                 return self
@@ -262,8 +276,36 @@ impl Hub {
                 query,
             } => {
                 v.require_selected(&thread_id)?;
-                let matches = self.search_messages(&thread_id, &root, &query).await?;
+                // Older clients expect a bare list of messages in one working folder.
+                let page = self.search_threads(v, root, query, None, None).await?;
+                let matches = page
+                    .hits
+                    .into_iter()
+                    .map(|hit| {
+                        let tuki_protocol::SearchSource::Message { position } = hit.source else {
+                            unreachable!("legacy search only returns messages");
+                        };
+                        tuki_protocol::MessageMatch {
+                            thread_id: hit.thread_id,
+                            position,
+                            excerpt: hit.excerpt,
+                        }
+                    })
+                    .collect();
                 return Ok(Reply::SearchMessages(matches));
+            }
+            Cmd::SearchThreads {
+                thread_id,
+                root,
+                query,
+                scope,
+                cursor,
+            } => {
+                v.require_selected(&thread_id)?;
+                let page = self
+                    .search_threads(v, root, query, Some(scope), cursor)
+                    .await?;
+                return Ok(Reply::SearchThreads(page));
             }
             Cmd::LoadProfile {
                 thread_id,
@@ -1011,12 +1053,16 @@ impl Hub {
                 self.notify();
                 return Ok(Reply::NewSideChat(id));
             }
-            Cmd::VisibleThreads { main, side } => {
+            Cmd::VisibleThreads {
+                main,
+                side,
+                focused,
+            } => {
                 let mut d = self.data.lock().await;
                 v.check_connected()?;
                 let connection = Arc::downgrade(&v.connection);
                 d.visible
-                    .retain(|(other, _)| other.strong_count() > 0 && !other.ptr_eq(&connection));
+                    .retain(|(other, _, _)| other.strong_count() > 0 && !other.ptr_eq(&connection));
                 let mut visible = Vec::new();
                 // A delayed report must never mark another selection as read.
                 for id in main
@@ -1034,7 +1080,11 @@ impl Hub {
                     visible.push(id);
                 }
                 if !visible.is_empty() {
-                    d.visible.push((connection, visible));
+                    d.visible.push((
+                        connection,
+                        visible,
+                        v.role.phone().is_none() && focused == Some(true),
+                    ));
                 }
                 return Ok(Reply::Empty);
             }

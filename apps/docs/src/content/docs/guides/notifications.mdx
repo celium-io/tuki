@@ -1,0 +1,36 @@
+---
+title: "Notifications and announcements"
+description: "Choose which threads can alert you, what appears on the lock screen and what your screen reader announces."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Choose your alerts
+
+Open **Settings → General → Notifications**. Alerts start off. Select **Needs attention** or **Attention and finished turns** and allow notifications if asked. Under **Events**, choose approvals, questions, finished turns and failures separately. Turn on **Include side chats** to apply those choices there too.
+
+Leave **Notification details** on **Private** to hide names. **Project name** and **Project and title** can put names on your lock screen. A thread title may include text from a prompt.
+
+<GuideShot src="/images/notifications.png" width={882} height={614} alt="Notifications with private previews, all four events and sound enabled, side chats excluded and Status only selected for the screen reader." />
+
+Keep Tuki open on your computer. Set alerts separately in each browser and the desktop app. Windows connected locally share an alert. A thread you're reading in the focused window stays quiet. Select an alert to open the thread.
+
+**Sound** uses system notifications and follows Do Not Disturb. On desktop, **Waiting thread badge** counts threads needing attention. Answer from any connected device to update the count.
+
+## Get alerts on a locked phone
+
+1. On iPhone, open your private Tuki address in Safari. Tap **Share → Add to Home Screen**. Open Tuki from its new icon.
+2. [Pair the browser](/guides/phone#pair-your-phone) if asked. Use the private HTTPS address on your own server.
+3. Open **Thread options → Notifications** or choose **Notifications** in the paired workspace sidebar. Turn on **Notify this browser**, allow notifications and choose your events and details.
+
+Your computer sends encrypted alerts through your browser’s push service. The service sees your server address. You don’t need a Tuki account. Keep the computer awake and connected.
+
+Tuki waits two seconds before sending. Answering a request during that time cancels its alert. Turn off **Notify this browser** to stop delivery or revoke the pairing in **Settings → Connected devices → Phone access**. A notification already sent to the push service can still arrive.
+
+## Choose what you hear
+
+On desktop, open **Settings → General**. On your phone, open **Thread options → Screen reader** in the native app or **Thread options → Notifications** in a paired browser.
+
+Under **Screen reader**, choose **Status only** for changes such as waiting for approval, **Done** or a failed turn. **Status and messages** adds complete replies when a turn finishes. **Everything** also includes tool and progress updates. You can keep typing while Tuki announces changes.
+
+Turn on **Show thread and status in window title** to find a conversation in the app switcher. Anyone who can see the title can also see the thread name.
