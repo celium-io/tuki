@@ -15,7 +15,7 @@ Wait for the maintainer to label the issue `accepted` and agree on the approach.
 
 ## Pull request title
 
-Write the title as a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/). Add a scope in parentheses if it helps, for example `feat(whiteboard): keep diagrams connected`. The title becomes the commit subject on `main` and a line in the nightly release notes, so describe the result for people using Tuki. The `title` check runs again when you edit it. Re-running an old check reads the old title.
+Write the title as a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/). Add a scope in parentheses if it helps, for example `feat(whiteboard): keep diagrams connected`. The title becomes the commit subject on `main` and a line in the nightly release notes, so describe the result for people using Tuki. Review it before merging.
 
 | Type | Use it for | Release notes |
 | --- | --- | --- |
