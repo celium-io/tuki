@@ -189,6 +189,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 - Use two viewers and change a resolution or hidden flag beyond the first index buffer. Reject stale discard. Check the diagnostic tail and masked credentials after long hook output.
 - In the [large list journey](../../../e2e/conversations/workspace-disk.spec.ts), interleave root files and folders. Check the first visible filename, filter and stage by keyboard. Compare **Next unread** order in [review tests](../../../libs/client/src/workspace/diffProgress.test.ts).
 - Run `moon run cli:test-startup desktop:test-startup`. Require zero projects then one after adding a folder in the [CLI journey](../../../apps/cli/tests/journey.ts). Filtering scratch folders there must preserve them at first launch and offline reopen in [desktop startup tests](../../../apps/desktop/tests/packaged-startup.test.ts).
+- The [packaged restart test](../../../apps/desktop/packaging/smoke.ts) once used Ctrl+N to leave a project and opened a draft in the same folder. Choose **New thread in No Project** explicitly. Check Ctrl+N from both locations and verify the saved scratch folder and draft after restart.
 
 ### Browser controls and feedback
 
