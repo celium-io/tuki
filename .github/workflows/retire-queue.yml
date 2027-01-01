@@ -1,6 +1,10 @@
-name: Retire obsolete merge group
+name: Retire obsolete checks
 
-on: delete
+on:
+  delete:
+  pull_request_target:
+    types: [closed]
+    branches: [main]
 
 permissions: {}
 
@@ -25,3 +29,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DELETED_REF: ${{ github.event.ref }}
+
+  closed:
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/quality
+            .github/actions/setup-node
+      - uses: ./.github/actions/setup-node
+      - run: node .github/quality/retire-queue.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}

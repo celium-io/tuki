@@ -22,6 +22,7 @@ export interface ClientMutation extends Change {
   pattern: string;
   messages: string[];
   windowsOnly?: boolean;
+  isolateBaseline?: boolean;
 }
 
 export interface MutationSuite {

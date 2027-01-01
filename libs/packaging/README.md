@@ -23,6 +23,7 @@ Run these from the repository root.
 ## Rules and pitfalls
 
 - Build natively on Windows x64, macOS arm64 or Linux x64 with the pinned Node. When updating Node, change its version, the npm version and all three hashes in [index.ts](index.ts). Each hash is for the Node executable inside the official archive. Update the matching pins in the [Moon toolchain](../../.moon/toolchains.yml), both attempts in [CI setup](../../.github/actions/setup-node/action.yml) and the [desktop smoke test](../../apps/desktop/packaging/smoke.ts) in the same change.
+- Request the server alone in both packages. Selecting the CLI and server in one Cargo command unified dependency features and made the desktop build compile the server again. Run both package tests with the same version and target. Check that the second server build is fresh and both packaged binaries start.
 - Call it from an app's own directory, as Moon does. It finds the repository two levels above the working directory.
 - Use `github.sha` directly for the nightly plan, package checkout and release target. Passing the revision through a job output caused CodeQL to flag the checkout as untrusted before cache writes. The [workflow tests](../../.github/quality/repository/workflows.test.ts) check that all three use the triggering commit.
 - `release()` fails if a binary contains the repository or home directory path. On Windows it also fails if the binary needs the Visual C++ Redistributable. Fix the build flags and keep both checks.

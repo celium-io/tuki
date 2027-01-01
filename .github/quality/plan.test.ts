@@ -20,9 +20,9 @@ const frontend = ["verify-static", "verify-storybook"];
 const clientShards = [
   "agent-tools context-unifier queue project-context",
   "accounts phones-workspace checkpoints merge",
-  "prompt session-options diff-comments steering phones",
-  "delegation predictions projects worktrees",
-  "hosts boards failures session-actions phrases",
+  "prompt steering phones",
+  "delegation predictions projects worktrees session-options",
+  "hosts boards failures session-actions phrases diff-comments",
   "workflows github home project-actions reply-suggestions",
 ];
 const rustShards = [
@@ -648,8 +648,8 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     groups: [...node.groups, "verify-integration", ...e2e],
     mutations: [
       "phones-workspace",
-      "diff-comments steering phones",
-      "hosts boards phrases",
+      "steering phones",
+      "hosts boards phrases diff-comments",
       "home reply-suggestions",
     ],
   });
@@ -1123,14 +1123,13 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     ]);
   }
   assert.deepEqual(change("libs/testing/peers/session-options.ts").mutations, [
-    "session-options",
-    "delegation",
+    "delegation session-options",
     "session-actions",
     "workflows",
   ]);
   assert.deepEqual(change("apps/server/src/runtime/conversations/next_model.rs").mutations, [
-    "prompt session-options",
-    "delegation",
+    "prompt",
+    "delegation session-options",
   ]);
   for (const file of [
     "runtime/conversations/quota.rs",
@@ -1203,8 +1202,8 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   assert.deepEqual(combination.mutations, [
     "speech",
     "phones-workspace",
-    "prompt diff-comments steering phones",
-    "hosts boards phrases",
+    "prompt steering phones",
+    "hosts boards phrases diff-comments",
     "home reply-suggestions",
   ]);
   assert.deepEqual(localMutations(repo.path), combination.mutations);

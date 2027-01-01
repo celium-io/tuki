@@ -94,6 +94,7 @@ export const workflows: MutationSuite = {
       file: shared.actions,
       from: "&& grant.scope == grant_scope(&files.scope, own, action)?",
       to: "&& grant_scope(&files.scope, own, action).is_ok()",
+      isolateBaseline: true,
       pattern: "^an unattended action survives a restart and a commit",
       messages: ["An unattended approval covers only the reviewed command"],
     },

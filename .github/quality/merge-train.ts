@@ -123,9 +123,11 @@ export function gitAt(cwd: string) {
 type Candidate = { base: string; head: string; group: Member[] };
 type Result = "passed" | "failed" | "preview" | "draft";
 
+const admission = "refs/heads/merge-train/admission";
 const readyRef = (number: number) => "refs/heads/merge-train/ready/" + number;
 
 function readySources(git: ReturnType<typeof gitAt>["git"]) {
+  let generation = "";
   const ready = new Map<number, string>();
   const claimed = new Set<number>();
   const batches = new Map<string, string>();
@@ -134,6 +136,7 @@ function readySources(git: ReturnType<typeof gitAt>["git"]) {
   )) {
     const [sha, ref] = line.split("\t");
     if (!ref || !sha) continue;
+    if (ref === admission) generation = sha;
     const name = ref.slice("refs/heads/merge-train/".length);
     const mark = /^ready\/([1-9]\d*)$/.exec(name);
     if (mark) {
@@ -145,7 +148,7 @@ function readySources(git: ReturnType<typeof gitAt>["git"]) {
       for (const id of parts.slice(0, parts.length / 2)) claimed.add(Number(id));
     }
   }
-  return { ready, claimed, batches };
+  return { ready, claimed, batches, generation };
 }
 
 function independent(
@@ -295,7 +298,9 @@ export async function runTrain(
   args: string[],
   { git, combine }: ReturnType<typeof gitAt>,
   api: typeof github,
+  collect = () => delay(60_000),
 ) {
+  let generation = "";
   const mark = args[0] === "--ready";
   const publish = mark || args[0] === "--publish";
   const options = publish ? args.slice(1) : args;
@@ -341,6 +346,24 @@ export async function runTrain(
         job.name !== "merge-ready" && job.steps?.some((step) => step.conclusion === "failure"),
     );
   };
+  const finished = new Set<string>();
+  function available(batches: Map<string, string>) {
+    for (const [ref, sha] of batches) {
+      const prior = previous(ref.slice("refs/heads/".length));
+      if (finished.has(sha) || (prior?.state === "closed" && prior.head.sha === sha))
+        batches.delete(ref);
+    }
+    const busy = ["in_progress", "queued"].some(
+      (status) =>
+        api(
+          endpoint +
+            "actions/workflows/quality.yml/runs?event=merge_group&status=" +
+            status +
+            "&per_page=1",
+        ).total_count > 0,
+    );
+    return (busy ? 1 : 2) - batches.size;
+  }
   const verify = async ({ group, head, base }: Candidate): Promise<Result> => {
     const pins = group.map((m) => m.number + "@" + m.sha);
     const tree = git("rev-parse", head + "^{tree}");
@@ -369,6 +392,11 @@ export async function runTrain(
       if (parent !== base || git("rev-parse", head + "^{tree}") !== tree)
         throw Error("Train base or tree changed.");
     } else {
+      if (!automatic) {
+        const snapshot = readySources(git);
+        if (available(snapshot.batches) <= 0) throw Error("Train full. Resume when a batch lands.");
+        generation = snapshot.generation;
+      }
       const marks = automatic ? group : [];
       if (automatic && git("ls-remote", "origin", "refs/heads/main").split("\t")[0] !== base)
         throw Error("Main moved. Select again.");
@@ -376,12 +404,15 @@ export async function runTrain(
         "push",
         "--no-follow-tags",
         "--force-with-lease=" + ref + ":",
-        ...(automatic ? ["--atomic"] : []),
+        "--atomic",
+        "--force-with-lease=" + admission + ":" + generation,
         ...marks.map((m) => "--force-with-lease=" + readyRef(m.number) + ":" + m.sha),
         "origin",
         head + ":" + ref,
+        head + ":" + admission,
         ...marks.map((m) => ":" + readyRef(m.number)),
       );
+      generation = head;
     }
     const title = "chore: integrate " + group.map((m) => "#" + m.number).join(", ");
     const body = [
@@ -441,6 +472,7 @@ export async function runTrain(
         continue;
       }
       group.forEach(current);
+      finished.add(head);
       console.log(
         "#" + number,
         status === "failed"
@@ -469,7 +501,15 @@ export async function runTrain(
         );
       }
     }
-    const { ready, claimed, batches } = readySources(git);
+    if (mark) await collect();
+    const snapshot = readySources(git);
+    generation = snapshot.generation;
+    const { ready, claimed, batches } = snapshot;
+    const ownerPin = mark ? member(options[0]!, true) : undefined;
+    if (ownerPin && (claimed.has(ownerPin.number) || ready.get(ownerPin.number) !== ownerPin.sha)) {
+      console.log("Mark already claimed, changed or withdrawn. Inspect #" + ownerPin.number);
+      return 0;
+    }
     for (const [number, sha] of [...ready].sort(([a], [b]) => a - b)) {
       if (claimed.has(number)) continue;
       const pr = pull(number);
@@ -479,17 +519,45 @@ export async function runTrain(
         console.log("Ineligible or stale mark #" + number);
       }
     }
+    function separate(m: Member) {
+      if (m.number !== ownerPin?.number) {
+        console.log("Review separately #" + m.number);
+        return;
+      }
+      current(m);
+      const ref = readyRef(m.number);
+      git(
+        "push",
+        "--no-follow-tags",
+        "--force-with-lease=" + ref + ":" + m.sha,
+        "origin",
+        ":" + ref,
+      );
+      console.log(
+        "No partner. Submit #" + m.number + " separately against main and verify Quality started.",
+      );
+    }
     if (requests.length < 2) {
-      console.log("Waiting for two eligible intake drafts.");
+      if (requests[0]) separate(requests[0]);
+      else console.log("Waiting for two eligible intake drafts.");
       return 0;
     }
-    for (const [ref, sha] of batches) {
-      const prior = previous(ref.slice("refs/heads/".length));
-      if (prior?.state === "closed" && prior.head.sha === sha) batches.delete(ref);
+    // A concurrent push must reselect even if it consumed different marks.
+    const capacity = available(batches);
+    if (capacity <= 0) {
+      console.log("Train full. Keep marks and run --publish --auto when a batch lands.");
+      return 0;
     }
     const base = fetchBase(requests);
-    const selected = independent(git, base, requests, batches).slice(0, 10);
-    const separate = (m: Member) => console.log("Review separately #" + m.number);
+    const eligible = independent(git, base, requests, batches);
+    if (
+      ownerPin &&
+      requests.some((m) => m.number === ownerPin.number) &&
+      !eligible.some((m) => m.number === ownerPin.number)
+    )
+      separate(ownerPin);
+    const limit = capacity * 5;
+    const selected = eligible.slice(0, eligible.length === limit + 1 ? limit - 1 : limit);
     // Six sources fit in two drafts without stranding the last source.
     if (selected.length === 6) {
       await train(() => base, selected.splice(0, 4), combine, verify, separate);

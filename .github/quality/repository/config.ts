@@ -37,6 +37,7 @@ export interface Step {
     "restore-keys"?: string;
     tool?: string;
     ref?: string;
+    "save-if"?: string;
     "fetch-depth": number;
     "persist-credentials": boolean;
     "sparse-checkout"?: string;

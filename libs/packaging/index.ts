@@ -48,19 +48,10 @@ export function release(version: string, cli = false) {
   // Keep build scripts and proc macros on the host. The shipped Windows server must
   // start even when the Visual C++ Redistributable has never been installed.
   const remap = [homedir() + "=/build", root + "=/tuki"];
-  execFileSync(
-    "cargo",
-    [
-      "build",
-      "--release",
-      "--locked",
-      "--target",
-      host.rust,
-      "-p",
-      "tuki-server",
-      ...(cli ? ["-p", "tuki-cli"] : []),
-    ],
-    {
+  // Build the server with the same feature graph for either distribution.
+  // Cargo can then reuse it whichever packager runs second.
+  for (const pkg of cli ? ["tuki-cli", "tuki-server"] : ["tuki-server"]) {
+    execFileSync("cargo", ["build", "--release", "--locked", "--target", host.rust, "-p", pkg], {
       cwd: root,
       stdio: "inherit",
       env: {
@@ -79,9 +70,8 @@ export function release(version: string, cli = false) {
           ...remap.map((map) => "--remap-path-prefix=" + map),
         ].join("\x1f"),
       },
-    },
-  );
-
+    });
+  }
   const server = join(target, host.rust, "release/tuki-server" + exe);
   const program = join(target, host.rust, "release/tuki" + exe);
   for (const file of cli ? [program, server] : [server]) {

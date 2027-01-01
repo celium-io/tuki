@@ -43,13 +43,10 @@ test("full Playwright runs and shards isolate timed files and keep narrower sele
   assert.deepEqual(playwrightRuns([], 4, false), [[]]);
   assert.equal(playwrightRuns(shard, 4, true).length, 2);
   const filter = playwrightRuns([], 6, false)[0]!.at(-1)!;
-  // Each shard takes the next one's timed files, and every group still runs once.
+  // Other shard counts retain native Playwright sharding.
   for (const [args, next] of [
     [[], []],
     [["--shard=1/1"], ["--shard=1/1"]],
-    [["--shard=1/3"], ["--shard=2/3"]],
-    [["--shard=2/3"], ["--shard=3/3"]],
-    [["--shard=3/3"], ["--shard=1/3"]],
     [shard, ["--shard=1/2", "--project=desktop"]],
   ] as const)
     assert.deepEqual(playwrightRuns([...args], 6, false), [
@@ -67,6 +64,43 @@ test("full Playwright runs and shards isolate timed files and keep narrower sele
   for (const name of ["transcript", "session-options", "managed-jobs"])
     assert.match("shared conversations/" + name + ".spec.ts journey", timed);
   assert.doesNotMatch("desktop conversations/queue.spec.ts journey", timed);
+});
+
+test("three hosted shards balance heavy files and keep every new spec exactly once", async () => {
+  const { partitions, playwrightRuns } = await import("../run.ts");
+  const timed = new RegExp(playwrightRuns([], 6, false)[0]!.at(-1)!);
+  const files = [
+    "whiteboard",
+    "apps",
+    "home",
+    "transcript",
+    "readability",
+    "session-options",
+    "new",
+  ].map((name) => "e2e/conversations/" + name + ".spec.ts");
+  const selections = [1, 2, 3].map((n) => {
+    const args = ["--shard=" + n + "/3"];
+    const serial = playwrightRuns(args, 3, true, () => files);
+    const parallel = playwrightRuns(args, 4, true, () => files);
+    assert.equal(serial.length, 1);
+    assert.equal(parallel.length, 2);
+    for (const group of parallel) assert.equal(group[0], serial[0]![0]);
+    return new RegExp(serial[0]![0]!);
+  });
+  for (const path of files) {
+    for (const separator of ["/", "\\"])
+      assert.equal(
+        selections.filter((pattern) => pattern.test(separator + path.replaceAll("/", separator)))
+          .length,
+        1,
+      );
+  }
+  const groups = partitions(files, timed);
+  assert.deepEqual(groups.flat().sort(), files.toSorted());
+  for (const group of groups) {
+    assert.equal(group.filter((path) => timed.test(path)).length, 1);
+    assert.equal(group.filter((path) => /\/(whiteboard|apps|home)\.spec/.test(path)).length, 1);
+  }
 });
 
 test("Playwright reruns include failures from either group", async () => {
