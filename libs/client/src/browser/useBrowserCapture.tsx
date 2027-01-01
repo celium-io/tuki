@@ -210,7 +210,9 @@ export function useBrowserCapture({
       files.reduce((sum, file) => sum + file.data.length, 0) > 12 * 1024 * 1024
     ) {
       setError(
-        "Attach up to eight files totaling 9 MiB. Remove files or take smaller screenshots.",
+        files.length > 8
+          ? "Attach up to eight files."
+          : "Inline attachments can total up to 9 MiB. Remove files or take smaller screenshots.",
       );
       return;
     }

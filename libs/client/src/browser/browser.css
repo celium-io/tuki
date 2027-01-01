@@ -546,6 +546,22 @@ body:has(
   color: var(--accent);
   padding: 6px;
 }
+.bp-details {
+  max-width: min(76vw, 52ch);
+  margin-bottom: 12px;
+}
+.bp-details code {
+  display: block;
+  max-height: 6em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: 6px;
+}
+.bp-feedback .bp-details button {
+  color: var(--accent);
+  padding: 6px 0;
+}
 .bp-comments {
   display: flex;
   flex-wrap: wrap;

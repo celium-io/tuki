@@ -232,6 +232,7 @@ async fn handle(
             x,
             y,
             prepare,
+            detail,
         } => {
             if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
                 return done(Err("Choose a point inside the page.".into()));
@@ -239,7 +240,7 @@ async fn handle(
             let browser = browser.clone();
             let replies = replies.clone();
             tokio::spawn(async move {
-                let query = serde_json::json!({"type":"inspect","prepare":prepare,"x":x,"y":y,"key":uuid::Uuid::new_v4().to_string()});
+                let query = serde_json::json!({"type":"inspect","prepare":prepare,"detail":detail,"x":x,"y":y,"key":uuid::Uuid::new_v4().to_string()});
                 let result = tokio::time::timeout(
                     std::time::Duration::from_secs(3),
                     browser.run_current(&tab, &query),
