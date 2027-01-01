@@ -282,10 +282,6 @@ for await (const line of createInterface({ input: process.stdin })) {
       } else send({ id, error });
       continue;
     }
-    if (version === 1 && text.includes("Original request for reference:")) {
-      reply({ stopReason: "end_turn" });
-      continue;
-    }
     if (text === "Update survey" && version === 2) {
       reply({ messageId: "survey-turn" });
       for (const kind of ["execute", "edit"]) {
@@ -510,6 +506,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       await waitForRelease("receipt");
       reply({ messageId: "user-1" });
+      continue;
+    }
+    if (version === 1) {
+      reply({ stopReason: "end_turn" });
       continue;
     }
     reply({

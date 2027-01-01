@@ -7,19 +7,19 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 ## Reference a project file
 
-Pick a file with `@` to reference its current version by path.
+Pick a file with `@`. **Attach → Folder…** adds a host folder path. The agent needs access to read it.
 
 ## Attach a copy
 
 Paste or drop files, choose **Attach → Attach images, audio or documents**, or use the [browser](/guides/browser) camera for screenshots.
 
-Tap a document or audio filename for its full name, type and size. Numbers distinguish duplicates. Pasted files show details inline. **×** removes the file from the shared draft.
+Tap filenames for details. Numbers distinguish duplicates. Pasted files show details inline. **×** removes a shared draft file.
 
 <GuideShot src="/images/draft-files.png" width={368} height={275} alt="The first of three similarly named documents expands to show the full filename, text type and size beside a separate remove button." />
 
-The agent receives filenames. Spreadsheet cells paste as text. Attach any picture separately.
+Attach **8 files** up to **512 MiB each**. **×** beside progress cancels the batch.
 
-Attach up to **8 files totaling 9 MiB** per message. Tuki accepts PNG, JPEG, GIF, WebP, MP3, WAV, WebM, Ogg, MP4 audio, plain text, Markdown, JSON and PDF. If rejected, paste text or describe the image.
+Tuki sends supported media directly up to 9 MiB total. HEIC photos up to 32 MiB and 50 megapixels become JPEGs. Other files stay private on the host until thread deletion. Agents receive paths and may need read permission.
 
 **Download** saves returned documents. Review unfamiliar files before opening them.
 

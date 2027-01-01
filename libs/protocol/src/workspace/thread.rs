@@ -159,6 +159,14 @@ pub struct NextModel {
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AnswerFile {
+    pub field: String,
+    pub image: PromptImage,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -166,6 +174,27 @@ pub struct NextModel {
 )]
 #[ts(export, export_to = "protocol.ts")]
 pub enum ThreadAction {
+    UploadChunk {
+        upload_id: String,
+        name: String,
+        size: u32,
+        offset: u32,
+        data: String,
+        #[ts(optional)]
+        request_id: Option<String>,
+    },
+    CancelUpload {
+        upload_id: String,
+    },
+    DenyWithNote {
+        request_id: String,
+        note: String,
+    },
+    AnswerWithFiles {
+        request_id: String,
+        content: String,
+        files: Vec<AnswerFile>,
+    },
     SetOrganization {
         #[ts(optional)]
         undo_id: Option<String>,

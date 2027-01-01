@@ -1,6 +1,8 @@
 //! A viewer holds at most one inverse. Revisions are sampled under the same
 //! lock as the commit, including every descendant that moved with the parent.
-use super::{Attachment, Data, DraftSuggestion, Result, Store, Thread, Value, json, uuid};
+use super::{
+    Arc, Attachment, Data, DraftSuggestion, Hub, Result, Store, Thread, Value, json, uuid,
+};
 use crate::storage::Operation::UpdateThreadFields;
 use std::collections::BTreeMap;
 use tuki_protocol::DraftFile;
@@ -33,6 +35,32 @@ struct Draft {
     files: Vec<DraftFile>,
     images: Vec<Attachment>,
     suggestion: Option<DraftSuggestion>,
+    uploads: Vec<String>,
+    cleanup: Option<(std::sync::Weak<Hub>, String)>,
+}
+
+// Dismissal, a stale restore, a replacement action and disconnect all release
+// the viewer's inverse. Keep file I/O outside the workspace lock.
+impl Drop for Draft {
+    fn drop(&mut self) {
+        let Some((hub, owner)) = self.cleanup.take() else {
+            return;
+        };
+        let ids = std::mem::take(&mut self.uploads);
+        let files = std::mem::take(&mut self.images);
+        tokio::spawn(async move {
+            for item in files {
+                if let Some(file) = &item.image.stored
+                    && ids.contains(&file.id)
+                    && crate::runtime::attachments::discard(&owner, &item.image).await
+                    && let Some(hub) = hub.upgrade()
+                    && let Some(thread) = hub.data.lock().await.threads.get_mut(&owner)
+                {
+                    thread.outbox.discarded_uploads.remove(&file.id);
+                }
+            }
+        });
+    }
 }
 
 impl Draft {
@@ -40,6 +68,16 @@ impl Draft {
         std::mem::swap(&mut self.text, &mut thread.meta.draft);
         std::mem::swap(&mut self.files, &mut thread.meta.draft_files);
         let outbox = thread.outbox_mut();
+        // Rollback swaps both the draft and the recovery IDs back together.
+        if self.images.is_empty() {
+            outbox
+                .discarded_uploads
+                .extend(self.uploads.iter().cloned());
+        } else {
+            for id in &self.uploads {
+                outbox.discarded_uploads.remove(id);
+            }
+        }
         std::mem::swap(&mut self.images, &mut outbox.images);
         std::mem::swap(&mut self.suggestion, &mut outbox.suggestion);
     }
@@ -94,10 +132,20 @@ impl Undo {
     pub(in crate::runtime) async fn discard(
         &mut self,
         t: &mut Thread,
-        store: &Store,
+        hub: &Arc<Hub>,
     ) -> Result<()> {
         let mut draft = Draft::default();
-        draft.replace(t, store).await?;
+        draft.uploads.extend(
+            t.outbox
+                .images
+                .iter()
+                .filter(|item| t.draft_owns_upload(&item.image))
+                .filter_map(|item| item.image.stored.as_ref().map(|file| file.id.clone())),
+        );
+        draft.replace(t, &hub.store).await?;
+        if !draft.uploads.is_empty() {
+            draft.cleanup = Some((Arc::downgrade(hub), self.owner.clone()));
+        }
         self.draft = Some(draft);
         Ok(())
     }
@@ -138,7 +186,9 @@ impl Undo {
             }
         }
         if let Some(mut draft) = self.draft.take() {
-            return draft.replace(data.thread(&self.owner)?, store).await;
+            draft.replace(data.thread(&self.owner)?, store).await?;
+            draft.cleanup = None;
+            return Ok(());
         }
         data.update_thread_fields(store, self.fields).await
     }

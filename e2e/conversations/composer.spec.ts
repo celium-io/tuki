@@ -620,7 +620,12 @@ test("Enter waits for a pasted image and sends the named attachment after reload
   await expect(input(web)).toHaveValue("check payload");
   const release = await holdRead(desktop);
   await paste(desktop);
-  await expect(desktop.locator(".attachments").getByRole("status")).toHaveText("snapshot.png");
+  const upload = desktop.locator(".attachments").getByRole("status");
+  await expect(upload.getByText("snapshot.png", { exact: true })).toBeVisible();
+  await expect(upload.getByText("0%", { exact: true })).toBeVisible();
+  await expect(
+    upload.getByRole("button", { name: "Cancel upload batch, snapshot.png", exact: true }),
+  ).toBeEnabled();
   await expect(button(desktop, "Send message")).toBeDisabled();
   const project = desktop.locator(".welcome h1").getByRole("button");
   await expect(project).toBeDisabled();

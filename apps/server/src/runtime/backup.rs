@@ -298,6 +298,17 @@ fn check_positions<'a>(
     Ok(())
 }
 
+// Backups don't include the host's private directory. Preserve a visible
+// reminder without exporting a usable file handle or breaking inline offsets.
+fn omitted_file(text: &mut String, file: &PromptImage) {
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    text.push_str("[Reattach file: ");
+    text.push_str(file.name.as_deref().unwrap_or("attachment"));
+    text.push(']');
+}
+
 fn portable_prompt(p: &mut Prompt) -> Result<()> {
     p.layout = None;
     if let Some(offsets) = &mut p.file_offsets {
@@ -306,7 +317,16 @@ fn portable_prompt(p: &mut Prompt) -> Result<()> {
         }
         check_positions(&mut p.text, offsets.iter_mut())?;
     }
-    p.images.iter().try_for_each(check_image)
+    p.images.iter().try_for_each(check_image)?;
+    for i in (0..p.images.len()).rev() {
+        if p.images[i].stored.is_some() {
+            omitted_file(&mut p.text, &p.images.remove(i));
+            if let Some(offsets) = &mut p.file_offsets {
+                offsets.remove(i);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn history(mut raw: Value, id: &str, previous: i64) -> Result<Value> {
@@ -521,6 +541,14 @@ impl Conversation {
             .images
             .iter()
             .try_for_each(|a| check_image(&a.image))?;
+        outbox.images.retain(|item| {
+            if item.image.stored.is_none() {
+                return true;
+            }
+            summary.draft_files.retain(|file| file.id != item.id);
+            omitted_file(&mut summary.draft, &item.image);
+            false
+        });
         self.outbox = serde_json::to_value(outbox)?;
         self.outbox["id"] = json!(summary.id);
         self.thread = serde_json::to_value(summary)?;
@@ -869,6 +897,18 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
     assert!(backup.preferences.get("agentMessages").is_none());
     let portable = backup.encode()?;
     assert!(!std::str::from_utf8(&portable)?.contains("provider-only"));
+    let mut detached: Backup = serde_json::from_slice(&portable)?;
+    let c = &mut detached.conversations[0];
+    let file = json!({"id":"draft","name":"survey.csv","mimeType":"text/csv","data":"","stored":{"id":"local-only","size":2}});
+    c.thread["draft"] = json!("Read");
+    c.thread["draftFiles"] = json!([{"id":"draft","at":4}]);
+    c.outbox["images"] = json!([file]);
+    c.outbox["queue"][0] = json!({"id":"one","text":"Read","images":[file,{"mimeType":"image/png","data":"YQ=="}],"fileOffsets":[0,4]});
+    detached.validate()?;
+    let c = &detached.conversations[0];
+    assert_eq!(c.thread["draft"], "Read\n[Reattach file: survey.csv]");
+    assert_eq!(c.outbox["queue"][0]["fileOffsets"], json!([4]));
+    assert!(!std::str::from_utf8(&detached.encode()?)?.contains("local-only"));
     let with_positions = || -> Result<Backup> {
         let mut candidate: Backup = serde_json::from_slice(&portable)?;
         let c = &mut candidate.conversations[0];

@@ -735,6 +735,16 @@ export const chatActions = perHost((host: Host) => {
     messageLinks,
     submit,
     chooseSuggestion,
+    uploadAction: (
+      thread: Thread,
+      action: Extract<ThreadAction, { type: "uploadChunk" | "cancelUpload" | "answerWithFiles" }>,
+    ) => requestAction(thread, action),
+    denyWithNote: (thread: Thread, requestId: string, note: string) =>
+      requestAction(thread, { type: "denyWithNote", requestId, note }).catch((error) => {
+        // The approval can disappear before the agent acknowledges the note.
+        report(error);
+        throw error;
+      }),
     attachImages,
     removeImage,
     steer,

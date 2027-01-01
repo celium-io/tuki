@@ -46,8 +46,11 @@ impl Thread {
             .chain(images)
             .map(|i| i.data.len())
             .sum();
-        if current.len() + images.len() > 8 || bytes > 12 * 1024 * 1024 {
-            return Err("Attach up to eight files totaling 9 MiB.".into());
+        if current.len() + images.len() > 8 {
+            return Err("Attach up to eight files.".into());
+        }
+        if bytes > 12 * 1024 * 1024 {
+            return Err("Inline attachments can total up to 9 MiB.".into());
         }
         current
             .iter()
@@ -90,7 +93,28 @@ impl Thread {
             self.meta.draft_files = files;
             return Err(error);
         }
+        if self.draft_owns_upload(&image.image) {
+            crate::runtime::attachments::discard(&self.meta.id, &image.image).await;
+        }
         Ok(())
+    }
+
+    // An interrupted prompt can put a file from sent history back in the draft.
+    pub(in crate::runtime::conversations) fn draft_owns_upload(&self, image: &PromptImage) -> bool {
+        let Some(file) = &image.stored else {
+            return false;
+        };
+        !self.entries.iter().any(|entry| {
+            entry.fields["images"]
+                .as_array()
+                .is_some_and(|images| images.iter().any(|img| img["stored"]["id"] == file.id))
+        }) && !self.outbox.queue.iter().any(|p| {
+            p.prompt.images.iter().any(|img| {
+                img.stored
+                    .as_ref()
+                    .is_some_and(|stored| stored.id == file.id)
+            })
+        })
     }
 
     pub(in crate::runtime) async fn receive_share(

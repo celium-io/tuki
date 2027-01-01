@@ -273,6 +273,9 @@ pub(super) struct QueuedPrompt {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Outbox {
+    // Host-only recovery for discarded uploads. Save with the draft in SQLite.
+    #[serde(skip_serializing)]
+    pub discarded_uploads: std::collections::BTreeSet<String>,
     #[serde(skip_serializing)]
     pub last_share: Option<tuki_protocol::AttachmentShare>,
     // Private receipts are persisted with the draft, never published to viewers.
@@ -488,6 +491,7 @@ impl Thread {
             "diff_revision": self.outbox.diff_revision,
             "queue": self.outbox.queue,
             "images": self.outbox.images,
+            "discarded_uploads": self.outbox.discarded_uploads,
             "pending": self.outbox.pending,
             "suggestion": self.outbox.suggestion,
             "stash": self.outbox.stash,
