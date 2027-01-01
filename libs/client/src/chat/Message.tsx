@@ -4,6 +4,7 @@ import stripAnsi from "strip-ansi";
 import type { ReplyList } from "./ReplySuggestions";
 import { useCallback, Fragment, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton, preview } from "./MessageActions";
+import type { CheckpointReview, MessagePoint } from "./MessageCheckpoint";
 import { PatchExcerpt } from "../workspace/PatchExcerpt";
 import { canOpenWebLinks, linkedText, WebLink } from "../WebLink";
 import { webLink } from "../platform/webLink";
@@ -24,6 +25,7 @@ import {
   Laptop,
   LoaderCircle,
   MessageSquarePlus,
+  Pencil,
   Play,
   TriangleAlert,
   Wrench,
@@ -644,6 +646,8 @@ export const Message = memo(function Message({
   linked,
   onFile,
   reuse,
+  checkpoint,
+  reviewCheckpoint,
   match,
   streaming,
 }: {
@@ -654,6 +658,8 @@ export const Message = memo(function Message({
   linked?: Work;
   onFile?: (path: string) => void;
   reuse?: (entry: UserPrompt) => void;
+  checkpoint?: MessagePoint;
+  reviewCheckpoint?: (review: CheckpointReview) => void;
   match?: SearchHit;
   streaming?: boolean;
 }) {
@@ -926,6 +932,50 @@ export const Message = memo(function Message({
                 <CornerUpLeft />
               </button>
             )}
+            {checkpoint &&
+              reviewCheckpoint &&
+              (entry.type === "agent" ||
+                (!entry.continuation &&
+                  !entry.automated &&
+                  !entry.taskId &&
+                  !entry.promptChanged)) && (
+                <>
+                  {checkpoint.edit && (
+                    <button
+                      className="icon"
+                      aria-label="Edit from here"
+                      title="Edit from here"
+                      onClick={(event) =>
+                        reviewCheckpoint({
+                          entry,
+                          point: checkpoint,
+                          edit: true,
+                          opener: event.currentTarget,
+                        })
+                      }
+                    >
+                      <Pencil />
+                    </button>
+                  )}
+                  {checkpoint.fork && (
+                    <button
+                      className="icon"
+                      aria-label="Fork from here"
+                      title="Fork from here"
+                      onClick={(event) =>
+                        reviewCheckpoint({
+                          entry,
+                          point: checkpoint,
+                          edit: false,
+                          opener: event.currentTarget,
+                        })
+                      }
+                    >
+                      <GitBranch />
+                    </button>
+                  )}
+                </>
+              )}
           </div>
         </article>
       );

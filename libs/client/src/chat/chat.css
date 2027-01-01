@@ -693,6 +693,7 @@ details.queued pre {
   border-radius: 8px;
 }
 .message-meta {
+  max-width: 100%;
   display: flex;
   gap: 5px;
   align-items: center;
@@ -706,6 +707,22 @@ details.queued pre {
   font-size: 10.5px;
   opacity: 0;
   transition: opacity 0.12s;
+}
+.message-meta time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.message-checkpoint blockquote {
+  margin: 14px 0;
+  padding: 10px 12px;
+  background: var(--hover);
+  border-radius: var(--control-radius);
+  white-space: pre-wrap;
+}
+.message-checkpoint blockquote strong {
+  display: block;
+  font-size: 12px;
 }
 .message-meta .icon,
 .code-header .icon {

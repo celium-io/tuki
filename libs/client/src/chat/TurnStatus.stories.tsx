@@ -113,6 +113,47 @@ export const RestoredCheckpoint = meta.story({
     );
   },
 });
+export const EditEarlierMessage = meta.story({
+  render: () => <CurrentConversation />,
+  play: async ({ userEvent, canvas }) => {
+    const point = { ...chat.cursors![0]!, before: true };
+    const original = {
+      threadId: "demo",
+      position: 1,
+      time: thread.updated,
+      type: "user" as const,
+      messageId: "a",
+      text: "Check the path to the campsite",
+      images: [{ name: "trail.txt", mimeType: "text/plain", data: "b2s=" }],
+    };
+    useChats.setState({
+      threads: { demo: { ...thread, draftRevision: 2 } },
+      chats: {
+        demo: {
+          ...chat,
+          checkpointRevision: "review",
+          cursors: [point],
+          entries: [
+            original,
+            chat.entries[1]!,
+            { ...original, position: 3, messageId: "b", text: "Compare routes", images: [] },
+            { ...original, position: 4, messageId: "c", text: "Add a rest stop", images: [] },
+          ],
+        },
+      },
+    });
+    await userEvent.click(await canvas.findByRole("button", { name: "Edit from here" }));
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "Edit from here?" }),
+    );
+    await expect(dialog.getByText("trail.txt")).toBeVisible();
+    await expect(dialog.getByText(/2 later prompts/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Fork instead" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Edit from here" })).toBeEnabled();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
 export const UncertainCheckpoint = meta.story({
   render: () => (
     <Checkpoints thread={thread} chat={{ ...chat, uncertainPrompt: "receipt" }} close={noop} />

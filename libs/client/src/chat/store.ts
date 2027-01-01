@@ -183,7 +183,12 @@ export const chatActions = perHost((host: Host) => {
     report(error);
   }
   function action(target: string | Thread, command: ThreadAction) {
-    if (command.type === "forkThread" || command.type === "importSession") navigating();
+    if (
+      command.type === "forkThread" ||
+      command.type === "forkFromHere" ||
+      command.type === "importSession"
+    )
+      navigating();
     return requestAction(target, command).catch(reportAction);
   }
   // Pending reads follow edits in this viewer only. A replacement by another
@@ -682,6 +687,10 @@ export const chatActions = perHost((host: Host) => {
     removeImage,
     steer,
     rewindThread,
+    messageCheckpoint: (
+      thread: Thread,
+      command: Extract<ThreadAction, { type: "editFromHere" | "forkFromHere" }>,
+    ) => action(thread, command),
     listSessions,
     importSession,
     archiveSession,

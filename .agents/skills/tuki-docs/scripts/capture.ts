@@ -552,6 +552,7 @@ const fixtures: Record<string, Fixture> = {
   },
   approval: { story: "chat-approval--awaiting-decision", crop: ".approval", width: 565 },
   account: { story: "workspace-client--account", crop: ".dialog" },
+  "edit-earlier-message": { story: "workspace-client--edit-earlier-message", crop: ".message-checkpoint" },
   timeline: { story: "workspace-client--timeline", crop: ".dialog" },
   backups: {
     story: "preferences-settings--backup-review",
