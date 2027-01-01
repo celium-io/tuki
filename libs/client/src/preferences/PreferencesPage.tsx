@@ -199,10 +199,16 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
     },
     {
       page: "general",
+      label: "Screen reader",
+      target: "announcements",
+      terms: "announcements status only messages everything thread window title",
+    },
+    {
+      page: "general",
       label: "Notifications",
       target: "alerts",
       terms:
-        "alerts off needs attention finished turns lock screen privacy notification details private project name title this device",
+        "send alerts off needs attention finished turns approvals questions failures include side chats sound waiting thread badge lock screen privacy notification details private project name title this device",
     },
     {
       page: "chat",

@@ -215,7 +215,7 @@ pub struct AppRows {
     pub next: Option<AppRowKey>,
 }
 
-#[derive(Clone, Serialize, Deserialize, TS)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct AppTarget {
@@ -225,10 +225,90 @@ pub struct AppTarget {
     pub view: String,
 }
 
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AppRefresh {
+    Manual,
+    Hourly,
+    Daily,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppSource {
+    pub url: Option<String>,
+    pub key: String,
+    pub columns: BTreeMap<String, String>,
+    pub refresh: AppRefresh,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AppSourceAction {
+    Read {},
+    Preview {
+        revision: String,
+        source: AppSource,
+        document: Option<String>,
+    },
+    Apply {
+        ticket: String,
+    },
+    Pause {
+        revision: String,
+    },
+    Disconnect {
+        revision: String,
+    },
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppSourceState {
+    pub revision: String,
+    pub source: Option<AppSource>,
+    #[ts(type = "number | null")]
+    pub next: Option<i64>,
+    #[ts(type = "number | null")]
+    pub checked: Option<i64>,
+    pub status: String,
+}
+
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppImportRow {
+    pub key: String,
+    pub before: Option<AppRow>,
+    pub fields: BTreeMap<String, AppValue>,
+}
+
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppImport {
+    pub changes: Vec<AppImportRow>,
+    pub skipped: u32,
+    pub unchanged: u32,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppSourcePage {
+    pub state: AppSourceState,
+    pub preview: Option<AppImport>,
+    pub ticket: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum AppCommand {
+    Source {
+        target: AppTarget,
+        action: AppSourceAction,
+    },
     Builder {
         action: AppBuilderAction,
     },

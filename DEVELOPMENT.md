@@ -140,7 +140,7 @@ Keep unit tests beside their modules. See [test ownership and focused runs](e2e/
 
 For changes to shared views, transport or device behavior, use the [client performance checks](.agents/skills/tuki-client/SKILL.md). Record the workload, environment and before and after measurements. Include a [project context review](AGENTS.md#project-context-review) so repeatable fixes reach future contributors. The [Tuki quality skill](.agents/skills/tuki-quality/SKILL.md) walks through choosing tests, reading failures and adding mutation cases.
 
-On pull requests, the Quality workflow checks that each proposed commit has its author’s [sign-off](CONTRIBUTING.md#sign-off). Commits that Dependabot authors in its own pull requests are exempt. A separate workflow checks the [pull request title](CONTRIBUTING.md#pull-request-title) so that editing it never restarts Quality. Description-only edits skip the runner under a different check name and leave pending or failed title checks intact. Run `moon run root:test-quality --force` to test change detection, sign-off, titles, nightly packaging rules, the license policy and site budgets.
+On pull requests, the Quality workflow checks that each proposed commit has its author’s [sign-off](CONTRIBUTING.md#sign-off). Commits that Dependabot authors in its own pull requests are exempt. Review the [pull request title](CONTRIBUTING.md#pull-request-title) before merging. Editing the title or description leaves Quality running. Run `moon run root:test-quality --force` to test change detection, sign-off, nightly release notes and packaging rules, the license policy and site budgets.
 
 ### Privacy review
 
@@ -160,9 +160,9 @@ Run `moon run root:check` for full local verification, both coverage scopes, eve
 
 ### Merge queue
 
-Wait for `title` and `merge-ready` on the reviewed PR before adding it to the queue. The first two checks to finish can be just the title and the plan. The final gate checks the plan, verification, coverage and mutation results, including intentional skips.
+Wait for `merge-ready` on the reviewed PR before adding it to the queue. The plan can pass before the other checks start. The final gate checks the plan, verification, coverage and mutation results, including intentional skips.
 
-GitHub tests each candidate with the changes ahead of it. Quality compares the merge group base with the synthetic head, restoring eligible Moon outputs under the same rules as a PR. GitHub checks titles and sign-offs on each PR. On a merge group, the `title` job verifies that the workflow is running on the requested group commit. A failed group can cause GitHub to rebuild later groups. Inspect the failed job before requeuing.
+GitHub tests each candidate with the changes ahead of it. Quality compares the merge group base with the synthetic head, restoring eligible Moon outputs under the same rules as a PR. Quality checks author sign-offs on each PR. A failed group can cause GitHub to rebuild later groups. Inspect the failed job before requeuing.
 
 For rollout, merge the workflows first. Require `merge-ready` alongside the existing checks on `main`, then enable squash merging through the queue. Start with two concurrent builds, one to five PRs per merge, a 90-minute check timeout and a passing result for each entry. In Actions Performance Metrics, track queue time and job duration for Quality. Compare two queued PRs against their individual runs before increasing concurrency.
 

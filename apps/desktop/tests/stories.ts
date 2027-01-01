@@ -97,6 +97,7 @@ for (const scenario of [
   "restored-agent-work",
   "uncertain-delivery",
   "uncertain-checkpoint",
+  "edit-earlier-message",
   "timeline",
   "restored-checkpoint",
   "reused-session-ids",

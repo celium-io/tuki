@@ -10,6 +10,13 @@ import type { Page } from "../app/Navigation";
 import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Settings } from "./Settings";
+import { chat, thread } from "../../.storybook/workspace";
+import { TurnAnnouncements } from "../app/TurnAnnouncements";
+import { AnnouncementSettings } from "./AnnouncementSettings";
+import { BrowserAlerts } from "./BrowserAlerts";
+import { DeviceNotifications } from "./DeviceNotifications";
+import { EventChoices, PreviewChoice, Toggle } from "./NotificationControls";
+import { defaultOptions } from "./notificationOptions";
 import { ProjectSettings } from "./ProjectSettings";
 import { Backups } from "./Backups";
 import { usePreferences } from "./store";
@@ -31,6 +38,8 @@ const meta = preview.meta({
   beforeEach() {
     const previous = localStorage.getItem(alertKey);
     const preview = localStorage.getItem(previewKey);
+    const options = localStorage.getItem("tuki.notificationOptions");
+    localStorage.removeItem("tuki.notificationOptions");
     localStorage.removeItem(previewKey);
     const preferences = usePreferences.getState();
     localStorage.removeItem(alertKey);
@@ -40,6 +49,8 @@ const meta = preview.meta({
       else localStorage.setItem(alertKey, previous);
       if (preview === null) localStorage.removeItem(previewKey);
       else localStorage.setItem(previewKey, preview);
+      if (options === null) localStorage.removeItem("tuki.notificationOptions");
+      else localStorage.setItem("tuki.notificationOptions", options);
       usePreferences.setState(preferences);
     };
   },
@@ -119,12 +130,53 @@ export const NotificationsError = meta.story({
 
 export const NotificationsEnabled = meta.story({
   beforeEach: permission("granted"),
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ mount, userEvent }) => {
+    const options = defaultOptions("off", "private");
+    const change = fn();
+    const pending = await mount(
+      <div>
+        <EventChoices options={options} pending change={change} />
+        <PreviewChoice options={options} pending change={change} />
+        <Toggle label="Waiting thread badge" value change={change} />
+        <AnnouncementSettings />
+        <TurnAnnouncements thread={thread} chat={chat} secondary={false} />
+      </div>,
+    );
+    await expect(pending.getByRole("switch", { name: "Failures" })).toBeDisabled();
+    await expect(pending.getByRole("button", { name: "Private" })).toBeDisabled();
+    await userEvent.click(pending.getByRole("switch", { name: "Waiting thread badge" }));
+    await expect(change).toHaveBeenCalledWith(false);
+    await expect(pending.getByRole("button", { name: "Status only" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(
+      document.querySelector(".turn-announcements[aria-live=polite]"),
+    ).toBeEmptyDOMElement();
+    const canvas = await mount(<Settings page="general" />);
     const all = canvas.getByRole("button", { name: "Attention and finished turns" });
     await userEvent.click(all);
     await expect(Notification.requestPermission).toHaveBeenCalledOnce();
     await expect(all).toHaveAttribute("aria-pressed", "true");
     await expect(localStorage.getItem(alertKey)).toBe("all");
+    // A second tab turns notifications off before its storage event arrives.
+    localStorage.setItem(alertKey, "off");
+    await userEvent.click(canvas.getByRole("switch", { name: "Sound" }));
+    await expect(localStorage.getItem(alertKey)).toBe("off");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Notifications changed");
+    await userEvent.click(all);
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+    for (const name of ["Approvals", "Questions", "Finished turns", "Failures", "Sound"]) {
+      await expect(canvas.getByRole("switch", { name })).toBeChecked();
+    }
+    const sides = canvas.getByRole("switch", { name: "Include side chats" });
+    await expect(sides).not.toBeChecked();
+    await userEvent.click(sides);
+    await expect(JSON.parse(localStorage.getItem("tuki.notificationOptions")!).sideChats).toBe(
+      true,
+    );
+    await userEvent.click(sides);
+    await expect(canvas.getByRole("button", { name: "Status only", pressed: true })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Private", pressed: true })).toBeVisible();
     await expect(canvas.getByText(/Names may appear on the lock screen/)).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Project name" }));
@@ -146,13 +198,26 @@ export const NotificationsUnavailable = meta.story({
       tuki: {
         capabilities: localCapabilities,
         notifications: { supported: fn(async () => false) },
+        remote: {
+          request: fn(async () => {
+            throw new Error("Offline");
+          }),
+        },
       },
     });
     return () => {
       Object.assign(window, { tuki: previous });
     };
   },
-  play: async ({ canvas }) => {
+  play: async ({ mount, userEvent }) => {
+    const browser = await mount(<BrowserAlerts />);
+    await expect(browser.getByRole("heading", { name: "Notifications" })).toBeVisible();
+    const device = await mount(<DeviceNotifications text />);
+    await userEvent.click(device.getByRole("button", { name: "Notifications" }));
+    const dialog = within(document.body).getByRole("dialog", { name: "On this device" });
+    await expect(within(dialog).getByRole("button", { name: "Status only" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    const canvas = await mount(<Settings page="general" />);
     await expect(window.tuki.notifications!.supported).toHaveBeenCalled();
     await expect(canvas.getByText("Notifications are unavailable here.")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Needs attention" })).toBeDisabled();
@@ -194,6 +259,8 @@ export const SearchSettings = meta.story({
       ["Ctrl + Enter", "Send message"],
       ["Suggest next prompt", "Suggest next prompt"],
       ["Git suggestions", "Suggest commit and pull request text"],
+      ["waiting thread badge", "Notifications"],
+      ["announcements", "Screen reader"],
       ["Font size", "Chat font size"],
     ] as const) {
       await userEvent.clear(input);
@@ -203,6 +270,10 @@ export const SearchSettings = meta.story({
       if (query === "Git suggestions")
         await expect(
           canvas.getByLabelText(/^Suggest commit and pull request text/).closest("[data-setting]"),
+        ).toHaveFocus();
+      if (name === "Screen reader" || name === "Notifications")
+        await expect(
+          canvas.getByRole("heading", { name: new RegExp(name) }).closest("[data-setting]"),
         ).toHaveFocus();
     }
     await expect(canvas.getByRole("slider")).toBeVisible();

@@ -84,6 +84,7 @@ replies!(
 );
 
 replies!(AppReply, AppReplies {
+    Source: Box<AppSourcePage>,
     #[ts(as = "BuilderReplies")]
     Builder: BuilderReply,
     List: Vec<AppSummary>,
@@ -248,6 +249,8 @@ workspace_replies! {
     RemoteResult: RemoteReceipt,
     Hosts: HostSettings,
     Phones: PhoneSettings,
+    ClaimAlert: bool,
+    WebPush: WebPushState,
     SearchMessages: Vec<MessageMatch>,
     SearchThreads: ThreadSearchPage,
     TaskGraph: TaskGraph,

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { taskTemp } from "../clean.ts";
 import { admit, gitAt, members, outcome, runTrain, train, type Member } from "../merge-train.ts";
+import { root } from "./config.ts";
 
 const repo = "demo/project";
 const sha = "a".repeat(40);
@@ -242,7 +244,7 @@ for (const delayed of [false, true])
   });
 
 test("preview and publication preserve the checkout, skip a conflict and verify the pushed tree", async (t) => {
-  using dir = mkdtempDisposableSync(join(taskTemp(), "train-"));
+  using dir = mkdtempDisposableSync(join(taskTemp(fileURLToPath(root)), "train-"));
   const { git, combine } = gitAt(dir.path);
   git("init", "-b", "main");
   git("config", "user.name", "Example");
