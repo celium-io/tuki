@@ -119,7 +119,7 @@ export const chatActions = perHost((host: Host) => {
       } else if (!all && chat.historyStart !== before) {
         // Timeline can request the next page as soon as the offset advances.
         finish();
-      } else if (all && acknowledged && !chat.historyStart) {
+      } else if (all && acknowledged && !chat.historyStart && !chat.historyLater) {
         finish();
         load.action?.(chat);
       }
@@ -129,8 +129,8 @@ export const chatActions = perHost((host: Host) => {
     const { chats, disconnected } = host.chats.getState();
     const current = chats[threadId];
     if (!current || history.has(threadId)) return;
-    if (!current.historyStart) return run(current);
-    if (!disconnected) void loadHistory(threadId, current.historyStart, run);
+    if (!current.historyStart && !current.historyLater) return run(current);
+    if (!disconnected) void loadHistory(threadId, current.historyStart ?? 0, run);
   }
   function dismissExportError(threadId: string) {
     const exportErrors = new Map(host.chats.getState().exportErrors);
@@ -327,11 +327,21 @@ export const chatActions = perHost((host: Host) => {
   // alone cannot tell another caller whether its cached selection is current.
   let pendingSelection: Promise<void> | undefined;
   const canSwitchHosts = () => !!(host.id || host.chats.getState().hosts?.linked.size);
-  function requestSelection(id: string, onSelected?: () => void) {
+  function requestSelection(id: string, onSelected?: () => void, match?: MessageMatch) {
     // Send in click order. Queueing behind a snapshot can put an old click
     // after a later New thread command. Only the latest wait is still useful.
     navigating(id);
-    const request = requestAction(id, { type: "selectThread" });
+    const request = requestAction(
+      id,
+      match
+        ? {
+            type: "selectMessage",
+            position: match.position,
+            excerpt: match.excerpt,
+            archived: !!host.chats.getState().threads[id]?.archived,
+          }
+        : { type: "selectThread" },
+    );
     // Even a local sidebar click can be acknowledged before a menu on the
     // previous row opens. Keep it pending until the viewer catches up.
     const controller = new AbortController();
@@ -360,10 +370,10 @@ export const chatActions = perHost((host: Host) => {
   }
 
   function selectMessage(
-    { threadId, position, excerpt }: MessageMatch,
+    match: MessageMatch,
     jump: (target: { threadId: string; position: number }) => void,
   ) {
-    const { selected } = host.chats.getState();
+    const { threadId, position, excerpt } = match;
     function showMatch() {
       // A rewind can reuse a position. Never jump to a replacement tool or unrelated text.
       const entry = host.chats
@@ -380,8 +390,7 @@ export const chatActions = perHost((host: Host) => {
       }
       jump({ threadId, position });
     }
-    if (!canSwitchHosts() && !pendingSelection && selected === threadId) return showMatch();
-    return selectThread(threadId, showMatch);
+    return requestSelection(threadId, showMatch, match).catch(report);
   }
 
   const restoreThread = (id: string | Thread, onError = reportAction) =>

@@ -50,6 +50,20 @@ impl Hub {
         self.data.lock().await.require_lab(LabFeature::Apps)?;
         let publish = matches!(action, AppCommand::Publish { .. });
         let op = match action {
+            AppCommand::Source { target, action } => {
+                let hub = self.clone();
+                let review = viewer.source_review.clone();
+                let preview = matches!(action, tuki_protocol::AppSourceAction::Preview { .. });
+                let request = async move {
+                    let page = hub.app_source(target, action, review).await?;
+                    Ok(AppReply::Source(page).into())
+                };
+                if !preview {
+                    return request.await;
+                }
+                viewer.source = Some(Box::pin(request));
+                return Ok(WorkspaceReply::Empty);
+            }
             AppCommand::Builder { action } => return self.app_builder(viewer, action).await,
             AppCommand::Chat {
                 target,

@@ -11,7 +11,7 @@ import { savedSelection } from "./selection";
 export type Phone = {
   cookie: boolean;
   closed: (code: number, expired?: boolean) => void;
-  connected?: (workspace: boolean, expires?: number) => void;
+  connected?: (workspace: boolean, expires?: number, device?: string) => void;
 };
 export type Link = {
   target: HostTarget;
@@ -315,7 +315,11 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
                 });
               }
               flush();
-              phone?.connected?.(phone.cookie && grant?.workspace === true, grant?.expires);
+              phone?.connected?.(
+                phone.cookie && grant?.workspace === true,
+                grant?.expires,
+                grant?.id,
+              );
             }
             retry = 0;
             if (!started) {

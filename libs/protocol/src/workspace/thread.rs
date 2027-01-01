@@ -263,6 +263,12 @@ pub enum ThreadAction {
         state: ThreadOrganization,
     },
     SelectThread,
+    SelectMessage {
+        #[ts(type = "number")]
+        position: i64,
+        excerpt: String,
+        archived: bool,
+    },
     SetArchived {
         archived: bool,
         #[ts(optional)]

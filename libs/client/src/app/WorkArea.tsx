@@ -1,3 +1,4 @@
+import { TurnAnnouncements } from "./TurnAnnouncements";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -167,7 +168,7 @@ function TurnProgress({ chat }: { chat: Conversation }) {
         (status === "starting" && !preparing(chat) ? <StartupStatus chat={chat} /> : null));
   if (!message && !background.length) return null;
   return (
-    <div className="progress-label" role="status">
+    <div className="progress-label" role="status" aria-live="off">
       {busy(chat) && !request && <LoaderCircle className="spin" />}
       <div>
         {message}
@@ -528,13 +529,17 @@ const Transcript = memo(function Transcript({
                       }
                       reviewCheckpoint={setReview}
                       match={active === index ? needle : undefined}
-                      streaming={chat.status === "working" && index === entries.length - 1}
+                      streaming={
+                        !chat.historyLater &&
+                        chat.status === "working" &&
+                        index === entries.length - 1
+                      }
                     />
                   )
                 ) : (
                   <>
                     {result}
-                    <TurnProgress chat={chat} />
+                    {!chat.historyLater && <TurnProgress chat={chat} />}
                   </>
                 )}
               </div>
@@ -542,7 +547,7 @@ const Transcript = memo(function Transcript({
           })}
         </div>
       </div>
-      {!list.isAtEnd() && (
+      {!chat.historyLater && !list.isAtEnd() && (
         <button
           className="jump"
           title="Jump to latest"
@@ -660,12 +665,13 @@ export function Chat({
 }: ChatProps) {
   const secondary = !!sidePromptRef;
   const host = useHost();
+  const { selectThread } = useChatActions();
   const { id } = thread;
   const replacePrompt = useRef<((value: string | UserPrompt) => void) | null>(null);
   const reuse = useCallback((entry: UserPrompt) => replacePrompt.current?.(entry), []);
   const [quote, setQuote] = useState<{ text: string; x: number; y: number }>();
   useLayoutEffect(() => {
-    if (!onSideChat) return;
+    if (!onSideChat || chat.historyLater) return;
     function update() {
       const selection = window.getSelection();
       const text = selection?.toString().trim();
@@ -688,11 +694,16 @@ export function Chat({
       document.removeEventListener("selectionchange", update);
       document.removeEventListener("scroll", clear, true);
     };
-  }, [onSideChat]);
+  }, [onSideChat, chat.historyLater]);
   const agent = useAgents((s) => s.all.find((a) => a.enabled && a.id === thread.provider)?.name);
   const folder = useFolder(thread.workspace);
   const last =
-    !secondary && !thread.sideChat && !thread.archived && !busy(chat) && chat.entries.at(-1);
+    !secondary &&
+    !chat.historyLater &&
+    !thread.sideChat &&
+    !thread.archived &&
+    !busy(chat) &&
+    chat.entries.at(-1);
   const result = last ? last.editResult : undefined;
   const turn =
     host.platform.capabilities.manageHost && last && last.turnChanges?.files
@@ -700,13 +711,20 @@ export function Chat({
       : undefined;
   const empty = !thread.sideChat && chat.entries.length === 0 && !startingFirstSend(chat);
   const [suggestions, chooseSuggestions] = useState<ReplyList>();
-  const canChoose = !secondary && !thread.sideChat && !thread.archived;
+  const canChoose = !secondary && !thread.sideChat && !thread.archived && !chat.historyLater;
   const review = usePlanReview(thread, chat.entries, secondary);
   // A handoff resets provider-specific controls. Keep the open picker on
   // this thread so the new agent can offer its effort and speed choices.
   const modelPicker = useState(false);
   const [sent, setSent] = useState(0);
-  const composer = thread.archived ? (
+  const composer = chat.historyLater ? (
+    <div className="search-window" role="status">
+      <span>{thread.archived ? "Archived · Earlier messages" : "Earlier messages"}</span>
+      <button className="soft-btn" onClick={() => void selectThread(id)}>
+        Jump to latest
+      </button>
+    </div>
+  ) : thread.archived ? (
     <ArchivedConversation thread={thread} chat={chat} />
   ) : (
     <Composer
@@ -731,6 +749,7 @@ export function Chat({
   );
   return (
     <main className="chat">
+      {visible && <TurnAnnouncements key={id} thread={thread} chat={chat} secondary={secondary} />}
       {thread.forkOrigin && <ForkOrigin origin={thread.forkOrigin} />}
       {empty ? (
         <div className="welcome">
@@ -761,6 +780,7 @@ export function Chat({
         </div>
       ) : (
         <Transcript
+          key={chat.historyLater ? "earlier" : "live"}
           visible={visible}
           sent={sent}
           result={
@@ -782,7 +802,7 @@ export function Chat({
           sideParent={thread.sideChat ? (thread.parentId ?? "") : undefined}
           chat={chat}
           onFile={onFile}
-          reuse={thread.archived ? undefined : reuse}
+          reuse={thread.archived || chat.historyLater ? undefined : reuse}
           closeSearch={closeSearch}
           jump={jump}
           onJumped={onJumped}
@@ -797,7 +817,7 @@ export function Chat({
         />
       )}
       {empty && <TurnProgress chat={chat} />}
-      {quote && onSideChat && !thread.archived && (
+      {quote && onSideChat && !thread.archived && !chat.historyLater && (
         <div
           className="row ask-selection"
           style={{ left: quote.x, top: quote.y }}
