@@ -47,6 +47,28 @@ test("mutation target releases on failure without removing retained artifacts", 
   using _next = lockMutationTarget(dir.path);
 });
 
+test("an isolated workflow baseline finishes before Cargo starts", async () => {
+  const events: string[] = [];
+  await verifyClientMutation(
+    async () => {
+      events.push("build");
+    },
+    (baseline) => events.push(baseline ? "baseline" : "mutant"),
+    true,
+  );
+  assert.deepEqual(events, ["baseline", "build", "mutant"]);
+  await assert.rejects(
+    verifyClientMutation(
+      async () => assert.fail("unexpected compilation"),
+      () => {
+        throw Error("baseline failed");
+      },
+      true,
+    ),
+    /baseline failed/,
+  );
+});
+
 test("the pristine check overlaps compilation, but the mutant waits for both", async () => {
   for (const failure of ["none", "baseline", "build", "mutant"]) {
     const events: string[] = [];

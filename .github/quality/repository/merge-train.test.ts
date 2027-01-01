@@ -253,18 +253,25 @@ test("owners mark exact intake heads and competing assemblers cannot take the sa
   git("switch", "main");
   const mark = (n: number) => ["--ready", n + "@" + pins.get(n)];
   const drafts: string[] = [];
+  let busy = false;
+  let race = false;
   let withdraw = false;
   let moved = false;
   let closed = false;
   const local = {
     git: (...args: string[]) => {
       if (args[0] === "remote") return "https://github.com/" + repo + ".git";
+      if (race && args.includes("--atomic"))
+        git("update-ref", "refs/heads/merge-train/admission", "main");
       if (withdraw && args.includes("--atomic")) git("update-ref", "-d", ref(4));
       return git(...args);
     },
     combine,
   };
   const api = (path: string, body?: object) => {
+    if (path.endsWith("event=merge_group&status=in_progress&per_page=1")) return { total_count: 0 };
+    if (path.endsWith("event=merge_group&status=queued&per_page=1"))
+      return { total_count: Number(busy) };
     if (path === "graphql") {
       const { number } = (body as { variables: { number: number } }).variables;
       const pr = source(number, pins.get(number));
@@ -290,51 +297,68 @@ test("owners mark exact intake heads and competing assemblers cannot take the sa
     pins.set(100, git("rev-parse", draft.head));
     return { number: 100 };
   };
+  const execute = (args: string[]) => runTrain(args, local, api, async () => {});
   const print = t.mock.method(console, "log", () => {});
-  await assert.rejects(runTrain(["--ready", "1"], local, api), /pin/);
-  await assert.rejects(runTrain(["--ready", "1@" + sha], local, api), /Ineligible/);
-  await assert.rejects(runTrain(mark(5), local, api), /Ineligible/);
-  await assert.rejects(runTrain(["--auto", "1"], local, api), /--auto/);
-  await runTrain(mark(1), local, api);
+  await assert.rejects(execute(["--ready", "1"]), /pin/);
+  await assert.rejects(execute(["--ready", "1@" + sha]), /Ineligible/);
+  await assert.rejects(execute(mark(5)), /Ineligible/);
+  await assert.rejects(execute(["--auto", "1"]), /--auto/);
+  await execute(mark(1));
+  assert.equal(git("branch", "--list", "merge-train/ready/1"), "");
+  assert.ok(print.mock.calls.some((c) => String(c.arguments[0]).startsWith("No partner")));
+  git("update-ref", ref(1), pins.get(1)!);
   assert.equal(git("rev-parse", ref(1)), pins.get(1));
   moved = true;
-  await runTrain(mark(4), local, api);
+  await execute(mark(4));
   assert.equal(drafts.length, 0);
+  git("update-ref", ref(4), pins.get(4)!);
   moved = false;
   for (const n of [2, 3, 5]) git("update-ref", ref(n), pins.get(n)!);
-  await runTrain(["--auto"], local, api);
+  await execute(["--auto"]);
   assert.equal(drafts.length, 0);
   assert.ok(print.mock.calls.some((c) => c.arguments[0] === "Candidate"));
   assert.ok(print.mock.calls.some((c) => c.arguments[0] === "Review separately #2"));
   assert.ok(print.mock.calls.some((c) => c.arguments[0] === "Review separately #3"));
+  race = true;
+  await assert.rejects(execute(["--publish", "--auto"]), /push/);
+  assert.equal(git("rev-parse", ref(4)), pins.get(4));
+  race = false;
   withdraw = true;
-  await assert.rejects(runTrain(["--publish", "--auto"], local, api), /push/);
+  await assert.rejects(execute(["--publish", "--auto"]), /push/);
   assert.equal(drafts.length, 0);
   assert.equal(git("rev-parse", ref(1)), pins.get(1));
   assert.equal(git("branch", "--list", "merge-train/1-*"), "");
   withdraw = false;
-  await runTrain(mark(4), local, api);
+  await execute(mark(4));
   assert.equal(drafts.length, 1);
   assert.equal(git("branch", "--list", "merge-train/ready/1", "merge-train/ready/4"), "");
   for (const n of [2, 3, 5]) assert.equal(git("rev-parse", ref(n)), pins.get(n));
-  await assert.rejects(runTrain(mark(1), local, api), /existing train/);
-  await runTrain(mark(6), local, api);
+  await assert.rejects(execute(mark(1)), /existing train/);
+  await execute(mark(6));
   assert.equal(drafts.length, 1, "a dependent or overlapping file must stay out of a later draft");
+  assert.equal(git("branch", "--list", "merge-train/ready/6"), "");
+  git("update-ref", ref(6), pins.get(6)!);
   for (const n of [7, 8, 9, 10, 11]) git("update-ref", ref(n), pins.get(n)!);
   print.mock.resetCalls();
-  await runTrain(["--auto"], local, api);
+  await execute(["--auto"]);
   const groups = () =>
     print.mock.calls
       .filter((c) => c.arguments[0] === "Candidate")
       .map((c) => c.arguments.slice(2).map((pin) => Number(String(pin).split("@")[0])));
-  assert.deepEqual(groups(), [
-    [6, 7, 8, 9],
-    [10, 11],
-  ]);
+  assert.deepEqual(groups(), [[6, 7, 8, 9]]);
+  assert.equal(git("rev-parse", "merge-train/admission"), pins.get(100));
+  busy = true;
+  print.mock.resetCalls();
+  await execute(["--auto"]);
+  assert.deepEqual(groups(), []);
+  await execute(["--publish", "--auto"]);
+  assert.equal(drafts.length, 1);
+  assert.equal(git("rev-parse", ref(6)), pins.get(6));
+  busy = false;
   closed = true;
   git("update-ref", "-d", ref(3));
   print.mock.resetCalls();
-  await runTrain(["--auto"], local, api);
+  await execute(["--auto"]);
   assert.deepEqual(groups(), [
     [2, 6, 7, 8, 9],
     [10, 11],
@@ -397,6 +421,8 @@ test("preview and publication preserve the checkout, skip a conflict and verify 
   let branch = "";
   let opened = 0;
   const api = (path: string, body?: object) => {
+    if (path.includes("actions/workflows/quality.yml/runs?event=merge_group"))
+      return { total_count: 0 };
     if (path === "graphql") {
       assert.match(
         (body as { query: string }).query,

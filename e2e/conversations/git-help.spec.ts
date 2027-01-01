@@ -72,6 +72,7 @@ const test = base.extend<{
         await path.fill(root);
         await path.press("Enter");
         await expect(path).toBeHidden();
+        await expect(web.locator(".center .crumb span")).toHaveAttribute("title", root);
         await expect(web.locator(".center .crumb span")).toHaveText(
           root === atlas ? "Atlas" : "Orchard",
         );
@@ -86,11 +87,21 @@ const test = base.extend<{
       await open(east);
       await open(west);
       await web.locator(".thread-name").filter({ hasText: "Check the garden" }).click();
+      await expect(web.locator(".center .crumb span")).toHaveAttribute("title", atlas);
       await button(web, "Project actions").click();
       for (const folder of [east, west]) {
-        await web.getByLabel("Repository to track").selectOption(folder);
+        const choices = web.getByLabel("Repository to track");
+        await choices.selectOption(folder);
+        await expect(choices).toHaveValue(folder);
         await button(web, "Track").click();
-        await expect(web.getByRole("dialog").getByText(folder, { exact: true })).toBeVisible();
+        const row = web
+          .getByRole("dialog")
+          .getByRole("listitem")
+          .filter({
+            has: web.getByText(folder, { exact: true }),
+          });
+        await expect(row.getByRole("button", { name: "Untrack" })).toBeEnabled();
+        await expect(choices.getByText(folder, { exact: true })).toHaveCount(0);
       }
       await button(web, "Close project actions").click();
       const prompts = async () =>

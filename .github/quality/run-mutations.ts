@@ -236,35 +236,47 @@ function buildServer() {
   });
 }
 
-async function runClientMutation({ file, from, to, spec, pattern, messages }: ClientMutation) {
+async function runClientMutation({
+  file,
+  from,
+  to,
+  spec,
+  pattern,
+  messages,
+  isolateBaseline,
+}: ClientMutation) {
   const path = join(copy.path, "apps/server/src", file);
   const original = readFileSync(path, "utf8");
   assert.equal(original.split(from).length, 2, "Update mutation target for " + file);
   writeFileSync(path, original.replace(from, to));
-  await verifyClientMutation(buildServer, (baseline) => {
-    const env = {
-      ...mutationEnvironment(target),
-      TUKI_SERVER_BIN: baseline ? pristine : binary,
-    };
-    const result = spawnSync(
-      process.execPath,
-      ["--test", "--test-reporter=tap", "--test-name-pattern=" + pattern, spec],
-      { env, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 },
-    );
-    if (result.error) throw result.error;
-    const lines = result.stdout.split(/\r?\n/);
-    if (
-      result.status !== (baseline ? 0 : 1) ||
-      !lines.includes("# tests " + messages.length) ||
-      !lines.includes("# pass " + (baseline ? messages.length : 0)) ||
-      !lines.includes("# fail " + (baseline ? 0 : messages.length)) ||
-      (!baseline && !expectedAssertions(lines, messages))
-    ) {
-      console.error(result.stdout, result.stderr);
-      throw new Error(file + " did not produce the expected client assertions");
-    }
-    console.log((baseline ? "Baseline passed for " : "Detected omitted operation in ") + file);
-  });
+  await verifyClientMutation(
+    buildServer,
+    (baseline) => {
+      const env = {
+        ...mutationEnvironment(target),
+        TUKI_SERVER_BIN: baseline ? pristine : binary,
+      };
+      const result = spawnSync(
+        process.execPath,
+        ["--test", "--test-reporter=tap", "--test-name-pattern=" + pattern, spec],
+        { env, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 },
+      );
+      if (result.error) throw result.error;
+      const lines = result.stdout.split(/\r?\n/);
+      if (
+        result.status !== (baseline ? 0 : 1) ||
+        !lines.includes("# tests " + messages.length) ||
+        !lines.includes("# pass " + (baseline ? messages.length : 0)) ||
+        !lines.includes("# fail " + (baseline ? 0 : messages.length)) ||
+        (!baseline && !expectedAssertions(lines, messages))
+      ) {
+        console.error(result.stdout, result.stderr);
+        throw new Error(file + " did not produce the expected client assertions");
+      }
+      console.log((baseline ? "Baseline passed for " : "Detected omitted operation in ") + file);
+    },
+    isolateBaseline,
+  );
   writeFileSync(path, original);
 }
 

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { plan as qualityPlan } from "../plan.ts";
-import { retireQueue } from "../retire-queue.ts";
+import { measure } from "../ci-report.ts";
+import { retirePull, retireQueue } from "../retire-queue.ts";
 import {
   isParentMoonSetting,
   root,
@@ -110,6 +111,11 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.ok(Object.hasOwn(workflow.on, "workflow_dispatch"));
   const server = workflow.jobs["coverage-server"];
   const ui = workflow.jobs["coverage-ui"];
+  for (const worker of [groups, server]) {
+    const cache = worker.steps.find((step) => step.uses?.startsWith("Swatinem/rust-cache@"));
+    assert.match(String(cache?.with["save-if"]), /github.event_name == 'push'/);
+  }
+
   // Editing the description or title must leave the current Quality run alone.
   assert.deepEqual(workflow.on.pull_request, { branches: ["main"] });
   assert.deepEqual(workflow.on.merge_group, { branches: ["main"], types: ["checks_requested"] });
@@ -573,10 +579,129 @@ test("Dependabot proposes weekly, grouped and delayed updates for every ecosyste
   assert.deepEqual(actions.directories, ["/", "/.github/actions/*"]);
 });
 
+test("runner time excludes never-started jobs and copied results on retry", () => {
+  const job = {
+    name: "verify",
+    created_at: "2026-01-01T00:00:00Z",
+    started_at: "2026-01-01T00:01:00Z",
+    completed_at: "2026-01-01T00:01:05Z",
+    runner_id: 1,
+    steps: [{}],
+  };
+  assert.deepEqual(
+    measure([
+      job,
+      { ...job, runner_id: null },
+      { ...job, created_at: job.completed_at },
+      { ...job, name: "coverage", steps: [] },
+    ]),
+    { runner: 5000, longest: 5000, worker: "verify", queue: 60000, gates: 60000 },
+  );
+});
+
+test("closed pulls retire only the exact obsolete Quality run and PR caches", async () => {
+  const { jobs } = await readYaml<{ jobs: { closed: Job } }>(".github/workflows/retire-queue.yml");
+  const job = jobs["closed"]!;
+  assert.deepEqual(job.permissions, {
+    actions: "write",
+    contents: "read",
+    "pull-requests": "read",
+  });
+  assert.equal(job.steps[0]!.with.ref, "${{ github.workflow_sha }}");
+  assert.equal(job.steps[0]!.with["persist-credentials"], false);
+  assert.equal(job.steps.at(-1)!.env.PR_NUMBER, "${{ github.event.number }}");
+  const sha = "a".repeat(40);
+  const repo = "demo/project";
+  const pull = {
+    state: "closed",
+    head: { sha, ref: "work", repo: { full_name: repo } },
+    base: { ref: "main" },
+    created_at: "2026-01-01T00:00:00Z",
+    closed_at: "2026-01-02T00:00:00Z",
+  };
+  const run = {
+    id: 7,
+    head_sha: sha,
+    head_repository: pull.head.repo,
+    head_branch: "work",
+    created_at: pull.created_at,
+    event: "pull_request",
+    status: "in_progress",
+    pull_requests: [],
+  };
+  async function calls(reopened = false, reused = false, race = false) {
+    let reads = 0;
+    const actions: string[] = [];
+    await retirePull(
+      42,
+      sha,
+      repo,
+      (path, method) => {
+        if (method !== "GET") {
+          actions.push(method + " " + path);
+          if (race && method === "DELETE") throw Error("already evicted");
+          return "";
+        }
+        if (path.startsWith("actions/runs/"))
+          return JSON.stringify({
+            total_count: 2,
+            jobs: [
+              { name: "verify", status: "completed", conclusion: "cancelled" },
+              { name: "merge-ready", status: "queued", conclusion: null },
+            ],
+          });
+        if (path === "pulls/42")
+          return JSON.stringify(++reads === 2 && reopened ? { ...pull, state: "open" } : pull);
+        if (path.startsWith("pulls?")) return reused ? "[{}]" : "[]";
+        if (path.startsWith("actions/caches?"))
+          return JSON.stringify(
+            race && actions.some((action) => action.startsWith("DELETE"))
+              ? { actions_caches: [] }
+              : {
+                  actions_caches: [
+                    { id: 2, ref: "refs/pull/42/merge" },
+                    { id: 3, ref: "refs/heads/main" },
+                  ],
+                },
+          );
+        assert.equal(
+          path,
+          "actions/workflows/quality.yml/runs?event=pull_request&head_sha=" + sha + "&per_page=100",
+        );
+        return JSON.stringify({
+          workflow_runs: [
+            run,
+            { ...run, event: "push" },
+            { ...run, status: "completed" },
+            { ...run, head_sha: "b".repeat(40) },
+            { ...run, head_branch: "another" },
+            { ...run, pull_requests: [{ number: 4 }] },
+            { ...run, head_repository: { full_name: "fork/project" } },
+            { ...run, created_at: "2026-01-03T00:00:00Z" },
+          ],
+        });
+      },
+      async () => {},
+    );
+    return actions;
+  }
+  assert.deepEqual(await calls(), [
+    "POST actions/runs/7/cancel",
+    "POST actions/runs/7/force-cancel",
+    "DELETE actions/caches/2",
+  ]);
+  assert.deepEqual(await calls(false, false, true), await calls());
+  assert.deepEqual(await calls(true), []);
+  assert.deepEqual(await calls(false, true), ["DELETE actions/caches/2"]);
+});
+
 test("a delayed deletion cannot retire a requeued candidate or an unrelated run", async () => {
   const path = ".github/workflows/retire-queue.yml";
   const retire = await readYaml<{ on: string; permissions: object; jobs: { retire: Job } }>(path);
-  assert.equal(retire.on, "delete");
+  assert.deepEqual(retire.on, {
+    delete: null,
+    pull_request_target: { types: ["closed"], branches: ["main"] },
+  });
   assert.deepEqual(retire.permissions, {});
   const job = retire.jobs.retire;
   assert.equal(Object.hasOwn(retire, "concurrency"), false);
@@ -905,6 +1030,20 @@ for (const [site, flag] of [
     },
   );
 }
+
+test("both packagers ask Cargo for the same standalone server feature graph", async () => {
+  const source = await readFile(new URL("libs/packaging/index.ts", root), "utf8");
+  const release = source.slice(
+    source.indexOf("export function release("),
+    source.indexOf("const server = join(target"),
+  );
+  assert.match(
+    release,
+    /for \(const pkg of cli \? \["tuki-cli", "tuki-server"\] : \["tuki-server"\]\)/,
+  );
+  assert.match(release, /"--release", "--locked", "--target", host\.rust, "-p", pkg\]/);
+  assert.equal(release.match(/"-p"/g)?.length, 1);
+});
 
 test("nightlies publish only green Quality runs on main, each under its own tag", async () => {
   type NightlyJob = Pick<Job, "name" | "needs" | "steps" | "permissions"> & { if: string };

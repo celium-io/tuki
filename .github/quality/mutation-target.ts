@@ -65,7 +65,14 @@ export function lockMutationTarget(target: string) {
 export async function verifyClientMutation(
   build: () => Promise<unknown>,
   check: (baseline: boolean) => void,
+  isolateBaseline = false,
 ) {
+  if (isolateBaseline) {
+    check(true);
+    await build();
+    check(false);
+    return;
+  }
   // The baseline uses a separate pristine binary. Keep the target locked
   // until Cargo exits even if that baseline fails.
   const compilation = build();

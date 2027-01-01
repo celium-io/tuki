@@ -36,9 +36,9 @@ const shards: MutationSuite[][] = [
     projectContext,
   ],
   [sessions, appStorage, accounts, phonesWorkspace, checkpoints, merge],
-  [browserSecurity, prompt, sessionOptions, diffComments, steering, phones],
-  [delegation, predictions, projects, worktrees],
-  [hosts, boards, failures, sessionActions, phrases],
+  [browserSecurity, prompt, steering, phones],
+  [delegation, predictions, projects, worktrees, sessionOptions],
+  [hosts, boards, failures, sessionActions, phrases, diffComments],
   [workflows, github, home, projectActions, replySuggestions],
 ];
 export const mutationSuites = shards.flat();

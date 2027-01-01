@@ -82,6 +82,7 @@ fileGroups:
     - "libs/testing/moon.yml"
     - "libs/testing/tsconfig.json"
     - "libs/packaging/tsconfig.json"
+    - "libs/packaging/index.ts"
     - "apps/cli/tsconfig.json"
     - "tsconfig.tools.json"
     - "e2e/moon.yml"
@@ -142,6 +143,22 @@ tasks:
       - "pnpm-lock.yaml"
     options:
       runInCI: false
+  retire-pull:
+    command: "node .github/quality/retire-queue.ts"
+    toolchains: ["system"]
+    inputs: [".github/quality/retire-queue.ts"]
+    options:
+      runInCI: false
+      cache: false
+      shell: false
+  ci-report:
+    command: "node .github/quality/ci-report.ts"
+    toolchains: ["system"]
+    inputs: [".github/quality/ci-report.ts"]
+    options:
+      runInCI: false
+      cache: false
+      shell: false
   merge-train:
     command: "node .github/quality/merge-train.ts"
     toolchains: ["system"]
