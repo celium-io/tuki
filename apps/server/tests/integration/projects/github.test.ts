@@ -260,7 +260,8 @@ test("an exact lookup accepts only an open pull from this repository", async () 
   assert.equal(pull.title, "Restore keyboard shortcuts");
   assert.equal(pull.branch, "shortcuts");
   assert.equal(await lookup("43"), null);
-  await assert.rejects(lookup("44"), /GitHub CLI failed/);
+  assert.equal((await lookup("44"))?.id, "44");
+  await assert.rejects(lookup("404"), /GitHub CLI failed/);
   await assert.rejects(lookup("45"), /changed/);
   await assert.rejects(lookup("42", "other/project"), /origin changed/);
   for (const value of [
