@@ -1,6 +1,6 @@
 import { expect, fn, spyOn } from "storybook/test";
 import preview from "../../.storybook/preview";
-import { Phones } from "./Phones";
+import { LinkedClients, Phones } from "./Phones";
 import type { Platform } from "../platform/platform";
 import "./preferences.css";
 
@@ -176,5 +176,20 @@ export const RevokeOffline = meta.story({
     await expect(canvas.queryByText(phone.name)).toBeNull();
     await expect(canvas.getByText("Garden laptop")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Revoke" })).toBeEnabled();
+  },
+});
+
+export const LinkedWorkspace = meta.story({
+  render: () => <LinkedClients manage={manage} host="studio" revision="sample" name="Studio" />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Pair web browser" }));
+    await expect(manage).toHaveBeenLastCalledWith({
+      action: "linked",
+      host: "studio",
+      revision: "sample",
+      operation: { action: "pairWorkspace" },
+    });
+    await expect(canvas.queryByRole("button", { name: "Pair local browser" })).toBeNull();
+    await expect(canvas.getByRole("heading", { name: "Studio" })).toBeVisible();
   },
 });

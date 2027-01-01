@@ -189,6 +189,8 @@ export const NotificationsEnabled = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Private" }));
     await expect(localStorage.getItem(previewKey)).toBe("private");
     await userEvent.tab({ shift: true });
+    await expect(canvas.getByRole("button", { name: "About notification details" })).toHaveFocus();
+    await userEvent.tab({ shift: true });
     await expect(all).toHaveFocus();
     await expect(canvas.queryByRole("alert")).toBeNull();
   },

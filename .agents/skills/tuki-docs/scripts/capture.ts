@@ -371,9 +371,9 @@ const fixtures: Record<string, Fixture> = {
   },
   lab: {
     story: "preferences-settings--lab",
-    crop: ".prefs-section:has(.lab-warning)",
+    crop: ".prefs-lab",
     width: 690,
-    prepare: (page) => page.locator(".prefs-section:has(.lab-warning)").scrollIntoViewIfNeeded(),
+    prepare: (page) => page.locator(".prefs-lab").scrollIntoViewIfNeeded(),
   },
   unifier: {
     story: "preferences-context-unifier--select-sources",
@@ -624,6 +624,16 @@ const fixtures: Record<string, Fixture> = {
     width: 960,
     height: 720,
     margin: 0,
+  },
+  "linked-hosts": {
+    story: "preferences-linked-hosts--unlink-confirmation",
+    crop: "h3:has(+ .host-control), .host-control, .host-control ~ .host-actions",
+    width: 560,
+    async prepare(page) {
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("checkbox", { name: "Manage clients" }).check();
+      await page.getByRole("button", { name: "Create management link" }).waitFor();
+    },
   },
   "phone-access": {
     story: "preferences-phones--revoke-confirmation",

@@ -73,7 +73,9 @@ export const ModelChoices = meta.story({
     const git = canvas.getByLabelText(/^Suggest commit and pull request text/);
     await expect(git).toHaveDisplayValue("Thread agent and model");
     await expect(setting).toHaveDisplayValue("Agent’s own");
-    await expect(canvas.getByText(/Tuki sends it your last three messages/)).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "About prompt suggestions" }),
+    ).toHaveAccessibleDescription(/receives your last three messages and the end of the reply/);
     const options = Array.from(setting.querySelectorAll("option"), (o) => o.textContent);
     await expect(options).toEqual([
       "Off",

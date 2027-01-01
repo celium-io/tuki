@@ -109,7 +109,10 @@ function cropFor(id: string) {
   if (id.startsWith("preferences-settings--notifications-"))
     return ".prefs-section:has([aria-label='On this device'])";
   if (id.startsWith("preferences-phones--")) return ".prefs-section";
-  if (id.startsWith("preferences-dictation--") && !/--(local-models|model-loading)$/.test(id))
+  if (
+    id.startsWith("preferences-dictation--") &&
+    !/--(local-models|model-loading|whisper-loading)$/.test(id)
+  )
     return ".prefs-section";
   return crops.get(id);
 }

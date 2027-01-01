@@ -41,7 +41,8 @@ export const WorkspaceTools = meta.story({
     panel.style.width = "340px";
     try {
       await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
-      await expect(row.querySelector("span")!.clientWidth).toBeGreaterThan(200);
+      const label = row.querySelector("span")!.getBoundingClientRect();
+      await expect(selected.getBoundingClientRect().top).toBeGreaterThanOrEqual(label.bottom);
     } finally {
       panel.style.removeProperty("width");
     }
