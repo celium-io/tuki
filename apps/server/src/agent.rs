@@ -514,7 +514,9 @@ pub(super) async fn run(
                             return Err(Error::new(ErrorCode::INVALID_PARAMS, "This prompt can only be retried with ACP v2."));
                         }
                         if let Some(s) = &submission && !verbatim {
-                            crate::runtime::attachments::media_paths(&s.thread,&mut blocks,session.images,session.audio).await;
+                            crate::runtime::attachments::media_paths(
+                                &s.thread, &mut blocks, session.images, session.audio, session.resources,
+                            ).await;
                         }
                         let unsupported = if blocks.iter().any(|b| {
                             matches!(b, acp::ContentBlock::Audio(_)) && !session.audio

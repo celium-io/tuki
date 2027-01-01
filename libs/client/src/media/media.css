@@ -1,0 +1,125 @@
+.media-trigger {
+  display: block;
+  max-width: 100%;
+  cursor: zoom-in;
+  border-radius: 6px;
+}
+.media-trigger img {
+  display: block;
+  max-width: 100%;
+}
+.draft-file .media-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 6px;
+}
+.media-shade,
+.media-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+}
+.media-shade {
+  background: #101114;
+}
+.media-viewer {
+  display: flex;
+  flex-direction: column;
+  color: var(--fg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+.media-viewer > video,
+.media-pane {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+.media-pane {
+  overflow: auto;
+  cursor: grab;
+  display: flex;
+  overscroll-behavior: contain;
+  touch-action: none;
+  user-select: none;
+}
+.media-pane:active {
+  cursor: grabbing;
+}
+.media-pane img {
+  flex: none;
+  margin: auto;
+  max-width: none;
+  max-height: none;
+}
+.media-pane:focus-visible {
+  outline-offset: -3px;
+}
+.media-viewer p {
+  margin: auto;
+  color: white;
+}
+.media-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  background: var(--surface);
+  padding: 2px 8px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.media-bar h2 {
+  font: inherit;
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+.media-bar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--row-height);
+  min-width: var(--row-height);
+  padding: 0 7px;
+  border-radius: 6px;
+}
+.media-bar button:hover {
+  background: var(--hover);
+}
+.media-bar button[aria-disabled="true"],
+.media-bar button:disabled {
+  opacity: 0.45;
+}
+.media-bar svg {
+  width: 16px;
+  height: 16px;
+}
+.media-nav {
+  order: 1;
+}
+.media-notice {
+  position: absolute;
+  top: calc(56px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--raised);
+  border-radius: 8px;
+  padding: 8px 12px;
+  z-index: 1;
+  pointer-events: none;
+}
+@media (pointer: coarse) {
+  .media-bar button {
+    height: var(--touch);
+    min-width: var(--touch);
+  }
+}

@@ -1182,8 +1182,12 @@ async fn drive(
                     }
                     if let Some(s) = &submission && !verbatim {
                         let prompt = caps.prompt.as_ref();
-                        crate::runtime::attachments::media_paths(&s.thread,&mut blocks,
-                            prompt.is_some_and(|p|p.image.is_some()),prompt.is_some_and(|p|p.audio.is_some())).await;
+                        crate::runtime::attachments::media_paths(
+                            &s.thread, &mut blocks,
+                            prompt.is_some_and(|p| p.image.is_some()),
+                            prompt.is_some_and(|p| p.audio.is_some()),
+                            prompt.is_some_and(|p| p.embedded_context.is_some()),
+                        ).await;
                     }
                     if !supports_prompt(caps.prompt.as_ref(), &blocks) {
                         if let Some(s) = submission {
