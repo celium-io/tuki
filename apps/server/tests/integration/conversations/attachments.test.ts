@@ -129,14 +129,14 @@ test("a shared copy survives restart, changes independently and is discarded on 
   const original = path(src.stored!.id);
   const copy = path(dest.stored!.id);
   assert.equal(readFileSync(copy, "utf8"), "abc");
-  writeFileSync(copy, "xyz");
+  writeFileSync(copy, "edited copy");
   assert.equal(readFileSync(original, "utf8"), "abc");
   const unfinished = join(copy, "..", ".upload-" + randomUUID());
   writeFileSync(unfinished, "partial");
   await restartAfter(0);
   assert.ok(!existsSync(unfinished));
   await thread(await connect(id), id).act({ type: "deleteThread" });
-  assert.equal(readFileSync(copy, "utf8"), "xyz");
+  assert.equal(readFileSync(copy, "utf8"), "edited copy");
   await thread(await connect(targetId), targetId).act({
     type: "removeImage",
     id: dest.id,

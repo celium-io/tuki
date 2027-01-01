@@ -71,15 +71,20 @@ pub(super) fn file_path(thread: &str, image: &PromptImage) -> Result<PathBuf> {
     Ok(directory(thread)?.join(format!("{id}.{ext}")))
 }
 
-async fn existing(thread: &str, image: &PromptImage) -> Result<PathBuf> {
+async fn regular_file(thread: &str, image: &PromptImage) -> Result<(PathBuf, u64)> {
     let path = file_path(thread, image)?;
     check_dir(&root()?, false).await?;
     check_dir(&directory(thread)?, false).await?;
     let meta = fs::symlink_metadata(&path).await?;
-    if !meta.is_file()
-        || meta.is_symlink()
-        || meta.len() != u64::from(image.stored.as_ref().ok_or(INVALID)?.size)
-    {
+    if !meta.is_file() || meta.is_symlink() {
+        return Err(INVALID.into());
+    }
+    Ok((path, meta.len()))
+}
+
+async fn existing(thread: &str, image: &PromptImage) -> Result<PathBuf> {
+    let (path, len) = regular_file(thread, image).await?;
+    if len != u64::from(image.stored.as_ref().ok_or(INVALID)?.size) {
         return Err(INVALID.into());
     }
     Ok(path)
@@ -202,7 +207,7 @@ pub(super) async fn recover(data: &super::Data) -> Result<()> {
 }
 
 pub(super) async fn discard(thread: &str, image: &PromptImage) {
-    if let Ok(path) = existing(thread, image).await
+    if let Ok((path, _)) = regular_file(thread, image).await
         && fs::remove_file(path).await.is_err()
     {
         tracing::warn!("Could not remove draft attachment");
