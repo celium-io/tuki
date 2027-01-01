@@ -63,10 +63,10 @@ const seconds: Record<string, number> = {
 };
 
 export function partitions(files: string[], timed: RegExp) {
-  const bins = [[], [], []] as string[][];
+  const bins = Array.from({ length: 5 }, (): string[] => []);
   const weight = (path: string) => seconds[path.slice(0, -8)] ?? 14;
   for (const serial of [true, false]) {
-    const loads = [0, 0, 0];
+    const loads = bins.map(() => 0);
     for (const path of files
       .filter((path) => timed.test(path) === serial)
       .sort((a, b) => weight(b) - weight(a))) {
@@ -128,7 +128,7 @@ export function playwrightRuns(args: string[], cpus: number, ci: boolean, invent
     "phone-reliability",
     "workflow-editor",
   ].join("|")})\.spec\.ts`;
-  const shard = args.find((arg) => /^--shard=[123]\/3$/.test(arg));
+  const shard = args.find((arg) => /^--shard=[1-5]\/5$/.test(arg));
   if (shard) {
     const filter = fileFilter(Number(shard.at(-3)) - 1, inventory(args), timed);
     args = [...args.filter((arg) => arg !== shard), filter];

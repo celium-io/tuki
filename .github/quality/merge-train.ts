@@ -13,6 +13,8 @@ type Check = {
 };
 type Rollup = { state: string; contexts: { pageInfo: { hasNextPage: boolean }; nodes: Check[] } };
 type Pull = {
+  id: string;
+  body: string;
   number: number;
   title: string;
   state: string;
@@ -244,7 +246,7 @@ export async function train(
 const query = `query($owner:String!, $name:String!, $number:Int!) {
  repository(owner:$owner,name:$name){
   pullRequest(number:$number){
-   number title state isDraft baseRefName headRefName headRefOid headRepository { nameWithOwner }
+   number title id body state isDraft baseRefName headRefName headRefOid headRepository { nameWithOwner }
    reviewDecision isInMergeQueue autoMergeRequest { enabledAt }
    commits(last:1) {nodes {commit {oid statusCheckRollup {state contexts(first:100){pageInfo {hasNextPage} nodes {
     ... on CheckRun { name conclusion status checkSuite {app {slug} workflowRun {databaseId event workflow {name}}}}
@@ -294,6 +296,47 @@ function github(path: string, body?: object) {
   );
 }
 
+function batchBranch(group: Member[]) {
+  return (
+    "merge-train/" +
+    group.map((m) => m.number).join("-") +
+    "-" +
+    group.map((m) => m.sha.slice(0, 12)).join("-")
+  );
+}
+
+type ActiveRun = { id: number; event: string };
+type Worker = { status: string; created_at: string; runner_id: number | null };
+
+export function capacity(api: typeof github, endpoint: string, now = Date.now()) {
+  const runs = endpoint + "actions/workflows/quality.yml/runs?";
+  const queued = api(runs + "event=merge_group&status=queued&per_page=1").total_count;
+  const active = api(runs + "status=in_progress&per_page=10") as {
+    total_count: number;
+    workflow_runs: ActiveRun[];
+  };
+  const groups = queued + active.workflow_runs.filter((run) => run.event === "merge_group").length;
+  if (groups >= 2) return 0;
+  if (groups || active.total_count > active.workflow_runs.length) return 1;
+  for (const { id } of active.workflow_runs) {
+    const batch = api(endpoint + "actions/runs/" + id + "/jobs?per_page=100") as {
+      total_count: number;
+      jobs: Worker[];
+    };
+    if (
+      batch.total_count > batch.jobs.length ||
+      batch.jobs.some(
+        (job) =>
+          !job.runner_id &&
+          ["queued", "waiting", "pending", "requested"].includes(job.status) &&
+          now - Date.parse(job.created_at) >= 120_000,
+      )
+    )
+      return 1;
+  }
+  return 2;
+}
+
 export async function runTrain(
   args: string[],
   { git, combine }: ReturnType<typeof gitAt>,
@@ -301,11 +344,13 @@ export async function runTrain(
   collect = () => delay(60_000),
 ) {
   let generation = "";
+  const submit = args[0] === "--submit";
   const mark = args[0] === "--ready";
-  const publish = mark || args[0] === "--publish";
+  const publish = submit || mark || args[0] === "--publish";
   const options = publish ? args.slice(1) : args;
-  const automatic = mark || options[0] === "--auto";
+  const automatic = mark || (!submit && options[0] === "--auto");
   if (automatic && options.length !== 1) throw Error("Use --ready number@fullSHA or --auto.");
+  const candidatePin = submit ? member(options.shift() ?? "", true) : undefined;
   const intake = automatic || options[0] === "--intake";
   const requests = automatic ? [] : members(intake ? options.slice(1) : options, publish);
   const origin = git("remote", "get-url", "origin");
@@ -337,6 +382,74 @@ export async function runTrain(
     }
     return base;
   };
+  function checkParents(group: Member[], head: string, base: string) {
+    let parent = head;
+    for (const member of group.toReversed()) {
+      const [first, second, extra] = git("show", "-s", "--format=%P", parent).split(" ");
+      if (!first || extra || second !== member.sha) throw Error("Unexpected train parents.");
+      parent = first;
+    }
+    if (parent !== base) throw Error("Train base changed.");
+  }
+  if (candidatePin) {
+    const { number, sha } = candidatePin;
+    const branch = batchBranch(requests);
+    if (requests.length > 5) throw Error("Oversized batch.");
+    const rules = api(endpoint + "rules/branches/main") as { type: string }[];
+    if (!rules.some((rule) => rule.type === "merge_queue"))
+      throw Error("Required queue not confirmed.");
+    const base = fetchBase(requests);
+    git("fetch", "--no-tags", "origin", "refs/heads/" + branch);
+    if (git("rev-parse", "FETCH_HEAD") !== sha) throw Error("Candidate moved.");
+    checkParents(requests, sha, base);
+    requests.forEach(current);
+    const pr = pull(number);
+    const privacy = pr.body
+      .split(/^## Privacy review\s*$/m)[1]
+      ?.split(/^## /m)[0]
+      ?.trim();
+    if (
+      pr.number !== number ||
+      !pr.id ||
+      pr.headRefName !== branch ||
+      pr.headRefOid !== sha ||
+      pr.headRepository?.nameWithOwner !== repo ||
+      pr.baseRefName !== "main" ||
+      pr.state !== "OPEN" ||
+      pr.isDraft ||
+      pr.isInMergeQueue ||
+      (pr.reviewDecision !== null && pr.reviewDecision !== "APPROVED") ||
+      !privacy ||
+      /pending independent review/i.test(privacy)
+    )
+      throw Error("Expected a reviewed, ready batch.");
+    const result = rollup(pr);
+    const ready = green(result);
+    if (!ready && result && result.state !== "PENDING" && result.state !== "EXPECTED")
+      throw Error("Admission checks did not pass.");
+    if (!ready && pr.autoMergeRequest)
+      throw Error("Auto-merge already requested. Verify queue entry after admission.");
+    const variables = { input: { pullRequestId: pr.id, expectedHeadOid: sha } };
+    const response = api("graphql", {
+      query: ready
+        ? "mutation($input:EnqueuePullRequestInput!){enqueuePullRequest(input:$input){mergeQueueEntry{id}}}"
+        : "mutation($input:EnablePullRequestAutoMergeInput!){enablePullRequestAutoMerge(input:$input){pullRequest{autoMergeRequest{enabledAt}}}}",
+      variables,
+    });
+    if (
+      response.errors ||
+      !(ready
+        ? response.data?.enqueuePullRequest?.mergeQueueEntry?.id
+        : response.data?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest?.enabledAt)
+    )
+      throw Error("Queue request not confirmed.");
+    console.log(
+      ready
+        ? "Queue entry created. Verify the timeline."
+        : "Auto-merge requested. Verify queue entry after admission.",
+    );
+    return 0;
+  }
   const failedSteps = (run: number) => {
     const { jobs } = api(endpoint + "actions/runs/" + run + "/jobs?per_page=100") as {
       jobs: { name: string; steps?: { conclusion: string }[] }[];
@@ -353,16 +466,7 @@ export async function runTrain(
       if (finished.has(sha) || (prior?.state === "closed" && prior.head.sha === sha))
         batches.delete(ref);
     }
-    const busy = ["in_progress", "queued"].some(
-      (status) =>
-        api(
-          endpoint +
-            "actions/workflows/quality.yml/runs?event=merge_group&status=" +
-            status +
-            "&per_page=1",
-        ).total_count > 0,
-    );
-    return (busy ? 1 : 2) - batches.size;
+    return capacity(api, endpoint) - batches.size;
   }
   const verify = async ({ group, head, base }: Candidate): Promise<Result> => {
     const pins = group.map((m) => m.number + "@" + m.sha);
@@ -370,11 +474,7 @@ export async function runTrain(
     console.log("Candidate", tree, ...pins);
     if (!publish) return "preview";
     group.forEach(current);
-    const branch =
-      "merge-train/" +
-      group.map((m) => m.number).join("-") +
-      "-" +
-      group.map((m) => m.sha.slice(0, 12)).join("-");
+    const branch = batchBranch(group);
     const ref = "refs/heads/" + branch;
     // Resume only the same sequence of merges. Matching the final tree alone
     // could accept different contributors or a different main revision.
@@ -383,14 +483,8 @@ export async function runTrain(
     if (existing) {
       git("fetch", "--no-tags", "origin", ref);
       head = git("rev-parse", "FETCH_HEAD");
-      let parent = head;
-      for (const member of group.toReversed()) {
-        const [first, second, extra] = git("show", "-s", "--format=%P", parent).split(" ");
-        if (!first || extra || second !== member.sha) throw Error("Unexpected train parents.");
-        parent = first;
-      }
-      if (parent !== base || git("rev-parse", head + "^{tree}") !== tree)
-        throw Error("Train base or tree changed.");
+      checkParents(group, head, base);
+      if (git("rev-parse", head + "^{tree}") !== tree) throw Error("Train base or tree changed.");
     } else {
       if (!automatic) {
         const snapshot = readySources(git);
@@ -425,7 +519,7 @@ export async function runTrain(
       ...(intake
         ? ["These drafts use combined Quality checks. Review each source against main."]
         : []),
-      "Review the combined diff and record the Quality run before queueing. Recheck each source head.",
+      "Review the combined diff and every source pin. Request the queue immediately after review. Verify the merge group before landing.",
       "",
       "## Project context review",
       "Check interactions and contributor guidance across the source PRs.",
@@ -459,7 +553,12 @@ export async function runTrain(
       )
         throw Error("Unexpected draft. Inspect #" + number);
       group.forEach(current);
-      console.log("Await Quality and independent review for #" + number);
+      console.log(
+        "After independent review and marking ready, submit with --submit",
+        number + "@" + head,
+        "--intake",
+        ...pins,
+      );
       return "draft";
     }
     for (let attempt = 0; attempt < 90; attempt++) {
@@ -477,7 +576,7 @@ export async function runTrain(
         "#" + number,
         status === "failed"
           ? "failed. Splitting for diagnosis."
-          : "passed. Review before queueing.",
+          : "passed admission. Review and submit to the queue for verification.",
       );
       return status;
     }

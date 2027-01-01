@@ -4,7 +4,16 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { taskTemp } from "../clean.ts";
-import { admit, gitAt, members, outcome, runTrain, train, type Member } from "../merge-train.ts";
+import {
+  capacity,
+  admit,
+  gitAt,
+  members,
+  outcome,
+  runTrain,
+  train,
+  type Member,
+} from "../merge-train.ts";
 import { root } from "./config.ts";
 
 const repo = "demo/project";
@@ -24,6 +33,8 @@ function source(number = 1, headRefOid = sha) {
   }));
   return {
     number,
+    id: "PR" + number,
+    body: "## Privacy review\nIndependent review complete.",
     title: "fix(chat): preserve draft selection",
     headRefOid,
     state: "OPEN",
@@ -269,7 +280,8 @@ test("owners mark exact intake heads and competing assemblers cannot take the sa
     combine,
   };
   const api = (path: string, body?: object) => {
-    if (path.endsWith("event=merge_group&status=in_progress&per_page=1")) return { total_count: 0 };
+    if (path.endsWith("?status=in_progress&per_page=10"))
+      return { total_count: 0, workflow_runs: [] };
     if (path.endsWith("event=merge_group&status=queued&per_page=1"))
       return { total_count: Number(busy) };
     if (path === "graphql") {
@@ -421,6 +433,8 @@ test("preview and publication preserve the checkout, skip a conflict and verify 
   let branch = "";
   let opened = 0;
   const api = (path: string, body?: object) => {
+    if (path.endsWith("?status=in_progress&per_page=10"))
+      return { total_count: 0, workflow_runs: [] };
     if (path.includes("actions/workflows/quality.yml/runs?event=merge_group"))
       return { total_count: 0 };
     if (path === "graphql") {
@@ -506,7 +520,77 @@ test("preview and publication preserve the checkout, skip a conflict and verify 
   );
   assert.equal(git("rev-parse", "HEAD"), base);
   assert.equal(git("status", "--porcelain"), "");
+  const submit = ["--submit", "4@" + published, args[1]!, args[3]!];
+  const batch = { ...source(4, published), headRefName: branch };
+  let mutations = 0;
+  const submission = (path: string, body?: object) => {
+    if (path.endsWith("rules/branches/main")) return [{ type: "merge_queue" }];
+    const request = body as { query: string; variables: { number?: number; input?: object } };
+    if (path === "graphql" && request.variables.number === 4)
+      return { data: { repository: { pullRequest: batch } } };
+    if (path === "graphql" && request.query.startsWith("mutation")) {
+      mutations++;
+      assert.deepEqual(request.variables.input, {
+        pullRequestId: "PR4",
+        expectedHeadOid: published,
+      });
+      if (request.query.includes("enqueuePullRequest"))
+        return { data: { enqueuePullRequest: { mergeQueueEntry: { id: "Q1" } } } };
+      assert.match(request.query, /enablePullRequestAutoMerge/);
+      return {
+        data: {
+          enablePullRequestAutoMerge: { pullRequest: { autoMergeRequest: { enabledAt: "now" } } },
+        },
+      };
+    }
+    return api(path, body);
+  };
+  batch.isDraft = true;
+  await assert.rejects(runTrain(submit, local, submission), /reviewed/);
+  batch.isDraft = false;
+  batch.body = "## Privacy review\nPending independent review";
+  await assert.rejects(runTrain(submit, local, submission), /reviewed/);
+  batch.body = source().body;
+  await assert.rejects(
+    runTrain(["--submit", "4@" + sha, ...submit.slice(2)], local, submission),
+    /moved/,
+  );
+  const result = batch.commits.nodes[0]!.commit.statusCheckRollup;
+  result.state = "FAILURE";
+  await assert.rejects(runTrain(submit, local, submission), /did not pass/);
+  assert.equal(mutations, 0);
+  result.state = "PENDING";
+  assert.equal(await runTrain(submit, local, submission), 0);
+  result.state = "SUCCESS";
+  assert.equal(await runTrain(submit, local, submission), 0);
+  assert.equal(mutations, 2);
   git("update-ref", "refs/heads/" + branch, base);
   await assert.rejects(runTrain(args, local, api), /Unexpected train parents/);
   assert.equal(git("rev-parse", branch), base);
+});
+
+test("live runner waits reduce the train before another admission", () => {
+  const now = Date.now();
+  let age = 119999;
+  let queued = 0;
+  let runner: number | null = null;
+  const api = (path: string) => {
+    if (path.includes("status=queued")) return { total_count: queued };
+    if (path.includes("status=in_progress"))
+      return { total_count: 1, workflow_runs: [{ id: 9, event: "push" }] };
+    assert.equal(path, "actions/runs/9/jobs?per_page=100");
+    return {
+      total_count: 1,
+      jobs: [
+        { status: "queued", runner_id: runner, created_at: new Date(now - age).toISOString() },
+      ],
+    };
+  };
+  assert.equal(capacity(api, "", now), 2);
+  age++;
+  assert.equal(capacity(api, "", now), 1);
+  runner = 1;
+  assert.equal(capacity(api, "", now), 2);
+  queued = 2;
+  assert.equal(capacity(api, "", now), 0);
 });

@@ -11,19 +11,21 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { mutationSuites } from "./mutations.ts";
-import { plan, localMutations, localPlan, packageAffected } from "./plan.ts";
+import { hostedPlan, plan, localMutations, localPlan, packageAffected } from "./plan.ts";
 import { shouldPublish } from "./nightly.ts";
 import { isParentMoonSetting } from "./repository/config.ts";
 
-const e2e = ["verify-e2e-1", "verify-e2e-2", "verify-e2e-3"];
+const e2e = ["verify-e2e-1", "verify-e2e-2", "verify-e2e-3", "verify-e2e-4", "verify-e2e-5"];
 const frontend = ["verify-static", "verify-storybook"];
 const clientShards = [
-  "agent-tools context-unifier queue project-context",
-  "accounts phones-workspace checkpoints merge",
-  "prompt steering phones",
-  "delegation predictions projects worktrees session-options",
-  "hosts boards failures session-actions phrases diff-comments",
-  "workflows github home project-actions reply-suggestions",
+  "agent-tools context-unifier project-context",
+  "accounts phones-workspace",
+  "steering phones",
+  "prompt checkpoints merge predictions",
+  "delegation worktrees session-options",
+  "hosts boards failures session-actions phrases",
+  "workflows home project-actions reply-suggestions",
+  "queue projects diff-comments github",
 ];
 const rustShards = [
   "status providers " + clientShards[0],
@@ -598,7 +600,7 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
       selection(...paths)
         .groups.filter(({ name }) => e2e.includes(name))
         .map(({ targets }) => targets),
-      [1, 2, 3].map((shard) => "e2e:run -- --shard=" + shard + "/3" + filter),
+      [1, 2, 3, 4, 5].map((shard) => "e2e:run -- --shard=" + shard + "/5" + filter),
     );
   }
   for (const name of ["transcript", "side-tabs"])
@@ -649,8 +651,9 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     mutations: [
       "phones-workspace",
       "steering phones",
-      "hosts boards phrases diff-comments",
+      "hosts boards phrases",
       "home reply-suggestions",
+      "diff-comments",
     ],
   });
   assert.deepEqual(change("libs/testing/linked-hosts.ts"), {
@@ -1011,7 +1014,8 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   assert.deepEqual(change("apps/server/src/session/commands.rs"), backend);
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);
   assert.deepEqual(change("apps/server/src/runtime/projects/removal.rs").mutations, [
-    "delegation projects worktrees",
+    "delegation worktrees",
+    "projects",
   ]);
   assert.deepEqual(change("apps/server/src/standalone.rs"), backend);
   const serverTs = {
@@ -1042,7 +1046,7 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   assert.deepEqual(change("libs/testing/peers/own-suggestions.ts"), {
     ...node,
     groups: [...node.groups, "verify-integration"],
-    mutations: ["delegation predictions projects"],
+    mutations: ["predictions", "delegation", "projects"],
   });
   for (const [path, groups, checks] of [
     [
@@ -1114,8 +1118,9 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   }
   assert.deepEqual(change("apps/server/src/runtime/conversations/new_thread.rs").mutations, [
     "agent-tools",
-    "delegation projects",
+    "delegation",
     "home",
+    "projects",
   ]);
   for (const file of ["task/graph.rs", "work.rs"]) {
     assert.deepEqual(change("apps/server/src/runtime/conversations/" + file).mutations, [
@@ -1173,7 +1178,7 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   });
   assert.deepEqual(change("apps/server/src/runtime/workspace/document.rs"), {
     ...backend,
-    mutations: ["phones-workspace checkpoints"],
+    mutations: ["phones-workspace", "checkpoints"],
   });
   assert.deepEqual(change("apps/server/src/runtime/workspace/checkpoints.rs").mutations, [
     "checkpoints",
@@ -1202,9 +1207,11 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   assert.deepEqual(combination.mutations, [
     "speech",
     "phones-workspace",
-    "prompt steering phones",
-    "hosts boards phrases diff-comments",
+    "steering phones",
+    "prompt",
+    "hosts boards phrases",
     "home reply-suggestions",
+    "diff-comments",
   ]);
   assert.deepEqual(localMutations(repo.path), combination.mutations);
   const local = localPlan(repo.path);
@@ -1233,9 +1240,11 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
       "desktop:test-storybook",
       "client:test web:test web:test-startup cli:test-startup desktop:test desktop:test-startup push-relay:test push-relay:test-deployment mobile:test testing:test e2e:test web:integration mobile:integration server:integration-agents server:integration-pairing server:integration-workflows",
       "server:integration-conversations server:integration-projects server:integration-workspace",
-      "e2e:run -- --shard=1/3",
-      "e2e:run -- --shard=2/3",
-      "e2e:run -- --shard=3/3",
+      "e2e:run -- --shard=1/5",
+      "e2e:run -- --shard=2/5",
+      "e2e:run -- --shard=3/5",
+      "e2e:run -- --shard=4/5",
+      "e2e:run -- --shard=5/5",
     ],
   );
   assert.deepEqual(moved, fallback);
@@ -1477,4 +1486,40 @@ test("integration selection separates binary prerequisites from the affected are
     web,
   ]);
   assert.deepEqual(selected("libs/client/src/transport/transport.test.ts"), []);
+});
+
+test("only a confirmed queue on a main PR defers verification", () => {
+  const env = {
+    GITHUB_EVENT_NAME: "pull_request",
+    GITHUB_BASE_REF: "main",
+    QUEUE_REQUIRED: "true",
+  };
+  const admission = hostedPlan(env);
+  assert.equal(admission.stage, "admission");
+  assert.deepEqual(
+    admission.groups.map((g) => g.name),
+    ["verify-static"],
+  );
+  assert.equal(admission.licenses, true);
+  assert.equal(admission.coverage, "none");
+  assert.deepEqual(admission.mutations, []);
+  for (const override of [
+    { GITHUB_BASE_REF: "other" },
+    { QUEUE_REQUIRED: "" },
+    ...["push", "schedule", "merge_group", "workflow_dispatch", "release"].map(
+      (GITHUB_EVENT_NAME) => ({ GITHUB_EVENT_NAME }),
+    ),
+  ]) {
+    const selected = hostedPlan({ ...env, ...override });
+    const local = plan(undefined, undefined);
+    assert.deepEqual(selected, {
+      ...local,
+      stage: "verification",
+      groups: [
+        { name: "verify-backend", targets: "root:backend-tests" },
+        { name: "verify-backend-lint", targets: "root:backend-lint" },
+        ...local.groups.slice(1),
+      ],
+    });
+  }
 });

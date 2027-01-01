@@ -8,7 +8,9 @@ import { proxyTo } from "../fixtures/phone-browser.ts";
 
 // The opener paints its whole page green.
 function showsControl(frame: HTMLCanvasElement) {
-  const [red, green, blue] = frame.getContext("2d")!.getImageData(50, 50, 1, 1).data;
+  const [red, green, blue] = frame
+    .getContext("2d")!
+    .getImageData(Math.floor(frame.width / 2), Math.floor(frame.height / 2), 1, 1).data;
   return red! < 60 && green! > 150 && blue! < 120;
 }
 
@@ -273,6 +275,7 @@ for (const mode of ["desktop", "headless"]) {
             const canvas = page.locator(".bp-stream canvas");
             // A blank frame can clear the spinner before the control is painted.
             await expect.poll(() => canvas.evaluate(showsControl)).toBe(true);
+            await expect(page.locator(".bp-stream-wait")).toHaveCount(0);
             await canvas.click();
           }
           if (delayPopup) {

@@ -1,8 +1,9 @@
+import { lostRunner } from "../recover-quality.ts";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { plan as qualityPlan } from "../plan.ts";
-import { measure } from "../ci-report.ts";
+import { measure, mergeTimes, stepTimes } from "../ci-report.ts";
 import { retirePull, retireQueue } from "../retire-queue.ts";
 import {
   isParentMoonSetting,
@@ -122,7 +123,19 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.equal(workflow.env.MOON_CONCURRENCY, "1", "Isolate timed suites on each runner");
   for (const output of ["groups", "sites", "coverage", "mutations", "reuse", "licenses"])
     assert.equal(plan.outputs[output], "${{ steps.plan.outputs." + output + " }}");
-  assert.equal(plan.steps[0]!.with["fetch-depth"], 0);
+  assert.equal(plan.steps[1]!.with["fetch-depth"], 0);
+  assert.equal(
+    plan.steps[0]!.if,
+    "github.event_name == 'pull_request' && github.base_ref == 'main'",
+  );
+  assert.match(plan.steps[0]!.run!, /rules\/branches\/main.*--paginate/);
+  assert.match(plan.steps[0]!.run!, /merge_queue/);
+  for (const name of ["plan", "verify", "coverage", "mutations", "merge-ready"])
+    assert.ok(plan.steps[0]!.run!.includes('"' + name + '"'));
+  assert.equal(plan.steps.at(-1)!.env.QUEUE_REQUIRED, "${{ steps.protection.outputs.queue }}");
+  assert.equal(plan.outputs.stage, "${{ steps.plan.outputs.stage }}");
+  assert.equal(workflow.env.NPM_CONFIG_FETCH_RETRIES, "1");
+  assert.equal(workflow.env.CARGO_NET_RETRY, "1");
   const baseline = plan.steps.at(-2)!;
   assert.equal(baseline.id, "baseline");
   assert.equal(baseline.if, "github.event_name == 'push'");
@@ -250,7 +263,10 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.equal(cache.with.path, "${{ steps.store.outputs.path }}");
   assert.match(cache.with.key, /pnpm-lock/);
   const artifact = (step: Step) => step.uses?.startsWith("actions/upload-artifact@");
-  assert.equal(groups.steps.find(install)!.if, "matrix.name != 'verify-backend'");
+  assert.equal(
+    groups.steps.find(install)!.if,
+    "startsWith(matrix.name, 'verify-backend') == false",
+  );
   const [visuals, journeys, ...others] = groups.steps.filter(artifact);
   assert.equal(visuals!.if, "${{ !cancelled() && matrix.name == 'verify-storybook' }}");
   assert.equal(journeys!.if, "failure() && !cancelled() && startsWith(matrix.name, 'verify-e2e-')");
@@ -377,8 +393,12 @@ test("Verify requires every scheduled group and the repository checks", async ()
     new Set(expected),
     "Full CI must cover the local verification tasks",
   );
-  for (const check of ["cli:format", "cli:lint", "cli:test"])
-    assert.ok(tasks["verify-backend"]!.deps.includes(check), "Missing verification for " + check);
+  assert.deepEqual(tasks["verify-backend"]!.deps, ["~:backend-lint", "~:backend-tests"]);
+  for (const project of ["cli", "protocol", "server"]) {
+    assert.ok(tasks["backend-tests"]!.deps.includes(project + ":test"));
+    for (const task of ["format", "lint"])
+      assert.ok(tasks["backend-lint"]!.deps.includes(project + ":" + task));
+  }
   const relay = (await readYaml("apps/push-relay/moon.yml")).tasks;
   assert.equal(relay.start!.command, "node relay.ts");
   assert.equal(relay.start!.preset, "server");
@@ -479,10 +499,12 @@ test("merge-ready rejects missing, failed or cancelled checks and allows only pl
   assert.equal(gate.if, undefined);
   const expression = gate.env.READY!.match(/^\$\{\{ (.*) \}\}$/);
   assert.ok(expression);
-  const evaluate = new Function("needs", "return " + expression[1]);
+  const gateResult = new Function("needs", "github", "return " + expression[1]);
+  const evaluate = (needs: unknown, event_name = "merge_group", base_ref = "main") =>
+    gateResult(needs, { event_name, base_ref });
   const success = { result: "success" };
   const skipped = { result: "skipped" };
-  const outputs = { coverage: "both", mutations: '["draft"]' };
+  const outputs = { stage: "verification", coverage: "both", mutations: '["draft"]' };
   const checks = {
     plan: { ...success, outputs },
     verify: success,
@@ -500,11 +522,22 @@ test("merge-ready rejects missing, failed or cancelled checks and allows only pl
   }
   const none = {
     ...checks,
-    plan: { ...success, outputs: { coverage: "none", mutations: "[]" } },
+    plan: { ...success, outputs: { stage: "verification", coverage: "none", mutations: "[]" } },
     coverage: skipped,
     "mutation-cases": skipped,
   };
   assert.equal(evaluate(none), true);
+  const admission = {
+    ...none,
+    plan: { ...success, outputs: { ...none.plan.outputs, stage: "admission" } },
+  };
+  assert.equal(evaluate(admission, "pull_request"), true);
+  assert.equal(evaluate(admission, "pull_request", "other"), false);
+  assert.equal(evaluate(admission), false);
+  assert.equal(
+    evaluate({ ...none, plan: { ...success, outputs: { coverage: "none", mutations: "[]" } } }),
+    false,
+  );
   assert.equal(evaluate({ ...checks, plan: none.plan }), false);
   assert.equal(
     evaluate({ ...checks, plan: { ...success, outputs: { coverage: "", mutations: "" } } }),
@@ -588,6 +621,18 @@ test("runner time excludes never-started jobs and copied results on retry", () =
     runner_id: 1,
     steps: [{}],
   };
+  assert.deepEqual(
+    stepTimes({
+      ...job,
+      steps: [
+        { ...job, name: "Restore cache" },
+        { ...job, name: "Skipped cache", conclusion: "skipped" },
+        { name: "Run tests", started_at: job.created_at, completed_at: job.started_at },
+        {},
+      ],
+    }),
+    { slowest: "Run tests", seconds: 60, cache: 5 },
+  );
   assert.deepEqual(
     measure([
       job,
@@ -929,13 +974,14 @@ test("ordinary PR workers share slots by shard while queue builds and trusted tr
       branch = "feature",
       repo = "demo/project",
       index = 0,
+      login = "owner",
     ) {
       const github = {
         event_name,
         run_id,
         head_ref: branch,
         repository: "demo/project",
-        event: { pull_request: { head: { repo: { full_name: repo } } } },
+        event: { pull_request: { user: { login }, head: { repo: { full_name: repo } } } },
       };
       const expression = jobs.plan.outputs.pool!.slice(3, -2);
       const pool = new Function("github", "startsWith", "return " + expression)(
@@ -950,6 +996,7 @@ test("ordinary PR workers share slots by shard while queue builds and trusted tr
     assert.ok(!keys.has(slot));
     keys.add(slot);
     assert.equal(slot, key("pull_request", 2));
+    assert.notEqual(slot, key("pull_request", 2, "feature", "demo/project", 0, "dependabot[bot]"));
     assert.equal(slot, key("pull_request", 3, "merge-train/example", "fork/project"));
     assert.notEqual(slot, key("pull_request", 4, "merge-train/example"));
     for (const event of ["merge_group", "push", "schedule", "release", "workflow_dispatch"]) {
@@ -1230,4 +1277,100 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   for (const job of Object.values(workflow.jobs))
     for (const step of job.steps.filter((step) => step.uses && !step.uses.startsWith("./")))
       assert.match(step.uses!, /@[0-9a-f]{40}$/, step.uses + " must be pinned to a commit");
+});
+
+test("only one confirmed hosted runner loss on the current revision can retry", async () => {
+  const { jobs } = await readYaml<{ jobs: { recover: Job } }>(
+    ".github/workflows/recover-quality.yml",
+  );
+  const job = jobs.recover;
+  assert.equal(job.steps[0]!.with.ref, "${{ github.sha }}");
+  assert.equal(job.steps[0]!.with["persist-credentials"], false);
+  assert.deepEqual(job.permissions, {
+    actions: "write",
+    checks: "read",
+    contents: "read",
+    "pull-requests": "read",
+  });
+  assert.match(job.if!, /run_attempt == 1/);
+  const repo = "demo/project",
+    sha = "a".repeat(40);
+  const run = {
+    path: ".github/workflows/quality.yml",
+    status: "completed",
+    conclusion: "failure",
+    run_attempt: 1,
+    head_repository: { full_name: repo },
+    head_sha: sha,
+    head_branch: "topic",
+    event: "pull_request",
+    pull_requests: [{ number: 3 }],
+  };
+  const worker = {
+    id: 8,
+    name: "verify-node",
+    conclusion: "failure",
+    steps: [{ conclusion: "success" }],
+    check_run_url: "https://api.github.com/repos/demo/project/check-runs/98",
+  };
+  const paths: Record<string, unknown> = {
+    "actions/runs/1": run,
+    "actions/runs/1/jobs?per_page=100": {
+      total_count: 3,
+      jobs: [
+        worker,
+        { name: "verify", conclusion: "failure" },
+        { name: "verify-static", conclusion: "success" },
+      ],
+    },
+    "check-runs/98/annotations?per_page=100": [
+      {
+        annotation_level: "failure",
+        message: "The hosted runner lost communication with the server. Inspect connectivity.",
+      },
+    ],
+    "pulls/3": {
+      state: "open",
+      head: { repo: run.head_repository, sha, ref: "topic" },
+      base: { ref: "main" },
+    },
+  };
+  const retry = () => lostRunner(1, repo, (path) => JSON.stringify(paths[path]));
+  assert.equal(retry(), 8);
+  for (const conclusion of ["failure", "timed_out", "cancelled"]) {
+    worker.steps[0]!.conclusion = conclusion;
+    assert.equal(retry(), undefined);
+  }
+  worker.steps[0]!.conclusion = "success";
+  for (const change of [
+    { run_attempt: 2 },
+    { head_sha: "b".repeat(40) },
+    { head_repository: { full_name: "fork/project" } },
+    { status: "in_progress" },
+    { path: "another.yml" },
+  ]) {
+    paths["actions/runs/1"] = { ...run, ...change };
+    assert.equal(retry(), undefined);
+  }
+  paths["actions/runs/1"] = run;
+  run.event = "merge_group";
+  run.head_branch = "gh-readonly-queue/main/pr-3-abc";
+  const ref = "git/matching-refs/heads/" + run.head_branch;
+  paths[ref] = [];
+  assert.equal(retry(), undefined);
+  paths[ref] = [{ ref: "refs/heads/" + run.head_branch, object: { sha } }];
+  assert.equal(retry(), 8);
+  paths["check-runs/98/annotations?per_page=100"] = [
+    { annotation_level: "failure", message: "Test timed out" },
+  ];
+  assert.equal(retry(), undefined);
+});
+
+test("merge latency counts drafts, slow outliers and exact deadline misses", () => {
+  const merges = Array.from({ length: 50 }, (_, i) => ({
+    createdAt: new Date(0).toISOString(),
+    mergedAt: new Date((50 - i) * 60000).toISOString(),
+  }));
+  assert.deepEqual(mergeTimes(merges), { sample: 50, median: 25, p95: 48, under30: 29 });
+  assert.throws(() => mergeTimes([{ createdAt: "invalid", mergedAt: "" }]), /timestamps/);
 });

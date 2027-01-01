@@ -31,6 +31,7 @@ execFileSync(
   process.execPath,
   [
     "--test",
+    "--test-timeout=120000",
     "--test-concurrency=" + workers,
     "--experimental-test-coverage",
     "--test-coverage-include-all",

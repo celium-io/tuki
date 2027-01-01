@@ -285,7 +285,7 @@ test("only deterministic builds, static checks and audited units can resume", as
   const archives = groups.steps.find((step) => step.id === "archives");
   assert.equal(
     archives?.if,
-    "matrix.name != 'verify-backend' && matrix.name != 'verify-integration'",
+    "startsWith(matrix.name, 'verify-backend') == false && matrix.name != 'verify-integration'",
   );
   assert.match(archives.run!, /RUNNER_OS-\$RUNNER_ARCH-\$ImageVersion-\$GROUP-\$CONFIG-/);
   for (const input of ["pnpm-lock.yaml", ".moon/**/*.yml", "quality.yml", "apps/*/moon.yml"])

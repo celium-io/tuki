@@ -170,7 +170,8 @@ test("a headless preview opens a project command only after review and Run", asy
   await expect(button("Run Site")).toBeEnabled();
   expect(existsSync(starts)).toBe(false);
   await button("Run Site").click();
-  await expect(page.locator(".xterm-rows").first()).toContainText("Shell exited with code 0", {
+  await expect.poll(() => existsSync(starts)).toBe(true);
+  await expect(page.locator(".xterm-rows:visible")).toContainText("Shell exited with code 0", {
     timeout: 15000,
   });
   expect(await readFile(starts, "utf8")).toBe("x");

@@ -317,6 +317,13 @@ export function BrowserPanel({
     onFeedback,
     setError,
   });
+  const restoreFocus = useRef<"area" | "element" | null>(null);
+  useLayoutEffect(() => {
+    if (capture.review || !restoreFocus.current) return;
+    const button = restoreFocus.current === "area" ? areaButton : feedbackButton;
+    restoreFocus.current = null;
+    (button.current ?? panel.current)?.focus();
+  }, [capture.review]);
   const reviewing = !!capture.comparison;
   const canZoom = tab && pageTools && !tab.dialog && !reviewing;
   function setZoom(value: Zoom) {
@@ -688,12 +695,8 @@ export function BrowserPanel({
           zoom={capture.review.zoom}
           add={capture.review.add}
           close={() => {
+            restoreFocus.current = capture.review?.area ? "area" : "element";
             capture.setReview(undefined);
-            requestAnimationFrame(() =>
-              (
-                (capture.review?.area ? areaButton : feedbackButton).current ?? panel.current
-              )?.focus(),
-            );
           }}
         />
       )}

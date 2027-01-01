@@ -72,7 +72,7 @@ tasks:
       - "~:integration-workspace"
 
   integration-agents:
-    command: "node --test --test-concurrency=4 tests/integration/agents/*.test.ts"
+    command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/agents/*.test.ts"
     toolchains: [node]
     deps: ["~:build"]
     inputs:
@@ -83,7 +83,7 @@ tasks:
       - "/apps/docs/src/content/docs/agents/tools.mdx"
 
   integration-conversations:
-    command: "node --test --test-concurrency=4 tests/integration/conversations/*.test.ts"
+    command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/conversations/*.test.ts"
     toolchains: [node]
     deps: ["~:build"]
     inputs:
@@ -94,7 +94,7 @@ tasks:
       - "/libs/testing/phone-host.ts"
 
   integration-pairing:
-    command: "node --test --test-concurrency=4 tests/integration/pairing/*.test.ts"
+    command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/pairing/*.test.ts"
     toolchains: [node]
     deps: ["~:build"]
     inputs:
@@ -107,7 +107,7 @@ tasks:
       - "/apps/push-relay/package.json"
 
   integration-projects:
-    command: "node --test --test-concurrency=4 tests/integration/projects/*.test.ts"
+    command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/projects/*.test.ts"
     toolchains: [node]
     deps: ["~:build"]
     inputs:
@@ -116,7 +116,7 @@ tasks:
       - "/libs/testing/peers/{own-suggestions,session-options}.ts"
 
   integration-workflows:
-    command: "node --test --test-concurrency=4 tests/integration/workflows/*.test.ts"
+    command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/workflows/*.test.ts"
     toolchains: [node]
     deps: ["~:build"]
     inputs:
@@ -127,7 +127,7 @@ tasks:
       - "/apps/docs/src/content/docs/guides/workflows.mdx"
 
   integration-workspace:
-    command: "node --test --test-concurrency=4 tests/integration/workspace/*.test.ts"
+    command: "node --test --test-timeout=120000 --test-concurrency=4 tests/integration/workspace/*.test.ts"
     toolchains: [node]
     deps: ["~:build"]
     inputs:

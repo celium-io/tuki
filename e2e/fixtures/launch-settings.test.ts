@@ -66,7 +66,7 @@ test("full Playwright runs and shards isolate timed files and keep narrower sele
   assert.doesNotMatch("desktop conversations/queue.spec.ts journey", timed);
 });
 
-test("three hosted shards balance heavy files and keep every new spec exactly once", async () => {
+test("five hosted shards balance heavy files and keep every new spec exactly once", async () => {
   const { partitions, playwrightRuns } = await import("../run.ts");
   const timed = new RegExp(playwrightRuns([], 6, false)[0]!.at(-1)!);
   const files = [
@@ -77,9 +77,13 @@ test("three hosted shards balance heavy files and keep every new spec exactly on
     "readability",
     "session-options",
     "new",
+    "github-history",
+    "phrases",
+    "unified-diff",
+    "live-work",
   ].map((name) => "e2e/conversations/" + name + ".spec.ts");
-  const selections = [1, 2, 3].map((n) => {
-    const args = ["--shard=" + n + "/3"];
+  const selections = [1, 2, 3, 4, 5].map((n) => {
+    const args = ["--shard=" + n + "/5"];
     const serial = playwrightRuns(args, 3, true, () => files);
     const parallel = playwrightRuns(args, 4, true, () => files);
     assert.equal(serial.length, 1);
@@ -99,7 +103,11 @@ test("three hosted shards balance heavy files and keep every new spec exactly on
   assert.deepEqual(groups.flat().sort(), files.toSorted());
   for (const group of groups) {
     assert.equal(group.filter((path) => timed.test(path)).length, 1);
-    assert.equal(group.filter((path) => /\/(whiteboard|apps|home)\.spec/.test(path)).length, 1);
+    assert.equal(
+      group.filter((path) => /\/(whiteboard|apps|home|github-history|phrases)\.spec/.test(path))
+        .length,
+      1,
+    );
   }
 });
 

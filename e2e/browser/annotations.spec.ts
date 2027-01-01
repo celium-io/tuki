@@ -157,6 +157,8 @@ for (const client of ["desktop", "web"]) {
         await expect(button(page, "Include selector")).toHaveCount(0);
         await note.fill("Leave more space.");
         await button(page, "Add to shared draft").click();
+        await expect(note).toHaveCount(0);
+        await expect(button(page, "Mark area")).toBeFocused();
         await expect(composer(other)).toHaveValue(/Area .*Leave more space\./s);
         await expect(button(page, "Mark area")).toBeFocused();
         await expect(other.locator(".attachment")).toHaveCount(4);
