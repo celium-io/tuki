@@ -1,3 +1,4 @@
+import { effortOption } from "../chat/modelChoices";
 import { announcement } from "../model/announcements";
 import { accessibilityKey, readOption } from "../preferences/notificationOptions";
 import { patchHosts } from "../model/linkedHosts";
@@ -50,7 +51,6 @@ export function reconcileViews(
     }
     if (initial) setInstalled(host, agents ?? [], view.builtinProviders ?? null);
     else if (agents) setInstalled(host, agents);
-    if (initial || view.modelPreviews) host.modelPreviews.setState({ data: view.modelPreviews });
     const state = host.chats.getState();
     const changes: Partial<typeof state> = { selected };
     if (initial) changes.threadUndo = undefined;
@@ -194,6 +194,10 @@ export function reconcileViews(
             : chat;
       }
     }
+    if (!limited && (initial || agents || view.modelPreviews || view.chat?.options)) {
+      const provider = (changes.threads ?? state.threads)[selected]?.provider;
+      updateModelCatalog(host, view, initial, provider);
+    }
     changes.chats = chats;
     if (changes.threads || view.chat || view.side?.chat || view.otherSide?.chat)
       questionDrafts(host).reconcile(changes.threads ?? state.threads, chats);
@@ -222,4 +226,33 @@ export function reconcileViews(
         savedSelection(host, "localStorage", selected);
     }
   };
+}
+
+// A live account can report choices without a separate preview. Keep one list per
+// installed account until reconnect or replacement. Never adopt a thread's values.
+function updateModelCatalog(host: Host, view: View, initial: boolean, provider?: string) {
+  const previous = host.modelPreviews.getState();
+  const data = initial ? view.modelPreviews : (view.modelPreviews ?? previous.data);
+  const catalog: NonNullable<typeof previous.catalog> = {};
+  for (const agent of host.agents.getState().all) {
+    if (!agent.enabled) continue;
+    const revision = agent.revision ?? null;
+    const known = initial ? undefined : previous.catalog?.[agent.id];
+    const preview = view.modelPreviews?.providers[agent.id];
+    const options = new Map(
+      known?.revision === revision ? known.options.map((option) => [option.id, option]) : [],
+    );
+    const live = provider === agent.id ? view.chat?.options : undefined;
+    for (const report of [preview?.revision === revision ? preview.options : undefined, live]) {
+      if (!report?.length) continue;
+      const effort = effortOption(report);
+      for (const option of report) {
+        if (!option.choices?.length) continue;
+        if (option.id === "mode" || option.id === "model" || option === effort)
+          options.set(option.id, { ...option, value: "" });
+      }
+    }
+    if (options.size) catalog[agent.id] = { revision, options: [...options.values()] };
+  }
+  host.modelPreviews.setState({ data, catalog });
 }

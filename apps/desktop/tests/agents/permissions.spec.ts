@@ -8,13 +8,12 @@ test("a credential can be shared once without entering the transcript or the dra
   desktop: { page, button, prompt, send },
 }) => {
   await startAgent(page);
-  await page.keyboard.press("Control+Comma");
-  await button("Permissions").click();
+  await page.getByRole("button", { name: "Open thread sidebar" }).click();
   const tools = page.getByLabel("Workspace tools for this session");
   await expect(tools).not.toBeChecked();
   await tools.click();
   await expect(tools).toBeChecked();
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Close thread sidebar" }).click();
   await send(
     "tuki:" +
       JSON.stringify({
@@ -39,11 +38,10 @@ test("a credential can be shared once without entering the transcript or the dra
   await expect(page.locator(".message.agent").last()).toContainText('"reused":401');
   await expect(page.locator("body")).not.toContainText(fixture);
   await expect(page.locator("body")).not.toContainText("tuki_secret_");
-  await page.keyboard.press("Control+Comma");
-  await button("Permissions").click();
+  await page.getByRole("button", { name: "Open thread sidebar" }).click();
   await tools.click();
   await expect(tools).not.toBeChecked();
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Close thread sidebar" }).click();
 });
 
 test("ACP file and terminal operations require separate approvals", async ({

@@ -277,7 +277,7 @@ pub async fn endpoint(
                         ""
                     };
                     result["instructions"] = json!(format!(
-                        "{tasks}When directing users to a Tuki setting, link the page in Markdown, e.g. [Providers & accounts](#settings/providers). Pages under #settings/ are general, threads (default model, new thread permissions and resume), chat (includes dictation), projects, providers, permissions, sharing (contexts), devices, backups, updates and lab."
+                        "{tasks}When directing users to a Tuki setting, link the page in Markdown, e.g. [Providers & accounts](#settings/providers). Pages under #settings/ are general, threads (default model and resume), chat (includes dictation), projects, providers, permissions (new thread defaults and agent messages), sharing (contexts), devices, backups, updates and lab. For live browser or workspace access, direct users to Thread details under Agent access."
                     ));
                 }
             }
@@ -694,7 +694,10 @@ fn require_web(grant: &Grant) -> Result<(), String> {
     if *grant.web.borrow() {
         Ok(())
     } else {
-        Err("Browser control is off. The user can enable it in [Permissions](#settings/permissions).".into())
+        Err(
+            "Browser control is off. The user can enable it in Thread details under Agent access."
+                .into(),
+        )
     }
 }
 

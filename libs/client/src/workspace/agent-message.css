@@ -27,8 +27,7 @@
   gap: 8px;
 }
 @media (pointer: coarse) {
-  .message-review-actions button,
-  .agent-access .access-choices label {
+  .message-review-actions button {
     min-height: 44px;
   }
 }

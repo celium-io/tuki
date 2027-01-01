@@ -45,8 +45,7 @@ export function Agents() {
   const api = host.platform.agents;
   const desktop = api.canInstall !== false;
   const threads = useChats((s) => s.threads);
-  const thread = useChats((s) => s.threads[s.selected])!;
-  const [account, setAccount] = useState<string>();
+  const [account, setAccount] = useState<{ provider: string; workspace: string }>();
   const [statuses, setStatuses] = useState<AgentAccountStatus[]>([]);
   useEffect(() => {
     if (desktop && !host.agents.getState().lastCheck) void checkAgentUpdates(host, "browse");
@@ -175,7 +174,17 @@ export function Agents() {
               busy={busy}
               feedback={feedbackAt(at)}
               run={(label, work) => run(label, work, at)}
-              onAccount={setAccount}
+              onAccount={(provider) => {
+                // Sign-in needs an open working directory, never a conversation or its queue.
+                const { projectFolders, projects, unavailableFolders } = host.chats.getState();
+                const available = (root: string) => !unavailableFolders?.has(root);
+                const workspace =
+                  projectFolders?.find((f) => f.kind === "scratch" && available(f.root))?.root ??
+                  projects.find(available);
+                setError("");
+                if (workspace) setAccount({ provider, workspace });
+                else setError("Open a project before signing in.");
+              }}
               onUpdate={() =>
                 void run(
                   "Updating " + name + "…",
@@ -388,13 +397,9 @@ export function Agents() {
       )}
       {account && (
         <AgentAccount
-          key={account}
-          thread={{
-            ...thread,
-            provider: account,
-            // Model providers belong to the open session of this account only.
-            sessionId: thread.provider === account ? thread.sessionId : undefined,
-          }}
+          key={account.provider}
+          provider={account.provider}
+          workspace={account.workspace}
           close={() => setAccount(undefined)}
         />
       )}

@@ -31,7 +31,10 @@ export interface Host {
   readonly preferences: StoreApi<PreferenceState>;
   readonly agents: StoreApi<AgentState>;
   // Advisory lists belong to a project and installation, never to a live chat.
-  readonly modelPreviews: StoreApi<{ data?: View["modelPreviews"] }>;
+  readonly modelPreviews: StoreApi<{
+    data?: View["modelPreviews"];
+    catalog?: NonNullable<View["modelPreviews"]>["providers"];
+  }>;
 }
 
 export function createHost(id: string, platform: () => Platform, pairing?: string): Host {

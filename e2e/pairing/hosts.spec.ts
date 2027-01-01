@@ -49,13 +49,12 @@ test("create remote threads from desktop and web in separate checkouts", async (
     await prompt.fill("Trail planning");
     await prompt.press("Enter");
     await expect(page.getByText("Received: Trail planning", { exact: true })).toBeVisible();
-    await desktop.keyboard.press("Control+Comma");
-    await button(desktop, "Permissions").click();
+    await desktop.getByRole("button", { name: "Open thread sidebar" }).click();
     const tools = desktop.getByLabel("Workspace tools for this session");
     await expect(tools).not.toBeChecked();
     await tools.click();
     await expect(tools).toBeChecked();
-    await desktop.keyboard.press("Escape");
+    await desktop.getByRole("button", { name: "Close thread sidebar" }).click();
     await expect(prompt).toHaveValue("");
     await prompt.fill(
       "tuki:" +
@@ -720,6 +719,7 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await page.setViewportSize(originalSize);
       await button(page, "Open thread sidebar").click();
       await expect(page.getByRole("region", { name: "Thread details" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Agent access" })).toHaveCount(0);
       await page.getByLabel("Active host").selectOption({ index: 0 });
       await expect(page.getByLabel("Active host")).toHaveValue("");
       await expect(page.getByText("1 waiting", { exact: true })).toHaveCount(0);

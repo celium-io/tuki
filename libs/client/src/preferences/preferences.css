@@ -175,35 +175,17 @@
 .prefs-reset [role="alert"] {
   color: var(--orange);
 }
-.prefs-body:has(.agent-access) {
-  container-type: inline-size;
-}
 .agent-access {
   overflow-wrap: anywhere;
-  margin-top: 12px;
 }
-.prefs-section + .access-scopes {
+.agent-access section + section {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
   margin-top: 18px;
 }
-.access-scopes .prefs-section {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-}
-.access-scopes .access-choices {
-  order: 1;
-}
-.access-scopes :is(p, small) {
-  font-size: 12px;
-}
-.access-scopes p,
-.access-scopes .prefs-section > small {
-  order: 2;
-}
-.agent-access .prefs-field {
-  margin-top: 12px;
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
+.agent-access label,
+.agent-access input {
+  cursor: pointer;
 }
 .idle-agents {
   margin-top: 8px;
@@ -221,14 +203,7 @@
   overflow: auto;
   padding-inline-start: 20px;
 }
-@container (width < 520px) {
-  .agent-access .prefs-field {
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-}
 .access-choices,
-.permission-choice,
 .access-choices label {
   display: flex;
   align-items: center;
@@ -675,6 +650,8 @@
   .settings-back,
   .settings-hit,
   .project-display button,
+  .agent-access label,
+  .agent-access summary,
   .settings-shell .access-choices label {
     min-height: var(--touch);
   }
@@ -696,10 +673,7 @@
 }
 
 .agent-access p + p {
-  margin-top: 4px;
-}
-.agent-access .access-choices {
-  margin-block: 2px;
+  margin-top: 10px;
 }
 .agent-access h2 small,
 .settings-shell h2 small {

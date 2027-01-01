@@ -50,12 +50,9 @@ function suggestionModels(request = fn(async () => {})) {
     ["claude", "codex"],
   );
   useModelPreviews.setState({
-    data: {
-      workspace: "D:/projects/trails",
-      providers: {
-        claude: { revision: null, options: model(["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]) },
-        "registry-example": { revision: null, options: model(["Example mini"]) },
-      },
+    catalog: {
+      claude: { revision: null, options: model(["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]) },
+      "registry-example": { revision: null, options: model(["Example mini"]) },
     },
   });
   return () => {
@@ -83,10 +80,10 @@ export const ModelChoices = meta.story({
       "Haiku 5.5 (recommended)",
       "Opus 5.5",
       "Sonnet 5.5",
-      "Open a thread to load models",
+      "No models reported yet",
     ]);
     await expect(
-      within(setting).getByRole("option", { name: "Open a thread to load models" }),
+      within(setting).getByRole("option", { name: "No models reported yet" }),
     ).toBeDisabled();
     await userEvent.selectOptions(setting, "Haiku 5.5 (recommended)");
     const promptSuggestions = { mode: "model", provider: "claude", model: "haiku 5.5" } as const;
@@ -140,7 +137,7 @@ export const Failed = meta.story({
   play: async ({ canvas, userEvent }) => {
     const setting = canvas.getByLabelText(/^Suggest next prompt/);
     await expect(setting).toHaveDisplayValue("retired-model · Codex (not listed)");
-    await expect(canvas.getByText(/Check that Codex is signed in/)).toBeVisible();
+    await expect(canvas.queryByText(/last suggestion failed/)).toBeNull();
     await userEvent.selectOptions(setting, "Off");
     await expect(await canvas.findByRole("alert")).toHaveTextContent("Choose an enabled agent.");
     await expect(setting).toHaveDisplayValue("retired-model · Codex (not listed)");

@@ -2,7 +2,6 @@ import { SettingHelp } from "./SettingHelp";
 import { useState } from "react";
 import type { IdleAgentReview } from "@tuki/protocol";
 import { useHost } from "../host/host";
-import { useChats, useChatActions } from "../chat/store";
 import { usePreferences } from "./store";
 
 export function IdleAgents() {
@@ -79,151 +78,86 @@ export function IdleAgents() {
   );
 }
 
-function AccessHelp({ tools = false }: { tools?: boolean }) {
-  const scheduled = usePreferences((state) => state.labScheduledTasks);
-  return tools ? (
-    <SettingHelp
-      label="workspace tools"
-      text={
-        "Agents can manage projects, settings, " +
-        (scheduled ? "schedules, " : "") +
-        "and worktrees, read threads and GitHub data, edit queues, send messages and launch agents. Your agent may still ask for approval to start a task or wait for results. GitHub changes and credential requests need approval. Revoking access leaves tasks and saved schedules in place."
-      }
-    />
-  ) : (
-    <SettingHelp
-      label="browser control"
-      text="Agents can use websites and local services in separate tabs."
-    />
-  );
-}
+const browserHelp =
+  "Agents can open websites and local services, fill forms and upload project files. They can preview pages they create in Tuki even when this is off.";
+const toolsHelp =
+  "Agents can read chats in the same folder, change shared settings and start tasks. GitHub changes and credential requests still need approval.";
+const messagesHelp =
+  "Agents with access can start work in another idle thread with an empty queue, no extra permissions and no custom setup. Changing this cancels pending requests. Delegations, results and notices still work.";
 
 export function AgentAccess() {
-  const { setBrowserAccess, setWorkspaceTools } = useChatActions();
-  const { agentMessages, update } = usePreferences();
-  const thread = useChats((s) => s.threads[s.selected]);
-  const chat = useChats((s) => s.chats[s.selected]);
-  const grant = chat?.workspaceTools ?? chat?.pendingWorkspaceTools;
+  const { agentMessages, defaultBrowserAccess, defaultWorkspaceTools, update } = usePreferences();
   return (
-    <section className="prefs-section agent-access">
-      <div className="access-scopes">
-        {thread && chat && (
-          <section className="prefs-section">
-            <h2>
-              This session{" "}
-              <small>
-                <bdi>{thread.title}</bdi>
-              </small>
-              <SettingHelp
-                label="session permissions"
-                text="Shared by all viewers until the agent disconnects."
-              />
-            </h2>
-            <div className="access-choices">
-              <span className="permission-choice">
-                <label data-setting="browser-session">
-                  <input
-                    type="checkbox"
-                    aria-label="Browser control for this session"
-                    checked={chat.browserAccess}
-                    disabled={thread.archived}
-                    onChange={(e) => void setBrowserAccess(thread.id, e.target.checked)}
-                  />{" "}
-                  Browser control
-                </label>
-                <AccessHelp />
-              </span>
-              <span className="permission-choice">
-                <label data-setting="tools-session">
-                  <input
-                    type="checkbox"
-                    aria-label="Workspace tools for this session"
-                    checked={grant?.enabled ?? false}
-                    disabled={!grant || thread.archived}
-                    onChange={(e) => {
-                      if (grant) setWorkspaceTools(thread.id, grant.revision, e.target.checked);
-                    }}
-                  />{" "}
-                  Workspace tools
-                </label>
-                <AccessHelp tools />
-              </span>
-            </div>
-
-            <small>
-              {chat.workspaceTools
-                ? "MCP connected"
-                : chat.pendingWorkspaceTools
-                  ? "Waiting for MCP connection"
-                  : "Workspace tools unavailable"}
-            </small>
-          </section>
-        )}
-      </div>
-      <div data-setting="messages" className="prefs-field" role="group" aria-label="Agent messages">
-        <span>
-          Agent messages
+    <div className="agent-access">
+      <section>
+        <h2>
+          Defaults for new threads
           <SettingHelp
-            label="agent messages"
-            text="Let agents start turns in existing threads on this host. On request lets you review each message. Delegations, results and notices always work."
+            label="new thread permissions"
+            text="Applies to main threads in all projects. Handoffs, delegated tasks and automated runs start with both off. For existing threads, open Thread details → Agent access."
           />
-        </span>
-        <div className="access-choices">
-          {(["off", "onRequest", "automatic"] as const).map((mode) => (
+        </h2>
+        <div className="prefs-field" data-setting="browser-default">
+          <span>
+            <label htmlFor="browser-default">Browser control</label>
+            <SettingHelp label="browser control" text={browserHelp} />
+          </span>
+          <input
+            id="browser-default"
+            type="checkbox"
+            role="switch"
+            aria-label="Browser control for new threads"
+            aria-description={browserHelp}
+            checked={defaultBrowserAccess}
+            onChange={(e) => update({ defaultBrowserAccess: e.target.checked })}
+          />
+        </div>
+        <div className="prefs-field" data-setting="tools-default">
+          <span>
+            <label htmlFor="tools-default">Workspace tools</label>
+            <SettingHelp label="workspace tools" text={toolsHelp} />
+          </span>
+          <input
+            id="tools-default"
+            type="checkbox"
+            role="switch"
+            aria-label="Workspace tools for new threads"
+            aria-description={toolsHelp}
+            checked={defaultWorkspaceTools}
+            onChange={(e) => update({ defaultWorkspaceTools: e.target.checked })}
+          />
+        </div>
+      </section>
+      <section data-setting="messages">
+        <h2>
+          Agent messages <small>All agents on this host</small>
+          <SettingHelp label="agent messages" text={messagesHelp} />
+        </h2>
+        <div
+          className="access-choices"
+          role="radiogroup"
+          aria-label="Agent messages"
+          aria-description={messagesHelp}
+        >
+          {(
+            [
+              ["off", "Off", "Block these messages, including follow-ups to delegated tasks."],
+              ["onRequest", "On request", "Ask before sending each message. This is the default."],
+              ["automatic", "Automatic", "Send without asking when the destination is eligible."],
+            ] as const
+          ).map(([mode, label, help]) => (
             <label key={mode}>
               <input
                 type="radio"
                 name="agent-messages"
+                aria-label={label}
+                aria-description={help}
                 checked={agentMessages === mode}
                 onChange={() => update({ agentMessages: mode })}
               />
-              {{ off: "Off", onRequest: "On request", automatic: "Automatic" }[mode]}
+              {label}
             </label>
           ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-export function NewThreadAccess() {
-  const { defaultBrowserAccess, defaultWorkspaceTools, update } = usePreferences();
-  return (
-    <div className="access-scopes">
-      {" "}
-      <section className="prefs-section">
-        <h2>
-          Permissions for new threads <small>All projects</small>
-          <SettingHelp
-            label="new thread permissions"
-            text="Handoffs, delegated tasks and automated runs start with both permissions off."
-          />
-        </h2>
-        <div className="access-choices">
-          <span className="permission-choice">
-            <label data-setting="browser-default">
-              <input
-                type="checkbox"
-                aria-label="Browser control for new threads"
-                checked={defaultBrowserAccess}
-                onChange={(e) => update({ defaultBrowserAccess: e.target.checked })}
-              />{" "}
-              Browser control
-            </label>
-            <AccessHelp />
-          </span>
-          <span className="permission-choice">
-            <label data-setting="tools-default">
-              <input
-                type="checkbox"
-                aria-label="Workspace tools for new threads"
-                checked={defaultWorkspaceTools}
-                onChange={(e) => update({ defaultWorkspaceTools: e.target.checked })}
-              />{" "}
-              Workspace tools
-            </label>
-            <AccessHelp tools />
-          </span>
         </div>
       </section>
     </div>
