@@ -141,6 +141,16 @@ Complete the [project context review](../../../AGENTS.md#project-context-review)
 
 ## Regression checks by area
 
+### Editing an earlier message
+
+Rewind can release queued work when the agent replies. In the [message checkpoint tests](../../../apps/server/tests/integration/conversations/message-checkpoints.test.ts), hold the history update and the reply separately. Race another draft and a queued prompt against the edit, then check the adapter count, paused queue, file positions and committed history after restart. A failed outbox write must leave the original transcript intact.
+
+Stored attachments have empty inline data and belong to one thread. An inline-only check rejected valid edits, and reusing the parent's stored ID would leave the fork without its file. In the same tests, truncate the stored file before rewind, reject the child save and check for leftover copies, then delete the parent and compare the child's bytes after restart.
+
+The adapter preserves the original anchor and side on repeated cursor IDs. The edit test sends a conflicting update before the rewind arrives and checks the exact remaining messages. Recheck the boundary after copying files too. The [fork tests](../../../apps/server/src/runtime/conversations/history.rs) inject changed anchors and sides directly into the runtime without changing the transcript revision.
+
+Preserving the active prompt once masked a missing side-chat check. In the [side question test](../../../apps/server/tests/integration/conversations/prompt.test.ts), echo the first question with its background again during a follow-up. Check the original text from another viewer after both turns. Removing the side-chat guard must fail that assertion in the `prompt` mutation suite.
+
 Use these checks alongside the [regression index](../../../AGENTS.md#regression-cases). Keep detailed sequences and expected values in the linked tests.
 
 ### Agent sessions and replies
