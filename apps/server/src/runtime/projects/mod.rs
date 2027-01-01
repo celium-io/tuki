@@ -223,14 +223,26 @@ impl Data {
             .find(|f| f.primary && f.id.as_deref() == Some(id))
     }
 
-    pub(super) fn default_provider<'a>(&'a self, root: &str, prefs: &'a Value) -> &'a str {
-        let preferred = prefs["overrides"][root]
-            .as_str()
-            .or_else(|| prefs["overrides"][&self.primary_folder(root)?.root].as_str())
-            .or_else(|| prefs["provider"].as_str())
-            .unwrap_or("claude");
+    pub(super) fn thread_defaults<'a>(
+        &'a self,
+        root: &str,
+        prefs: &'a Value,
+    ) -> (&'a str, Option<&'a str>) {
+        let scoped = |key: &str| {
+            prefs["overrides"][key]
+                .as_str()
+                .map(|id| (id, prefs["modelOverrides"][key].as_str()))
+        };
+        let (preferred, model) = scoped(root)
+            .or_else(|| scoped(&self.primary_folder(root)?.root))
+            .unwrap_or_else(|| {
+                (
+                    prefs["provider"].as_str().unwrap_or("claude"),
+                    prefs["defaultModel"].as_str(),
+                )
+            });
         if agent_tools::validate_provider(self, preferred).is_ok() {
-            return preferred;
+            return (preferred, model);
         }
         // Resolve only implicit choices for new threads. Existing conversations
         // retain their provider even if its installation is currently disabled.
@@ -246,20 +258,22 @@ impl Data {
                 }),
         );
         let Some(first) = enabled.next() else {
-            return preferred;
+            return (preferred, None);
         };
         if enabled.next().is_none() {
-            return first;
+            return (first, None);
         }
         // A paired browser cannot change agents. Reuse this project's most
         // recent available choice before falling back to the first enabled one.
-        self.visible_threads()
+        let fallback = self
+            .visible_threads()
             .filter(|t| {
                 t.meta.workspace == root
                     && agent_tools::validate_provider(self, &t.meta.provider).is_ok()
             })
             .max_by_key(|t| (t.meta.fields["updated"].as_u64(), &t.meta.provider))
-            .map_or(first, |t| &t.meta.provider)
+            .map_or(first, |t| &t.meta.provider);
+        (fallback, None)
     }
 
     pub(super) fn register_worktree(&mut self, root: &str, project_id: &str, branch: Option<&str>) {

@@ -1,10 +1,12 @@
 import { Monitor, Moon, RotateCcw, Sun, TriangleAlert } from "lucide-react";
 import { alertKey, alertMode, previewKey, previewMode } from "../transport/notifications";
 import { useState, useEffect } from "react";
-import { usePreferences, useProjectIcon, useProjectLabel } from "./store";
+import { usePreferences } from "./store";
 import { ProjectSettings } from "./ProjectSettings";
-import { useAgents, useProviderName } from "../agents/agents";
-import { useChats, primaryRoot } from "../chat/state";
+import { DefaultModel } from "./DefaultModel";
+import { NewThreadAccess } from "./AgentAccess";
+import type { SettingsPage } from "./settingsPages";
+import { useChats } from "../chat/state";
 import { keyLabel } from "../platform/keys";
 import { UpdateSettings } from "../app/DesktopUpdates";
 import { Backups } from "./Backups";
@@ -61,9 +63,11 @@ function Alerts() {
   return (
     <>
       <section className="prefs-section">
-        <h2>Notifications</h2>
+        <h2>
+          Notifications <small>This device</small>
+        </h2>
         <div className="prefs-field">
-          <span>On this device</span>
+          <span>Send alerts</span>
           <Choices
             label="On this device"
             value={mode}
@@ -110,328 +114,212 @@ function Alerts() {
   );
 }
 
-export function Settings({ projects }: { projects: string[] }) {
+export function Settings({
+  page,
+  project,
+}: {
+  page: Exclude<SettingsPage, "permissions">;
+  project?: string;
+}) {
   const host = useHost();
-  const providerName = useProviderName();
-  const preferences = usePreferences();
-  const {
-    theme,
-    customThemes,
-    fontSize,
-    provider,
-    autoResume,
-    openLinksExternally,
-    sendKey,
-    overrides,
-    update,
-    setProjectProvider,
-    reset,
-  } = preferences;
-  const [query, setQuery] = useState("");
-  const words = query.toLowerCase().trim().split(/\s+/);
-  const matches = (...terms: string[]) => {
-    const text = terms.join(" ").toLowerCase();
-    return words.every((word) => text.includes(word));
-  };
-  const [requestedScope, setScope] = useState("");
-  const folders = useChats((s) => s.projectFolders);
   const linking = useChats((s) => !!s.hosts);
-  const projectLabel = useProjectLabel();
-  const projectIcon = useProjectIcon();
-  const scope = projects.includes(requestedScope) ? requestedScope : "";
+  const preferences = usePreferences();
+  const { theme, customThemes, fontSize, autoResume, openLinksExternally, sendKey, update, reset } =
+    preferences;
   const [confirm, setConfirm] = useState(false);
   const [failure, setFailure] = useState<{ field: string; message: string }>();
   function chooseTheme(theme: string) {
     setFailure(undefined);
     update({ theme }, (error) => setFailure({ field: "theme", message: error.message }));
   }
-  const selected = scope ? overrides[scope] : provider;
-  const fallback = primaryRoot(folders, scope);
-  const agents = useAgents((state) => state.all);
-  const enabled = agents.filter((a) => a.enabled);
-  const only =
-    enabled.length === 1 && selected && enabled[0]?.id !== selected ? enabled[0] : undefined;
-  function changeProvider(value: string) {
-    if (value && !agents.some((a) => a.id === value && a.enabled)) return;
-    if (scope) setProjectProvider(scope, value || null);
-    else if (value) update({ provider: value });
-  }
 
-  return (
-    <>
-      <p>Settings are shared across clients except where noted.</p>
-      <input
-        className="settings-search"
-        type="search"
-        aria-label="Search settings"
-        placeholder="Search settings"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      <div className="settings-results">
-        {host.platform?.updates &&
-          matches("updates nightly version download automatically release notes") && (
-            <UpdateSettings updates={host.platform.updates} />
-          )}
-        <section
-          className="prefs-section"
-          hidden={
-            !matches(
-              "appearance theme dark chat font size",
-              ...themes.map(({ label }) => label),
-              ...Object.keys(customThemes),
-            )
-          }
-        >
-          <h2>Appearance</h2>
-          <div className="prefs-field prefs-themes">
-            <span>Theme</span>
-            <div className="prefs-choice" role="radiogroup" aria-label="Theme">
-              {themes.map(({ value, label, Icon }) => (
-                <label key={value}>
-                  <input
-                    type="radio"
-                    name="theme"
-                    value={value}
-                    checked={value === theme}
-                    onChange={() => chooseTheme(value)}
-                  />
-                  <Icon />
-                  {label}
-                </label>
-              ))}
-              {Object.entries(customThemes).map(([name, { colors }]) => (
-                <label key={name}>
-                  <input
-                    type="radio"
-                    name="theme"
-                    value={name}
-                    checked={name === theme}
-                    onChange={() => chooseTheme(name)}
-                  />
-                  <i aria-hidden="true" style={{ backgroundColor: colors.accent }} />
-                  {name}
-                </label>
-              ))}
+  switch (page) {
+    case "general":
+      return (
+        <>
+          <section className="prefs-section" data-setting="appearance">
+            <h2>
+              Appearance <small>Shared</small>
+            </h2>
+            <div data-setting="theme" className="prefs-field prefs-themes">
+              <span>Theme</span>
+              <div className="prefs-choice" role="radiogroup" aria-label="Theme">
+                {themes.map(({ value, label, Icon }) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name="theme"
+                      value={value}
+                      checked={value === theme}
+                      onChange={() => chooseTheme(value)}
+                    />
+                    <Icon />
+                    {label}
+                  </label>
+                ))}
+                {Object.entries(customThemes).map(([name, { colors }]) => (
+                  <label key={name}>
+                    <input
+                      type="radio"
+                      name="theme"
+                      value={name}
+                      checked={name === theme}
+                      onChange={() => chooseTheme(name)}
+                    />
+                    <i aria-hidden="true" style={{ backgroundColor: colors.accent }} />
+                    {name}
+                  </label>
+                ))}
+              </div>
             </div>
-          </div>
-          {failure?.field === "theme" && <p role="alert">{failure.message}</p>}
-          <div className="prefs-field">
-            <label htmlFor="chat-size">Chat font size</label>
-            <div className="prefs-size">
-              <input
-                id="chat-size"
-                type="range"
-                min={12}
-                max={22}
-                value={fontSize}
-                onChange={(event) => update({ fontSize: event.target.valueAsNumber })}
-              />
-              <output htmlFor="chat-size">{fontSize} px</output>
+            {failure?.field === "theme" && <p role="alert">{failure.message}</p>}
+            <div data-setting="size" className="prefs-field">
+              <label htmlFor="chat-size">Chat font size</label>
+              <div className="prefs-size">
+                <input
+                  id="chat-size"
+                  type="range"
+                  min={12}
+                  max={22}
+                  value={fontSize}
+                  onChange={(event) => update({ fontSize: event.target.valueAsNumber })}
+                />
+                <output htmlFor="chat-size">{fontSize} px</output>
+              </div>
             </div>
-          </div>
-          <div className="prefs-preview" style={{ fontSize }}>
-            <span aria-hidden="true">›</span>
-            <span>
-              Run <code>cargo test</code> in this project.
-            </span>
-          </div>
-        </section>
-        {linking &&
-          host.platform?.manageHosts &&
-          matches("linked hosts link computer private access share revoke refresh") && (
-            <LinkedHosts manage={host.platform.manageHosts} />
-          )}
-        {host.platform?.managePhones && (
-          <div
-            hidden={
-              !matches("phone access pair a phone paired devices revoke refresh copy private link")
-            }
-          >
-            <Phones manage={host.platform.managePhones} />
-          </div>
-        )}
-
-        <div
-          hidden={
-            !matches(
-              "notifications on this device off needs attention and finished turns alerts lock screen privacy notification details private project name title",
-            )
-          }
-        >
-          <Alerts />
-        </div>
-        {(!host.platform || host.platform.capabilities.openLinks) && (
-          <section
-            className="prefs-section"
-            hidden={!matches("links open web links in browser sidebar external")}
-          >
-            <h2>Links</h2>
-            <div className="prefs-field">
+            <div className="prefs-preview" style={{ fontSize }}>
+              <span aria-hidden="true">›</span>
               <span>
-                Open web links in
-                <small>Right-click a link to choose where to open it once.</small>
+                Run <code>cargo test</code> in this project.
+              </span>
+            </div>
+          </section>
+          {(!host.platform || host.platform.capabilities.openLinks) && (
+            <section className="prefs-section" data-setting="links">
+              <h2>
+                Links <small>Shared</small>
+              </h2>
+              <div className="prefs-field">
+                <span>
+                  Open web links in
+                  <small>Right-click to choose per link.</small>
+                </span>
+                <Choices
+                  label="Open web links in"
+                  value={openLinksExternally ? "external" : "sidebar"}
+                  onChange={(value) => update({ openLinksExternally: value === "external" })}
+                  choices={[
+                    { id: "sidebar", name: "Sidebar browser" },
+                    { id: "external", name: "External browser" },
+                  ]}
+                />
+              </div>
+            </section>
+          )}
+          <div data-setting="alerts">
+            <Alerts />
+          </div>
+        </>
+      );
+    case "chat":
+      return (
+        <>
+          <section className="prefs-section" data-setting="composer">
+            <h2>
+              Composer <small>Shared</small>
+            </h2>
+            <div data-setting="send" className="prefs-field">
+              <span>
+                Send message<small>Shift + Enter always adds a new line.</small>
               </span>
               <Choices
-                label="Open web links in"
-                value={openLinksExternally ? "external" : "sidebar"}
-                onChange={(value) => update({ openLinksExternally: value === "external" })}
+                label="Send message"
+                value={sendKey}
+                onChange={(value) => update({ sendKey: value === "enter" ? "enter" : "mod-enter" })}
                 choices={[
-                  { id: "sidebar", name: "Sidebar browser" },
-                  { id: "external", name: "External browser" },
+                  { id: "enter", name: "Enter" },
+                  { id: "mod-enter", name: modifiedEnter },
                 ]}
               />
             </div>
+            <div data-setting="suggest">
+              <SuggestionSettings />
+            </div>
           </section>
-        )}
-        <section
-          className="prefs-section"
-          hidden={
-            !matches(
-              "composer send message keyboard shortcut shift ctrl + enter cmd command",
-              "suggest next prompt suggestions model tab",
-              modifiedEnter,
-            )
-          }
-        >
-          <h2>Composer</h2>
-          <div className="prefs-field">
-            <span>
-              Send message<small>Shift + Enter always adds a new line.</small>
-            </span>
-            <Choices
-              label="Send message"
-              value={sendKey}
-              onChange={(value) => update({ sendKey: value === "enter" ? "enter" : "mod-enter" })}
-              choices={[
-                { id: "enter", name: "Enter" },
-                { id: "mod-enter", name: modifiedEnter },
-              ]}
-            />
+          <div data-setting="dictation">
+            <DictationSettings />
           </div>
-          <SuggestionSettings />
-        </section>
-
-        <div
-          hidden={
-            !matches(
-              "dictation on this device voice microphone speech spoken language recognizer model download",
-            )
-          }
-        >
-          <DictationSettings />
-        </div>
-
-        <section
-          className="prefs-section"
-          hidden={!matches("threads automatically resume interrupted")}
-        >
-          <h2>Threads</h2>
-          <div className="prefs-field">
-            <label htmlFor="auto-resume">
-              Automatically resume interrupted threads
-              <small>
-                When the server restarts, ask the same agent to check progress and continue. This
-                can use additional tokens.
-              </small>
-            </label>
-            <input
-              type="checkbox"
-              id="auto-resume"
-              checked={autoResume}
-              onChange={(event) => update({ autoResume: event.target.checked })}
-            />
-          </div>
-        </section>
-        <section
-          className="prefs-section"
-          hidden={!matches("new threads apply to default provider agent project server override")}
-        >
-          <h2>New threads</h2>
-          <div className="prefs-field">
-            <label htmlFor="project-scope">
-              Apply to<small>Project choices override the server default.</small>
-            </label>
-            <select
-              id="project-scope"
-              value={scope}
-              title={scope || "Server default"}
-              onChange={(event) => setScope(event.target.value)}
-            >
-              <option value="">Server default</option>
-              {projects.map((path) => (
-                <option key={path} value={path}>
-                  {projectIcon(path) && projectIcon(path) + " "}
-                  {projectLabel(path)}
-                  {overrides[path] ? " · " + providerName(overrides[path]) : ""} — {path}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="prefs-field">
-            <label htmlFor="default-provider">
-              Default provider
-              <small>
-                {only
-                  ? "New threads use " + only.name + " while it is the only enabled agent."
-                  : "Existing threads keep their current agent."}
-              </small>
-            </label>
-            <select
-              id="default-provider"
-              disabled={!agents.length}
-              value={agents.length ? (selected ?? "") : ""}
-              onChange={(event) => changeProvider(event.target.value)}
-            >
-              {!agents.length && <option value="">No agents enabled</option>}
-              {!!agents.length && scope && (
-                <option value="">
-                  Inherit {providerName((scope !== fallback && overrides[fallback]) || provider)}
-                </option>
-              )}
-              {!!agents.length && selected && !agents.some((a) => a.id === selected) && (
-                <option value={selected} disabled>
-                  {providerName(selected)} (unavailable)
-                </option>
-              )}
-              {agents
-                .filter((a) => a.enabled || a.id === selected)
-                .map((a) => (
-                  <option key={a.id} value={a.id} disabled={!a.enabled}>
-                    {a.name}
-                    {!a.enabled && " (disabled)"}
-                  </option>
-                ))}
-            </select>
-          </div>
-        </section>
-
-        <div hidden={!matches("projects display name and icon remove reopen")}>
-          <ProjectSettings />
-        </div>
-
+        </>
+      );
+    case "threads":
+      return (
+        <>
+          <DefaultModel />
+          <NewThreadAccess />
+          <section className="prefs-section" data-setting="threads">
+            <h2>Recovery</h2>
+            <div className="prefs-field">
+              <label htmlFor="auto-resume">
+                Automatically resume interrupted threads
+                <small>
+                  After a restart, the same agent checks progress and continues. This uses tokens.
+                </small>
+              </label>
+              <input
+                type="checkbox"
+                id="auto-resume"
+                checked={autoResume}
+                onChange={(event) => update({ autoResume: event.target.checked })}
+              />
+            </div>
+          </section>
+        </>
+      );
+    case "projects":
+      return <ProjectSettings initialProject={project} />;
+    case "providers":
+      return null;
+    case "sharing":
+      return <ContextUnifier />;
+    case "devices":
+      return (
+        <>
+          {host.platform?.managePhones && (
+            <div data-setting="phones">
+              <Phones manage={host.platform.managePhones} />
+            </div>
+          )}
+          {linking && host.platform?.manageHosts && (
+            <div data-setting="hosts">
+              <LinkedHosts manage={host.platform.manageHosts} />
+            </div>
+          )}
+        </>
+      );
+    case "updates":
+      return host.platform?.updates && <UpdateSettings updates={host.platform.updates} />;
+    case "lab":
+      return (
         <section
           className="prefs-section prefs-lab"
-          hidden={!matches("lab experimental", ...labFeatures.map(({ title }) => title))}
-          aria-labelledby="lab"
+          aria-label="Lab"
           aria-describedby="lab-warning lab-scope"
         >
-          <h2 id="lab">Lab</h2>
+          <h2>Experimental features</h2>
           <p id="lab-warning" className="lab-warning">
             <TriangleAlert aria-hidden="true" />
             <span>
-              <strong>These features are experimental.</strong> They may change or stop working.
-              Workflows and scheduled tasks can edit files and use agent credits without you
-              present.
+              <strong>These features are experimental.</strong> Workflows and scheduled tasks can
+              edit files and use agent credits unattended.
             </span>
           </p>
           <p id="lab-scope">
-            These switches affect everyone on this server. Save edits before turning a feature off.
-            Tuki closes it in all windows, keeps saved items and pauses any tasks or triggers it
-            controls. Resume each task or trigger individually.
+            Save edits first. Turning a feature off closes it for everyone on this server. Tuki
+            keeps saved items and pauses related tasks and triggers. Resume each task or trigger
+            individually.
           </p>
           {labFeatures.map(({ setting, title, description }) => (
-            <label key={setting} className="prefs-field">
+            <label data-setting={setting} key={setting} className="prefs-field">
               <span>
                 {title}
                 <small id={setting}>{description}</small>
@@ -453,50 +341,53 @@ export function Settings({ projects }: { projects: string[] }) {
             </label>
           ))}
         </section>
-        <div hidden={!matches("context unifier skills instructions memories sync")}>
-          <ContextUnifier />
-        </div>
-        <div hidden={!matches("backup and restore export import")}>
-          <Backups api={host.platform?.backups} />
-        </div>
-        <div className="prefs-reset" hidden={!matches("reset restore defaults")}>
-          {confirm ? (
-            <>
-              <span>
-                Reset shared settings and project provider overrides? This turns off all Lab
-                features, restores the original Home layout, pauses scheduled tasks and workflow
-                triggers, and turns on browser control and workspace tools for new threads.
-              </span>
-              <button onClick={() => setConfirm(false)}>Cancel</button>
-              <button
-                className="prefs-confirm"
-                onClick={() => {
-                  setFailure(undefined);
-                  reset((error) => setFailure({ field: "reset", message: error.message }));
-                  setScope("");
-                  setConfirm(false);
-                }}
-              >
-                Reset settings
-              </button>
-            </>
-          ) : (
-            <button
-              onClick={() => {
-                setFailure(undefined);
-                setConfirm(true);
-              }}
-            >
-              <RotateCcw />
-              Restore defaults
-            </button>
-          )}
-          {failure?.field === "reset" && <p role="alert">{failure.message}</p>}
-        </div>
-        <p className="settings-empty" role="status">
-          No matching settings
-        </p>
-      </div>
-    </>
-  );
+      );
+    case "backups":
+      return (
+        <>
+          <div data-setting="backup">
+            <Backups api={host.platform?.backups} />
+          </div>
+          <section className="prefs-section" data-setting="reset">
+            <h2>
+              Reset shared settings <small>This server</small>
+            </h2>
+            <div className="prefs-reset">
+              {confirm ? (
+                <>
+                  <span>
+                    Reset shared settings and project model overrides? This turns off all Lab
+                    features, restores the original Home layout, pauses scheduled tasks and workflow
+                    triggers, and turns on browser control and workspace tools for new threads.
+                  </span>
+                  <button onClick={() => setConfirm(false)}>Cancel</button>
+                  <button
+                    className="prefs-confirm"
+                    onClick={() => {
+                      setFailure(undefined);
+                      reset((error) => setFailure({ field: "reset", message: error.message }));
+
+                      setConfirm(false);
+                    }}
+                  >
+                    Reset settings
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={() => {
+                    setFailure(undefined);
+                    setConfirm(true);
+                  }}
+                >
+                  <RotateCcw />
+                  Restore defaults
+                </button>
+              )}
+              {failure?.field === "reset" && <p role="alert">{failure.message}</p>}
+            </div>
+          </section>
+        </>
+      );
+  }
 }

@@ -454,6 +454,7 @@ test("a model picked in Settings suggests the next prompt in every window", asyn
   await composer(desktop).press("Enter");
   await expect(desktop.getByText("Now run the large tests")).toBeVisible();
   await desktop.getByRole("button", { name: "Settings", exact: true }).click();
+  await desktop.getByRole("button", { name: "Chat & dictation", exact: true }).click();
   const setting = desktop.getByLabel(/^Suggest next prompt/);
   await expect(setting).toHaveValue("agent");
   await setting.selectOption({ label: "small" });
@@ -474,6 +475,7 @@ test("a model picked in Settings suggests the next prompt in every window", asyn
   expect(second.text).toBe(offer);
 
   await web.getByRole("button", { name: "Settings", exact: true }).click();
+  await web.getByRole("button", { name: "Chat & dictation", exact: true }).click();
   await expect(web.getByLabel(/^Suggest next prompt/)).toHaveValue(/small/);
   await web.getByLabel(/^Suggest next prompt/).selectOption("off");
   await expect(composer(desktop)).toHaveAttribute("placeholder", /Ask anything/);

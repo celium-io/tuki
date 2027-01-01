@@ -77,6 +77,11 @@ impl Thread {
         let (tx, mut rx) = mpsc::channel(64);
         self.generation += 1;
         let generation = self.generation;
+        // Prepared drafts confirm the default through the same path as the model picker.
+        if let Some(model) = self.initial_model() {
+            self.requested_model = Some(model);
+            self.chat.selected_model = true;
+        }
         self.live = Some(tx);
         self.chat.status = ThreadStatus::Starting;
         self.chat.fields["startingAt"] = json!(now());

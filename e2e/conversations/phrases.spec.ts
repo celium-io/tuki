@@ -10,6 +10,7 @@ const sent = (page: Page, text: string) => page.locator(".message.user").filter(
 
 async function enable(page: Page) {
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
   await page.getByRole("switch", { name: "Pinned phrases" }).click();
   await expect(page.getByRole("switch", { name: "Pinned phrases" })).toBeChecked();
   await page.keyboard.press("Escape");
@@ -234,6 +235,7 @@ test("the original shortcut can become free again without replacing a stale edit
 
 async function enableOff(page: Page) {
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
   await page.getByRole("switch", { name: "Pinned phrases" }).click();
   await expect(page.getByRole("switch", { name: "Pinned phrases" })).not.toBeChecked();
   await page.keyboard.press("Escape");

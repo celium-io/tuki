@@ -131,6 +131,7 @@ test("the shortcut dictates into the focused chat and Escape leaves the agent ru
   await expect(web.getByRole("dialog", { name: "Dictation" })).toHaveCount(0);
   await input(web).focus();
   await web.keyboard.press("Control+Comma");
+  await web.getByRole("button", { name: "Chat & dictation", exact: true }).click();
   await web.keyboard.press(shortcut);
   await web.getByRole("switch", { name: "Dictation on this device" }).click();
   await web.keyboard.press("Escape");
@@ -192,6 +193,7 @@ test("dictation is tidied and spells names from the chat and the user's own word
   await expect(web.getByRole("dialog", { name: "Dictation" })).toHaveCount(0);
 
   await web.keyboard.press("Control+Comma");
+  await web.getByRole("button", { name: "Chat & dictation", exact: true }).click();
   await web.getByRole("textbox", { name: "Your words" }).fill("NoAh");
   await web.getByRole("switch", { name: "Tidy up speech" }).click();
   await web.reload();
