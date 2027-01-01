@@ -1,4 +1,6 @@
+import { useViewerPreferences } from "../preferences/store";
 import { startingFirstSend } from "../model/state";
+import * as Dialog from "@radix-ui/react-dialog";
 import { createStore, useStore } from "zustand";
 import { ReplyLost } from "../platform/platform";
 import {
@@ -22,6 +24,25 @@ import { perHost, useHost } from "../host/host";
 import { editSource, useQueueEdit, useShareNote, type QueueEdit } from "../host/UnsavedEdits";
 import { useDiscard } from "../host/editorDrafts";
 import { destinationName, ThreadDestination, useDestination } from "./ThreadDestination";
+
+export function useQueueDelivery({ id, draft }: Thread, chat: Conversation, side: boolean) {
+  const { messageLinks } = useChatActions();
+  const steerWhileBusy = useViewerPreferences((s) => s.steerWhileBusy);
+  const steerTurn =
+    chat.steerableQueue &&
+    chat.steeringTurn &&
+    !chat.permissions.length &&
+    !side &&
+    !chat.images.length &&
+    !chat.nextModel &&
+    !chat.suggestedDraftId &&
+    draft.length <= 32000 &&
+    !draft.trimStart().startsWith("/") &&
+    !messageLinks(id, draft).length
+      ? chat.steeringTurn
+      : undefined;
+  return { steerTurn, steerWhileBusy };
+}
 
 type Queued = Conversation["queue"][number];
 
@@ -148,12 +169,14 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
   const edit = draft ?? opened;
   const [review, setReview] = useState<string>();
   const [expanded, setExpanded] = useState(false);
+  const [clearing, setClearing] = useState<{ id: string; revision: string; count: number }>();
   const inputId = useId();
   useQueueSelection(inputId, draft);
   const replacing = useEditStart(edit && inputId);
   const { run, pending: running, error, setError } = useCommand(id);
   const pending = running || !!draft?.saving;
-  const locked = pending || !!chat.applyingModel;
+  const hold = chat.steeringReview;
+  const locked = pending || !!chat.applyingModel || !!hold;
   const queue = chat.queue;
   const sending = startingFirstSend(chat);
   if (!queue.length && !edit)
@@ -167,9 +190,48 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
     ) : null;
   const current = edit && queue.find((item) => item.id === edit.id);
   const changed = !current || current.revision !== edit?.revision;
-  const collapsed = queue.length > 3 && !expanded && !edit;
+  const collapsed = queue.length > 3 && !expanded && !edit && !hold;
   const order = queue.map((item) => item.id);
   const first = queue[0]?.delegated ? 1 : 0;
+  const showResume = !busy(chat) && !chat.uncertainPrompt && !hold && !!queue.length;
+  const clearQueue = !sending && !!queue.length && chat.queueRevision && !first && !hold && (
+    <Dialog.Root
+      open={clearing?.id === id}
+      onOpenChange={(open) =>
+        setClearing(open ? { id, revision: chat.queueRevision!, count: queue.length } : undefined)
+      }
+    >
+      <Dialog.Trigger className="text-action queue-toggle" disabled={locked || !!edit}>
+        Clear queue
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade approval-shade" />
+        <Dialog.Content className="dialog approval-review">
+          <Dialog.Title>Clear queue?</Dialog.Title>
+          <Dialog.Description>
+            {clearing?.revision === chat.queueRevision
+              ? "Remove all waiting messages and their files for everyone? The current turn and draft will stay as they are."
+              : "The queue changed. Close this dialog and review the messages again."}
+          </Dialog.Description>
+          <div className="row">
+            <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+            <button
+              className="soft-btn"
+              disabled={locked || clearing?.revision !== chat.queueRevision}
+              onClick={() => {
+                if (clearing)
+                  void run({ type: "clearQueue", revision: clearing.revision }).then(() =>
+                    setClearing(undefined),
+                  );
+              }}
+            >
+              Remove {clearing?.count} {clearing?.count === 1 ? "message" : "messages"}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
   function close() {
     setOpened(undefined);
     write(undefined, draft);
@@ -181,7 +243,40 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
       data-sending={sending || undefined}
       aria-label={sending ? "Sending message" : "Queued messages"}
     >
-      {queue.length > 3 && (
+      {hold && (
+        <div className="queue-delivery" role="status">
+          {hold.pending ? (
+            "Checking delivery. The queue will wait for this turn to finish."
+          ) : (
+            <>
+              <span>
+                Delivery of message {queue.findIndex((item) => item.id === hold.id) + 1} is
+                uncertain. Check the agent's work before sending it again.
+              </span>
+              <button
+                className="soft-btn"
+                disabled={pending}
+                onClick={() =>
+                  run({ type: "resolveSteering", ticket: hold.ticket, decision: "discard" })
+                }
+              >
+                Remove from queue
+              </button>
+              <button
+                className="soft-btn"
+                disabled={pending}
+                onClick={() =>
+                  run({ type: "resolveSteering", ticket: hold.ticket, decision: "keepPaused" })
+                }
+              >
+                Keep paused
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {!showResume && clearQueue}
+      {queue.length > 3 && !hold && (
         <button
           className="text-action queue-toggle"
           aria-expanded={expanded || !!edit}
@@ -199,6 +294,7 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
         const disabled = locked || !!edit || item.delegated;
         const model = item.nextModel && queuedModel(item.nextModel, chat.options);
         const open = review === item.id;
+        const turn = chat.steerableQueue?.includes(item.id) ? chat.steeringTurn : undefined;
         const files = item.images?.map(fileName).join(", ");
         const suffix =
           queue.length > 1 && !collapsed ? ", " + (index + 1) + (files ? ", " + files : "") : "";
@@ -224,6 +320,24 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
                 </small>
               )}
               <div className="queue-actions">
+                {!!turn && (
+                  <button
+                    type="button"
+                    className="text-action queue-now"
+                    disabled={disabled}
+                    aria-label={"Send now" + suffix}
+                    onClick={() =>
+                      run({
+                        type: "steerQueued",
+                        turnId: turn,
+                        id: item.id,
+                        revision: item.revision ?? null,
+                      })
+                    }
+                  >
+                    Send now
+                  </button>
+                )}
                 <button
                   className="icon"
                   title="Edit queued prompt"
@@ -288,6 +402,13 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
               <div className="queue-details" ref={revealReview}>
                 <div dir="auto">{item.text}</div>
                 <QueueFiles images={item.images} />
+                {busy(chat) && !turn && !hold && (
+                  <small>
+                    {chat.steeringTurn
+                      ? "Only plain text for the current model can be sent now."
+                      : "The agent can't take a direction right now. This message will wait."}
+                  </small>
+                )}
               </div>
             )}
           </div>
@@ -358,7 +479,7 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
         </div>
       )}
       {error && <small role="alert">{error}</small>}
-      {!busy(chat) && !chat.uncertainPrompt && !!queue.length && (
+      {showResume && (
         <ResumeQueueButton
           threadId={id}
           disabled={pending || !!edit}
@@ -371,6 +492,7 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
           }}
         />
       )}
+      {showResume && clearQueue}
     </section>
   );
 }

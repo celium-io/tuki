@@ -181,7 +181,16 @@ export const PhoneSignInRequired = meta.story({
     await expect(await canvas.findByText(signIn.text)).toBeVisible();
     await expect(canvas.getByText(/Sign in on the computer running Tuki/)).toBeVisible();
     await expect(canvas.queryByRole("button", { name: /^Sign in/ })).toBeNull();
-    await expect(canvas.getByRole("button", { name: "Resume queue" })).toBeEnabled();
+    const resume = canvas.getByRole("button", { name: "Resume queue" });
+    const clear = canvas.getByRole("button", { name: "Clear queue" });
+    await expect(resume).toBeEnabled();
+    await expect(clear).toBeVisible();
+    await expect(clear.getBoundingClientRect().top).toBeLessThan(
+      resume.getBoundingClientRect().bottom,
+    );
+    await expect(clear.getBoundingClientRect().bottom).toBeGreaterThan(
+      resume.getBoundingClientRect().top,
+    );
   },
 });
 

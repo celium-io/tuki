@@ -189,6 +189,18 @@ export const SearchSettings = meta.story({
     const input = canvas.getByRole("searchbox", { name: "Search settings" });
     await userEvent.type(input, "zzzz");
     await expect(canvas.getByText("No matching settings")).toBeVisible();
+    await userEvent.clear(input);
+    await userEvent.type(input, "steer");
+    await userEvent.click(canvas.getByRole("button", { name: /While the agent works/ }));
+    const delivery = within(canvas.getByRole("group", { name: "While the agent works" }));
+    const queue = delivery.getByRole("button", { name: "Queue" });
+    const steer = delivery.getByRole("button", { name: "Steer" });
+    await expect(queue).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(steer);
+    await expect(steer).toHaveAttribute("aria-pressed", "true");
+    await expect(canvas.getByText(/to queue instead/)).toBeVisible();
+    await userEvent.click(queue);
+    await expect(canvas.getByText(/to steer when available/)).toBeVisible();
     for (const [query, name] of [
       ["Tuki", "Theme"],
       ["Ctrl + Enter", "Send message"],
