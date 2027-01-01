@@ -14,7 +14,6 @@ import { useState, useEffect, useSyncExternalStore } from "react";
 import { usePreferences } from "./store";
 import { ProjectSettings } from "./ProjectSettings";
 import { DefaultModel } from "./DefaultModel";
-import { NewThreadAccess } from "./AgentAccess";
 import type { SettingsPage } from "./settingsPages";
 import { useChats } from "../chat/state";
 import { keyLabel } from "../platform/keys";
@@ -373,7 +372,6 @@ export function Settings({
       return (
         <>
           <DefaultModel />
-          <NewThreadAccess />
           <section className="prefs-section" data-setting="threads">
             <h2>Recovery</h2>
             <div className="prefs-field">

@@ -164,35 +164,56 @@
 .prefs-reset [role="alert"] {
   color: var(--orange);
 }
-.prefs-body:has(.agent-access) {
-  container-type: inline-size;
-}
 .agent-access {
+  container-type: inline-size;
   overflow-wrap: anywhere;
-  margin-top: 12px;
 }
-.prefs-section + .access-scopes {
+.agent-access section + section {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
   margin-top: 18px;
 }
-.access-scopes .prefs-section {
+.agent-access label {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 40px;
+  cursor: pointer;
+}
+.agent-access label[data-setting] {
+  grid-template-columns: 1fr auto;
+  margin-top: 6px;
+}
+.agent-access input {
   margin: 0;
-  display: flex;
-  flex-direction: column;
+  cursor: pointer;
 }
-.access-scopes .access-choices {
-  order: 1;
+.agent-access [role="radiogroup"] {
+  margin-block: 8px;
 }
-.access-scopes :is(p, small) {
-  font-size: 12px;
+.agent-access [role="radiogroup"] label {
+  grid-template-columns: auto 90px 1fr;
 }
-.access-scopes p,
-.access-scopes .prefs-section > small {
-  order: 2;
+.agent-access span {
+  color: var(--muted);
+  font-weight: 400;
 }
-.agent-access .prefs-field {
-  margin-top: 12px;
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
+.agent-access summary {
+  font-size: 13px;
+  cursor: pointer;
+  padding-block: 8px;
+}
+@container (width < 470px) {
+  .agent-access [role="radiogroup"] label {
+    grid-template-columns: auto 1fr;
+    row-gap: 2px;
+    padding-block: 6px;
+  }
+  .agent-access span {
+    grid-column: 2;
+  }
 }
 .idle-agents {
   margin-top: 8px;
@@ -209,12 +230,6 @@
   max-height: 12rem;
   overflow: auto;
   padding-inline-start: 20px;
-}
-@container (width < 520px) {
-  .agent-access .prefs-field {
-    flex-wrap: wrap;
-    gap: 10px;
-  }
 }
 .access-choices,
 .access-choices label {
@@ -663,6 +678,8 @@
   .settings-back,
   .settings-hit,
   .project-display button,
+  .agent-access label,
+  .agent-access summary,
   .settings-shell .access-choices label {
     min-height: var(--touch);
   }
@@ -684,10 +701,7 @@
 }
 
 .agent-access p + p {
-  margin-top: 4px;
-}
-.agent-access .access-choices {
-  margin-block: 2px;
+  margin-top: 10px;
 }
 .agent-access h2 small,
 .settings-shell h2 small {

@@ -187,7 +187,7 @@ impl Caller {
             || thread.chat.status != ThreadStatus::Working
         {
             return Err(
-                "Workspace tools require an active turn and permission in [Permissions](#settings/permissions)."
+                "Workspace tools require an active turn and permission in Thread details under Agent access."
                     .into(),
             );
         }

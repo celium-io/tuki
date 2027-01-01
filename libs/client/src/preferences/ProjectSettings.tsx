@@ -5,7 +5,7 @@ import { useChatActions } from "../chat/store";
 import { Folder } from "lucide-react";
 import { useState } from "react";
 import type { ProjectFolder } from "@tuki/protocol";
-import { primaryRoot, useChats } from "../chat/state";
+import { useChats } from "../chat/state";
 import { usePreferences } from "./store";
 import { useHost } from "../host/host";
 
@@ -40,12 +40,9 @@ export function ProjectSettings({ initialProject }: { initialProject?: string })
   const removed = usePreferences((s) => s.removedProjects);
   const [error, setError] = useState("");
   const folders = useChats((s) => s.projectFolders);
-  const active = useChats((s) => s.threads[s.selected]?.workspace);
   const [selected, setSelected] = useState(initialProject);
   const projects = folders?.filter((f): f is Project => f.primary && f.id !== null) ?? [];
-  const root = primaryRoot(folders, active ?? "");
-  const project =
-    projects.find((p) => p.id === selected) ?? projects.find((p) => p.root === root) ?? projects[0];
+  const project = projects.find((p) => p.id === selected) ?? projects[0];
   return (
     <section className="prefs-section" aria-label="Projects">
       <h2>Project details</h2>

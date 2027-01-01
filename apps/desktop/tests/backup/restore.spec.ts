@@ -159,7 +159,8 @@ test("backup review, daily copies and an isolated restore through native dialogs
     await viewer.keyboard.press("Control+,");
     await viewer.getByRole("button", { name: "Backups & reset", exact: true }).click();
     await expect(viewer.getByRole("checkbox", { name: /Daily local backup/ })).not.toBeChecked();
-    await viewer.getByRole("button", { name: "Permissions" }).click();
+    await viewer.keyboard.press("Escape");
+    await viewer.getByRole("button", { name: "Open thread sidebar" }).click();
     await expect(viewer.getByLabel("Workspace tools for this session")).toBeDisabled();
   } finally {
     await copy.close();

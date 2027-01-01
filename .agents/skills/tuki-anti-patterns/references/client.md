@@ -38,6 +38,12 @@ A custom comparator ignores a changed callback or an unstable object defeats eve
 
 Every streamed token rebuilds all rows or search sees only mounted messages. Virtualize the visible range and keep full-history search independent. In the [10,000-message journey](../../../../e2e/conversations/transcript.spec.ts), check row count, typing latency, older hits and scroll position after reconnect. [Windowing](https://web.dev/articles/virtualize-long-lists-react-window) · [Long tasks](https://web.dev/articles/optimize-long-tasks)
 
+### Selected thread in global settings
+
+A settings page once changed the open conversation's permissions. Reusing its account dialog also exposed **Resume queue** and session provider controls. Keep live actions and failures in the thread. Pass only the account and a working directory to sign-in from Settings. Check the [account story](../../../../libs/client/src/preferences/AgentManagement.stories.tsx) with a paused queue.
+
+Switching threads also changed the available default models, suggestion choices and selected project. Use account choices without live values, keep suggestion errors beside the affected thread and let users choose a project explicitly. Check [catalog replacement](../../../../libs/client/src/transport/transport.test.ts) and [project navigation](../../../../e2e/settings/project-display.spec.ts). Open Settings with a different thread and without a session. Verify the same choices, destination and saved defaults. [Settings guidance](https://developer.apple.com/design/human-interface-guidelines/settings)
+
 ### Layout-dependent permissions
 
 An overflow menu drops a permitted action or grants it just because the window grew. Derive actions from capability and adapt their placement. Compare desktop, phone and narrow split with the same grant, then revoke it in [workspace tests](../../../../apps/server/tests/integration/pairing/phones-workspace.test.ts). [Authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) · [Client enforcement](https://cwe.mitre.org/data/definitions/602.html)

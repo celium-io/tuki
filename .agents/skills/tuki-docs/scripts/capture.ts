@@ -698,11 +698,15 @@ const fixtures: Record<string, Fixture> = {
     crop: ".message-review",
     width: 680,
   },
+  "permission-defaults": {
+    story: "workspace-client--global-permissions",
+    crop: ".prefs-body",
+    width: 760,
+  },
   "workspace-tools": {
     story: "workspace-client--revoke-workspace-tools",
-    crop: ".prefs-body",
-    width: 680,
-    prepare: (page) => page.addStyleTag({ path: "libs/client/src/preferences/preferences.css" }),
+    crop: ".thread-details",
+    width: 420,
   },
   "prompt-tools": {
     story: "workspace-prompt-tools--file-suggestions",

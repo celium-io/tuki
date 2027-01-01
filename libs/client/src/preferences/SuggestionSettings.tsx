@@ -3,8 +3,7 @@ import type { PromptSuggestions } from "@tuki/protocol";
 import { localAgent } from "../platform/agentRegistry";
 import { useAgents, useProviderName } from "../agents/agents";
 import { aliasTarget, displayName, modelRank, smallModel } from "../chat/modelChoices";
-import { useModelPreviews } from "../chat/modelPreviews";
-import { useChats } from "../chat/state";
+import { previewFor, useModelPreviews } from "../chat/modelPreviews";
 import { usePreferences } from "./store";
 
 function optionValue(choice: PromptSuggestions) {
@@ -15,15 +14,11 @@ function optionValue(choice: PromptSuggestions) {
 
 function useSuggestionModels() {
   const agents = useAgents((state) => state.all);
-  const previews = useModelPreviews((state) => state.data?.providers);
-  const provider = useChats((state) => state.threads[state.selected]?.provider);
-  const options = useChats((state) => state.chats[state.selected]?.options);
+  const previews = useModelPreviews((state) => state.catalog);
   return agents
     .filter((agent) => agent.enabled && localAgent(agent.id) !== undefined)
     .map((agent) => {
-      // A connected agent reports its own list and gets no separate preview.
-      const live = agent.id === provider ? options : undefined;
-      const source = live?.some((o) => o.id === "model") ? live : previews?.[agent.id]?.options;
+      const source = previewFor(previews, agent);
       const choices = source?.find((o) => o.id === "model")?.choices ?? [];
       const models = choices
         .filter((choice) => !aliasTarget(choices, choice))
@@ -68,7 +63,6 @@ function SuggestionChoice({
   const providerName = useProviderName();
   const choice = usePreferences((state) => state[setting]);
   const update = usePreferences((state) => state.update);
-  const failed = useChats((state) => !!state.chats[state.selected]?.suggestionFailed);
   const [error, setError] = useState("");
   const choices: PromptSuggestions[] = [
     { mode: "off" },
@@ -99,12 +93,6 @@ function SuggestionChoice({
             API key.
           </small>
         )}
-        {!git && failed && choice.mode === "model" && (
-          <small role="status">
-            The last suggestion failed. Check that {providerName(choice.provider)} is signed in and
-            up to date, or pick another model.
-          </small>
-        )}
         {error && <small role="alert">{error}</small>}
       </label>
       <select id={setting} value={selected} onChange={(event) => change(event.target.value)}>
@@ -123,7 +111,7 @@ function SuggestionChoice({
                 {small && " (recommended)"}
               </option>
             ))}
-            {!models.length && <option disabled>Open a thread to load models</option>}
+            {!models.length && <option disabled>No models reported yet</option>}
           </optgroup>
         ))}
       </select>

@@ -10,7 +10,11 @@ import { useChatActions, useChats } from "./store";
 import { useHost } from "../host/host";
 import { useProviderName } from "../agents/agents";
 
-export function AgentAccount({ thread, close }: { thread: Thread; close: () => void }) {
+type AccountTarget = { thread: Thread } | { provider: string; workspace: string };
+export function AgentAccount(props: AccountTarget & { close: () => void }) {
+  const { close } = props;
+  const thread = "thread" in props ? props.thread : undefined;
+  const { provider, workspace } = "thread" in props ? props.thread : props;
   const host = useHost();
   const providerName = useProviderName();
   const [account, setAccount] = useState<Account>();
@@ -26,10 +30,9 @@ export function AgentAccount({ thread, close }: { thread: Thread; close: () => v
   const [error, setError] = useState("");
   const [login, setLogin] = useState<string>();
   const [confirm, setConfirm] = useState(false);
-  const { provider, workspace } = thread;
   const { resumeQueue } = useChatActions();
   const queueRevision = useChats((s) => {
-    const chat = s.chats[thread.id];
+    const chat = thread && s.chats[thread.id];
     return chat?.status === "idle" && chat.paused && !chat.uncertainPrompt
       ? chat.queueRevision
       : undefined;
@@ -83,7 +86,7 @@ export function AgentAccount({ thread, close }: { thread: Thread; close: () => v
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
         <Dialog.Content className={login ? "dialog login-dialog" : "dialog agent-sessions"}>
-          <Dialog.Title>{providerName(thread.provider)} account</Dialog.Title>
+          <Dialog.Title>{providerName(provider)} account</Dialog.Title>
           <Dialog.Description>
             Authentication is managed by the agent and can affect other apps using this account.
           </Dialog.Description>
@@ -110,12 +113,12 @@ export function AgentAccount({ thread, close }: { thread: Thread; close: () => v
                     : account?.state.replaceAll("_", " ")) ||
                   "Contacting agent..."}
               </p>
-              {signedIn && queueRevision && reviewed !== queueRevision && (
+              {thread && signedIn && queueRevision && reviewed !== queueRevision && (
                 <p role="alert">
                   The queue changed. Close this dialog to review it before resuming.
                 </p>
               )}
-              {signedIn && queueRevision && reviewed === queueRevision && (
+              {thread && signedIn && queueRevision && reviewed === queueRevision && (
                 <p>
                   <ResumeQueueButton
                     threadId={thread.id}
@@ -155,7 +158,7 @@ export function AgentAccount({ thread, close }: { thread: Thread; close: () => v
                     with the provider.
                   </p>
                 )}
-              {thread.sessionId && (
+              {thread?.sessionId && (
                 <ModelProviders
                   key={JSON.stringify([thread.id, thread.sessionId])}
                   thread={thread}

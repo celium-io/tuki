@@ -31,7 +31,7 @@ Under **Apply to**, choose **Server default** or a project. Set **Default model*
 
 Existing threads keep their model. If the selected agent is disabled, Tuki tries the folder's most recent available agent, then the first enabled agent. If the agent is available but can't confirm a model, choose another before sending.
 
-<GuideShot src="/images/settings.png" width={1920} height={1440} alt="Threads settings with Mini selected for the Atlas project" />
+<GuideShot src="/images/settings.png" width={1920} height={1272} alt="Threads settings with Mini selected for the Atlas project" />
 
 ## Change a project’s display name and icon
 
@@ -83,7 +83,9 @@ Under **Context sharing**, choose **Review contexts** to [share selected skills,
 
 ## Agent access and speech
 
-Under **Permissions**, check [workspace tools and browser control](/agents/permissions#allow-workspace-tools) for this session. Set defaults for new threads under **Threads**.
+Under **Permissions**, set [workspace tools and browser control](/agents/permissions#allow-workspace-tools) for new threads across all projects. For an existing conversation, open **Thread details → Agent access**. [Agent messages](/agents/permissions#control-agent-messages) applies to all agents on the host.
+
+<GuideShot src="/images/permission-defaults.png" width={1520} height={1286} alt="Permissions with both new thread defaults enabled and On request selected for agent messages." />
 
 Under **Chat & dictation**, turn **Dictation on this device** off to hide the microphone. In the Windows desktop app, you can also [choose a recognizer](/guides/dictation#choose-how-it-listens) and [add your own words](/guides/dictation#teach-it-your-words).
 

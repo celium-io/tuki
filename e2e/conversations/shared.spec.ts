@@ -613,26 +613,14 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     ).toBeVisible();
     for (const viewer of [desktop, web]) {
       await viewer.keyboard.press("Control+Comma");
-      for (const scope of ["New threads", "This session"]) {
-        await viewer
-          .getByRole("button", {
-            name: scope === "New threads" ? "Threads" : "Permissions",
-            exact: true,
-          })
-          .click();
-        const group = viewer
-          .locator(".prefs-section")
-          .filter({ has: viewer.getByRole("heading", { name: scope }) })
-          .last();
-        await expect(group.getByRole("checkbox")).toHaveCount(2);
-        for (const tool of ["Browser control", "Workspace tools"])
-          await expect(
-            group.getByRole("checkbox", {
-              name: tool + " for " + scope.toLowerCase(),
-              exact: true,
-            }),
-          ).toBeVisible();
-      }
+      await viewer.getByRole("button", { name: "Threads", exact: true }).click();
+      await expect(viewer.getByLabel(/for new threads/)).toHaveCount(0);
+      await viewer.getByRole("button", { name: "Permissions", exact: true }).click();
+      await expect(viewer.getByLabel(/for this session/)).toHaveCount(0);
+      for (const tool of ["Browser control", "Workspace tools"])
+        await expect(viewer.getByRole("switch", { name: tool + " for new threads" })).toBeChecked();
+      await viewer.keyboard.press("Escape");
+      await viewer.getByRole("button", { name: "Open thread sidebar" }).click();
     }
     const tools = web.getByLabel("Workspace tools for this session");
     const localTools = desktop.getByLabel("Workspace tools for this session");
@@ -644,16 +632,19 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await expect(localTools).not.toBeChecked();
     await tools.click();
     await expect(localTools).toBeChecked();
-    for (const viewer of [desktop, web])
-      await viewer.getByRole("button", { name: "Threads", exact: true }).click();
+    for (const viewer of [desktop, web]) {
+      await viewer.keyboard.press("Control+Comma");
+      await viewer.getByRole("button", { name: "Permissions", exact: true }).click();
+    }
     const defaults = web.getByLabel("Workspace tools for new threads");
     await expect(defaults).toBeChecked();
     await defaults.click();
     await expect(desktop.getByLabel("Workspace tools for new threads")).not.toBeChecked();
-    await desktop.getByRole("button", { name: "Permissions", exact: true }).click();
-    await expect(localTools).toBeChecked();
-    await desktop.keyboard.press("Escape");
-    await web.keyboard.press("Escape");
+    for (const viewer of [desktop, web]) {
+      await viewer.keyboard.press("Escape");
+      await expect(viewer.getByLabel("Workspace tools for this session")).toBeChecked();
+      await viewer.getByRole("button", { name: "Close thread sidebar" }).click();
+    }
     await prompt(desktop).fill(
       "tuki:" +
         JSON.stringify({
@@ -721,10 +712,11 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await expect(fresh.locator("html")).toHaveAttribute("data-theme", "lagoon");
     await fresh.keyboard.press("Control+Comma");
     await fresh.getByRole("button", { name: "Permissions" }).click();
-    await expect(fresh.getByLabel("Workspace tools for this session")).toBeDisabled();
-    await fresh.getByRole("button", { name: "Threads", exact: true }).click();
+    await expect(fresh.getByLabel("Workspace tools for this session")).toHaveCount(0);
     await expect(fresh.getByLabel("Workspace tools for new threads")).not.toBeChecked();
     await fresh.keyboard.press("Escape");
+    await fresh.getByRole("button", { name: "Open thread sidebar" }).click();
+    await expect(fresh.getByLabel("Workspace tools for this session")).toBeDisabled();
     await expect(fresh.getByText("Permission: once")).toHaveCount(1);
     await expect(fresh.getByText("Received: continue here")).toHaveCount(1);
     await expect(fresh.getByRole("button", { name: "Select model" })).toHaveAccessibleName(/Codex/);

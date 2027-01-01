@@ -65,12 +65,12 @@ test("MCP controls only the agent's own tabs and revocation cancels a pending re
   try {
     await page.keyboard.press("Control+t");
     await expect(page.getByLabel("Browser address")).toBeVisible();
-    await page.keyboard.press("Control+Comma");
-    await button("Permissions").click();
+    await button("Add tab").click();
+    await page.getByRole("menuitem", { name: "Thread details" }).click();
     const access = page.getByLabel("Browser control for this session");
     await access.click();
     await expect(access).toBeChecked();
-    await page.keyboard.press("Escape");
+    await page.getByRole("tab", { name: "Browser", exact: true }).click();
     const address = page.getByLabel("Browser address");
     await address.fill(url + "/mine");
     await address.press("Enter");
@@ -96,11 +96,10 @@ test("MCP controls only the agent's own tabs and revocation cancels a pending re
     await expect(agentTabs).toHaveCount(2);
     await agentTabs.last().click();
     await expect(page.getByLabel("Browser address")).toHaveValue(url + "/hold");
-    await page.keyboard.press("Control+Comma");
-    await button("Permissions").click();
+    await page.getByRole("tab", { name: "Thread details" }).click();
     await access.click();
     await expect(access).not.toBeChecked();
-    await page.keyboard.press("Escape");
+    await page.getByRole("tab", { name: "Browser", exact: true }).click();
     await expect(page.getByText("Snapshot denied")).toBeVisible();
     await button("Stop loading").click();
   } finally {

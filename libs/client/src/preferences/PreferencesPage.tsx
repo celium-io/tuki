@@ -114,7 +114,6 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
   const host = useHost();
   const platform = host.platform;
   const linking = useChats((s) => !!s.hosts);
-  const session = useChats((s) => !!s.chats[s.selected] && !!s.threads[s.selected]);
   const themes = usePreferences((s) => s.customThemes);
   const [query, setQuery] = useState("");
   const [destination, setDestination] = useState<Destination>();
@@ -281,24 +280,12 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
     ...[
       ["Browser control", "browser"],
       ["Workspace tools", "tools"],
-    ].flatMap(([label, id]) => [
-      ...(session
-        ? [
-            {
-              page: "permissions" as const,
-              label: label + " · This session",
-              target: id + "-session",
-              terms: "agent access",
-            },
-          ]
-        : []),
-      {
-        page: "threads" as const,
-        label: label + " · New threads",
-        target: id + "-default",
-        terms: "agent access default",
-      },
-    ]),
+    ].map(([label, id]) => ({
+      page: "permissions" as const,
+      label: label + " · New threads",
+      target: id + "-default",
+      terms: "agent access default permissions",
+    })),
     {
       page: "permissions",
       label: "Agent messages",

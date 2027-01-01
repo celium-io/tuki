@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { IdleAgentReview } from "@tuki/protocol";
 import { useHost } from "../host/host";
-import { useChats, useChatActions } from "../chat/store";
 import { usePreferences } from "./store";
 
 export function IdleAgents() {
@@ -79,133 +78,94 @@ export function IdleAgents() {
 }
 
 export function AgentAccess() {
-  const { setBrowserAccess, setWorkspaceTools } = useChatActions();
-  const { agentMessages, labScheduledTasks, update } = usePreferences();
-  const thread = useChats((s) => s.threads[s.selected]);
-  const chat = useChats((s) => s.chats[s.selected]);
-  const grant = chat?.workspaceTools ?? chat?.pendingWorkspaceTools;
+  const { agentMessages, defaultBrowserAccess, defaultWorkspaceTools, update } = usePreferences();
   return (
-    <section className="prefs-section agent-access">
-      <div className="access-scopes">
-        {thread && chat && (
-          <section className="prefs-section">
-            <h2>
-              This session{" "}
-              <small>
-                <bdi>{thread.title}</bdi>
-              </small>
-            </h2>
-            <p>Shared by all viewers until the agent disconnects.</p>
-            <div className="access-choices">
-              <label data-setting="browser-session">
-                <input
-                  type="checkbox"
-                  aria-label="Browser control for this session"
-                  checked={chat.browserAccess}
-                  disabled={thread.archived}
-                  onChange={(e) => void setBrowserAccess(thread.id, e.target.checked)}
-                />{" "}
-                Browser control
-              </label>
-              <label data-setting="tools-session">
-                <input
-                  type="checkbox"
-                  aria-label="Workspace tools for this session"
-                  checked={grant?.enabled ?? false}
-                  disabled={!grant || thread.archived}
-                  onChange={(e) => {
-                    if (grant) setWorkspaceTools(thread.id, grant.revision, e.target.checked);
-                  }}
-                />{" "}
-                Workspace tools
-              </label>
-            </div>
-
-            <small>
-              {chat.workspaceTools
-                ? "Connected to Tuki’s MCP server."
-                : chat.pendingWorkspaceTools
-                  ? "Tools work only if the agent connects to Tuki’s MCP server."
-                  : "Connect an agent with Tuki MCP support to use workspace tools."}
-            </small>
-          </section>
-        )}
-      </div>
-      <section className="prefs-section">
-        <h2>What agents can do</h2>
+    <div className="agent-access">
+      <section>
+        <h2>Defaults for new threads</h2>
         <p>
-          <strong>Browser control</strong> lets agents use websites and local services in separate
-          tabs.
+          Applies to new main threads you create in any project. Existing threads stay unchanged.
         </p>
-        <p>
-          <strong>Workspace tools</strong> let agents manage projects, settings,{" "}
-          {labScheduledTasks && "schedules, "}and worktrees, read threads, edit queues, send
-          messages and attachments, read GitHub data and launch agents. GitHub changes and
-          credential requests still need approval.
+        <label data-setting="browser-default">
+          Browser control
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label="Browser control for new threads"
+            aria-describedby="browser-default-help"
+            checked={defaultBrowserAccess}
+            onChange={(e) => update({ defaultBrowserAccess: e.target.checked })}
+          />
+        </label>
+        <p id="browser-default-help">
+          Let agents open websites and local services in separate tabs, fill forms and upload
+          project files. When off, agents can still preview pages they create in Tuki.
         </p>
-        <p>
-          Your agent may still ask for approval to start a task or wait for results. Revoking access
-          leaves running tasks and saved schedules in place.
+        <label data-setting="tools-default">
+          Workspace tools
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label="Workspace tools for new threads"
+            aria-describedby="tools-default-help"
+            checked={defaultWorkspaceTools}
+            onChange={(e) => update({ defaultWorkspaceTools: e.target.checked })}
+          />
+        </label>
+        <p id="tools-default-help">
+          Let agents read other chats in the same folder, change shared settings and start tasks.
+          GitHub changes and credential requests still need approval.
         </p>
+        <p>Handoffs, delegated tasks and automated runs start with both off.</p>
       </section>
-      <div data-setting="messages" className="prefs-field" role="group" aria-label="Agent messages">
-        <span>
-          Agent messages
-          <small>
-            Let agents start turns in existing threads on this host. On request lets you review each
-            message before sending.
-          </small>
-          <small>Delegations, task results and notices always work.</small>
-        </span>
-        <div className="access-choices">
-          {(["off", "onRequest", "automatic"] as const).map((mode) => (
+      <section data-setting="messages">
+        <h2>
+          Agent messages <small>All agents on this host</small>
+        </h2>
+        <p id="messages-help">
+          When can an agent with workspace access send a message like “Review this fix” to start
+          work in another existing thread?
+        </p>
+        <div role="radiogroup" aria-label="Agent messages" aria-describedby="messages-help">
+          {(
+            [
+              ["off", "Off", "Block these messages, including follow-ups to delegated tasks."],
+              ["onRequest", "On request", "Ask before sending each message. This is the default."],
+              ["automatic", "Automatic", "Send without asking when the destination is eligible."],
+            ] as const
+          ).map(([mode, label, help]) => (
             <label key={mode}>
               <input
                 type="radio"
                 name="agent-messages"
+                aria-label={label}
+                aria-describedby={"message-" + mode}
                 checked={agentMessages === mode}
                 onChange={() => update({ agentMessages: mode })}
               />
-              {{ off: "Off", onRequest: "On request", automatic: "Automatic" }[mode]}
+              {label}
+              <span id={"message-" + mode}>{help}</span>
             </label>
           ))}
         </div>
-      </div>
-    </section>
-  );
-}
-
-export function NewThreadAccess() {
-  const { defaultBrowserAccess, defaultWorkspaceTools, update } = usePreferences();
-  return (
-    <div className="access-scopes">
-      {" "}
-      <section className="prefs-section">
-        <h2>
-          Permissions for new threads <small>All projects</small>
-        </h2>
-        <p>Handoffs, delegated tasks and automated runs start with both permissions off.</p>
-        <div className="access-choices">
-          <label data-setting="browser-default">
-            <input
-              type="checkbox"
-              aria-label="Browser control for new threads"
-              checked={defaultBrowserAccess}
-              onChange={(e) => update({ defaultBrowserAccess: e.target.checked })}
-            />{" "}
-            Browser control
-          </label>
-          <label data-setting="tools-default">
-            <input
-              type="checkbox"
-              aria-label="Workspace tools for new threads"
-              checked={defaultWorkspaceTools}
-              onChange={(e) => update({ defaultWorkspaceTools: e.target.checked })}
-            />{" "}
-            Workspace tools
-          </label>
-        </div>
+        <p>New delegations, task results and notices still work in every mode.</p>
+        <details>
+          <summary>Which threads can receive messages?</summary>
+          <p>
+            The agent must already have access. The thread must be idle, with an empty queue, no
+            extra permissions and no custom setup. Changing this setting cancels pending requests.
+            Work already started can finish.
+          </p>
+        </details>
       </section>
+      <details>
+        <summary>Where do I change access for an existing thread?</summary>
+        <p>
+          Use <strong>Thread details → Agent access</strong> for browser and workspace access. For
+          command and file approvals, open the model picker beside Send and choose{" "}
+          <strong>Approvals</strong> if available.
+        </p>
+      </details>
     </div>
   );
 }

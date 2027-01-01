@@ -33,12 +33,11 @@ for (const mode of ["native", "headless"]) {
     workspace,
   }) => {
     const desktop = await workspace.open(peer, { TUKI_BROWSER_HOST: mode });
-    await desktop.keyboard.press("Control+Comma");
-    await desktop.getByRole("button", { name: "Permissions" }).click();
+    await desktop.getByRole("button", { name: "Open thread sidebar" }).click();
     const control = desktop.getByLabel("Browser control for this session");
     await control.click();
     await expect(control).toBeChecked();
-    await desktop.keyboard.press("Escape");
+    await desktop.getByRole("button", { name: "Close thread sidebar" }).click();
     await localPage(async (url) => {
       await send(desktop, "wait on page " + url);
       await expect(desktop.getByText("Waiting for the page", { exact: true })).toBeVisible();

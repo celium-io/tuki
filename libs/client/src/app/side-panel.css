@@ -203,6 +203,30 @@
 .thread-details p {
   margin: 4px 0;
 }
+.thread-access label,
+.thread-access summary {
+  cursor: pointer;
+  min-height: 32px;
+  align-content: center;
+}
+.thread-access label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.thread-access input {
+  margin: 0;
+}
+.thread-access [role="status"] {
+  color: var(--fg);
+}
+@media (pointer: coarse) {
+  .thread-access label,
+  .thread-access summary {
+    min-height: var(--touch);
+  }
+}
 .detail-link {
   width: calc(100% + 16px);
   display: flex;
