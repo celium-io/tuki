@@ -72,6 +72,7 @@ type WaitingWorkflow = ReturnType<typeof waitingWorkflows>[number];
 interface SidebarProps {
   folds?: readonly [string[], (next: string[]) => void];
   view?: WorkspaceView;
+  onProjectSettings?: (id: string) => void;
   onActivity?: (id: string) => void;
   onChat?: () => void;
   onOpenProject: () => void;
@@ -544,6 +545,7 @@ export const Sidebar = memo(function Sidebar({
   onNewProject,
   onOpenProject,
   onActivity,
+  onProjectSettings,
   onClose,
   onPage,
   onSearch,
@@ -717,6 +719,12 @@ export const Sidebar = memo(function Sidebar({
                           <Menu.Item onSelect={() => setResources(id)}>
                             <Link2 />
                             Linked resources
+                          </Menu.Item>
+                        )}
+                        {folders && root && onProjectSettings && (
+                          <Menu.Item onSelect={() => onProjectSettings(id)}>
+                            <Settings2 />
+                            Project settings
                           </Menu.Item>
                         )}
                         {folders && revision && (

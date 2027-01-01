@@ -27,7 +27,7 @@ export function AnnouncementSettings() {
     }
   }
   return (
-    <section className="prefs-section">
+    <section className="prefs-section" data-setting="announcements">
       <h2>Screen reader</h2>
       <div className="prefs-field">
         <span>Announcements</span>

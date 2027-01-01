@@ -35,6 +35,7 @@ test("create remote threads from desktop and web in separate checkouts", async (
     });
     const { invitation } = await studio.manage({ action: "inviteControl" });
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await desktop.getByLabel(/This host.s name/).fill("Desk");
     await button(desktop, "Save name").click();
     await expect(button(desktop, "Save name")).toBeDisabled();
@@ -49,7 +50,7 @@ test("create remote threads from desktop and web in separate checkouts", async (
     await prompt.press("Enter");
     await expect(page.getByText("Received: Trail planning", { exact: true })).toBeVisible();
     await desktop.keyboard.press("Control+Comma");
-    await button(desktop, "Agent access").click();
+    await button(desktop, "Permissions").click();
     const tools = desktop.getByLabel("Workspace tools for this session");
     await expect(tools).not.toBeChecked();
     await tools.click();
@@ -177,6 +178,7 @@ test("a desktop invitation works once and revoke disconnects the other server", 
     });
     try {
       await button(desktop, "Settings").click();
+      await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
       const name = desktop.getByLabel("This host’s name");
       await name.fill("Studio");
       await button(desktop, "Save name").click();
@@ -255,6 +257,7 @@ test("only the desktop owner links a host and all viewers lose its list on revoc
       await expect(page.getByRole("heading", { name: "Linked hosts" })).toHaveCount(0);
       await page.getByRole("button", { name: /Back to chat/ }).click();
       await button(desktop, "Settings").click();
+      await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
       await desktop.getByLabel("Private host link").fill(await studio.invite());
       await button(desktop, "Link host").click();
       await expect(button(desktop, "Unlink")).toBeVisible();
@@ -277,6 +280,7 @@ test("only the desktop owner links a host and all viewers lose its list on revoc
         await expect(list.getByText("Survey trail markers")).toHaveCount(0);
       }
       await button(desktop, "Settings").click();
+      await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
       await button(desktop, "Unlink").click();
       await button(desktop, "Confirm unlink").click();
       await expect(button(desktop, "Unlink")).toHaveCount(0);
@@ -309,6 +313,7 @@ test("switching keeps computer order, names reconnects and leaves the composer c
     });
     const { invitation } = await studio.manage({ action: "inviteControl" });
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await desktop.getByLabel(/This host.s name/).fill("Desk");
     await button(desktop, "Save name").click();
     await expect(button(desktop, "Save name")).toBeDisabled();
@@ -377,6 +382,7 @@ for (const via of ["thread", "picker"]) {
         await expect.poll(() => child()?.unread).toBe(true);
         const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
         await button(desktop, "Settings").click();
+        await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
         await desktop
           .getByLabel("Private host link")
           .fill(invitation.replace("https://studio.example.org", studio.remote));
@@ -441,6 +447,7 @@ test("Inbox follows a linked request across access changes and reconnects", asyn
         client.getByRole("region", { name: "Needs attention" });
       const link = async (control: boolean) => {
         await button(desktop, "Settings").click();
+        await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
         if (control) {
           await button(desktop, "Unlink").click();
           await button(desktop, "Confirm unlink").click();
@@ -536,6 +543,7 @@ test("an offline host keeps its own review comments available for recovery", asy
     await comment("Review at home");
     const { invitation } = await studio.manage({ action: "inviteControl" });
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await desktop.getByLabel(/This host.s name/).fill("Desk");
     await button(desktop, "Save name").click();
     await expect(button(desktop, "Save name")).toBeDisabled();
@@ -616,6 +624,7 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await expect(desktop.locator(".crumb strong")).toHaveText("Local trail");
       await local.fill("Stay on Desk");
       await button(desktop, "Settings").click();
+      await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
       await desktop
         .getByLabel("Private host link")
         .fill(invitation.replace("https://studio.example.org", studio.remote));

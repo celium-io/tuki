@@ -1,3 +1,4 @@
+import { SettingsText } from "../preferences/SettingsLink";
 import { useProviderName } from "../agents/agents";
 import { useHost } from "../host/host";
 import type { Thread } from "./history";
@@ -27,7 +28,9 @@ export function AgentFailure({
   const local = host.platform.capabilities.configureAgents;
   return (
     <section className="queued agent-failure" role="alert" aria-live="off">
-      <div>{failure.text}</div>
+      <div>
+        <SettingsText text={failure.text} />
+      </div>
       {failure.kind === "sessionSetup" ? (
         onSetup ? (
           <div className="quota-actions">

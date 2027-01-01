@@ -1,6 +1,22 @@
-import { ArrowLeft, ChartNoAxesColumn, Settings2, ShieldCheck } from "lucide-react";
+import {
+  ArrowLeft,
+  SlidersHorizontal,
+  MessagesSquare,
+  MessageSquareText,
+  Folder,
+  ShieldCheck,
+  Library,
+  MonitorSmartphone,
+  Archive,
+  RefreshCw,
+  FlaskConical,
+  Search,
+} from "lucide-react";
+import { settingsPages, type SettingsPage } from "./settingsPages";
+import { usePreferences } from "./store";
+import { labFeatures } from "./lab";
 import { AgentIcon } from "../agents/AgentIcon";
-import { AgentAccess } from "./AgentAccess";
+import { AgentAccess, IdleAgents } from "./AgentAccess";
 import { Agents } from "./Agents";
 import type { Page } from "../app/Navigation";
 import { useEffect, useRef, useState } from "react";
@@ -13,6 +29,7 @@ import { useHost } from "../host/host";
 
 type Props = {
   page: Page;
+  project?: string;
   onPage: (page: Page) => void;
   onClose: () => void;
   returnTo?: string;
@@ -69,70 +86,332 @@ function UsageHistory({ onClose, onChat }: Pick<Props, "onClose" | "onChat">) {
   );
 }
 
-export function PreferencesPage({ page, onPage, onClose, returnTo, onChat }: Props) {
-  const projects = useChats((state) => state.projects);
+const groups = [
+  ["Preferences", ["general", "threads", "chat", "projects"]],
+  ["Agents", ["providers", "permissions", "sharing"]],
+  ["System", ["devices", "backups", "updates", "lab"]],
+] as const;
+const icons = {
+  general: SlidersHorizontal,
+  threads: MessagesSquare,
+  chat: MessageSquareText,
+  projects: Folder,
+  providers: AgentIcon,
+  permissions: ShieldCheck,
+  sharing: Library,
+  devices: MonitorSmartphone,
+  backups: Archive,
+  updates: RefreshCw,
+  lab: FlaskConical,
+};
+
+type Destination = { page: SettingsPage; label: string; target?: string; terms?: string };
+
+export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, project }: Props) {
+  const host = useHost();
+  const platform = host.platform;
+  const linking = useChats((s) => !!s.hosts);
+  const session = useChats((s) => !!s.chats[s.selected] && !!s.threads[s.selected]);
+  const themes = usePreferences((s) => s.customThemes);
+  const [query, setQuery] = useState("");
+  const [destination, setDestination] = useState<Destination>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const phones = !!platform?.managePhones;
+  const hosts = linking && !!platform?.manageHosts;
+  function available(id: SettingsPage) {
+    if (id === "devices") return phones || hosts;
+    if (id === "updates") return !!platform?.updates;
+    return true;
+  }
+  const active = page === "settings" || page === "usage" ? "general" : page;
+  const words = query.trim().toLowerCase();
+  const tokens = words.split(/\s+/);
+  function select(item: Destination) {
+    setQuery("");
+    setDestination(item);
+    onPage(item.page);
+  }
   useEffect(() => {
-    heading.current?.focus();
-  }, [page]);
+    if (page === "usage") return;
+    const node = heading.current;
+    if (!node) return;
+    if (page === "settings" && !node.getClientRects().length) {
+      nav.current?.querySelector("button")?.focus();
+      return;
+    }
+    const target = destination?.page === page && destination.target;
+    const field =
+      target && node.parentElement?.querySelector<HTMLElement>('[data-setting="' + target + '"]');
+    if (field) {
+      const details = field.closest("details");
+      if (details) details.open = true;
+      if (field.tabIndex < 0) field.tabIndex = -1;
+      field.focus({ preventScroll: true });
+      field.scrollIntoView({ block: "center" });
+    } else node.focus();
+  }, [page, destination]);
   useEffect(() => {
     if (page === "usage") return;
     function close(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) onClose();
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (query) {
+        setQuery("");
+        search.current?.focus();
+      } else onClose();
     }
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
-  }, [onClose, page]);
-
+  }, [onClose, page, query]);
   if (page === "usage") return <UsageHistory onClose={onClose} onChat={onChat} />;
+  const entries: Destination[] = [
+    {
+      page: "general",
+      label: "Theme",
+      target: "theme",
+      terms: "appearance tuki dark light system " + Object.keys(themes).join(" "),
+    },
+    { page: "general", label: "Chat font size", target: "size", terms: "appearance preview" },
+    {
+      page: "general",
+      label: "Open web links in",
+      target: "links",
+      terms: "external sidebar browser",
+    },
+    {
+      page: "general",
+      label: "Screen reader",
+      target: "announcements",
+      terms: "announcements status only messages everything thread window title",
+    },
+    {
+      page: "general",
+      label: "Notifications",
+      target: "alerts",
+      terms:
+        "send alerts off needs attention finished turns approvals questions failures include side chats sound waiting thread badge lock screen privacy notification details private project name title this device",
+    },
+    {
+      page: "chat",
+      label: "Send message",
+      target: "send",
+      terms: "composer keyboard shortcut shift ctrl + enter cmd command",
+    },
+    {
+      page: "chat",
+      label: "Suggest next prompt",
+      target: "suggest",
+      terms: "composer suggestions model tab",
+    },
+    {
+      page: "threads",
+      label: "Resume interrupted threads",
+      target: "threads",
+      terms: "automatically restart",
+    },
+    {
+      page: "chat",
+      label: "Dictation",
+      target: "dictation",
+      terms: "voice microphone speech spoken language recognizer model download vocabulary tidy",
+    },
+    {
+      page: "projects",
+      label: "Project name and icon",
+      target: "display",
+      terms: "display rename reopen removed projects",
+    },
+    {
+      page: "threads",
+      label: "Default model",
+      target: "model",
+      terms:
+        "apply to override inherit project new threads folder worktree agent account provider server",
+    },
+    {
+      page: "providers",
+      label: "Your agents",
+      target: "accounts",
+      terms: "accounts sign in login update enable disable manage",
+    },
+    {
+      page: "providers",
+      label: "Add an agent",
+      target: "install",
+      terms: "install download registry refresh clean up old versions",
+    },
+    { page: "providers", label: "Idle agents", target: "idle", terms: "disconnect review" },
+    ...[
+      ["Browser control", "browser"],
+      ["Workspace tools", "tools"],
+    ].flatMap(([label, id]) => [
+      ...(session
+        ? [
+            {
+              page: "permissions" as const,
+              label: label + " · This session",
+              target: id + "-session",
+              terms: "agent access",
+            },
+          ]
+        : []),
+      {
+        page: "threads" as const,
+        label: label + " · New threads",
+        target: id + "-default",
+        terms: "agent access default",
+      },
+    ]),
+    {
+      page: "permissions",
+      label: "Agent messages",
+      target: "messages",
+      terms: "automatic on request",
+    },
+    { page: "sharing", label: "Context Unifier", terms: "skills instructions memories sync" },
+    {
+      page: "devices",
+      label: "Phone access",
+      target: "phones",
+      terms: "pair a phone paired devices revoke refresh copy private link",
+    },
+    {
+      page: "devices",
+      label: "Linked hosts",
+      target: "hosts",
+      terms: "link computer private access share revoke refresh",
+    },
+    {
+      page: "backups",
+      label: "Backup and restore",
+      target: "backup",
+      terms: "export import daily schedule",
+    },
+    { page: "backups", label: "Restore defaults", target: "reset", terms: "reset shared settings" },
+    {
+      page: "updates",
+      label: "App updates",
+      terms: "nightly version release notes download automatically",
+    },
+    ...labFeatures.map((f) => ({
+      page: "lab" as const,
+      label: f.title,
+      target: f.setting,
+      terms: "experimental " + f.description,
+    })),
+  ];
+  const results = words
+    ? entries.filter(({ page, label, target, terms }) => {
+        if (
+          !available(page) ||
+          (target === "install" && platform?.agents?.canInstall === false) ||
+          (target === "phones" && !phones) ||
+          (target === "hosts" && !hosts) ||
+          (target === "links" && platform && !platform.capabilities.openLinks)
+        )
+          return false;
+        const text = [settingsPages[page], label, terms].join(" ").toLowerCase();
+        return tokens.every((word) => text.includes(word));
+      })
+    : [];
   return (
-    <div className="prefs">
-      <nav aria-label="Preferences">
-        <button onClick={onClose}>
+    <div className="prefs settings-shell" data-index={page === "settings"} data-search={!!words}>
+      <header className="settings-header">
+        <button className="text-action" onClick={onClose}>
           <ArrowLeft />
           Back to {returnTo ?? "chat"}
           <kbd>Esc</kbd>
         </button>
-        <button
-          aria-current={page === "settings" ? "page" : undefined}
-          onClick={() => onPage("settings")}
-        >
-          <Settings2 />
-          Settings
-        </button>
-        <button
-          aria-current={page === "agents" ? "page" : undefined}
-          onClick={() => onPage("agents")}
-        >
-          <AgentIcon />
-          Agent Providers
-        </button>
-        <button
-          aria-current={page === "access" ? "page" : undefined}
-          onClick={() => onPage("access")}
-        >
-          <ShieldCheck /> Agent access
-        </button>
-        <button onClick={() => onPage("usage")}>
-          <ChartNoAxesColumn />
-          Usage
-        </button>
+        <label>
+          <Search />
+          <input
+            ref={search}
+            className="settings-search"
+            type="search"
+            aria-label="Search settings"
+            placeholder="Search settings"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && results[0]) select(results[0]);
+              if (e.key === "Escape" && query) {
+                e.preventDefault();
+                setQuery("");
+              }
+            }}
+          />
+        </label>
+      </header>
+      <nav aria-label="Preferences" ref={nav}>
+        {groups.map(([name, pages]) => (
+          <div key={name}>
+            <div className="settings-group">{name}</div>
+            {pages.map((id) => {
+              if (!available(id)) return null;
+              const Icon = icons[id];
+              return (
+                <button
+                  key={id}
+                  aria-label={settingsPages[id]}
+                  aria-current={!words && id === active ? "page" : undefined}
+                  onClick={() => select({ page: id, label: settingsPages[id] })}
+                >
+                  <Icon />
+                  {settingsPages[id]}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
-      <main key={page} className="prefs-scroll">
+      {words && (
+        <main className="prefs-scroll">
+          <div className="prefs-body">
+            <h1>Search results</h1>
+            {!results.length && <p role="status">No matching settings</p>}
+            {results.map((item) => (
+              <button
+                key={item.page + item.label}
+                className="settings-hit"
+                onClick={() => select(item)}
+              >
+                {item.label}
+                <small>{settingsPages[item.page]}</small>
+              </button>
+            ))}
+          </div>
+        </main>
+      )}
+      <main key={active} className="prefs-scroll settings-detail" hidden={!!words}>
         <div className="prefs-body">
+          <button
+            className="text-action settings-back"
+            onClick={() => {
+              setDestination(undefined);
+              onPage("settings");
+            }}
+          >
+            <ArrowLeft />
+            All settings
+          </button>
           <h1 ref={heading} tabIndex={-1}>
-            {page === "settings"
-              ? "Settings"
-              : page === "agents"
-                ? "Agent Providers"
-                : "Agent access"}
+            {settingsPages[active]}
           </h1>
-          {page === "access" ? (
+          {!available(active) ? (
+            <p>This page is unavailable here.</p>
+          ) : active === "permissions" ? (
             <AgentAccess />
-          ) : page === "agents" ? (
-            <Agents onClose={onClose} />
           ) : (
-            <Settings projects={projects} />
+            <>
+              <Settings page={active} project={project} />
+              {active === "providers" && (
+                <>
+                  <Agents />
+                  <IdleAgents />
+                </>
+              )}
+            </>
           )}
         </div>
       </main>
