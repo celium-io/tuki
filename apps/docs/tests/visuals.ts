@@ -13,6 +13,7 @@ const textPages = new Set([
 
 const illustratedSections: Record<string, string[]> = {
   "desktop-and-web": ["what-stays-in-sync"],
+  "guides/app-sources": ["preview-and-import", "schedule-a-feed"],
   "guides/apps": [
     "create-an-app",
     "publish-a-draft",
@@ -102,6 +103,7 @@ const illustratedSections: Record<string, string[]> = {
     "review-and-merge",
   ],
   "guides/usage": ["resume-after-a-usage-limit"],
+  "guides/terminal": ["run-tests-beside-a-diff", "copy-and-search-output"],
   "guides/side-chats": [
     "ask-a-side-question",
     "bring-the-answer-back",
@@ -110,6 +112,7 @@ const illustratedSections: Record<string, string[]> = {
   "guides/queue": [
     "change-waiting-messages",
     "steer-the-current-turn",
+    "follow-a-running-command",
     "resolve-uncertain-delivery",
   ],
   "guides/threads": [
@@ -120,6 +123,7 @@ const illustratedSections: Record<string, string[]> = {
     "set-a-thread-aside",
     "archive-or-delete",
   ],
+  "guides/notifications": ["choose-your-alerts"],
   "guides/settings": [
     "find-a-setting",
     "choose-a-default-model",

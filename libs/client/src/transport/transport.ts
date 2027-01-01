@@ -73,6 +73,8 @@ export function platform(
       );
       // The active host supplies the transcript. The device saves or shares it.
       api.exportThread = host.platform.exportThread;
+      api.copyImage = host.platform.copyImage;
+      api.saveFile = host.platform.saveFile;
       api.saveAttachment = host.platform.saveAttachment;
       linkedViewers.add(api.remote);
       return {
@@ -463,6 +465,9 @@ export function platform(
       (async (url) => {
         await request({ type: "releaseVisual", url }).catch(() => {});
       }),
+    copyImage: native?.copyImage,
+    saveFile: native?.saveFile,
+    localFiles: limited ? undefined : native?.localFiles,
     saveAttachment: native?.saveAttachment,
     exportThread:
       native?.exportThread ??

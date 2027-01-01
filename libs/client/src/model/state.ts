@@ -18,6 +18,7 @@ export function anchorFor(entry: Entry, sessionId: string | undefined) {
   return undefined;
 }
 export interface Conversation {
+  activity?: import("@tuki/protocol").LiveJob[];
   delegatedTasks?: import("@tuki/protocol").DelegatedTaskSummary[];
   agentMessageRequest?: import("@tuki/protocol").AgentMessageRequest;
   githubRequest?: import("@tuki/protocol").GithubRequest;
@@ -33,11 +34,14 @@ export interface Conversation {
   importing?: boolean;
   startingAt?: number | null;
   cursors?: Cursor[];
+  checkpointRevision?: string;
   toolRevision?: number;
   entries: Entry[];
   commandGroups?: import("./transcript").CommandGroups;
   /** Number of earlier entries still on the host for this viewer. */
   historyStart?: number;
+  /** A search window with newer rows still on the host. */
+  historyLater?: boolean;
   permissions: Permission[];
   options: ConfigOption[];
   approvalRevision?: string;
@@ -85,7 +89,14 @@ export interface SideChatNotice {
   unconfirmed?: boolean;
 }
 
+export interface TurnAnnouncement {
+  text: string;
+  status?: string;
+  outcome?: import("@tuki/protocol").AlertKind;
+}
+
 export interface State {
+  announcements?: Record<string, TurnAnnouncement>;
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
   loadingHistory?: ReadonlySet<string>;
@@ -138,7 +149,7 @@ export function startingFirstSend(chat: Conversation) {
 
 export function progressText(chat: Conversation) {
   const { status, workState } = chat;
-  const request = chat.permissions[0];
+  const request = chat.permissions?.[0];
   if (request?.type === "permission") return "Waiting for approval";
   if (request?.type === "question") return "Waiting for your answer";
   if (chat.githubRequest || chat.agentMessageRequest) return "Waiting for approval";

@@ -1,3 +1,4 @@
+use crate::runtime::workspace::turns;
 use tuki_protocol::FailureKind;
 
 use super::{
@@ -25,6 +26,7 @@ impl Thread {
         Ok(())
     }
     pub(in crate::runtime) fn rewind(&mut self, cursor_id: String) -> Result<()> {
+        self.require_free_queue()?;
         if self.applying_model() {
             return Err("Wait for the queued model change to finish.".into());
         }
@@ -169,6 +171,7 @@ impl Thread {
             let mut config = Some(launch);
             let mut session = None;
             let mut prompted = None;
+            let mut capture = None;
             loop {
                 let event = tokio::select! {
                     _ = async { let _ = shutdown.wait_for(|stop| *stop).await; } => break,
@@ -187,6 +190,13 @@ impl Thread {
                     cmd = rx.recv() => {
                         let event = match cmd {
                             None => break,
+                            Some(Input::StopWork(run)) => {
+                                let Some(hub) = weak.upgrade() else { break };
+                                let data = hub.data.lock().await;
+                                let Some(thread) = data.threads.get(&id).filter(|t| t.generation == generation) else { break };
+                                let Ok(target) = thread.stop_target(&run) else {continue};
+                                dispatch(target, &mut config, &mut session, access.as_ref())
+                            }
                             Some(Input::Deny { message, turn, note, reply }) => {
                                 let Some(hub) = weak.upgrade() else {break};
                                 let result = dispatch(message, &mut config, &mut session, access.as_ref());
@@ -251,6 +261,14 @@ impl Thread {
                                 } else {
                                     Receipt::UnavailableFolder(position)
                                 };
+                                // Capture at dispatch, never on enqueue, history replay or steering.
+                                // A retry with uncertain delivery has no trustworthy before image.
+                                let _starting = turns::START.read().await;
+                                if available && retry.is_none() {
+                                    let Some(hub) = weak.upgrade() else { break };
+                                    capture = turns::begin(&hub, &id, &root).await;
+                                    if rx.is_closed() { break; }
+                                }
                                 let reply = if available {
                                     let submission = Submission { thread:id.clone(), position, retry, receipts: receipts.clone() };
                                     match crate::runtime::attachments::resolve(&id, &mut prompt.images).await {
@@ -261,6 +279,7 @@ impl Thread {
                                     Some(ServerMessage::error(crate::project::UNAVAILABLE))
                                 };
                                 if reply.is_some() {
+                                    capture = None;
                                     let Some(hub) = weak.upgrade() else { break };
                                     if hub.record_prompt(&id, generation, receipt).await.is_err() {
                                         tracing::error!("could not record unsent prompt");
@@ -306,6 +325,25 @@ impl Thread {
                     && let Some(sent) = prompted.take()
                 {
                     tracing::debug!(%provider, %id, elapsed_ms = sent.elapsed().as_millis(), "first reply text after prompt");
+                }
+                // Finish before receive can dispatch the next queued prompt.
+                if matches!(
+                    event,
+                    ServerMessage::TurnEnded { .. }
+                        | ServerMessage::Error { .. }
+                        | ServerMessage::QuotaExceeded { .. }
+                ) && let Some(before) = capture.take()
+                {
+                    let summary = before.finish(&id).await.ok();
+                    let mut data = hub.data.lock().await;
+                    let Some(thread) = data
+                        .threads
+                        .get_mut(&id)
+                        .filter(|t| t.generation == generation)
+                    else {
+                        break;
+                    };
+                    thread.turn_changes = summary;
                 }
                 if hub.receive(&id, generation, event).await.is_err() {
                     tracing::error!("could not record agent event");

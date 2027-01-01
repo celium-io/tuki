@@ -87,6 +87,14 @@ pub enum WorkspaceCommand {
         #[ts(flatten)]
         action: HostAction,
     },
+    ClaimAlert {
+        id: String,
+    },
+    WebPush {
+        #[serde(flatten)]
+        #[ts(flatten)]
+        action: WebPushAction,
+    },
     RegisterPush {
         platform: PushPlatform,
         token: String,
@@ -243,6 +251,32 @@ pub enum WorkspaceCommand {
         root: String,
         action: CheckpointAction,
     },
+    ReviewSuggestion {
+        thread_id: String,
+        #[ts(optional)]
+        tracked_id: Option<String>,
+    },
+    SuggestGit {
+        thread_id: String,
+        #[ts(optional)]
+        tracked_id: Option<String>,
+        revision: String,
+        kind: GitSuggestionKind,
+    },
+    ReviewPublish {
+        thread_id: String,
+        #[ts(optional)]
+        tracked_id: Option<String>,
+        snapshot: String,
+    },
+    Publish {
+        thread_id: String,
+        #[ts(optional)]
+        tracked_id: Option<String>,
+        plan: Box<PublishPlan>,
+        #[ts(optional)]
+        job: Option<String>,
+    },
     Github {
         #[ts(optional)]
         tracked_id: Option<String>,
@@ -351,6 +385,8 @@ pub enum WorkspaceCommand {
     },
     Ping,
     VisibleThreads {
+        #[ts(optional)]
+        focused: Option<bool>,
         main: Option<String>,
         side: Option<String>,
     },

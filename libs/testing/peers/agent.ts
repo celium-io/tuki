@@ -1,5 +1,6 @@
 // Real ACP stdio and MCP HTTP, without a subscription or an external service.
 import { createInterface } from "node:readline";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import {
   closeSync,
@@ -282,6 +283,42 @@ for await (const line of createInterface({ input: process.stdin })) {
         anchor: { type: "user_message", messageId, position: "after" },
         capabilities: { fork: {} },
       });
+    }
+    if (text === "Change garden exclusions" || text === "Label garden beds") {
+      if (text === "Label garden beds") {
+        for (let i = 0; i < 25; i++) writeFileSync(join(cwd, "bed-" + i), "Mint");
+      } else {
+        writeFileSync(join(cwd, ".gitignore"), "");
+        writeFileSync(join(cwd, "draft.txt"), "Agent draft");
+        writeFileSync(join(cwd, "garden.txt"), "Rosemary");
+      }
+      say("Finished the garden command.");
+      reply(id, { stopReason: "end_turn" });
+      continue;
+    }
+    if (text === "Run garden cleanup" || text === "Run garden update") {
+      // A child process edits the checkout without sending any tool paths.
+      const cleanup = text === "Run garden cleanup";
+      execFileSync(
+        process.execPath,
+        [
+          "-e",
+          `
+        const fs = require("node:fs");
+        fs.writeFileSync("garden.txt", "Rosemary");
+        if (${cleanup}) {
+          fs.writeFileSync("new.txt", "New");
+          fs.unlinkSync("old.txt");
+          fs.writeFileSync("ignored.txt", "Skipped");
+          fs.writeFileSync("large.txt", Buffer.alloc(2097153));
+        }
+      `,
+        ],
+        { cwd, windowsHide: true },
+      );
+      say("Finished the garden command.");
+      reply(id, { stopReason: "end_turn" });
+      continue;
     }
     if (text === "Revise the garden twice" || text === "Pause garden edits") {
       for (const [id, body] of ["Mint", "Rosemary"].entries()) {
@@ -704,6 +741,19 @@ for await (const line of createInterface({ input: process.stdin })) {
           sessionId,
           path: cwd + "/routes.txt",
           content: "Home\nGarden\n",
+        },
+      });
+      continue;
+    }
+    if (text === "Run hosted checks") {
+      pending = id;
+      send({
+        id: "hosted",
+        method: "terminal/create",
+        params: {
+          sessionId,
+          command: process.execPath,
+          args: ["-e", "console.log('First result');setTimeout(()=>process.exit(0),20000)"],
         },
       });
       continue;
@@ -1152,6 +1202,26 @@ for await (const line of createInterface({ input: process.stdin })) {
         outputByteLimit: 3,
       },
     });
+  if (id === "hosted" && result) {
+    terminalId = result.terminalId;
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "suite",
+      title: "Run suite",
+      kind: "execute",
+      status: "in_progress",
+      content: [{ type: "terminal", terminalId }],
+    });
+    send({ id: "exit", method: "terminal/wait_for_exit", params: { sessionId, terminalId } });
+  }
+  if (id === "exit" && result) {
+    send({ id: "release-suite", method: "terminal/release", params: { sessionId, terminalId } });
+  }
+  if (id === "release-suite" && result) {
+    update({ sessionUpdate: "tool_call_update", toolCallId: "suite", status: "failed" });
+    say("Command exited");
+    reply(pending, { stopReason: "end_turn" });
+  }
   if (id === "missing") {
     say(rpcError ? "Launch failed" : "Unexpected launch");
     reply(pending, { stopReason: "end_turn" });

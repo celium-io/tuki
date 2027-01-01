@@ -87,7 +87,8 @@ impl Sqlite {
         profile::open(&tx)?;
         apps::open(&tx)?;
         tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS home_drafts(
+            "CREATE TABLE IF NOT EXISTS pull_wakes(pull BLOB NOT NULL, at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS home_drafts(
                 request TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
                 thread TEXT REFERENCES threads(id) ON DELETE SET NULL);
              CREATE INDEX IF NOT EXISTS home_draft_thread ON home_drafts(thread);
@@ -174,14 +175,17 @@ fn retire_agent(db: &Connection, id: &str, replacement: Option<&str>) -> Result<
     Ok(())
 }
 fn put_thread(db: &Connection, t: &Value) -> Result<()> {
-    db.execute(
+    let written = db.execute(
         "INSERT INTO threads VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
         params![field(t, "id")?, t.to_string()],
     )?;
+    if written != 1 {
+        return Err("Could not save the thread.".into());
+    }
     Ok(())
 }
 fn put_entry(db: &Connection, e: &Value) -> Result<()> {
-    db.execute(
+    let written = db.execute(
         "INSERT OR REPLACE INTO entries VALUES(?,?,?)",
         params![
             field(e, "threadId")?,
@@ -189,13 +193,19 @@ fn put_entry(db: &Connection, e: &Value) -> Result<()> {
             e.to_string()
         ],
     )?;
+    if written != 1 {
+        return Err("Could not save the conversation entry.".into());
+    }
     Ok(())
 }
 fn put_outbox(db: &Connection, o: &Value) -> Result<()> {
-    db.execute(
+    let written = db.execute(
         "INSERT OR REPLACE INTO outbox VALUES(?,?)",
         params![field(o, "id")?, o.to_string()],
     )?;
+    if written != 1 {
+        return Err("Could not save the outbox.".into());
+    }
     Ok(())
 }
 fn put_conversation(
@@ -225,6 +235,36 @@ fn put_usage(db: &Connection, u: &Value) -> Result<()> {
     )?;
     Ok(())
 }
+const PULL_WINDOW_MS: u64 = 86_400_000;
+
+fn can_wake_pull(db: &Connection, wake: &super::PullWake) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT count(*) < 6 FROM pull_wakes WHERE pull = ? AND at > ?",
+        params![
+            wake.pull,
+            i64::try_from(wake.at.saturating_sub(PULL_WINDOW_MS))?
+        ],
+        |row| row.get(0),
+    )?)
+}
+
+fn claim_pull_wake(tx: &rusqlite::Transaction<'_>, wake: super::PullWake) -> Result<()> {
+    // The earlier availability check avoids starting an idle adapter. Two threads
+    // can still race for the last slot, so enforce it with the prompt write.
+    if !can_wake_pull(tx, &wake)? {
+        return Err("Pull request follow-up limit reached.".into());
+    }
+    tx.execute(
+        "DELETE FROM pull_wakes WHERE at <= ?",
+        [i64::try_from(wake.at.saturating_sub(PULL_WINDOW_MS))?],
+    )?;
+    tx.execute(
+        "INSERT INTO pull_wakes(pull, at) VALUES(?, ?)",
+        params![wake.pull, i64::try_from(wake.at)?],
+    )?;
+    Ok(())
+}
+
 fn put_preferences(db: &Connection, value: &Value) -> Result<()> {
     db.execute(
         "INSERT OR REPLACE INTO preferences VALUES(1,?)",
@@ -337,7 +377,9 @@ impl Storage for Sqlite {
             DeleteSchedule { id } => {
                 db.execute("DELETE FROM schedules WHERE id=?", [id])?;
             }
+            CanWakePull(wake) => return Ok(json!(can_wake_pull(db, &wake)?)),
             SaveConversation {
+                pull_wake,
                 folder,
                 fork,
                 thread,
@@ -346,12 +388,15 @@ impl Storage for Sqlite {
                 profile,
             } => {
                 let tx = db.transaction()?;
+                if let Some(wake) = pull_wake {
+                    claim_pull_wake(&tx, wake)?;
+                }
                 if let Some(folder) = folder {
                     register_folder(&tx, &folder, None)?;
                 }
                 put_conversation(&tx, &thread, outbox, entries)?;
-                if let Some(child) = fork {
-                    put_thread(&tx, &child)?;
+                if let Some((child, files)) = fork {
+                    put_conversation(&tx, &child, files, vec![])?;
                 }
                 return profile::commit(tx, field(&thread, "id")?, profile);
             }
@@ -664,9 +709,9 @@ impl Storage for Sqlite {
                 );
             }
             SaveUsage { usage } => put_usage(db, &usage)?,
-            Truncate { thread, positions } => {
+            Truncate { thread, outbox, positions, notice } => {
                 let tx = db.transaction()?;
-                put_thread(&tx, &thread)?;
+                put_conversation(&tx, &thread, outbox, notice.into_iter().collect())?;
                 let id = field(&thread, "id")?;
                 for p in positions {
                     let removed = tx.execute(
@@ -733,7 +778,7 @@ impl Storage for Sqlite {
                              CASE WHEN ?1 AND json_type(data,'$.quotaPause')='object'
                                   THEN json_remove(data,'$.quotaPause','$.resumeSession')
                                   ELSE data END,
-                             json_object('archived',json(?2),'archivedWith',
+                             json_object('archived',json(?2),'githubFollowups',NULL,'archivedWith',
                                  CASE WHEN ?1 AND id<>?4 AND json_extract(data,'$.sideChat') IS NOT 1
                                       THEN json_extract(data,'$.parentId') END)
                          ) WHERE id=?3",
@@ -811,6 +856,53 @@ impl Storage for Sqlite {
 mod tests {
     use super::*;
     use crate::storage::{Operation::*, Store};
+
+    #[test]
+    fn pull_limit_survives_thread_deletion_and_restart_and_rolls_back_with_prompt() -> Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut db = Sqlite::open(&path)?;
+        let wake = |at| crate::storage::PullWake { pull: [1; 32], at };
+        let save = |thread, at| SaveConversation {
+            pull_wake: Some(wake(at)),
+            thread,
+            entries: vec![],
+            folder: None,
+            fork: None,
+            outbox: None,
+            profile: vec![],
+        };
+        // A rejected save must not spend a slot.
+        assert!(db.execute(save(json!({}), 1)).is_err());
+        for at in 1..=6 {
+            db.execute(save(json!({"id":"source"}), at))?;
+        }
+        db.execute(Remove {
+            boards: Default::default(),
+            ids: vec!["source".into()],
+            parent: None,
+            replacement: None,
+        })?;
+        drop(db);
+        let mut db = Sqlite::open(&path)?;
+        assert_eq!(db.execute(CanWakePull(wake(PULL_WINDOW_MS)))?, false);
+        assert!(
+            db.execute(save(json!({"id":"relinked"}), PULL_WINDOW_MS))
+                .is_err()
+        );
+        assert_eq!(db.execute(Threads)?, json!([]));
+        assert_eq!(
+            db.execute(CanWakePull(crate::storage::PullWake {
+                pull: [2; 32],
+                at: 7
+            }))?,
+            true
+        );
+        db.execute(save(json!({"id":"relinked"}), PULL_WINDOW_MS + 1))?;
+        assert_eq!(db.execute(CanWakePull(wake(PULL_WINDOW_MS + 1)))?, false);
+        drop(db);
+        std::fs::remove_file(path)?;
+        Ok(())
+    }
 
     #[test]
     fn board_changes_after_review_abort_the_whole_removal() -> Result<()> {
@@ -953,6 +1045,7 @@ mod tests {
             }),
         ] {
             db.execute(SaveConversation {
+                pull_wake: None,
                 profile: vec![],
                 fork: None,
                 folder: None,
@@ -985,6 +1078,7 @@ mod tests {
             db.execute(AddProject { root: root.into() })?;
         }
         db.execute(SaveConversation {
+            pull_wake: None,
             profile: vec![],
             fork: None,
             folder: None,
@@ -1013,6 +1107,7 @@ mod tests {
         let thread = json!({"id":"t"});
         store
             .run(SaveConversation {
+                pull_wake: None,
                 profile: vec![],
                 fork: None,
                 folder: None,

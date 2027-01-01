@@ -16,6 +16,7 @@ export function playwrightRuns(args: string[], cpus: number, ci: boolean) {
     "readability",
     "session-options",
     "delegated-tasks",
+    "live-work",
     "managed-jobs",
     "quote-selection",
     "phone-reliability",

@@ -314,6 +314,8 @@ test("lost steering receipt holds the queue through idle and restart until revie
   assert.equal(held.chat.paused, true);
   const ticket = held.chat.steeringReview!.ticket;
   assert.equal(held.chat.steeringReview!.id, outbox.queue[1]!.id);
+  await assert.rejects(act({ type: "rewindThread", cursorId: "earlier" }), /delivery/);
+  assert.equal((await connect(threadId)).views[0].chat.steeringReview?.ticket, ticket);
   await restartAfter(0, setup);
   const other = thread(await connect(threadId), threadId);
   const restored = other.client.views[0];

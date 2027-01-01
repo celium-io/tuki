@@ -443,10 +443,9 @@ jobs:
           RESULT: ${{ needs.mutation-cases.result }}
         run: test "$PLAN/$RESULT" = success/success
 
-  # The title is checked separately at PR admission so edits never restart Quality.
   merge-ready:
     needs: [plan, verify, coverage, mutations, mutation-cases]
-    if: always()
+    if: always() && (github.event_name != 'push' || !cancelled())
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

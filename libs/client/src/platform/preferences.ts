@@ -88,6 +88,7 @@ const shared = z.object({
   sendKey: z.enum(["enter", "mod-enter"]).catch("enter"),
   steerWhileBusy: z.boolean().catch(false),
   promptSuggestions: promptSuggestions.catch({ mode: "agent" }),
+  gitSuggestions: promptSuggestions.catch({ mode: "agent" }),
   provider: provider.catch("claude"),
   defaultModel: z.string().catch(""),
   modelOverrides: z.record(z.string(), z.string()).catch({}),

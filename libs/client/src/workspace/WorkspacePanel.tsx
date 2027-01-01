@@ -1,3 +1,4 @@
+import { FileActions } from "./FileActions";
 import { useEffect, useState, useMemo, useRef, useLayoutEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -23,9 +24,11 @@ import { useWorkspaceOperation } from "./useWorkspaceOperation";
 import { useWorkspacePage, type Workspace, errorText } from "./useWorkspacePage";
 import { useDocument, htmlFile } from "./useDocument";
 import { useChats } from "../chat/store";
+import { Publish } from "./Publish";
 import { editSource, useCommitDraft } from "../host/UnsavedEdits";
 import type { Change, GitAction, WorkspaceQuery } from "../platform/workspace";
 import { Commit, StageButton } from "./SourceControl";
+import { ChangeScopes } from "./ChangeScopes";
 import { CodeCheckpoints } from "./CodeCheckpoints";
 import { GitHelp } from "./GitHelp";
 import { Repository } from "./Repository";
@@ -43,6 +46,7 @@ export interface WorkspacePanelProps {
   root: string;
   tab: "files" | "changes";
   initialPath?: string;
+  initialTurn?: string;
   chooseHtml?: boolean;
   onRunProject?: () => void;
   onPreview?: (html: string, path: string) => void;
@@ -62,8 +66,9 @@ function Repositories(props: WorkspacePanelProps) {
   const [target, setTarget] = useState<RepositoryTarget>();
   const repo = target?.threadId === threadId ? tracked?.find((r) => r.id === target.id) : undefined;
   return (
-    <Changes
-      {...props}
+    <ChangeScopes
+      threadId={threadId}
+      initialTurn={props.initialTurn}
       key={JSON.stringify([threadId, repo?.id, repo?.path ?? props.root])}
       root={repo?.path ?? props.root}
       repository={repo ? target : undefined}
@@ -85,7 +90,9 @@ function Repositories(props: WorkspacePanelProps) {
           </select>
         )
       }
-    />
+    >
+      <Changes {...props} root={repo?.path ?? props.root} repository={repo ? target : undefined} />
+    </ChangeScopes>
   );
 }
 
@@ -246,7 +253,10 @@ function Files(props: WorkspacePanelProps) {
           setFilter("");
         }
       }
-      if (result.type === "document" && requested.type === "document") {
+      if (
+        (result.type === "document" || result.type === "part" || result.type === "archive") &&
+        requested.type === "document"
+      ) {
         const line = requested.path === target.current?.path ? target.current.line : undefined;
         target.current = undefined;
         if (line) positions.delete(result.path);
@@ -258,7 +268,7 @@ function Files(props: WorkspacePanelProps) {
   );
   const { query, page, path, error, working: busy } = workspace;
   const active =
-    query.type === "document" ? (page?.type === "document" ? page.path : query.path) : undefined;
+    query.type === "document" ? (page && "path" in page ? page.path : query.path) : undefined;
   const selected = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (folder === undefined) return;
@@ -407,10 +417,18 @@ function Files(props: WorkspacePanelProps) {
             )}
 
             {doc.tools}
+            {query.type === "document" && !error && page && (
+              <FileActions
+                root={root}
+                path={path}
+                line={tabs.find((t) => t.path === path)?.line}
+                selectedLine={doc.selectedLine}
+              />
+            )}
           </>
         }
       >
-        {page?.type === "document"
+        {page?.type === "document" || page?.type === "part" || page?.type === "archive"
           ? doc.view
           : page?.type === "files" && (
               <>
@@ -420,22 +438,23 @@ function Files(props: WorkspacePanelProps) {
                     const file = page.path ? page.path + "/" + name : name;
                     const Icon = directory ? Folder : htmlFile.test(name) ? FileCode2 : File;
                     return (
-                      <button
-                        className="ws-row"
-                        key={name}
-                        title={file}
-                        onClick={() =>
-                          navigate(
-                            directory
-                              ? { type: "files", path: file }
-                              : { type: "document", path: file },
-                          )
-                        }
-                      >
-                        <Icon size={15} className={directory ? "ws-folder" : ""} />
-                        <span className="ws-ellipsis">{name}</span>
-                        {directory && <ChevronRight size={13} />}
-                      </button>
+                      <FileActions key={name} root={root} path={file} folder={directory}>
+                        <button
+                          className="ws-row"
+                          title={file}
+                          onClick={() =>
+                            navigate(
+                              directory
+                                ? { type: "files", path: file }
+                                : { type: "document", path: file },
+                            )
+                          }
+                        >
+                          <Icon size={15} className={directory ? "ws-folder" : ""} />
+                          <span className="ws-ellipsis">{name}</span>
+                          {directory && <ChevronRight size={13} />}
+                        </button>
+                      </FileActions>
                     );
                   })}
 
@@ -452,10 +471,8 @@ function Files(props: WorkspacePanelProps) {
   );
 }
 
-function Changes(
-  props: WorkspacePanelProps & { repository?: RepositoryTarget; picker: React.ReactNode },
-) {
-  const { root, repository, picker } = props;
+function Changes(props: WorkspacePanelProps & { repository?: RepositoryTarget }) {
+  const { root, repository } = props;
   const host = useHost();
   const { manageHost, browseProject, editRepository } = host.platform.capabilities;
   const threadId = useChats((s) => s.selected);
@@ -692,6 +709,14 @@ function Changes(
           </span>
           {readable && progress.viewed(item) && <Check size={14} role="img" aria-label="Viewed" />}
         </button>
+        {readable && !repository && (
+          <FileActions
+            root={root}
+            path={file}
+            deleted={status === "D"}
+            staged={group === "staged"}
+          />
+        )}
         {manageHost && group !== "staged" && status !== "U" && (
           <button
             className="ws-action"
@@ -712,8 +737,12 @@ function Changes(
 
   const doc = useDocument(workspace, props, undefined, review.comment);
   return (
-    <section className="ws-panel" aria-label="Git changes" ref={review.panel} tabIndex={-1}>
-      {picker}
+    <section
+      className={manageHost ? "ws-uncommitted" : "ws-panel"}
+      aria-label="Git changes"
+      ref={review.panel}
+      tabIndex={-1}
+    >
       {doc.preview}
       {dialog}
       {job.controls}
@@ -738,6 +767,17 @@ function Changes(
                 />
               )}
             {doc.tools}
+            {query.type === "document" && !repository && (
+              <FileActions
+                root={root}
+                path={path}
+                selectedLine={doc.selectedLine}
+                staged={query.revision === "staged"}
+                deleted={
+                  !!error || changes.some((item) => item.path === path && item.status === "D")
+                }
+              />
+            )}
             {manageHost && !repository && query.type === "changes" && (
               <CodeCheckpoints
                 key={JSON.stringify([threadId, root])}
@@ -813,11 +853,27 @@ function Changes(
               <>
                 {editRepository && page.changes.length > 0 && (
                   <Commit
+                    target={manageHost ? { threadId, trackedId: repository?.id } : undefined}
                     page={page}
                     message={message}
                     setMessage={setMessage}
                     busy={busy}
                     run={run}
+                  />
+                )}
+                {manageHost && (
+                  <Publish
+                    key={commitKey}
+                    draftKey={commitKey}
+                    target={{ threadId, trackedId: repository?.id }}
+                    page={page}
+                    message={message}
+                    busy={busy}
+                    complete={(number, submitted) => {
+                      if (commit?.message === submitted) writeMessage(undefined, commit);
+                      setNotice({ text: "Opened pull request #" + number });
+                      reload();
+                    }}
                   />
                 )}
                 {manageHost && !page.blocked && page.changes.length > 0 && (

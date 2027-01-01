@@ -753,3 +753,79 @@ test("pair a browser, approve on the phone, reopen and revoke from desktop", asy
     await close();
   }
 });
+
+test("a paired browser opts in explicitly and can disable Web Push after reload", async ({
+  workspace,
+  page,
+}) => {
+  await page.addInitScript(() => {
+    class Alerts {
+      static permission = "default";
+      static requestPermission() {
+        return Promise.resolve((Alerts.permission = "granted"));
+      }
+    }
+    Object.assign(window, { Notification: Alerts });
+    let subscription: object | null = null;
+    // Exercise the real cookie, Rust settings and dialog without contacting a push provider.
+    Object.defineProperty(navigator.serviceWorker, "getRegistration", {
+      value: async () => ({
+        active: true,
+        pushManager: {
+          getSubscription: async () => subscription,
+          subscribe: async ({
+            applicationServerKey,
+            userVisibleOnly,
+          }: PushSubscriptionOptionsInit) => {
+            if (!userVisibleOnly || typeof applicationServerKey !== "string") throw new Error();
+            const key = atob(applicationServerKey.replaceAll("-", "+").replaceAll("_", "/"));
+            return (subscription = {
+              options: {
+                applicationServerKey: Uint8Array.from(key, (c) => c.charCodeAt(0)).buffer,
+              },
+              toJSON: () => ({
+                endpoint: "https://web.push.apple.com/example-only",
+                keys: {
+                  p256dh: applicationServerKey,
+                  auth: "AQEBAQEBAQEBAQEBAQEBAQ",
+                },
+              }),
+              unsubscribe: async () => {
+                subscription = null;
+                return true;
+              },
+            });
+          },
+        },
+      }),
+    });
+  });
+  const { close } = await openPhone(workspace, page);
+  try {
+    const open = async () => {
+      await button(page, "Thread options").click();
+      await button(page, "Notifications").click();
+    };
+    await open();
+    const enable = page.getByRole("switch", { name: "Notify this browser" });
+    await expect(enable).toBeEnabled();
+    await expect(enable).not.toBeChecked();
+    expect(await page.evaluate(() => Notification.permission)).toBe("default");
+    await enable.click();
+    await expect(enable).toBeChecked();
+    const finished = page.getByRole("switch", { name: "Finished turns" });
+    await expect(finished).not.toBeChecked();
+    await finished.click();
+    await expect(finished).toBeChecked();
+    await expect(button(page, "Private")).toHaveAttribute("aria-pressed", "true");
+    await page.reload();
+    await open();
+    // This browser lost its local subscription. It can still remove the server registration.
+    await button(page, "Remove registration").click();
+    await expect(button(page, "Remove registration")).toHaveCount(0);
+    await expect(enable).toBeEnabled();
+    await expect(enable).not.toBeChecked();
+  } finally {
+    await close();
+  }
+});

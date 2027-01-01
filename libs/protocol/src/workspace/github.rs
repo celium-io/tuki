@@ -1,5 +1,79 @@
 use super::*;
 
+#[derive(Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct PublishReview {
+    pub repo: String,
+    pub branch: String,
+    pub head: String,
+    pub snapshot: String,
+    pub unpublished: String,
+    pub base: String,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "step", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum PublishStart {
+    Commit,
+    Push { head: String },
+    Pull { head: String },
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct PublishPlan {
+    pub review: PublishReview,
+    pub start: PublishStart,
+    pub message: String,
+    pub base: String,
+    pub title: String,
+    pub body: String,
+    pub draft: bool,
+}
+
+#[derive(Serialize, TS)]
+#[serde(tag = "state", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum PublishResult {
+    Stopped {
+        next: PublishStart,
+        error: String,
+    },
+    Opened {
+        #[ts(type = "number")]
+        number: u64,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum GitSuggestionKind {
+    Commit,
+    Pull,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct GitSuggestionReview {
+    pub revision: String,
+    pub provider: String,
+    pub model: String,
+    pub context: String,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum GitSuggestion {
+    Commit { message: String },
+    Pull { title: String, body: String },
+}
+
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
@@ -30,6 +104,8 @@ pub enum GithubKind {
 pub enum GithubLinkMode {
     Linked,
     Watching,
+    Follow,
+    StopFollowing,
     Remove,
 }
 

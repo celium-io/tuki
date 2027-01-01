@@ -194,6 +194,8 @@ struct Settings {
     open_links_externally: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prompt_suggestions: Option<tuki_protocol::PromptSuggestions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    git_suggestions: Option<tuki_protocol::PromptSuggestions>,
     theme: String,
     font_size: u8,
     send_key: String,
@@ -722,6 +724,10 @@ impl Backup {
             })
             || !settings.overrides.values().all(|id| provider(id))
             || !matches!(settings.send_key.as_str(), "enter" | "mod-enter")
+            || settings
+                .git_suggestions
+                .as_ref()
+                .is_some_and(|choice| predictions::check_shape(choice).is_err())
             || settings
                 .prompt_suggestions
                 .as_ref()

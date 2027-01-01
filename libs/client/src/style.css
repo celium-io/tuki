@@ -4,6 +4,38 @@
 @import "@fontsource-variable/jetbrains-mono";
 @import "./chat/chat.css";
 
+.file-actions {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.file-actions > .ws-action {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.file-actions > .ws-action:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.ws-list > .file-actions {
+  display: flex;
+  width: 100%;
+}
+.file-actions > .ws-row {
+  min-width: 0;
+}
+@media (pointer: coarse) {
+  .file-actions > .ws-action {
+    min-height: var(--touch);
+    min-width: var(--touch);
+  }
+}
 :root {
   color-scheme: dark;
   --bg: var(--tuki-background);
@@ -1125,4 +1157,43 @@ svg.agent-icon {
 }
 .load-failure button {
   min-height: var(--touch);
+}
+
+.notification-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .notification-toggle {
+    min-height: 44px;
+  }
+}
+.dialog.phone-alerts {
+  width: min(540px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.phone-alerts > .row {
+  justify-content: space-between;
+}
+.phone-alerts .prefs-field {
+  flex-wrap: wrap;
+}
+.phone-alerts p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.turn-announcements {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }
