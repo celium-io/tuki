@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from "react";
+import { sideInputId } from "./focusPrompt";
 import { macMenuKey } from "../platform/browser";
 import { defaults, type CommandId } from "../platform/keys";
 import { useHost } from "../host/host";
@@ -17,7 +18,7 @@ export function useWorkspaceShortcuts(
   const browser = useHost().platform?.browser;
   const lastChat = useRef("prompt");
   const markMain = () => (lastChat.current = "prompt");
-  const markSide = () => (lastChat.current = "side-prompt");
+  const markSide = (id: string) => (lastChat.current = sideInputId(id));
   const hotkey = useEffectEvent((event: KeyboardEvent, terminal: boolean) => {
     if (blocked || event.defaultPrevented || event.isComposing || macMenuKey(event)) return;
     const action = workspaceShortcut(

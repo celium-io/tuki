@@ -4,7 +4,14 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import type { GithubAction, PublishPlan } from "@tuki/protocol";
-import { connect, primary, request, restartAfter, useServer } from "@tuki/testing/workspace-rpc";
+import {
+  connect,
+  primary,
+  request,
+  restartAfter,
+  thread,
+  useServer,
+} from "@tuki/testing/workspace-rpc";
 
 useServer();
 let root: string;
@@ -107,7 +114,16 @@ test("branch linking honors unlink, then follow-up wakes once per failure and tr
   const viewer = await connect(threadId);
   assert.deepEqual(viewer.views[0].threads[threadId]?.githubFollowing, []);
   viewer.close();
-  const [watch] = await github({ ...link, mode: "follow", revision: stopped!.revision });
+  await github({ ...link, mode: "follow", revision: stopped!.revision });
+  const { act } = thread(primary, threadId);
+  await act({ type: "setArchived", archived: true, undoId: "archive-following" });
+  await act({ type: "undoThreadAction", undoId: "archive-following" });
+  const [restored] = await links();
+  assert.ok(restored);
+  const reopened = await connect(threadId);
+  assert.deepEqual(reopened.views[0].threads[threadId]?.githubFollowing, []);
+  reopened.close();
+  const [watch] = await github({ ...link, mode: "follow", revision: restored.revision });
   assert.ok(watch);
   // Removing newer comments brings older reviews back onto the first page.
   writeFileSync(file("deleted-comments"), "");

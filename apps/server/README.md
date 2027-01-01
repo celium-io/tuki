@@ -52,6 +52,8 @@ For live steering, [the v1 adapter check](src/agent/steering.rs) uses `semver` a
 
 An adapter can write the steering reply and prompt result together. Polling separate futures can discard an earlier acceptance when the prompt finishes. Register ordered callbacks before sending both requests and save an accepted direction before releasing the callback. Never wait for another ACP message inside it. The single-write tests check both reply orders and the reopened transcript.
 
+Reserve a queued direction in the saved outbox before contacting the adapter. A missing reply can mean the agent already acted. Keep the queue paused and block interrupted-turn recovery until a viewer reviews that reservation. The [restart tests](tests/integration/conversations/steering.test.ts) cover losing the response both during a turn and after it ends. Only viewers can change how follow-ups are delivered. Check raw preference writes in the [agent tool tests](tests/integration/agents/agent-tools.test.ts) as well as the advertised tool schema.
+
 Many ACP v2 updates are [converted to v1 types](src/agent/preview.rs) for shared handling. The conversion silently drops a field that v1 lacks and fails on an update that v1 lacks, which ends the session. Send those to the session as v2 values, as cursors and rewinds are. After a schema upgrade, run the [rewind tests](tests/integration/conversations/prompt-rewind.test.ts) and the token tests in [websocket.rs](tests/websocket.rs) on both versions.
 
 The v2 steering refusal test needs a working session. Without a session capability, initialization ends before the first prompt. Advertise session prompt support in the fixture and verify that a running prompt rejects a direction before stopping the turn.

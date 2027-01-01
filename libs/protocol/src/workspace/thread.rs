@@ -209,6 +209,14 @@ pub struct StashedPrompt {
     pub text: String,
 }
 
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum SteeringDecision {
+    Discard,
+    KeepPaused,
+}
+
 /// A choice for a future turn, independent of the active provider configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
@@ -352,6 +360,12 @@ pub enum ThreadAction {
     HoldComposer {
         held: bool,
     },
+    InsertTextFile {
+        id: String,
+        revision: u32,
+        generation: u32,
+        files: Vec<DraftFile>,
+    },
     InsertDraftText {
         insertion: DraftInsertion,
         draft_generation: u32,
@@ -440,6 +454,9 @@ pub enum ThreadAction {
         insertion: Option<DraftInsertion>,
     },
     Submit {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        steer_turn: Option<String>,
         // A viewer can send immediately behind its draft save on the same socket.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -505,6 +522,18 @@ pub enum ThreadAction {
     Steer {
         turn_id: String,
         text: String,
+    },
+    SteerQueued {
+        turn_id: String,
+        id: String,
+        revision: Option<String>,
+    },
+    ResolveSteering {
+        ticket: String,
+        decision: SteeringDecision,
+    },
+    ClearQueue {
+        revision: String,
     },
     ResumeQueue {
         revision: String,

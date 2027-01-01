@@ -214,7 +214,7 @@ export function platform(
           : undefined;
     if (dependency && drafts.has(dependency))
       return syncDraft(dependency).then(() => send(command));
-    if (command.type === "watchThread") connection.watching = command.threadId;
+    if (command.type === "watchThread") connection.watching = command;
     if (
       [
         "thread",
@@ -253,8 +253,23 @@ export function platform(
         current?.draftRevision !== undefined && savedRevisions.get(id) === current.draftRevision;
       const attempted = edit?.draft ?? (ownSave ? current?.draft : undefined);
       const sentText = command.action.text;
+      const beforeSteer = command.action.steerTurn && host.chats.getState().chats[id]?.queue;
       function keepAttempt() {
-        const latest = host.chats.getState().threads[id];
+        const state = host.chats.getState();
+        const latest = state.threads[id];
+        // A refusal can follow a committed transfer from draft to queue.
+        // Recover only text that isn't already held for this viewer to review.
+        if (
+          beforeSteer &&
+          latest?.draftGeneration !== current?.draftGeneration &&
+          state.chats[id]?.queue.some(
+            (item) =>
+              item.revision &&
+              item.text === sentText &&
+              !beforeSteer.some((previous) => previous.id === item.id),
+          )
+        )
+          return;
         if (
           (edit || (drafts.has(id) && latest?.draftGeneration === current?.draftGeneration)) &&
           attempted &&

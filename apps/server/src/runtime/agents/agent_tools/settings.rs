@@ -233,6 +233,9 @@ pub(super) async fn call(
             if patch.prompt_suggestions.is_some() || patch.git_suggestions.is_some() {
                 return Err("Only viewers can choose where prompt suggestions come from.".into());
             }
+            if patch.steer_while_busy.is_some() {
+                return Err("Only viewers can choose how to send follow-ups.".into());
+            }
             if patch.auto_resume.is_some()
                 || patch.settle_idle_days.is_some()
                 || patch.settle_closed_pulls.is_some()

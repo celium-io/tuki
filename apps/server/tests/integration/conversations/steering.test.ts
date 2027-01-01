@@ -223,6 +223,168 @@ for (const mode of ["--v1", "--v2-codex"]) {
   }
 }
 
+for (const flag of ["--v1", "--v2-codex"]) {
+  test(flag + " two viewers can deliver the middle queue item only once", async (t) => {
+    const { act, threadId } = await open(t, flag);
+    await t.waitFor(() => assert.ok(latestChat(primary, threadId)?.steeringTurn));
+    for (const text of ["First", "Middle", "Last"]) await act({ type: "submit", text });
+    const other = thread(await connect(threadId), threadId);
+    const { chat, outbox } = other.client.views[0];
+    const [first, middle, last] = outbox.queue;
+    const action = {
+      type: "steerQueued",
+      turnId: chat.steeringTurn!,
+      id: middle!.id,
+      revision: middle!.revision ?? null,
+    } as const;
+    await assert.rejects(act({ ...action, revision: "stale" }), /changed/);
+    const start = requests().length;
+    const results = await Promise.allSettled([act(action), other.act(action)]);
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+    const saved = (await connect(threadId)).views[0];
+    assert.deepEqual(saved.outbox.queue, [first, last]);
+    assert.equal(saved.chat.status, "working");
+    assert.equal(saved.chat.steeringReview, undefined);
+    assert.deepEqual(
+      saved.entries.changed.flatMap(([, e]) => (e.type === "notice" && e.steered ? [e.text] : [])),
+      ["Middle"],
+    );
+    await assert.rejects(act({ type: "clearQueue", revision: outbox.queueRevision! }), /changed/);
+    await act({ type: "clearQueue", revision: saved.outbox.queueRevision! });
+    assert.deepEqual((await connect(threadId)).views[0].outbox.queue, []);
+    assert.deepEqual(
+      requests()
+        .slice(start)
+        .map((r) => [r.method, r.params.prompt[0].text]),
+      [["_session/steering", "Middle"]],
+    );
+    await stop(t, threadId);
+  });
+}
+
+test("automatic resume waits for review after restart during a queued direction", async (t) => {
+  const { act, threadId } = await open(t);
+  await t.waitFor(() => assert.ok(latestChat(primary, threadId)?.steeringTurn));
+  await primary.request({ type: "preferences", changes: { autoResume: true } });
+  await act({ type: "submit", text: "hold" });
+  const { chat, outbox } = (await connect(threadId)).views[0];
+  const id = outbox.queue[0]!.id;
+  const start = requests().length;
+  const interrupted = assert.rejects(
+    act({ type: "steerQueued", id, revision: null, turnId: chat.steeringTurn! }),
+  );
+  await t.waitFor(() => assert.equal(requests()[start]?.params.prompt[0].text, "hold"));
+  await restartAfter(0, setup);
+  await interrupted;
+  const restored = (await connect(threadId)).views[0];
+  assert.equal(restored.chat.steeringReview?.id, id);
+  assert.equal(restored.chat.steeringReview?.pending, false);
+  assert.equal(restored.chat.paused, true);
+  assert.equal(
+    restored.entries.changed.some(([, e]) => e.type === "notice" && e.resumeId),
+    false,
+  );
+  // Shutdown can cancel the old turn before the adapter exits.
+  assert.deepEqual(
+    requests()
+      .slice(start)
+      .filter((r) => r.method !== "session/cancel")
+      .map((r) => r.method),
+    ["_session/steering"],
+  );
+});
+
+test("lost steering receipt holds the queue through idle and restart until reviewed", async (t) => {
+  const { act, threadId } = await open(t);
+  await t.waitFor(() => assert.ok(latestChat(primary, threadId)?.steeringTurn));
+  for (const text of ["First", "too late", "Last"]) await act({ type: "submit", text });
+  const { chat, outbox } = (await connect(threadId)).views[0];
+  const start = requests().length;
+  await assert.rejects(
+    act({
+      type: "steerQueued",
+      id: outbox.queue[1]!.id,
+      revision: null,
+      turnId: chat.steeringTurn!,
+    }),
+    /could not be confirmed/,
+  );
+  await t.waitFor(() => assert.equal(latestChat(primary, threadId)?.status, "ready"));
+  const held = (await connect(threadId)).views[0];
+  assert.equal(held.chat.paused, true);
+  const ticket = held.chat.steeringReview!.ticket;
+  assert.equal(held.chat.steeringReview!.id, outbox.queue[1]!.id);
+  await assert.rejects(act({ type: "rewindThread", cursorId: "earlier" }), /delivery/);
+  assert.equal((await connect(threadId)).views[0].chat.steeringReview?.ticket, ticket);
+  await restartAfter(0, setup);
+  const other = thread(await connect(threadId), threadId);
+  const restored = other.client.views[0];
+  assert.equal(restored.chat.steeringReview!.ticket, ticket);
+  assert.equal(restored.chat.steeringReview!.pending, false);
+  assert.deepEqual(
+    restored.outbox.queue.map((q) => q.text),
+    ["First", "too late", "Last"],
+  );
+  for (const type of ["resumeQueue", "clearQueue"] as const)
+    await assert.rejects(other.act({ type, revision: restored.outbox.queueRevision! }), /delivery/);
+  await assert.rejects(
+    other.act({ type: "removeQueued", id: outbox.queue[1]!.id, revision: ticket }),
+    /delivery/,
+  );
+  await other.act({ type: "resolveSteering", ticket, decision: "discard" });
+  await assert.rejects(
+    other.act({ type: "resolveSteering", ticket, decision: "keepPaused" }),
+    /no longer/,
+  );
+  const after = (await connect(threadId)).views[0];
+  assert.deepEqual(after.outbox.queue, [outbox.queue[0], outbox.queue[2]]);
+  assert.equal(after.chat.paused, true);
+  assert.deepEqual(
+    requests()
+      .slice(start)
+      .map((r) => r.method),
+    ["_session/steering"],
+  );
+});
+
+test("unsupported agents cannot consume a waiting prompt", async (t) => {
+  const { act, threadId } = await open(t, "--old");
+  await act({ type: "submit", text: "Keep waiting" });
+  const before = (await connect(threadId)).views[0].outbox;
+  const count = requests().length;
+  await assert.rejects(
+    act({ type: "steerQueued", id: before.queue[0]!.id, revision: null, turnId: "old" }),
+    /no longer available/,
+  );
+  assert.deepEqual((await connect(threadId)).views[0].outbox, before);
+  assert.equal(requests().length, count);
+  await stop(t, threadId);
+});
+
+test("a refused queued direction stays paused and invalidates the previous click", async (t) => {
+  const { act, threadId } = await open(t);
+  await t.waitFor(() => assert.ok(latestChat(primary, threadId)?.steeringTurn));
+  await act({ type: "submit", text: "reject" });
+  const { outbox, chat } = (await connect(threadId)).views[0];
+  const action = {
+    type: "steerQueued",
+    turnId: chat.steeringTurn!,
+    id: outbox.queue[0]!.id,
+    revision: null,
+  } as const;
+  const count = requests().length;
+  await assert.rejects(act(action), /did not accept/);
+  await t.waitFor(() => assert.equal(latestChat(primary, threadId)?.steeringTurn, action.turnId));
+  await assert.rejects(act(action), /changed/);
+  const after = (await connect(threadId)).views[0];
+  assert.equal(after.chat.paused, true);
+  assert.equal(after.chat.steeringReview, undefined);
+  assert.equal(after.outbox.queue[0]!.id, action.id);
+  assert.equal(after.outbox.queue[0]!.text, "reject");
+  assert.equal(requests().length, count + 1);
+  await stop(t, threadId);
+});
+
 test("a late response cannot acknowledge a direction on the next queued turn", async (t) => {
   const { act, threadId } = await open(t);
   const turn = () => latestChat(primary, threadId)?.steeringTurn;

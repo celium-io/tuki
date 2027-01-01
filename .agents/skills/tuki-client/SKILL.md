@@ -185,6 +185,8 @@ When refreshing requires leaving a rejected form, keep the edits available for c
 
 ## Choose the regression check
 
+For a [large paste](../../../e2e/conversations/suggestions.spec.ts), compare the entire resource at the adapter after reload, including the last newline. Host files have empty inline data. Never convert one to text based on its filename. Check a stored namesake, two identical files and a stale edit in the [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts).
+
 In the [paired history test](../../../e2e/conversations/transcript.spec.ts), fill the first page with agent output. Check the actual page request, multiline cursor movement and the other viewer's empty draft before editing a recalled prompt. Loading all entries for recall would defeat phone paging.
 
 The settings forms also use `.question`. Styling all its textareas shrank the session and provider editors. Scope growing answers to `.question-field` and compare the [session setup and provider screenshots](../../../apps/desktop/tests/visuals) alongside the question stories.
@@ -315,6 +317,10 @@ Keep the panel destination separate from the shortcut binding. A fixed Backquote
 Only a chat can change the target for pinned phrases and dictation. Marking every panel as a side chat let a click on Files redirect a phrase away from the main draft. In the [phrase journey](../../../e2e/conversations/phrases.spec.ts), keep both drafts visible, click Files and verify the phrase changes only the last focused chat.
 
 Cap a long tab at the strip width without shrinking every tab to share the row. Shrinking all the columns let a close button cover its tab's click target. Check both edges of a long title in the desktop journey above, then click a middle tab in the [crowded strip](../../../e2e/conversations/side-tabs.spec.ts). Check [native window controls](../../../apps/desktop/tests/window/controls.spec.ts) with each panel maximized.
+
+Side composers need distinct input IDs. Exercise both panels with different drafts, focus a reply before using a shortcut and verify the recipient after reconnect. In [transport tests](../../../libs/client/src/transport/transport.test.ts), close just the second chat between the greeting and initial snapshot. Check the corrected watch and both remaining transcripts.
+
+A fixed side input ID left the approvals shortcut without a target when the last focused chat became hidden. In the [tool panel journey](../../../e2e/conversations/tool-panels.spec.ts), narrow the window with the main draft focused, open approvals in the visible side chat and check focus after Escape.
 
 A linked terminal once split a run of successful commands because grouping ignored both entries and their completion updates. Count the pair once and regroup when either status changes. In the [transcript tests](../../../libs/client/src/model/transcript.test.ts), check both arrival and completion orders. In the [paired reading test](../../../e2e/conversations/readability.spec.ts), check the expanded order and output even when the terminal arrives after a reply.
 

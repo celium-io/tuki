@@ -26,6 +26,8 @@ export interface Conversation {
   pendingWorkspaceTools?: import("@tuki/protocol").WorkspaceTools;
   secretRequest?: import("@tuki/protocol").SecretRequest;
   steeringTurn?: string;
+  steerableQueue?: string[];
+  steeringReview?: { id: string; ticket: string; pending: boolean };
   canHandoff?: boolean;
   resumeHistoryRecipient?: string;
   preparing?: boolean;

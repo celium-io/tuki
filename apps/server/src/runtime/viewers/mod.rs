@@ -37,13 +37,17 @@ pub(super) struct Viewer {
     pub(super) account: Option<terminal::PendingAccount>,
     pub(super) output: mpsc::Sender<terminal::Frame>,
     pub(super) selected: String,
-    pub(super) watching: Option<String>,
+    pub(super) watching: [Option<String>; 2],
     pub(super) visuals: Vec<String>,
     pub(super) previous: snapshots::Previous,
     pub(super) role: ViewerRole,
 }
 
 impl Viewer {
+    pub(super) fn displays(&self, id: &str) -> bool {
+        self.selected == id || self.watching.iter().flatten().any(|side| side == id)
+    }
+
     fn new(
         role: ViewerRole,
         output: mpsc::Sender<terminal::Frame>,
@@ -73,7 +77,7 @@ impl Viewer {
             source_review: Default::default(),
             preview: None,
             next_preview: None,
-            watching,
+            watching: [watching, None],
             selected,
             visuals: vec![],
             previous: snapshots::Previous::default(),

@@ -156,16 +156,6 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
   const front: Dock =
     panes.bottom.active && (current.foreground || !panes.right.active) ? "bottom" : "right";
   const active = panes[front].active;
-  // Until the viewer can subscribe to two chats, show only the requested one.
-  if (
-    panes.right.active &&
-    panes.bottom.active &&
-    !isTool(panes.right.active) &&
-    !isTool(panes.bottom.active)
-  ) {
-    const other = front === "right" ? "bottom" : "right";
-    panes[other] = { tabs: panes[other].tabs };
-  }
   const maximized =
     zoom && zoom.thread === selected && panes[location(current, zoom.id)].active === zoom.id
       ? location(current, zoom.id)
@@ -197,19 +187,19 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     }
     returnFocus.current = null;
   }, [active, selected, front, layout]);
-  const watching = visibleTabs.find((id) => !isTool(id)) ?? null;
-  const previous = useRef<string | null>(null);
+  const [watching = null, other] = visibleTabs.filter((id) => !isTool(id));
+  const previous = useRef<{ watching: string | null; other?: string }>({ watching: null });
   useEffect(() => {
-    if (watching !== previous.current) {
-      previous.current = watching;
-      void watchThread(watching);
+    if (watching !== previous.current.watching || other !== previous.current.other) {
+      previous.current = { watching, other };
+      void watchThread(watching, other);
     }
-  }, [watching, watchThread]);
+  }, [watching, other, watchThread]);
   // A host switch unmounts the panel but keeps its viewer connected.
   useEffect(() => {
     return () => {
-      if (previous.current) {
-        previous.current = null;
+      if (previous.current.watching) {
+        previous.current = { watching: null };
         void watchThread(null);
       }
     };
@@ -366,6 +356,7 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     tabs,
     active,
     watching,
+    other,
     open,
     close,
     create,

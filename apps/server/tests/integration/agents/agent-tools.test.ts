@@ -819,6 +819,8 @@ test("theme, preferences and project updates reach other viewers with validated 
     assert.ok((await call(t, "tuki_theme_set", bad)).error);
   assert.deepEqual(await call(t, "tuki_theme_read"), theme);
   assert.ok((await call(t, "tuki_settings_update", { fontSize: 90 })).error);
+  assert.ok((await call(t, "tuki_settings_update", { steerWhileBusy: true })).error);
+  assert.notEqual((await connect()).views[0].preferences.steerWhileBusy, true);
   const changed = await call(t, "tuki_settings_update", { fontSize: 18, sendKey: "mod-enter" });
   assert.equal(changed.theme, "night");
   assert.equal(changed.fontSize, 18);

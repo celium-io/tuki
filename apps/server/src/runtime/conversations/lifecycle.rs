@@ -26,6 +26,7 @@ impl Thread {
         Ok(())
     }
     pub(in crate::runtime) fn rewind(&mut self, cursor_id: String) -> Result<()> {
+        self.require_free_queue()?;
         if self.applying_model() {
             return Err("Wait for the queued model change to finish.".into());
         }

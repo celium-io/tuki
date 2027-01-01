@@ -91,6 +91,9 @@ pub struct PreferencePatch {
     pub send_key: Option<String>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub steer_while_busy: Option<bool>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]

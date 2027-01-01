@@ -3,6 +3,7 @@ mod dispatch;
 mod drafts;
 mod recovery;
 mod review;
+mod steering;
 mod submit;
 mod suggestions;
 
@@ -41,6 +42,7 @@ impl Thread {
         if self.chat.editing.is_some() {
             return Err("Wait for the message edit to finish.".into());
         }
+        self.require_free_queue()?;
         if self.applying_model() {
             return Err("Wait for the queued model change to finish.".into());
         }
@@ -76,6 +78,9 @@ impl Thread {
 
     /// Nothing in the queue reached an agent or can leave without a decision.
     pub(super) fn queue_undelivered(&self) -> bool {
+        if self.outbox.steering_id.is_some() {
+            return false;
+        }
         self.outbox.queue.is_empty()
             || (self.chat.paused
                 && self.outbox.pending.is_none()
@@ -84,6 +89,7 @@ impl Thread {
     }
 
     fn queued_index(&self, id: &str, revision: Option<&str>) -> Result<usize> {
+        self.require_free_queue()?;
         if self.applying_model() {
             return Err("Wait for the queued model change to finish.".into());
         }

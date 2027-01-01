@@ -20,7 +20,9 @@ test("side chats isolate the live parent, context, tabs and returned draft", asy
   const parentId = views[0].selected;
   const act = (threadId: string, action: ThreadAction) => thread(primary, threadId).act(action);
   const wait = async (predicate: (view: View) => unknown) => {
-    await t.waitFor(() => assert.ok(views.some(predicate), String(predicate)), { timeout: 15000 });
+    await t.waitFor(() => assert.ok(views.some(predicate), String(predicate)), {
+      timeout: 15000,
+    });
     return views.find(predicate)!;
   };
   const watch = (threadId: string) => request({ type: "watchThread", threadId });
@@ -175,7 +177,12 @@ test("side chats isolate the live parent, context, tabs and returned draft", asy
   await watch(next);
   await wait((v) => v.threads?.[next]?.draft === "Still editing");
   await assert.rejects(
-    request({ type: "newSideChat", parentId, draft: "Old", command: "/side Old" }),
+    request({
+      type: "newSideChat",
+      parentId,
+      draft: "Old",
+      command: "/side Old",
+    }),
     /command changed/,
   );
   await act(parentId, { type: "setArchived", archived: true });
@@ -186,6 +193,78 @@ test("side chats isolate the live parent, context, tabs and returned draft", asy
   await act(parentId, { type: "deleteThread" });
   await wait((v) => v.threads?.[id] === null && v.threads?.[next] === null);
   await assert.rejects(watch(id), /Unknown thread/);
+});
+
+test("one viewer watches two chats and drops authority when a tab disappears", async (t) => {
+  await restartAfter(0);
+  const parentId = primary.views[0].selected;
+  const create = (draft: string) =>
+    primary.request({ type: "newSideChat", parentId, draft, command: null });
+  const first = await create("First");
+  const second = await create("Second");
+  const viewer = await connect(parentId);
+  const watch = (threadId: string, otherThreadId?: string) =>
+    viewer.request({ type: "watchThread", threadId, otherThreadId });
+  await watch(first, second);
+  await t.waitFor(() =>
+    assert.ok(
+      viewer.views.some(
+        (v) =>
+          v.side?.selected === first &&
+          v.otherSide?.selected === second &&
+          v.side.chat &&
+          v.otherSide.chat,
+      ),
+    ),
+  );
+  await assert.rejects(watch(second, second), /different conversations/);
+  await assert.rejects(watch(second, parentId), /beside itself/);
+  await assert.rejects(watch(second, "unknown"), /Unknown thread/);
+  const start = viewer.views.length;
+  await thread(viewer, second).act({
+    type: "submit",
+    text: "Review the orchard",
+  });
+  await t.waitFor(
+    () =>
+      assert.ok(
+        viewer.views
+          .slice(start)
+          .some(
+            (v) =>
+              v.side?.selected === first &&
+              v.otherSide?.selected === second &&
+              v.otherSide.entries?.changed.some(
+                ([, e]) =>
+                  e.type === "agent" &&
+                  e.threadId === second &&
+                  e.text.includes("Review the orchard"),
+              ),
+          ),
+      ),
+    { timeout: 15000 },
+  );
+  assert.ok(primary.views.every((v) => !v.otherSide && !v.side));
+  await watch(first);
+  await assert.rejects(
+    thread(viewer, second).act({ type: "removeQueued", id: "previous" }),
+    /Select this thread/,
+  );
+  await thread(viewer, first).act({ type: "submit", text: "Review the lake" });
+  await t.waitFor(
+    () =>
+      assert.ok(
+        viewer.views.some(
+          (v) =>
+            !v.otherSide &&
+            v.side?.selected === first &&
+            v.side.entries?.changed.some(
+              ([, e]) => e.type === "agent" && e.text.includes("Review the lake"),
+            ),
+        ),
+      ),
+    { timeout: 15000 },
+  );
 });
 
 test("a published board alone keeps a side chat across close and restart", async () => {
