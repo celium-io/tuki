@@ -65,6 +65,41 @@ test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
   await expect(prompt()).toBeVisible();
 });
 
+test("a remapped New thread keeps the active project across the keyboard, sidebar and palette", async ({
+  desktop: { page, workspace, prompt },
+}) => {
+  await page.evaluate(() => {
+    localStorage.setItem("tuki.shortcuts", JSON.stringify({ newThread: "Ctrl+Shift+Y" }));
+  });
+  await page.reload();
+  const keys = process.platform === "darwin" ? "⇧⌘Y" : "Ctrl Shift Y";
+  const sidebar = page.locator(".shortcuts").getByRole("button", { name: /^New thread/ });
+  await expect(sidebar.locator("kbd")).toHaveText(keys);
+  const folder = page.locator(".center .crumb span");
+  const current = page.locator('.thread-name[aria-current="page"]');
+  async function startDraft(open: () => Promise<void>, text: string) {
+    await prompt().fill(text);
+    await expect(current).toHaveCount(1);
+    await open();
+    await expect(prompt()).toHaveValue("");
+    await expect(current).toHaveCount(0);
+    await expect(folder).toHaveAttribute("title", workspace);
+  }
+  await startDraft(() => page.keyboard.press("Control+Shift+y"), "Keyboard draft");
+  await startDraft(() => sidebar.click(), "Sidebar draft");
+  await startDraft(async () => {
+    await page.keyboard.press("Control+k");
+    const command = page
+      .getByRole("option", { name: /^New thread/ })
+      .filter({ has: page.locator("kbd") });
+    await expect(command.locator("kbd")).toHaveText(keys);
+    await command.click();
+  }, "Palette draft");
+  await page.keyboard.press("Control+k");
+  await page.getByRole("option", { name: "New thread in No Project", exact: true }).click();
+  await expect(folder).toHaveText("No Project");
+});
+
 test("a blank composer stays out of the sidebar and the panel offers keyboard shortcuts", async ({
   desktop: { page, app, button, prompt },
 }) => {

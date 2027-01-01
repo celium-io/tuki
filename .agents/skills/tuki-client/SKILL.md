@@ -181,6 +181,10 @@ When refreshing requires leaving a rejected form, keep the edits available for c
 
 ## Choose the regression check
 
+Workspace bindings once reached a native page through a fixed list while the terminal skipped most app commands. Resolve physical keys through the [shared index](../../../libs/client/src/platform/keys.ts) and use the same binding for menu labels, accessibility and key release. Check [swaps and reserved keys](../../../libs/client/src/platform/shortcuts.test.ts) and [hold a remapped dictation key](../../../libs/client/src/chat/dictationKey.test.ts) through release.
+
+New thread used to open No Project unconditionally. Keep the destination in one action shared by the keyboard, sidebar and palette. In the [desktop workspace test](../../../apps/desktop/tests/window/workspace.spec.ts), remap the command, check both labels and verify the folder after each action. Open No Project explicitly.
+
 A pinned phrase once kept its Delete button open after an edit and sent the newer revision. Bind confirmation to the reviewed ID and revision. In the [phrase journey](../../../e2e/conversations/phrases.spec.ts), change only the hidden end of a long phrase, move it or replace it from another viewer. Check the confirmation closes and reload the paired phone to verify the saved text and neighboring shortcut.
 
 Switching threads or disabling pinned phrases once removed the form and lost the edits. Keep the original phrase revision and edited fields together in the viewer. In the [phrase journeys](../../../e2e/conversations/phrases.spec.ts), reopen from another thread, check recovery with the feature off and try saving after a second viewer replaces or removes the phrase. A rejected save of unchanged fields must leave no discard warning. Phrases belong to the host. Discard one by name and check that a thread comment with the same text survives.
