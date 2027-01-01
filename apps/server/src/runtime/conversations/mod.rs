@@ -4,6 +4,7 @@ mod failure;
 pub(in crate::runtime) mod history;
 pub(super) mod idle;
 mod lifecycle;
+mod message_checkpoints;
 pub(in crate::runtime) mod new_thread;
 mod removal;
 pub(in crate::runtime) mod search;
@@ -157,6 +158,8 @@ pub(super) struct PendingRequest {
 }
 #[derive(Serialize)]
 pub(super) struct ConversationState {
+    #[serde(skip)]
+    pub(super) editing: Option<message_checkpoints::Edit>,
     #[serde(rename = "nextModel", skip_serializing_if = "Option::is_none")]
     pub next_model: Option<tuki_protocol::NextModel>,
     #[serde(skip)]
@@ -214,6 +217,7 @@ pub(super) struct ConversationState {
 impl ConversationState {
     fn new(paused: bool) -> Self {
         Self {
+            editing: None,
             configured: false,
             new_session: false,
             remembered_choice: false,
@@ -943,7 +947,11 @@ impl Thread {
     pub(super) async fn save_fork(&mut self, store: &Store, fork: &Thread) -> Result<()> {
         // An empty parent and its folder are still private. Publish them only
         // if SQLite can also insert the child that refers to them.
-        self.save_snapshot(store, json!(self.meta), None, None, Some(json!(fork.meta)))
+        let child = (
+            json!(fork.meta),
+            (fork.outbox_revision != 0).then(|| fork.saved_queue()),
+        );
+        self.save_snapshot(store, json!(self.meta), None, None, Some(child))
             .await
     }
     async fn save_snapshot(
@@ -952,7 +960,7 @@ impl Thread {
         mut thread: Value,
         link: Option<&Entry>,
         checkout_project: Option<&str>,
-        fork: Option<Value>,
+        fork: Option<(Value, Option<Value>)>,
     ) -> Result<()> {
         if self.preparing() {
             Self::clear_prepared(&mut thread);

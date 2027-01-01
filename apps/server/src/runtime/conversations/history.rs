@@ -1,9 +1,78 @@
 //! Changes that affect more than one conversation.
 use crate::runtime::{
-    ArchiveThreads, Data, OrganizeThreads, Remove, Result, Store, Thread, Viewer, json, now,
+    ArchiveThreads, Data, Hub, OrganizeThreads, Remove, Result, Store, Thread, Viewer, json, now,
     string, uuid,
 };
 use std::collections::{HashMap, HashSet};
+use tuki_protocol::MessageCheckpoint;
+
+impl Hub {
+    pub(in crate::runtime) async fn fork_from_here(
+        &self,
+        viewer: &mut Viewer,
+        point: &MessageCheckpoint,
+        handoff: Option<i64>,
+    ) -> Result<String> {
+        let id = &viewer.selected;
+        let review = |viewer: &Viewer, t: &Thread| -> Result<()> {
+            viewer.check_connected()?;
+            t.require_owner(&viewer.connection)?;
+            t.require_fork(Some(&point.cursor_id))?;
+            if t.handoff_position() != handoff {
+                return Err("The checkpoint changed. Review the message again.".into());
+            }
+            Ok(())
+        };
+        let mut d = self.data.lock().await;
+        let parent = d.thread(id)?;
+        review(viewer, parent)?;
+        let draft = parent.checkpoint_prompt(point)?;
+        let mut fork = d.new_fork(id, Some(&point.cursor_id))?;
+        let mut copies = None;
+        if let Some(mut prompt) = draft {
+            if prompt.images.iter().any(|image| image.stored.is_some()) {
+                // Copies can be large. Recheck the source after releasing the workspace lock.
+                drop(d);
+                copies = Some(
+                    crate::runtime::attachments::share(id, &fork.meta.id, &mut prompt.images)
+                        .await?,
+                );
+                d = self.data.lock().await;
+                let parent = d.thread(id)?;
+                review(viewer, parent)?;
+                parent.check_fork_after_copy(point, &fork.meta.workspace)?;
+            }
+            fork.restore_prompt_draft(prompt);
+        }
+        let fork_id = d.save_fork_thread(&self.store, id, fork).await?;
+        if let Some(copies) = copies {
+            copies.commit();
+        }
+        Ok(fork_id)
+    }
+}
+
+impl Thread {
+    fn check_fork_after_copy(&self, point: &MessageCheckpoint, workspace: &str) -> Result<()> {
+        if self.meta.workspace != workspace {
+            return Err("The folder changed. Review the message again.".into());
+        }
+        // The transcript revision alone does not identify the cursor boundary.
+        self.checkpoint_entry(point)?
+            .ok_or("Choose a user message to fork.")?;
+        Ok(())
+    }
+
+    fn require_fork(&self, cursor: Option<&str>) -> Result<()> {
+        if self.meta.fields["canFork"] != true
+            || self.busy()
+            || cursor.is_some_and(|id| !self.checkpoint(id).is_some_and(|(c, _)| c["fork"] == true))
+        {
+            return Err("Cannot fork this session".into());
+        }
+        Ok(())
+    }
+}
 
 // Largest millisecond timestamp that a JavaScript Date can display.
 pub(in crate::runtime) const MAX_WAKE_TIME: u64 = 8_640_000_000_000_000;
@@ -548,25 +617,16 @@ impl Data {
             .map(Thread::id)
     }
 
-    pub(in crate::runtime) async fn fork_thread(
+    pub(in crate::runtime) fn new_fork(
         &mut self,
-        store: &Store,
         id: &str,
-        cursor: Option<String>,
-    ) -> Result<String> {
+        cursor: Option<&str>,
+    ) -> Result<Thread> {
         let t = self.thread(id)?;
-        if t.meta.fields["canFork"] != true
-            || t.busy()
-            || cursor
-                .as_deref()
-                .is_some_and(|id| !t.checkpoint(id).is_some_and(|(c, _)| c["fork"] == true))
-        {
-            return Err("Cannot fork this session".into());
-        }
+        t.require_fork(cursor)?;
         // Keep the original identity even when deleting a parent reparents its
-        // children. Never put entries, attachments or live grants in the fork.
+        // children. Only a reviewed user message can seed the new draft.
         let boundary = cursor
-            .as_deref()
             .and_then(|key| t.checkpoint(key))
             .map(|(point, position)| (position, point["before"] == true));
         let excerpt = t.entries[t.session_start()..]
@@ -591,7 +651,15 @@ impl Data {
                 "cursorId": cursor
             }
         });
-        let fork = self.new_thread(root, Some(provider), extra)?;
+        self.new_thread(root, Some(provider), extra)
+    }
+
+    pub(in crate::runtime) async fn save_fork_thread(
+        &mut self,
+        store: &Store,
+        id: &str,
+        fork: Thread,
+    ) -> Result<String> {
         self.thread(id)?.save_fork(store, &fork).await?;
         let fork_id = fork.id();
         self.threads.insert(fork_id.clone(), fork);
@@ -601,6 +669,36 @@ impl Data {
 
 #[cfg(test)]
 use crate::runtime::{Threads, Value};
+
+#[test]
+fn fork_rechecks_the_cursor_after_copying_files() -> Result<()> {
+    let mut thread = Thread::new(
+        json!({"id":"thread","workspace":"project","provider":"agent","canFork":true}),
+        vec![],
+        Value::Null,
+    )?;
+    thread.add(json!({"type":"user","messageId":"a","text":"First"}));
+    thread.add(json!({"type":"user","messageId":"b","text":"Second"}));
+    thread.chat.status = super::ThreadStatus::Ready;
+    let cursor = |anchor: &str, before: bool| json!({"type":"cursor","cursorId":"c","anchor":anchor,"before":before,"fork":true});
+    thread.content(cursor("user:a", true), false);
+    let point = MessageCheckpoint {
+        cursor_id: "c".into(),
+        message_id: "a".into(),
+        position: thread.entries[0].position,
+        revision: thread.checkpoint_revision().unwrap(),
+    };
+    thread.check_fork_after_copy(&point, "project")?;
+    assert!(thread.check_fork_after_copy(&point, "other").is_err());
+    for moved in [cursor("user:b", true), cursor("user:a", false)] {
+        thread.content(moved, false);
+        thread.require_fork(Some(&point.cursor_id))?;
+        assert_eq!(thread.checkpoint_revision().as_ref(), Some(&point.revision));
+        assert!(thread.check_fork_after_copy(&point, "project").is_err());
+    }
+    Ok(())
+}
+
 #[test]
 fn fork_excerpts_label_live_and_restored_delegation_notices() -> Result<()> {
     for (mut fields, expected) in [

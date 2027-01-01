@@ -90,6 +90,13 @@ async fn existing(thread: &str, image: &PromptImage) -> Result<PathBuf> {
     Ok(path)
 }
 
+pub(super) async fn check_stored(thread: &str, images: &[PromptImage]) -> Result<()> {
+    for image in images.iter().filter(|image| image.stored.is_some()) {
+        existing(thread, image).await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn resolve(thread: &str, images: &mut [PromptImage]) -> Result<()> {
     let mut budget =
         (12 * MIB as usize).saturating_sub(images.iter().map(|i| i.data.len()).sum::<usize>());
