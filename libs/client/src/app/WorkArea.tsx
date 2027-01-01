@@ -1,3 +1,4 @@
+import { TurnAnnouncements } from "./TurnAnnouncements";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -167,7 +168,7 @@ function TurnProgress({ chat }: { chat: Conversation }) {
         (status === "starting" && !preparing(chat) ? <StartupStatus chat={chat} /> : null));
   if (!message && !background.length) return null;
   return (
-    <div className="progress-label" role="status">
+    <div className="progress-label" role="status" aria-live="off">
       {busy(chat) && !request && <LoaderCircle className="spin" />}
       <div>
         {message}
@@ -731,6 +732,7 @@ export function Chat({
   );
   return (
     <main className="chat">
+      {visible && <TurnAnnouncements key={id} thread={thread} chat={chat} secondary={secondary} />}
       {thread.forkOrigin && <ForkOrigin origin={thread.forkOrigin} />}
       {empty ? (
         <div className="welcome">

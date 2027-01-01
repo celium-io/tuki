@@ -1,3 +1,4 @@
+import { DeviceNotifications } from "../preferences/DeviceNotifications";
 import { conversationTitle, sideChatLabels } from "../model/chatLabels";
 import { recoverable } from "../host/recovery";
 import { primaryRoot } from "../model/projects";
@@ -541,6 +542,7 @@ function PhoneWorkspace({
             {loadingHistory && "Loading earlier messages…"}
           </div>
           {!host.id && companion && <PhoneTools companion={companion} />}
+          {!host.id && <DeviceNotifications text screenReaderOnly={!browser} />}
           <small>{origin}</small>
           {expires && <small>Browser access expires {new Date(expires).toLocaleString()}</small>}
           <button

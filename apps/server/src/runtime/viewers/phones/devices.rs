@@ -9,6 +9,7 @@ use tuki_protocol::{PairedDevice, PhoneSettings, PushPlatform, RemoteAccess};
 
 #[cfg(test)]
 mod tests;
+mod web_push;
 
 const PAIR_WINDOW: Duration = Duration::from_secs(300);
 const DENIED: &str = "Phone access expired or revoked.";
@@ -154,6 +155,7 @@ struct Devices {
     db: Connection,
     challenge: Option<Challenge>,
     sessions: HashMap<String, watch::Sender<bool>>,
+    web_sends: HashMap<String, watch::Sender<bool>>,
 }
 
 impl Devices {
@@ -163,7 +165,14 @@ impl Devices {
              CREATE TABLE IF NOT EXISTS phones (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, digest BLOB NOT NULL UNIQUE,
                 expires INTEGER, push TEXT
-             ) STRICT;",
+             ) STRICT;
+             CREATE TABLE IF NOT EXISTS vapid (id INTEGER PRIMARY KEY CHECK(id=1), key BLOB NOT NULL) STRICT;
+             CREATE TABLE IF NOT EXISTS web_push (
+                device TEXT PRIMARY KEY, endpoint TEXT NOT NULL UNIQUE, subscription TEXT NOT NULL,
+                choices TEXT NOT NULL, revision TEXT NOT NULL UNIQUE, since INTEGER NOT NULL
+             ) STRICT;
+             CREATE TRIGGER IF NOT EXISTS remove_web_push AFTER DELETE ON phones
+                BEGIN DELETE FROM web_push WHERE device=OLD.id; END;",
         )?;
         // Existing native and browser pairings remain companions on upgrade.
         if !db.column_exists(None, "phones", "workspace_terminal")? {
@@ -177,6 +186,7 @@ impl Devices {
             db,
             challenge: None,
             sessions: HashMap::new(),
+            web_sends: HashMap::new(),
         })
     }
 
@@ -209,6 +219,7 @@ impl Devices {
 
     fn revoke(&mut self, id: &str) -> Result<bool> {
         let removed = self.db.execute("DELETE FROM phones WHERE id = ?1", [id])?;
+        self.web_sends.remove(id);
         if let Some(sessions) = self.sessions.remove(id) {
             sessions.send_replace(true);
         }

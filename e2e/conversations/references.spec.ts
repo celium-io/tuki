@@ -161,7 +161,15 @@ async function completeDuringRefresh(view: Page, suffix: string) {
 test("thread references stay editable and alerts open the originating conversation", async ({
   desktop: { page, app, root, button, prompt, send },
 }) => {
-  await app.evaluate(({ Notification }) => {
+  const count = () => app.evaluate(() => Reflect.get(globalThis, "waitingCount"));
+  await app.evaluate(({ Notification, BrowserWindow, app }) => {
+    if (process.platform === "win32") {
+      BrowserWindow.prototype.setOverlayIcon = (icon, description) => {
+        Reflect.set(globalThis, "waitingCount", icon ? Number.parseInt(description) : 0);
+      };
+    } else {
+      app.setBadgeCount = (count) => Reflect.set(globalThis, "waitingCount", count);
+    }
     Notification.isSupported = () => true;
     Notification.prototype.show = function () {
       Reflect.set(globalThis, "testAlertBody", this.body);
@@ -177,9 +185,16 @@ test("thread references stay editable and alerts open the originating conversati
   // Playwright focuses the sending window. Simulate switching apps before delivery.
   await page.evaluate(() => {
     document.hasFocus = () => false;
+    window.dispatchEvent(new Event("blur"));
   });
   await send("Orchard review");
   await expect(page.getByText("Received: Orchard review")).toBeVisible();
+  await expect
+    .poll(() => app.evaluate(() => Reflect.get(globalThis, "testAlertBody")))
+    .toBe("A turn finished.");
+  expect(await app.evaluate(() => Reflect.get(globalThis, "testAlertTitle"))).toBe("Tuki");
+  // Exercise web delivery and navigation independently of the desktop claim.
+  await page.evaluate(() => localStorage.setItem("tuki.notifications", "off"));
   const browser = await chromium.launch();
   try {
     const web = await browser.newPage();
@@ -227,15 +242,9 @@ test("thread references stay editable and alerts open the originating conversati
       page.getByRole("navigation", { name: "Projects" }).locator(".thread-name"),
     ).toHaveCount(2);
     await send("approval");
-    await expect
-      .poll(() => app.evaluate(() => Reflect.get(globalThis, "testAlertBody")))
-      .toBe("A thread needs your attention.");
-    expect(await app.evaluate(() => Reflect.get(globalThis, "testAlertTitle"))).toBe("Tuki");
+    await expect.poll(count).toBe(1);
     await expect(web.locator("body")).toHaveAttribute("data-preview", "workspace");
-    await expect(web.locator("body")).toHaveAttribute(
-      "data-alert",
-      "A thread needs your attention.",
-    );
+    await expect(web.locator("body")).toHaveAttribute("data-alert", "Approval needed.");
     await web.evaluate(() => {
       const alert = Reflect.get(window, "lastAlert") as Notification;
       alert.onclick?.(new Event("click"));
@@ -244,12 +253,14 @@ test("thread references stay editable and alerts open the originating conversati
     await web.keyboard.press("Control+,");
     await expect(alerts).toBeVisible();
     await web.getByRole("button", { name: "Project and title", exact: true }).click();
+    await web.evaluate(() => {
+      document.hasFocus = () => false;
+      window.dispatchEvent(new Event("blur"));
+    });
     await button("Allow once").click();
+    await expect.poll(count).toBe(0);
     await expect(web.locator("body")).toHaveAttribute("data-alert", "A turn finished.");
     await expect(web.locator("body")).toHaveAttribute("data-preview", "workspace · Orchard review");
-    await expect
-      .poll(() => app.evaluate(() => Reflect.get(globalThis, "testAlertBody")))
-      .toBe("A turn finished.");
     await web.evaluate(() => {
       const alert = Reflect.get(window, "lastAlert") as Notification;
       alert.onclick?.(new Event("click"));
@@ -264,4 +275,45 @@ test("thread references stay editable and alerts open the originating conversati
   } finally {
     await browser.close();
   }
+});
+
+test("polite announcements read a complete turn once and leave the draft focused", async ({
+  desktop: { page, button, prompt, send },
+}) => {
+  await page.keyboard.press("Control+,");
+  await button("Status and messages").click();
+  await page.getByRole("switch", { name: "Show thread and status in window title" }).click();
+  await page.keyboard.press("Escape");
+  const live = page.locator(".turn-announcements");
+  await expect(live).toHaveAttribute("aria-live", "polite");
+  await live.evaluate((region) => {
+    const changes: string[] = [];
+    Reflect.set(window, "spokenChanges", changes);
+    new MutationObserver(() => changes.push(region.textContent ?? "")).observe(region, {
+      childList: true,
+      subtree: true,
+    });
+  });
+  await send("Orchard review");
+  await expect(live).toContainText("Received: Orchard review");
+  await expect(live).toContainText("Done");
+  await expect(page).toHaveTitle(/Done · Tuki$/);
+  await prompt().fill("Next draft");
+  await expect(prompt()).toBeFocused();
+  const changes = await page.evaluate(() => Reflect.get(window, "spokenChanges") as string[]);
+  expect(changes.filter((text) => text.includes("Done"))).toHaveLength(1);
+  expect(changes.filter((text) => text.includes("Received"))).toHaveLength(1);
+  await page.reload();
+  await expect(live).toBeEmpty();
+  await expect(prompt()).toHaveValue("Next draft");
+  await button("Side chats").click();
+  await page.getByRole("menuitem", { name: "New side chat" }).click();
+  const side = page.getByRole("textbox", { name: "Side message" });
+  await side.fill("Review notes");
+  await side.press("Enter");
+  const sideLive = page.locator(".side-view .turn-announcements");
+  await expect(sideLive).toContainText("Review notes");
+  await expect(sideLive).toContainText("Done");
+  await expect(page.locator(".turn-announcements").first()).toBeEmpty();
+  await expect(side).toBeFocused();
 });

@@ -121,6 +121,7 @@ const illustratedSections: Record<string, string[]> = {
     "set-a-thread-aside",
     "archive-or-delete",
   ],
+  "guides/notifications": ["choose-your-alerts"],
   "guides/settings": [
     "find-a-setting",
     "choose-a-default-model",

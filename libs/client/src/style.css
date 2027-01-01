@@ -1126,3 +1126,42 @@ svg.agent-icon {
 .load-failure button {
   min-height: var(--touch);
 }
+
+.notification-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .notification-toggle {
+    min-height: 44px;
+  }
+}
+.dialog.phone-alerts {
+  width: min(540px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.phone-alerts > .row {
+  justify-content: space-between;
+}
+.phone-alerts .prefs-field {
+  flex-wrap: wrap;
+}
+.phone-alerts p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.turn-announcements {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
