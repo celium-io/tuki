@@ -234,8 +234,14 @@ function TerminalSession({
       } else {
         resize(terminal, fit);
       }
-      // Keyboard navigation through a merged strip must retain the next arrow key.
-      if (hidden && !document.activeElement?.matches(".panel-tab")) terminal.focus();
+      // Loading a shell must leave keyboard navigation in the tab strip or open menu.
+      if (
+        hidden &&
+        !document.activeElement?.closest(
+          '.panel-tab:focus-visible, [role="menu"][data-state="open"]',
+        )
+      )
+        terminal.focus();
       hidden = false;
     });
     observer.observe(container);
