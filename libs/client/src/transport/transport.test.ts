@@ -3554,6 +3554,18 @@ test("history, message jumps and agent installs follow their own host", async (t
   assert.equal(other.agents.getState().installing, undefined);
 });
 
+test("a browser install directs the user to desktop settings without sending a request", async () => {
+  const api = platform(async () => ({ url: "mock", token: "test" }));
+  setWindow({ tuki: api });
+  const socket = await openHost(api.remote, "Local");
+  const sent = socket.sent.length;
+  assert.equal(api.agents.canInstall, false);
+  await assert.rejects(api.agents.install("example", "1"), {
+    message: "To install an agent, open Settings → Providers & accounts in the Tuki desktop app.",
+  });
+  assert.equal(socket.sent.length, sent);
+});
+
 test("registry installs require the saved version and installation ID, even on a manual update", async () => {
   const previous = {
     id: "registry-example",

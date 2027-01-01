@@ -258,6 +258,9 @@ export const StaleInstallation = meta.story({
   },
 });
 
+const desktopHint =
+  "Use the Tuki desktop app to install or update agents and to add, rename, or remove accounts.";
+
 export const WebOnly = meta.story({
   beforeEach() {
     window.tuki.agents.canInstall = false;
@@ -265,7 +268,9 @@ export const WebOnly = meta.story({
   },
   play: async ({ canvas, userEvent }) => {
     const page = within(document.body);
-    await expect(canvas.getByText(/Manage providers in the desktop app/)).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "About desktop app actions" }),
+    ).toHaveAccessibleDescription(desktopHint);
     await expect(canvas.queryByText("Clean up old versions")).toBeNull();
     await expect(canvas.queryByText("Add account")).toBeNull();
     await expect(canvas.queryByRole("searchbox")).toBeNull();
@@ -465,6 +470,8 @@ export const Accounts = meta.story({
     setInstalled(localHost, [...accounts, agent], []);
   },
   play: async ({ canvas, userEvent }) => {
+    await expect(canvas.queryByRole("button", { name: "About desktop app actions" })).toBeNull();
+    await expect(canvas.getByText("Add an agent")).toBeVisible();
     const rows = within(canvas.getByRole("list", { name: "Claude Code accounts" }));
     await expect(await rows.findByText("Example Max · sam@example.com")).toBeVisible();
     await expect(rows.getByText("Session · tokens · 38% used")).toBeVisible();

@@ -1,3 +1,4 @@
+import { SettingHelp } from "./SettingHelp";
 import type { AgentAccountStatus } from "@tuki/protocol";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -147,7 +148,15 @@ export function Agents() {
   return (
     <>
       <section className="prefs-section agent-list">
-        <h2 data-setting="accounts">Your agents</h2>
+        <h2 data-setting="accounts">
+          Your agents
+          {!desktop && (
+            <SettingHelp
+              label="desktop app actions"
+              text="Use the Tuki desktop app to install or update agents and to add, rename, or remove accounts."
+            />
+          )}
+        </h2>
         {!shown && feedback}
         {groups.map((group) => {
           const { agent } = group;
@@ -213,9 +222,7 @@ export function Agents() {
           );
         })}
       </section>
-      {!desktop ? (
-        <p>Manage providers in the desktop app.</p>
-      ) : (
+      {desktop && (
         <details
           className="agent-list agent-catalog"
           open={catalogOpen}
