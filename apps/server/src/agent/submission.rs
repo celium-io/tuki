@@ -16,6 +16,7 @@ pub(crate) struct Pending {
 pub(crate) enum Receipt {
     Steerable(super::steering::Offer),
     Steered(super::steering::Input),
+    Refused(super::steering::Input),
     // Local preflight failed. Leave any earlier delivery ticket intact.
     NotSent,
     ChangedSettings(i64),
@@ -30,6 +31,7 @@ pub(crate) enum Receipt {
 pub(crate) type Delivery = (Receipt, oneshot::Sender<()>);
 
 pub(crate) struct Submission {
+    pub thread: String,
     pub position: i64,
     pub retry: Option<Pending>,
     pub receipts: mpsc::Sender<Delivery>,
@@ -119,6 +121,7 @@ mod tests {
     async fn a_retry_cannot_change_the_original_request_or_session() {
         let (receipts, mut rx) = mpsc::channel(1);
         let mut submission = Submission {
+            thread: "test".into(),
             position: 7,
             retry: None,
             receipts,

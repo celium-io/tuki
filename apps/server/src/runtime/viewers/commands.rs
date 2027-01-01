@@ -1173,8 +1173,16 @@ impl Hub {
                 handoff_position,
                 action,
             } => {
+                let private_upload = matches!(
+                    action,
+                    tuki_protocol::ThreadAction::UploadChunk { .. }
+                        | tuki_protocol::ThreadAction::CancelUpload { .. }
+                );
                 self.thread_command(v, thread_id, handoff_position, action)
-                    .await?
+                    .await?;
+                if private_upload {
+                    return Ok(Reply::Empty);
+                }
             }
         }
         self.notify();

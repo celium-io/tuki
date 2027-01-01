@@ -240,11 +240,11 @@ test("approval status and cancellation belong to the file request", () => {
   }
 });
 
-test("identical upload errors must exercise separate file and byte limits", () => {
+test("upload errors must exercise separate file and byte limits", () => {
   const count = "workspace-client--attachment-count-limit";
   const size = "workspace-client--attachment-size-limit";
   const small = { sizes: Array(8).fill(4) };
-  const large = { sizes: [9 * 1024 * 1024] };
+  const large = { sizes: [512 * 1024 * 1024 + 1] };
   checkStoryOutcome(count, small);
   checkStoryOutcome(size, large);
   assert.throws(() => checkStoryOutcome(count, large), /eight small files/);
