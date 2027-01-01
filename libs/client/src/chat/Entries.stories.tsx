@@ -624,6 +624,7 @@ export const DirectedMessage = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByText(/Reviewer.*Author/));
     await expect(canvas.getByRole("img", { name: "Agent attachment" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Preview Agent attachment" })).toBeEnabled();
     await expect(canvas.getByText(/Please verify the migration/)).toBeVisible();
   },
 });
@@ -756,6 +757,9 @@ export const Media = meta.story({
   ),
   play: async ({ canvas, canvasElement }) => {
     const image = canvas.getByRole("img", { name: "Agent attachment" });
+    await expect(canvas.getByRole("button", { name: "Preview Agent attachment" })).toContainElement(
+      image,
+    );
     await expect(image.getAttribute("src")).toMatch(/^data:image\/png;base64,iVBOR/);
     const audio = canvasElement.querySelector("audio");
     await expect(audio).toHaveAttribute("controls");
@@ -794,6 +798,7 @@ export const HistoricalChild = meta.story({
     await expect(canvas.queryByText("Reasoning")).toBeNull();
     await expect(canvas.queryByText(/Background work/)).toBeNull();
     await expect(canvas.queryByText(/Commands/)).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Preview application/pdf" })).toBeEnabled();
     await expect(canvas.getByText("Download application/pdf")).toHaveAttribute(
       "href",
       "data:application/pdf;base64,JVBERg==",

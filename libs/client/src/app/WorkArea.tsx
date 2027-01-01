@@ -1,3 +1,4 @@
+import { FileOrigin } from "../workspace/FileActions";
 import { TurnAnnouncements } from "./TurnAnnouncements";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -515,28 +516,29 @@ const Transcript = memo(function Transcript({
                 )}
                 {entry ? (
                   (!group || open) && (
-                    <Message
-                      key={entry.position}
-                      onSuggestions={onSuggestions}
-                      onComment={onComment}
-                      entry={entry}
-                      route={groups.routes.get(index)}
-                      linked={linked?.type === "work" ? linked : undefined}
-                      onFile={onFile}
-                      reuse={reuse}
-                      checkpoint={
-                        entry.position > (boundary ?? -1) && entry.messageId != null
-                          ? points?.get(entry.type + ":" + entry.messageId)
-                          : undefined
-                      }
-                      reviewCheckpoint={setReview}
-                      match={active === index ? needle : undefined}
-                      streaming={
-                        !chat.historyLater &&
-                        chat.status === "working" &&
-                        index === entries.length - 1
-                      }
-                    />
+                    <FileOrigin key={entry.position} value={entry.threadId}>
+                      <Message
+                        onSuggestions={onSuggestions}
+                        onComment={onComment}
+                        entry={entry}
+                        route={groups.routes.get(index)}
+                        linked={linked?.type === "work" ? linked : undefined}
+                        onFile={onFile}
+                        reuse={reuse}
+                        checkpoint={
+                          entry.position > (boundary ?? -1) && entry.messageId != null
+                            ? points?.get(entry.type + ":" + entry.messageId)
+                            : undefined
+                        }
+                        reviewCheckpoint={setReview}
+                        match={active === index ? needle : undefined}
+                        streaming={
+                          !chat.historyLater &&
+                          chat.status === "working" &&
+                          index === entries.length - 1
+                        }
+                      />
+                    </FileOrigin>
                   )
                 ) : (
                   <>

@@ -36,6 +36,11 @@ pub(in crate::runtime) async fn request(
                 | PhoneAction::Revoke { .. },
         }
         | Cmd::Hosts { .. }
+        | Cmd::Query {
+            query: tuki_protocol::WorkspaceQuery::Locate { .. },
+            target: None,
+            ..
+        }
         | Cmd::Projects
         | Cmd::AddRoot { .. }
         | Cmd::Agents
