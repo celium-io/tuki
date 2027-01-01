@@ -421,7 +421,6 @@ jobs:
           RESULT: ${{ needs.mutation-cases.result }}
         run: test "$PLAN/$RESULT" = success/success
 
-  # The title is checked separately at PR admission so edits never restart Quality.
   merge-ready:
     needs: [plan, verify, coverage, mutations, mutation-cases]
     if: always()
