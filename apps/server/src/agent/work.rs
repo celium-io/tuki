@@ -56,6 +56,26 @@ pub(super) fn diff_text(d: &v::Diff) -> String {
 }
 
 impl Item {
+    fn update_raw_output(&mut self, update: &v::ToolCallUpdate) {
+        if !update.raw_output.is_undefined() {
+            self.detail = update
+                .raw_output
+                .value()
+                .map(ToString::to_string)
+                .unwrap_or_default();
+        }
+    }
+
+    fn display_output(&self, kind: &str) -> &[u8] {
+        // A tool can report progress only through rawOutput. A terminal's
+        // detail is its exit status and must never stand in for output.
+        if kind == "tool" && self.output.is_empty() {
+            self.detail.as_bytes()
+        } else {
+            &self.output
+        }
+    }
+
     fn append(&mut self, data: &[u8]) {
         self.output.extend_from_slice(data);
         if self.output.len() > LIMIT {
@@ -136,8 +156,7 @@ impl Work {
                 ("terminal", t.terminal_id.to_string())
             }
             U::ToolCallUpdate(t)
-                if !t.content.is_undefined()
-                    && t.raw_output.is_undefined()
+                if (!t.content.is_undefined() || !t.raw_output.is_undefined())
                     && t.content
                         .value()
                         .is_none_or(|parts| parts.iter().all(plain_text)) =>
@@ -194,10 +213,13 @@ impl Work {
                             == item.cancel)
                     && same_meta(crate::updates::metadata(t.meta.clone())) =>
             {
-                item.output.clear();
-                for part in t.content.value().into_iter().flatten() {
-                    item.content(part.clone())?;
+                if !t.content.is_undefined() {
+                    item.output.clear();
+                    for part in t.content.value().into_iter().flatten() {
+                        item.content(part.clone())?;
+                    }
                 }
+                item.update_raw_output(t);
             }
             U::ToolCallContentChunk(t) if item.tool_kind.as_deref() == Some("execute") => {
                 item.content(t.content.clone())?
@@ -250,7 +272,7 @@ impl Work {
             .dirty
             .drain()
             .map(|key| {
-                let bytes = &self.items[&key].output;
+                let bytes = self.items[&key].display_output(&key.1);
                 let (owner, kind, id) = key;
                 let end = match std::str::from_utf8(bytes) {
                     Err(e) if e.error_len().is_none() => e.valid_up_to(),
@@ -327,6 +349,7 @@ impl Work {
             }
             U::TerminalOutputChunk(t) => item.terminal(&t.data)?,
             U::ToolCallUpdate(t) => {
+                item.update_raw_output(&t);
                 metadata = crate::updates::metadata(t.meta);
                 t.title.update_to(&mut item.title);
                 if !t.kind.is_undefined() {
@@ -352,13 +375,6 @@ impl Work {
                         item.content(c)?;
                     }
                 }
-                if !t.raw_output.is_undefined() {
-                    item.detail = t
-                        .raw_output
-                        .take()
-                        .map(|v| v.to_string())
-                        .unwrap_or_default();
-                }
             }
             U::ToolCallContentChunk(t) => item.content(t.content)?,
             _ => unreachable!(),
@@ -377,16 +393,14 @@ impl Work {
                 item.status.as_deref(),
                 None | Some("in_progress" | "pending" | "paused")
             );
-        let mut text = if running && item.output.len() > 8192 {
+        let output = item.display_output(kind);
+        let mut text = if running && output.len() > 8192 {
             self.dirty.insert(key);
             String::new()
         } else {
-            String::from_utf8_lossy(&item.output).into_owned()
+            String::from_utf8_lossy(output).into_owned()
         };
         if kind == "tool" {
-            if text.is_empty() && !running {
-                text.clone_from(&item.detail);
-            }
             let mut lines = Vec::new();
             if let Some(input) = &item.input {
                 lines.push(input.to_string());
@@ -400,6 +414,8 @@ impl Work {
             }
             text = lines.join("\n");
         }
+        // Direct session viewers receive Work before workspace projection.
+        crate::runtime::agent_tools::secrets::redact_text(&mut text, 0, &mut 0);
         let default = if kind == "tool" {
             "pending"
         } else {
@@ -451,6 +467,79 @@ mod tests {
         work.observe_child("root", &report("running"), later);
         assert!(!work.can_stop_child("child", first));
         assert!(work.can_stop_child("child", later));
+    }
+
+    fn tool_patch(mut fields: serde_json::Value) -> v::SessionUpdate {
+        fields["sessionUpdate"] = json!("tool_call_update");
+        fields["toolCallId"] = json!("one");
+        serde_json::from_value(fields).unwrap()
+    }
+
+    #[test]
+    fn running_tool_shows_raw_progress_and_batches_replacements_until_completion() {
+        let mut work = Work::default();
+        let start = tool_patch(json!({
+            "kind":"execute","status":"in_progress",
+            "rawOutput":"starting tuki_secret_01234567-89ab-cdef-0123-456789abcdef"
+        }));
+        let Msg::Work { text, .. } = work.update("root".into(), start, true).unwrap() else {
+            panic!("expected tool")
+        };
+        assert_eq!(text, r#""starting [credential hidden]""#);
+
+        let large = format!(
+            "{}tuki_secret_01234567-89ab-cdef-0123-456789abcdef done",
+            "x".repeat(9000)
+        );
+        for output in ["working", &large] {
+            assert!(
+                work.buffer("root", &tool_patch(json!({"rawOutput":output})))
+                    .unwrap()
+            );
+        }
+        let Msg::LiveOutput { previews, .. } = work.previews() else {
+            panic!("expected output")
+        };
+        assert_eq!(previews.len(), 1);
+        assert_eq!(previews[0].text.len(), 8193);
+        assert!(previews[0].text.ends_with(r#" done""#));
+        assert!(!previews[0].text.contains("456789abcdef"));
+
+        let rename = tool_patch(json!({"title":"Still running"}));
+        let Msg::Work { text, .. } = work.update("root".into(), rename, true).unwrap() else {
+            panic!("expected renamed tool")
+        };
+        assert!(text.is_empty(), "large progress belongs in the preview");
+        assert!(work.pending());
+
+        let finish = tool_patch(json!({"status":"completed","rawOutput":"result"}));
+        assert!(!work.buffer("root", &finish).unwrap());
+        let Msg::Work { text, .. } = work.update("root".into(), finish, true).unwrap() else {
+            panic!("expected result")
+        };
+        assert_eq!(text, r#""result""#);
+        assert!(!work.pending());
+    }
+
+    #[test]
+    fn raw_updates_preserve_display_content_and_null_clears_the_fallback() {
+        let mut work = Work::default();
+        let start = tool_patch(json!({
+            "kind":"execute",
+            "content":[{"type":"content","content":{"type":"text","text":"visible"}}]
+        }));
+        work.update("root".into(), start, true).unwrap();
+        for (fields, expected) in [
+            (json!({"rawOutput":"fallback"}), "visible"),
+            (json!({"content":null}), r#""fallback""#),
+            (json!({"rawOutput":null}), ""),
+        ] {
+            assert!(work.buffer("root", &tool_patch(fields)).unwrap());
+            let Msg::LiveOutput { previews, .. } = work.previews() else {
+                panic!("expected output")
+            };
+            assert_eq!(previews[0].text, expected);
+        }
     }
 
     #[test]

@@ -26,6 +26,8 @@ struct Job {
     owner: String,
     id: String,
     terminal: Option<String>,
+    // A preview can replace the whole output, even with an empty string.
+    preview_changed: bool,
     view: LiveJob,
 }
 
@@ -80,6 +82,7 @@ impl Activity {
                     owner: owner.into(),
                     id: id.into(),
                     terminal: None,
+                    preview_changed: false,
                     view: LiveJob {
                         run: uuid(),
                         kind,
@@ -137,6 +140,7 @@ impl Activity {
                     return;
                 };
                 job.terminal = row["terminalId"].as_str().map(str::to_owned);
+                job.preview_changed = false;
                 let text = str_field("text");
                 job.output(if row["hasInput"] == true {
                     text.split_once('\n').map_or("", |(_, output)| output)
@@ -195,6 +199,7 @@ impl Thread {
                     || job.view.truncated != (p.text.len() > PER_JOB)
                 {
                     job.output(&p.text);
+                    job.preview_changed = true;
                     changed = true;
                 }
             } else if hosted && let Some(tool) = &p.tool_id {
@@ -211,6 +216,7 @@ impl Thread {
                         .upsert(entry, Kind::Hosted, &p.owner, &p.id, true)
                 {
                     job.output(&p.text);
+                    job.preview_changed = !p.text.is_empty();
                     changed = true;
                 }
             }
@@ -287,7 +293,7 @@ impl Thread {
     pub(super) fn retain_interrupted_output(&mut self) {
         for job in &self.chat.activity.jobs {
             let view = &job.view;
-            if view.output.is_empty() || view.kind == Kind::Subagent {
+            if !job.preview_changed || view.kind == Kind::Subagent {
                 continue;
             }
             let Ok(i) = self
@@ -303,7 +309,7 @@ impl Thread {
                 _ => continue,
             };
             let previous = row[field].as_str().unwrap_or_default();
-            if previous.ends_with(&view.output) {
+            if view.kind == Kind::Hosted && previous.ends_with(&view.output) {
                 continue;
             }
             let input = if row["hasInput"] == true {
@@ -318,7 +324,11 @@ impl Thread {
             };
             row[field] = format!(
                 "{input}{}{label}{}",
-                if input.is_empty() { "" } else { "\n" },
+                if input.is_empty() || view.output.is_empty() {
+                    ""
+                } else {
+                    "\n"
+                },
                 view.output
             )
             .into();
@@ -421,6 +431,30 @@ mod tests {
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].kind, Kind::Terminal);
         assert_eq!(active[0].background_index, Some(0));
+    }
+
+    #[test]
+    fn disconnect_keeps_input_and_respects_cleared_or_shortened_progress() {
+        for (text, expected) in [("", "check"), ("done", "check\ndone")] {
+            let mut t = thread();
+            t.content(json!({
+                "type":"work","owner":"root","kind":"tool","id":"one","toolKind":"execute",
+                "status":"in_progress","title":"Check","hasInput":true,"text":"check\nalmost done"
+            }), false);
+            assert!(t.preview_output(
+                false,
+                vec![OutputPreview {
+                    owner: "root".into(),
+                    kind: Kind::Tool,
+                    id: "one".into(),
+                    tool_id: None,
+                    text: text.into(),
+                }]
+            ));
+            assert_eq!(t.live_jobs(false)[0].output, text);
+            t.disconnect();
+            assert_eq!(t.entries[0].fields["text"], expected);
+        }
     }
 
     #[test]
