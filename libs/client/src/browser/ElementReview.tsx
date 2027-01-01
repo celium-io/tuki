@@ -4,10 +4,16 @@ import { useDiscard } from "../host/editorDrafts";
 import { browser } from "./client";
 
 type Point = { x: number; y: number };
-export type AddFeedback = (text: string, image: PromptImage) => Promise<void>;
-type Selection = { point: Point; element: BrowserElement; data: string };
+export type AddFeedback = (text: string, images: PromptImage[]) => Promise<void>;
+type Selection = {
+  number: number;
+  note: string;
+  point: Point;
+  element: BrowserElement;
+  data: string;
+};
 
-async function markedCrop(shot: BrowserShot, element: BrowserElement) {
+async function markedCrop(shot: BrowserShot, element: BrowserElement, number: number) {
   const image = new Image();
   image.src = "data:image/png;base64," + shot.data;
   await image.decode();
@@ -40,7 +46,7 @@ async function markedCrop(shot: BrowserShot, element: BrowserElement) {
   ctx.fillStyle = "white";
   ctx.textAlign = "center";
   ctx.font = "bold 13px sans-serif";
-  ctx.fillText("1", cx, cy + 4);
+  ctx.fillText(String(number), cx, cy + 4);
   const result = canvas.toDataURL();
   if (!result.startsWith("data:image/png;base64,")) throw new Error("Capture unavailable");
   return result;
@@ -48,7 +54,7 @@ async function markedCrop(shot: BrowserShot, element: BrowserElement) {
 
 export function ElementReview({
   tab,
-  area = false,
+  area: initialArea = false,
   surface,
   shot,
   revision,
@@ -67,20 +73,34 @@ export function ElementReview({
   add: AddFeedback;
   close: () => void;
 }) {
+  const [area, setArea] = useState(initialArea);
   const dialog = useRef<HTMLDialogElement>(null);
   const [point, setPoint] = useState<Point>({ x: 0.5, y: 0.5 });
   const [corner, setCorner] = useState<Point>();
   const press = useRef<Point | undefined>(undefined);
   const [hover, setHover] = useState<BrowserElement | null>(null);
-  const [choice, setChoice] = useState<Selection>();
-  const [note, setNote] = useState("");
+  const [comments, setComments] = useState<Selection[]>([]);
+  const nextNumber = useRef(1);
+  const [selected, setSelected] = useState<number>();
+  const choice = comments.find((item) => item.number === selected);
+  const note = choice?.note ?? "";
+  function update(patch: Partial<Selection>) {
+    setComments((items) =>
+      items.map((item) => (item.number === selected ? { ...item, ...patch } : item)),
+    );
+  }
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const remaining = 8 - comments.length;
   const saving = busy && !!choice;
   const [invalid, setInvalid] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   // A native modal makes portals outside it inert.
-  const guard = useDiscard(note.length > 0, false, { container: dialog, returnFocus: input });
+  const guard = useDiscard(
+    comments.some((item) => item.note.length > 0),
+    false,
+    { container: dialog, returnFocus: input },
+  );
   const outdated = stale || invalid;
   const currentReview = useRef(true);
   useLayoutEffect(() => {
@@ -111,16 +131,66 @@ export function ElementReview({
       window.clearTimeout(timer);
     };
   }, [area, tab, point, choice, busy, outdated, revision]);
-  const context =
-    choice &&
-    choice.element.kind +
+  function describe(item: Selection) {
+    return (
+      item.element.kind +
       " · Viewport " +
-      choice.element.width +
+      item.element.width +
       " × " +
-      choice.element.height +
+      item.element.height +
       " CSS px · " +
       Math.round(zoom * 100) +
-      "% zoom";
+      "% zoom"
+    );
+  }
+  function choose(number?: number) {
+    setError("");
+    setSelected(number);
+    setCorner(undefined);
+    setHover(null);
+    requestAnimationFrame(() =>
+      dialog.current
+        ?.querySelector<HTMLElement>(number ? ".bp-feedback textarea" : ".bp-pick")
+        ?.focus(),
+    );
+  }
+  async function share() {
+    if (busy || outdated) return;
+    setBusy(true);
+    setError("");
+    try {
+      for (const item of comments) {
+        const hit = await browser.element(tab, item.point.x, item.point.y);
+        if (!dialog.current?.open || !currentReview.current) return;
+        if (
+          hit.revision !== revision ||
+          (item.element.kind !== "Area" &&
+            JSON.stringify(hit.element) !== JSON.stringify(item.element))
+        ) {
+          setInvalid(true);
+          return;
+        }
+      }
+      const prefix = (item: Selection) =>
+        comments.length > 1 || item.number !== 1 ? item.number + ". " : "";
+      const text = comments
+        .map((item) => prefix(item) + describe(item) + "\n" + item.note.trim())
+        .join("\n\n");
+      await add(
+        text,
+        comments.map((item) => ({
+          name: prefix(item) + item.element.kind + ".png",
+          mimeType: "image/png",
+          data: item.data.slice(item.data.indexOf(",") + 1),
+        })),
+      );
+      close();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Check your draft before trying again.");
+    } finally {
+      setBusy(false);
+    }
+  }
   function rectangle(from: Point, to: Point): BrowserElement {
     const { width, height } = surface;
     return {
@@ -146,8 +216,8 @@ export function ElementReview({
     };
   }
   async function select(at: Point, from = corner) {
-    if (busy || outdated) return;
-    if (area && !choice && !from) {
+    if (busy || outdated || choice) return;
+    if (area && !from) {
       setCorner(at);
       setPoint(at);
       return;
@@ -157,7 +227,7 @@ export function ElementReview({
     try {
       const hit = await browser.element(tab, at.x, at.y);
       if (!dialog.current?.open || !currentReview.current) return;
-      const element = area ? (choice?.element ?? rectangle(from!, at)) : hit.element;
+      const element = area && from ? rectangle(from, at) : hit.element;
       if (
         area &&
         element &&
@@ -166,10 +236,7 @@ export function ElementReview({
         setError("Choose a larger area. Select two corners at least 8 pixels apart.");
         return;
       }
-      if (
-        hit.revision !== revision ||
-        (choice && JSON.stringify(element) !== JSON.stringify(choice.element))
-      ) {
+      if (hit.revision !== revision) {
         setInvalid(true);
         return;
       }
@@ -179,24 +246,12 @@ export function ElementReview({
         );
         return;
       }
-      if (!choice) {
-        const data = await markedCrop(shot, element);
-        setChoice({ point: at, element, data });
-        return;
-      }
-      const { data } = choice;
-      try {
-        await add(context + "\n" + note.trim(), {
-          name: element.kind + ".png",
-          mimeType: "image/png",
-          data: data.slice(data.indexOf(",") + 1),
-        });
-        close();
-      } catch (reason) {
-        setError(
-          reason instanceof Error ? reason.message : "Check your draft before trying again.",
-        );
-      }
+      const number = nextNumber.current;
+      const data = await markedCrop(shot, element, number);
+      if (!dialog.current?.open || !currentReview.current) return;
+      nextNumber.current++;
+      setComments((items) => [...items, { number, element, point: at, data, note: "" }]);
+      choose(number);
     } catch {
       setError("Could not check the page. Try again after it loads.");
     } finally {
@@ -218,10 +273,36 @@ export function ElementReview({
         <strong>{area ? "Mark area" : "Comment on element"}</strong>
         <span>Private until added to the draft</span>
       </header>
+      {comments.length > 0 && (
+        <nav aria-label="Review comments" className="bp-comments">
+          {comments.map((item) => (
+            <button
+              key={item.number}
+              disabled={busy}
+              aria-pressed={selected === item.number}
+              onClick={() => choose(item.number)}
+            >
+              {item.number}. {item.element.kind}
+            </button>
+          ))}
+          {choice && (
+            <button
+              disabled={busy}
+              onClick={() => {
+                const rest = comments.filter((item) => item !== choice);
+                setComments(rest);
+                choose(rest.at(-1)?.number);
+              }}
+            >
+              Remove comment {choice.number}
+            </button>
+          )}
+        </nav>
+      )}
       {choice ? (
         <>
           <img className="bp-crop" alt="Marked screenshot" src={choice.data} />
-          <p>{context}</p>
+          <p>{describe(choice)}</p>
           <label>
             What should change?
             <textarea
@@ -230,13 +311,25 @@ export function ElementReview({
               rows={3}
               value={note}
               disabled={busy}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => update({ note: event.target.value })}
             />
           </label>
           <p>Check the crop for private details. Other viewers can see the draft.</p>
         </>
       ) : (
         <>
+          {comments.length > 0 && (
+            <button
+              className="bp-switch"
+              disabled={busy || outdated}
+              onClick={() => {
+                setArea(!area);
+                choose();
+              }}
+            >
+              {area ? "Comment on element" : "Mark area"}
+            </button>
+          )}
           <p id="pick-help">
             {area
               ? "Drag a box or select two corners. Use the arrow keys and Enter for each corner."
@@ -333,11 +426,16 @@ export function ElementReview({
             Start over
           </button>
         )}
+        {choice && remaining > 0 && (
+          <button disabled={busy || outdated || !note.trim()} onClick={() => choose()}>
+            Add another
+          </button>
+        )}
         {choice && (
           <button
             className="bp-add"
-            disabled={busy || outdated || !note.trim()}
-            onClick={() => void select(choice.point)}
+            disabled={busy || outdated || comments.some((item) => !item.note.trim())}
+            onClick={() => void share()}
           >
             Add to shared draft
           </button>

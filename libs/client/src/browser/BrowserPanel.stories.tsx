@@ -641,7 +641,7 @@ function CaptureDraft(props: React.ComponentProps<typeof BrowserPanel>) {
           zoom={1}
           add={async (text, crop) => {
             await addFeedback(text, crop);
-            setImage(crop);
+            setImage(crop[0]);
           }}
           close={() => setReviewing(false)}
         />
@@ -689,7 +689,7 @@ export const ScreenshotAttached = meta.story({
     await expect(addFeedback).toHaveBeenCalledTimes(2);
     await expect(addFeedback).toHaveBeenLastCalledWith(
       "Element · Viewport 390 × 200 CSS px · 100% zoom\nLabel Thursday.",
-      { name: "Element.png", mimeType: "image/png", data: src.split(",")[1] },
+      [{ name: "Element.png", mimeType: "image/png", data: src.split(",")[1] }],
     );
     await expect(marked.querySelector("img")).toHaveAttribute("src", src);
     await userEvent.click(marked);

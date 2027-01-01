@@ -60,34 +60,53 @@ for (const client of ["desktop", "web"]) {
         };
         await select(100, 84);
         const note = page.getByLabel("What should change?");
-        await note.fill("Increase contrast.");
+        const notes = ["Increase contrast.", "Use a darker blue.", "Try a lighter shade."];
+        for (let index = 0; index < notes.length; index++) {
+          if (index) {
+            await button(page, "Add another").click();
+            await select(100, 84 + index * 80);
+          }
+          await note.fill(notes[index]!);
+        }
+        await button(page, "1. Button").click();
+        await expect(note).toHaveValue(notes[0]!);
+        await note.fill("Brighten the green.");
         await expect(composer(other)).toHaveValue("Review colors.");
         await expect(other.locator(".attachment")).toHaveCount(0);
         await button(page, "Add to shared draft").click();
-        await expect(composer(other)).toHaveValue(/Button .*390 .*Increase contrast\./s);
+        await expect(composer(other)).toHaveValue(
+          /1\. Button .*390 .*Brighten the green\..*2\. Button .*Use a darker blue\..*3\. Button .*Try a lighter shade\./s,
+        );
+        await expect(other.locator(".attachment")).toHaveCount(3);
         expect(await composer(other).inputValue()).not.toContain("private-");
-        const crop = other.locator(".attachment img").first();
-        await expect(crop).toBeVisible();
-        await expect
-          .poll(() =>
-            crop.evaluate((img: HTMLImageElement) => {
-              const canvas = document.createElement("canvas");
-              canvas.width = img.naturalWidth;
-              canvas.height = img.naturalHeight;
-              const ctx = canvas.getContext("2d")!;
-              ctx.drawImage(img, 0, 0);
-              // The first button starts at (54,64). Its padded crop starts at (0,8).
-              const scale = canvas.width / 260;
-              const pixel = (x: number, y: number) =>
-                Array.from(ctx.getImageData(x * scale, y * scale, 1, 1).data).slice(0, 3);
-              return [pixel(70, 76), pixel(70, 112), pixel(230, 112)];
-            }),
-          )
-          .toEqual([
-            [22, 101, 52],
-            [82, 82, 91],
-            [82, 82, 91],
-          ]);
+        const colors = [
+          [22, 101, 52],
+          [29, 78, 216],
+          [180, 83, 9],
+        ];
+        for (const [index, color] of colors.entries()) {
+          const crop = button(other, "Remove image, " + (index + 1) + ". Button.png").locator(
+            "img",
+          );
+          await expect(crop).toBeVisible();
+          await expect
+            .poll(() =>
+              crop.evaluate((img: HTMLImageElement, index) => {
+                const canvas = document.createElement("canvas");
+                canvas.width = img.naturalWidth;
+                canvas.height = img.naturalHeight;
+                const ctx = canvas.getContext("2d")!;
+                ctx.drawImage(img, 0, 0);
+                // The first button starts at (54,64). Its padded crop starts at (0,8).
+                const scale = canvas.width / 260;
+                const pixel = (x: number, y: number) =>
+                  Array.from(ctx.getImageData(x * scale, y * scale, 1, 1).data).slice(0, 3);
+                const fieldY = index === 2 ? 40 : 112;
+                return [pixel(70, 76), pixel(70, fieldY), pixel(230, fieldY)];
+              }, index),
+            )
+            .toEqual([color, [82, 82, 91], [82, 82, 91]]);
+        }
         await button(page, "Mark area").click();
         const area = button(page, "Select an area");
         await expect(area).toBeFocused();
@@ -98,7 +117,7 @@ for (const client of ["desktop", "web"]) {
         await expect(note).toBeVisible();
         await button(page, "Cancel").click();
         await expect(button(page, "Mark area")).toBeFocused();
-        await expect(other.locator(".attachment")).toHaveCount(1);
+        await expect(other.locator(".attachment")).toHaveCount(3);
       } finally {
         site.close();
         site.closeAllConnections();
