@@ -19,6 +19,8 @@ Keep new thread defaults in **Threads** and live access in **Permissions**. Use 
 
 Scheduled tasks and workflows also use `.prefs`. Compact settings controls once clipped the text in both editors because their selects kept the form padding and inherited a shorter height. Keep form sizing in [automation.css](../../../libs/client/src/automation/automation.css). Check the available text height in [New Task](../../../libs/client/src/automation/schedules/Schedules.stories.tsx) and compare the workflow editor against its existing screenshots.
 
+When moving **Back to chat**, move the [macOS title bar inset](../../../apps/desktop/src/renderer/titlebar.css) with it. Leaving the inset on the navigation list put the button under the window controls. Run the [window controls tests](../../../apps/desktop/tests/window/controls.spec.ts) to verify the button clears the first 40 pixels on both desktop layouts.
+
 ## Dialog focus
 
 Opening a review once focused the first trash button, so a second Enter erased a private comment. Focus the heading when the first control deletes work. In [plan comments](../../../e2e/conversations/plan-comments.spec.ts), repeat Enter, distinguish two notes on one step by name and description, then check focus after cancellation and removal. On a phone, Back should dismiss only the confirmation.
