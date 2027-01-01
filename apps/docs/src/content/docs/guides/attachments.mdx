@@ -7,21 +7,21 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 ## Reference a project file
 
-Pick a file with `@` to reference its current version by path.
+Type `@` and pick a file to reference its current version.
 
 ## Attach a copy
 
 Paste or drop files, choose **Attach → Attach images, audio or documents**, or use the [browser](/guides/browser) camera for screenshots.
 
-Tap a document or audio filename for its full name, type and size. Numbers distinguish duplicates. Pasted files show details inline. **×** removes the file from the shared draft.
+Tap a document or audio filename for its full name, type and size. Numbers distinguish duplicates. Pasted files show details inline. **×** removes a file from the shared draft.
 
 <GuideShot src="/images/draft-files.png" width={368} height={275} alt="The first of three similarly named documents expands to show the full filename, text type and size beside a separate remove button." />
 
-The agent receives filenames. Spreadsheet cells paste as text. Attach any picture separately.
+Agents receive filenames. Spreadsheet cells paste as text. Attach pictures separately.
 
-Attach up to **8 files totaling 9 MiB** per message. Tuki accepts PNG, JPEG, GIF, WebP, MP3, WAV, WebM, Ogg, MP4 audio, MP4 and WebM video, plain text, Markdown, CSV, JSON and PDF. If rejected, paste text or describe the image.
+Each message allows **8 files totaling 9 MiB**. Supported formats include PNG, JPEG, GIF, WebP, MP3, WAV, Ogg, MP4 and WebM audio or video, plain text, Markdown, CSV, JSON and PDF. If rejected, paste text or describe the image.
 
-Open a picture in the draft, a message or a screenshot comparison. Zoom with the wheel or pinch, drag to pan and choose **Fit** to see the whole picture. **Copy** puts a picture on the clipboard where supported. **Save** keeps the original. Use the arrows to move between pictures and videos. **Esc** returns focus to the original picture.
+Open a picture from a draft, message or screenshot comparison. Pinch or scroll to zoom, drag to pan or choose **Fit**. **Copy** uses the clipboard where supported. **Save** keeps the original. Arrows switch pictures and videos. **Esc** refocuses the original picture.
 
 **Download** saves returned documents. Review unfamiliar files before opening them.
 
@@ -33,11 +33,9 @@ Draw boxes, arrows and labels in **Attach → Whiteboard**. **Attach to message*
 
 Reattach edited sketches to update the picture. If saving fails, keep the board open and [retry](/troubleshooting).
 
-Each thread’s sketch stays in the app or browser where you drew it. Deleting the thread deletes its sketch. An offline device keeps its copy until it connects 30 days or more after your last edit.
+Sketches stay in the app or browser where you drew them. Deleting a thread deletes its sketch. An offline device keeps its copy until it connects 30 days or more after your last edit.
 
 ## Share a board
-
-Draw together with someone, or let an agent edit the board.
 
 1. In the desktop app, choose **Attach → Whiteboard → Share → Create shared board**. This copies your sketch. The original stays private.
 2. Choose **Access** and set who **Can view** or **Can edit**. Agents start with access off and need [workspace tools](/agents/tools).
@@ -45,9 +43,9 @@ Draw together with someone, or let an agent edit the board.
 
 <GuideShot src="/images/whiteboard-access.png" width={920} height={548} alt="Route planner on Studio can edit the board. Agent in this thread is off. Stop sharing is below." />
 
-An agent with edit access can draw up to 50 shapes at once. One invalid shape cancels the update. Labels wrap on the board and in pictures. Moving a box moves its label and attached arrows.
+Agents with edit access can add up to 50 shapes together. One invalid shape cancels the update. Labels wrap. Moving a box moves its label and attached arrows.
 
-Anyone who can open this thread on your server can open the board. An agent with access can send what’s on it to its provider.
+Anyone with thread access can open the board. Agents with access can send its contents to their providers.
 
 **Access → Stop sharing…** ends access for everyone else and keeps your drawing.
 
@@ -65,7 +63,7 @@ If a listed thread has no board, ask the owner to **Create shared board**, then 
 
 ### Keep unsaved changes
 
-Unsaved changes stay on this device. If someone saved a newer drawing, copy your changes or keep a private sketch, then add them to the latest version. Tuki never overwrites or merges newer drawings.
+Unsaved changes stay on this device. If someone saved first, copy your changes or keep a private sketch, then reapply them. Tuki never overwrites or merges newer drawings.
 
 <GuideShot src="/images/whiteboard-conflict.png" width={1620} height={296} alt="A notice says that someone else saved a newer version. The buttons copy the changes, keep them in the private sketch or discard them and open the latest version." />
 
