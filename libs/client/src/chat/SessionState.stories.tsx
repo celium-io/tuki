@@ -1,6 +1,7 @@
 import { expect, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Chat } from "../app/WorkArea";
+import { BackgroundWork, Elapsed, StopJob } from "./LiveWork";
 import { Message } from "./Message";
 import { useChats } from "./store";
 import {
@@ -38,17 +39,35 @@ const meta = preview.meta({
 
 export const LiveAgentWork = meta.story({
   decorators: [transcript],
-  render: () => (
-    <>
-      <Message entry={{ ...workEntry, status: "pending", text: "" }} onFile={noop} reuse={noop} />
-      <Message
-        entry={{ ...workEntry, kind: "terminal", title: "echo Hello", text: "Hello" }}
-        onFile={noop}
-        reuse={noop}
-      />
-    </>
-  ),
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas, userEvent, mount }) => {
+    const terminal = job("terminal");
+    await mount(
+      <div className="job-line">
+        <Elapsed start={Date.now() - 65000} />
+        <StopJob threadId={thread.id} job={terminal} inline />
+      </div>,
+    );
+    await expect(canvas.getByLabelText("Elapsed time")).toHaveTextContent(/^1:[0-5]\d$/);
+    request.mockRejectedValueOnce(new Error("Command finished"));
+    const stop = canvas.getByRole("button", { name: "Stop terminal" });
+    await userEvent.click(stop);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Stop unconfirmed");
+    await expect(stop).toBeEnabled();
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({ type: "stopWork", run: terminal.run }),
+    );
+    request.mockClear();
+
+    await mount(
+      <>
+        <Message entry={{ ...workEntry, status: "pending", text: "" }} onFile={noop} reuse={noop} />
+        <Message
+          entry={{ ...workEntry, kind: "terminal", title: "echo Hello", text: "Hello" }}
+          onFile={noop}
+          reuse={noop}
+        />
+      </>,
+    );
     useChats.setState({
       chats: {
         demo: {
@@ -66,14 +85,16 @@ export const LiveAgentWork = meta.story({
     await userEvent.click(canvas.getByText("echo Hello"));
     await expect(await canvas.findByText("Hello")).toBeVisible();
     for (const kind of ["tool", "terminal"]) {
-      await userEvent.click(canvas.getByRole("button", { name: "Stop " + kind }));
+      const button = canvas.getByRole("button", { name: "Stop " + kind });
+      await userEvent.click(button);
+      await expect(button).toBeDisabled();
+      await expect(button).toHaveTextContent("Stopping…");
       await expect(request).toHaveBeenCalledWith(
         threadCommand({ type: "stopWork", run: kind + "-run" }),
       );
     }
     useChats.setState({ chats: { demo: chat } });
-    await waitFor(() => expect(canvas.queryByText("Stop tool")).toBeNull());
-    await expect(canvas.queryByText("Stop terminal")).toBeNull();
+    await waitFor(() => expect(canvas.queryAllByRole("button", { name: /^Stop/ })).toHaveLength(0));
   },
 });
 export const RestoredAgentWork = meta.story({
@@ -178,37 +199,60 @@ export const PreviewSessionState = meta.story({
   },
 });
 export const BackgroundAfterIdle = meta.story({
-  render: () => (
-    <Chat
-      thread={thread}
-      chat={{
-        ...chat,
-        canHandoff: false,
-        activity: [
+  play: async ({ canvas, userEvent, mount }) => {
+    await mount(
+      <BackgroundWork
+        threadId={thread.id}
+        jobs={[
           {
             ...job("terminal"),
             background: true,
             backgroundIndex: 0,
-            output: "✓ 128 tests passed",
+            cancellable: false,
+            truncated: true,
+            output: "Building\nTesting",
           },
-          {
-            ...job("subagent", 2),
-            background: true,
-            backgroundIndex: 1,
-            output: "Checking session handling",
+        ]}
+        labels={["Terminal tests", "Other work"]}
+      />,
+    );
+    await expect(canvas.getByText("Other work")).toBeVisible();
+    await expect(canvas.queryByText("Terminal tests")).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Stop npm test" })).toBeNull();
+    await expect(canvas.getByText("Testing")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "npm test" }));
+    await expect(canvas.getByText("Showing latest output")).toBeVisible();
+
+    await mount(
+      <Chat
+        thread={thread}
+        chat={{
+          ...chat,
+          canHandoff: false,
+          activity: [
+            {
+              ...job("terminal"),
+              background: true,
+              backgroundIndex: 0,
+              output: "✓ 128 tests passed",
+            },
+            {
+              ...job("subagent", 2),
+              background: true,
+              backgroundIndex: 1,
+              output: "Checking session handling",
+            },
+          ],
+          workState: {
+            type: "workState",
+            state: "idle",
+            background: ["Terminal tests", "Agent review"],
           },
-        ],
-        workState: {
-          type: "workState",
-          state: "idle",
-          background: ["Terminal tests", "Agent review"],
-        },
-      }}
-      onFile={noop}
-      onAgents={noop}
-    />
-  ),
-  play: async ({ canvas, userEvent }) => {
+        }}
+        onFile={noop}
+        onAgents={noop}
+      />,
+    );
     await expect(canvas.queryByText(/needs your attention/)).toBeNull();
     await expect(canvas.getByText("Background work (2)")).toBeVisible();
     await expect(canvas.getByText("Checking session handling")).toBeVisible();
