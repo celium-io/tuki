@@ -4,6 +4,7 @@ import { useHost } from "../host/host";
 import { useChats } from "../chat/store";
 import { BranchHistory } from "./BranchHistory";
 import { TurnChanges } from "./TurnChanges";
+import { useWorkspaceRefresh } from "./useWorkspaceRefresh";
 
 type Scope = "uncommitted" | "turn" | "branch" | "commit";
 
@@ -71,11 +72,31 @@ function TurnScope({
   threadId: string;
   root: string;
 }) {
+  const host = useHost();
   const turn = useChats(
     (s) => s.chats[threadId]?.entries.findLast((e) => e.turnBoundary || e.turnChanges)?.turnChanges,
   );
+  const [version] = useWorkspaceRefresh(root);
+  const [recovery, setRecovery] = useState<string | null>();
+  useEffect(() => {
+    let active = true;
+    void host.platform.remote
+      .request({ type: "codeCheckpoints", root, threadId, action: { type: "recovery" } })
+      .then((id) => {
+        if (active) setRecovery(id);
+      })
+      .catch(() => {
+        if (active) setRecovery(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [host, root, threadId, version, turn?.id]);
   return (
     <>
+      {recovery && recovery !== turn?.id && (
+        <TurnChanges key={recovery} id={recovery} root={root} threadId={threadId} recovery />
+      )}
       {turn?.incomplete && (
         <p role="status">Some files were skipped. Only captured changes are shown.</p>
       )}

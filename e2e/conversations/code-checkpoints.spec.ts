@@ -31,7 +31,7 @@ async function trackedRoutes(page: Page, before: string) {
 
 for (const client of ["Electron", "web"]) {
   test(
-    client + " opens a frozen shell turn from the reply count",
+    client + " opens a frozen shell turn and restores only reviewed files",
     async ({ workspace, page: web }, info) => {
       const desktop = await workspace.open(peer);
       const page = client === "Electron" ? desktop : web;
@@ -59,11 +59,29 @@ for (const client of ["Electron", "web"]) {
       const scope = page.getByRole("combobox", { name: "Change scope" });
       await expect(scope).toHaveValue("turn");
       const panel = page.getByRole("region", { name: "Git changes" });
-      await expect(panel.locator(".ws-turn-file")).toHaveCount(3);
+      await expect(panel.getByRole("checkbox")).toHaveCount(3);
       await expect(panel).not.toContainText("guide.txt");
       await panel.getByRole("button", { name: /garden.txt Edited/ }).click();
       await expect(panel.getByLabel("Changes to garden.txt")).toContainText("+Rosemary");
       await panel.screenshot({ path: info.outputPath("last-turn.png") });
+      await button(page, "Select all").click();
+      await button(page, "Preview restore (3)").click();
+      await expect(panel.getByLabel("Changes to garden.txt")).toContainText("+Mint");
+      await expect(panel.getByLabel("Changes to old.txt")).toContainText("+Old");
+      await expect(panel.getByLabel("Changes to new.txt")).toContainText("-New");
+      await button(page, "Cancel").click();
+      expect(await readFile(join(root, "garden.txt"), "utf8")).toBe("Rosemary");
+      await button(page, "Preview restore (3)").click();
+      await expect(button(page, "Restore files")).toBeEnabled();
+      await panel.screenshot({ path: info.outputPath("restore.png") });
+      await button(page, "Restore files").click();
+      await expect(button(page, "Undo restore")).toBeVisible();
+      expect(await readFile(join(root, "garden.txt"), "utf8")).toBe("Mint");
+      expect(await readFile(other, "utf8")).toBe("Keep my edit.");
+      await button(page, "Undo restore").click();
+      await button(page, "Confirm undo").click();
+      await expect(panel).toContainText("Restore undone.");
+      expect(await readFile(join(root, "garden.txt"), "utf8")).toBe("Rosemary");
       await scope.selectOption("branch");
       await expect(panel).toContainText("Changes on garden since it split from main.");
       await expect(panel).toContainText("Changed files (3)");
@@ -77,7 +95,7 @@ for (const client of ["Electron", "web"]) {
         for (const width of [390, 1280]) {
           await page.setViewportSize({ width, height: 800 });
           await scope.selectOption("turn");
-          await expect(panel.locator(".ws-turn-file")).toHaveCount(3);
+          await expect(panel.getByRole("checkbox")).toHaveCount(3);
           await expect
             .poll(() => panel.evaluate((e) => e.scrollWidth - e.clientWidth))
             .toBeLessThanOrEqual(1);
