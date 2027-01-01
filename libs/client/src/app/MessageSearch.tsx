@@ -48,7 +48,7 @@ export function MessageSearch(props: Props) {
         role="radiogroup"
         aria-label="Search in"
         onKeyDown={(event) => {
-          if (event.key.startsWith("Arrow")) event.stopPropagation();
+          if (event.key === "Enter" || event.key.startsWith("Arrow")) event.stopPropagation();
         }}
       >
         {scopes.map(([value, label]) => (

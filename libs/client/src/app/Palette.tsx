@@ -1,5 +1,5 @@
 import { runLabel, scheduleRows, type ScheduleRow } from "../model/automationHistory";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import type { MessageMatch, SearchScope } from "@tuki/protocol";
 import { menuKeys } from "../platform/keys";
 import { ShortcutLabel } from "../ShortcutLabel";
@@ -16,6 +16,10 @@ import { useChats, useChatActions } from "../chat/store";
 import { IconButton } from "./IconButton";
 import { useHost } from "../host/host";
 import { useSwitcher } from "../host/HostSwitcher";
+
+function keepButtonEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.target instanceof HTMLButtonElement) event.stopPropagation();
+}
 
 export interface Action {
   title: string;
@@ -101,9 +105,7 @@ export function Palette({
       <button
         className={inline ? "text-action message-filter" : "soft-btn message-filter"}
         aria-pressed={active}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.stopPropagation();
-        }}
+        onKeyDown={keepButtonEnter}
         onClick={() => {
           setMessages(next);
           input.current?.focus();
@@ -141,7 +143,7 @@ export function Palette({
                 <span role="status">No matching commands or threads</span>{" "}
                 <button
                   className="soft-btn"
-                  onKeyDown={(event) => event.stopPropagation()}
+                  onKeyDown={keepButtonEnter}
                   onClick={() => {
                     setMessages(true);
                     input.current?.focus();
@@ -254,12 +256,7 @@ export function Palette({
           }
         }}
       >
-        <div
-          className="sidebar-field"
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && event.target !== input.current) event.stopPropagation();
-          }}
-        >
+        <div className="sidebar-field" onKeyDown={keepButtonEnter}>
           <IconButton icon={ArrowLeft} title="Close search" run={onDismiss} />
           {field}
           {query && (
@@ -294,12 +291,7 @@ export function Palette({
       overlayClassName="shade"
       contentClassName="dialog palette"
     >
-      <div
-        className="row"
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && event.target !== input.current) event.stopPropagation();
-        }}
-      >
+      <div className="row" onKeyDown={keepButtonEnter}>
         <Search />
         {field}
         {canSearch && mode("Messages", messages, !messages)}
