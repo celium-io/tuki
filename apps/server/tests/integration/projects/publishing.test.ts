@@ -166,6 +166,7 @@ test("branch linking honors unlink, then follow-up wakes once per failure and tr
   // The checks feed must still wake the agent if line comments are unavailable.
   writeFileSync(file("comments-unavailable"), "");
   await restartAfter(0);
+  await thread(primary, threadId).act({ type: "selectThread" });
   // The status is written after polling. The failed check must still be pending.
   await t.waitFor(async () => assert.match((await links())[0]?.status ?? "", /incomplete/i), wait);
   assert.deepEqual(await wakes(), []);
@@ -193,6 +194,7 @@ test("branch linking honors unlink, then follow-up wakes once per failure and tr
   assert.doesNotMatch(all.join(" "), /Ignore the reviewer/);
   writeFileSync(file("pull-closed"), "");
   await restartAfter(0);
+  await thread(primary, threadId).act({ type: "selectThread" });
   await t.waitFor(async () => assert.equal((await links())[0]?.status, "closed"), wait);
   assert.deepEqual(await wakes(), all);
   const final = await connect(threadId);
