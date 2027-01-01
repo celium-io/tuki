@@ -13,6 +13,10 @@ import { usePage, useWrite } from "./requests";
 import "./apps.css";
 
 type ChatSelection = { picked: Picked[]; rejected?: boolean };
+const useAppChats = editorDrafts<{ active: string; ids: string[] }>({ warnOnClose: false });
+const useChatState = editorDrafts<{ selection: ChatSelection; recipient?: Recipient }>({
+  warnOnClose: false,
+});
 const useAppDraft = editorDrafts<{
   text: string;
   recipient: Recipient;
@@ -257,20 +261,24 @@ function Workspace({
   const [chat, showChat] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const resume = useResumeBuilder(id, edit, undefined, busy || !!notice);
-  const [draftValue, saveDraft, currentDraft] = useAppDraft(id);
-  const [rows, setRows] = useState<ChatSelection>(() => draftValue?.selection ?? { picked: [] });
-  const picks = draftValue?.selection ?? rows;
+  const [chats, changeChat] = useAppChats(id);
+  const conversation = chats?.active || undefined;
+  const chatKey = JSON.stringify([id, conversation]);
+  const [state, saveState, readState] = useChatState(chatKey);
+  const [draftValue, saveDraft, currentDraft] = useAppDraft(chatKey);
+  const picks = draftValue?.selection ?? state?.selection ?? { picked: [] };
   const { picked } = picks;
   function rejectSelection() {
     // A refusal belongs to the submitted set, even if chat closed or typing continued.
     const refused = { picked, rejected: true };
-    setRows((previous) => (previous === picks ? refused : previous));
+    const saved = readState();
+    if (saved?.selection === picks) saveState({ ...saved, selection: refused }, saved);
     const current = currentDraft();
     if (current?.selection === picks) saveDraft({ ...current, selection: refused }, current);
   }
   function pick(next: Picked[], reason?: "invalidate") {
     const updated = { picked: next };
-    setRows(updated);
+    saveState({ ...state, selection: updated });
     if (draftValue)
       saveDraft({
         ...draftValue,
@@ -375,17 +383,29 @@ function Workspace({
       </div>
       {live && chat && (
         <AppChatPanel
+          key={chatKey}
+          conversation={conversation}
+          localChats={chats?.ids}
+          switchChat={(active) =>
+            changeChat({ active, ids: Array.from(new Set([...(chats?.ids ?? []), active])) })
+          }
           openLatest={openLatest}
           text={draftValue?.text ?? ""}
-          recipient={draftValue?.recipient}
+          recipient={draftValue?.recipient ?? state?.recipient}
           draft={(text, recipient, expected) => {
             if (expected !== undefined) {
               // An automatic revision warning is still the submitted edit.
               const current = currentDraft();
               if (current?.edit === draftValue?.edit) saveDraft(undefined, current);
               // Retain the selection for follow-up questions. A stale row must be reselected.
-            } else
+            } else {
+              if (
+                state?.recipient?.agent !== recipient.agent ||
+                state.recipient.model !== recipient.model
+              )
+                saveState({ selection: picks, recipient });
               saveDraft(text ? { text, recipient, selection: picks, edit: Symbol() } : undefined);
+            }
           }}
           app={id}
           published={published}
