@@ -51,9 +51,13 @@ impl Hub {
         let publish = matches!(action, AppCommand::Publish { .. });
         let op = match action {
             AppCommand::Builder { action } => return self.app_builder(viewer, action).await,
-            AppCommand::Chat { target, action } => {
+            AppCommand::Chat {
+                target,
+                conversation,
+                action,
+            } => {
                 return self
-                    .app_chat(target, action)
+                    .app_chat(target, conversation, action)
                     .await
                     .map(AppReply::Chat)
                     .map(Into::into);

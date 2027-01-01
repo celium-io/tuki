@@ -273,6 +273,9 @@ function ConnectedWorkspace({
   const right = view ? undefined : panel.panes.right.active;
   const bottom = view ? undefined : panel.panes.bottom.active;
   const hasTool = (id: Side) => right === id || bottom === id;
+  const [turnRequest, setTurnRequest] = useState<{ thread: string; id: string; key: number }>();
+  if (turnRequest && (!hasTool("changes") || turnRequest.thread !== selected))
+    setTurnRequest(undefined);
   const hasBrowser = panel.tabs.includes("browser");
   const browserSession = useMemo<BrowserSession>(
     () => ({}),
@@ -679,7 +682,8 @@ function ConnectedWorkspace({
         />
       ) : side === "files" || side === "changes" ? (
         <WorkspacePanel
-          key={side === "files" ? fileRequest?.key : undefined}
+          key={side === "files" ? fileRequest?.key : turnRequest && "turn-" + turnRequest.key}
+          initialTurn={side === "changes" ? turnRequest?.id : undefined}
           root={thread.workspace}
           tab={side}
           initialPath={side === "files" ? fileRequest?.path : undefined}
@@ -1067,7 +1071,16 @@ function ConnectedWorkspace({
                     visible={mainVisible}
                     key={selected}
                     onNewProject={manageHost ? createProject : undefined}
-                    onReview={scratch ? undefined : () => setSide("changes")}
+                    onReview={
+                      scratch
+                        ? undefined
+                        : (id) => {
+                            setSide("changes");
+                            setTurnRequest((prev) =>
+                              id ? { thread: thread.id, id, key: (prev?.key ?? 0) + 1 } : undefined,
+                            );
+                          }
+                    }
                     onOpenFiles={
                       host.platform.capabilities.browseProject ? () => setSide("files") : undefined
                     }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { hash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Locator, Page } from "@playwright/test";
@@ -306,6 +307,15 @@ async function check(
         waitUntil: "domcontentloaded",
       });
       assert.equal(response?.status(), 200);
+      if (slug === "index") {
+        const href = await page.locator('link[rel~="icon"]').getAttribute("href");
+        assert.ok(href, "Link the docs favicon");
+        const icon = await page.request.get(new URL(href, url).href);
+        assert.equal(icon.status(), 200);
+        const bytes = await icon.body();
+        assert.deepEqual(bytes, readFileSync(resolve(docs, "public/images/icon.svg")));
+        assert.equal(new URL(href, url).searchParams.get("v"), hash("sha256", bytes).slice(0, 12));
+      }
       // The header allows inline scripts only because this meta policy narrows them.
       if (built) {
         const policy = await page
