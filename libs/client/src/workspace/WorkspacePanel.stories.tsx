@@ -930,14 +930,16 @@ export const CommitFailed = meta.story({
     await expect(stage).toBeEnabled();
     stage.focus();
     await expect(stage).toHaveFocus();
+    const style = getComputedStyle(stage);
+    const outline = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
     const row = stage.getBoundingClientRect();
     for (const region of [
       stage.closest(".ws-list")!,
       canvas.getByRole("region", { name: "Git changes" }),
     ]) {
       const bounds = region.getBoundingClientRect();
-      await expect(row.top).toBeGreaterThanOrEqual(bounds.top);
-      await expect(row.bottom).toBeLessThanOrEqual(bounds.bottom);
+      await expect(row.top - outline).toBeGreaterThanOrEqual(bounds.top);
+      await expect(row.bottom + outline).toBeLessThanOrEqual(bounds.bottom);
     }
   },
 });

@@ -152,7 +152,8 @@
   padding: 5px 0 5px 9px;
   text-align: left;
 }
-.ws-file-tab button:focus-visible {
+.ws-file-tab button:focus-visible,
+.ws-change .ws-action:focus-visible {
   outline-offset: -2px;
 }
 .ws-action {
