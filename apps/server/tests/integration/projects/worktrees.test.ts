@@ -19,6 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   ProjectContext,
   ThreadAction,
@@ -225,6 +226,7 @@ for (const risk of ["assume-unchanged", "skip-worktree", "merge", "cherry-pick"]
 }
 
 test("a checkout used at startup explains why removal must wait for restart", async (t) => {
+  const options = await checkoutProfile(t);
   const { root } = repository(t);
   const source = await open(root);
   const list = { type: "worktrees", ...source } as const;
@@ -237,7 +239,7 @@ test("a checkout used at startup explains why removal must wait for restart", as
     mode: "child",
   });
   const workspace = savedThread((await connect(id)).views[0], id).workspace;
-  await restartAfter(0, { workspace });
+  await restartAfter(0, { ...options, workspace });
   await act(source.threadId, { type: "selectThread" });
   await act(id, { type: "deleteThread" });
   const row = checkoutFor(await request(list), branch);
@@ -245,9 +247,9 @@ test("a checkout used at startup explains why removal must wait for restart", as
   const remove = { type: "removeWorktree", ...source, target: row } as const;
   await assert.rejects(request(remove), /restart Tuki/i);
   assert.equal(readFileSync(join(workspace, "tracked"), "utf8"), "base");
-  await restartAfter(0);
+  await restartAfter(0, options);
   const other = await connect(source.threadId);
-  const ready = await removableAfterRestart(t, () => other.request(list), branch);
+  const ready = await removableAfterRestart(() => other.request(list), branch);
   await other.request({ ...remove, target: ready });
   assert.ok(!existsSync(workspace));
 });
@@ -489,19 +491,27 @@ function checkoutFor(list: WorktreeList, branch: string) {
   return checkout;
 }
 
-async function removableAfterRestart(
-  t: TestContext,
-  list: () => Promise<WorktreeList>,
-  branch: string,
-) {
-  // Startup reads branches in the background. On Windows, Git can still hold
-  // the checkout as its working directory when the first list arrives.
-  const row = await t.waitFor(async () => {
-    const current = checkoutFor(await list(), branch);
-    if (process.platform === "win32")
-      assert.doesNotMatch(current.removalBlocker ?? "", /^Close files and programs/);
-    return current;
-  });
+async function checkoutProfile(t: TestContext) {
+  // Startup reads every saved branch in turn. Keep earlier projects out of this scan.
+  const options = { dataDir: join(profileDir(), randomUUID()) };
+  await restartAfter(0, options);
+  t.after(() => restartAfter(0));
+  return options;
+}
+
+async function removableAfterRestart(list: () => Promise<WorktreeList>, branch: string) {
+  // Git can still hold the checkout as its working directory on Windows.
+  // Await each read directly so a late reply cannot restart polling after teardown.
+  let row = checkoutFor(await list(), branch);
+  const deadline = Date.now() + 1000;
+  while (
+    process.platform === "win32" &&
+    row.removalBlocker?.startsWith("Close files and programs") &&
+    Date.now() < deadline
+  ) {
+    await delay(50);
+    row = checkoutFor(await list(), branch);
+  }
   assert.equal(row.inUse, false);
   assert.equal(row.removalBlocker, undefined);
   return row;
@@ -777,6 +787,7 @@ test(
   "a locked file keeps a managed checkout intact and removable after restart",
   { skip: process.platform !== "win32" && "Windows file sharing rules" },
   async (t) => {
+    const options = await checkoutProfile(t);
     const { root, git } = repository(t);
     mkdirSync(join(root, "nested"));
     writeFileSync(join(root, "nested/locked"), "keep");
@@ -807,9 +818,9 @@ test(
       assert.match(blocked.removalBlocker ?? "", /close.*try again/i);
       assert.match(failure.message, /close.*try again/i);
     });
-    await restartAfter(0);
+    await restartAfter(0, options);
     const reopened = await connect(source.threadId);
-    const next = await removableAfterRestart(t, () => reopened.request(list), branch);
+    const next = await removableAfterRestart(() => reopened.request(list), branch);
     assert.ok(next.managed);
     assert.equal(next.path, target.path);
     await reopened.request(remove);
@@ -1030,11 +1041,7 @@ test("opening a checkout cannot take ownership from a removed project", async (t
 });
 
 test("the main checkout opened from a linked folder keeps its branch after restart", async (t) => {
-  // The restarted server reads the branch of every saved checkout in turn.
-  // The other tests in this file leave dozens behind, so keep only this one's.
-  const options = { dataDir: join(profileDir(), "branch-refresh") };
-  await restartAfter(0, options);
-  t.after(() => restartAfter(0));
+  const options = await checkoutProfile(t);
   const { root, git } = repository(t);
   const linked = join(root, "..", "linked");
   git("worktree", "add", "-q", "-b", "linked", linked);
