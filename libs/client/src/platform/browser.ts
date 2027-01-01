@@ -19,6 +19,7 @@ export function browserShortcut(
   command: boolean,
   alt: boolean,
   shift: boolean,
+  workspace?: import("./keys").CommandId,
 ): BrowserShortcut | undefined {
   if (alt && code === "ArrowLeft") return "back";
   if (alt && code === "ArrowRight") return "forward";
@@ -34,30 +35,17 @@ export function browserShortcut(
     case "Numpad0":
       return "zoomReset";
     case "KeyL":
-      return "location";
-    case "KeyT":
-      return "new";
+      return shift ? undefined : "location";
     case "KeyW":
       return "close";
     case "KeyR":
       return "reload";
     case "KeyF":
-      return "find";
+      // A reassigned Ctrl+F follows its new action even inside a page.
+      return workspace && workspace !== "find" ? undefined : "find";
     case "Tab":
       return shift ? "previous" : "next";
   }
-}
-
-/** App commands reserved even when the inspected page has keyboard focus. */
-export function workspaceShortcut(code: string, command: boolean, alt: boolean, shift: boolean) {
-  return (
-    command &&
-    !alt &&
-    (["KeyK", "KeyB", "KeyN", "KeyJ", "KeyP", "KeyO", "KeyU", "Comma", "Backquote"].includes(
-      code,
-    ) ||
-      (shift && ["KeyE", "KeyG", "KeyD", "Period"].includes(code)))
-  );
 }
 
 /** Keys the Mac app leaves to its menu: Close Window, Quit, Hide, Minimize and full screen. */

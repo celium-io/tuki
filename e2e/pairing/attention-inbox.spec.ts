@@ -91,6 +91,20 @@ test("answer one project from a phone and keep the other request live across rel
     await expect(desktop.locator(".center .crumb span")).toHaveText(basename(workspace.dir));
     await desktop.keyboard.press("Control+Shift+Period");
     await expect(desktop.locator(".center .crumb span")).toHaveText("Notebook");
+    await desktop.keyboard.press("Control+Slash");
+    await desktop.getByRole("button", { name: /Change Next waiting thread/ }).click();
+    await desktop.getByLabel("Record shortcut").press("Control+Shift+KeyA");
+    await desktop.getByRole("button", { name: "Save", exact: true }).click();
+    await desktop.keyboard.press("Escape");
+    await desktop.keyboard.press("Control+k");
+    await expect(
+      desktop.getByRole("option", { name: /Next waiting thread/ }).locator("kbd"),
+    ).toHaveText(/(?:Ctrl Shift |⇧⌘)A/);
+    await desktop.keyboard.press("Escape");
+    await desktop.keyboard.press("Control+Shift+KeyA");
+    await expect(desktop.locator(".center .crumb span")).toHaveText(basename(workspace.dir));
+    await desktop.keyboard.press("Control+Shift+KeyA");
+    await expect(desktop.locator(".center .crumb span")).toHaveText("Notebook");
     await inbox(phone).getByRole("button").filter({ hasText: "Notebook" }).click();
     await expect(phone.locator(".phone-title small")).toHaveText("Notebook");
     await expect(button(desktop, "Allow once")).toBeVisible();

@@ -6,6 +6,7 @@ import {
   Play,
   Plus,
   Settings2,
+  Keyboard,
   Sun,
   Moon,
   Monitor,
@@ -18,14 +19,8 @@ import type { Action } from "./Palette";
 import { type Side, type useSidePanel, toolIcons } from "./SidePanel";
 import type { InstalledAgent } from "../platform/session";
 
-export const threadKeys = {
-  previous: "Ctrl+Tab",
-  waiting: "Ctrl+Shift+.",
-  find: "Ctrl+F",
-  side: "Ctrl+Shift+N",
-};
-
 interface WorkspaceCommands {
+  bindings: import("../platform/keys").Bindings;
   host: Host;
   threadActions: Action[];
   agents: InstalledAgent[];
@@ -52,30 +47,42 @@ export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]
   }
   if (workspace.showActions) add("Project actions", Play, workspace.showActions);
   actions.push(...workspace.threadActions);
-  add("New thread", SquarePen, () => newScratch(), "Ctrl+N");
+  add("New thread", SquarePen, () => newScratch(), workspace.bindings.newThread);
   for (const agent of workspace.agents)
     add("New " + agent.name + " thread", SquarePen, () => newScratch(agent.id));
   if (manageHost) {
     add("Manage providers", Settings2, () => setPage("providers"));
     add("New project", FolderPlus, workspace.createProject);
-    add("Open project", FolderPlus, workspace.openProject, "Ctrl+O");
-    add("New browser tab", Plus, workspace.openTab, "Ctrl+T");
-    add("Toggle browser", Globe, () => workspace.toggle("browser"), "Ctrl+Shift+B");
+    add("Open project", FolderPlus, workspace.openProject, workspace.bindings.project);
+    add("New browser tab", Plus, workspace.openTab, workspace.bindings.tab);
+    add("Toggle browser", Globe, () => workspace.toggle("browser"), workspace.bindings.browser);
   }
-  add("Open file", Files, workspace.openFile, "Ctrl+P");
-  add("Toggle files", toolIcons.files, () => workspace.toggle("files"), "Ctrl+Shift+E");
+  add("Open file", Files, workspace.openFile, workspace.bindings.open);
+  add("Toggle files", toolIcons.files, () => workspace.toggle("files"), workspace.bindings.files);
   if (!workspace.scratch)
-    add("Review changes", toolIcons.changes, () => workspace.toggle("changes"), "Ctrl+Shift+G");
-  if (terminal) add("Toggle terminal", toolIcons.terminal, workspace.toggleTerminal, "Ctrl+`");
-  add("Toggle sidebar", toolIcons.sidebar, workspace.toggleSidebar, "Ctrl+B");
+    add(
+      "Review changes",
+      toolIcons.changes,
+      () => workspace.toggle("changes"),
+      workspace.bindings.changes,
+    );
+  if (terminal)
+    add(
+      "Toggle terminal",
+      toolIcons.terminal,
+      workspace.toggleTerminal,
+      workspace.bindings.terminal,
+    );
+  add("Toggle sidebar", toolIcons.sidebar, workspace.toggleSidebar, workspace.bindings.sidebar);
   add("Thread details", toolIcons.details, () => workspace.panel.open("details"));
   if (manageHost) {
     const { update } = workspace.host.preferences.getState();
     add("Light theme", Sun, () => update({ theme: "light" }));
     add("Dark theme", Moon, () => update({ theme: "tuki" }));
     add("System theme", Monitor, () => update({ theme: "system" }));
-    add("Settings", Settings2, () => setPage("settings"), "Ctrl+,");
-    add("Usage", ChartNoAxesCombined, () => setPage("usage"), "Ctrl+U");
+    add("Keyboard shortcuts", Keyboard, () => navigate("shortcuts"), workspace.bindings.shortcuts);
+    add("Settings", Settings2, () => setPage("settings"), workspace.bindings.settings);
+    add("Usage", ChartNoAxesCombined, () => setPage("usage"), workspace.bindings.usage);
   }
   for (const { id, title, icon } of features)
     add(id === "contexts" ? "Toggle contexts" : title, icon, () => navigate(id));
