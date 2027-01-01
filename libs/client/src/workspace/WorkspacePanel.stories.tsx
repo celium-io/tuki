@@ -29,7 +29,6 @@ const changes: Extract<WorkspacePage, { type: "changes" }> = {
   type: "changes",
   branch: "main",
   changes: [working, extra],
-  snapshot,
 };
 let page = changes;
 const html = "<h1>Garden plan</h1>";
@@ -70,7 +69,7 @@ const query = fn(async (_root: string, q: WorkspaceQuery): Promise<WorkspacePage
     case "paths":
       return { ...q, paths: ["index.html"], truncated: true };
     case "changes":
-      return page;
+      return page.changes.some((row) => row.revision === "staged") ? { ...page, snapshot } : page;
   }
 });
 const git = fn(async (_root: string, action: GitAction) => {
@@ -746,6 +745,9 @@ export const Staging = meta.story({
     await userEvent.click(await canvas.findByRole("button", { name: "Stage routes.txt" }));
     await expect(canvas.getByRole("status")).toHaveTextContent("Updating the index…");
     await expect(canvas.getByRole("button", { name: "Stage plan.txt" })).toBeDisabled();
+    await expect(
+      canvas.queryByRole("button", { name: "Commit, push and open pull request" }),
+    ).toBeNull();
     await expect(canvas.getByRole("button", { name: "Refresh" })).toBeDisabled();
     await expect(git).toHaveBeenCalledExactlyOnceWith(
       root,
@@ -871,9 +873,14 @@ export const CommitFailed = meta.story({
     await userEvent.click(
       await within(document.body).findByRole("button", { name: "Confirm commit" }),
     );
-    await expect(await canvas.findByRole("alert")).toHaveTextContent("The staged files changed.");
+    const alert = await canvas.findByRole("alert");
+    await expect(alert).toHaveTextContent("The staged files changed.");
     await userEvent.click(canvas.getByText("Show output"));
-    await expect(canvas.getByText(/unexpected character/)).toBeVisible();
+    const output = canvas.getByText(/unexpected character/);
+    await expect(output).toBeVisible();
+    await expect(output.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      alert.getBoundingClientRect().bottom,
+    );
     await expect(git).toHaveBeenLastCalledWith(
       root,
       { type: "commit", message: "Update paths", snapshot, job: expect.any(String) },
@@ -914,6 +921,9 @@ export const Clean = meta.story({
     );
     await expect(await canvas.findByText("No local changes.")).toBeVisible();
     await expect(canvas.getByRole("status")).toHaveTextContent("Created local commit.");
+    await expect(
+      canvas.queryByRole("button", { name: "Commit, push and open pull request" }),
+    ).toBeNull();
     await expect(canvas.queryByLabelText("Commit message")).toBeNull();
     await expect(hasUnsavedEdits()).toBe(false);
   },
