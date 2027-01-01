@@ -1002,7 +1002,7 @@ export const LiveChecks = meta.story({
         type: "github",
         threadId,
         repo,
-        action: { type: "reviewLines", id: item.id, head: pull.head },
+        action: { type: "reviewLines", id: item.id, head: pull.head, page: 1 },
       }),
       { lines: request.mock.lastCall },
     );
