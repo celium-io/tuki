@@ -198,6 +198,7 @@ impl Hub {
                 | AnswerWithFiles { .. }
                 | DenyWithNote { .. }
                 | InsertDraftText { .. }
+                | InsertTextFile { .. }
                 | SelectModel { .. }
                 | SetNextModel { .. }
                 | ConfirmApproval { .. }
@@ -531,6 +532,16 @@ impl Hub {
                     v.dictation_drafts.remove(&id);
                 }
                 return Ok(());
+            }
+            InsertTextFile {
+                id: file,
+                revision,
+                generation,
+                files,
+            } => {
+                return t
+                    .insert_text_file(store, &file, revision, generation, files)
+                    .await;
             }
             InsertDraftText {
                 insertion,

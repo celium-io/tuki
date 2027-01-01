@@ -468,6 +468,7 @@ pub(super) async fn session(
                         | tuki_protocol::ThreadAction::SelectMessage { .. }
                         | tuki_protocol::ThreadAction::AppendPlanComments { .. }
                         | tuki_protocol::ThreadAction::InsertDraftText { .. }
+                        | tuki_protocol::ThreadAction::InsertTextFile { .. }
                         | tuki_protocol::ThreadAction::SelectModel { .. }
                         | tuki_protocol::ThreadAction::Submit { .. }
                         | tuki_protocol::ThreadAction::UseSuggestion { .. }

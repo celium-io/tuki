@@ -301,6 +301,77 @@ test("sharing ordered files across threads preserves both drafts and rejects out
   await assert.rejects(from.act(send), /Attachments changed/);
 });
 
+test("a stored file named like a paste cannot be converted to empty text", async (t) => {
+  const { act, threadId } = await conversation(t, "ab");
+  const uploadId = crypto.randomUUID();
+  const name = "Pasted text.txt";
+  await act({ type: "uploadChunk", name, uploadId, offset: 0, size: 3, data: "YWJj" });
+  await act({
+    type: "attachImages",
+    images: [{ name, data: "", mimeType: "text/plain", stored: { id: uploadId, size: 3 } }],
+    insertion: { draft: "ab", at: 1 },
+  });
+  const before = await snapshot(threadId);
+  const initial = before.threads[threadId]!;
+  const files = initial.draftFiles!;
+  await assert.rejects(
+    act({
+      type: "insertTextFile",
+      id: files[0]!.id,
+      files,
+      revision: initial.draftRevision!,
+      generation: initial.draftGeneration!,
+    }),
+    /plain text/i,
+  );
+  const after = await snapshot(threadId);
+  assert.deepEqual(after.outbox.images, before.outbox.images);
+  assert.equal(after.threads[threadId]!.draft, "ab");
+});
+
+test("converting pasted text preserves file order and rejects stale or duplicate conversions", async (t) => {
+  const { act, threadId } = await conversation(t, "ab");
+  const other = thread(await connect(threadId), threadId);
+  t.after(() => other.client.close());
+  const text = "line 🦜\n";
+  const file = {
+    name: "Pasted text.txt",
+    mimeType: "text/plain",
+    data: Buffer.from(text).toString("base64"),
+  };
+  await act({
+    type: "attachImages",
+    images: [file, file],
+    insertion: { draft: "ab", at: 1 },
+  });
+  const before = await snapshot(threadId);
+  const initial = before.threads[threadId]!;
+  const files = initial.draftFiles!;
+  const action = {
+    type: "insertTextFile",
+    id: files[0]!.id,
+    files,
+    revision: initial.draftRevision!,
+    generation: initial.draftGeneration!,
+  } as const;
+  await other.act({ type: "setDraft", draft: "abc", draftFiles: files });
+  await assert.rejects(act(action), /draft changed/i);
+  const edited = await snapshot(threadId);
+  assert.deepEqual(edited.outbox.images, before.outbox.images);
+  const fresh = {
+    ...action,
+    revision: edited.threads[threadId]!.draftRevision!,
+  };
+  await act(fresh);
+  await assert.rejects(other.act(fresh), /draft changed/i);
+  const saved = await snapshot(threadId);
+  assert.equal(saved.threads[threadId]!.draft, "a" + text + "bc");
+  assert.deepEqual(saved.threads[threadId]!.draftFiles, [
+    { id: files[1]!.id, at: 1 + text.length },
+  ]);
+  assert.deepEqual(saved.outbox.images, before.outbox.images.slice(1));
+});
+
 test("a reviewed draft cannot replace newer text, file placement or uploads", async (t) => {
   const current = await conversation(t, "Original");
   const other = thread(await connect(current.threadId), current.threadId);
