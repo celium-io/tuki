@@ -21,6 +21,7 @@ import {
   ArrowRight,
   Camera,
   MousePointer2,
+  SquareDashed,
   Columns2,
   Check,
   ChevronDown,
@@ -275,6 +276,7 @@ export function BrowserPanel({
   const [zoomOpen, setZoomOpen] = useState(false);
   const [zooms, setZooms] = useState(() => session?.zooms ?? new Map<string, Zoom>());
   const [finding, setFinding] = useState(false);
+  const areaButton = useRef<HTMLButtonElement>(null);
   const feedbackButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (session) Object.assign(session, { phone, zooms });
@@ -524,13 +526,22 @@ export function BrowserPanel({
             />
           )}
           {tab && pageTools && onFeedback && !tab.dialog && (
-            <Tool
-              ref={feedbackButton}
-              label="Comment on element"
-              icon={MousePointer2}
-              disabled={tab.loading || capture.working || capture.capturing || locked}
-              onClick={() => void capture.inspect(tab.id)}
-            />
+            <>
+              <Tool
+                ref={feedbackButton}
+                label="Comment on element"
+                icon={MousePointer2}
+                disabled={tab.loading || capture.working || capture.capturing || locked}
+                onClick={() => void capture.inspect(tab.id)}
+              />
+              <Tool
+                ref={areaButton}
+                label="Mark area"
+                icon={SquareDashed}
+                disabled={tab.loading || capture.working || capture.capturing || locked}
+                onClick={() => void capture.inspect(tab.id, true)}
+              />
+            </>
           )}
           {tab && pageTools && (
             <Tool
@@ -662,6 +673,8 @@ export function BrowserPanel({
         <ElementReview
           tab={capture.review.id}
           shot={capture.review.shot}
+          area={capture.review.area}
+          surface={capture.review.surface}
           revision={capture.review.revision}
           stale={
             !!capture.review.stale ||
@@ -675,7 +688,11 @@ export function BrowserPanel({
           add={capture.review.add}
           close={() => {
             capture.setReview(undefined);
-            requestAnimationFrame(() => (feedbackButton.current ?? panel.current)?.focus());
+            requestAnimationFrame(() =>
+              (
+                (capture.review?.area ? areaButton : feedbackButton).current ?? panel.current
+              )?.focus(),
+            );
           }}
         />
       )}

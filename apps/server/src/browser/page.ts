@@ -1,7 +1,7 @@
 // Runs in an isolated world of the inspected page. The page's own scripts can't see
 // these variables, and replacing a snapshot invalidates every earlier control ref.
 type PageAction =
-  | { type: "inspect"; x: number; y: number; key: string }
+  | { type: "inspect"; prepare: boolean; x: number; y: number; key: string }
   | { type: "pageWidth" }
   | { type: "selection" }
   | { type: "picker"; picker: string; x?: number; y?: number }
@@ -19,13 +19,24 @@ type PageAction =
 // Chromium calls this expression after build.rs strips the types.
 // oxlint-disable-next-line no-unused-expressions
 (action: PageAction) => {
-  type Layer = { box: DOMRect; zIndex: string; pointerEvents: string };
+  type Clip = { left: number; top: number; right: number; bottom: number };
+  type Frame = { doc: Document; dx: number; dy: number; clip: Clip };
+  type Layer = {
+    frame: Frame;
+    box: DOMRect;
+    zIndex: string;
+    pointerEvents: string;
+  };
   const world = window as Window & {
     tukiReview?: {
       revision: string;
       view: string;
       release: () => void;
       layers: Map<Element, Layer>;
+      frames: Map<Element, Frame>;
+      masks: number[][];
+      protectedBoxes: Map<Element | Range, DOMRect>;
+      withoutShadow: Element[];
       keys: WeakMap<Element, string>;
     };
     tukiPicker?: {
@@ -42,6 +53,15 @@ type PageAction =
   if (action.type === "inspect") {
     const width = innerWidth,
       height = innerHeight;
+    if (document.designMode === "on") throw Error("Cannot review an editable document.");
+    // A pinch-zoomed viewport does not map to the layout screenshot.
+    if (
+      visualViewport &&
+      (visualViewport.offsetLeft ||
+        visualViewport.offsetTop ||
+        Math.abs(visualViewport.scale - 1) > 0.001)
+    )
+      throw Error("Restore the viewport before reviewing.");
     // The desktop guest has no compositor surface behind the review dialog.
     // Invalidate the frozen image on the first change, without copying DOM content.
     const view = JSON.stringify([location.href, width, height, scrollX, scrollY, devicePixelRatio]);
@@ -50,58 +70,199 @@ type PageAction =
       // A property change can trigger CSS layout without a DOM mutation.
       // Bound the initial layout read and refuse hits we could not verify.
       const layers = new Map<Element, Layer>();
-      const nodes = document.getElementsByTagName("*");
-      for (let i = 0; i < Math.min(4096, nodes.length); i++) {
-        const node = nodes[i]!;
-        const box = node.getBoundingClientRect();
-        if (
-          box.width &&
-          box.height &&
-          box.right > 0 &&
-          box.bottom > 0 &&
-          box.left < width &&
-          box.top < height &&
-          node.checkVisibility({
-            opacityProperty: true,
-            visibilityProperty: true,
-          })
-        ) {
-          const { zIndex, pointerEvents } = getComputedStyle(node);
-          layers.set(node, { box, zIndex, pointerEvents });
-        }
-      }
+      const frames = new Map<Element, Frame>();
+      const protectedBoxes = new Map<Element | Range, DOMRect>();
+      const withoutShadow: Element[] = [];
+      const masks: number[][] = [];
       const observer = new MutationObserver(release);
+      const roots: (Document | ShadowRoot)[] = [];
       const expiry = setTimeout(release, 5 * 60_000);
       function release() {
         observer.disconnect();
         clearTimeout(expiry);
-        window.removeEventListener("scroll", release, true);
-        delete world.tukiReview;
+        for (const root of roots) {
+          root.removeEventListener("scroll", release, true);
+          if ("defaultView" in root) root.defaultView?.removeEventListener("pagehide", release);
+        }
+        if (world.tukiReview?.release === release) delete world.tukiReview;
       }
-      observer.observe(document, {
-        subtree: true,
-        childList: true,
-        characterData: true,
-        attributes: true,
-      });
-      window.addEventListener("scroll", release, true);
+      let remaining = 4096;
+      function visit(frame: Frame, root: Document | ShadowRoot = frame.doc) {
+        const { doc, dx, dy, clip } = frame;
+        roots.push(root);
+        observer.observe(root, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
+        root.addEventListener("scroll", release, true);
+        if (root === doc) doc.defaultView?.addEventListener("pagehide", release);
+        const nodes = root === doc ? doc.getElementsByTagName("*") : root.querySelectorAll("*");
+        remaining -= nodes.length;
+        if (remaining < 0) throw Error("Page too large to review.");
+        const fields = new Set(
+          root.querySelectorAll(
+            "input,textarea,select,option,[contenteditable],[contenteditable] *,[role=textbox],[role=combobox],[role=searchbox],object,embed,frame,canvas,video,output,[role=spinbutton]",
+          ),
+        );
+        for (let i = 0; i < nodes.length; i++) {
+          const node = nodes[i]!;
+          const box = node.getBoundingClientRect();
+          const left = Math.max(clip.left, dx + box.left);
+          const top = Math.max(clip.top, dy + box.top);
+          const right = Math.min(clip.right, dx + box.right);
+          const bottom = Math.min(clip.bottom, dy + box.bottom);
+          // A shadow host can have no box while its inputs paint outside it.
+          // Cover the shadow tree without exposing its contents as selectable targets.
+          if (node.shadowRoot) visit(frame, node.shadowRoot);
+          else withoutShadow.push(node);
+          const embedded = root === doc && node.localName === "iframe";
+          const sensitive =
+            root !== doc || fields.has(node) || node.shadowRoot || node.localName.includes("-");
+          if (sensitive || embedded) {
+            protectedBoxes.set(node, box);
+            // Inline editable content can paint beyond its box or use display:contents.
+            if (
+              node.matches(
+                "[contenteditable],[role=textbox],[role=combobox],[role=searchbox],[role=spinbutton],output",
+              )
+            ) {
+              const range = doc.createRange();
+              range.selectNodeContents(node);
+              const rect = range.getBoundingClientRect();
+              protectedBoxes.set(range, rect);
+              if (rect.width && rect.height)
+                masks.push([
+                  Math.max(0, Math.floor(dx + rect.left)),
+                  Math.max(0, Math.floor(dy + rect.top)),
+                  Math.max(0, Math.ceil(dx + rect.right)),
+                  Math.max(0, Math.ceil(dy + rect.bottom)),
+                ]);
+            }
+            // Include offscreen controls in the snapshot so moving one into view invalidates it.
+            if (embedded && right > left && bottom > top) {
+              const iframe = node as HTMLIFrameElement;
+              const child = iframe.contentDocument;
+              const x = dx + box.left + iframe.clientLeft;
+              const y = dy + box.top + iframe.clientTop;
+              if (
+                node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+                child &&
+                child.designMode !== "on" &&
+                child.defaultView &&
+                child.readyState === "complete" &&
+                child.defaultView.innerWidth === iframe.clientWidth &&
+                child.defaultView.innerHeight === iframe.clientHeight &&
+                Math.abs(box.width - iframe.offsetWidth) < 1 &&
+                Math.abs(box.height - iframe.offsetHeight) < 1 &&
+                !transformed(iframe)
+              ) {
+                const nested = {
+                  doc: child,
+                  dx: x,
+                  dy: y,
+                  clip: {
+                    left: Math.max(x, left),
+                    top: Math.max(y, top),
+                    right: Math.min(x + iframe.clientWidth, right),
+                    bottom: Math.min(y + iframe.clientHeight, bottom),
+                  },
+                };
+                frames.set(node, nested);
+                visit(nested);
+              }
+            }
+            if (!frames.has(node) && right > left && bottom > top)
+              masks.push([Math.floor(left), Math.floor(top), Math.ceil(right), Math.ceil(bottom)]);
+            if (!frames.has(node)) continue;
+          } else if (
+            right <= left ||
+            bottom <= top ||
+            !node.checkVisibility({
+              opacityProperty: true,
+              visibilityProperty: true,
+            })
+          )
+            continue;
+          const { zIndex, pointerEvents } = getComputedStyle(node);
+          layers.set(node, { box, zIndex, pointerEvents, frame });
+        }
+      }
+      function transformed(node: Element) {
+        for (let parent: Element | null = node; parent; parent = parent.parentElement) {
+          const style = getComputedStyle(parent);
+          if (
+            style.transform !== "none" ||
+            style.rotate !== "none" ||
+            style.scale !== "none" ||
+            style.translate !== "none" ||
+            (parent === node && (parseFloat(style.paddingLeft) || parseFloat(style.paddingTop)))
+          )
+            return true;
+        }
+        return false;
+      }
+      try {
+        visit({
+          doc: document,
+          dx: 0,
+          dy: 0,
+          clip: { left: 0, top: 0, right: width, bottom: height },
+        });
+      } catch (error) {
+        release();
+        throw error;
+      }
       world.tukiReview = {
         revision: action.key,
         view,
         release,
         layers,
+        frames,
+        masks,
+        protectedBoxes,
+        withoutShadow,
         keys: new WeakMap<Element, string>(),
       };
     }
-    const { revision, keys, layers } = world.tukiReview;
-    const miss = { revision, element: null };
+    const { revision, keys, layers, frames, masks } = world.tukiReview;
+    const replacement = action.key;
+    for (const [iframe, frame] of frames) {
+      if (
+        (iframe as HTMLIFrameElement).contentDocument !== frame.doc ||
+        frame.doc.designMode === "on"
+      )
+        return changed();
+    }
+    if (action.prepare) {
+      // Attaching a shadow root does not notify a document MutationObserver.
+      if (world.tukiReview.withoutShadow.some((node) => node.shadowRoot)) return changed();
+      for (const [node, box] of world.tukiReview.protectedBoxes) {
+        const current = node.getBoundingClientRect();
+        if (
+          current.x !== box.x ||
+          current.y !== box.y ||
+          current.width !== box.width ||
+          current.height !== box.height
+        )
+          return changed();
+      }
+    }
+    const surface = action.prepare ? { width, height, masks } : undefined;
+    const miss = { revision, element: null, surface };
     const x = action.x * width;
     const y = action.y * height;
-    const hit = document.elementFromPoint(x, y);
+    let hit = document.elementFromPoint(x, y);
+    while (hit && frames.has(hit)) {
+      const frame = frames.get(hit)!;
+      hit = frame.doc.elementFromPoint(x - frame.dx, y - frame.dy);
+    }
     if (
       !hit ||
+      world.tukiReview.protectedBoxes.has(hit) ||
       hit.closest(
-        "iframe, frame, object, embed, canvas, video, input, select, textarea, [contenteditable]",
+        "iframe,frame,object,embed,canvas,video,input,select,textarea,output,[contenteditable],[role=textbox],[role=searchbox],[role=combobox],[role=spinbutton]",
       )
     )
       return miss;
@@ -111,15 +272,22 @@ type PageAction =
       !node.checkVisibility({ opacityProperty: true, visibilityProperty: true })
     )
       return miss;
-    const changed = () => {
+    function changed() {
       world.tukiReview?.release();
-      return { revision: action.key, element: null };
-    };
-    if (!layers.has(node)) return changed();
+      return { revision: replacement, element: null };
+    }
+    const target = layers.get(node);
+    if (!target) return changed();
     // Check the original layers at this point, including one that may have
     // moved behind the new target without changing either rectangle.
-    for (const [layer, { box, zIndex, pointerEvents }] of layers) {
-      if (layer !== node && (x < box.left || x >= box.right || y < box.top || y >= box.bottom))
+    for (const [layer, { box, zIndex, pointerEvents, frame }] of layers) {
+      if (
+        layer !== node &&
+        (x - frame.dx < box.left ||
+          x - frame.dx >= box.right ||
+          y - frame.dy < box.top ||
+          y - frame.dy >= box.bottom)
+      )
         continue;
       const current = layer.getBoundingClientRect();
       const style = getComputedStyle(layer);
@@ -138,10 +306,11 @@ type PageAction =
         return changed();
     }
     const box = node.getBoundingClientRect();
-    const left = Math.max(0, Math.floor(box.left));
-    const top = Math.max(0, Math.floor(box.top));
-    const right = Math.min(width, Math.ceil(box.right));
-    const bottom = Math.min(height, Math.ceil(box.bottom));
+    const { dx, dy, clip } = target.frame;
+    const left = Math.max(Math.ceil(clip.left), Math.floor(box.left + dx));
+    const top = Math.max(Math.ceil(clip.top), Math.floor(box.top + dy));
+    const right = Math.min(Math.floor(clip.right), Math.ceil(box.right + dx));
+    const bottom = Math.min(Math.floor(clip.bottom), Math.ceil(box.bottom + dy));
     if (right <= left || bottom <= top) return miss;
     const key = keys.get(node) ?? action.key;
     keys.set(node, key);
@@ -156,6 +325,7 @@ type PageAction =
             : "Element";
     return {
       revision,
+      surface,
       element: { key, kind, width, height, left, top, right, bottom },
     };
   }

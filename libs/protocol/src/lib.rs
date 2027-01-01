@@ -1150,6 +1150,8 @@ pub enum BrowserCommand {
     /// Hit-test a point in the visible screenshot, without dispatching input.
     InspectElement {
         id: String,
+        #[serde(default)]
+        prepare: bool,
         x: f64,
         y: f64,
     },
@@ -1226,6 +1228,18 @@ pub struct BrowserShot {
 pub struct BrowserInspection {
     pub revision: String,
     pub element: Option<BrowserElement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub surface: Option<BrowserSurface>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct BrowserSurface {
+    pub width: u32,
+    pub height: u32,
+    // Viewport rectangles to cover before displaying or cropping a review.
+    pub masks: Vec<[u32; 4]>,
 }
 
 /// Only geometry, an opaque document-local identity and a generic element kind leave the page.
