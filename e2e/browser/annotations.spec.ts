@@ -20,7 +20,7 @@ for (const client of ["desktop", "web"]) {
  <div style="display:contents"><template shadowrootmode="open">
    <input value="private-field" style="display:block;box-sizing:border-box;width:150px;height:40px;margin-left:30px;border:0;background:magenta">
  </template></div>
- <button style="background:#1d4ed8" class="private-class">Lake</button><input type="password" value="private-password">
+ <button style="background:#1d4ed8" class="private-class">Lake<span style="color:transparent;font-size:2px">private-hidden</span><span style="-webkit-text-security:disc;font-size:2px">private-pin</span></button><input type="password" value="private-password">
  <button style="background:#b45309">Dune</button>
  <div contenteditable style="display:contents">private-editor</div>
  <iframe style="position:absolute;left:190px;top:170px;width:45px;height:120px;border:0"
@@ -50,6 +50,19 @@ for (const client of ["desktop", "web"]) {
         await expect(page.locator(".bp-frame").first()).toHaveJSProperty("clientWidth", 390);
         if (client === "web")
           await expect(page.locator(".bp-stream canvas")).toHaveJSProperty("width", 390);
+        const details = await page.evaluateHandle(() => {
+          const requests: string[] = [];
+          const send = WebSocket.prototype.send;
+          WebSocket.prototype.send = function (data) {
+            if (typeof data === "string" && data.includes("inspectElement")) {
+              const command = JSON.parse(data).command;
+              if (command?.type === "inspectElement" && command.detail)
+                requests.push(command.detail.kind);
+            }
+            send.call(this, data);
+          };
+          return requests;
+        });
         await button(page, "Comment on element").click();
         const pick = button(page, "Select an element");
         const select = async (x: number, y: number) => {
@@ -60,6 +73,9 @@ for (const client of ["desktop", "web"]) {
         };
         await select(100, 84);
         const note = page.getByLabel("What should change?");
+        const labels = ["Forest", "Lake", "Dune"];
+        const path = ":root > *:nth-child(2) > *:nth-child(";
+        const selectors = labels.map((_, i) => path + "1) >> frame >> " + path + (2 * i + 1) + ")");
         const notes = ["Increase contrast.", "Use a darker blue.", "Try a lighter shade."];
         for (let index = 0; index < notes.length; index++) {
           if (index) {
@@ -67,9 +83,23 @@ for (const client of ["desktop", "web"]) {
             await select(100, 84 + index * 80);
           }
           await note.fill(notes[index]!);
+          const include = button(page, "Include element text");
+          await expect(include).toBeVisible();
+          await expect(button(page, "Include selector")).toBeVisible();
+          expect(await details.jsonValue()).toHaveLength(index * 2);
+          await include.click();
+          await expect(
+            page.getByRole("dialog").getByText(labels[index]!, { exact: true }),
+          ).toBeVisible();
+          await button(page, "Include selector").click();
+          await expect(
+            page.getByRole("dialog").getByText(selectors[index]!, { exact: true }),
+          ).toBeVisible();
         }
         await button(page, "1. Button").click();
         await expect(note).toHaveValue(notes[0]!);
+        await button(page, "Remove element text").click();
+        await expect(button(page, "Include element text")).toBeVisible();
         await note.fill("Brighten the green.");
         await expect(composer(other)).toHaveValue("Review colors.");
         await expect(other.locator(".attachment")).toHaveCount(0);
@@ -78,7 +108,16 @@ for (const client of ["desktop", "web"]) {
           /1\. Button .*390 .*Brighten the green\..*2\. Button .*Use a darker blue\..*3\. Button .*Try a lighter shade\./s,
         );
         await expect(other.locator(".attachment")).toHaveCount(3);
-        expect(await composer(other).inputValue()).not.toContain("private-");
+        const draft = await composer(other).inputValue();
+        expect(draft).not.toContain("private-");
+        expect(draft).not.toContain("Forest");
+        expect(draft.split("\n").filter((line) => line.startsWith("Selector: "))).toEqual(
+          selectors.map((value) => "Selector: " + value),
+        );
+        expect(draft.split("\n").filter((line) => line.startsWith("Page text"))).toEqual([
+          'Page text (quoted): "Lake"',
+          'Page text (quoted): "Dune"',
+        ]);
         const colors = [
           [22, 101, 52],
           [29, 78, 216],
@@ -115,9 +154,31 @@ for (const client of ["desktop", "web"]) {
         await area.press("ArrowDown");
         await area.press("Enter");
         await expect(note).toBeVisible();
-        await button(page, "Cancel").click();
+        await expect(button(page, "Include selector")).toHaveCount(0);
+        await note.fill("Leave more space.");
+        await button(page, "Add to shared draft").click();
+        await expect(composer(other)).toHaveValue(/Area .*Leave more space\./s);
         await expect(button(page, "Mark area")).toBeFocused();
-        await expect(other.locator(".attachment")).toHaveCount(3);
+        await expect(other.locator(".attachment")).toHaveCount(4);
+        expect(await details.jsonValue()).toEqual([
+          "text",
+          "selector",
+          "text",
+          "selector",
+          "text",
+          "selector",
+        ]);
+        await button(page, "Mark area").click();
+        await expect(area).toBeFocused();
+        const box = await area.boundingBox();
+        if (!box) throw Error("Missing area picker");
+        await page.mouse.move(box.x + 20, box.y + 20);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 110, box.y + 110, { steps: 3 });
+        await page.mouse.up();
+        await expect(note).toBeVisible();
+        await button(page, "Cancel").click();
+        await expect(other.locator(".attachment")).toHaveCount(4);
       } finally {
         site.close();
         site.closeAllConnections();
