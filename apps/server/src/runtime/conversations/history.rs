@@ -18,9 +18,7 @@ impl Hub {
             viewer.check_connected()?;
             t.require_owner(&viewer.connection)?;
             t.require_fork(Some(&point.cursor_id))?;
-            if t.handoff_position() != handoff
-                || t.checkpoint_revision().as_ref() != Some(&point.revision)
-            {
+            if t.handoff_position() != handoff {
                 return Err("The checkpoint changed. Review the message again.".into());
             }
             Ok(())
@@ -42,9 +40,7 @@ impl Hub {
                 d = self.data.lock().await;
                 let parent = d.thread(id)?;
                 review(viewer, parent)?;
-                if parent.meta.workspace != fork.meta.workspace {
-                    return Err("The folder changed. Review the message again.".into());
-                }
+                parent.check_fork_after_copy(point, &fork.meta.workspace)?;
             }
             fork.restore_prompt_draft(prompt);
         }
@@ -57,6 +53,16 @@ impl Hub {
 }
 
 impl Thread {
+    fn check_fork_after_copy(&self, point: &MessageCheckpoint, workspace: &str) -> Result<()> {
+        if self.meta.workspace != workspace {
+            return Err("The folder changed. Review the message again.".into());
+        }
+        // The transcript revision alone does not identify the cursor boundary.
+        self.checkpoint_entry(point)?
+            .ok_or("Choose a user message to fork.")?;
+        Ok(())
+    }
+
     fn require_fork(&self, cursor: Option<&str>) -> Result<()> {
         if self.meta.fields["canFork"] != true
             || self.busy()
@@ -663,6 +669,36 @@ impl Data {
 
 #[cfg(test)]
 use crate::runtime::{Threads, Value};
+
+#[test]
+fn fork_rechecks_the_cursor_after_copying_files() -> Result<()> {
+    let mut thread = Thread::new(
+        json!({"id":"thread","workspace":"project","provider":"agent","canFork":true}),
+        vec![],
+        Value::Null,
+    )?;
+    thread.add(json!({"type":"user","messageId":"a","text":"First"}));
+    thread.add(json!({"type":"user","messageId":"b","text":"Second"}));
+    thread.chat.status = super::ThreadStatus::Ready;
+    let cursor = |anchor: &str, before: bool| json!({"type":"cursor","cursorId":"c","anchor":anchor,"before":before,"fork":true});
+    thread.content(cursor("user:a", true), false);
+    let point = MessageCheckpoint {
+        cursor_id: "c".into(),
+        message_id: "a".into(),
+        position: thread.entries[0].position,
+        revision: thread.checkpoint_revision().unwrap(),
+    };
+    thread.check_fork_after_copy(&point, "project")?;
+    assert!(thread.check_fork_after_copy(&point, "other").is_err());
+    for moved in [cursor("user:b", true), cursor("user:a", false)] {
+        thread.content(moved, false);
+        thread.require_fork(Some(&point.cursor_id))?;
+        assert_eq!(thread.checkpoint_revision().as_ref(), Some(&point.revision));
+        assert!(thread.check_fork_after_copy(&point, "project").is_err());
+    }
+    Ok(())
+}
+
 #[test]
 fn fork_excerpts_label_live_and_restored_delegation_notices() -> Result<()> {
     for (mut fields, expected) in [

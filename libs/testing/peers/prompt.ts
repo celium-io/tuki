@@ -176,6 +176,13 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
+    if (existsSync(log + ".conflicting-anchor"))
+      update({
+        sessionUpdate: "cursor_update",
+        cursorId: params.cursorId,
+        capabilities: { rewind: {} },
+        anchor: { type: "user_message", messageId: "request-1", position: "after" },
+      });
     const event = {
       sessionUpdate: "session_rewound",
       cursorId: existsSync(log + ".mismatch") ? "later" : params.cursorId,

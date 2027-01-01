@@ -61,6 +61,7 @@ test("editing the third prompt commits the shared draft and files with the rewin
   );
   assert.deepEqual(w.requests(".rewinds"), []);
   const release = w.hold("rewind");
+  w.hold("conflicting-anchor");
   let previousReview: string;
   try {
     await other.request(action);

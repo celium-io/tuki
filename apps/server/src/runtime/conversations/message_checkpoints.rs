@@ -31,10 +31,7 @@ impl Thread {
         ))
     }
 
-    pub(in crate::runtime) fn checkpoint_prompt(
-        &self,
-        point: &MessageCheckpoint,
-    ) -> Result<Option<Prompt>> {
+    pub(super) fn checkpoint_entry(&self, point: &MessageCheckpoint) -> Result<Option<&Entry>> {
         if self.checkpoint_revision().as_ref() != Some(&point.revision) {
             return Err("This conversation changed. Review the message again.".into());
         }
@@ -64,7 +61,14 @@ impl Thread {
         {
             return Err(unavailable.into());
         }
-        let prompt = Prompt::deserialize(row)?;
+        Ok(Some(entry))
+    }
+
+    pub(super) fn checkpoint_prompt(&self, point: &MessageCheckpoint) -> Result<Option<Prompt>> {
+        let Some(entry) = self.checkpoint_entry(point)? else {
+            return Ok(None);
+        };
+        let prompt = Prompt::deserialize(&entry.fields)?;
         Self::check_attachments(&[], &prompt.images)?;
         if (prompt.text.trim().is_empty() && prompt.images.is_empty())
             || prompt
