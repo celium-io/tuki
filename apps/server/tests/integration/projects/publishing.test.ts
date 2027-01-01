@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
-import type { PublishPlan } from "@tuki/protocol";
+import type { GithubAction, PublishPlan } from "@tuki/protocol";
 import { primary, request, restartAfter, useServer } from "@tuki/testing/workspace-rpc";
 
 useServer();
@@ -12,6 +12,9 @@ let threadId: string;
 const git = (...args: string[]) =>
   execFileSync("git", ["-C", root, ...args], { encoding: "utf8", windowsHide: true }).trim();
 const file = (name: string) => join(root, name);
+const github = <A extends GithubAction>(action: A) =>
+  request({ type: "github", threadId, repo: "example/project", action });
+const links = async () => (await github({ type: "project" })).links;
 beforeEach(async () => {
   if (root) return;
   await restartAfter(0, { githubChecksPass: true });
@@ -98,4 +101,5 @@ test("retry pushes the reviewed commit exactly once and resumes at pull creation
   assert.deepEqual(await publish(push.next), { state: "opened", number: 12 });
   await assert.rejects(publish(push.next), /cannot be retried/);
   assert.equal(git("rev-parse", "HEAD"), head);
+  assert.equal((await links())[0]?.id, "12");
 });
