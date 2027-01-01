@@ -452,7 +452,8 @@ await launch(async (app, page) => {
     await web.getByLabel("Private pairing link").fill(origin + "/#pair=" + pair);
     await web.getByRole("button", { name: "Pair device" }).click();
     await expect(composer(web)).toBeVisible();
-    await expect(peer(web)).toBeVisible();
+    await expect(web.getByText("Example peer", { exact: true })).toBeVisible();
+    await expect(web.getByRole("button", { name: /^Select model\b/ })).toHaveCount(0);
     await composer(page).fill("early");
     await composer(page).press("Enter");
     await answer(page);
