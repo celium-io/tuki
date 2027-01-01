@@ -30,6 +30,8 @@ env:
   MOON_CONCURRENCY: "1"
   PNPM_VERSION: "12.29.0"
   STORYBOOK_DISABLE_TELEMETRY: "1"
+  NPM_CONFIG_FETCH_RETRIES: "1"
+  CARGO_NET_RETRY: "1"
 
 jobs:
   plan:
@@ -39,7 +41,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      pool: ${{ github.event_name == 'pull_request' && !(github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'merge-train/')) && 'pr' || github.run_id }}
+      pool: ${{ github.event_name == 'pull_request' && !(github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'merge-train/')) && (github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot' || 'pr') || github.run_id }}
+      stage: ${{ steps.plan.outputs.stage }}
       licenses: ${{ steps.plan.outputs.licenses }}
       groups: ${{ steps.plan.outputs.groups }}
       reuse: ${{ steps.plan.outputs.reuse }}
@@ -60,6 +63,14 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: node .github/quality/signoff.ts
+      - id: protection
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if rules=$(gh api 'repos/{owner}/{repo}/rules/branches/main' --paginate --slurp); then
+            env -u GH_TOKEN node .github/quality/queue-protection.ts <<< "$rules" >> "$GITHUB_OUTPUT"
+          fi
       - id: baseline
         if: github.event_name == 'push'
         env:
@@ -71,6 +82,7 @@ jobs:
           fi
       - id: plan
         env:
+          QUEUE_REQUIRED: ${{ steps.protection.outputs.queue }}
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || steps.baseline.outputs.sha }}
         run: node .github/quality/plan.ts
 
@@ -175,20 +187,27 @@ jobs:
       contents: read
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' }}
+      max-parallel: ${{ github.event_name == 'push' && 4 || 20 }}
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
       - *checkout
       - uses: ./.github/actions/setup-quality
       - *rust
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - id: rust-cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: verify-check
           save-if: ${{ github.event_name == 'push' && matrix.name == 'verify-backend' }}
-      - if: matrix.name != 'verify-backend'
+      - name: Report Rust dependency cache
+        shell: bash
+        env:
+          HIT: ${{ steps.rust-cache.outputs.cache-hit }}
+        run: echo "Rust cache hit = ${HIT:-unknown}, runner image = $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
+      - if: startsWith(matrix.name, 'verify-backend') == false
         uses: ./.github/actions/install-workspace
       - id: archives
-        if: matrix.name != 'verify-backend' && matrix.name != 'verify-integration'
+        if: startsWith(matrix.name, 'verify-backend') == false && matrix.name != 'verify-integration'
         shell: bash
         env:
           CONFIG: ${{ hashFiles('.github/actions/*/action.yml', '.github/workflows/quality.yml', '.moon/**/*.yml', 'moon.yml', 'apps/*/moon.yml', 'libs/*/moon.yml', 'e2e/moon.yml', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.base.json') }}
@@ -396,6 +415,7 @@ jobs:
     if: needs.plan.outputs.mutations != '[]'
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' }}
+      max-parallel: ${{ github.event_name == 'push' && 3 || 20 }}
       matrix:
         cases: ${{ fromJSON(needs.plan.outputs.mutations) }}
     runs-on: windows-2025
@@ -454,6 +474,8 @@ jobs:
         env:
           READY: >-
             ${{ needs.plan.result == 'success' && needs.verify.result == 'success' &&
+            (needs.plan.outputs.stage == 'verification' ||
+            (github.event_name == 'pull_request' && github.base_ref == 'main' && needs.plan.outputs.stage == 'admission')) &&
             needs.plan.outputs.coverage != '' && needs.plan.outputs.mutations != '' &&
             ((needs.plan.outputs.coverage == 'none' && needs.coverage.result == 'skipped') ||
             (needs.plan.outputs.coverage != 'none' && needs.coverage.result == 'success')) &&

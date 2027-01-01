@@ -6,9 +6,11 @@ import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 import { proxyTo } from "../fixtures/phone-browser.ts";
 
-// The opener paints its whole page green.
+// Sample the full-page control above its centered label, even on a scaled stream.
 function showsControl(frame: HTMLCanvasElement) {
-  const [red, green, blue] = frame.getContext("2d")!.getImageData(50, 50, 1, 1).data;
+  const [red, green, blue] = frame
+    .getContext("2d")!
+    .getImageData(Math.floor(frame.width / 2), Math.floor(frame.height / 4), 1, 1).data;
   return red! < 60 && green! > 150 && blue! < 120;
 }
 
@@ -100,7 +102,7 @@ for (const mode of ["desktop", "headless"]) {
           path === "/delayed"
             ? `<title>Parent</title><a style="position:fixed;inset:0;background:#00cc44" href="/Basic">Sign in</a>`
             : path === "/popup"
-              ? `<title>Parent</title><button style="position:fixed;inset:0;background:#00cc44" onclick="const w=window.open('${scenario === "popup" ? "/child" : "/Basic"}','_blank');if(w)fetch('/handle')">Open</button><script>window.open('/unsolicited');onmessage=()=>fetch('/reply')</script>`
+              ? `<title>Parent</title><button style="position:fixed;inset:0;background:#00cc44" onclick="const w=window.open('${scenario === "popup" ? "/child" : "/Basic"}','_blank');if(w)fetch('/handle')"><span style="padding:8px;background:black;color:white">Open</span></button><script>window.open('/unsolicited');onmessage=()=>fetch('/reply')</script>`
               : path === "/child"
                 ? `<title>Child</title><script>if(opener && typeof require === "undefined" && !window.tuki)opener.postMessage("done",location.origin);fetch("/hold").then(()=>window.close())</script>`
                 : "<title>Welcome</title>",
@@ -273,6 +275,7 @@ for (const mode of ["desktop", "headless"]) {
             const canvas = page.locator(".bp-stream canvas");
             // A blank frame can clear the spinner before the control is painted.
             await expect.poll(() => canvas.evaluate(showsControl)).toBe(true);
+            await expect(page.locator(".bp-stream-wait")).toHaveCount(0);
             await canvas.click();
           }
           if (delayPopup) {

@@ -64,6 +64,10 @@ test("every tracked test belongs to one runner and the ownership guide stays lin
         task
       ];
     assert.match(command, /^node --test /, dir + task);
+    if (task.startsWith("integration-")) {
+      assert.match(command, / --test-timeout=120000 /);
+      assert.equal(runner.options.outputStyle, "stream");
+    }
     for (const arg of command.split(" ")) {
       const pattern = arg.replace(/^"(.+)"$/, "$1");
       if (!pattern.endsWith(".test.ts")) continue;
@@ -285,7 +289,7 @@ test("only deterministic builds, static checks and audited units can resume", as
   const archives = groups.steps.find((step) => step.id === "archives");
   assert.equal(
     archives?.if,
-    "matrix.name != 'verify-backend' && matrix.name != 'verify-integration'",
+    "startsWith(matrix.name, 'verify-backend') == false && matrix.name != 'verify-integration'",
   );
   assert.match(archives.run!, /RUNNER_OS-\$RUNNER_ARCH-\$ImageVersion-\$GROUP-\$CONFIG-/);
   for (const input of ["pnpm-lock.yaml", ".moon/**/*.yml", "quality.yml", "apps/*/moon.yml"])

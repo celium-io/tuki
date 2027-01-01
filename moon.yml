@@ -162,7 +162,10 @@ tasks:
   merge-train:
     command: "node .github/quality/merge-train.ts"
     toolchains: ["system"]
-    inputs: [".github/quality/merge-train.ts", ".github/quality/title.ts"]
+    inputs:
+      - ".github/quality/merge-train.ts"
+      - ".github/quality/queue-protection.ts"
+      - ".github/quality/title.ts"
     options:
       runInCI: false
       cache: false
@@ -416,17 +419,23 @@ tasks:
   verify-backend:
     # The group and the Git check need no JavaScript workspace dependencies.
     toolchains: ["system"]
+    deps: ["~:backend-lint", "~:backend-tests"]
+  backend-lint:
+    toolchains: ["system"]
     deps:
-      - "~:test-mutation-cache"
       - "protocol:format"
       - "protocol:lint"
-      - "protocol:test"
-      - "protocol:check-bindings"
       - "cli:format"
       - "cli:lint"
-      - "cli:test"
       - "server:format"
       - "server:lint"
+  backend-tests:
+    toolchains: ["system"]
+    deps:
+      - "~:test-mutation-cache"
+      - "protocol:test"
+      - "protocol:check-bindings"
+      - "cli:test"
       - "server:test"
       - "server:test-browser"
   verify-frontend:

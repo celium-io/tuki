@@ -32,14 +32,15 @@ const shards: MutationSuite[][] = [
     providers,
     agentTools,
     contextUnifier,
-    queue,
     projectContext,
   ],
-  [sessions, appStorage, accounts, phonesWorkspace, checkpoints, merge],
-  [browserSecurity, prompt, steering, phones],
-  [delegation, predictions, projects, worktrees, sessionOptions],
-  [hosts, boards, failures, sessionActions, phrases, diffComments],
-  [workflows, github, home, projectActions, replySuggestions],
+  [sessions, appStorage, accounts, phonesWorkspace],
+  [browserSecurity, steering, phones],
+  [prompt, checkpoints, merge, predictions],
+  [delegation, worktrees, sessionOptions],
+  [hosts, boards, failures, sessionActions, phrases],
+  [workflows, home, projectActions, replySuggestions],
+  [queue, projects, diffComments, github],
 ];
 export const mutationSuites = shards.flat();
 const names = mutationSuites.map((s) => s.name);

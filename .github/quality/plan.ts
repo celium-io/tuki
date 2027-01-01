@@ -93,10 +93,10 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
       : paths?.every((path) => path.endsWith(".spec.ts") && path.startsWith("apps/desktop/tests/"))
         ? " --project=desktop"
         : "";
-    for (const shard of [1, 2, 3])
+    for (const shard of [1, 2, 3, 4, 5])
       groups.push({
         name: "verify-e2e-" + shard,
-        targets: "e2e:run -- --shard=" + shard + "/3" + project,
+        targets: "e2e:run -- --shard=" + shard + "/5" + project,
       });
   }
   const server = has("root:coverage-server");
@@ -602,9 +602,38 @@ export function localMutations(cwd = process.cwd()) {
   return localPlan(cwd).mutations;
 }
 
+export function hostedPlan(env: NodeJS.ProcessEnv) {
+  if (
+    env.GITHUB_EVENT_NAME === "pull_request" &&
+    env.GITHUB_BASE_REF === "main" &&
+    env.QUEUE_REQUIRED === "true"
+  ) {
+    const all = select(() => true);
+    return {
+      ...all,
+      stage: "admission",
+      full: false,
+      groups: all.groups.filter((group) => group.name === "verify-static"),
+      sites: [],
+      coverage: "none",
+      mutations: [],
+    };
+  }
+  const selected = plan(env.BASE_SHA, env.GITHUB_SHA);
+  const groups = selected.groups.flatMap((group) =>
+    group.name === "verify-backend"
+      ? [
+          { name: "verify-backend", targets: "root:backend-tests" },
+          { name: "verify-backend-lint", targets: "root:backend-lint" },
+        ]
+      : [group],
+  );
+  return { ...selected, groups, stage: "verification" };
+}
+
 if (import.meta.main) {
   if (!process.env.GITHUB_OUTPUT) throw new Error("Missing workflow output file");
-  const selected = plan(process.env.BASE_SHA, process.env.GITHUB_SHA);
+  const selected = hostedPlan(process.env);
   console.log("Quality checks", selected);
   for (const [name, value] of Object.entries(selected))
     appendFileSync(

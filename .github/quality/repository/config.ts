@@ -98,7 +98,13 @@ interface MoonTask {
   command: string;
   preset?: string;
   toolchains?: string[];
-  options: { cache: boolean; runInCI: string; shell?: boolean; runDepsInParallel?: boolean };
+  options: {
+    cache: boolean;
+    runInCI: string;
+    outputStyle?: string;
+    shell?: boolean;
+    runDepsInParallel?: boolean;
+  };
 }
 interface MoonConfig {
   tasks: Record<string, MoonTask>;

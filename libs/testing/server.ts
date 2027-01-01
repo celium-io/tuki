@@ -129,7 +129,9 @@ async function start({
   const stopped = once(server, "exit").then(([code]) => {
     throw new Error("The server stopped before it was ready: " + code);
   });
-  const ready = once(createInterface({ input: server.stdout }), "line");
+  const ready = once(createInterface({ input: server.stdout }), "line", {
+    signal: AbortSignal.timeout(30_000),
+  });
   const [line] = await Promise.race([ready, stopped]);
   url = "ws://127.0.0.1:" + JSON.parse(line).port + "/client";
   primary = await connect();
@@ -154,10 +156,18 @@ async function stop() {
   for (const socket of connections) socket.close();
   connections.clear();
   roots.clear();
-  if (server?.exitCode === null) {
-    const done = once(server, "exit");
-    server.stdin.end();
-    await done;
+  if (server?.exitCode === null && server.signalCode === null) {
+    const child = server;
+    const signal = AbortSignal.timeout(15_000);
+    const done = once(child, "exit", { signal });
+    child.stdin.end();
+    try {
+      await done;
+    } catch (error) {
+      if (!signal.aborted) throw error;
+      child.kill("SIGKILL");
+      throw new Error("Integration server failed to exit after stdin closed", { cause: error });
+    }
   }
 }
 export async function restartAfter(at: number, options?: StartOptions, whileStopped?: () => void) {

@@ -565,9 +565,13 @@ test("an unattended action survives a restart and a commit until its approved de
     const { id } = latestRun(await run(target));
     const value = await t.waitFor(
       () => {
-        const value = current(flow.id);
-        assert.equal(latestRun(value).id, id);
-        assert.notEqual(latestRun(value).status, "running");
+        const value = current(target.id);
+        assert.equal(latestRun(value).id, id, "Waiting for the requested unattended run");
+        assert.notEqual(
+          latestRun(value).status,
+          "running",
+          "Unattended step still active: " + latestRun(value).steps[0]?.status,
+        );
         return value;
       },
       { timeout: 20000 },
@@ -586,8 +590,22 @@ test("an unattended action survives a restart and a commit until its approved de
     type: "schedule",
     timing: { type: "once", at: Date.now() + 1500 },
   });
-  await request({ type: "setWorkflowEnabled", target: key(timed), enabled: true });
-  await t.waitFor(() => assert.ok(current(timed.id).runs.length), { timeout: 20000 });
+  const scheduled = await request({
+    type: "setWorkflowEnabled",
+    target: key(timed),
+    enabled: true,
+  });
+  assert.ok(scheduled.enabled && scheduled.nextRunAt, "Expected an armed one-time schedule");
+  await t.waitFor(
+    () => {
+      const observed = current(timed.id);
+      assert.ok(
+        observed.runs.length,
+        "Waiting for scheduled action, enabled=" + observed.enabled + ", due=" + observed.nextRunAt,
+      );
+    },
+    { timeout: 20000 },
+  );
   const fired = await wait(t, timed, "succeeded");
   assert.equal(latestRun(fired).source, "Scheduled");
   assert.equal(lines(), 2);
