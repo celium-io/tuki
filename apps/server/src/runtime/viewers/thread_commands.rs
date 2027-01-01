@@ -599,7 +599,10 @@ impl Hub {
             ChangeProvider { provider } => return t.change_provider(self, provider).await,
             Connect => t.connect(self)?,
             Disconnect => t.disconnect_idle()?,
-            Stop => t.stop()?,
+            Stop => {
+                t.stop()?;
+                t.meta.fields["githubFollowups"] = serde_json::Value::Null;
+            }
             SendIndependent {
                 expected_provider,
                 text,

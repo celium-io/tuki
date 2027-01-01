@@ -102,6 +102,8 @@ export function GithubReview({
       ? {
           linked: "Link to this thread",
           watching: "Watch pull request",
+          follow: "Start agent follow-up",
+          stopFollowing: "Stop agent follow-up",
           remove: "Unlink from this thread",
         }[data.mode]
       : labels[data.type];
