@@ -183,6 +183,8 @@ When refreshing requires leaving a rejected form, keep the edits available for c
 
 The settings forms also use `.question`. Styling all its textareas shrank the session and provider editors. Scope growing answers to `.question-field` and compare the [session setup and provider screenshots](../../../apps/desktop/tests/visuals) alongside the question stories.
 
+Upload progress joined the filename in the status text, and a partial **Deny** match also found **Deny with a note**. Check the filename and percentage separately during a [held paste](../../../e2e/conversations/composer.spec.ts). Match both denial buttons by exact accessible name and verify that each fits in the [narrow approval view](../../../e2e/conversations/display.spec.ts).
+
 The [phone story](../../../libs/client/src/phone/PhoneView.stories.tsx) once expected a text file inline. Check the upload bytes and the same handle in the next attachment command. Echoing the adapter's path blocks added four matches to a two-file search. Keep the scripted receipt to the user's text and check both filenames and the exported Markdown in the [document journey](../../../e2e/conversations/file-destinations.spec.ts).
 
 Workspace bindings once reached a native page through a fixed list while the terminal skipped most app commands. Resolve physical keys through the [shared index](../../../libs/client/src/platform/keys.ts) and use the same binding for menu labels, accessibility and key release. Check [swaps and reserved keys](../../../libs/client/src/platform/shortcuts.test.ts) and [hold a remapped dictation key](../../../libs/client/src/chat/dictationKey.test.ts) through release.
