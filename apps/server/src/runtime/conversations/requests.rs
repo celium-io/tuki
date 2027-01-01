@@ -184,6 +184,7 @@ impl Hub {
             text: note,
             reply,
             denial: true,
+            ticket: None,
         };
         if thread.steering_turn().is_some()
             && let Some(offer) = thread.steering.take()

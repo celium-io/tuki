@@ -691,6 +691,18 @@ impl Transcript {
         }
         if let Some(turn) = t.steering_turn() {
             chat["steeringTurn"] = json!(turn);
+            let eligible: Vec<_> = t
+                .outbox
+                .queue
+                .iter()
+                .filter(|item| t.can_steer_item(item))
+                .map(|item| &item.id)
+                .collect();
+            // Presence also advertises that Submit understands steerTurn.
+            chat["steerableQueue"] = json!(eligible);
+        }
+        if let Some((index, ticket)) = t.steering_ticket() {
+            chat["steeringReview"] = json!({"id":t.outbox.queue[index].id, "ticket":ticket, "pending":t.awaiting_direction()});
         }
         // Selection can span session startup and the subsequent settings RPC.
         if let Some(requested) = &t.requested_model {

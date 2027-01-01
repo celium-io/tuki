@@ -38,7 +38,7 @@ type Packet = {
   command?: {
     type: string;
     threadId?: string;
-    action?: { type: string; draft?: string; afterDraft?: number };
+    action?: { type: string; draft?: string; afterDraft?: number; steerTurn?: string };
     handoffPosition?: number;
     operation?: ProjectActionCommand;
   };
@@ -4414,6 +4414,39 @@ for (const offline of [true, false])
     if (!offline) assert.equal(ws.last.command?.action?.draft, "Newer");
     assert.ok(!ws.sent.some((p) => p.command?.action?.type === "submit"));
   });
+
+test("a direction already held in the queue needs no second recovery copy", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { owner, ws } = await openDraftPhone();
+  const actions = chatActions(owner);
+  actions.setDraft("id", "Check the route");
+  const pending = actions.submit(owner.chats.getState().threads.id!, "Check the route", {
+    steerTurn: "turn",
+  });
+  const save = ws.sent.at(-2)!;
+  const send = ws.last;
+  assert.equal(send.command?.action?.steerTurn, "turn");
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", draft: "Check the route", draftGeneration: 3, draftRevision: 1 } },
+    },
+  });
+  ws.receive({ id: save.id, value: null });
+  await tick();
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", draft: "", draftGeneration: 4, draftRevision: 2 } },
+      outbox: { queue: [{ id: "held", text: "Check the route", revision: "review" }], images: [] },
+    },
+  });
+  ws.receive({ id: send.id, error: "The agent did not accept this direction." });
+  assert.equal(await pending, false);
+  assert.equal(owner.chats.getState().threads.id?.draft, "");
+  assert.equal(owner.chats.getState().chats.id!.queue[0]!.id, "held");
+  assert.equal(owner.chats.getState().recoveredDrafts, undefined);
+});
 
 for (const outcome of ["conflict", "failed save", "saved", "revoked"] as const)
   test(

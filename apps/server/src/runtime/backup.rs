@@ -197,6 +197,8 @@ struct Settings {
     theme: String,
     font_size: u8,
     send_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    steer_while_busy: Option<bool>,
     provider: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     removed_projects: Vec<String>,
@@ -506,6 +508,15 @@ impl Conversation {
         profile::validate(&mut self.profile, &self.entries)?;
         let mut outbox = thread.outbox;
         unique(outbox.queue.iter().map(|p| p.id.as_str()))?;
+        let steering = outbox.steering_id.take();
+        if let Some(id) = &steering
+            && !outbox
+                .queue
+                .iter()
+                .any(|item| &item.id == id && item.revision.is_some())
+        {
+            return Err("Invalid steering reservation".into());
+        }
         unique(outbox.images.iter().map(|p| p.id.as_str()))?;
         unique(outbox.stash.iter().map(|p| p.id.as_str()))?;
         Thread::check_attachments(&outbox.images, &[])?;
@@ -544,6 +555,9 @@ impl Conversation {
             false
         });
         self.outbox = serde_json::to_value(outbox)?;
+        if let Some(id) = steering {
+            self.outbox["steering_id"] = json!(id);
+        }
         self.outbox["id"] = json!(summary.id);
         self.thread = serde_json::to_value(summary)?;
 
@@ -890,6 +904,13 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
     assert!(backup.preferences.get("unattendedActions").is_none());
     assert!(backup.preferences.get("agentMessages").is_none());
     let portable = backup.encode()?;
+    let mut held: Backup = serde_json::from_slice(&portable)?;
+    held.conversations[0].outbox["steering_id"] = json!("one");
+    held.conversations[0].outbox["queue"][0]["revision"] = json!("review");
+    held.validate()?;
+    assert_eq!(held.conversations[0].outbox["steering_id"], "one");
+    held.conversations[0].outbox["steering_id"] = json!("gone");
+    assert!(held.validate().is_err());
     assert!(!std::str::from_utf8(&portable)?.contains("provider-only"));
     let mut detached: Backup = serde_json::from_slice(&portable)?;
     let c = &mut detached.conversations[0];

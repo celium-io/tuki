@@ -407,6 +407,9 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
             action,
             Submit { .. }
                 | Steer { .. }
+                | SteerQueued { .. }
+                | ResolveSteering { .. }
+                | ClearQueue { .. }
                 | SendIndependent { .. }
                 | AttachImages { .. }
                 | UploadChunk { .. }
@@ -458,6 +461,7 @@ fn arranges_home(changes: &PreferencePatch) -> bool {
             theme: None,
             font_size: None,
             send_key: None,
+            steer_while_busy: None,
             provider: None,
             default_model: None,
             prompt_suggestions: None,
@@ -480,6 +484,7 @@ pub(in crate::runtime) fn filter_preferences(preferences: &mut Value) {
                 | "labThreadProfiler"
                 | "fontSize"
                 | "sendKey"
+                | "steerWhileBusy"
                 | "provider"
                 | "overrides"
                 | "labPinnedPhrases"
@@ -563,6 +568,8 @@ pub(in crate::runtime) fn filter_chat(chat: &mut Value, workspace: bool) {
                 | "startingAt"
                 | "browserAccess"
                 | "steeringTurn"
+                | "steeringReview"
+                | "steerableQueue"
                 | "workState"
                 | "suggestedDraftId"
                 | "suggestions"

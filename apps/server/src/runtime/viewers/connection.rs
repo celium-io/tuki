@@ -319,7 +319,8 @@ pub(super) async fn session(
                     Ok(Err(message)) => json!({"id":id,"error":message}),
                     Err(_) => json!({"id":id,"error":"Delivery could not be confirmed. Check the conversation before sending again."}),
                 };
-                if !send(&mut ws, reply).await { break }
+                reply_after_view = Some(reply);
+                refresh = true;
             }
             // Keep the socket interactive during probes, fetch and checkout.
             result = async { viewer.remote.as_mut().expect("pending remote request").as_mut().await }, if remote_id.is_some() => {

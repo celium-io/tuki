@@ -57,7 +57,11 @@ impl Thread {
         if self.retrying {
             return self.retry();
         }
-        if self.chat.paused || self.outbox.pending.is_some() || self.outbox.queue.is_empty() {
+        if self.outbox.steering_id.is_some()
+            || self.chat.paused
+            || self.outbox.pending.is_some()
+            || self.outbox.queue.is_empty()
+        {
             return Ok(());
         }
         if self.model_blocks_queue() {
@@ -77,6 +81,9 @@ impl Thread {
     }
 
     pub(in crate::runtime::conversations) async fn dispatch_saved_queue(&mut self, store: &Store) {
+        if self.outbox.steering_id.is_some() {
+            return;
+        }
         if self.model_blocks_queue() {
             self.chat.paused = !self.outbox.queue.is_empty();
             return;

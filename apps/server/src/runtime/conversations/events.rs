@@ -470,6 +470,9 @@ impl Thread {
                 self.secret = None;
                 self.turn += 1;
                 self.steering = None;
+                if self.outbox.steering_id.is_some() {
+                    self.chat.paused = true;
+                }
                 let workflow = self.running_workflow();
                 if workflow {
                     self.release_after_run = true;
