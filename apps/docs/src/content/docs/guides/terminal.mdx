@@ -5,11 +5,23 @@ description: "Run commands in your project folder without leaving Tuki."
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Open **Add tab** (**+**) in the right panel and choose **Terminal**, or press **Ctrl+backtick**. The menu shows the shortcut for each tool. You can open it again to choose another tool while the terminal loads.
+Open **Add tab** (**+**) in either panel and choose **Terminal**, or press **Ctrl+backtick**. The menu shows the shortcut for each tool. You can open it again to choose another tool while the terminal loads.
 
-Use **+** inside the terminal to open another shell, then switch between tabs. When a program sets a title, it replaces the tab number. You can [run an app](/guides/browser) in one and test your [changes](/guides/files-and-git#commit-a-reviewed-change) in another.
+Use **New terminal** to open another shell, then switch between tabs. When a program sets a title, it replaces the tab number. You can [run an app](/guides/browser) in one and test your [changes](/guides/files-and-git#commit-a-reviewed-change) in another.
 
 In a [paired workspace browser](/guides/headless#pair-a-device), **Terminal** is available only if you granted terminal access when pairing. Commands run under your account on the host and can affect files outside the project.
+
+## Run tests beside a diff
+
+To read a diff while tests run, open **Changes**, then **Terminal**. Choose **Tab actions → Move to bottom**. Drag the divider above Terminal to resize it. Use **Move to right** to bring a tab back.
+
+<GuideShot src="/images/tool-panels.png" width={2160} height={1360} alt="Test results below the conversation with Changes open on the right." />
+
+Choose **Maximize tab** to fill the window and **Restore layout** to return.
+
+A narrow window combines both sets of tabs. Widen it to restore both panels. Moving a tab or resizing the window keeps the same shell running.
+
+## Copy and search output
 
 Select output and right-click **Add selection to message** to append it to the shared draft without sending. Check for secrets before adding text. This menu is unavailable during agent sign-in.
 

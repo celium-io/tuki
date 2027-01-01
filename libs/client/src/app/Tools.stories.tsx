@@ -2,6 +2,7 @@ import { expect, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { useChats } from "../chat/store";
 import { Terminals } from "./WorkArea";
+import { App } from "./App";
 import { AgentIcon } from "../agents/AgentIcon";
 import claudeIcon from "../agents/registryIcons/claude-acp.svg?inline";
 import codexIcon from "../agents/registryIcons/codex-acp.svg?inline";
@@ -137,6 +138,44 @@ export const AgentIcons = meta.story({
     }
     await expect(providerColor("registry-codex-acp", [])).toBe(icons[1]!.style.color);
     await expect(icons[0]!.getBoundingClientRect().width).toBe(16);
+  },
+});
+
+function withChanges() {
+  const saved = sessionStorage.getItem("panelTabs");
+  sessionStorage.setItem(
+    "panelTabs",
+    JSON.stringify({ demo: { tabs: ["changes"], active: "changes" } }),
+  );
+  window.tuki.workspace.onTerminal = (_, receive) => {
+    receive({ data: "$ node --test\r\n✔ Check paths\r\n✔ Check links\r\n2 tests passed\r\n" });
+    return noop;
+  };
+  return () => {
+    if (saved === null) sessionStorage.removeItem("panelTabs");
+    else sessionStorage.setItem("panelTabs", saved);
+  };
+}
+
+export const TwoToolPanels = meta.story({
+  beforeEach: withChanges,
+  render: () => <App />,
+  play: async ({ canvas, userEvent, canvasElement }) => {
+    const ui = within(document.body);
+    await userEvent.click(await canvas.findByRole("button", { name: "Add tab" }));
+    await userEvent.click(await ui.findByRole("menuitem", { name: /^Terminal/ }));
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".xterm-rows")).toHaveTextContent("2 tests passed"),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Tab actions" }));
+    await userEvent.click(await ui.findByRole("menuitem", { name: "Move to bottom" }));
+    await expect(await canvas.findByRole("tablist", { name: "Bottom panel" })).toHaveTextContent(
+      "Terminal",
+    );
+    await expect(canvas.getByRole("tablist", { name: "Right panel" })).toHaveTextContent("Changes");
+    await expect(await canvas.findByRole("region", { name: "Git changes" })).toBeVisible();
+    await expect(canvasElement.querySelector(".xterm-rows")).toHaveTextContent("2 tests passed");
+    await userEvent.click(canvas.getByRole("region", { name: "Terminal" }));
   },
 });
 

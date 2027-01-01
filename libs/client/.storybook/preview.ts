@@ -73,6 +73,8 @@ export default definePreview({
   decorators: [(Story) => createElement(MountEffects, null, createElement(Story))],
   parameters: { layout: "fullscreen", controls: { expanded: true } },
   async beforeEach({ id }) {
+    // Navigating to another built story can unload the page before teardown.
+    sessionStorage.removeItem("panelTabs");
     current = id;
     assertions.length = 0;
     elements.clear();

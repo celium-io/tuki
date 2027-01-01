@@ -1,0 +1,187 @@
+import { expect } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { peer } from "@tuki/testing/paths";
+import { runShellCommand } from "../fixtures/desktop.ts";
+import { test } from "../fixtures/scripted-workspace.ts";
+
+for (const client of ["web", "Electron"]) {
+  test(
+    client + " keeps a live test run below chat while reading a diff",
+    async ({ workspace, page: web }) => {
+      const cwd = workspace.dir;
+      const git = (...args: string[]) => execFileSync("git", args, { cwd, windowsHide: true });
+      git("init", "-q");
+      await writeFile(join(cwd, "routes.txt"), "Lake\n");
+      git("add", "routes.txt");
+      // Keep the disposable app profile and test markers out of the diff.
+      await writeFile(join(cwd, ".gitignore"), "*\n");
+      await writeFile(join(cwd, "routes.txt"), "Garden\n");
+      await writeFile(
+        join(cwd, "routes.test.cjs"),
+        `
+      const fs = require("node:fs");
+      require("node:test")("garden route", async () => {
+        fs.appendFileSync("runs.txt", "start\\n");
+        for (let attempt = 0; !fs.existsSync("continue"); attempt++) {
+          if (attempt > 600) throw Error("Still waiting");
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        require("node:assert/strict").equal(fs.readFileSync("routes.txt", "utf8").trim(), "Garden");
+        fs.appendFileSync("runs.txt", "pass\\n");
+      });
+    `,
+      );
+      const desktop = await workspace.open(peer);
+      const page = client === "web" ? web : desktop;
+      if (page === web) await page.setViewportSize({ width: 1440, height: 900 });
+      const right = page.getByRole("tablist", { name: "Right panel" });
+      const bottom = page.getByRole("tablist", { name: "Bottom panel" });
+      await page.keyboard.press("Control+Shift+g");
+      await page.keyboard.press("Control+Backquote");
+      await runShellCommand(page, "node --test --test-reporter=spec routes.test.cjs");
+      const runs = () => readFile(join(cwd, "runs.txt"), "utf8").catch(() => "");
+      await expect.poll(runs).toBe("start\n");
+      const terminal = await page.locator(".xterm-helper-textarea").elementHandle();
+      await page.getByRole("button", { name: "Tab actions" }).click();
+      await page.getByRole("menuitem", { name: "Move to bottom" }).click();
+      await expect(bottom.getByRole("tab", { selected: true })).toHaveText("Terminal");
+      await expect(right.getByRole("tab", { selected: true })).toHaveText("Changes");
+      const changes = page.getByRole("region", { name: "Git changes" });
+      await changes.getByRole("button", { name: /M routes.txt/ }).click();
+      const diff = changes.locator(".cm-line.tok-inserted");
+      await expect(diff).toHaveText("+Garden");
+      const box = await page.locator('[data-dock="bottom"]').boundingBox();
+      expect(box!.y).toBeGreaterThan(
+        (await page.getByRole("textbox", { name: "Message", exact: true }).boundingBox())!.y,
+      );
+      expect(box!.x + box!.width).toBeLessThan(
+        (await page.locator('[data-dock="right"]').boundingBox())!.x,
+      );
+      if (page === web) {
+        await page.setViewportSize({ width: 320, height: 700 });
+        await expect(page.locator(".panel-tabs:visible")).toHaveCount(1);
+        const terminalTab = page.getByRole("tab", { name: "Terminal", exact: true });
+        const changesTab = page.getByRole("tab", { name: "Changes", exact: true });
+        await terminalTab.press("ArrowLeft");
+        await expect(changesTab).toBeFocused();
+        await page.keyboard.press("ArrowRight");
+        await expect(terminalTab).toBeFocused();
+        await page.keyboard.press("ArrowLeft");
+        await expect(changesTab).toBeFocused();
+        await expect(diff).toBeVisible();
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
+      await expect(bottom.getByRole("tab", { selected: true })).toHaveText("Terminal");
+      await expect(right.getByRole("tab", { selected: true })).toHaveText("Changes");
+      await expect(diff).toBeVisible();
+      expect(await terminal.evaluate((el) => el.isConnected)).toBe(true);
+      await writeFile(join(cwd, "continue"), "");
+      // Earlier rows can scroll out of xterm when a long shell prompt returns.
+      await expect(page.locator(".xterm-rows")).toContainText("pass 1");
+      expect(await runs()).toBe("start\npass\n");
+      await page.reload();
+      await expect(right.getByRole("tab", { selected: true })).toHaveText("Changes");
+      await expect(page.locator(".xterm-helper-textarea")).toHaveCount(0);
+      await page.keyboard.press("Control+Backquote");
+      await expect(bottom.getByRole("tab", { selected: true })).toHaveText("Terminal");
+      await expect(page.locator(".xterm-rows")).toContainText(/\S/);
+      expect(await runs()).toBe("start\npass\n");
+    },
+  );
+}
+
+test("a remapped terminal shortcut follows the tab to the bottom panel", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() =>
+    localStorage.setItem("tuki.shortcuts", JSON.stringify({ terminal: "Ctrl+Shift+X" })),
+  );
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+  await page.keyboard.press("Control+Shift+g");
+  const right = page.locator('[data-dock="right"]');
+  const bottom = page.locator('[data-dock="bottom"]');
+  await right.getByRole("button", { name: "Tab actions" }).click();
+  await page.getByRole("menuitem", { name: "Move to bottom" }).click();
+  await bottom.getByRole("button", { name: "Add tab" }).click();
+  const terminal = page.getByRole("menuitem", { name: /^Terminal/ });
+  await expect(terminal).toHaveAttribute("aria-keyshortcuts", /^(Control|Meta)\+Shift\+X$/);
+  await terminal.click();
+  const input = bottom.locator(".xterm-helper-textarea");
+  await expect(input).toHaveCount(1);
+  await input.press("Control+Shift+x");
+  await expect(bottom).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+x");
+  await expect(bottom.getByRole("tab", { selected: true })).toHaveText("Terminal");
+  await expect(right).toHaveCount(0);
+});
+
+test("closing or moving the tab next to a saved terminal never starts a shell", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.keyboard.press("Control+Shift+e");
+  await expect(page.getByRole("tab", { name: "Files" })).toBeVisible();
+  for (const action of ["close", "move"]) {
+    await page.evaluate(() => {
+      const id = sessionStorage.getItem("lastThread")!;
+      sessionStorage.setItem(
+        "panelTabs",
+        JSON.stringify({
+          [id]: { tabs: [], bottom: { tabs: ["terminal", "files"], active: "files" } },
+        }),
+      );
+    });
+    await page.reload();
+    const bottom = page.locator('[data-dock="bottom"]');
+    await expect(bottom.getByRole("tab", { name: "Terminal" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    if (action === "close") {
+      await bottom.getByRole("button", { name: "Close Files tab" }).click();
+    } else {
+      await bottom.getByRole("button", { name: "Tab actions" }).click();
+      await page.getByRole("menuitem", { name: "Move to right" }).click();
+      await expect(page.getByRole("tablist", { name: "Right panel" })).toHaveText("Files");
+    }
+    await expect(bottom).toHaveCount(0);
+    await expect(page.locator(".xterm-helper-textarea")).toHaveCount(0);
+  }
+});
+
+test("a long active title fits between neighboring tabs and desktop window controls", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  await page.keyboard.press("Control+Shift+e");
+  await page.keyboard.press("Control+Shift+n");
+  const input = page.getByRole("textbox", { name: "Side message" });
+  await input.fill("Compare the garden route with the path through the orchard");
+  await input.press("Enter");
+  const tab = page.getByRole("tab", { name: /Compare the garden/, selected: true });
+  await expect(tab).toBeVisible();
+  for (const width of [1100, 1010, 760]) {
+    await page.setViewportSize({ width, height: 710 });
+    await expect
+      .poll(() =>
+        tab.evaluate((el) => {
+          const strip = el.closest(".panel-tabs")!.getBoundingClientRect();
+          const rect = el.getBoundingClientRect();
+          return (
+            el.querySelector("span")!.clientWidth > 0 &&
+            rect.left >= strip.left - 1 &&
+            rect.right <= strip.right + 1
+          );
+        }),
+      )
+      .toBe(true);
+  }
+});
