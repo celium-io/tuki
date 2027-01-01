@@ -13,7 +13,6 @@ const textPages = new Set([
 
 const illustratedSections: Record<string, string[]> = {
   "desktop-and-web": ["what-stays-in-sync"],
-  "guides/queue": ["follow-a-running-command"],
   "guides/apps": [
     "create-an-app",
     "publish-a-draft",
@@ -111,6 +110,7 @@ const illustratedSections: Record<string, string[]> = {
   "guides/queue": [
     "change-waiting-messages",
     "steer-the-current-turn",
+    "follow-a-running-command",
     "resolve-uncertain-delivery",
   ],
   "guides/threads": [
