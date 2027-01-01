@@ -873,7 +873,13 @@ export const CommitFailed = meta.story({
     );
     await expect(await canvas.findByRole("alert")).toHaveTextContent("The staged files changed.");
     await userEvent.click(canvas.getByText("Show output"));
-    await expect(canvas.getByText(/unexpected character/)).toBeVisible();
+    const output = canvas.getByText(/unexpected character/);
+    await expect(output).toBeVisible();
+    const line = document.createRange();
+    line.selectNodeContents(output);
+    await expect(line.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      canvas.getByRole("alert").getBoundingClientRect().bottom,
+    );
     await expect(git).toHaveBeenLastCalledWith(
       root,
       { type: "commit", message: "Update paths", snapshot, job: expect.any(String) },
