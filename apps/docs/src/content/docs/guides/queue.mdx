@@ -5,21 +5,31 @@ description: "Send your next message while the agent is still working."
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Keep typing while the agent works. Choose **Queue message** and it goes out when the current turn ends.
+**Queue message** sends your follow-up when the turn ends.
+
+In **Settings → Chat & dictation → While the agent works**, choose **Queue** (default) or **Steer**. Steer sends supported text immediately. Files, commands and model changes wait.
+
+Use **Ctrl+Enter** (**⌘Enter** on Mac) for the other action. Add **Shift** if that’s already your send shortcut. On touch screens, choose **Send now** or **Queue** beside Send.
+
+<GuideShot src="/images/queue-settings.png" width={744} height={48} alt="Steer is selected. Ctrl+Enter queues the message instead." />
 
 ## Change waiting messages
 
-Waiting messages sit above the message box. With four or more waiting, choose **Show all** to see the rest.
+Above the message box, **Show all** reveals more than three messages.
 
-Select a message to read the full text and check each file’s name, type and size. You can also focus the message and press **Enter** or **Space**. Reviewing a message doesn’t pause or resume the queue.
+Select a message or press **Enter** or **Space** to review text and files.
 
 <GuideShot src="/images/queue-review.png" width={1116} height={434} alt="The expanded second message lists South.txt and a pasted image with their file types and sizes." />
 
-You can edit, reorder or remove waiting messages. **Run next** moves one to the front.
+Edit, reorder or remove messages. **Run next** moves one first.
+
+**Send now** steers the running turn with one message. The others stay in order. **Clear queue** asks before removing waiting messages and files for everyone. It keeps your turn and draft.
+
+<GuideShot src="/images/queue-send-now.png" width={800} height={256} alt="Three waiting messages each have Send now. Clear queue is above the list." />
 
 <GuideShot src="/images/queue.png" width={1116} height={526} alt="A queued message open for editing." />
 
-If you switch threads or someone changes the agent, return to the thread in the same window to finish your edit. **Save edit** updates the queue for everyone. **Cancel edit** discards your changes.
+After switching threads or agents, finish editing in the original window. **Save edit** updates everyone’s queue. **Cancel edit** discards changes.
 
 Editing doesn’t pause the queue. If the message changes, goes out or gets removed, copy your text before closing the editor. You can also open [**Unsaved edits**](/guides/plans#recover-unsaved-edits) in the sidebar or under **Threads** on your phone. Copy anything you want to keep before you reload or close the window.
 
@@ -51,9 +61,9 @@ If the agent can’t confirm the model, the queue pauses. Check the settings, th
 
 ## Follow a running command
 
-Expand a command in the conversation to see its latest output. Some agents send the first lines after a delay or share results only when a command finishes.
+Expand a command for output. Some agents delay results until completion.
 
-Under **Background work**, select a command or subagent to see more output. The timer shows how long Tuki has seen it running. Choose **Stop** beside one job to stop just that job. Other jobs keep running. This button appears only when the agent and your connection allow it.
+Under **Background work**, select a command or subagent for details. The timer measures observed runtime. When supported, **Stop** ends only the selected job.
 
 <GuideShot src="/images/background-work.png" width={1064} height={404} alt="Background work shows the latest test output and a separate Stop button for the reviewing subagent." />
 
@@ -66,6 +76,8 @@ After a stop, an error or a restart, waiting messages stay paused until you choo
 If Tuki says the queue changed, that click sent nothing. Review the updated messages and their order, then choose **Resume queue** again.
 
 ## Resolve uncertain delivery
+
+If Tuki can’t confirm a direction, the queue waits for review. After the turn ends, check what ran. Choose **Remove from queue** to avoid repeating it or **Keep paused** to review it before resuming.
 
 **Delivery is uncertain** means the agent may already have acted on your message. Check the reply, [your files](/guides/files-and-git) and recent commits.
 
