@@ -95,6 +95,13 @@ impl Thread {
         if self.chat.model_error.is_some() {
             return Err(tuki_protocol::WorkspaceErrorCode::ModelRequired.into());
         }
+        // Agents that start on first send confirm the choice before dispatch.
+        let next_model = next_model.or_else(|| {
+            self.initial_model().map(|model| tuki_protocol::NextModel {
+                model,
+                effort: None,
+            })
+        });
         self.outbox_mut().queue.push_back(QueuedPrompt {
             queued_at: Some(crate::runtime::now()),
             next_model,

@@ -6,7 +6,6 @@ import type { AgentAccountStatus, WorkspaceCommand } from "@tuki/protocol";
 import type { AccountRequest, InstalledAgent } from "../platform/session";
 import type { DetectedAgent } from "../platform/agentRegistry";
 import { useChats } from "../chat/store";
-import { usePreferences } from "./store";
 import "./preferences.css";
 import { localHost } from "../host/host";
 
@@ -79,7 +78,6 @@ const clean = fn(async () => ({ removed: 2, retained: 1 }));
 const meta = preview.meta({
   title: "Workspace/Agent management",
   component: Agents,
-  args: { onClose: fn() },
   decorators: [
     (Story) => (
       <div className="prefs" style={{ display: "block" }}>
@@ -212,6 +210,7 @@ export const AdapterRetry = meta.story({
 
 export const AutomaticUpdates = meta.story({
   play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Add an agent"));
     const option = await choose("Example options", "Automatic updates", "menuitemcheckbox");
     await waitFor(() => expect(option).not.toBeInTheDocument());
     await expect(await canvas.findByText(/Updates automatically/)).toBeVisible();
@@ -227,6 +226,7 @@ export const AutomaticUpdates = meta.story({
 
 export const ReviewAndRemove = meta.story({
   play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Add an agent"));
     await expect(await canvas.findByText(/1.2.0 available/)).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Update" })).toBeEnabled();
     window.confirm = () => false;
@@ -274,8 +274,10 @@ export const WebOnly = meta.story({
     await expect(page.queryByRole("menuitem", { name: "Uninstall" })).toBeNull();
     await expect(page.queryByRole("menuitemcheckbox")).toBeNull();
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(canvas.getByRole("button", { name: "Manage Work" }));
-    await expect(await page.findByRole("menuitem", { name: "Sign-in and usage" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Sign in to Work" })).toBeEnabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Manage Personal" }));
+    await expect(await page.findByRole("dialog")).toBeVisible();
+    await expect(page.queryByRole("menu")).toBeNull();
     await expect(page.queryByRole("menuitem", { name: "Rename" })).toBeNull();
     await expect(page.queryByRole("menuitem", { name: "Remove account" })).toBeNull();
   },
@@ -285,7 +287,8 @@ export const RegistryLoading = meta.story({
   beforeEach() {
     window.tuki.agents.catalog = fn(() => new Promise<never>(() => {}));
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Add an agent"));
     await expect(await canvas.findByRole("status")).toHaveTextContent("Loading the ACP Registry…");
     await expect(window.tuki.agents.catalog).toHaveBeenCalledOnce();
     await expect(canvas.getByRole("button", { name: "Refresh" })).toBeDisabled();
@@ -301,7 +304,8 @@ export const RegistryFailed = meta.story({
       throw new Error("Offline");
     };
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Add an agent"));
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
       "Could not check the ACP Registry.",
     );
@@ -320,6 +324,7 @@ export const NoMatchingProviders = meta.story({
     ];
   },
   play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Add an agent"));
     await expect(await canvas.findByRole("button", { name: "Update" })).toBeEnabled();
     const icon = canvas.getByText("Harn").querySelector<SVGElement>(".agent-icon")!;
     await expect(icon).toBeVisible();
@@ -373,6 +378,7 @@ export const UpdateProgress = meta.story({
     });
   },
   play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Add an agent"));
     const update = await canvas.findByRole("button", { name: "Update" });
     await userEvent.click(update);
     await expect(window.tuki.agents.install).toHaveBeenCalledExactlyOnceWith(
@@ -403,6 +409,7 @@ export const BackgroundInstallation = meta.story({
     });
   },
   play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Add an agent"));
     const update = await canvas.findByRole("button", { name: "Update" });
     await expect(window.tuki.agents.install).not.toHaveBeenCalled();
     await userEvent.click(canvas.getByRole("button", { name: "Refresh" }));
@@ -456,17 +463,19 @@ export const UpdateRetry = meta.story({
 export const Accounts = meta.story({
   beforeEach() {
     setInstalled(localHost, [...accounts, agent], []);
-    const { provider } = usePreferences.getState();
-    usePreferences.setState({ provider: "claude" });
-    return () => usePreferences.setState({ provider });
   },
-  play: async ({ canvas, args, userEvent }) => {
+  play: async ({ canvas, userEvent }) => {
     const rows = within(canvas.getByRole("list", { name: "Claude Code accounts" }));
     await expect(await rows.findByText("Example Max · sam@example.com")).toBeVisible();
     await expect(rows.getByText("Session · tokens · 38% used")).toBeVisible();
-    await expect(rows.getByText(/Used for new threads/)).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: /^New thread/ })).toBeNull();
     await expect(rows.getByText("Not signed in")).toBeVisible();
-    await expect(rows.queryByRole("button", { name: "New thread with Work" })).toBeNull();
+    await userEvent.click(rows.getByRole("button", { name: "Manage Work" }));
+    const menu = within(await within(document.body).findByRole("menu"));
+    await expect(menu.queryByRole("menuitem", { name: "New thread" })).toBeNull();
+    await expect(menu.queryByRole("menuitem", { name: "Sign-in and usage" })).toBeNull();
+    await expect(menu.getByRole("menuitem", { name: "Rename" })).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
     await expect(canvas.getAllByRole("button", { name: "Add account" })).toHaveLength(2);
     await expect(window.tuki.agents.account).not.toHaveBeenCalled();
     await userEvent.click(rows.getByRole("button", { name: "Sign in to Work" }));
@@ -478,7 +487,7 @@ export const Accounts = meta.story({
     await expect(await page.findByRole("button", { name: "Sign in via terminal" })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Close" }));
     await expect(page.queryByRole("dialog")).toBeNull();
-    await expect(args.onClose).not.toHaveBeenCalled();
+    await expect(rows.getByRole("button", { name: "Manage Work" })).toBeVisible();
   },
 });
 
@@ -503,7 +512,7 @@ export const SameSignIn = meta.story({
   play: async ({ canvas }) => {
     await expect(await canvas.findByText(/Same sign-in as Work/)).toBeVisible();
     await expect(canvas.getByText(/Same sign-in as Personal/)).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "New thread with Work" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Manage Work" })).toBeEnabled();
   },
 });
 
@@ -662,9 +671,7 @@ export const DisabledAgent = meta.story({
     await expect(card.queryByRole("button", { name: "Add account" })).toBeNull();
     await userEvent.click(card.getByRole("button", { name: "Enable" }));
     await expect(window.tuki.agents.enable).toHaveBeenCalledWith("claude", true, "revision-1");
-    await expect(
-      await card.findByRole("button", { name: "New thread with Personal" }),
-    ).toBeEnabled();
+    await expect(await card.findByRole("button", { name: "Add account" })).toBeEnabled();
     await choose("Claude Code options", "Disable");
     await expect(window.tuki.agents.enable).toHaveBeenLastCalledWith("claude", false, "revision-1");
     await expect(await card.findByRole("button", { name: "Enable" })).toBeEnabled();

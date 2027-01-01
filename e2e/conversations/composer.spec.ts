@@ -94,7 +94,8 @@ test("No Project groups separate scratch folders in Usage", async ({ workspace, 
     await expect(page.locator(".usage-thread small")).toHaveText([/^No Project/, /^No Project/]);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+,");
-    await expect(page.locator(".settings-results h2:visible").first()).toHaveText("Appearance");
+    await page.getByRole("button", { name: "General", exact: true }).click();
+    await expect(page.getByRole("heading", { name: /Appearance/ })).toBeVisible();
   }
 });
 
@@ -111,19 +112,28 @@ test("settings search and recent commands are local to each viewer", async ({
     await expect(option.locator("mark")).toHaveText("Settings");
     await option.click();
     const search = page.getByRole("searchbox", { name: "Search settings" });
-    await search.fill("suggestions");
-    await expect(page.getByRole("combobox", { name: /Suggest next prompt/ })).toBeVisible();
-    await search.fill("font size");
-    await expect(page.getByRole("slider")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Lab" })).toBeHidden();
-    await search.fill("Needs attention");
-    await expect(page.getByRole("button", { name: "Needs attention", exact: true })).toBeVisible();
-    await search.fill("Apply to");
-    await expect(page.getByLabel("Apply to", { exact: false }).first()).toBeVisible();
+    for (const [query, label] of [
+      ["suggestions", "Suggest next prompt"],
+      ["font size", "Chat font size"],
+      ["Needs attention", "Notifications"],
+      ["Apply to", "Default model"],
+      ["browser control", "Browser control · New threads"],
+      ["sign in", "Your agents"],
+    ] as const) {
+      await search.fill(query);
+      await page.getByRole("button", { name: new RegExp(label) }).click();
+      await expect(page.locator("[data-setting]:focus")).toBeVisible();
+      await expect(search).toHaveValue("");
+    }
+    if (page === desktop) {
+      await search.fill("install");
+      await page.getByRole("button", { name: /Add an agent/ }).click();
+      await expect(page.getByRole("searchbox", { name: "Search agents" })).toBeFocused();
+    }
     await search.fill("xyz");
     await expect(page.getByText("No matching settings")).toBeVisible();
     await search.clear();
-    await expect(page.getByRole("heading", { name: "Lab" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your agents" })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+k");
     await expect(page.getByRole("option").first()).toContainText("Settings");

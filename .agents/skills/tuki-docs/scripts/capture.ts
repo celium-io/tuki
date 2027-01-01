@@ -112,9 +112,11 @@ const fixtures: Record<string, Fixture> = {
   },
   "settings-search": {
     story: "preferences-settings--search-settings",
-    crop: ".settings-search, .prefs-section:not([hidden])",
-    margin: 8,
-    width: 560,
+    crop: ".settings-header, .settings-shell nav, .settings-detail",
+    margin: 0,
+    width: 960,
+    height: 580,
+    keepFocus: true,
   },
   "manual-task": {
     story: "workspace-client--manual-task",
@@ -373,7 +375,7 @@ const fixtures: Record<string, Fixture> = {
     story: "workspace-agent-management--accounts",
     crop: ".agent-card:first-of-type",
     width: 610,
-    margin: 8,
+    margin: 0,
   },
   suggestions: {
     story: "preferences-suggestions--model-choices",
@@ -561,7 +563,7 @@ const fixtures: Record<string, Fixture> = {
     story: "preferences-settings--backup-review",
     crop: ".backup-review",
     width: 570,
-    margin: 9,
+    margin: 4,
     async prepare(page) {
       await page.getByRole("button", { name: "Review backup" }).click();
       await page.getByText("Project paths (1)").click();
@@ -582,9 +584,14 @@ const fixtures: Record<string, Fixture> = {
   },
   settings: {
     story: "preferences-settings--project-override",
-    crop: ".prefs-section:has(#project-scope)",
-    width: 770,
-    margin: 20,
+    crop: ".settings-header, .settings-shell nav, .settings-detail, .model-picker",
+    async prepare(page) {
+      await page.getByRole("button", { name: "Default model", exact: true }).click();
+      await page.getByPlaceholder("Search models").waitFor();
+    },
+    width: 960,
+    height: 720,
+    margin: 0,
   },
   "phone-access": {
     story: "preferences-phones--revoke-confirmation",

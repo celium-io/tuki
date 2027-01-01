@@ -123,7 +123,7 @@ const illustratedSections: Record<string, string[]> = {
   ],
   "guides/settings": [
     "find-a-setting",
-    "choose-a-default-provider",
+    "choose-a-default-model",
     "try-experimental-features-in-lab",
     "agent-access-and-speech",
   ],
