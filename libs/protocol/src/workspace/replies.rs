@@ -113,6 +113,12 @@ pub enum ChatReply {
 replies!(CheckpointReply, CheckpointReplies {
     List: Vec<CodeCheckpoint>,
     Preview: CheckpointPreview,
+    Turn: TurnFiles,
+    Compare: TurnComparison,
+    ReviewFiles: RestoreReview,
+    Recovery: Option<String>,
+    NextFiles: RestoreReview,
+    ApplyFiles: (),
     Restore: (),
 });
 
@@ -243,6 +249,7 @@ workspace_replies! {
     Hosts: HostSettings,
     Phones: PhoneSettings,
     SearchMessages: Vec<MessageMatch>,
+    SearchThreads: ThreadSearchPage,
     TaskGraph: TaskGraph,
     HostResources: HostResources,
     DraftTask: String,

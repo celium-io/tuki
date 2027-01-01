@@ -140,6 +140,14 @@ tasks:
       - "pnpm-lock.yaml"
     options:
       runInCI: false
+  merge-train:
+    command: "node .github/quality/merge-train.ts"
+    toolchains: ["system"]
+    inputs: [".github/quality/merge-train.ts", ".github/quality/title.ts"]
+    options:
+      runInCI: false
+      cache: false
+      shell: false
   check-affected:
     command: "node .github/quality/check.ts affected"
     toolchains: ["system"]
@@ -243,6 +251,7 @@ tasks:
       - "apps/server/tests/integration/projects/worktrees.test.ts"
       - "apps/server/tests/integration/projects/github.test.ts"
       - "apps/server/tests/integration/projects/code-checkpoints.test.ts"
+      - "apps/server/tests/integration/projects/turn-snapshots.test.ts"
       - "apps/server/tests/integration/conversations/prompt.test.ts"
       - "apps/server/tests/integration/conversations/prompt-recovery.test.ts"
       - "apps/server/tests/integration/conversations/prompt-rewind.test.ts"

@@ -167,11 +167,23 @@ pub struct SessionSummary {
     pub updated_at: Option<String>,
 }
 
+/// Files on the host use an opaque id. Only the server resolves a path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct StoredFile {
+    pub id: String,
+    pub size: u32,
+}
+
 /// Inline content. A display name is optional, including on old drafts and screenshots.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub struct PromptImage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stored: Option<StoredFile>,
     pub mime_type: String,
     pub data: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -637,6 +649,9 @@ pub enum ServerMessage {
     },
     /// The provider requires an explicit decision before proceeding.
     Permission {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        can_deny_with_note: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         presentation: Option<PermissionPresentation>,
@@ -1118,6 +1133,11 @@ pub enum BrowserCommand {
     /// Hit-test a point in the visible screenshot, without dispatching input.
     InspectElement {
         id: String,
+        #[serde(default)]
+        prepare: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        detail: Option<BrowserDetailRequest>,
         x: f64,
         y: f64,
     },
@@ -1188,12 +1208,44 @@ pub struct BrowserShot {
     pub view: String,
 }
 
-/// Opaque page revision plus an optional visible hit. Never include page text or attributes.
+/// A deliberate request for a single preview on an already identified target.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct BrowserDetailRequest {
+    pub revision: String,
+    pub key: String,
+    pub kind: BrowserDetailKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum BrowserDetailKind {
+    Text,
+    Selector,
+}
+
+/// Opaque page revision plus an optional visible hit. Only explicit requests can return a detail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct BrowserInspection {
     pub revision: String,
     pub element: Option<BrowserElement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub surface: Option<BrowserSurface>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct BrowserSurface {
+    pub width: u32,
+    pub height: u32,
+    // Viewport rectangles to cover before displaying or cropping a review.
+    pub masks: Vec<[u32; 4]>,
 }
 
 /// Only geometry, an opaque document-local identity and a generic element kind leave the page.

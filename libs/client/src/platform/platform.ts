@@ -101,6 +101,7 @@ export interface DesktopUpdate {
 export type UpdateAction =
   "check" | "download" | "dismiss" | "notes" | "restart" | "enable" | "disable";
 export interface Platform {
+  zoom?: { get(): number; set(percent: number): void };
   panelStorage?: "session" | "local";
   updates?: {
     watch(listener: (value: DesktopUpdate) => void): () => void;

@@ -79,32 +79,38 @@ fn restored_links_protect_their_targets() -> Result<()> {
         expected: 0,
         policy: crate::storage::app_writes::Policy::FullAuto {},
     })?;
-    db.app_json(SaveAppExchange {
-        app: app.clone(),
-        published: 1,
-        exchange: serde_json::from_value(json!({
-            "id": uuid::Uuid::new_v4().to_string(),
-            "question": "How many?", "answer": "Two.",
-            "agent": "Example", "model": "Basic",
-            "selected": 0, "scope": "wholeApp", "result": {"type": "answer"}
-        }))?,
-    })?;
+    let conversation = uuid::Uuid::new_v4().to_string();
+    for (chat, answer) in [(None, "One."), (Some(conversation.clone()), "Two.")] {
+        db.app_json(SaveAppExchange {
+            app: app.clone(),
+            published: 1,
+            exchange: serde_json::from_value(json!({
+                "id": uuid::Uuid::new_v4().to_string(),
+                "conversation": chat,
+                "question": "How many?", "answer": answer,
+                "agent": "Example", "model": "Basic",
+                "selected": 0, "scope": "wholeApp", "result": {"type": "answer"}
+            }))?,
+        })?;
+    }
     let path = dir.0.join("library.tuki");
     export(&dir.0, &path)?;
     let mut copy = open_copy(&path, &dir)?;
-    assert_eq!(
-        copy.app_json(Chat {
+    for (conversation, answer) in [(None, "One."), (Some(conversation), "Two.")] {
+        let page = copy.app_json(Chat {
+            conversation,
             target: tuki_protocol::AppTarget {
                 app: app.clone(),
                 published: 1,
-                view: "shelf".into()
+                view: "shelf".into(),
             },
             before: None,
             selection: vec![],
             revision: None,
-        })?["history"][0]["answer"],
-        "Two."
-    );
+        })?;
+        assert_eq!(page["history"].as_array().unwrap().len(), 1);
+        assert_eq!(page["history"][0]["answer"], answer);
+    }
     assert_eq!(
         copy.app_json(AppSettings { app: app.clone() })?["policy"]["mode"],
         "readOnly"

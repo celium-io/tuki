@@ -6,17 +6,15 @@ import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { dictationReviews, sameDraft } from "./dictationReview";
 import {
-  ArrowUp,
   ArrowUpLeft,
-  LoaderCircle,
   Ellipsis,
   FilePlus2,
   Forward,
   ImagePlus,
   PencilRuler,
-  ListPlus,
   MonitorPlay,
   Paperclip,
+  FolderOpen,
   ShieldCheck,
   Square,
   X,
@@ -26,6 +24,7 @@ import {
 } from "lucide-react";
 import { DictationButton } from "./DictationButton";
 import { useDictation } from "./dictation";
+import { FilePicker } from "../FilePicker";
 import { insertText } from "./insertText";
 import { PinnedPhrases } from "./PinnedPhrases";
 import { PromptGrass } from "../parrot/ParrotScene";
@@ -34,13 +33,13 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import { ariaKeys, keyLabel } from "../platform/keys";
 import { modelName } from "./modelChoices";
 import { preparing } from "../model/state";
-import { useViewerPreferences } from "../preferences/store";
+import { PromptInput, SendButton, useSendKeys } from "./PromptInput";
 import { type Thread, type UserPrompt, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
 import { RecoveredDrafts } from "../host/UnsavedEdits";
 import { PromptQueue, ShareAttachments, shareKey, shareTargets } from "./PromptQueue";
 import { preserveNewFocus } from "../app/focusPrompt";
-import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
+import { PromptAttachments, useAttachments } from "./PromptAttachments";
 import { Question } from "./Question";
 import { questionDrafts } from "./questionDrafts";
 import { Approval } from "./Approval";
@@ -453,12 +452,21 @@ export function Composer({
 }: Props) {
   const secondary = !!sidePromptRef;
   const host = useHost();
-  const { chooseSuggestion, connect, dismissPrompt, respond, retryPrompt, stop, submit } =
-    useChatActions();
+  const {
+    chooseSuggestion,
+    connect,
+    denyWithNote,
+    dismissPrompt,
+    respond,
+    retryPrompt,
+    stop,
+    submit,
+  } = useChatActions();
   const { id, draft } = thread;
   const { capabilities } = host.platform;
   const dictation = useDictation((s) => s.enabled);
   const configureAgents = capabilities.configureAgents && onAgents;
+  const [folderPicker, setFolderPicker] = useState<Thread>();
   const inputId = secondary ? "side-prompt" : "prompt";
   const { images } = chat;
   const { attach, reading, recovery } = useAttachments(thread, images);
@@ -591,11 +599,8 @@ export function Composer({
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLDivElement>(null);
-  const phoneInput =
-    host.platform.phone &&
-    (!host.platform.pairedHost || window.matchMedia("(pointer: coarse)").matches);
+  const { phoneInput, sendKey } = useSendKeys();
   const touch = window.matchMedia("(pointer: coarse)").matches || phoneInput;
-  const sendKey = useViewerPreferences((s) => s.sendKey);
   const working = busy(chat);
   const stoppable = working && !chat.applyingModel;
   const ticket = chat.uncertainPrompt;
@@ -799,6 +804,11 @@ export function Composer({
             workspace={thread.workspace}
             onComment={onComment}
             onAnswer={(option) => respond(id, request.requestId, option)}
+            onDeny={
+              request.canDenyWithNote
+                ? (note) => denyWithNote(thread, request.requestId, note)
+                : undefined
+            }
           />
         )}
         {capabilities.controlSessions &&
@@ -1003,10 +1013,11 @@ export function Composer({
             className="prompt-editor"
             data-hint={prediction && !touch ? (moreSuggestions ? "more" : "tab") : undefined}
           >
-            <textarea
+            <PromptInput
+              phoneInput={phoneInput}
+              sendKey={sendKey}
+              onSend={send}
               key={editor.history.key}
-              dir="auto"
-              enterKeyHint={phoneInput ? "enter" : undefined}
               id={inputId}
               data-thread={id}
               placeholder={
@@ -1083,9 +1094,8 @@ export function Composer({
                 const { at, before } = editor.remember(event.currentTarget);
                 attach(event.clipboardData.files, at, before);
               }}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-                if (suggestions.handleKey(event)) return;
+              intercept={(event) => {
+                if (suggestions.handleKey(event)) return true;
                 if (
                   prediction &&
                   !event.shiftKey &&
@@ -1097,19 +1107,15 @@ export function Composer({
                     event.preventDefault();
                     event.stopPropagation();
                     setDismissed(prediction.id);
-                    return;
+                    return true;
                   }
                   if (event.key === "Tab") {
                     event.preventDefault();
                     if (!event.repeat) accept(prediction.id);
-                    return;
+                    return true;
                   }
                 }
-                if (event.key !== "Enter" || event.shiftKey) return;
-                if ((phoneInput || sendKey === "mod-enter") && !(event.ctrlKey || event.metaKey))
-                  return;
-                event.preventDefault();
-                if (!event.repeat) send();
+                return false;
               }}
             />
             {editor.decoration}
@@ -1167,12 +1173,22 @@ export function Composer({
             </div>
           )}
           <div className="compose-tools row">
+            {folderPicker?.id === id && folderPicker.workspace === thread.workspace && (
+              <FilePicker
+                action="folder"
+                workspace={thread.workspace}
+                close={() => setFolderPicker(undefined)}
+                choose={(path) => {
+                  setFolderPicker(undefined);
+                  insertText(inputId, JSON.stringify(path));
+                }}
+              />
+            )}
             <input
               ref={picker}
               type="file"
               hidden
               multiple
-              accept={supported.join(",")}
               onChange={(event) => {
                 if (event.currentTarget.files) attach(event.currentTarget.files);
                 event.currentTarget.value = "";
@@ -1199,6 +1215,29 @@ export function Composer({
                     <ImagePlus />
                     Attach images, audio or documents
                   </Menu.Item>
+                  {capabilities.browseProject && (
+                    <Menu.Item
+                      onSelect={async () => {
+                        if (!host.platform.chooseFolder) return setFolderPicker(thread);
+                        const input = document.getElementById(inputId);
+                        try {
+                          const path = await host.platform.chooseFolder();
+                          if (
+                            path &&
+                            input?.isConnected &&
+                            input === document.getElementById(inputId) &&
+                            input.dataset.thread === id
+                          )
+                            insertText(inputId, JSON.stringify(path));
+                        } catch (error) {
+                          host.report(error);
+                        }
+                      }}
+                    >
+                      <FolderOpen />
+                      Folder…
+                    </Menu.Item>
+                  )}
                   <WhiteboardItem id={id} open={() => setBoard({ id })} />
                   {capabilities.shareAttachments && !!images.length && !sharing && (
                     <Menu.Item disabled={!canShare || !!reading.length} onSelect={reviewFiles}>
@@ -1294,8 +1333,9 @@ export function Composer({
               </button>
             )}
             {(!stoppable || canSend || preparing(chat)) && (
-              <button
-                className="send"
+              <SendButton
+                queueing={queueing}
+                sending={sending}
                 title={
                   reading.length
                     ? "Attaching files"
@@ -1311,19 +1351,9 @@ export function Composer({
                           ? "Queue message"
                           : "Send message"
                 }
-                aria-label={queueing ? "Queue message" : "Send message"}
-                aria-busy={sending}
                 disabled={!canSend || sending}
                 onClick={send}
-              >
-                {sending ? (
-                  <LoaderCircle className="spin" />
-                ) : queueing ? (
-                  <ListPlus />
-                ) : (
-                  <ArrowUp />
-                )}
-              </button>
+              />
             )}
           </div>
         </div>

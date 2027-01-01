@@ -674,6 +674,60 @@ test("new commits supersede only their own Quality run and Dependabot runs take 
   }
 });
 
+test("ordinary PR workers share slots by shard while queue builds and trusted trains run separately", async () => {
+  const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
+  const keys = new Set<string>();
+  for (const name of [
+    "groups",
+    "mutation-cases",
+    "licenses",
+    "coverage-server",
+    "coverage-ui",
+    "repository",
+    "sites",
+  ] as const) {
+    const job = jobs[name] as Job & { concurrency: { group: string; queue: string } };
+    assert.deepEqual(Object.keys(job.concurrency).sort(), ["group", "queue"]);
+    assert.equal(job.concurrency.queue, "max");
+    function key(
+      event_name: string,
+      run_id: number,
+      branch = "feature",
+      repo = "demo/project",
+      index = 0,
+    ) {
+      const github = {
+        event_name,
+        run_id,
+        head_ref: branch,
+        repository: "demo/project",
+        event: { pull_request: { head: { repo: { full_name: repo } } } },
+      };
+      const expression = jobs.plan.outputs.pool!.slice(3, -2);
+      const pool = new Function("github", "startsWith", "return " + expression)(
+        github,
+        (s: string, p: string) => s.startsWith(p),
+      );
+      return job.concurrency.group
+        .replace("${{ needs.plan.outputs.pool }}", String(pool))
+        .replace("${{ strategy.job-index }}", String(index));
+    }
+    const slot = key("pull_request", 1);
+    assert.ok(!keys.has(slot));
+    keys.add(slot);
+    assert.equal(slot, key("pull_request", 2));
+    assert.equal(slot, key("pull_request", 3, "merge-train/example", "fork/project"));
+    assert.notEqual(slot, key("pull_request", 4, "merge-train/example"));
+    for (const event of ["merge_group", "push", "schedule", "release", "workflow_dispatch"]) {
+      assert.notEqual(key(event, 1), key(event, 2));
+      assert.notEqual(slot, key(event, 1));
+    }
+    if (job.strategy) assert.notEqual(slot, key("pull_request", 1, "feature", "demo/project", 1));
+  }
+  for (const name of ["plan", "verify", "coverage", "mutations", "merge-ready"] as const)
+    assert.ok(!Object.hasOwn(jobs[name], "concurrency"));
+});
+
 test("only workers request cancellation after a pull request failure", async () => {
   const { jobs, permissions } = await readYaml<Workflow>(".github/workflows/quality.yml");
   assert.deepEqual(permissions, { contents: "read" });

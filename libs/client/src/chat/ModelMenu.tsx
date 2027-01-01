@@ -1,7 +1,15 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Command, defaultFilter } from "cmdk";
 import { ArrowDownWideNarrow, Check, Search } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type ComponentProps } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type ComponentProps,
+  type RefObject,
+} from "react";
+import { preserveNewFocus } from "../app/focusPrompt";
 import type { ConfigChoice, ConfigOption } from "@tuki/protocol";
 import type { InstalledAgent } from "../platform/session";
 import { AgentIcon } from "../agents/AgentIcon";
@@ -180,12 +188,32 @@ function ScoreNote({ found, onSidebar }: { found: boolean; onSidebar: () => void
   );
 }
 
-type ModelRow = ReturnType<typeof pickerChoices>["rows"][number];
+type Provider = Pick<InstalledAgent, "id" | "name">;
+type ModelRow = {
+  agent: Provider;
+  choice: ConfigChoice;
+  name: string;
+  selected: boolean;
+  recommended?: boolean;
+  detail?: string;
+};
+
+type FixedMenu = Pick<Props, "provider" | "selectedId" | "onSelect"> & {
+  providers: Provider[];
+  rows: ModelRow[];
+  disabled?: boolean;
+  onDone?: () => void;
+};
 
 export function ModelMenuContent({
   onOpenAutoFocus,
+  promptId,
+  returnToPrompt,
   ...props
-}: ComponentProps<typeof Popover.Content>) {
+}: ComponentProps<typeof Popover.Content> & {
+  promptId?: string;
+  returnToPrompt?: RefObject<boolean>;
+}) {
   return (
     <Popover.Portal>
       <Popover.Content
@@ -193,6 +221,19 @@ export function ModelMenuContent({
         align="end"
         sideOffset={8}
         collisionPadding={10}
+        onEscapeKeyDown={() => {
+          if (returnToPrompt) returnToPrompt.current = true;
+        }}
+        onCloseAutoFocus={(event) => {
+          // Leave focus on the outside target when clicking away.
+          if (!returnToPrompt?.current || !promptId) return;
+          preserveNewFocus(event);
+          if (event.defaultPrevented) return;
+          const prompt = document.getElementById(promptId);
+          if (!prompt) return;
+          event.preventDefault();
+          prompt.focus({ preventScroll: true });
+        }}
         onOpenAutoFocus={(event) => {
           if (!(event.target instanceof HTMLElement)) return;
           onOpenAutoFocus?.(event);
@@ -211,33 +252,32 @@ export function ModelMenuContent({
   );
 }
 
-export function ModelMenu(props: Props) {
-  const {
-    providers,
-    provider,
-    selectedId,
-    previews,
-    session,
-    onSelect,
-    onProvider,
-    onClose,
-    inherit: inherited,
-    children,
-  } = props;
-  const host = useHost();
-  const [query, setQuery] = useState("");
+type Filtering = { filtered?: string; setFilter: (id?: string) => void };
+
+export function ModelMenu(props: Props | FixedMenu) {
   const local = useState<string>();
-  const [filter, setFilter] = session?.filter ?? local;
-  const list = useRef<HTMLDivElement>(null);
-  const keyboardChoice = useRef(false);
+  const [filter, setFilter] = "rows" in props ? local : (props.session?.filter ?? local);
+  const filtered = props.providers.some((a) => a.id === filter) ? filter : undefined;
+  // Fixed menus only offer the supplied models. Never consult workspace previews or caches.
+  if ("rows" in props) {
+    const rows = filtered ? props.rows.filter((row) => row.agent.id === filtered) : props.rows;
+    return <ModelList {...props} rows={rows} filtered={filtered} setFilter={setFilter} />;
+  }
+  return <WorkspaceMenu {...props} filtered={filtered} setFilter={setFilter} />;
+}
+
+function WorkspaceMenu(props: Props & Filtering) {
+  const { provider, previews, session, filtered } = props;
+  const host = useHost();
   const dates = useModelReleases((state) => state.dates);
   const { coding, setCoding } = useModelSort();
   const table = useCodingScores((state) => state.scores);
-  const filtered = providers.some((a) => a.id === filter) ? filter : undefined;
   const { rows, connections } = pickerChoices(host, props, filtered, dates);
   // Sort within the default order, so ties and models without a score keep it.
   // Quota recovery below still puts similar models first.
-  const ratings = new Map(coding ? rows.map((row) => [row, codingScore(table, row.choice)]) : []);
+  const ratings = new Map<ModelRow, number | undefined>(
+    coding ? rows.map((row) => [row, codingScore(table, row.choice)]) : [],
+  );
   if (coding)
     rows.sort(
       (a, b) =>
@@ -281,9 +321,54 @@ export function ModelMenu(props: Props) {
   useEffect(() => {
     if (coding) void refreshCodingScores();
   }, [coding]);
+  return (
+    <ModelList
+      {...props}
+      rows={rows}
+      workspace={{
+        connections,
+        coding,
+        setCoding,
+        ratings,
+        alternatives,
+        onProvider: props.onProvider,
+        onClose: props.onClose,
+      }}
+    />
+  );
+}
+
+function ModelList({
+  providers,
+  provider,
+  selectedId,
+  rows,
+  disabled,
+  onDone,
+  session,
+  onSelect,
+  inherit: inherited,
+  filtered,
+  setFilter,
+  children,
+  workspace,
+}: FixedMenu &
+  Filtering &
+  Pick<Props, "session" | "inherit" | "children"> & {
+    workspace?: Pick<Props, "onProvider" | "onClose"> & {
+      connections: InstalledAgent[];
+      alternatives: Set<string>;
+      ratings: Map<ModelRow, number | undefined>;
+      coding: boolean;
+      setCoding: (value: boolean) => void;
+    };
+  }) {
+  const [query, setQuery] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const keyboardChoice = useRef(false);
+  const coding = workspace?.coding;
   const providerName = query.trim().toLowerCase();
-  const matchesProvider = (agent: InstalledAgent) =>
-    agent.name.trim().toLowerCase() === providerName;
+  const matchesProvider = (agent: Provider) => agent.name.trim().toLowerCase() === providerName;
   const byProvider = !filtered && providerName && providers.some(matchesProvider);
   const visibleRows = rows.filter(({ agent, choice, name, recommended }) => {
     if (byProvider) return matchesProvider(agent);
@@ -298,12 +383,13 @@ export function ModelMenu(props: Props) {
       ]) > 0
     );
   });
-  const visibleConnections = connections.filter((agent) =>
-    byProvider
-      ? matchesProvider(agent)
-      : !query ||
-        defaultFilter(agent.name, query, !session ? [agent.id, "Agent default"] : [agent.id]) > 0,
-  );
+  const visibleConnections =
+    workspace?.connections.filter((agent) =>
+      byProvider
+        ? matchesProvider(agent)
+        : !query ||
+          defaultFilter(agent.name, query, !session ? [agent.id, "Agent default"] : [agent.id]) > 0,
+    ) ?? [];
   useEffect(() => {
     list.current?.scrollTo({ top: 0 });
   }, [provider, selectedId, query, filtered, coding]);
@@ -339,7 +425,7 @@ export function ModelMenu(props: Props) {
           <section className="model-results">
             <span>
               Model
-              {rows.length > 0 && (
+              {workspace && rows.length > 0 && (
                 <button
                   type="button"
                   aria-label="Sort by coding score"
@@ -349,7 +435,7 @@ export function ModelMenu(props: Props) {
                     // The list around this button chooses a model on Enter.
                     if (event.key === "Enter") event.stopPropagation();
                   }}
-                  onClick={() => setCoding(!coding)}
+                  onClick={() => workspace.setCoding(!coding)}
                 >
                   <ArrowDownWideNarrow aria-hidden />
                   Coding score
@@ -387,7 +473,7 @@ export function ModelMenu(props: Props) {
                     title={[agent.name, recommended ? name : choice.name, choice.group]
                       .filter(Boolean)
                       .join(" / ")}
-                    disabled={session?.disabled(agent.id)}
+                    disabled={disabled || session?.disabled(agent.id)}
                     aria-busy={pending || undefined}
                     aria-current={selected || undefined}
                     onSelect={() => {
@@ -400,17 +486,19 @@ export function ModelMenu(props: Props) {
                     <AgentIcon provider={agent.id} />
                     <span>{name}</span>
                     {pending && <small>Applying…</small>}
-                    {alternatives.has(id) && <small>Similar</small>}
+                    {workspace?.alternatives.has(id) && <small>Similar</small>}
                     {recommended && <span className="model-default">Default</span>}
                     {hint && <small>{hint}</small>}
                     {coding && (
-                      <span className="model-score">{ratings.get(row) ?? "No score"}</span>
+                      <span className="model-score">
+                        {workspace.ratings.get(row) ?? "No score"}
+                      </span>
                     )}
                     {selected && <Check className="model-check" aria-hidden />}
                   </Command.Item>
                 );
               })}
-              {visibleConnections.length > 0 && (
+              {workspace && visibleConnections.length > 0 && (
                 <Command.Group heading={session ? "Load models" : "Agent default"}>
                   {visibleConnections.map(({ id, name, enabled }) => {
                     const active = provider === id && (!!session || !selectedId);
@@ -422,7 +510,7 @@ export function ModelMenu(props: Props) {
                         disabled={!enabled || session?.connectionDisabled(id)}
                         onSelect={() => {
                           setQuery("");
-                          onProvider(id);
+                          workspace.onProvider(id);
                         }}
                       >
                         <AgentIcon provider={id} />
@@ -447,7 +535,7 @@ export function ModelMenu(props: Props) {
             </Command.List>
           </section>
         </Command>
-        <Popover.Close className="text-action model-done" onClick={session?.onDone}>
+        <Popover.Close className="text-action model-done" onClick={session?.onDone ?? onDone}>
           Done
         </Popover.Close>
         {providers.length > 1 && (
@@ -472,7 +560,10 @@ export function ModelMenu(props: Props) {
         {children}
       </section>
       {coding && rows.length > 0 && (
-        <ScoreNote found={rows.some((row) => ratings.get(row) !== undefined)} onSidebar={onClose} />
+        <ScoreNote
+          found={rows.some((row) => workspace.ratings.get(row) !== undefined)}
+          onSidebar={workspace.onClose}
+        />
       )}
     </>
   );

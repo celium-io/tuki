@@ -423,6 +423,14 @@ impl Thread {
                 let mut m = project(&event);
                 self.profile.observe(&m, 0);
                 m.as_object_mut().unwrap().remove("toolId");
+                if matches!(event, Event::Permission { .. })
+                    && self.can_deny_with_note(
+                        m["requestId"].as_str().unwrap_or_default(),
+                        !m["owner"].is_null(),
+                    )
+                {
+                    m["canDenyWithNote"] = json!(true);
+                }
                 self.chat.permissions.push(serde_json::from_value(m)?);
             }
             Event::Withdraw { mut request_id } => {
@@ -570,11 +578,17 @@ impl Thread {
                     }
                     self.chat.paused = !self.outbox.queue.is_empty();
                 }
-                // Include any failure notice, but never attach the result to the next queued prompt.
-                if let Some(result) = result
+                // Include any failure notice, but never attach results to the next queued prompt.
+                let changes = self.turn_changes.take();
+                if (changes.is_some() || result.is_some())
                     && let Some((index, last)) = self.entries.iter_mut().enumerate().next_back()
                 {
-                    last.fields["editResult"] = json!(result);
+                    if let Some(summary) = changes {
+                        last.fields["turnChanges"] = json!(summary);
+                    }
+                    if let Some(result) = result {
+                        last.fields["editResult"] = json!(result);
+                    }
                     self.dirty.push(index);
                 }
                 if normal && working {

@@ -5,16 +5,25 @@ import { macMenu } from "./menu.ts";
 
 const items = macMenu.flatMap(({ submenu }) => (submenu ?? []) as MenuItemConstructorOptions[]);
 
-test("the zoom items change and reset the level Electron saves for the window", () => {
-  const webContents = { zoomLevel: 1 };
+test("the Mac menu sends each zoom command once to the workspace", () => {
+  const received: string[][] = [];
+  const webContents = {
+    send(...args: string[]) {
+      received.push(args);
+    },
+  };
   const zoom = (accelerator: string) => {
     const item = items.find((item) => item.accelerator === accelerator)!;
     item.click!({} as MenuItem, { webContents } as unknown as BaseWindow, {} as never);
-    return webContents.zoomLevel;
   };
-  assert.equal(zoom("Command+Plus"), 1.5);
-  assert.equal(zoom("Command+-"), 1);
-  assert.equal(zoom("Command+0"), 0);
+  zoom("Command+Plus");
+  zoom("Command+-");
+  zoom("Command+0");
+  assert.deepEqual(received, [
+    ["tuki:zoom", "zoomIn"],
+    ["tuki:zoom", "zoomOut"],
+    ["tuki:zoom", "zoomReset"],
+  ]);
 });
 
 test("no item claims a browser tab's key", () => {

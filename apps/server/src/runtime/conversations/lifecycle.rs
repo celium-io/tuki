@@ -1,3 +1,4 @@
+use crate::runtime::workspace::turns;
 use tuki_protocol::FailureKind;
 
 use super::{
@@ -169,6 +170,7 @@ impl Thread {
             let mut config = Some(launch);
             let mut session = None;
             let mut prompted = None;
+            let mut capture = None;
             loop {
                 let event = tokio::select! {
                     _ = async { let _ = shutdown.wait_for(|stop| *stop).await; } => break,
@@ -187,6 +189,16 @@ impl Thread {
                     cmd = rx.recv() => {
                         let event = match cmd {
                             None => break,
+                            Some(Input::Deny { message, turn, note, reply }) => {
+                                let Some(hub) = weak.upgrade() else {break};
+                                let result = dispatch(message, &mut config, &mut session, access.as_ref());
+                                if matches!(result, None | Some(ServerMessage::PlanDeclined { .. })) {
+                                    hub.denied(&id,generation,turn,note,reply).await;
+                                } else {
+                                    let _ = reply.send(Err("This request ended before the note could be sent."));
+                                }
+                                result
+                            }
                             Some(Input::Control(cmd)) => {
                                 // A restored profile may name a project that is no longer open.
                                 // Check the actual startup payload after asynchronous preparation.
@@ -225,7 +237,7 @@ impl Thread {
                                     Some(ServerMessage::failure(FailureKind::Setup, REOPEN_FOLDERS))
                                 }
                             }
-                            Some(Input::Prompt { prompt, history, position, retry }) => {
+                            Some(Input::Prompt { mut prompt, history, position, retry }) => {
                                 let Some(agent) = session.as_mut() else { break };
                                 // Retry an unconfirmed message in the session that may have it.
                                 if retry.is_none() && let Some(hub) = weak.upgrade() {
@@ -241,13 +253,25 @@ impl Thread {
                                 } else {
                                     Receipt::UnavailableFolder(position)
                                 };
+                                // Capture at dispatch, never on enqueue, history replay or steering.
+                                // A retry with uncertain delivery has no trustworthy before image.
+                                let _starting = turns::START.read().await;
+                                if available && retry.is_none() {
+                                    let Some(hub) = weak.upgrade() else { break };
+                                    capture = turns::begin(&hub, &id, &root).await;
+                                    if rx.is_closed() { break; }
+                                }
                                 let reply = if available {
-                                    let submission = Submission { position, retry, receipts: receipts.clone() };
-                                    agent.prompt(prompt, history, Some(submission))
+                                    let submission = Submission { thread:id.clone(), position, retry, receipts: receipts.clone() };
+                                    match crate::runtime::attachments::resolve(&id, &mut prompt.images).await {
+                                        Ok(()) => agent.prompt(prompt, history, Some(submission)),
+                                        Err(_) => Some(ServerMessage::error("An attached file is missing. Attach it again.")),
+                                    }
                                 } else {
                                     Some(ServerMessage::error(crate::project::UNAVAILABLE))
                                 };
                                 if reply.is_some() {
+                                    capture = None;
                                     let Some(hub) = weak.upgrade() else { break };
                                     if hub.record_prompt(&id, generation, receipt).await.is_err() {
                                         tracing::error!("could not record unsent prompt");
@@ -293,6 +317,25 @@ impl Thread {
                     && let Some(sent) = prompted.take()
                 {
                     tracing::debug!(%provider, %id, elapsed_ms = sent.elapsed().as_millis(), "first reply text after prompt");
+                }
+                // Finish before receive can dispatch the next queued prompt.
+                if matches!(
+                    event,
+                    ServerMessage::TurnEnded { .. }
+                        | ServerMessage::Error { .. }
+                        | ServerMessage::QuotaExceeded { .. }
+                ) && let Some(before) = capture.take()
+                {
+                    let summary = before.finish(&id).await.ok();
+                    let mut data = hub.data.lock().await;
+                    let Some(thread) = data
+                        .threads
+                        .get_mut(&id)
+                        .filter(|t| t.generation == generation)
+                    else {
+                        break;
+                    };
+                    thread.turn_changes = summary;
                 }
                 if hub.receive(&id, generation, event).await.is_err() {
                     tracing::error!("could not record agent event");

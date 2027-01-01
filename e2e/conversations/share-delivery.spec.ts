@@ -1,3 +1,4 @@
+import { expectStoredText } from "../fixtures/stored-file.ts";
 import { expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -102,17 +103,11 @@ for (const action of ["Send copy", "Copy to draft"]) {
               .slice(2);
           await expect.poll(async () => (await prompts()).length).toBe(sending ? count : 0);
           for (const blocks of await prompts()) {
-            expect(blocks).toEqual([
-              { type: "text", text: note },
-              ...files.map(({ name, text }, index) => ({
-                type: "resource",
-                resource: {
-                  uri: "tuki://attachment/" + index + "/" + name,
-                  mimeType: "text/plain",
-                  text,
-                },
-              })),
-            ]);
+            expect(blocks[0]).toEqual({ type: "text", text: note });
+            expect(blocks).toHaveLength(files.length + 1);
+            for (const [index, file] of files.entries()) {
+              await expectStoredText(blocks[index + 1], file.name, file.text);
+            }
           }
         }
         await share();
