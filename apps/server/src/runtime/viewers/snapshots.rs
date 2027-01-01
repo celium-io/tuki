@@ -85,6 +85,8 @@ struct SummaryRevision {
 
 #[derive(Default)]
 struct Transcript {
+    window: Option<HistoryWindow>,
+    reset_window: bool,
     // Parent link row to last known child receipt row, never cached content.
     links: std::collections::BTreeMap<usize, Option<usize>>,
     instance: u64,
@@ -100,7 +102,22 @@ struct Transcript {
 
 const HISTORY_PAGE: usize = 100;
 
+struct HistoryWindow {
+    instance: u64,
+    end: usize,
+}
+
 impl Previous {
+    pub(in crate::runtime) fn select_window(&mut self, thread: &Thread, focus: Option<usize>) {
+        let latest = thread.entries.len().saturating_sub(HISTORY_PAGE);
+        let window = focus.filter(|&i| i < latest).map(|i| HistoryWindow {
+            instance: thread.instance,
+            end: i.saturating_sub(HISTORY_PAGE / 2).min(latest) + HISTORY_PAGE,
+        });
+        self.main.reset_window = self.main.window.is_some() || window.is_some();
+        self.main.window = window;
+    }
+
     pub(in crate::runtime) fn load_history(
         &mut self,
         id: &str,
@@ -109,8 +126,15 @@ impl Previous {
     ) -> Result<()> {
         let transcript = [&mut self.main, &mut self.side]
             .into_iter()
-            .find(|page| page.selected == id && before > 0 && before == page.start)
+            .find(|page| {
+                page.selected == id
+                    && (before > 0 || (all && page.window.is_some()))
+                    && before == page.start
+            })
             .ok_or("History changed. Open the conversation again.")?;
+        if all {
+            transcript.window = None;
+        }
         transcript.prepend(if all {
             0
         } else {
@@ -665,7 +689,17 @@ impl Transcript {
             selected: t.meta.id.clone(),
             ..Default::default()
         };
-        let reset = self.selected != t.meta.id || self.instance != t.instance;
+        let mut reset = std::mem::take(&mut self.reset_window)
+            || self.selected != t.meta.id
+            || self.instance != t.instance;
+        if self
+            .window
+            .as_ref()
+            .is_some_and(|w| w.instance != t.instance || w.end >= t.entries.len())
+        {
+            self.window = None;
+            reset = true;
+        }
         self.instance = t.instance;
         let latest = if phone {
             t.entries.len().saturating_sub(HISTORY_PAGE)
@@ -675,7 +709,10 @@ impl Transcript {
         if reset {
             self.links.clear();
             self.entries.clear();
-            self.start = latest;
+            self.start = self
+                .window
+                .as_ref()
+                .map_or(latest, |w| w.end - HISTORY_PAGE);
             self.selected.clone_from(&t.meta.id);
             self.outbox = None;
         } else if latest < self.start {
@@ -798,7 +835,8 @@ impl Transcript {
     }
 
     fn patch_rows(&mut self, t: &Thread, reset: bool, phone: bool, view: &mut ChatPatch<Value>) {
-        let rows = &t.entries[self.start..];
+        let end = self.window.as_ref().map_or(t.entries.len(), |w| w.end);
+        let rows = &t.entries[self.start..end];
         let old_len = self.entries.len();
         if !reset
             && old_len == rows.len()
@@ -855,6 +893,7 @@ impl Transcript {
         }
         if reset || old_len != rows.len() || !changed.is_empty() {
             view.entries = Some(EntryPatch {
+                later: self.window.as_ref().map(|_| true),
                 start: phone.then_some(self.start),
                 length: rows.len(),
                 changed,

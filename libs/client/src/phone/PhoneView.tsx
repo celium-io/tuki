@@ -414,8 +414,8 @@ function PhoneWorkspace({
     find(false);
   }, [selected]);
   useEffect(() => {
-    if (disconnected || chat?.historyStart) find(false);
-  }, [disconnected, chat?.historyStart]);
+    if (disconnected || chat?.historyStart || chat?.historyLater) find(false);
+  }, [disconnected, chat?.historyStart, chat?.historyLater]);
   useEffect(() => {
     function back(e: Event) {
       if (e.defaultPrevented) return;

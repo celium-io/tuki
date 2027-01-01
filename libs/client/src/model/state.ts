@@ -36,6 +36,8 @@ export interface Conversation {
   commandGroups?: import("./transcript").CommandGroups;
   /** Number of earlier entries still on the host for this viewer. */
   historyStart?: number;
+  /** A search window with newer rows still on the host. */
+  historyLater?: boolean;
   permissions: Permission[];
   options: ConfigOption[];
   approvalRevision?: string;
