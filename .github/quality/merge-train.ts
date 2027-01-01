@@ -78,19 +78,20 @@ function green(result: Rollup | null) {
   );
 }
 
-export function admit(repo: string, expected: Member, pr: Pull, preview = false) {
+export function admit(repo: string, expected: Member, pr: Pull, preview = false, intake = false) {
+  const result = rollup(pr);
   if (
     pr.number !== expected.number ||
     pr.state !== "OPEN" ||
-    pr.isDraft ||
-    pr.baseRefName !== "main" ||
+    pr.isDraft !== intake ||
+    pr.baseRefName !== (intake ? "merge-train/intake" : "main") ||
     pr.headRepository?.nameWithOwner !== repo ||
     pr.headRefName.startsWith("merge-train/") ||
     (!preview && (pr.isInMergeQueue || pr.autoMergeRequest)) ||
     (pr.reviewDecision !== null && pr.reviewDecision !== "APPROVED") ||
     !/^[0-9a-f]{40}$/.test(pr.headRefOid) ||
     (expected.sha && expected.sha !== pr.headRefOid) ||
-    !green(rollup(pr))
+    (intake ? result !== null && result.state !== "SUCCESS" : !green(result))
   )
     throw Error(
       "Ineligible or changed PR #" + expected.number + ". Check its head, reviews, CI and queue.",
@@ -127,7 +128,9 @@ export async function train(
   separate: (member: Member) => void,
 ) {
   let failures = 0;
+  let stopped = false;
   async function batch(input: Member[], base: string) {
+    if (stopped) return;
     let head = base;
     const group: Member[] = [];
     for (const member of input) {
@@ -142,17 +145,33 @@ export async function train(
       if (group[0]) separate(group[0]);
       return;
     }
-    if ((await verify({ base, head, group })) !== "failed") return;
+    try {
+      if ((await verify({ base, head, group })) !== "failed") return;
+    } catch (error) {
+      stopped = true;
+      throw error;
+    }
     failures++;
     // Start each half at main. A passing prefix must not mask an interaction.
     const mid = Math.ceil(group.length / 2);
     await batch(group.slice(0, mid), base);
     await batch(group.slice(mid), base);
   }
-  for (let i = 0; i < selected.length; i += 5) {
-    const group = selected.slice(i, i + 5);
-    await batch(group, fetchBase(group));
+  let next = 0;
+  async function worker() {
+    while (!stopped && next < selected.length) {
+      const group = selected.slice(next, next + 5);
+      next += 5;
+      try {
+        await batch(group, fetchBase(group));
+      } catch (error) {
+        stopped = true;
+        throw error;
+      }
+    }
   }
+  const results = await Promise.allSettled([worker(), worker()]);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
   return failures;
 }
 
@@ -215,7 +234,9 @@ export async function runTrain(
   api: typeof github,
 ) {
   const publish = args[0] === "--publish";
-  const requests = members(publish ? args.slice(1) : args, publish);
+  const options = publish ? args.slice(1) : args;
+  const intake = options[0] === "--intake";
+  const requests = members(intake ? options.slice(1) : options, publish);
   const origin = git("remote", "get-url", "origin");
   const repo = /^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(
     origin,
@@ -226,7 +247,7 @@ export async function runTrain(
   const endpoint = "repos/" + repo + "/";
   const pull = (number: number): Pull =>
     api("graphql", { query, variables: { owner, name, number } }).data.repository.pullRequest;
-  const current = (request: Member) => admit(repo, request, pull(request.number), !publish);
+  const current = (request: Member) => admit(repo, request, pull(request.number), !publish, intake);
   const selected = requests.map(current);
   const fetchBase = (group: Member[]) => {
     git(
@@ -236,7 +257,12 @@ export async function runTrain(
       "refs/heads/main",
       ...group.map((m) => "refs/pull/" + m.number + "/head"),
     );
-    return git("rev-parse", "FETCH_HEAD");
+    const base = git("rev-parse", "FETCH_HEAD");
+    if (intake) {
+      git("fetch", "--no-tags", "origin", "refs/heads/merge-train/intake");
+      git("merge-base", "--is-ancestor", "FETCH_HEAD", base);
+    }
+    return base;
   };
   const failedSteps = (run: number) => {
     const { jobs } = api(endpoint + "actions/runs/" + run + "/jobs?per_page=100") as {
@@ -291,6 +317,9 @@ export async function runTrain(
       "Base " + base + ". Combined tree " + tree + ".",
       "",
       "## Verification",
+      ...(intake
+        ? ["These drafts use combined Quality checks. Review each source against main."]
+        : []),
       "Review the combined diff and record the Quality run before queueing. Recheck each source head.",
       "",
       "## Project context review",

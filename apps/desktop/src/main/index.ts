@@ -9,7 +9,6 @@ import {
   dialog,
   Menu,
   Notification,
-  nativeImage,
   powerMonitor,
   protocol,
   screen,
@@ -22,6 +21,7 @@ import { z } from "zod";
 import { webLink } from "@tuki/client/shared/webLink";
 import type { MarkdownSave } from "@tuki/client/shared/view";
 import icon from "./tuki.png?asset";
+import trayIcon from "./tray.png?asset";
 
 import { installTextMenu } from "./text-menu";
 import { windowPlacement } from "./window-state";
@@ -56,7 +56,7 @@ function installPhoneTray(win: BrowserWindow, showWindow: () => void) {
   function hide(event: Electron.Event) {
     if (!tray) {
       try {
-        tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }));
+        tray = new Tray(trayIcon);
         tray.setToolTip("Tuki");
         tray.setContextMenu(
           Menu.buildFromTemplate([

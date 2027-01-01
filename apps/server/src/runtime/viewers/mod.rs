@@ -15,6 +15,7 @@ type PendingReply =
     std::pin::Pin<Box<dyn Future<Output = super::Result<tuki_protocol::WorkspaceReply>> + Send>>;
 pub(super) struct Viewer {
     uploads: super::attachments::Uploads,
+    pub(super) search: Option<super::conversations::search::Search>,
     comparison: Option<PendingReply>,
     remote: Option<PendingReply>,
     board: Option<PendingReply>,
@@ -59,6 +60,7 @@ impl Viewer {
             account: None,
             steering: None,
             idle_review: None,
+            search: None,
             comparison: None,
             remote: None,
             board: None,

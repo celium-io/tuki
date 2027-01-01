@@ -16,6 +16,7 @@ mod comparison;
 mod document;
 mod files;
 mod preview;
+pub(super) mod turns;
 pub(super) use document::save_document;
 pub(super) use files::file_action;
 mod repository;

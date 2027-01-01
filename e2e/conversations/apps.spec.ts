@@ -7,6 +7,15 @@ import { test } from "../fixtures/scripted-workspace.ts";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const apps = (page: Page) =>
   page.locator(".shortcuts").getByRole("button", { name: "Apps", exact: true });
+const modelButton = (page: Page) =>
+  page.locator(".apps-chat").getByRole("button", { name: /^Select model,/ });
+async function chooseModel(page: Page, model: string, agent = "Test assistant") {
+  await modelButton(page).click();
+  const menu = page.getByRole("dialog", { name: "Select model" });
+  await menu.getByPlaceholder("Search models").fill(model);
+  await menu.getByRole("option").filter({ hasText: model }).filter({ hasText: agent }).click();
+  await expect(modelButton(page)).toHaveAccessibleName("Select model, " + model + ", " + agent);
+}
 async function enable(page: Page) {
   await page.keyboard.press("Control+Comma");
   await page.getByRole("button", { name: "Lab", exact: true }).click();
@@ -194,7 +203,7 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
   await button(page, "Save permissions").click();
   await expect(button(page, "Agent permissions, Ask First")).toBeVisible();
   const message = page.getByLabel("Message app agent");
-  await page.getByLabel("App model").selectOption("Detailed");
+  await chooseModel(page, "Detailed");
   await message.fill("How many items are in the kit?");
   await button(page, "Send app message").click();
   await expect(page.getByText(/There are 3 items in the kit/)).toBeVisible();
@@ -210,9 +219,9 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
   await message.fill("Mark this as a favorite");
   const expand = page.getByLabel("Allow changes across the app for this message");
   await expand.check();
-  await page.getByLabel("App model").selectOption("Standard");
+  await chooseModel(page, "Standard");
   await expect(expand).not.toBeChecked();
-  await page.getByLabel("App model").selectOption("Detailed");
+  await chooseModel(page, "Detailed");
   await expand.check();
   await message.fill("Mark only this as a favorite");
   await expect(expand).not.toBeChecked();
@@ -222,7 +231,7 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
   await button(page, "App chat").click();
   await expect(message).toHaveValue("Mark this as a favorite");
   await expect(expand).not.toBeChecked();
-  await expect(page.getByLabel("App model")).toHaveValue("Detailed");
+  await expect(modelButton(page)).toHaveAccessibleName("Select model, Detailed, Test assistant");
   await button(page, "Send app message").click();
   await expect(button(page, "Approve changes")).toBeVisible();
   await expect(page.getByText(/I found the trail map/)).toBeVisible();
@@ -255,6 +264,62 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
       .filter({ hasText: "Sun hat" })
       .getByRole("button", { name: "Favorite" }),
   ).toHaveAttribute("aria-pressed", "false");
+});
+
+test("app chats keep the model, selection, draft and history with the chosen chat", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await enable(page);
+  await button(page, "New app").click();
+  await page.getByRole("button", { name: /^Shopping/ }).click();
+  await page.getByLabel("App name").fill("Supplies");
+  await button(page, "Save draft").click();
+  await button(page, "Publish app").click();
+  await button(page, "Add record").click();
+  await page.getByLabel("Product", { exact: true }).fill("Ink");
+  await button(page, "Save record").click();
+  await page.getByRole("button", { name: /^Select .*Ink.*for app chat/ }).click();
+  await button(page, "App chat").click();
+  const chats = page.getByRole("combobox", { name: "App conversation" });
+  const input = page.getByLabel("Message app agent");
+  await chooseModel(page, "Detailed");
+  await input.fill("First draft");
+  await page.getByLabel("Allow changes across the app for this message").check();
+  await button(page, "New chat").click();
+  await expect(input).toHaveValue("");
+  await expect(page.getByText(/Whole app · No records/)).toBeVisible();
+  const id = await chats.inputValue();
+  expect(id).toBeTruthy();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await chooseModel(page, "Standard", "Test reviewer");
+  await input.fill("Count");
+  await button(page, "Send app message").click();
+  await expect(page.getByText(/Standard · 1 records, 0 selected, 0 previous turns/)).toBeVisible();
+  await input.fill("Second draft");
+  await chats.selectOption("");
+  await expect(input).toHaveValue("First draft");
+  await expect(page.getByLabel("Allow changes across the app for this message")).not.toBeChecked();
+  await expect(modelButton(page)).toHaveAccessibleName("Select model, Detailed, Test assistant");
+  await expect(page.getByText(/0 previous turns/)).toHaveCount(0);
+  await input.fill("Count");
+  await button(page, "Send app message").click();
+  await expect(page.getByText(/Detailed · 1 records, 1 selected, 0 previous turns/)).toBeVisible();
+  await expect(chats.locator("option")).toHaveText(["1. Count", "2. Count"]);
+  await chats.selectOption(id);
+  await expect(input).toHaveValue("Second draft");
+  await expect(modelButton(page)).toHaveAccessibleName("Select model, Standard, Test reviewer");
+  await modelButton(page).click();
+  const search = page.getByPlaceholder("Search models");
+  await expect(search).toBeVisible();
+  await search.press("Escape");
+  await expect(input).toBeFocused();
+  await expect(
+    page.locator(".apps-chat").evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).resolves.toBe(true);
 });
 
 test("app chat separates a shared proposal from each window's next selection", async ({
@@ -700,11 +765,8 @@ test("visual edits and a focused suggestion stay local until saved and published
   await click("New app");
   await click("Describe your app");
   await page.getByLabel("Message builder").fill("Make a list");
-  const model = page.getByLabel("Builder model");
-  await model.selectOption("Detailed");
-  await page.getByLabel("Builder agent").selectOption("Test reviewer");
-  await expect(model).toHaveValue("Standard");
-  await expect(model.locator("option")).toHaveCount(1);
+  await chooseModel(page, "Detailed");
+  await chooseModel(page, "Standard", "Test reviewer");
   await click("Send to builder");
   await expect(page.getByText(/Test reviewer \/ Standard/)).toBeVisible();
   await click("Save draft");
@@ -748,7 +810,7 @@ test("visual edits and a focused suggestion stay local until saved and published
   await click("All apps");
   await page.getByRole("button", { name: /Resume builder.*Trail supplies/ }).click();
   await expect(page.getByLabel("Message builder")).toHaveValue("Enlarge this artwork");
-  await expect(page.getByLabel("Builder agent")).toHaveValue("Test reviewer");
+  await expect(modelButton(page)).toHaveAccessibleName("Select model, Standard, Test reviewer");
   await expect(page.getByText("Selected · Cards / Artwork")).toBeVisible();
   await expect(button(page, "Cards")).toHaveAttribute("aria-pressed", "true");
   await click("Send to builder");
@@ -830,7 +892,7 @@ test("builder previews stay private and follow manual edits without saving", asy
   }
   await click("New app");
   await click("Describe your app");
-  await page.getByLabel("Builder model").selectOption("Detailed");
+  await chooseModel(page, "Detailed");
   await ask("Make it better");
   const question = page.getByText(/Would you prefer a list or a gallery/);
   await expect(question).toBeVisible();
@@ -838,7 +900,7 @@ test("builder previews stay private and follow manual edits without saving", asy
   await click("All apps");
   await page.getByRole("button", { name: /Resume builder/ }).click();
   await expect(question).toBeVisible();
-  await expect(page.getByLabel("Builder model")).toHaveValue("Detailed");
+  await expect(modelButton(page)).toHaveAccessibleName("Select model, Detailed, Test assistant");
   await ask("Make a list");
   await click("Edit design");
   await page.getByLabel("App name").fill("Travel kit");
@@ -850,8 +912,9 @@ test("builder previews stay private and follow manual edits without saving", asy
   await expect(page.getByText("Notes 1")).toBeVisible();
   await expect(page.locator(".apps-element[data-changed]")).toHaveCount(0);
   await click("Edit design");
-  await page.getByLabel("App name").press("End");
-  await page.getByLabel("App name").pressSequentially(" bag");
+  const name = page.getByLabel("App name");
+  await name.press(process.platform === "darwin" ? "Meta+ArrowRight" : "End");
+  await name.pressSequentially(" bag");
   await expect(page.getByText("Rename Travel kit → Light kit bag")).toBeVisible();
   await click("All apps");
   await page.getByRole("button", { name: /Resume design.*Light kit bag/ }).click();

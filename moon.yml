@@ -256,6 +256,7 @@ tasks:
       - "apps/server/tests/integration/projects/worktrees.test.ts"
       - "apps/server/tests/integration/projects/github.test.ts"
       - "apps/server/tests/integration/projects/code-checkpoints.test.ts"
+      - "apps/server/tests/integration/projects/turn-snapshots.test.ts"
       - "apps/server/tests/integration/conversations/prompt.test.ts"
       - "apps/server/tests/integration/conversations/prompt-recovery.test.ts"
       - "apps/server/tests/integration/conversations/prompt-rewind.test.ts"
