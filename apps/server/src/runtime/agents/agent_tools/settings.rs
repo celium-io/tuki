@@ -135,7 +135,7 @@ fn project(d: &Data, prefs: &Value, root: &str) -> Value {
     });
     json!({
         "root":root,"title":title,"icon":prefs["projectIcons"][root],
-        "provider":d.default_provider(root, prefs),"inheritsProvider":prefs["overrides"][root].is_null(),
+        "provider":d.thread_defaults(root, prefs).0,"inheritsProvider":prefs["overrides"][root].is_null(),
         "threadCount":d.threads.values().filter(|t| t.meta.workspace==root).count()
     })
 }
@@ -227,6 +227,9 @@ pub(super) async fn call(
             if patch.open_links_externally.is_some() {
                 return Err("Only viewers can choose where links open.".into());
             }
+            if patch.default_model.is_some() {
+                return Err("Only viewers can choose a default model.".into());
+            }
             if patch.prompt_suggestions.is_some() || patch.git_suggestions.is_some() {
                 return Err("Only viewers can choose where prompt suggestions come from.".into());
             }
@@ -237,7 +240,14 @@ pub(super) async fn call(
             {
                 return Err("Only viewers can change automatic recovery or agent access.".into());
             }
+            let same_provider = patch
+                .provider
+                .as_deref()
+                .is_some_and(|id| d.preferences["provider"] == id);
             prefs = d.patched_preferences(patch)?;
+            if same_provider && d.preferences["defaultModel"].is_string() {
+                prefs["defaultModel"] = d.preferences["defaultModel"].clone();
+            }
             settings(&prefs)
         }
         Action::ProjectList {} => {
@@ -371,13 +381,13 @@ mod tests {
         };
         let data = Data {
             projects: vec![root.clone()],
-            preferences: json!({"projectTitles":{"project":"Keep"},"overrides":{"project":"codex","other":"claude"}}),
+            preferences: json!({"projectTitles":{"project":"Keep"},"overrides":{"project":"codex","other":"claude"},"modelOverrides":{"project":"one","other":"two"}}),
             ..Default::default()
         };
         let prefs = data.patched_project_preferences(&root, title, icon, provider)?;
         assert_eq!(
             prefs,
-            json!({"projectTitles":{"project":"Keep"},"overrides":{"other":"claude"}})
+            json!({"projectTitles":{"project":"Keep"},"overrides":{"other":"claude"},"modelOverrides":{"other":"two"}})
         );
         Ok(())
     }

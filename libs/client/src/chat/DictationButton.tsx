@@ -1,3 +1,4 @@
+import { SettingsLink } from "../preferences/SettingsLink";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Mic, Square, X } from "lucide-react";
@@ -13,13 +14,13 @@ import { dictationReviews } from "./dictationReview";
 import type { usePromptEditor } from "./usePromptEditor";
 import "./dictation.css";
 
-const shortcut = keyLabel("Ctrl+Shift+D");
+import { useBindings } from "../app/bindings";
 type State =
   | { phase: "choose"; settings: SpeechSettings }
   | { phase: "download"; progress?: SpeechSettings["download"] }
   | { phase: "listen"; levels: number[]; text?: string }
   | { phase: "transcribe"; limit: boolean; text?: string }
-  | { phase: "message"; text: string }
+  | { phase: "message"; text: string; installing?: boolean }
   | { phase: "tidied"; at: number; text: string; original: string; names: boolean }
   | { phase: "starting" };
 
@@ -58,6 +59,8 @@ export function DictationButton({
   const button = useRef<HTMLButtonElement>(null);
   const composer = useRef<Element>(null!);
   const host = useHost();
+  const { dictate } = useBindings();
+  const shortcut = dictate ? " (" + keyLabel(dictate) + ")" : "";
   const leave = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(
     () => () => {
@@ -154,7 +157,8 @@ export function DictationButton({
       if (config?.download) {
         setState({
           phase: "message",
-          text: "A speech model is installing. Check progress in Settings.",
+          text: "A speech model is installing.",
+          installing: true,
         });
         return;
       }
@@ -336,7 +340,7 @@ export function DictationButton({
         }}
         className="icon"
         disabled={disabled}
-        aria-keyshortcuts={ariaKeys("Ctrl+Shift+D")}
+        aria-keyshortcuts={dictate ? ariaKeys(dictate) : undefined}
         onClick={(event) => {
           setByKeyboard(false);
           returnFocus.current = false;
@@ -348,10 +352,10 @@ export function DictationButton({
         }}
         title={
           listening
-            ? "Stop dictation (" + shortcut + ")"
+            ? "Stop dictation" + shortcut
             : localHost.platform?.dictation?.local === false
-              ? "Dictate (" + shortcut + ") · Your browser may send audio to its speech service"
-              : "Dictate (" + shortcut + ")"
+              ? "Dictate" + shortcut + " · Your browser may send audio to its speech service"
+              : "Dictate" + shortcut
         }
         aria-label={listening ? "Finish recording" : "Dictate"}
       >
@@ -383,7 +387,13 @@ export function DictationButton({
           {state?.phase === "choose" ? (
             <section>
               <strong>Choose how to dictate</strong>
-              <p>Audio stays on this computer. You can change this in Settings.</p>
+              <p>
+                Audio stays on this computer. Change this in{" "}
+                <SettingsLink page="chat" onOpen={close}>
+                  Chat &amp; dictation
+                </SettingsLink>
+                .
+              </p>
               {recognizers.map(({ id, name, detail }) => (
                 <button
                   key={id}
@@ -417,7 +427,19 @@ export function DictationButton({
                   />
                 </section>
               )}
-              {state?.phase === "message" && <span role="status">{state.text}</span>}
+              {state?.phase === "message" && (
+                <span role="status">
+                  {state.text}
+                  {state.installing && (
+                    <>
+                      {" "}
+                      <SettingsLink page="chat" onOpen={close}>
+                        Check progress in Chat &amp; dictation
+                      </SettingsLink>
+                    </>
+                  )}
+                </span>
+              )}
               {state?.phase === "tidied" && (
                 <>
                   <span role="status">

@@ -61,7 +61,6 @@ export const AgentInUse = meta.story({
           onToggle={fn()}
           onRemove={fn()}
           onAccount={fn()}
-          onThread={fn()}
         />
       </div>
     </div>
@@ -114,7 +113,6 @@ export const IncompatibleUpdate = meta.story({
             onToggle={fn()}
             onRemove={fn()}
             onAccount={fn()}
-            onThread={fn()}
           />
         </div>
       </div>

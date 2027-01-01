@@ -958,18 +958,22 @@ impl Hub {
                 let mut d = self.data.lock().await;
                 d.unpin_phrase(store, &id, &revision).await?;
             }
-            Cmd::SetProjectProvider { root, provider } => {
+            Cmd::SetProjectProvider {
+                root,
+                provider,
+                model,
+            } => {
                 self.data
                     .lock()
                     .await
-                    .change_project_provider(store, root, Some(provider))
+                    .change_project_provider(store, root, Some(provider), model)
                     .await?;
             }
             Cmd::ClearProjectProvider { root } => {
                 self.data
                     .lock()
                     .await
-                    .change_project_provider(store, root, None)
+                    .change_project_provider(store, root, None, None)
                     .await?;
             }
             Cmd::NewSideChat {

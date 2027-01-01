@@ -1375,6 +1375,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.ok(result.result.supportedVersions.includes("2026-07-28"));
     assert.equal(result.result._meta["io.modelcontextprotocol/serverInfo"].name, "tuki");
     assert.ok(result.result.capabilities.tools);
+    assert.ok(result.result.instructions.includes("[Providers & accounts](#settings/providers)"));
     mcp("tools", "tools/list");
   } else if (id === "tools") {
     assert.equal(result.result.resultType, "complete");

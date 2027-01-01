@@ -906,7 +906,8 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(page.getByRole("group", { name: "Thread account" })).toHaveText("Personal");
     case "workspace-agent-management--accounts":
     case "workspace-agent-management--accounts-phone":
-      return expect(page.getByText(/Check the sign-in before sending/)).toBeVisible();
+      await expect(button("Sign in to Work")).toBeVisible();
+      return expect(page.getByRole("button", { name: /^New thread/ })).toHaveCount(0);
     case "workspace-agent-accounts--incompatible-update":
       return expect(
         page.getByText(
@@ -1159,14 +1160,12 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(alert).toContainText("Check your system settings");
     case "preferences-settings--project-display-saved":
       await expect(page.getByRole("radio", { name: "Rocket" })).toBeChecked();
-      return expect(
-        page.getByLabel(/Apply to/).locator('option[value="D:/projects/atlas"]'),
-      ).toHaveText(/^🚀 Launch map/);
+      return expect(page.locator('#display-project option[value="maps"]')).toHaveText(
+        /^Launch map/,
+      );
     case "preferences-settings--project-display-cleared":
       await expect(page.getByRole("radio", { name: "Default folder" })).toBeChecked();
-      return expect(
-        page.getByLabel(/Apply to/).locator('option[value="D:/projects/atlas"]'),
-      ).toHaveText(/^Atlas/);
+      return expect(page.locator('#display-project option[value="maps"]')).toHaveText(/^Atlas/);
     case "preferences-settings--project-display-pending":
       await expect(button("Saving…")).toBeDisabled();
       return expect(page.getByLabel("Display name")).toBeDisabled();

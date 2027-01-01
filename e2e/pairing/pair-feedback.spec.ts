@@ -16,6 +16,7 @@ test("a corrected link clears the rejected attempt and pairs only on request", a
   const { desktop, close } = await openPairingHost(workspace);
   try {
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await button(desktop, "Pair a phone").click();
     await page.goto(await copyPairingLink(desktop));
     await button(desktop, "Pair a phone").click();
@@ -57,6 +58,7 @@ test("a temporary pairing failure allows explicit retry with the same invitation
     await desktop.getByRole("textbox", message).fill("Garden plan");
     await expect(page.getByRole("textbox", message)).toHaveValue("Garden plan");
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await button(desktop, "Pair a phone").click();
     await page.goto(await copyPairingLink(desktop));
     await page.getByLabel("Device name").fill("Garden phone");

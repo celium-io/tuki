@@ -205,6 +205,10 @@ struct Settings {
     project_titles: BTreeMap<String, String>,
     project_icons: BTreeMap<String, String>,
     overrides: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    model_overrides: BTreeMap<String, String>,
     custom_themes: BTreeMap<String, Palette>,
     #[serde(default)]
     pinned_phrases: Vec<tuki_protocol::PinnedPhrase>,
@@ -599,6 +603,7 @@ impl Backup {
         preferences::migrate_theme(&mut prefs);
         // Accounts stay on this computer. A restored copy uses the agent's first one.
         prefs = preferences::loaded(&prefs);
+        preferences::drop_account_models(&mut prefs, |id| agent_of(id) != id);
         fold_account(&mut prefs, "provider");
         preferences::disable_missing_suggestions(&mut prefs, |id| agent_of(id) != id);
         if let Some(overrides) = prefs["overrides"].as_object_mut() {
@@ -668,6 +673,13 @@ impl Backup {
         }
         if !(12..=22).contains(&settings.font_size)
             || !provider(&settings.provider)
+            || settings
+                .default_model
+                .as_deref()
+                .is_some_and(|id| !preferences::valid_model(id))
+            || settings.model_overrides.iter().any(|(root, id)| {
+                !settings.overrides.contains_key(root) || !preferences::valid_model(id)
+            })
             || !settings.overrides.values().all(|id| provider(id))
             || !matches!(settings.send_key.as_str(), "enter" | "mod-enter")
             || settings

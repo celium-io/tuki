@@ -93,6 +93,7 @@ for (const version of ["v1", "v2"]) {
         ],
       };
       await button(desktop, "Settings").click();
+      await desktop.getByRole("button", { name: "Lab", exact: true }).click();
       const workflows = desktop.getByRole("switch", { name: "Workflows" });
       await workflows.click();
       await expect(workflows).toBeChecked();
@@ -209,6 +210,7 @@ test("runs rejected before an agent starts show their outcomes beside a draft", 
   await workspace.open("capabilities.ts", { TUKI_TEST_WORKFLOW_ACP: "v2" });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("Settings").click();
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
   await page.getByRole("switch", { name: "Workflows" }).click();
   await page.keyboard.press("Escape");
   await button("Workflows").click();
@@ -247,6 +249,7 @@ test("settling the last review keeps its workflow approval in Projects", async (
   await workspace.open("capabilities.ts", { TUKI_TEST_WORKFLOW_ACP: "v2" });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("Settings").click();
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
   await page.getByRole("switch", { name: "Workflows" }).click();
   await page.keyboard.press("Escape");
   await button("Workflows").click();
@@ -310,6 +313,7 @@ test("automation history groups timestamped runs and highlights approvals", asyn
   await workspace.open("capabilities.ts", { TUKI_TEST_WORKFLOW_ACP: "v2" });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("Settings").click();
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
   for (const name of ["Scheduled tasks", "Workflows"])
     await page.getByRole("switch", { name, exact: true }).click();
   await page.keyboard.press("Escape");
@@ -371,6 +375,7 @@ test("schedule model follows the selected agent and survives reopening", async (
   await expect(page.getByText("Received: Review notes", { exact: true })).toBeVisible();
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("Settings").click();
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
   await page.getByRole("switch", { name: "Scheduled tasks" }).click();
   await page.keyboard.press("Escape");
   await button("Scheduled tasks").click();
@@ -402,6 +407,7 @@ test("editing a saved workflow keeps the other viewer's stale draft for comparis
   await message.press("Enter");
   await expect(desktop.getByText("Received: Review the trail")).toBeVisible();
   await buttonFor(desktop, "Settings").click();
+  await desktop.getByRole("button", { name: "Lab", exact: true }).click();
   await desktop.getByRole("switch", { name: "Workflows" }).click();
   await desktop.keyboard.press("Escape");
   await buttonFor(desktop, "Workflows").click();

@@ -4,7 +4,7 @@ import { useHost } from "../host/host";
 import { useChats, useChatActions } from "../chat/store";
 import { usePreferences } from "./store";
 
-function IdleAgents() {
+export function IdleAgents() {
   const { platform } = useHost();
   const [review, setReview] = useState<IdleAgentReview>();
   const [pending, setPending] = useState(false);
@@ -38,21 +38,12 @@ function IdleAgents() {
   }
 
   return (
-    <div className="idle-agents">
-      <div className="prefs-field">
-        <span>
-          Idle agents
-          <small>
-            After 15 minutes out of view, Tuki disconnects compatible agents with no work or session
-            access. Sending a message reconnects them.
-          </small>
-        </span>
-        {!review && (
-          <button className="text-action" disabled={pending} onClick={() => void check()}>
-            Review idle agents
-          </button>
-        )}
-      </div>
+    <div className="idle-agents" data-setting="idle">
+      {!review && (
+        <button className="text-action" disabled={pending} onClick={() => void check()}>
+          Review idle agents
+        </button>
+      )}
       {review && (
         <div role="group" aria-label="Disconnect idle agents">
           <p>
@@ -89,103 +80,82 @@ function IdleAgents() {
 
 export function AgentAccess() {
   const { setBrowserAccess, setWorkspaceTools } = useChatActions();
-  const { agentMessages, defaultBrowserAccess, defaultWorkspaceTools, labScheduledTasks, update } =
-    usePreferences();
+  const { agentMessages, labScheduledTasks, update } = usePreferences();
   const thread = useChats((s) => s.threads[s.selected]);
   const chat = useChats((s) => s.chats[s.selected]);
   const grant = chat?.workspaceTools ?? chat?.pendingWorkspaceTools;
   return (
     <section className="prefs-section agent-access">
-      {thread && chat && (
-        <p>
-          Session changes apply to everyone viewing “<bdi>{thread.title}</bdi>”. Access ends when
-          the agent disconnects.
-        </p>
-      )}
-      <div className="prefs-field" role="group" aria-label="Browser control">
-        <span>
-          Browser control
-          <small>Allow agents to interact with websites and local services in separate tabs.</small>
-        </span>
-        <div className="access-choices">
-          {thread && chat && (
-            <label>
-              <input
-                type="checkbox"
-                aria-label="Browser control for this session"
-                checked={chat.browserAccess}
-                disabled={thread.archived}
-                onChange={(e) => void setBrowserAccess(thread.id, e.target.checked)}
-              />
-              This session
-            </label>
-          )}
-          <label>
-            <input
-              type="checkbox"
-              aria-label="Browser control for new threads"
-              checked={defaultBrowserAccess}
-              onChange={(e) => update({ defaultBrowserAccess: e.target.checked })}
-            />
-            New threads
-          </label>
-        </div>
-      </div>
-      <div className="prefs-field" role="group" aria-label="Workspace tools">
-        <span>
-          Workspace tools
-          <small>
-            Allow agents to manage projects, settings, {labScheduledTasks && "schedules, "}and
-            worktrees, read threads, edit queues, send messages and attachments, read GitHub data
-            and launch agents. GitHub changes and credential requests still need approval.
-          </small>
-          <small>Your agent may still ask for approval to start a task or wait for results.</small>
-          {thread && chat && (
+      <div className="access-scopes">
+        {thread && chat && (
+          <section className="prefs-section">
+            <h2>
+              This session{" "}
+              <small>
+                <bdi>{thread.title}</bdi>
+              </small>
+            </h2>
+            <p>Shared by all viewers until the agent disconnects.</p>
+            <div className="access-choices">
+              <label data-setting="browser-session">
+                <input
+                  type="checkbox"
+                  aria-label="Browser control for this session"
+                  checked={chat.browserAccess}
+                  disabled={thread.archived}
+                  onChange={(e) => void setBrowserAccess(thread.id, e.target.checked)}
+                />{" "}
+                Browser control
+              </label>
+              <label data-setting="tools-session">
+                <input
+                  type="checkbox"
+                  aria-label="Workspace tools for this session"
+                  checked={grant?.enabled ?? false}
+                  disabled={!grant || thread.archived}
+                  onChange={(e) => {
+                    if (grant) setWorkspaceTools(thread.id, grant.revision, e.target.checked);
+                  }}
+                />{" "}
+                Workspace tools
+              </label>
+            </div>
+
             <small>
               {chat.workspaceTools
-                ? "The agent is connected to Tuki’s MCP server."
+                ? "Connected to Tuki’s MCP server."
                 : chat.pendingWorkspaceTools
-                  ? "This choice takes effect only if the agent connects to Tuki’s MCP server."
+                  ? "Tools work only if the agent connects to Tuki’s MCP server."
                   : "Connect an agent with Tuki MCP support to use workspace tools."}
             </small>
-          )}
-        </span>
-        <div className="access-choices">
-          {thread && chat && (
-            <label>
-              <input
-                type="checkbox"
-                aria-label="Workspace tools for this session"
-                checked={grant?.enabled ?? false}
-                disabled={!grant || thread.archived}
-                onChange={(e) => {
-                  if (grant) setWorkspaceTools(thread.id, grant.revision, e.target.checked);
-                }}
-              />
-              This session
-            </label>
-          )}
-          <label>
-            <input
-              type="checkbox"
-              aria-label="Workspace tools for new threads"
-              checked={defaultWorkspaceTools}
-              onChange={(e) => update({ defaultWorkspaceTools: e.target.checked })}
-            />
-            New threads
-          </label>
-        </div>
+          </section>
+        )}
       </div>
-      <div className="prefs-field" role="group" aria-label="Agent messages">
+      <section className="prefs-section">
+        <h2>What agents can do</h2>
+        <p>
+          <strong>Browser control</strong> lets agents use websites and local services in separate
+          tabs.
+        </p>
+        <p>
+          <strong>Workspace tools</strong> let agents manage projects, settings,{" "}
+          {labScheduledTasks && "schedules, "}and worktrees, read threads, edit queues, send
+          messages and attachments, read GitHub data and launch agents. GitHub changes and
+          credential requests still need approval.
+        </p>
+        <p>
+          Your agent may still ask for approval to start a task or wait for results. Revoking access
+          leaves running tasks and saved schedules in place.
+        </p>
+      </section>
+      <div data-setting="messages" className="prefs-field" role="group" aria-label="Agent messages">
         <span>
           Agent messages
           <small>
-            Let agents with workspace tools start a turn in an existing thread on this host. On
-            request asks you to review each message in the sending thread.
+            Let agents start turns in existing threads on this host. On request lets you review each
+            message before sending.
           </small>
-          <small>
-            New delegations, task results and completion notices still work in every mode.
-          </small>
+          <small>Delegations, task results and notices always work.</small>
         </span>
         <div className="access-choices">
           {(["off", "onRequest", "automatic"] as const).map((mode) => (
@@ -201,12 +171,41 @@ export function AgentAccess() {
           ))}
         </div>
       </div>
-      <p>
-        New thread defaults apply to chats you start on this host. Handoffs, delegated tasks and
-        automated runs start with both permissions off. Revoking access leaves running tasks and
-        saved schedules in place.
-      </p>
-      <IdleAgents />
     </section>
+  );
+}
+
+export function NewThreadAccess() {
+  const { defaultBrowserAccess, defaultWorkspaceTools, update } = usePreferences();
+  return (
+    <div className="access-scopes">
+      {" "}
+      <section className="prefs-section">
+        <h2>
+          Permissions for new threads <small>All projects</small>
+        </h2>
+        <p>Handoffs, delegated tasks and automated runs start with both permissions off.</p>
+        <div className="access-choices">
+          <label data-setting="browser-default">
+            <input
+              type="checkbox"
+              aria-label="Browser control for new threads"
+              checked={defaultBrowserAccess}
+              onChange={(e) => update({ defaultBrowserAccess: e.target.checked })}
+            />{" "}
+            Browser control
+          </label>
+          <label data-setting="tools-default">
+            <input
+              type="checkbox"
+              aria-label="Workspace tools for new threads"
+              checked={defaultWorkspaceTools}
+              onChange={(e) => update({ defaultWorkspaceTools: e.target.checked })}
+            />{" "}
+            Workspace tools
+          </label>
+        </div>
+      </section>
+    </div>
   );
 }

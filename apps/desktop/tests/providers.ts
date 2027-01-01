@@ -159,7 +159,7 @@ try {
     });
     await prompt.clear();
     await page.keyboard.press("Control+Comma");
-    await button("Agent access").click();
+    await button("Permissions").click();
     const tools = page.getByLabel("Workspace tools for this session");
     await expect(tools).toBeEnabled();
     await expect(tools).toBeChecked({ checked: provider === "Codex" && !live.has(provider) });
