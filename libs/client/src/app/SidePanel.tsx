@@ -55,12 +55,7 @@ import type { SideChatNotice } from "../model/state";
 import { hasBoardRecord } from "../whiteboard/sketches";
 import { panelTools as tools, panelLabels, chatTitle as title } from "../model/chatLabels";
 
-const shortcuts: Partial<Record<Side, string>> = {
-  files: "Ctrl+Shift+E",
-  changes: "Ctrl+Shift+G",
-  browser: "Ctrl+Shift+B",
-  terminal: "Ctrl+`",
-};
+import { useBindings } from "./bindings";
 function isTool(id: string): id is Side {
   return Object.hasOwn(tools, id);
 }
@@ -640,6 +635,13 @@ export function SideMenu({
   const host = useHost();
   const { selectThread } = useChatActions();
   const { threads, selected, saved, create, open } = panel;
+  const bindings = useBindings();
+  const shortcuts: Partial<Record<Side, string>> = {
+    files: bindings.files,
+    changes: bindings.changes,
+    browser: bindings.browser,
+    terminal: bindings.terminal,
+  };
   const parent = threads[selected]!;
   const label = mode === "tools" ? "Tools" : mode === "add" ? "Add tab" : "Side chats";
   const attention = saved.some((t) => t.waiting || t.unread);
@@ -661,12 +663,13 @@ export function SideMenu({
           onCloseAutoFocus={preserveNewFocus}
         >
           <Menu.Item
-            aria-keyshortcuts={ariaKeys("Ctrl+Shift+N")}
+            aria-keyshortcuts={bindings.sideChat ? ariaKeys(bindings.sideChat) : undefined}
             disabled={!!parent.archived || !!parent.sideChat}
             onSelect={() => void create()}
           >
             <MessagesSquare />
-            New side chat<ShortcutLabel>{menuKeys("Ctrl+Shift+N")}</ShortcutLabel>
+            New side chat
+            {bindings.sideChat && <ShortcutLabel>{menuKeys(bindings.sideChat)}</ShortcutLabel>}
           </Menu.Item>
           {onActions && (
             <Menu.Item onSelect={onActions}>
@@ -684,7 +687,7 @@ export function SideMenu({
               return (
                 <Menu.Item
                   key={id}
-                  aria-keyshortcuts={keys && ariaKeys(keys)}
+                  aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
                   onSelect={() => open(id)}
                 >
                   <Icon />

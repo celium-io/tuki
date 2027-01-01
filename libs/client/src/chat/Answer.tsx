@@ -1,5 +1,7 @@
 import { FileActions } from "../workspace/FileActions";
 import { fileLocation } from "../workspace/fileTabs";
+import { SettingsLink } from "../preferences/SettingsLink";
+import { settingsPage, settingsPaths } from "../preferences/settingsPages";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useColorScheme } from "../preferences/colorScheme";
 import { observeDiagram } from "./diagram";
@@ -243,22 +245,38 @@ function rehypeDirection(prefix: string) {
     if (parent.type === "element" && parent.tagName !== "a") {
       for (let i = parent.children.length - 1; i >= 0; i--) {
         const node = parent.children[i]!;
-        if (node.type !== "text" || !node.value.includes("file:///")) continue;
+        if (node.type !== "text") continue;
+        const files = node.value.includes("file:///");
+        if (!files && !/settings/i.test(node.value)) continue;
         const parts: typeof parent.children = [];
         let end = 0;
-        for (const hit of node.value.matchAll(/\bfile:\/\/\/(?!\/)[^\s<>"')\]]+/g)) {
-          const href = hit[0].replace(/[.,;:]+$/, "");
+        function appendLink(index: number, label: string, href: string) {
           parts.push(
-            { type: "text", value: node.value.slice(end, hit.index) },
+            { type: "text", value: value.slice(end, index) },
             {
               type: "element",
               tagName: "a",
               properties: { href },
-              children: [{ type: "text", value: href }],
+              children: [{ type: "text", value: label }],
             },
           );
-          end = hit.index + href.length;
+          end = index + label.length;
         }
+        const value = node.value;
+        function appendText(until: number) {
+          const start = end;
+          for (const path of settingsPaths(value.slice(start, until))) {
+            appendLink(start + path.index, path.text, "#settings/" + path.page);
+          }
+        }
+        if (files) {
+          for (const hit of value.matchAll(/\bfile:\/\/\/(?!\/)[^\s<>"')\]]+/g)) {
+            appendText(hit.index);
+            const href = hit[0].replace(/[.,;:]+$/, "");
+            appendLink(hit.index, href, href);
+          }
+        }
+        appendText(value.length);
         if (end)
           parent.children.splice(i, 1, ...parts, { type: "text", value: node.value.slice(end) });
       }
@@ -368,6 +386,10 @@ function renderers(
 ): Components {
   function link(url: string | undefined, children: ReactNode, description?: string) {
     if (!url) return children;
+    if (url.startsWith("#settings/")) {
+      const page = settingsPage(url);
+      return page ? <SettingsLink page={page}>{children}</SettingsLink> : children;
+    }
     if (url.startsWith("#"))
       return (
         <a

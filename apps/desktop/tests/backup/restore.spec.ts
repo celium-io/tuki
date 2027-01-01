@@ -26,6 +26,7 @@ test("backup review, daily copies and an isolated restore through native dialogs
     { file, root },
   );
   await page.keyboard.press("Control+,");
+  await page.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await button("Export backup").click();
   await expect(page.getByText("Backup saved to " + file)).toBeVisible();
   const bytes = await readFile(file, "utf8");
@@ -44,11 +45,13 @@ test("backup review, daily copies and an isolated restore through native dialogs
   await expect(prompt()).toHaveValue("captured draft");
   await prompt().fill("newer draft");
   await page.keyboard.press("Control+,");
+  await page.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await expect(daily).toBeChecked();
   expect(await readFile(today, "utf8")).toBe(first);
   await page.keyboard.press("Escape");
   await writeFile(today, "damaged");
   await page.keyboard.press("Control+,");
+  await page.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Daily backup failed");
   await expect(page.getByText(/Last saved to/)).toHaveCount(0);
   expect(await readFile(today, "utf8")).toBe("damaged");
@@ -70,6 +73,7 @@ test("backup review, daily copies and an isolated restore through native dialogs
   await expect(prompt()).toHaveValue("newer draft");
   await expect(warning).toHaveCount(0);
   await page.keyboard.press("Control+,");
+  await page.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await button("Review backup").click();
   const summary = page.locator(".backup-summary");
   await expect(summary.getByText("1 thread", { exact: true })).toBeVisible();
@@ -100,6 +104,7 @@ test("backup review, daily copies and an isolated restore through native dialogs
   await page.keyboard.press("Escape");
   await expect(prompt()).toBeVisible();
   await page.keyboard.press("Control+,");
+  await page.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await restore.evaluate((gate) => gate.finish());
   await restore.dispose();
   await expect(button("Open restored profile")).toBeVisible();
@@ -130,6 +135,7 @@ test("backup review, daily copies and an isolated restore through native dialogs
   await page.reload();
   await expect(prompt()).toBeVisible();
   await page.keyboard.press("Control+,");
+  await page.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await expect(page.locator(".backup-review code").first()).toHaveText(profile);
   await expect(button("Open restored profile")).toBeEnabled();
   await page.keyboard.press("Escape");
@@ -151,8 +157,9 @@ test("backup review, daily copies and an isolated restore through native dialogs
       "captured draft",
     );
     await viewer.keyboard.press("Control+,");
+    await viewer.getByRole("button", { name: "Backups & reset", exact: true }).click();
     await expect(viewer.getByRole("checkbox", { name: /Daily local backup/ })).not.toBeChecked();
-    await viewer.getByRole("button", { name: "Agent access" }).click();
+    await viewer.getByRole("button", { name: "Permissions" }).click();
     await expect(viewer.getByLabel("Workspace tools for this session")).toBeDisabled();
   } finally {
     await copy.close();

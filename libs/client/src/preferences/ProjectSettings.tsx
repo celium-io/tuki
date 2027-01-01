@@ -1,7 +1,6 @@
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 const useName = editorDrafts<string>();
 const useIcon = editorDrafts<string>();
-import { RemoveProject, type ProjectRemoval } from "../projects/RemoveProject";
 import { useChatActions } from "../chat/store";
 import { Folder } from "lucide-react";
 import { useState } from "react";
@@ -28,7 +27,7 @@ const icons = [
 type Project = ProjectFolder & { id: string };
 
 // Older profiles still use the verbatim spelling as their preferences key.
-function folderLabel(root: string) {
+export function folderLabel(root: string) {
   if (!root.startsWith("\\\\?\\UNC\\")) return root;
   const rest = root.slice(8);
   if (rest.length + 2 >= 248 || rest.split("\\").some((name) => !name || /[. ]$|[/:?]/.test(name)))
@@ -36,20 +35,20 @@ function folderLabel(root: string) {
   return "\\\\" + rest;
 }
 
-export function ProjectSettings() {
+export function ProjectSettings({ initialProject }: { initialProject?: string }) {
   const { addProject } = useChatActions();
   const removed = usePreferences((s) => s.removedProjects);
   const [error, setError] = useState("");
   const folders = useChats((s) => s.projectFolders);
   const active = useChats((s) => s.threads[s.selected]?.workspace);
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState(initialProject);
   const projects = folders?.filter((f): f is Project => f.primary && f.id !== null) ?? [];
   const root = primaryRoot(folders, active ?? "");
   const project =
     projects.find((p) => p.id === selected) ?? projects.find((p) => p.root === root) ?? projects[0];
   return (
-    <section className="prefs-section" aria-labelledby="projects-heading">
-      <h2 id="projects-heading">Projects</h2>
+    <section className="prefs-section" aria-label="Projects">
+      <h2>Project details</h2>
       {project ? (
         <ProjectDisplay
           key={project.id}
@@ -100,8 +99,6 @@ function ProjectDisplay({
   select: (id: string) => void;
 }) {
   const host = useHost();
-  const revision = useChats((s) => s.resourceRevision);
-  const [removal, setRemoval] = useState<ProjectRemoval>();
   const titles = usePreferences((s) => s.projectTitles);
   const savedTitle = titles[project.root] ?? "";
   const savedIcon = usePreferences((s) => s.projectIcons[project.root] ?? "");
@@ -143,6 +140,7 @@ function ProjectDisplay({
   }
   return (
     <form
+      data-setting="display"
       className="project-display"
       onSubmit={(event) => {
         event.preventDefault();
@@ -203,19 +201,8 @@ function ProjectDisplay({
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
-      {removal && <RemoveProject project={removal} close={() => setRemoval(undefined)} />}
       {guard.dialog}
       <div className="row">
-        {revision && host.platform.capabilities.manageHost && !changed && (
-          <button
-            className="soft-btn"
-            type="button"
-            disabled={saving || offline}
-            onClick={() => setRemoval({ ...project, revision, title: savedTitle || project.name })}
-          >
-            Remove project
-          </button>
-        )}
         {changed && (
           <button
             className="soft-btn"

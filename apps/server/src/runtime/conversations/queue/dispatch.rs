@@ -135,6 +135,9 @@ impl Thread {
     }
 
     fn record_front(&mut self, with_history: bool) {
+        if let Some(fields) = self.meta.fields.as_object_mut() {
+            fields.remove("initialModel");
+        }
         // A manual follow-up takes ownership of the session.
         self.release_after_run = false;
         let queued = self

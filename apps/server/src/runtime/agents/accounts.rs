@@ -533,6 +533,7 @@ impl Data {
     /// Drop default choices that would point at a provider that no longer exists.
     pub(in crate::runtime) fn preferences_without(&self, gone: impl Fn(&str) -> bool) -> Value {
         let mut prefs = self.preferences.clone();
+        preferences::drop_account_models(&mut prefs, &gone);
         if prefs["provider"].as_str().is_some_and(&gone) {
             prefs["provider"] = preferences::defaults()["provider"].clone();
         }
