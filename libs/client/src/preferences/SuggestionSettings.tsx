@@ -84,7 +84,7 @@ function SuggestionChoice({
     update({ [setting]: next }, (failure) => setError(failure.message));
   }
   return (
-    <div className="prefs-field">
+    <div className="prefs-field" data-setting={git ? "gitSuggestions" : "suggest"}>
       <label htmlFor={setting}>
         {git ? "Suggest commit and pull request text" : "Suggest next prompt"}
         {git ? (

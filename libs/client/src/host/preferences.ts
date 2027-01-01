@@ -7,7 +7,7 @@ type Setting = Exclude<keyof PreferencePatch, "homeLayout" | "expectedHomeLayout
 
 export type PreferenceState = Preferences & {
   update: (changes: Partial<Pick<Preferences, Setting>>, onError?: (error: Error) => void) => void;
-  setProjectProvider: (root: string, provider: string | null) => void;
+  setProjectProvider: (root: string, provider: string | null, model?: string) => void;
   reset: (onError?: (error: Error) => void) => void;
 };
 
@@ -21,23 +21,29 @@ export function createPreferences(
       // Connected viewers follow the authoritative patch, including coalesced
       // changes. Standalone components have no host to send a patch.
       const remote = platform()?.remote;
-      if (!remote) return set(changes);
+      if (!remote)
+        return set(
+          changes.provider ? { ...changes, defaultModel: changes.defaultModel ?? "" } : changes,
+        );
       void remote.request({ type: "preferences", changes }).catch(onError);
     },
-    setProjectProvider(root, provider) {
+    setProjectProvider(root, provider, model) {
       const remote = platform()?.remote;
       if (!remote) {
         return set((s) => {
           const overrides = { ...s.overrides };
           if (provider) overrides[root] = provider;
           else delete overrides[root];
-          return { overrides };
+          const modelOverrides = { ...s.modelOverrides };
+          if (provider && model) modelOverrides[root] = model;
+          else delete modelOverrides[root];
+          return { overrides, modelOverrides };
         });
       }
       void remote
         .request(
           provider
-            ? { type: "setProjectProvider", root, provider }
+            ? { type: "setProjectProvider", root, provider, model }
             : { type: "clearProjectProvider", root },
         )
         .catch(report);
@@ -63,6 +69,8 @@ export function createPreferences(
           gitSuggestions,
           provider,
           overrides,
+          defaultModel,
+          modelOverrides,
           defaultBrowserAccess,
           defaultWorkspaceTools,
           agentMessages,
@@ -85,6 +93,8 @@ export function createPreferences(
           gitSuggestions,
           provider,
           overrides,
+          defaultModel,
+          modelOverrides,
           defaultBrowserAccess,
           defaultWorkspaceTools,
           agentMessages,

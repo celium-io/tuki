@@ -7,7 +7,7 @@ description: "Choose which skills, instructions, rules and memories your agents 
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Open **Settings → Context Unifier → Review contexts** on desktop or web. The review lists files on the computer running Tuki and changes nothing until you sync.
+Open **Settings → Context sharing → Review contexts** on desktop or web. The review lists files on the computer running Tuki and changes nothing until you sync.
 
 ## Choose what to share
 
@@ -33,7 +33,7 @@ To save a decision, ask the agent to remember it for this project, then check `m
 <details>
 <summary>Which files change?</summary>
 
-Tuki adds a marked section to the selected agent’s user instructions. By default, Claude Code uses `~/.claude/CLAUDE.md` and Codex uses `~/.codex/AGENTS.md`. A nonempty `AGENTS.override.md` takes precedence for Codex. Tuki respects `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. An account you added has the same files in its own folder. Find it under **Agent Providers → Manage → Rename**.
+Tuki adds a marked section to the selected agent’s user instructions. By default, Claude Code uses `~/.claude/CLAUDE.md` and Codex uses `~/.codex/AGENTS.md`. A nonempty `AGENTS.override.md` takes precedence for Codex. Tuki respects `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. An account you added has the same files in its own folder. Find it under **Providers & accounts → Manage → Rename**.
 
 For an [account in preview](/agents/models#try-multiple-accounts-in-preview), select its name to share the library in compatible Tuki sessions. **Other compatible Tuki agents** covers the first account. Added accounts start unchecked. Tuki leaves their profile files alone. Reconnect the thread after changing the selection.
 

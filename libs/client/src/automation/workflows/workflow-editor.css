@@ -28,11 +28,6 @@
 .workflow-editor :is(.workflow-editor-bar, .workflow-step-title) {
   justify-content: space-between;
 }
-.prefs .workflow-editor h2 {
-  border: 0;
-  margin: 0;
-  padding: 0;
-}
 .workflow-editor :is(.workflow-editor-bar, .workflow-add, .workflow-inputs) {
   flex-wrap: wrap;
 }

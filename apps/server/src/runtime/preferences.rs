@@ -58,7 +58,7 @@ pub(super) fn agent_messages(prefs: &Value) -> tuki_protocol::AgentMessages {
 }
 
 pub(super) fn defaults() -> Value {
-    json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"provider":"claude","sendKey":"enter","overrides":{},
+    json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"provider":"claude","sendKey":"enter","overrides":{},"modelOverrides":{},
         "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"gitSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,"agentMessages":tuki_protocol::AgentMessages::OnRequest,
         "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labApps":false,"labThreadProfiler":false,
         "labPinnedPhrases":false,"labHome":false,"homeLayout":[]})
@@ -102,12 +102,29 @@ pub(crate) fn migrate_theme(prefs: &mut Value) -> bool {
     changed
 }
 
+pub(super) fn drop_account_models(prefs: &mut Value, gone: impl Fn(&str) -> bool) {
+    if prefs["provider"].as_str().is_some_and(&gone) {
+        prefs.as_object_mut().unwrap().remove("defaultModel");
+    }
+    if let Some(mut models) = prefs.get_mut("modelOverrides").map(Value::take) {
+        if let Some(map) = models.as_object_mut() {
+            map.retain(|root, _| !prefs["overrides"][root].as_str().is_some_and(&gone));
+        }
+        prefs["modelOverrides"] = models;
+    }
+}
+
+pub(super) fn valid_model(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 512 && id.trim() == id && !id.contains(char::is_control)
+}
+
 pub(super) fn loaded(value: &Value) -> Value {
     let mut prefs = defaults();
     merge(&mut prefs, value);
     // Older profiles may omit these maps. Never index a malformed scalar as a map.
     for key in [
         "overrides",
+        "modelOverrides",
         "projectTitles",
         "projectIcons",
         "customThemes",
@@ -215,7 +232,7 @@ pub(super) fn apply_override(
     match change {
         Some(Some(value)) => prefs[key][root] = json!(value),
         Some(None) => {
-            if let Some(map) = prefs[key].as_object_mut() {
+            if let Some(map) = prefs.get_mut(key).and_then(Value::as_object_mut) {
                 map.remove(root);
             }
         }
@@ -246,6 +263,7 @@ impl Hub {
         let mut d = self.data.lock().await;
         let mut next = d.preferences.clone();
         merge(&mut next, &defaults());
+        next.as_object_mut().unwrap().remove("defaultModel");
         d.save_preferences(&self.store, next).await
     }
 }
@@ -342,6 +360,7 @@ impl Data {
             "projectTitles",
             "projectIcons",
             "overrides",
+            "modelOverrides",
             "projectActions",
             "unattendedActions",
             "trackedRepositories",
@@ -393,6 +412,9 @@ impl Data {
             changes.retain(|c| c["field"] != field);
             let mut item = json!({"id":uuid(),"field":field,"before":self.preferences[field],"after":next[field],
                 "threadId":caller.id,"provider":provider});
+            if field == "provider" && self.preferences["defaultModel"].is_string() {
+                item["previousModel"] = self.preferences["defaultModel"].clone();
+            }
             if palette {
                 item["previousPalette"] = self.preferences["customThemes"][theme].clone();
                 item["palette"] = next["customThemes"][theme].clone();
@@ -434,6 +456,13 @@ impl Data {
             }
             let patch = serde_json::from_value(json!({(field):change["before"]}))?;
             next[field] = self.patched_preferences(patch)?[field].clone();
+            if field == "provider" {
+                if let Some(model) = change.get("previousModel") {
+                    next["defaultModel"] = model.clone();
+                } else {
+                    next.as_object_mut().unwrap().remove("defaultModel");
+                }
+            }
             if field == "theme" {
                 check_theme(&next, next[field].as_str().ok_or(STALE)?)?;
             }
@@ -445,6 +474,13 @@ impl Data {
         if let Some(theme) = &mut changes.theme {
             normalize_theme_id(theme);
             check_theme(&self.preferences, theme)?;
+        }
+        if changes
+            .default_model
+            .as_deref()
+            .is_some_and(|id| changes.provider.is_none() || !valid_model(id))
+        {
+            return Err("Choose a model and its provider.".into());
         }
         if let Some(provider) = &changes.provider {
             agent_tools::validate_provider(self, provider)?;
@@ -481,6 +517,9 @@ impl Data {
             return Err("Specify a setting to change.".into());
         }
         let mut prefs = self.preferences.clone();
+        if patch["provider"].is_string() {
+            prefs.as_object_mut().unwrap().remove("defaultModel");
+        }
         merge(&mut prefs, &patch);
         Ok(prefs)
     }
@@ -513,6 +552,9 @@ impl Data {
         let mut prefs = self.preferences.clone();
         apply_override(&mut prefs, "projectTitles", root, title);
         apply_override(&mut prefs, "projectIcons", root, icon);
+        if provider.is_some() {
+            apply_override(&mut prefs, "modelOverrides", root, Some(None));
+        }
         apply_override(&mut prefs, "overrides", root, provider);
         Ok(prefs)
     }
@@ -536,8 +578,16 @@ impl Data {
         store: &Store,
         root: String,
         provider: Option<String>,
+        model: Option<String>,
     ) -> Result<()> {
-        let prefs = self.patched_project_preferences(&root, None, None, Some(provider))?;
+        if model
+            .as_deref()
+            .is_some_and(|id| provider.is_none() || !valid_model(id))
+        {
+            return Err("Choose a model and its provider.".into());
+        }
+        let mut prefs = self.patched_project_preferences(&root, None, None, Some(provider))?;
+        apply_override(&mut prefs, "modelOverrides", &root, Some(model));
         self.save_preferences(store, prefs).await
     }
 
@@ -546,9 +596,10 @@ impl Data {
         if let Some(mut changes) = value.get_mut("agentChanges").map(Value::take) {
             if let Some(list) = changes.as_array_mut() {
                 list.retain(|c| {
-                    c["field"]
-                        .as_str()
-                        .is_some_and(|field| value[field] == c["after"])
+                    c["field"].as_str().is_some_and(|field| {
+                        value[field] == c["after"]
+                            && (field != "provider" || value["defaultModel"].is_null())
+                    })
                 });
             }
             value["agentChanges"] = changes;

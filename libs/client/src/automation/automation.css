@@ -133,10 +133,15 @@
   gap: 12px;
   font-size: 13px;
 }
-.schedule-form h2 {
+.prefs .schedule-form h2 {
+  font-size: 16px;
+  letter-spacing: -0.35px;
   margin: 0;
   padding: 0;
   border: none;
+}
+.prefs .schedule-form select {
+  height: 34px;
 }
 .prefs .schedule-form :is(input, select, textarea) {
   width: 100%;

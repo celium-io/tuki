@@ -15,7 +15,7 @@ test("Search restores its caller and distinguishes project messages from command
   await page.keyboard.press("Control+,");
   const settings = page.getByRole("navigation", { name: "Preferences" });
   await expect(settings).toBeVisible();
-  const back = settings.getByRole("button", { name: /Back to/ });
+  const back = page.getByRole("button", { name: /Back to/ });
   await back.focus();
   await page.keyboard.press("Control+k");
   await expect(search).toBeFocused();

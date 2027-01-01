@@ -81,6 +81,9 @@ export const moved: Record<string, Record<string, string>> = {
     "compare-and-merge-branches": "/guides/merge",
     "resolve-a-merge": "/guides/merge#resolve-a-merge",
   },
+  "guides/settings": {
+    "choose-a-default-provider": "/guides/settings#choose-a-default-model",
+  },
   "guides/threads": {
     "move-or-hide-sections": "/guides/threads#see-every-project-in-home",
     "open-tools-in-a-narrow-pane": "/guides/threads#thread-details",

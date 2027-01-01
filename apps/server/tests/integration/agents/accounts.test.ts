@@ -295,12 +295,18 @@ test("work in progress blocks removal, history survives and defaults reset", asy
     type: "preferences",
     changes: {
       provider: id,
+      defaultModel: "account-specific",
       labScheduledTasks: true,
       labWorkflows: true,
       promptSuggestions: { mode: "model", provider: id, model: "example" },
     },
   });
-  await request({ type: "setProjectProvider", root, provider: id });
+  await request({
+    type: "setProjectProvider",
+    root,
+    provider: id,
+    model: "account-specific",
+  });
   const live = await start(t, id);
   assert.equal(
     await live.ask("report account folder"),
@@ -326,6 +332,7 @@ test("work in progress blocks removal, history survives and defaults reset", asy
   backup(profileDir(), "export", file);
   const saved = await readFile(file, "utf8");
   assert.ok(saved.includes("report account folder"));
+  assert.ok(!saved.includes("account-specific"));
   assert.ok(!saved.includes(id), "A backup must not name an account on this computer");
   assert.deepEqual(JSON.parse(saved.slice(saved.indexOf("\n") + 1)).preferences.promptSuggestions, {
     mode: "off",
@@ -369,6 +376,8 @@ test("work in progress blocks removal, history survives and defaults reset", asy
   const view = (await connect(live.threadId)).views[0];
   assert.equal(view.threads[live.threadId]?.provider, id);
   assert.notEqual(view.preferences.provider, id);
+  assert.equal(view.preferences.defaultModel, undefined);
+  assert.equal(view.preferences.modelOverrides[root], undefined);
   assert.deepEqual(view.preferences.promptSuggestions, { mode: "off" });
   assert.equal(view.preferences.overrides[root], undefined);
   assert.ok(view.agents.some((agent) => agent.id === neighbor));

@@ -92,6 +92,7 @@ export async function openPhone(workspace: Pick<ScriptedWorkspace, "open">, phon
   const { desktop, origin, close } = await openPairingHost(workspace);
   try {
     await button(desktop, "Settings").click();
+    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
     await button(desktop, "Pair a phone").click();
     const code = desktop.getByRole("img", { name: "Private phone pairing code" });
     await expect(code).toBeVisible();
