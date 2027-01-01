@@ -1,12 +1,13 @@
 import { runLabel, scheduleRows, type ScheduleRow } from "../model/automationHistory";
-import { useRef, useState } from "react";
-import type { MessageMatch } from "@tuki/protocol";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { MessageMatch, SearchScope } from "@tuki/protocol";
 import { menuKeys } from "../platform/keys";
 import { ShortcutLabel } from "../ShortcutLabel";
 import { MessageSearch } from "./MessageSearch";
 import { hasDraft, hasWork, threadUpdated } from "../model/model";
 import { AgentIcon } from "../agents/AgentIcon";
-import { Archive, Search, X, type LucideIcon } from "lucide-react";
+import { Archive, ArrowLeft, Maximize2, Search, X, type LucideIcon } from "lucide-react";
+import { createPortal } from "react-dom";
 import { Command, defaultFilter, useCommandState } from "cmdk";
 import { basename } from "../chat/history";
 import { primaryRoot } from "../chat/state";
@@ -43,9 +44,13 @@ export function Palette({
   close,
   onNavigate,
   onAction,
+  inline,
+  onExpand,
   onDismiss = close,
   onMessage,
 }: {
+  inline?: HTMLElement | null;
+  onExpand?: () => void;
   onDismiss?: () => void;
   onAction?: (title: string) => void;
   onMessage?: (match: MessageMatch) => void;
@@ -66,51 +71,54 @@ export function Palette({
   const input = useRef<HTMLInputElement>(null);
   const hidden = useSwitcher()?.hidden.has(host.id);
   const canSearch = onMessage && current && !hidden;
-  return (
-    <Command.Dialog
-      shouldFilter={!messages}
-      filter={(value, search, keywords) =>
-        defaultFilter(keywords?.length ? keywords.join(" ") : value, search)
+  const scopeState = useState<SearchScope>("project");
+  useLayoutEffect(() => {
+    if (inline) input.current?.focus();
+  }, [inline]);
+  const options = {
+    shouldFilter: !messages || !canSearch,
+    filter: (value: string, search: string, keywords?: string[]) =>
+      defaultFilter(keywords?.length ? keywords.join(" ") : value, search),
+    label: "Commands and threads",
+  };
+  const field = (
+    <Command.Input
+      ref={input}
+      dir="auto"
+      value={query}
+      onValueChange={setQuery}
+      placeholder={
+        inline
+          ? "Search…"
+          : messages
+            ? "Search threads and messages…"
+            : "Search threads or run a command…"
       }
-      open
-      onOpenChange={(open) => {
-        if (!open) onDismiss();
-      }}
-      label="Commands and threads"
-      overlayClassName="shade"
-      contentClassName="dialog palette"
-    >
-      <div className="row">
-        <Search />
-        <Command.Input
-          ref={input}
-          dir="auto"
-          value={query}
-          onValueChange={setQuery}
-          placeholder={
-            messages ? "Search threads and messages…" : "Search threads or run a command…"
-          }
-        />
-        {canSearch && (
-          <button
-            className="soft-btn message-filter"
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.stopPropagation();
-            }}
-            aria-pressed={messages}
-            onClick={() => {
-              setMessages(!messages);
-              input.current?.focus();
-            }}
-          >
-            Messages
-          </button>
-        )}
-        <IconButton icon={X} title="Close" run={onDismiss} />
-      </div>
+    />
+  );
+  function mode(label: string, active: boolean, next: boolean) {
+    return (
+      <button
+        className={inline ? "text-action message-filter" : "soft-btn message-filter"}
+        aria-pressed={active}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.stopPropagation();
+        }}
+        onClick={() => {
+          setMessages(next);
+          input.current?.focus();
+        }}
+      >
+        {label}
+      </button>
+    );
+  }
+  const results = (
+    <>
       {messages && canSearch ? (
         <MessageSearch
           key={JSON.stringify([selected, current.workspace])}
+          scopeState={scopeState}
           threadId={selected}
           root={current.workspace}
           query={query}
@@ -226,6 +234,78 @@ export function Palette({
           </Command.List>
         </>
       )}
+    </>
+  );
+  if (inline)
+    return createPortal(
+      <Command
+        {...options}
+        vimBindings={false}
+        className="palette sidebar-search"
+        onKeyDown={(event) => {
+          if (
+            event.key === "Escape" &&
+            !event.nativeEvent.isComposing &&
+            !event.repeat &&
+            !event.defaultPrevented
+          ) {
+            event.preventDefault();
+            onDismiss();
+          }
+        }}
+      >
+        <div
+          className="sidebar-field"
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && event.target !== input.current) event.stopPropagation();
+          }}
+        >
+          <IconButton icon={ArrowLeft} title="Close search" run={onDismiss} />
+          {field}
+          {query && (
+            <IconButton
+              icon={X}
+              title="Clear search"
+              run={() => {
+                setQuery("");
+                input.current?.focus();
+              }}
+            />
+          )}
+          {onExpand && <IconButton icon={Maximize2} title="Open full search" run={onExpand} />}
+        </div>
+        {canSearch && (
+          <div className="sidebar-modes">
+            {mode("Quick", !messages, false)}
+            {mode("Messages", messages, true)}
+          </div>
+        )}
+        {results}
+      </Command>,
+      inline,
+    );
+  return (
+    <Command.Dialog
+      {...options}
+      open
+      onOpenChange={(open) => {
+        if (!open) onDismiss();
+      }}
+      overlayClassName="shade"
+      contentClassName="dialog palette"
+    >
+      <div
+        className="row"
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.target !== input.current) event.stopPropagation();
+        }}
+      >
+        <Search />
+        {field}
+        {canSearch && mode("Messages", messages, !messages)}
+        <IconButton icon={X} title="Close" run={onDismiss} />
+      </div>
+      {results}
     </Command.Dialog>
   );
 }

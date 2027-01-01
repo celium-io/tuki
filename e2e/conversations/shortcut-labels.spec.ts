@@ -26,7 +26,15 @@ test("Mac labels name keys that work in the app and in a browser", async ({ work
     const keys = viewer.keyboard;
     const heading = viewer.locator(".crumb strong");
     const tab = (name: string) => viewer.getByRole("tab", { name, selected: true });
-    await expect(viewer.locator(".shortcuts kbd")).toHaveText([newThread, "⌘K"]);
+    const actions = viewer.locator(".shortcuts");
+    await expect(actions.getByRole("button", { name: "New thread" })).toHaveAttribute(
+      "data-tooltip",
+      "New thread · " + newThread,
+    );
+    await expect(actions.getByRole("button", { name: "Search" })).toHaveAttribute(
+      "data-tooltip",
+      "Search · Full search ⌘K",
+    );
 
     await expect(heading).toHaveText(title);
     await keys.press(control + "+n");

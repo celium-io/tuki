@@ -197,13 +197,14 @@ async function checkContexts(desktop: Page, web: Page, dir: string) {
   await writeFile(file, "# Local instructions\n<script>throw Error()</script>");
   await prompt(desktop).fill("Draft before viewing contexts");
   await expect(prompt(web)).toHaveValue("Draft before viewing contexts");
-  await expect(desktop.locator(".shortcuts button")).toHaveText([
-    /^New thread/,
-    "Workflows",
-    "Scheduled tasks",
-    "Contexts",
-    /^Search/,
-  ]);
+  await expect(desktop.getByRole("group", { name: "Workspace shortcuts" })).toMatchAriaSnapshot(`
+    - group "Workspace shortcuts":
+      - button "Search"
+      - button "Workflows"
+      - button "Scheduled tasks"
+      - button "Contexts"
+      - button "New thread"
+  `);
   await toggle(desktop);
   await expect(desktop.locator("#center").getByRole("region", { name: "Contexts" })).toBeVisible();
   await expect(desktop.getByRole("navigation", { name: "Projects" })).toBeVisible();

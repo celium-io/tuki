@@ -80,7 +80,7 @@ test("a remapped New thread keeps the active project across the keyboard, sideba
   await page.reload();
   const keys = process.platform === "darwin" ? "⇧⌘Y" : "Ctrl Shift Y";
   const sidebar = page.locator(".shortcuts").getByRole("button", { name: /^New thread/ });
-  await expect(sidebar.locator("kbd")).toHaveText(keys);
+  await expect(sidebar).toHaveAttribute("data-tooltip", "New thread · " + keys);
   const folder = page.locator(".center .crumb span");
   const current = page.locator('.thread-name[aria-current="page"]');
   async function startDraft(open: () => Promise<void>, text: string) {
