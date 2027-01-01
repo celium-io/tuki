@@ -126,6 +126,7 @@ export function useBrowserCapture({
     shot: BrowserShot;
     revision: string;
     surface: BrowserSurface;
+    area: boolean;
     add: AddFeedback;
     zoom: number;
     stale?: boolean;
@@ -228,7 +229,7 @@ export function useBrowserCapture({
     }
   }
 
-  async function inspect(id: string) {
+  async function inspect(id: string, area = false) {
     if (!onFeedback) return;
     const current = generation.current;
     setPending("capture");
@@ -242,7 +243,7 @@ export function useBrowserCapture({
       if (check.revision !== revision || !check.surface) throw new Error("Page changed");
       const shot = await reviewImage(capture, surface);
       if (current === generation.current)
-        setReview({ id, shot, revision, surface, add: onFeedback, zoom });
+        setReview({ id, shot, revision, surface, area, add: onFeedback, zoom });
     } catch {
       if (current === generation.current)
         setError("Could not capture the page. Try again after it loads.");
