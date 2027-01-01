@@ -576,54 +576,131 @@ test("a delayed deletion cannot retire a requeued candidate or an unrelated run"
   const list =
     "GET actions/workflows/quality.yml/runs?event=merge_group&branch=" + encodeURIComponent(ref);
   const lookup = "GET git/matching-refs/heads/" + ref;
-  function requests(branch: string, refs: unknown) {
+  async function requests(branch: string, refs: unknown) {
     const calls: string[] = [];
-    retireQueue(branch, (path, method) => {
-      const call = method + " " + path;
-      calls.push(call);
-      if (call === list)
-        return JSON.stringify({
-          workflow_runs: [
-            run,
-            { ...run, id: 2, event: "push" },
-            { ...run, id: 3, status: "completed" },
-            { ...run, id: 4, head_branch: "gh-readonly-queue/main/pr-2-def" },
-          ],
-        });
-      if (call === lookup) return JSON.stringify(refs);
-      return "";
-    });
+    await retireQueue(
+      branch,
+      (path, method) => {
+        const call = method + " " + path;
+        calls.push(call);
+        if (call === list)
+          return JSON.stringify({
+            workflow_runs: [
+              run,
+              { ...run, id: 2, event: "push" },
+              { ...run, id: 3, status: "completed" },
+              { ...run, id: 4, head_branch: "gh-readonly-queue/main/pr-2-def" },
+            ],
+          });
+        if (call === lookup) return JSON.stringify(refs);
+        if (method === "GET") return '{"jobs":[],"total_count":0}';
+        return "";
+      },
+      async () => {},
+    );
     return calls;
   }
-  assert.deepEqual(requests("main", []), []);
-  assert.deepEqual(requests(ref + "/other", []), []);
-  assert.deepEqual(requests(ref, [{ ref: "refs/heads/" + ref }]), [list, lookup]);
-  assert.deepEqual(requests(ref, {}), [list, lookup]);
-  assert.deepEqual(requests(ref, []), [list, lookup, "POST actions/runs/1/cancel"]);
+  assert.deepEqual(await requests("main", []), []);
+  assert.deepEqual(await requests(ref + "/other", []), []);
+  assert.deepEqual(await requests(ref, [{ ref: "refs/heads/" + ref }]), [list, lookup]);
+  assert.deepEqual(await requests(ref, {}), [list, lookup]);
+  assert.deepEqual(await requests(ref, []), [
+    list,
+    lookup,
+    "POST actions/runs/1/cancel",
+    "GET actions/runs/1/jobs?per_page=100",
+  ]);
 });
 
-test("a completed queue run does not stop cleanup or hide a real cancellation failure", () => {
+test("only a deleted candidate with a lone stranded merge gate gets forced cancellation", async () => {
+  const ref = "gh-readonly-queue/main/pr-5-abc";
+  const worker = { name: "plan", status: "completed", conclusion: "cancelled" };
+  const gate = { name: "merge-ready", status: "queued", conclusion: null };
+  for (const mode of [
+    "stranded",
+    "active",
+    "worker",
+    "success",
+    "extra",
+    "truncated",
+    "requeued",
+    "finished",
+    "other",
+  ]) {
+    const writes: string[] = [];
+    const jobs = [
+      { ...worker, conclusion: mode === "success" ? "success" : "cancelled" },
+      {
+        ...gate,
+        name: mode === "other" ? "verify" : gate.name,
+        status: mode === "finished" ? "completed" : mode === "active" ? "in_progress" : "queued",
+      },
+    ];
+    if (mode === "extra") jobs.push({ ...gate, name: "verify" });
+    if (mode === "worker") jobs.push({ ...gate, name: "verify", status: "in_progress" });
+    const api = (path: string, method: string) => {
+      if (method === "POST") {
+        writes.push(path);
+        return "";
+      }
+      if (path.startsWith("actions/workflows/"))
+        return JSON.stringify({
+          workflow_runs: [{ id: 1, event: "merge_group", head_branch: ref, status: "queued" }],
+        });
+      if (path.startsWith("git/")) return mode === "requeued" && writes.length ? "[{}]" : "[]";
+      assert.equal(path, "actions/runs/1/jobs?per_page=100");
+      return JSON.stringify({ jobs, total_count: jobs.length + Number(mode === "truncated") });
+    };
+    await retireQueue(ref, api, async () => {});
+    assert.deepEqual(
+      writes,
+      mode === "stranded"
+        ? ["actions/runs/1/cancel", "actions/runs/1/force-cancel"]
+        : ["actions/runs/1/cancel"],
+      mode,
+    );
+  }
+});
+
+test("a completed queue run does not stop cleanup or hide a real cancellation failure", async () => {
   const ref = "gh-readonly-queue/main/pr-5-abc";
   const run = { event: "merge_group", head_branch: ref, status: "queued" };
   for (const status of ["completed", "in_progress"]) {
     const cancelled: string[] = [];
     function cleanup() {
-      retireQueue(ref, (path, method) => {
-        if (path.startsWith("actions/workflows/"))
-          return JSON.stringify({ workflow_runs: [1, 2].map((id) => ({ ...run, id })) });
-        if (path.startsWith("git/")) return "[]";
-        if (method === "GET") {
-          assert.equal(path, "actions/runs/1");
-          return JSON.stringify({ status });
-        }
-        if (path === "actions/runs/1/cancel") throw new Error("cancel failed");
-        cancelled.push(path);
-        return "";
-      });
+      return retireQueue(
+        ref,
+        (path, method) => {
+          if (path.startsWith("actions/workflows/"))
+            return JSON.stringify({ workflow_runs: [1, 2, 3].map((id) => ({ ...run, id })) });
+          if (path.startsWith("git/")) return "[]";
+          if (path.includes("/jobs?"))
+            return JSON.stringify({
+              total_count: 2,
+              jobs: [
+                { name: "plan", status: "completed", conclusion: "cancelled" },
+                { name: "merge-ready", status: "queued" },
+              ],
+            });
+          if (method === "GET") {
+            assert.ok(["actions/runs/1", "actions/runs/2"].includes(path));
+            return JSON.stringify({ status });
+          }
+          if (path === "actions/runs/1/cancel") throw new Error("cancel failed");
+          if (path === "actions/runs/2/force-cancel") throw new Error("force failed");
+          cancelled.push(path);
+          return "";
+        },
+        async () => {},
+      );
     }
-    if (status === "completed") cleanup();
-    else assert.throws(cleanup, /cancel failed/);
-    assert.deepEqual(cancelled, ["actions/runs/2/cancel"]);
+    if (status === "completed") await cleanup();
+    else await assert.rejects(cleanup(), /cancel failed/);
+    assert.deepEqual(cancelled, [
+      "actions/runs/2/cancel",
+      "actions/runs/3/cancel",
+      "actions/runs/3/force-cancel",
+    ]);
   }
 });
 
