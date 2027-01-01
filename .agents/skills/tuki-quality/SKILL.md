@@ -119,6 +119,8 @@ The train once rejected green PRs after the hosted title check was disabled. Rea
 
 GitHub's merge limit does not reduce the number of candidate builds. Use the [batch procedure](../../../DEVELOPMENT.md#batch-reviewed-changes-before-queueing) before queue admission. In the [train tests](../../../.github/quality/repository/merge-train.test.ts), check the parent commits as well as the tree on resume, move a source between selection and publication and simulate a cancelled worker with and without a failed step. A failed final gate alone cannot distinguish cancellation from a failed test. Never report a passing half as success for the original group.
 
+Individual PRs once filled the runner pool while queue builds waited. In the [workflow tests](../../../.github/quality/repository/workflows.test.ts), compare ordinary PRs, forks using train branch names, trusted candidates and merge groups. Keep matrix slots distinct and gates outside worker queues. In the train tests, verify that only explicit [intake drafts](../../../DEVELOPMENT.md#combine-local-reviews-before-starting-hosted-quality) can start without hosted results, that two batches overlap and that a stale draft stops further publication.
+
 ## 6. Record the evidence
 
 Fill the **Verification** and **Coverage and failure cases** sections of the [PR template](../../../.github/pull_request_template.md) with the following evidence.
