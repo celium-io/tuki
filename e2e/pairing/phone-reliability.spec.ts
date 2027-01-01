@@ -266,6 +266,25 @@ test("Return adds a line, composition is safe and web links open locally", async
   }
 });
 
+test("a URL question leaves the message box in view on a short phone", async ({
+  page,
+  workspace,
+}) => {
+  const { desktop, close } = await openPhone(
+    { open: (_, options) => workspace.open("capabilities.ts", options) },
+    page,
+  );
+  try {
+    await send(desktop, "questions");
+    await expect(page.getByText("https://example.org/auth", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 330 });
+    await expect(button(page, "Decline")).toBeInViewport({ ratio: 1 });
+    await expect(box(page)).toBeInViewport({ ratio: 1 });
+  } finally {
+    await close();
+  }
+});
+
 test("Allow works without scrolling and stays locked through the host update", async ({
   page,
   workspace,
@@ -276,11 +295,17 @@ test("Allow works without scrolling and stays locked through the host update", a
     await send(desktop, "long approval");
     const allow = button(page, "Allow once");
     await expect(allow).toBeVisible();
-    for (const height of [844, 330]) {
-      await page.setViewportSize({ width: height === 844 ? 390 : 360, height });
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 360, height: 330 },
+      { width: 320, height: 320 },
+      { width: 568, height: 320 },
+    ]) {
+      await page.setViewportSize(viewport);
       await expect(allow).toBeEnabled();
       await expect(button(page, "Deny")).toBeEnabled();
-      await expect(allow).toBeInViewport();
+      for (const name of ["Cancel request", "Allow once", "Deny", "Deny with a note"])
+        await expect(button(page, name)).toBeInViewport({ ratio: 1 });
       const heightInView = await page
         .locator(".request-body pre")
         .evaluate(
@@ -292,7 +317,6 @@ test("Allow works without scrolling and stays locked through the host update", a
       await expect(body).toHaveJSProperty("scrollTop", 0);
       await expect(page.getByText("Scroll for more")).toBeVisible();
     }
-    await page.setViewportSize({ width: 568, height: 320 });
     const command = "echo " + "sample ".repeat(112) + "; end-marker";
     await expect(page.locator(".request-body strong")).toHaveText("Run command");
     await expect(page.locator(".request-body pre")).toHaveText(command);
