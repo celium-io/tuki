@@ -87,6 +87,7 @@ struct SummaryRevision {
 
 #[derive(Default)]
 struct Transcript {
+    activity: Vec<tuki_protocol::LiveJob>,
     window: Option<HistoryWindow>,
     reset_window: bool,
     // Parent link row to last known child receipt row, never cached content.
@@ -839,6 +840,11 @@ impl Transcript {
             }
             view.outbox = Some(outbox);
             self.outbox = Some(t.outbox_revision);
+        }
+        let activity = t.live_jobs(phone);
+        if reset || self.activity != activity {
+            self.activity.clone_from(&activity);
+            view.activity = Some(activity);
         }
         self.patch_rows(t, reset, phone, &mut view);
         if selected && !phone && !self.links.is_empty() {

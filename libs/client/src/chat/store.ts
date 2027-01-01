@@ -583,10 +583,8 @@ export const chatActions = perHost((host: Host) => {
     action(threadId, { type: "setOption", configId, value });
   const confirmApproval = (thread: Thread, value: string, revision: string) =>
     action(thread, { type: "confirmApproval", value, revision });
-  const cancelWork = (threadId: string, owner: string, kind: string, id: string) =>
-    action(threadId, { type: "cancelWork", owner, kind, id });
-  const cancelChild = (threadId: string, sessionId: string) =>
-    action(threadId, { type: "cancelChild", sessionId });
+  const stopWork = (threadId: string, run: string) =>
+    requestAction(threadId, { type: "stopWork", run });
   const answer = (
     threadId: string,
     requestId: string,
@@ -722,8 +720,7 @@ export const chatActions = perHost((host: Host) => {
     setNextModel,
     setOption,
     confirmApproval,
-    cancelWork,
-    cancelChild,
+    stopWork,
     answer,
     respond,
     stop,

@@ -191,6 +191,13 @@ impl Thread {
                     cmd = rx.recv() => {
                         let event = match cmd {
                             None => break,
+                            Some(Input::StopWork(run)) => {
+                                let Some(hub) = weak.upgrade() else { break };
+                                let data = hub.data.lock().await;
+                                let Some(thread) = data.threads.get(&id).filter(|t| t.generation == generation) else { break };
+                                let Ok(target) = thread.stop_target(&run) else {continue};
+                                dispatch(target, &mut config, &mut session, access.as_ref())
+                            }
                             Some(Input::Deny { message, turn, note, reply }) => {
                                 let Some(hub) = weak.upgrade() else {break};
                                 let result = dispatch(message, &mut config, &mut session, access.as_ref());

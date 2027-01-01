@@ -8,7 +8,7 @@ import type { DetectedAgent } from "./agentRegistry";
 export interface ChatView extends ChatPatch<Entry> {
   chat?: Omit<
     Conversation,
-    "entries" | "commandGroups" | "queue" | "queueRevision" | "images" | "stash"
+    "activity" | "entries" | "commandGroups" | "queue" | "queueRevision" | "images" | "stash"
   >;
   outbox?: Pick<Conversation, "queue" | "queueRevision" | "images" | "stash">;
 }

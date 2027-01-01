@@ -198,6 +198,7 @@ impl Hub {
         if matches!(
             action,
             Handoff { .. }
+                | StopWork { .. }
                 | UploadChunk { .. }
                 | AnswerWithFiles { .. }
                 | DenyWithNote { .. }
@@ -902,8 +903,10 @@ impl Hub {
                 }
                 return t.list_sessions(cursor).inspect_err(|_| self.notify());
             }
-            CancelWork { owner, kind, id } => return t.send(Msg::CancelWork { owner, kind, id }),
-            CancelChild { session_id } => return t.send(Msg::CancelChild { session_id }),
+            CancelWork { .. } | CancelChild { .. } => {
+                return Err("Refresh before stopping this job.".into());
+            }
+            StopWork { run } => return t.stop_work(&run),
             DeleteSession { session_id, .. } => return t.delete_session(session_id),
             InspectSession {
                 listing_id,
