@@ -30,6 +30,7 @@ type Props = {
   files: DiffSource[];
   allFiles?: readonly Pick<DiffSource, "path" | "revision">[];
   scope: string;
+  turnId?: string;
   root: string;
   target?: RepositoryTarget;
   comment?: (file: DiffSource, line: ChangedLine) => void;
@@ -44,6 +45,7 @@ export function DiffViewer({
   files,
   allFiles = files,
   scope,
+  turnId,
   root,
   target,
   comment,
@@ -187,8 +189,15 @@ export function DiffViewer({
       );
     }
   }, [visible, rows, loaded, collapsed]);
-  const review = useAgentReview(files, allFiles, loaded, scope, root, target, () =>
-    refresh((n) => n + 1),
+  const review = useAgentReview(
+    files,
+    allFiles,
+    loaded,
+    scope,
+    root,
+    target,
+    () => refresh((n) => n + 1),
+    turnId,
   );
   function toggle(key: string) {
     remember();
@@ -228,7 +237,10 @@ export function DiffViewer({
             {count || <MessagesSquare size={13} />}
           </button>
         )}
-        <code data-sign={line?.text[0]}>{cell.text}</code>
+        <code data-sign={line?.text[0]}>
+          {cell.text}
+          {cell.noNewline && <small className="dv-ending">No final newline</small>}
+        </code>
       </div>
     );
   }

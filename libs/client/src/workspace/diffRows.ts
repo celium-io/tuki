@@ -8,14 +8,35 @@ export type DiffSource = {
   verify?: (batch: object) => Promise<{ patch: string }>;
 };
 
+type TurnText = { before?: string | null; after?: string | null };
+
+export async function turnPatch(file: TurnText) {
+  const { createTwoFilesPatch } = await import("diff");
+  return createTwoFilesPatch(
+    "Before",
+    "After",
+    file.before ?? "",
+    file.after ?? "",
+    undefined,
+    undefined,
+    {
+      timeout: 60,
+      maxEditLength: 600,
+      headerOptions: {
+        includeIndex: false,
+        includeUnderline: false,
+        includeFileHeaders: false,
+      },
+    },
+  );
+}
+
 // Turn selection and snapshot reads belong to the checkpoint owner. Compare
 // only files entering the viewport, or explicitly included in a review.
 export function turnDiffSources(
   revision: string,
   changes: readonly { path: string }[],
-  compare: (
-    path: string,
-  ) => Promise<{ path: string; before?: string | null; after?: string | null; binary: boolean }>,
+  compare: (path: string) => Promise<TurnText & { path: string; binary: boolean }>,
 ): DiffSource[] {
   return changes.map(({ path }) => ({
     path,
@@ -23,33 +44,25 @@ export function turnDiffSources(
     async load() {
       const file = await compare(path);
       if (file.path !== path || file.binary) throw Error("Comparison unavailable.");
-      const { createTwoFilesPatch } = await import("diff");
-      const patch = createTwoFilesPatch(
-        "Before",
-        "After",
-        file.before ?? "",
-        file.after ?? "",
-        undefined,
-        undefined,
-        {
-          timeout: 60,
-          maxEditLength: 600,
-          headerOptions: {
-            includeIndex: false,
-            includeUnderline: false,
-            includeFileHeaders: false,
-          },
-        },
-      );
+      const patch = await turnPatch(file);
       if (patch === undefined) throw Error("Comparison too large.");
       return { patch };
     },
   }));
 }
 
-export type Cell = { text: string; number?: number; change?: ChangedLine };
+export type Cell = { text: string; number?: number; change?: ChangedLine; noNewline?: boolean };
 export type Row = { key: number; left?: Cell; right?: Cell; hidden?: number };
 export type ParsedPatch = ReturnType<typeof parsePatch>;
+
+export function untrackedPatch(text: string) {
+  if (!text) return "";
+  const lines = text.replace(/\n$/, "").split("\n");
+  const marker = text.endsWith("\n") ? "" : "\n\\ No newline at end of file";
+  return (
+    "@@ -0,0 +1," + lines.length + " @@\n" + lines.map((line) => "+" + line).join("\n") + marker
+  );
+}
 
 export function parsePatch(patch: string) {
   const text = compactPatch(patch);
@@ -67,7 +80,19 @@ export function parsePatch(patch: string) {
 
 // Pair runs only within a single hunk. The source line is retained verbatim
 // even when a different layout folds the pair into a single display row.
-export function displayRows(cells: Cell[], split: boolean, hideSpace: boolean): Row[] {
+export function displayRows(source: Cell[], split: boolean, hideSpace: boolean): Row[] {
+  // A missing newline belongs to the preceding side. Keep the original patch
+  // rows for review anchors and attach markers before pairing or folding.
+  let cells = source;
+  if ((split || hideSpace) && source.some((cell) => cell.text.startsWith("\\"))) {
+    cells = [];
+    for (const cell of source) {
+      const previous = cells.at(-1);
+      if (previous?.change && cell.text === "\\ No newline at end of file") {
+        cells[cells.length - 1] = { ...previous, noNewline: true };
+      } else cells.push(cell);
+    }
+  }
   const rows: Row[] = [];
   const space = (text: string) =>
     text
@@ -88,9 +113,10 @@ export function displayRows(cells: Cell[], split: boolean, hideSpace: boolean): 
     if (
       hideSpace &&
       removed === added &&
-      cells
-        .slice(start, middle)
-        .every((cell, j) => space(cell.text) === space(cells[middle + j]!.text))
+      cells.slice(start, middle).every((cell, j) => {
+        const other = cells[middle + j]!;
+        return cell.noNewline === other.noNewline && space(cell.text) === space(other.text);
+      })
     ) {
       rows.push({ key: start, hidden: removed });
     } else if (split) {

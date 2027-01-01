@@ -41,6 +41,7 @@ export function useAgentReview(
   root: string,
   target: RepositoryTarget | undefined,
   refresh: () => void,
+  turnId?: string,
 ) {
   const host = useHost();
   const threadId = useChats((s) => s.selected);
@@ -52,11 +53,12 @@ export function useAgentReview(
   const [focus, setFocus] = useState("");
   const [instructions, setInstructions] = useState("");
   const [side, setSide] = useState(true);
-  const [mode, setMode] = useState("all");
+  // A turn can contain untracked files and edits made outside the agent.
+  const [mode, setMode] = useState(turnId ? "files" : "all");
   const [selected, setSelected] = useState(new Set<string>());
   const [lines, setLines] = useState(new Map<string, Map<number, ChangedLine>>());
   const [active = [], saveFindings, readFindings] = useFindings(
-    JSON.stringify([threadId, root, target?.id, scope]),
+    JSON.stringify([threadId, root, target?.id, scope, turnId]),
   );
   const [pending, setPending] = useState<Action>();
   const [message, setMessage] = useState("");
@@ -360,10 +362,12 @@ export function useAgentReview(
             <label>
               What to review
               <select value={mode} onChange={(e) => setMode(e.target.value)}>
-                <option value="all">
-                  All tracked changes ({files.filter((f) => f.revision !== "untracked").length}{" "}
-                  files)
-                </option>
+                {!turnId && (
+                  <option value="all">
+                    All tracked changes ({files.filter((f) => f.revision !== "untracked").length}{" "}
+                    files)
+                  </option>
+                )}
                 <option value="files">Selected files</option>
                 <option value="lines">Selected lines</option>
               </select>

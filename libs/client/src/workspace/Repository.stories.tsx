@@ -1,9 +1,12 @@
 import { Conflicts } from "./Conflicts";
 import { expect, fn, waitFor, within } from "storybook/test";
 import { HostContext, localHost } from "../host/host";
+import { localCapabilities } from "../platform/platform";
 import type { ConflictPreview, RepositoryInfo, WorkspaceCommand } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { BranchHistory } from "./BranchHistory";
+import { ChangeScopes } from "./ChangeScopes";
+import { TurnChanges } from "./TurnChanges";
 import { Repository } from "./Repository";
 import "./workspace.css";
 
@@ -19,6 +22,27 @@ const info: RepositoryInfo = {
   remotes: [{ name: "origin", fetch: address, push: address }],
 };
 const request = fn(async (command: WorkspaceCommand) => {
+  if (command.type === "codeCheckpoints") {
+    if (command.action.type === "turn")
+      return {
+        changes: [{ path: "routes.txt", created: false, deleted: false }],
+        undo: [],
+        interrupted: false,
+      };
+    if (command.action.type === "compare")
+      return {
+        path: command.action.path,
+        before: "Park\n",
+        after: "Lake\n",
+        beforeSize: 5,
+        afterSize: 5,
+        beforeMode: 0,
+        afterMode: 0,
+        binary: false,
+        lineEndings: null,
+      };
+    return null;
+  }
   if (command.type !== "repository") return;
   if (command.action.type === "inspect") return info;
   if (command.action.type === "conflictPreview") {
@@ -61,7 +85,7 @@ const meta = preview.meta({
   beforeEach() {
     const previous = window.tuki;
     request.mockReset();
-    Object.assign(window, { tuki: { remote: { request } } });
+    Object.assign(window, { tuki: { remote: { request }, capabilities: localCapabilities } });
     return () => {
       Object.assign(window, { tuki: previous });
     };
@@ -233,6 +257,68 @@ export const CloneIntoFolder = meta.story({
       type: "repository",
       root,
       action: { type: "clone", url: address, folder: "example", job: expect.any(String) },
+    });
+  },
+});
+
+export const SwitchScopes = meta.story({
+  beforeEach() {
+    Object.assign(window.tuki, { capabilities: localCapabilities });
+  },
+  render: () => (
+    <div style={{ width: "min(420px, 100%)", height: 450 }}>
+      <ChangeScopes root={root} threadId="trails" picker={null}>
+        <p>Working changes</p>
+      </ChangeScopes>
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const scope = canvas.getByRole("combobox", { name: "Change scope" });
+    await expect(scope).toHaveValue("uncommitted");
+    await expect(canvas.getByText("Working changes")).toBeVisible();
+    await userEvent.selectOptions(scope, "turn");
+    await expect(canvas.getByText("This turn snapshot is unavailable.")).toBeVisible();
+    await expect(canvas.queryByText("Working changes")).toBeNull();
+    await userEvent.selectOptions(scope, "branch");
+    await expect(await canvas.findByRole("button", { name: "routes.txt" })).toBeVisible();
+    await expect(canvas.getByRole("combobox", { name: "Compare with" })).toHaveValue(
+      "refs/remotes/origin/main",
+    );
+    await userEvent.selectOptions(scope, "commit");
+    await userEvent.click(await canvas.findByRole("button", { name: /Add the lake path/ }));
+    await expect(await canvas.findByRole("button", { name: "Back to commits" })).toBeVisible();
+    await expect(canvas.queryByRole("combobox", { name: "Compare with" })).toBeNull();
+    await expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "repository",
+        root,
+        action: expect.objectContaining({ type: "history", source: null, commit: "ab457ca" }),
+      }),
+    );
+  },
+});
+
+export const LastTurn = meta.story({
+  render: () => (
+    <div className="ws-scope-body" style={{ width: "min(420px, 100%)", height: 450 }}>
+      <TurnChanges root={root} threadId="trails" id="trail-turn" />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "View all diffs" }));
+    const lines = canvas.getByRole("region", { name: "Changed lines" });
+    await expect(await canvas.findByText("+Lake")).toBeVisible();
+    await expect(lines).toHaveTextContent("-Park");
+    await userEvent.click(canvas.getByRole("button", { name: "Back to changes" }));
+    await userEvent.click(await canvas.findByRole("button", { name: /routes.txt Edited/ }));
+    const diff = await canvas.findByLabelText("Changes to routes.txt");
+    await expect(diff).toHaveTextContent("-Park");
+    await expect(diff).toHaveTextContent("+Lake");
+    await expect(request).toHaveBeenCalledWith({
+      type: "codeCheckpoints",
+      root,
+      threadId: "trails",
+      action: { type: "compare", id: "trail-turn", path: "routes.txt" },
     });
   },
 });

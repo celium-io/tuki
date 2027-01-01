@@ -9,6 +9,12 @@
   font-size: 13px;
   container-type: inline-size;
 }
+.ws-scope-body:has(> .diff-viewer) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.ws-scope-body .ws-history .diff-viewer,
 .dialog .diff-viewer {
   height: min(62dvh, 680px);
   flex: none;
@@ -169,6 +175,11 @@
   font: inherit;
   tab-size: 4;
   white-space: pre;
+}
+.dv-ending {
+  display: block;
+  color: var(--muted);
+  white-space: normal;
 }
 .dv-content[data-wrap="true"] .dv-cell code {
   white-space: pre-wrap;

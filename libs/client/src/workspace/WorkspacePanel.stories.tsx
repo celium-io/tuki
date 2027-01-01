@@ -912,7 +912,13 @@ export const CommitFailed = meta.story({
     );
     await expect(await canvas.findByRole("alert")).toHaveTextContent("The staged files changed.");
     await userEvent.click(canvas.getByText("Show output"));
-    await expect(canvas.getByText(/unexpected character/)).toBeVisible();
+    const output = canvas.getByText(/unexpected character/);
+    await expect(output).toBeVisible();
+    const line = document.createRange();
+    line.selectNodeContents(output);
+    await expect(line.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      canvas.getByRole("alert").getBoundingClientRect().bottom,
+    );
     await expect(git).toHaveBeenLastCalledWith(
       root,
       { type: "commit", message: "Update paths", snapshot, job: expect.any(String) },
@@ -920,7 +926,19 @@ export const CommitFailed = meta.story({
     );
     await expect(message).toHaveValue("Update paths");
     await expect(canvas.getByRole("button", { name: "Unstage routes.txt" })).toBeEnabled();
-    await expect(canvas.getByRole("button", { name: "Stage plan.txt" })).toBeEnabled();
+    const stage = canvas.getByRole("button", { name: "Stage plan.txt" });
+    await expect(stage).toBeEnabled();
+    stage.focus();
+    await expect(stage).toHaveFocus();
+    const row = stage.getBoundingClientRect();
+    for (const region of [
+      stage.closest(".ws-list")!,
+      canvas.getByRole("region", { name: "Git changes" }),
+    ]) {
+      const bounds = region.getBoundingClientRect();
+      await expect(row.top).toBeGreaterThanOrEqual(bounds.top);
+      await expect(row.bottom).toBeLessThanOrEqual(bounds.bottom);
+    }
   },
 });
 

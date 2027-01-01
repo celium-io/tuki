@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { defaults, readBindings, shortcutIndex, reservedFor, bindingKey } from "./keys.ts";
+
+test("the same physical keys resolve in the workspace and a focused page", () => {
+  const resolve = shortcutIndex(defaults);
+  assert.equal(resolve("KeyB", true, false, false), "sidebar");
+  assert.equal(resolve("KeyB", true, false, true), "browser");
+  assert.equal(resolve("KeyD", true, false, true), "dictate");
+  assert.equal(resolve("KeyD", true, false, false), undefined);
+  assert.equal(resolve("Digit1", false, true, false), undefined);
+  assert.equal(resolve("KeyB", true, true, false), undefined);
+  assert.equal(bindingKey("Comma", true, false, false), "Ctrl+,");
+  assert.equal(bindingKey("Slash", true, false, false), "Ctrl+/");
+  assert.equal(bindingKey("Space", true, false, false), undefined);
+});
+
+test("remapping both halves of a swap never leaves a second owner", () => {
+  const next = readBindings({ search: defaults.files, files: defaults.search, sidebar: "" });
+  const resolve = shortcutIndex(next);
+  assert.equal(resolve("KeyE", true, false, true), "search");
+  assert.equal(resolve("KeyK", true, false, false), "files");
+  assert.equal(resolve("KeyB", true, false, false), undefined);
+  assert.deepEqual(readBindings(JSON.parse(JSON.stringify(next))), next);
+  for (const bad of [
+    { files: defaults.search },
+    { search: 1 },
+    { files: "Ctrl+C" },
+    { settings: "Ctrl+Alt+Q" },
+    { tab: "X" },
+  ]) {
+    assert.equal(readBindings(bad), defaults);
+  }
+  for (const key of Object.values(defaults)) assert.equal(reservedFor(key), undefined);
+  assert.equal(reservedFor("Ctrl+C"), "Copy or interrupt");
+  assert.equal(reservedFor("Ctrl+0"), "Reset zoom");
+  assert.equal(reservedFor("Ctrl+Shift+0"), "Reset zoom");
+});

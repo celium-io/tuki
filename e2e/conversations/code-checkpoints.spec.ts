@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { peer } from "@tuki/testing/paths";
+import { appPeer, peer } from "@tuki/testing/paths";
 import { startAgent, test } from "../fixtures/scripted-workspace.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -30,6 +30,104 @@ async function trackedRoutes(page: Page, before: string) {
 }
 
 for (const client of ["Electron", "web"]) {
+  test(
+    client + " opens a frozen shell turn from the reply count",
+    async ({ workspace, page: web }, info) => {
+      const target = { file: "garden.txt", revision: "Last turn", line: 1 };
+      const expected = [
+        { ...target, side: "removed", text: "Mint" },
+        { ...target, side: "added", text: "Rosemary" },
+      ];
+      const desktop = await workspace.open(peer, {
+        TUKI_TEST_APP_COMMAND: JSON.stringify([
+          process.execPath,
+          appPeer,
+          "--expect-lines",
+          JSON.stringify(expected),
+        ]),
+      });
+      const page = client === "Electron" ? desktop : web;
+      const { root, git, other } = await trackedRoutes(page, "Home\n");
+      await writeFile(join(root, "garden.txt"), "Mint");
+      await writeFile(join(root, "old.txt"), "Old");
+      await writeFile(join(root, ".gitignore"), "ignored.txt\n");
+      git("switch", "-qc", "garden");
+      git("add", "garden.txt", "old.txt", ".gitignore");
+      git(
+        "-c",
+        "user.name=Example",
+        "-c",
+        "user.email=dev@example.com",
+        "commit",
+        "-qm",
+        "Plant herbs",
+      );
+      await writeFile(other, "Keep my edit.");
+      await startAgent(page);
+      const message = page.getByRole("textbox", { name: "Message", exact: true });
+      await message.fill("Run garden cleanup");
+      await message.press("Enter");
+      await button(page, "Review changes (3 files)").click();
+      const scope = page.getByRole("combobox", { name: "Change scope" });
+      await expect(scope).toHaveValue("turn");
+      const panel = page.getByRole("region", { name: "Git changes" });
+      await expect(panel.locator(".ws-turn-file")).toHaveCount(3);
+      await expect(panel).not.toContainText("guide.txt");
+      await panel.getByRole("button", { name: /garden.txt Edited/ }).click();
+      await expect(panel.getByLabel("Changes to garden.txt")).toContainText("+Rosemary");
+      await panel.screenshot({ path: info.outputPath("last-turn.png") });
+      await writeFile(join(root, "garden.txt"), "Later working edit");
+      await button(page, "View all diffs").click();
+      const turn = panel.getByRole("region", { name: "Last turn changes" });
+      const lines = turn.getByRole("region", { name: "Changed lines" });
+      await expect(lines).toContainText("+Rosemary");
+      await expect(lines).toContainText("+New");
+      await expect(lines).toContainText("-Old");
+      await expect(lines).not.toContainText("Later working edit");
+      await expect(lines).not.toContainText("guide.txt");
+      await button(page, "Split").click();
+      await expect(lines).toContainText("-Mint");
+      await expect(lines).toContainText("+Rosemary");
+      await expect(lines.locator(".dv-line").filter({ hasText: "-Mint" })).toContainText(
+        "+Rosemary",
+      );
+      await panel.screenshot({ path: info.outputPath("turn-diffs.png") });
+      await button(page, "Review with agent").click();
+      await expect(turn.getByLabel("What to review")).toHaveValue("files");
+      await expect(turn.getByRole("option", { name: /All tracked/ })).toHaveCount(0);
+      await expect(turn.getByLabel(/new.txt · Last turn/)).not.toBeChecked();
+      await turn.getByLabel(/garden.txt · Last turn/).check();
+      await expect(turn.getByRole("checkbox", { name: /Test assistant/ })).toBeChecked();
+      await button(page, "Start review").click();
+      await expect(turn.locator(".dv-finding")).toContainText("Test assistant");
+      await button(page, "Back to changes").click();
+      await expect(panel.getByLabel("Changes to garden.txt")).toContainText("+Rosemary");
+      await scope.selectOption("branch");
+      await expect(panel).toContainText("Changes on garden since it split from main.");
+      await expect(panel).toContainText("Changed files (3)");
+      await scope.selectOption("commit");
+      await panel.getByRole("button", { name: /Plant herbs/ }).click();
+      await expect(panel).toContainText("Changed files (3)");
+      await scope.selectOption("uncommitted");
+      await expect(button(page, "Stage guide.txt")).toBeVisible();
+      await expect(page.locator(".ws-panel")).toHaveCount(1);
+      if (client === "web") {
+        await scope.selectOption("turn");
+        await expect(panel.locator(".ws-turn-file")).toHaveCount(3);
+        await button(page, "View all diffs").click();
+        for (const width of [390, 1280]) {
+          await page.setViewportSize({ width, height: 800 });
+          await expect(turn.locator(".dv-finding")).toHaveCount(1);
+          await expect(lines).toContainText("+Rosemary");
+          await expect
+            .poll(() => panel.evaluate((e) => e.scrollWidth - e.clientWidth))
+            .toBeLessThanOrEqual(1);
+          await panel.screenshot({ path: info.outputPath("turn-" + width + ".png") });
+        }
+      }
+    },
+  );
+
   test(
     client + " previews an agent edit before restoring one file",
     async ({ workspace, page: web }) => {

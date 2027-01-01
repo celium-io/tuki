@@ -99,6 +99,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       );
     } else if (reviewing) {
       const { lines } = JSON.parse(text);
+      if (process.argv[2] === "--expect-lines")
+        assert.deepEqual(lines, JSON.parse(process.argv[3]!));
       const { file, revision, side, line } = lines.find(
         (l: { side: string }) => l.side !== "context",
       );

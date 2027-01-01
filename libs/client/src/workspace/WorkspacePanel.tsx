@@ -26,6 +26,7 @@ import { useChats } from "../chat/store";
 import { editSource, useCommitDraft } from "../host/UnsavedEdits";
 import type { Change, GitAction, WorkspaceQuery } from "../platform/workspace";
 import { Commit, StageButton } from "./SourceControl";
+import { ChangeScopes } from "./ChangeScopes";
 import { CodeCheckpoints } from "./CodeCheckpoints";
 import { GitHelp } from "./GitHelp";
 import { Repository } from "./Repository";
@@ -35,6 +36,7 @@ import type { RepositoryTarget } from "@tuki/protocol";
 import { closeFile, fileLocation, openFile, restoreFiles, saveFiles } from "./fileTabs";
 import { useDiffReview } from "./DiffReview";
 import { DiffViewer } from "./DiffViewer";
+import { untrackedPatch } from "./diffRows";
 import { canReview, groupChanges, reviewOrder } from "./diffProgress";
 import { useDiffProgress } from "./useDiffProgress";
 import { revealTab } from "../revealTab";
@@ -44,6 +46,7 @@ export interface WorkspacePanelProps {
   root: string;
   tab: "files" | "changes";
   initialPath?: string;
+  initialTurn?: string;
   chooseHtml?: boolean;
   onRunProject?: () => void;
   onPreview?: (html: string, path: string) => void;
@@ -63,8 +66,9 @@ function Repositories(props: WorkspacePanelProps) {
   const [target, setTarget] = useState<RepositoryTarget>();
   const repo = target?.threadId === threadId ? tracked?.find((r) => r.id === target.id) : undefined;
   return (
-    <Changes
-      {...props}
+    <ChangeScopes
+      threadId={threadId}
+      initialTurn={props.initialTurn}
       key={JSON.stringify([threadId, repo?.id, repo?.path ?? props.root])}
       root={repo?.path ?? props.root}
       repository={repo ? target : undefined}
@@ -86,7 +90,9 @@ function Repositories(props: WorkspacePanelProps) {
           </select>
         )
       }
-    />
+    >
+      <Changes {...props} root={repo?.path ?? props.root} repository={repo ? target : undefined} />
+    </ChangeScopes>
   );
 }
 
@@ -453,10 +459,8 @@ function Files(props: WorkspacePanelProps) {
   );
 }
 
-function Changes(
-  props: WorkspacePanelProps & { repository?: RepositoryTarget; picker: React.ReactNode },
-) {
-  const { root, repository, picker } = props;
+function Changes(props: WorkspacePanelProps & { repository?: RepositoryTarget }) {
+  const { root, repository } = props;
   const host = useHost();
   const { manageHost, browseProject, editRepository } = host.platform.capabilities;
   const threadId = useChats((s) => s.selected);
@@ -613,12 +617,7 @@ function Changes(
           );
           if (page.type !== "document" || page.path !== path || page.comparison || page.warning)
             throw Error();
-          let patch = page.text;
-          if (revision === "untracked" && patch) {
-            const lines = patch.replace(/\n$/, "").split("\n");
-            patch =
-              "@@ -0,0 +1," + lines.length + " @@\n" + lines.map((text) => "+" + text).join("\n");
-          }
+          const patch = revision === "untracked" ? untrackedPatch(page.text) : page.text;
           return { patch, version: page.version };
         },
       })),
@@ -738,8 +737,12 @@ function Changes(
 
   const doc = useDocument(workspace, props, undefined, review.comment);
   return (
-    <section className="ws-panel" aria-label="Git changes" ref={review.panel} tabIndex={-1}>
-      {picker}
+    <section
+      className={manageHost ? "ws-uncommitted" : "ws-panel"}
+      aria-label="Git changes"
+      ref={review.panel}
+      tabIndex={-1}
+    >
       {doc.preview}
       {dialog}
       {job.controls}

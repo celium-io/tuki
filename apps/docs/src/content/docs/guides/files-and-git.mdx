@@ -9,11 +9,17 @@ Press **Ctrl+Shift+G** to open **Changes** in a [project](/guides/projects). If 
 
 ## Read each change
 
+On the host, choose the file count beneath a reply to open **Last turn**. It includes shell edits and can include concurrent edits. Earlier changes and later pulls stay separate. [Snapshot limits](/reference/configuration#turn-snapshots) apply. **Uncommitted** shows current changes. **Branch** compares commits since the branches split. **Commit** compares one commit with its first parent.
+
+<GuideShot src="/images/last-turn.png" width={537} height={456} alt="Last turn shows garden.txt edited, new.txt created and old.txt deleted. The selected diff replaces Mint with Rosemary." />
+
 Choose **View all diffs**. Jump with **Files**, collapse file headings or [review with an agent](/guides/reviews#review-with-an-agent). **Split** compares sides, **Wrap** fits long lines and **Hide whitespace** folds spacing changes.
 
 <GuideShot src="/images/unified-diff.png" width={940} height={520} alt="Split view shows the old and new route on the same row, followed by the next changed file." />
 
-Check **Viewed** after reading. Edits reset it. **Next unread** and progress count openable files matching **Filter changes**. Clear the filter for overall progress. Unavailable comparisons stay unread. Check both versions externally.
+**Last turn** keeps the captured versions even if you edit a file later. Select the files or lines to share with a reviewer. Choose **Back to changes** to inspect one file, including its size and permissions.
+
+In **Uncommitted**, check **Viewed** after reading. Edits reset it. **Next unread** and progress count openable files matching **Filter changes**. Clear the filter for overall progress. Unavailable comparisons stay unread. Check both versions externally.
 
 <GuideShot src="/images/review-progress.png" width={860} height={460} alt="Viewed is checked on the working diff for routes.txt. One of three diffs is viewed and Next unread is available." />
 
@@ -27,7 +33,7 @@ Marks stay on this device. Open one file for **Show Git headers**.
 
 <GuideShot src="/images/diff-comment.png" width={860} height={490} alt="A filled bubble marks the added line with feedback. Review comments shows one note." />
 
-The draft, comments, quoted lines and file details share a 32,000-byte limit. Some characters use several bytes. If you go over, Tuki keeps the full text so you can shorten it. If the quoted line alone is too long, copy your note into the draft and mention the file and line number.
+Drafts, comments, quoted lines and file details share 32,000 bytes. Some characters use multiple bytes. Shorten oversized drafts or copy long quotes into your draft with the file and line number.
 
 <GuideShot src="/images/diff-limit.png" width={440} height={334} alt="Review comments shows a message 73 bytes over the limit. Add to draft is disabled." />
 
@@ -41,23 +47,23 @@ Choose the undo arrow beside a file under **Changes** or **Untracked**, check th
 
 <GuideShot src="/images/discard-file.png" width={952} height={448} alt="Discard changes explains that routes.txt will go to Trash and its staged version will return." />
 
-A tracked file goes back to its staged version, or to the last commit if nothing is staged. The version you discarded goes to Trash or the Recycle Bin. For an untracked file, that's the only copy. Recover it under a different name to keep both versions.
+Tracked files return to the staged version or last commit. Recover discarded work from Trash or the Recycle Bin under another name. For untracked files, that’s your only copy.
 
 ## Restore one agent edit
 
-If added and removed lines look identical, check the approval or restore preview for **Line endings only**. **CRLF → LF** means each line break loses its carriage return.
+Check **Line endings only** for invisible changes. **CRLF → LF** removes carriage returns.
 
-To undo a single agent edit, open the thread that made it, select its folder in **Changes** and choose **Code checkpoints** (the history icon). **Preview** shows what will change, and **Restore file** replaces only that file.
+For a single approved edit, open **Code checkpoints** (history icon) in the original thread’s folder. Choose **Preview**, then **Restore file**.
 
-If Tuki can't compare the files line by line, **Preview** shows both versions in full. Compare **Current file** with **After restore**. Choose **Cancel** to keep the current file.
+If the diff is unavailable, compare **Current file** and **After restore**. **Cancel** keeps your file.
 
 <GuideShot src="/images/code-checkpoint.png" width={1012} height={748} alt="The restore preview removes Garden and puts Lake back in routes.txt." />
 
-**Don't rely on checkpoints as a backup.** They last until the server stops and cover the latest edit to up to eight files. The agent must ask Tuki to replace a tracked text file up to 64 KiB. Direct edits, shell commands and new files never create checkpoints. If you change or stage the file or switch branches, Tuki can refuse to restore it.
+**Code checkpoints** keep the last approved replacement for up to eight tracked text files (64 KiB each) until the server stops.
 
 ## Commit a reviewed change
 
-1. **+** stages a file. **−** unstages it without losing edits. **Stage all** includes untracked and filtered-out files. If a file changed, Tuki stops the batch. Review it before retrying.
+1. **+** stages, **−** unstages. **Stage all** includes untracked and filtered files. If files change, review before retrying.
 2. [Run your tests](/guides/terminal).
 3. Enter a **Commit message** and choose **Commit staged**. Check the branch and files, then choose **Confirm commit**.
 

@@ -11,19 +11,30 @@ export function BranchHistory({
   info,
   start,
   merge,
+  scope,
 }: {
   root: string;
   target?: RepositoryTarget;
   info: RepositoryInfo;
   start?: string;
-  merge: (source: string, label: string) => void;
+  scope?: "branch" | "commit";
+  merge?: (source: string, label: string) => void;
 }) {
   const host = useHost();
   const branches = [
     ...info.branches.filter((b) => b !== info.branch).map((b) => ["refs/heads/" + b, b] as const),
     ...info.tracking.map((b) => ["refs/remotes/" + b, b + " (remote)"] as const),
   ];
-  const [source, setSource] = useState(start ?? "");
+  const [source, setSource] = useState(
+    start ??
+      (scope === "branch"
+        ? (branches.find(
+            ([ref]) => ref === "refs/remotes/origin/main" || ref === "refs/heads/main",
+          )?.[0] ??
+          branches[0]?.[0] ??
+          "")
+        : ""),
+  );
   const [incoming, setIncoming] = useState(!!start);
   const [skip, setSkip] = useState(0);
   const [commit, setCommit] = useState<string>();
@@ -108,31 +119,36 @@ export function BranchHistory({
       <strong>
         {current} · {info.head.slice(0, 10)}
       </strong>
-      <label>
-        Compare with
-        <select value={source} onChange={(e) => select(e.target.value, false)}>
-          <option value="">All commits on {current}</option>
-          {branches.map(([ref, name]) => (
-            <option key={ref} value={ref}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
+      {scope !== "commit" && (
+        <label>
+          Compare with
+          <select value={source} onChange={(e) => select(e.target.value, false)}>
+            {scope !== "branch" && <option value="">All commits on {current}</option>}
+            {branches.map(([ref, name]) => (
+              <option key={ref} value={ref}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {scope === "branch" && !selected && <p>No other branches available.</p>}
       {selected && (
         <>
-          <div className="row">
-            {[false, true].map((direction) => (
-              <button
-                key={String(direction)}
-                className="soft-btn"
-                aria-pressed={direction === incoming}
-                onClick={() => select(source, direction)}
-              >
-                {direction ? "Incoming" : "On this branch"}
-              </button>
-            ))}
-          </div>
+          {!scope && (
+            <div className="row">
+              {[false, true].map((direction) => (
+                <button
+                  key={String(direction)}
+                  className="soft-btn"
+                  aria-pressed={direction === incoming}
+                  onClick={() => select(source, direction)}
+                >
+                  {direction ? "Incoming" : "On this branch"}
+                </button>
+              ))}
+            </div>
+          )}
           <p>
             Changes on <strong>{incoming ? selected[1] : current}</strong> since it split from{" "}
             {incoming ? current : selected[1]}.
@@ -156,7 +172,7 @@ export function BranchHistory({
         <p role="status">Reading commits…</p>
       ) : (
         <>
-          {!commit && selected && incoming && !!result.commits.length && (
+          {merge && !commit && selected && incoming && !!result.commits.length && (
             <>
               <button
                 className="primary-btn"
@@ -168,7 +184,7 @@ export function BranchHistory({
               {info.dirty && <p>Commit local changes or move them out of this checkout first.</p>}
             </>
           )}
-          {commit ? (
+          {scope === "branch" ? null : commit ? (
             <>
               <button
                 className="soft-btn"

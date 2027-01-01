@@ -35,6 +35,14 @@ export const checkpoints: MutationSuite = {
   name: "checkpoints",
   client: [
     {
+      spec: "apps/server/tests/integration/projects/turn-snapshots.test.ts",
+      file: "runtime/workspace/turns/restore.rs",
+      from: "r.owns(viewer, &preview, &key.id) && r.shown == r.pending.len()",
+      to: "r.token == preview && r.shown == r.pending.len()",
+      pattern: "^restore a reviewed subset or all shell edits",
+      messages: ["Reject a different viewer's preview"],
+    },
+    {
       spec: "apps/server/tests/integration/projects/code-checkpoints.test.ts",
       file: "runtime/workspace/checkpoints.rs",
       from: "if preview != edit.preview {",
@@ -43,7 +51,12 @@ export const checkpoints: MutationSuite = {
       messages: ["Reject an unrelated preview before replacing the file"],
     },
   ],
-  dependencies: ["apps/server/src/runtime/workspace/document.rs"],
+  dependencies: [
+    "apps/server/src/runtime/workspace/document.rs",
+    "apps/server/src/runtime/workspace/turns.rs",
+    "apps/server/src/runtime/workspace/turns/storage.rs",
+    "apps/server/src/runtime/conversations/lifecycle.rs",
+  ],
 };
 
 const githubClientTest = "apps/server/tests/integration/projects/github.test.ts";
