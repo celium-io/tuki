@@ -5,7 +5,7 @@ import { useChats, useChatActions } from "../chat/store";
 import { controlKey } from "../platform/keys";
 import { useProjectLabel } from "../preferences/store";
 
-function useThreadVisibility(mainId: string | null, sideId: string | null) {
+function useThreadVisibility(mainId: string | null, sideId: string | null, otherSide?: string) {
   const host = useHost();
   const canReport = useChats((s) => s.supportsVisibility && !s.disconnected);
   useEffect(() => {
@@ -17,13 +17,14 @@ function useThreadVisibility(mainId: string | null, sideId: string | null) {
           type: "visibleThreads",
           main: visible ? mainId : null,
           side: visible ? sideId : null,
+          ...(visible && otherSide ? { otherSide } : {}),
         })
         .catch(host.report);
     }
     reportVisibility();
     document.addEventListener("visibilitychange", reportVisibility);
     return () => document.removeEventListener("visibilitychange", reportVisibility);
-  }, [host, canReport, mainId, sideId]);
+  }, [host, canReport, mainId, sideId, otherSide]);
   // Switching hosts leaves the old connection alive for sidebar updates.
   useEffect(
     () => () => {
@@ -41,13 +42,14 @@ export function useThreadVisits(
   visible: boolean,
   onOpen: (id: string) => void,
   sideId: string | null = null,
+  otherSide?: string,
 ) {
   const host = useHost();
   const { visit, choices, navigating } = visits(host);
   const { selectThread, onNavigate } = useChatActions();
   const selected = useChats((s) => s.selected);
   const ready = useChats((s) => !!s.chats[s.selected] && !s.disconnected);
-  useThreadVisibility(visible && ready ? selected : null, sideId);
+  useThreadVisibility(visible && ready ? selected : null, sideId, otherSide);
   const transient = useChats((s) => s.threads[s.selected]?.transient);
   const label = useProjectLabel(host.platform.phone ? "compact" : "name");
   useLayoutEffect(() => onNavigate(navigating), [onNavigate, navigating]);

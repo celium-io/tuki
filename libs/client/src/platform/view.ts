@@ -15,6 +15,7 @@ export interface ChatView extends ChatPatch<Entry> {
 export type View = WorkspaceUpdate<Entry>["view"] &
   ChatView & {
     side?: ChatView;
+    otherSide?: ChatView;
     threads?: Record<string, Thread | null>;
     preferences?: Preferences;
     agents?: InstalledAgent[];

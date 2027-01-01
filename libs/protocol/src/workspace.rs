@@ -345,9 +345,13 @@ pub enum WorkspaceCommand {
     VisibleThreads {
         main: Option<String>,
         side: Option<String>,
+        #[ts(optional)]
+        other_side: Option<String>,
     },
     WatchThread {
         thread_id: Option<String>,
+        #[ts(optional)]
+        other_thread_id: Option<String>,
     },
     ThreadImpact {
         thread_id: String,

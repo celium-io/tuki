@@ -287,7 +287,7 @@ async fn selected_details_follow_access_even_when_metadata_stays_the_same() {
             .get("excerpt")
             .is_none()
     );
-    local.watching = Some("0".into());
+    local.watching[0] = Some("0".into());
     let watching = hub.view(&mut local).await;
     assert!(
         watching

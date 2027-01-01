@@ -239,3 +239,69 @@ test("a long active title fits between neighboring tabs and desktop window contr
       .toBe(true);
   }
 });
+
+test("two side chats keep independent live replies, drafts and focus on reconnect", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const right = page.locator('[data-dock="right"]');
+  const bottom = page.locator('[data-dock="bottom"]');
+  const main = page.getByRole("textbox", { name: "Message", exact: true });
+  const first = bottom.getByRole("textbox", { name: "Side message" });
+  const second = right.getByRole("textbox", { name: "Side message" });
+  await main.fill("Hold my place");
+  await expect(desktop.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
+    "Hold my place",
+  );
+  await page.keyboard.press("Control+Shift+n");
+  await second.fill("Study the coast");
+  await right.getByRole("button", { name: "Tab actions" }).click();
+  await page.getByRole("menuitem", { name: "Move to bottom" }).click();
+  await expect(first).toHaveValue("Study the coast");
+  await page.keyboard.press("Control+Shift+n");
+  await second.fill("Study the hills");
+  await second.press("Enter");
+  await first.press("Enter");
+  await expect(bottom.locator(".message.agent")).toContainText("Study the coast");
+  await expect(right.locator(".message.agent")).toContainText("Study the hills");
+  await expect(first).toHaveValue("");
+  await expect(second).toHaveValue("");
+  await first.fill("Coast notes");
+  await second.fill("Hill notes");
+  await bottom.locator(".message.user").click();
+  await page.keyboard.press("Control+j");
+  await expect(first).toBeFocused();
+  await page.evaluate(() =>
+    localStorage.setItem("tuki.shortcuts", JSON.stringify({ focus: "Ctrl+Shift+X" })),
+  );
+  await page.reload();
+  await expect(first).toHaveValue("Coast notes");
+  await expect(second).toHaveValue("Hill notes");
+  await expect(main).toHaveValue("Hold my place");
+  await expect(desktop.locator(".side-view")).toHaveCount(0);
+  await main.focus();
+  await page.setViewportSize({ width: 390, height: 740 });
+  const visibleSide = page.getByRole("textbox", { name: "Side message" });
+  await expect(visibleSide).toHaveCount(1);
+  await expect(main).toBeHidden();
+  await page.keyboard.press("Control+Shift+y");
+  await expect(page.locator(".side-view:visible [data-model-trigger]")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await page.keyboard.press("Escape");
+  await expect(visibleSide).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(first).toHaveValue("Coast notes");
+  await expect(second).toHaveValue("Hill notes");
+  await right.locator(".message.user").click();
+  await page.keyboard.press("Control+Shift+x");
+  await expect(second).toBeFocused();
+  await bottom.getByRole("button", { name: "Close panel" }).click();
+  await expect(second).toHaveValue("Hill notes");
+  await second.press("Enter");
+  await expect(right.locator(".message.agent").last()).toContainText("Hill notes");
+  await expect(main).toHaveValue("Hold my place");
+});

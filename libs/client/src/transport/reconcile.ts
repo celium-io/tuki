@@ -153,7 +153,7 @@ export function reconcileViews(
       changes.errorSource = undefined;
     }
     const chats: typeof state.chats = {};
-    for (const part of [view, view.side]) {
+    for (const part of [view, view.side, view.otherSide]) {
       if (!part) continue;
       const previous = !initial ? state.chats[part.selected] : undefined;
       const chat = patchChat(previous, part);
@@ -166,7 +166,7 @@ export function reconcileViews(
       }
     }
     changes.chats = chats;
-    if (changes.threads || view.chat || view.side?.chat)
+    if (changes.threads || view.chat || view.side?.chat || view.otherSide?.chat)
       questionDrafts(host).reconcile(changes.threads ?? state.threads, chats);
     host.chats.setState(changes);
     if (

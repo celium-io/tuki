@@ -55,9 +55,9 @@ fn the_cookie_is_private_secure_and_unambiguous() {
 fn thread_control_requires_a_current_view_and_host_admin_is_always_denied() {
     let check = |command| {
         let cmd: Cmd = serde_json::from_value(command).unwrap();
-        allowed("current", Some("watch"), &cmd)
+        allowed("current", [Some("watch"), Some("second")], &cmd)
     };
-    for id in ["current", "watch", "other"] {
+    for id in ["current", "watch", "second", "other"] {
         for action in [
             json!({"type":"respond","requestId":"request","optionId":"allow"}),
             json!({"type":"submit","text":"reply"}),
@@ -132,11 +132,11 @@ fn paired_workspaces_can_stage_one_file_but_bulk_staging_stays_on_the_host() {
         paths: vec!["example.txt".into()],
         versions: vec!["reviewed".into()],
     });
-    assert!(!allowed("current", None, &stage));
-    assert!(!allowed("current", None, &batch));
+    assert!(!allowed("current", [None; 2], &stage));
+    assert!(!allowed("current", [None; 2], &batch));
     for terminal in [false, true] {
-        assert!(workspace_allowed("current", None, terminal, &stage));
-        assert!(!workspace_allowed("current", None, terminal, &batch));
+        assert!(workspace_allowed("current", [None; 2], terminal, &stage));
+        assert!(!workspace_allowed("current", [None; 2], terminal, &batch));
     }
 }
 

@@ -266,18 +266,14 @@ impl Grant {
         {
             return Err("Device management is unavailable through a linked host.".into());
         }
-        if allowed(&viewer.selected, viewer.watching.as_deref(), command) {
+        let watched = viewer.watching.each_ref().map(Option::as_deref);
+        if allowed(&viewer.selected, watched, command) {
             return Ok(());
         }
         let Some(terminal) = self.workspace_terminal else {
             return Err("This action is unavailable on a paired phone.".into());
         };
-        if workspace_allowed(
-            &viewer.selected,
-            viewer.watching.as_deref(),
-            terminal,
-            command,
-        ) {
+        if workspace_allowed(&viewer.selected, watched, terminal, command) {
             return Ok(());
         }
         Err("This action is unavailable in a paired workspace.".into())
@@ -288,7 +284,7 @@ impl Grant {
 // credentials, browser control and automation remain on the host.
 fn workspace_allowed(
     selected: &str,
-    watching: Option<&str>,
+    watching: [Option<&str>; 2],
     terminal: bool,
     command: &Cmd,
 ) -> bool {
@@ -298,7 +294,7 @@ fn workspace_allowed(
             thread_id,
             action:
                 tuki_protocol::BoardAction::Read { .. } | tuki_protocol::BoardAction::Save { .. },
-        } => thread_id == selected || watching == Some(thread_id.as_str()),
+        } => thread_id == selected || watching.contains(&Some(thread_id.as_str())),
         Cmd::ThreadImpact {
             settle: Some(true), ..
         }
@@ -361,14 +357,20 @@ fn workspace_allowed(
 }
 
 // A new local feature must remain local until its phone authority is reviewed.
-pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command: &Cmd) -> bool {
+pub(in crate::runtime) fn allowed(
+    selected: &str,
+    watched: [Option<&str>; 2],
+    command: &Cmd,
+) -> bool {
     use ThreadAction::*;
     match command {
         Cmd::LaunchSuggestion {
             thread_id,
             suggestion,
         } => thread_id == selected && !suggestion.isolated,
-        Cmd::LoadProfile { thread_id, .. } => thread_id == selected || watched == Some(thread_id),
+        Cmd::LoadProfile { thread_id, .. } => {
+            thread_id == selected || watched.contains(&Some(thread_id.as_str()))
+        }
         Cmd::Ping
         | Cmd::Projects
         | Cmd::Agents
@@ -402,7 +404,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         } => thread_id == selected,
         Cmd::Thread {
             thread_id, action, ..
-        } if thread_id == selected || watched == Some(thread_id) => matches!(
+        } if thread_id == selected || watched.contains(&Some(thread_id.as_str())) => matches!(
             action,
             Submit { .. }
                 | Steer { .. }

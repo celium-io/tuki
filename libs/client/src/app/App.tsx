@@ -75,7 +75,7 @@ import {
 } from "./SidePanel";
 import { Timeline, type TranscriptJump } from "../chat/Timeline";
 import { Chat, Terminals } from "./WorkArea";
-import { focusPrompt, preserveNewFocus } from "./focusPrompt";
+import { focusPrompt, preserveNewFocus, sideInputId, visibleComposerButton } from "./focusPrompt";
 import { pressDictation } from "../chat/dictationKey";
 import { Worktrees } from "../projects/Worktrees";
 import { ProjectActions, type ActionTab } from "../projects/ProjectActions";
@@ -299,7 +299,7 @@ function ConnectedWorkspace({
   const size = useSyncExternalStore(subscribeLayout, layoutSize);
   const compact = size === "compact";
   const panel = useSidePanel(selected, compact && !!host.id, compact);
-  const { open: setSide, watching } = panel;
+  const { open: setSide, watching, other } = panel;
   const side = view ? undefined : panel.active;
   const right = view ? undefined : panel.panes.right.active;
   const bottom = view ? undefined : panel.panes.bottom.active;
@@ -337,7 +337,7 @@ function ConnectedWorkspace({
       s.errorSource.parentId === selected &&
       s.errorSource.childId === side,
   );
-  const sideThread = watching ? panel.threads[watching] : undefined;
+  const otherChat = useChats((s) => (other ? s.chats[other] : undefined));
   const sideChat = useChats((s) => (watching ? s.chats[watching] : undefined));
   const [attachTo, setAttachTo] = useState<string>();
   const [fileRequest, setFileRequest] = useState<{
@@ -476,7 +476,7 @@ function ConnectedWorkspace({
   );
   useEffect(() => {
     setFinding(undefined);
-  }, [selected, watching, disconnected]);
+  }, [selected, watching, other, disconnected]);
   useEffect(() => setRemoteThread(undefined), [selected, disconnected, canDispatch]);
   useEffect(() => {
     setShowProjects(false);
@@ -489,8 +489,8 @@ function ConnectedWorkspace({
   }
   const closeSearch = useCallback(() => {
     setFinding(undefined);
-    focusPrompt(finding === watching);
-  }, [finding, watching]);
+    focusPrompt(finding === selected ? undefined : finding);
+  }, [finding, selected]);
   const onFile = useCallback(
     (file?: string, owner?: string, chooseHtml = true) => {
       if (!file) {
@@ -509,6 +509,7 @@ function ConnectedWorkspace({
     (file?: string) => onFile(file, watching ?? undefined),
     [onFile, watching],
   );
+  const onOtherFile = useCallback((file?: string) => onFile(file, other), [onFile, other]);
   const openProject = useCallback(() => {
     const choose = host.platform.chooseFolder;
     if (!choose) return setProjectDialog("open");
@@ -542,6 +543,7 @@ function ConnectedWorkspace({
       if (compact) setSide(undefined, id);
     },
     !page && !view && side && sideChat ? watching : null,
+    !page && !view && otherChat ? other : undefined,
   );
   const { markMain, markSide, bindings } = useWorkspaceShortcuts(
     !!(selection || remoteThread || projectDialog || palette || worktrees || projectActions),
@@ -550,9 +552,13 @@ function ConnectedWorkspace({
       const escape = event?.key === "Escape";
       const phrase = event && phraseSlot(event);
       const pane = target?.closest<HTMLElement>(".side-view");
-      const inSide = !!pane && pane.dataset.active === watching;
-      const focused = inSide ? sideChat : chat;
-      const owner = inSide ? watching : selected;
+      const id =
+        target === document.body
+          ? [watching, other].find((id) => id && sideInputId(id) === lastChat)
+          : pane?.dataset.active;
+      const inSide = !!id && (id === watching || id === other);
+      const focused = inSide ? (id === watching ? sideChat : otherChat) : chat;
+      const owner = inSide ? id : selected;
       if (manageHost && action === "shortcuts") navigate("shortcuts");
       else if (manageHost && action === "settings") navigate("settings");
       else if (manageHost && action === "usage") navigate("usage");
@@ -586,14 +592,7 @@ function ConnectedWorkspace({
         if (!row?.checkVisibility()) return;
         row.click();
       } else if (action === "effort" || action === "approvals") {
-        const picker = [lastChat, "prompt", "side-prompt"]
-          .map((id) =>
-            document
-              .getElementById(id)
-              ?.closest(".composer-area")
-              ?.querySelector<HTMLButtonElement>("[data-model-trigger]"),
-          )
-          .find((button) => button?.checkVisibility());
+        const picker = visibleComposerButton(lastChat, "[data-model-trigger]");
         if (!picker || picker.disabled) return;
         picker.dispatchEvent(new CustomEvent("tuki:choose-option", { detail: action }));
       } else if (action === "open") setPalette("open");
@@ -605,7 +604,7 @@ function ConnectedWorkspace({
       else if (!scratch && action === "changes") toggle("changes");
       else if (manageHost && action === "browser") toggle("browser");
       else if (phrase) return pressPhrase(lastChat, phrase);
-      else if (action === "focus") focusPrompt(inSide);
+      else if (action === "focus") focusPrompt(inSide ? id : undefined);
       else if (action === "dictate") return pressDictation(lastChat, code);
       else if (
         escape &&
@@ -628,7 +627,7 @@ function ConnectedWorkspace({
     const draft = target.draft.replace(/(^|\s)@$/, "$1");
     const space = draft && !/\s$/.test(draft) ? " " : "";
     setDraft(id, draft + space + "@" + JSON.stringify(path) + " ");
-    focusPrompt(id === watching);
+    focusPrompt(id === selected ? undefined : id);
   }
   function exportChat() {
     if (thread)
@@ -646,98 +645,105 @@ function ConnectedWorkspace({
       ? () => setProjectActions({ threadId: selected, root: thread.workspace, launch: true })
       : undefined;
   const showActions = () => setProjectActions({ threadId: selected, root: thread.workspace });
-  const renderPanel = (dock: "right" | "bottom", side: string) => (
-    <div
-      className="side-view"
-      data-dock={dock}
-      data-active={side}
-      onFocusCapture={side === watching ? markSide : undefined}
-      onPointerDownCapture={side === watching ? markSide : undefined}
-    >
-      <PanelTabs panel={panel} dock={dock} />
-      {sideError && panel.shown(dock) && errorStrip}
-      {compact && panel.shown(dock) && <SideChatFeedback panel={panel} />}
-      {side === "details" ? (
-        <ThreadDetails key={selected} panel={panel} />
-      ) : side === "timeline" ? (
-        <Timeline key={selected} threadId={selected} onJump={jumpToEntry} />
-      ) : side === "browser" ? (
-        <Suspense fallback={<p className="ws-message">Opening browser…</p>}>
-          <BrowserPanel
-            key={JSON.stringify([selected, thread.provider, thread.handoffPosition])}
-            project={
-              onRunProject
-                ? { threadId: selected, root: thread.workspace, run: onRunProject }
-                : undefined
-            }
-            session={browserSession}
-            reviewFile={
-              previewFile
-                ? { path: previewFile, open: () => onFile(previewFile, undefined, false) }
-                : undefined
-            }
-            attachments={chat.images}
-            onCapture={(...images) => attachImages(thread, images)}
-            onFeedback={
-              thread.archived || thread.draftGeneration === undefined
-                ? undefined
-                : async (feedback, image) => {
-                    await host.platform.remote.request({
-                      type: "thread",
-                      threadId: thread.id,
-                      handoffPosition: thread.handoffPosition,
-                      action: {
-                        type: "appendBrowserFeedback",
-                        expectedProvider: thread.provider,
-                        draft: thread.draft,
-                        draftGeneration: thread.draftGeneration!,
-                        attachmentIds: chat.images.map((file) => file.id),
-                        feedback,
-                        image,
-                      },
-                    });
-                  }
-            }
-            onClose={() => panel.hide("browser")}
+  const renderPanel = (dock: "right" | "bottom", side: string) => {
+    const sideThread = panel.threads[side];
+    const conversation = side === watching ? sideChat : side === other ? otherChat : undefined;
+    const remember = () => {
+      if (sideThread) markSide(side);
+    };
+    return (
+      <div
+        className="side-view"
+        data-dock={dock}
+        data-active={side}
+        onFocusCapture={remember}
+        onPointerDownCapture={remember}
+      >
+        <PanelTabs panel={panel} dock={dock} />
+        {sideError && panel.shown(dock) && errorStrip}
+        {compact && panel.shown(dock) && <SideChatFeedback panel={panel} />}
+        {side === "details" ? (
+          <ThreadDetails key={selected} panel={panel} />
+        ) : side === "timeline" ? (
+          <Timeline key={selected} threadId={selected} onJump={jumpToEntry} />
+        ) : side === "browser" ? (
+          <Suspense fallback={<p className="ws-message">Opening browser…</p>}>
+            <BrowserPanel
+              key={JSON.stringify([selected, thread.provider, thread.handoffPosition])}
+              project={
+                onRunProject
+                  ? { threadId: selected, root: thread.workspace, run: onRunProject }
+                  : undefined
+              }
+              session={browserSession}
+              reviewFile={
+                previewFile
+                  ? { path: previewFile, open: () => onFile(previewFile, undefined, false) }
+                  : undefined
+              }
+              attachments={chat.images}
+              onCapture={(...images) => attachImages(thread, images)}
+              onFeedback={
+                thread.archived || thread.draftGeneration === undefined
+                  ? undefined
+                  : async (feedback, image) => {
+                      await host.platform.remote.request({
+                        type: "thread",
+                        threadId: thread.id,
+                        handoffPosition: thread.handoffPosition,
+                        action: {
+                          type: "appendBrowserFeedback",
+                          expectedProvider: thread.provider,
+                          draft: thread.draft,
+                          draftGeneration: thread.draftGeneration!,
+                          attachmentIds: chat.images.map((file) => file.id),
+                          feedback,
+                          image,
+                        },
+                      });
+                    }
+              }
+              onClose={() => panel.hide("browser")}
+            />
+          </Suspense>
+        ) : side === "terminal" ? (
+          <div
+            className="terminal-host"
+            ref={(node) => {
+              if (node && terminalHost.parentNode !== node) node.append(terminalHost);
+            }}
           />
-        </Suspense>
-      ) : side === "terminal" ? (
-        <div
-          className="terminal-host"
-          ref={(node) => {
-            if (node && terminalHost.parentNode !== node) node.append(terminalHost);
-          }}
-        />
-      ) : side === "files" || side === "changes" ? (
-        <WorkspacePanel
-          key={side === "files" ? fileRequest?.key : undefined}
-          root={thread.workspace}
-          tab={side}
-          initialPath={side === "files" ? fileRequest?.path : undefined}
-          chooseHtml={side === "files" ? fileRequest?.chooseHtml : undefined}
-          onRunProject={onRunProject}
-          onPreview={(html, path) => preview(host, html, path.split("/").at(-1) ?? path, path)}
-          onAttach={referenceFile}
-        />
-      ) : side === watching && sideThread && sideChat ? (
-        <>
-          <SideChatActions thread={sideThread} parent={thread} />
-          <Chat
-            visible={!page && panel.shown(dock)}
-            key={side}
-            sidePromptRef={panel.focusSidePrompt}
-            thread={sideThread}
-            chat={sideChat}
-            onAgents={() => setPage("providers")}
-            closeSearch={finding === side ? closeSearch : undefined}
-            onFile={onSideFile}
+        ) : side === "files" || side === "changes" ? (
+          <WorkspacePanel
+            key={side === "files" ? fileRequest?.key : undefined}
+            root={thread.workspace}
+            tab={side}
+            initialPath={side === "files" ? fileRequest?.path : undefined}
+            chooseHtml={side === "files" ? fileRequest?.chooseHtml : undefined}
+            onRunProject={onRunProject}
+            onPreview={(html, path) => preview(host, html, path.split("/").at(-1) ?? path, path)}
+            onAttach={referenceFile}
           />
-        </>
-      ) : (
-        <p className="empty-hint">Opening chat...</p>
-      )}
-    </div>
-  );
+        ) : sideThread && conversation ? (
+          <>
+            <SideChatActions thread={sideThread} parent={thread} />
+            <Chat
+              visible={!page && panel.shown(dock)}
+              key={side}
+              sidePromptRef={panel.focusSidePrompt}
+              thread={sideThread}
+              chat={conversation}
+              onAgents={() => setPage("providers")}
+              closeSearch={finding === side ? closeSearch : undefined}
+              onFile={side === watching ? onSideFile : onOtherFile}
+            />
+          </>
+        ) : (
+          <p className="empty-hint">Opening chat...</p>
+        )}
+      </div>
+    );
+  };
   return (
     <OpenSettings.Provider value={manageHost ? setPage : undefined}>
       {visits.preview}
@@ -1253,7 +1259,7 @@ function ConnectedWorkspace({
           }}
           close={() => {
             setPalette(undefined);
-            focusPrompt(attachTo === watching && palette === "attach");
+            focusPrompt(palette === "attach" ? attachTo : undefined);
           }}
           choose={(path) => {
             setPalette(undefined);

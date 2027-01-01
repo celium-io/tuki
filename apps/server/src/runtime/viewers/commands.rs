@@ -98,7 +98,7 @@ impl Hub {
                 return self.personal_apps(v, action).await;
             }
             Cmd::Board { thread_id, action } => {
-                if v.selected != thread_id && v.watching.as_deref() != Some(&thread_id) {
+                if !v.displays(&thread_id) {
                     return Err("Selected conversation changed.".into());
                 }
                 if !matches!(
@@ -281,7 +281,7 @@ impl Hub {
                 before,
                 all,
             } => {
-                if v.selected != thread_id && v.watching.as_deref() != Some(&thread_id) {
+                if !v.displays(&thread_id) {
                     return Err("Select this conversation first.".into());
                 }
                 v.previous.load_history(&thread_id, before as usize, all)?;
@@ -963,7 +963,11 @@ impl Hub {
                 self.notify();
                 return Ok(Reply::NewSideChat(id));
             }
-            Cmd::VisibleThreads { main, side } => {
+            Cmd::VisibleThreads {
+                main,
+                side,
+                other_side,
+            } => {
                 let mut d = self.data.lock().await;
                 v.check_connected()?;
                 let connection = Arc::downgrade(&v.connection);
@@ -974,7 +978,8 @@ impl Hub {
                 for id in main
                     .filter(|id| id == &v.selected)
                     .into_iter()
-                    .chain(side.filter(|id| Some(id) == v.watching.as_ref()))
+                    .chain(side.filter(|id| Some(id) == v.watching[0].as_ref()))
+                    .chain(other_side.filter(|id| Some(id) == v.watching[1].as_ref()))
                 {
                     let Some(t) = d.threads.get_mut(&id) else {
                         continue;
@@ -990,10 +995,20 @@ impl Hub {
                 }
                 return Ok(Reply::Empty);
             }
-            Cmd::WatchThread { thread_id } => {
-                if let Some(id) = &thread_id {
-                    let mut d = self.data.lock().await;
-                    v.check_connected()?;
+            Cmd::WatchThread {
+                thread_id,
+                other_thread_id,
+            } => {
+                if other_thread_id.is_some()
+                    && (thread_id.is_none() || thread_id == other_thread_id)
+                {
+                    return Err("Choose two different conversations.".into());
+                }
+                let watching = [thread_id, other_thread_id];
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                // Validate both targets before changing either subscription or marking a chat read.
+                for id in watching.iter().flatten() {
                     let t = d.thread(id)?;
                     if t.composer.is_some() {
                         return Err("This draft belongs to another viewer.".into());
@@ -1003,11 +1018,14 @@ impl Hub {
                             "Cannot open this thread beside itself or while archived.".into()
                         );
                     }
+                }
+                for id in watching.iter().flatten() {
+                    let t = d.thread(id)?;
                     if t.meta.fields["unread"] == true {
                         t.set_flag(store, "unread", false).await?;
                     }
                 }
-                v.watching = thread_id;
+                v.watching = watching;
             }
             Cmd::DiscardUnusedSideChat { thread_id } => {
                 self.discard_unused_side_chat(v, &thread_id).await?;

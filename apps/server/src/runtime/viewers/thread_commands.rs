@@ -214,8 +214,7 @@ impl Hub {
                 | EditQueued { .. }
                 | MoveQueued { .. }
                 | RemoveQueued { .. }
-        ) && v.selected != id
-            && v.watching.as_deref() != Some(id.as_str())
+        ) && !v.displays(&id)
         {
             return Err("Select this thread first.".into());
         }
@@ -512,7 +511,7 @@ impl Hub {
                     return Err("The submitted draft was already consumed.".into());
                 }
                 if let Some(expected) = reviewed {
-                    if (v.selected != id && v.watching.as_deref() != Some(id.as_str()))
+                    if !v.displays(&id)
                         || handoff_position != t.handoff_position()
                         || draft_files.is_some()
                     {

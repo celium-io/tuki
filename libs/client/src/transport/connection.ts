@@ -248,15 +248,16 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
           ws.onopen = ws.onmessage = ws.onclose = null;
           clearTimeout(deadline);
         }
-        let announcedWatch: string | null = null;
+        let announcedWatch = watch;
         ws.onopen = () => {
           if (socket !== ws) return;
-          announcedWatch = watch.threadId;
+          announcedWatch = watch;
           const saved = desktop ? savedSelection(host, "localStorage") : undefined;
           const selected = savedSelection(host, "sessionStorage") ?? saved ?? null;
           const lastSaved = saved && saved !== selected ? saved : undefined;
           const selection = {
-            watching: announcedWatch,
+            watching: announcedWatch.threadId,
+            alsoWatching: announcedWatch.otherThreadId,
             selected: (!started && link?.selected) || selected,
             lastSaved,
             target: link?.target,
@@ -307,7 +308,10 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
                 probe = heartbeat(send, refreshSocket);
               }
               // A side chat can close between the greeting and the first snapshot.
-              if (watch.threadId !== announcedWatch) {
+              if (
+                watch.threadId !== announcedWatch.threadId ||
+                watch.otherThreadId !== announcedWatch.otherThreadId
+              ) {
                 // Returning to the same tab creates a new subscription.
                 const correction = watch;
                 void send(correction).catch((error) => {
@@ -367,6 +371,7 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
               const { threads, selected } = host.chats.getState();
               const ids = new Set([selected, ...drafts.keys()]);
               if (watch.threadId) ids.add(watch.threadId);
+              if (watch.otherThreadId) ids.add(watch.otherThreadId);
               host.chats.setState({
                 expiredDrafts: [...ids].map((id) => ({
                   id,
@@ -409,8 +414,8 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
     get pairing() {
       return phone ? grant?.id : undefined;
     },
-    set watching(id: string | null) {
-      watch = { type: "watchThread", threadId: id };
+    set watching(command: typeof watch) {
+      watch = command;
     },
     resume() {
       if (limited) refresh?.();

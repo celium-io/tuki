@@ -136,7 +136,7 @@ impl Hub {
         turn: Option<String>,
         limit: u32,
     ) -> Result<ThreadProfile> {
-        if v.selected != thread_id && v.watching.as_ref() != Some(&thread_id) {
+        if !v.displays(&thread_id) {
             return Err("Select this conversation first.".into());
         }
         if turn.is_some() && before.is_some() {

@@ -212,7 +212,7 @@ export function platform(
           : undefined;
     if (dependency && drafts.has(dependency))
       return syncDraft(dependency).then(() => send(command));
-    if (command.type === "watchThread") connection.watching = command.threadId;
+    if (command.type === "watchThread") connection.watching = command;
     if (
       [
         "thread",
