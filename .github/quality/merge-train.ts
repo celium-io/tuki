@@ -1,0 +1,350 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+
+export type Member = { number: number; sha: string };
+type Check = {
+  name?: string;
+  conclusion?: string;
+  checkSuite?: {
+    app?: { slug: string };
+    workflowRun?: { event: string; workflow: { name: string }; databaseId: number };
+  };
+};
+type Rollup = { state: string; contexts: { pageInfo: { hasNextPage: boolean }; nodes: Check[] } };
+type Pull = {
+  number: number;
+  state: string;
+  isDraft: boolean;
+  baseRefName: string;
+  headRefName: string;
+  headRefOid: string;
+  headRepository: { nameWithOwner: string } | null;
+  reviewDecision: string | null;
+  isInMergeQueue: boolean;
+  autoMergeRequest: object | null;
+  commits: { nodes: { commit: { oid: string; statusCheckRollup: Rollup | null } }[] };
+};
+
+export function members(args: string[], publish: boolean) {
+  const seen = new Set<number>();
+  if (args.length < 2) throw Error("Select at least two PRs. Use number@fullSHA to publish.");
+  return args.map((arg) => {
+    const match = /^([1-9]\d*)(?:@([0-9a-f]{40}))?$/.exec(arg);
+    const number = Number(match?.[1]);
+    if (!Number.isSafeInteger(number) || seen.has(number) || (publish && !match?.[2]))
+      throw Error("Use unique PR numbers and pin each published head with @fullSHA.");
+    seen.add(number);
+    return { number, sha: match?.[2] ?? "" };
+  });
+}
+
+function rollup(pr: Pull) {
+  const commit = pr.commits.nodes[0]?.commit;
+  if (commit?.oid !== pr.headRefOid) throw Error("Inconsistent head for #" + pr.number);
+  const result = commit.statusCheckRollup;
+  if (result?.contexts.pageInfo.hasNextPage) throw Error("Incomplete checks for #" + pr.number);
+  return result;
+}
+
+function checks(result: Rollup, workflow = "Quality") {
+  return result.contexts.nodes.filter(
+    ({ checkSuite: suite }) =>
+      suite?.app?.slug === "github-actions" &&
+      suite.workflowRun?.event === "pull_request" &&
+      suite.workflowRun.workflow.name === workflow,
+  );
+}
+
+function green(result: Rollup | null) {
+  if (result?.state !== "SUCCESS") return false;
+  const quality = checks(result);
+  const runs = new Set(quality.map((c) => c.checkSuite?.workflowRun?.databaseId));
+  const passed = (name: string, skip = false) =>
+    quality.some(
+      (c) =>
+        c.name === name && (c.conclusion === "SUCCESS" || (skip && c.conclusion === "SKIPPED")),
+    );
+  return (
+    runs.size === 1 &&
+    checks(result, "Pull request title").some(
+      (c) => c.name === "title" && c.conclusion === "SUCCESS",
+    ) &&
+    passed("plan") &&
+    passed("verify") &&
+    passed("merge-ready") &&
+    passed("coverage", true) &&
+    passed("mutations", true)
+  );
+}
+
+export function admit(repo: string, expected: Member, pr: Pull, preview = false) {
+  if (
+    pr.number !== expected.number ||
+    pr.state !== "OPEN" ||
+    pr.isDraft ||
+    pr.baseRefName !== "main" ||
+    pr.headRepository?.nameWithOwner !== repo ||
+    pr.headRefName.startsWith("merge-train/") ||
+    (!preview && (pr.isInMergeQueue || pr.autoMergeRequest)) ||
+    (pr.reviewDecision !== null && pr.reviewDecision !== "APPROVED") ||
+    !/^[0-9a-f]{40}$/.test(pr.headRefOid) ||
+    (expected.sha && expected.sha !== pr.headRefOid) ||
+    !green(rollup(pr))
+  )
+    throw Error(
+      "Ineligible or changed PR #" + expected.number + ". Check its head, reviews, CI and queue.",
+    );
+  return { number: pr.number, sha: pr.headRefOid };
+}
+
+export function gitAt(cwd: string) {
+  const options = { cwd, encoding: "utf8", stdio: "pipe" } as const;
+  const git = (...args: string[]) => execFileSync("git", args, options).trim();
+  // Build the tree without checking out or running any contributor code.
+  function combine(parent: string, member: Member) {
+    const merge = spawnSync("git", ["merge-tree", "--write-tree", parent, member.sha], options);
+    if (merge.status === 1) return;
+    const tree = merge.stdout?.trim();
+    if (merge.status !== 0 || !/^[a-f0-9]{40}$/.test(tree))
+      throw Error("Could not compute merge for #" + member.number);
+    if (tree === git("rev-parse", parent + "^{tree}")) return;
+    const author = git("var", "GIT_AUTHOR_IDENT").replace(/> \d+ [+-]\d+$/, ">");
+    const message = "Merge reviewed PR #" + member.number + "\n\nSigned-off-by: " + author;
+    return git("commit-tree", tree, "-p", parent, "-p", member.sha, "-m", message);
+  }
+  return { git, combine };
+}
+
+type Candidate = { base: string; head: string; group: Member[] };
+type Result = "passed" | "failed" | "preview";
+
+export async function train(
+  fetchBase: (group: Member[]) => string,
+  selected: Member[],
+  combine: ReturnType<typeof gitAt>["combine"],
+  verify: (candidate: Candidate) => Promise<Result>,
+  separate: (member: Member) => void,
+) {
+  let failures = 0;
+  async function batch(input: Member[], base: string) {
+    let head = base;
+    const group: Member[] = [];
+    for (const member of input) {
+      const next = combine(head, member);
+      if (!next) separate(member);
+      else {
+        head = next;
+        group.push(member);
+      }
+    }
+    if (group.length < 2) {
+      if (group[0]) separate(group[0]);
+      return;
+    }
+    if ((await verify({ base, head, group })) !== "failed") return;
+    failures++;
+    // Start each half at main. A passing prefix must not mask an interaction.
+    const mid = Math.ceil(group.length / 2);
+    await batch(group.slice(0, mid), base);
+    await batch(group.slice(mid), base);
+  }
+  for (let i = 0; i < selected.length; i += 5) {
+    const group = selected.slice(i, i + 5);
+    await batch(group, fetchBase(group));
+  }
+  return failures;
+}
+
+const query = `query($owner:String!, $name:String!, $number:Int!) {
+ repository(owner:$owner,name:$name){
+  pullRequest(number:$number){
+   number state isDraft baseRefName headRefName headRefOid headRepository { nameWithOwner }
+   reviewDecision isInMergeQueue autoMergeRequest { enabledAt }
+   commits(last:1) {nodes {commit {oid statusCheckRollup {state contexts(first:100){pageInfo {hasNextPage} nodes {
+    ... on CheckRun { name conclusion status checkSuite {app {slug} workflowRun {databaseId event workflow {name}}}}
+   }}}}}}
+  }
+ }
+}`;
+
+export function outcome(pr: Pull, head: string, failedSteps: (run: number) => boolean) {
+  if (pr.headRefOid !== head || pr.baseRefName !== "main" || pr.state !== "OPEN" || !pr.isDraft)
+    throw Error("Candidate changed during verification.");
+  const result = rollup(pr);
+  if (!result) return "waiting";
+  const jobs = checks(result);
+  if (jobs.some((c) => c.conclusion === "FAILURE" && c.name !== "merge-ready")) return "failed";
+  const cancelled = jobs.find((c) => c.conclusion === "CANCELLED");
+  if (cancelled) {
+    // Quality cancels the entire PR run on the first worker failure.
+    const id = cancelled.checkSuite!.workflowRun!.databaseId;
+    if (Number.isSafeInteger(id) && failedSteps(id)) return "failed";
+    throw Error("Quality cancelled without a confirmed failure. Inspect the draft.");
+  }
+  if (green(result)) return "passed";
+  if (result.state === "FAILURE" || result.state === "ERROR")
+    throw Error("Inspect the draft's other checks.");
+  return "waiting";
+}
+
+function github(path: string, body?: object) {
+  return JSON.parse(
+    execFileSync(
+      "gh",
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        path,
+        ...(body ? ["--method", "POST", "--input", "-"] : []),
+      ],
+      {
+        encoding: "utf8",
+        stdio: "pipe",
+        input: body ? JSON.stringify(body) : undefined,
+        maxBuffer: 16 * 1024 * 1024,
+      },
+    ),
+  );
+}
+
+export async function runTrain(
+  args: string[],
+  { git, combine }: ReturnType<typeof gitAt>,
+  api: typeof github,
+) {
+  const publish = args[0] === "--publish";
+  const requests = members(publish ? args.slice(1) : args, publish);
+  const origin = git("remote", "get-url", "origin");
+  const repo = /^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(
+    origin,
+  )?.[1];
+  if (!repo || git("remote", "get-url", "--push", "origin") !== origin)
+    throw Error("Use one GitHub origin for fetch and push.");
+  const [owner, name] = repo.split("/");
+  const endpoint = "repos/" + repo + "/";
+  const pull = (number: number): Pull =>
+    api("graphql", { query, variables: { owner, name, number } }).data.repository.pullRequest;
+  const current = (request: Member) => admit(repo, request, pull(request.number), !publish);
+  const selected = requests.map(current);
+  const fetchBase = (group: Member[]) => {
+    git(
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main",
+      ...group.map((m) => "refs/pull/" + m.number + "/head"),
+    );
+    return git("rev-parse", "FETCH_HEAD");
+  };
+  const failedSteps = (run: number) => {
+    const { jobs } = api(endpoint + "actions/runs/" + run + "/jobs?per_page=100") as {
+      jobs: { name: string; steps?: { conclusion: string }[] }[];
+    };
+    return jobs.some(
+      (job) =>
+        job.name !== "merge-ready" && job.steps?.some((step) => step.conclusion === "failure"),
+    );
+  };
+  const verify = async ({ group, head, base }: Candidate): Promise<Result> => {
+    const pins = group.map((m) => m.number + "@" + m.sha);
+    const tree = git("rev-parse", head + "^{tree}");
+    console.log("Candidate", tree, ...pins);
+    if (!publish) return "preview";
+    group.forEach(current);
+    const branch =
+      "merge-train/" +
+      group.map((m) => m.number).join("-") +
+      "-" +
+      group.map((m) => m.sha.slice(0, 12)).join("-");
+    const ref = "refs/heads/" + branch;
+    // Resume only the same sequence of merges. Matching the final tree alone
+    // could accept different contributors or a different main revision.
+    const existing = git("ls-remote", "origin", ref);
+    if (existing) {
+      git("fetch", "--no-tags", "origin", ref);
+      head = git("rev-parse", "FETCH_HEAD");
+      let parent = head;
+      for (const member of group.toReversed()) {
+        const [first, second, extra] = git("show", "-s", "--format=%P", parent).split(" ");
+        if (!first || extra || second !== member.sha) throw Error("Unexpected train parents.");
+        parent = first;
+      }
+      if (parent !== base || git("rev-parse", head + "^{tree}") !== tree)
+        throw Error("Train base or tree changed.");
+    } else {
+      // An empty lease creates a new branch and refuses any existing tip.
+      git(
+        "push",
+        "--no-follow-tags",
+        "--force-with-lease=" + ref + ":",
+        "origin",
+        head + ":" + ref,
+      );
+    }
+    const title = "chore: integrate " + group.map((m) => "#" + m.number).join(", ");
+    const body = [
+      "## Change",
+      ...group.map((m) => "- #" + m.number + " at " + m.sha),
+      "",
+      "Base " + base + ". Combined tree " + tree + ".",
+      "",
+      "## Verification",
+      "Review the combined diff and record the Quality run before queueing. Recheck each source head.",
+      "",
+      "## Project context review",
+      "Check interactions and contributor guidance across the source PRs.",
+      "",
+      "## Privacy review",
+      "Pending independent review of the combined diff, metadata and description.",
+      "",
+      "## Documentation review",
+      "Verify the source PR documentation against the combined changes.",
+    ].join("\n");
+    const [prior] = existing
+      ? api(endpoint + "pulls?state=all&head=" + encodeURIComponent(owner + ":" + branch))
+      : [];
+    const { number } =
+      prior ??
+      api(endpoint + "pulls", {
+        title,
+        body,
+        head: branch,
+        base: "main",
+        draft: true,
+      });
+    console.log("Draft https://github.com/" + repo + "/pull/" + number);
+    for (let attempt = 0; attempt < 90; attempt++) {
+      const candidate = pull(number);
+      if (candidate.headRefName !== branch || candidate.headRepository?.nameWithOwner !== repo)
+        throw Error("Unexpected draft branch.");
+      const status = outcome(candidate, head, failedSteps);
+      if (status === "waiting") {
+        await delay(60_000);
+        continue;
+      }
+      group.forEach(current);
+      console.log(
+        "#" + number,
+        status === "failed"
+          ? "failed. Splitting for diagnosis."
+          : "passed. Review before queueing.",
+      );
+      return status;
+    }
+    throw Error("Quality did not finish within 90 minutes. Inspect the draft.");
+  };
+  return train(fetchBase, selected, combine, verify, (m) =>
+    console.log("Review separately #" + m.number),
+  );
+}
+
+if (import.meta.main)
+  runTrain(process.argv.slice(2), gitAt(process.cwd()), github)
+    .then((failures) => {
+      if (failures) process.exitCode = 1;
+    })
+    .catch((error: Error) => {
+      console.error(error.message);
+      process.exitCode = 1;
+    });

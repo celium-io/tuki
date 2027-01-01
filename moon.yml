@@ -145,6 +145,14 @@ tasks:
       - "pnpm-lock.yaml"
     options:
       runInCI: false
+  merge-train:
+    command: "node .github/quality/merge-train.ts"
+    toolchains: ["system"]
+    inputs: [".github/quality/merge-train.ts"]
+    options:
+      runInCI: false
+      cache: false
+      shell: false
   check-affected:
     command: "node .github/quality/check.ts affected"
     toolchains: ["system"]
