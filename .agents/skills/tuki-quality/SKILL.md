@@ -130,6 +130,8 @@ For [file previews](../../../e2e/conversations/document-preview.spec.ts), check 
 
 An Office section within the byte limit could still mount 50,000 paragraphs at once. In [Preview File](../../../libs/client/src/workspace/WorkspacePanel.stories.tsx), count mounted paragraphs, jump to the last range and switch to a shorter section. The new section must start at its first paragraph.
 
+CSV support made an old fallback fixture a supported attachment. When adding a file type, check both supported and unsupported resources in [suggestions](../../../apps/server/src/suggestions.rs). Verify the MIME type in the draft and at the adapter after edits and restart in the [prompt tests](../../../apps/server/tests/integration/conversations/prompt.test.ts).
+
 Use these checks alongside the [regression index](../../../AGENTS.md#regression-cases). Keep detailed sequences and expected values in the linked tests.
 
 ### Agent sessions and replies

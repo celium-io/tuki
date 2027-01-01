@@ -237,6 +237,7 @@ for (const version of ["v1", "v2"]) {
     assert.equal(threads[selected]?.draft, suggestedText);
     const { suggestedDraftId } = filled.initial.chat;
     const attachmentIds = outbox.images.map((file) => file.id);
+    assert.equal(outbox.images[1]?.mimeType, "text/csv");
     assert.deepEqual(
       outbox.images.map((file) => file.data),
       ["AQ==", "RXhhbXBsZQ==", "Ag==", "Aw=="],
@@ -374,7 +375,7 @@ for (const edit of ["draft", "undo", "queue", "none"]) {
         sent.prompt.map((p: { type: string }) => p.type),
         ["text", "image", "resource", "audio", "resource"],
       );
-      assert.equal(sent.prompt[2].resource.mimeType, "text/plain");
+      assert.equal(sent.prompt[2].resource.mimeType, "text/csv");
       assert.equal(sent.prompt[2].resource.text, "Example");
       assert.equal(sent.prompt[4].resource.blob, "Aw==");
     }
