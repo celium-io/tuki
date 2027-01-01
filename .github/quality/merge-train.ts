@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
+import { parseTitle } from "./title.ts";
 
 export type Member = { number: number; sha: string };
 type Check = {
@@ -13,6 +14,7 @@ type Check = {
 type Rollup = { state: string; contexts: { pageInfo: { hasNextPage: boolean }; nodes: Check[] } };
 type Pull = {
   number: number;
+  title: string;
   state: string;
   isDraft: boolean;
   baseRefName: string;
@@ -39,6 +41,8 @@ export function members(args: string[], publish: boolean) {
 }
 
 function rollup(pr: Pull) {
+  // A title edit does not change the commit or rerun Quality.
+  if (!parseTitle(pr.title)) throw Error("Invalid pull request title for #" + pr.number);
   const commit = pr.commits.nodes[0]?.commit;
   if (commit?.oid !== pr.headRefOid) throw Error("Inconsistent head for #" + pr.number);
   const result = commit.statusCheckRollup;
@@ -46,12 +50,12 @@ function rollup(pr: Pull) {
   return result;
 }
 
-function checks(result: Rollup, workflow = "Quality") {
+function checks(result: Rollup) {
   return result.contexts.nodes.filter(
     ({ checkSuite: suite }) =>
       suite?.app?.slug === "github-actions" &&
       suite.workflowRun?.event === "pull_request" &&
-      suite.workflowRun.workflow.name === workflow,
+      suite.workflowRun.workflow.name === "Quality",
   );
 }
 
@@ -66,9 +70,6 @@ function green(result: Rollup | null) {
     );
   return (
     runs.size === 1 &&
-    checks(result, "Pull request title").some(
-      (c) => c.name === "title" && c.conclusion === "SUCCESS",
-    ) &&
     passed("plan") &&
     passed("verify") &&
     passed("merge-ready") &&
@@ -158,7 +159,7 @@ export async function train(
 const query = `query($owner:String!, $name:String!, $number:Int!) {
  repository(owner:$owner,name:$name){
   pullRequest(number:$number){
-   number state isDraft baseRefName headRefName headRefOid headRepository { nameWithOwner }
+   number title state isDraft baseRefName headRefName headRefOid headRepository { nameWithOwner }
    reviewDecision isInMergeQueue autoMergeRequest { enabledAt }
    commits(last:1) {nodes {commit {oid statusCheckRollup {state contexts(first:100){pageInfo {hasNextPage} nodes {
     ... on CheckRun { name conclusion status checkSuite {app {slug} workflowRun {databaseId event workflow {name}}}}

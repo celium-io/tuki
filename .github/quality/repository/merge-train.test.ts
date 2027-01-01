@@ -8,7 +8,7 @@ import { admit, gitAt, members, outcome, runTrain, train, type Member } from "..
 const repo = "demo/project";
 const sha = "a".repeat(40);
 function source(number = 1, headRefOid = sha) {
-  const nodes = ["title", "plan", "verify", "coverage", "mutations", "merge-ready"].map((name) => ({
+  const nodes = ["plan", "verify", "coverage", "mutations", "merge-ready"].map((name) => ({
     name,
     conclusion: name === "mutations" ? "SKIPPED" : "SUCCESS",
     checkSuite: {
@@ -16,12 +16,13 @@ function source(number = 1, headRefOid = sha) {
       workflowRun: {
         event: "pull_request",
         databaseId: 42,
-        workflow: { name: name === "title" ? "Pull request title" : "Quality" },
+        workflow: { name: "Quality" },
       },
     },
   }));
   return {
     number,
+    title: "fix(chat): preserve draft selection",
     headRefOid,
     state: "OPEN",
     isDraft: false,
@@ -46,6 +47,29 @@ function source(number = 1, headRefOid = sha) {
     },
   };
 }
+
+test("the train checks titles without a hosted title job and requires all five Quality gates", () => {
+  const pin = { number: 1, sha };
+  const pr = source();
+  assert.deepEqual(admit(repo, pin, pr), pin);
+  assert.equal(
+    outcome({ ...pr, isDraft: true }, sha, () => false),
+    "passed",
+  );
+  for (const gate of pr.commits.nodes[0]!.commit.statusCheckRollup.contexts.nodes) {
+    const partial = source();
+    const checks = partial.commits.nodes[0]!.commit.statusCheckRollup.contexts;
+    checks.nodes = checks.nodes.filter((check) => check.name !== gate.name);
+    assert.throws(() => admit(repo, pin, partial), /Ineligible/);
+    assert.equal(
+      outcome({ ...partial, isDraft: true }, sha, () => false),
+      "waiting",
+    );
+  }
+  pr.title = "Missing type";
+  assert.throws(() => admit(repo, pin, pr), /title/);
+  assert.throws(() => outcome({ ...pr, isDraft: true }, sha, () => false), /title/);
+});
 
 test("publication pins unique, green, independent source PRs before queue admission", () => {
   const pin = { number: 1, sha };
@@ -84,7 +108,7 @@ test("publication pins unique, green, independent source PRs before queue admiss
     const result = pr.commits.nodes[0]!.commit.statusCheckRollup;
     const { nodes, pageInfo } = result.contexts;
     if (mode === "missing") nodes.pop();
-    if (mode === "unexpected skip") nodes[2]!.conclusion = "SKIPPED";
+    if (mode === "unexpected skip") nodes.find((c) => c.name === "verify")!.conclusion = "SKIPPED";
     if (mode === "untrusted") nodes[0]!.checkSuite.app.slug = "other";
     if (mode === "stale") pr.commits.nodes[0]!.commit.oid = "b".repeat(40);
     if (mode === "partial") pageInfo.hasNextPage = true;
@@ -97,16 +121,10 @@ test("publication pins unique, green, independent source PRs before queue admiss
 test("only confirmed Quality failures split drafts, even when a worker cancelled its run", () => {
   const pr = { ...source(), isDraft: true };
   const result = pr.commits.nodes[0]!.commit.statusCheckRollup;
-  const job = result.contexts.nodes[2]!;
+  const job = result.contexts.nodes.find((c) => c.name === "verify")!;
   assert.equal(
     outcome(pr, sha, () => false),
     "passed",
-  );
-  const partial = structuredClone(pr);
-  partial.commits.nodes[0]!.commit.statusCheckRollup.contexts.nodes.shift();
-  assert.equal(
-    outcome(partial, sha, () => false),
-    "waiting",
   );
   result.state = "PENDING";
   assert.equal(
@@ -114,7 +132,7 @@ test("only confirmed Quality failures split drafts, even when a worker cancelled
     "waiting",
   );
   job.conclusion = "CANCELLED";
-  result.contexts.nodes[5]!.conclusion = "FAILURE";
+  result.contexts.nodes.find((c) => c.name === "merge-ready")!.conclusion = "FAILURE";
   assert.throws(() => outcome(pr, sha, () => false), /cancelled/);
   assert.equal(
     outcome(pr, sha, (id) => id === 42),
@@ -192,6 +210,10 @@ test("preview and publication preserve the checkout, skip a conflict and verify 
   let opened = 0;
   const api = (path: string, body?: object) => {
     if (path === "graphql") {
+      assert.match(
+        (body as { query: string }).query,
+        /pullRequest\(number:\$number\)\s*\{[^}]*\btitle\b/,
+      );
       const {
         variables: { number },
       } = body as { variables: { number: number } };
