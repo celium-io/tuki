@@ -72,13 +72,16 @@ test("keyboard review keeps private notes until the chosen comment is removed", 
   await expect(message(desktop)).toHaveValue("");
   expect(await canLeave(page)).toBe(false);
   const kept = "Plan step 1\n> Test routes\nMap the ferry.";
-  await button(page, "Unsaved edits").press("Enter");
+  const unsaved = button(page, "Unsaved edits");
+  await unsaved.press("Enter");
   const copy = dialog.getByRole("textbox");
   await expect(copy).toHaveAccessibleName("Plan comments · Plan review");
   await expect(copy).toHaveValue(kept);
   await button(page, "Close").press("Enter");
+  await expect(unsaved).toBeFocused();
   await review.press("Enter");
-  await button(page, "Add to draft").press("Enter");
+  await expect(title).toBeFocused();
+  await dialog.getByRole("button", { name: "Add to draft", exact: true }).press("Enter");
   await expect(message(desktop)).toHaveValue(kept);
   await expect(message(page)).toBeFocused();
   expect(await canLeave(page)).toBe(true);
