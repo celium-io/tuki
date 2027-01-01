@@ -17,6 +17,7 @@ mod lines;
 mod publish;
 mod read;
 pub(in crate::runtime) use read::{branch_pulls, lookup_pull};
+mod linking;
 mod reviews;
 mod search;
 mod trends;
@@ -262,7 +263,12 @@ impl Hub {
                 )
             }
             GithubAction::List { kind, page, state } => {
-                Reply::List(read::list(repo, kind, page, &state).await?)
+                let page_data = read::list(repo, kind, page, &state).await?;
+                if caller.is_none() && kind == Pull && page == 1 && state == "open" {
+                    // Reuse the viewer's explicit GitHub visit. Opening Changes alone is local.
+                    self.link_branch(id, tracked_id, &root, repo).await;
+                }
+                Reply::List(page_data)
             }
             GithubAction::Read { kind, id: number } => {
                 let mut detail = read::detail(repo, kind, &number).await?;
@@ -380,7 +386,7 @@ impl Hub {
                         tracked_id: tracked_id.map(str::to_owned),
                         repo: repo.to_owned(),
                         kind,
-                        id: number,
+                        id: number.clone(),
                         title: item.title,
                         revision: uuid(),
                         watching: mode == GithubLinkMode::Watching,
@@ -405,7 +411,18 @@ impl Hub {
                         true
                     });
                 }
+                let prior_dismissed = thread.meta.fields["dismissedPulls"].clone();
+                if kind == Pull {
+                    linking::dismiss(
+                        thread,
+                        tracked_id,
+                        repo,
+                        &number,
+                        mode == GithubLinkMode::Remove,
+                    );
+                }
                 if let Err(error) = watch::save(thread, &self.store, &links).await {
+                    thread.meta.fields["dismissedPulls"] = prior_dismissed;
                     thread.meta.local_checks = previous;
                     return Err(error);
                 }
@@ -440,6 +457,10 @@ impl Hub {
                 if let Some((kind, title)) = creation
                     && let Some(number) = result.number.filter(|n| *n > 0)
                 {
+                    if kind == Pull && cli::origin(&root).await.as_deref().ok() == Some(repo) {
+                        self.link_created(id, tracked_id, &root, repo, &number.to_string(), &title)
+                            .await;
+                    }
                     let mut data = self.data.lock().await;
                     if check(&data).is_ok()
                         && self
