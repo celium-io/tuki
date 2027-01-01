@@ -402,8 +402,7 @@ impl Hub {
         if !reopen {
             self.refresh_worktree_branches(&d, Some(&root));
         }
-        d.apply_new_chat_access(&v.selected)?;
-        Ok(())
+        self.prepare_selection(&mut d, v, true)
     }
 
     // Availability is a hint for viewers. Every launch checks the exact root again.

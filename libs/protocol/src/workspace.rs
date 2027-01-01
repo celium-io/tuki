@@ -550,6 +550,10 @@ pub enum WorkspaceCommand {
         id: String,
         revision: String,
     },
+    ClearAccessDefault {
+        provider: String,
+        revision: String,
+    },
     SetThreadDefaults {
         root: Option<String>,
         expected: ThreadDefaults,

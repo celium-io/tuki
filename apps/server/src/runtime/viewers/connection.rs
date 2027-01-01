@@ -221,6 +221,18 @@ pub(super) async fn session(
                     }
                 }
             }
+            let mut data = h.data.lock().await;
+            if let Some(t) = data.threads.get(&selected)
+                && h.available_provider(&data, &t.meta.provider)
+                && t.can_prepare_at_launch()
+                && let Some(t) = data.threads.get_mut(&selected)
+            {
+                // Only the first desktop window consumes startup_thread.
+                if let Err(error) = t.connect(&h) {
+                    t.notice(&error.to_string());
+                }
+                h.notify();
+            }
         }
     }
     let mut viewer = Viewer::new(role, output, selected, selection.watching);

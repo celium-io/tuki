@@ -792,6 +792,14 @@ export const chatActions = perHost((host: Host) => {
     setNextModel,
     setOption,
     confirmApproval,
+    setAccessDefault: (thread: Thread, revision: string, expected: string | null, value: string) =>
+      requestAction(thread, {
+        type: "setAccessDefault",
+        provider: thread.provider,
+        revision,
+        expected,
+        value,
+      }),
     stopWork,
     answer,
     respond,

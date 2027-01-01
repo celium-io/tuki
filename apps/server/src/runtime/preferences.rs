@@ -58,7 +58,7 @@ pub(super) fn agent_messages(prefs: &Value) -> tuki_protocol::AgentMessages {
 }
 
 pub(super) fn defaults() -> Value {
-    json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"settleIdleDays":0,"settleClosedPulls":false,"provider":"claude","sendKey":"enter","overrides":{},"modelOverrides":{},"threadDefaults":{},"worktreeIncludes":{},
+    json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"settleIdleDays":0,"settleClosedPulls":false,"provider":"claude","sendKey":"enter","overrides":{},"modelOverrides":{},"threadDefaults":{},"accessDefaults":{},"worktreeIncludes":{},
         "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"gitSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,"agentMessages":tuki_protocol::AgentMessages::OnRequest,
         "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labApps":false,"labThreadProfiler":false,
         "labPinnedPhrases":false,"labHome":false,"homeLayout":[]})
@@ -106,6 +106,12 @@ pub(super) fn drop_account_models(prefs: &mut Value, gone: impl Fn(&str) -> bool
     if prefs["provider"].as_str().is_some_and(&gone) {
         prefs.as_object_mut().unwrap().remove("defaultModel");
     }
+    if let Some(map) = prefs
+        .get_mut("accessDefaults")
+        .and_then(Value::as_object_mut)
+    {
+        map.retain(|id, _| !gone(id));
+    }
     if let Some(scopes) = prefs
         .get_mut("threadDefaults")
         .and_then(Value::as_object_mut)
@@ -138,6 +144,7 @@ pub(super) fn loaded(value: &Value) -> Value {
         "overrides",
         "modelOverrides",
         "threadDefaults",
+        "accessDefaults",
         "worktreeIncludes",
         "projectTitles",
         "projectIcons",
@@ -644,6 +651,16 @@ impl Data {
             next["threadDefaults"][key] = json!(defaults);
         }
         self.save_preferences(store, next).await
+    }
+
+    pub(super) fn access_default(&self, provider: &str) -> Option<&Value> {
+        let saved = &self.preferences["accessDefaults"][provider];
+        (saved["revision"].is_string()
+            && saved["installation"] == self.provider_revision(provider)
+            && saved["value"].as_str().is_some_and(|mode| {
+                crate::agent::is_review_mode(mode) || crate::updates::full_access(mode)
+            }))
+        .then_some(saved)
     }
 
     pub(super) fn draft_preference(&self, root: &str, key: &str) -> &Value {

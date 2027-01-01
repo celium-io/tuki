@@ -645,6 +645,12 @@ pub enum ThreadAction {
         config_id: String,
         value: String,
     },
+    SetAccessDefault {
+        provider: String,
+        revision: String,
+        expected: Option<String>,
+        value: String,
+    },
     ConfirmApproval {
         revision: String,
         value: String,

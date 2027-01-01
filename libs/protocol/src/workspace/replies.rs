@@ -363,6 +363,7 @@ workspace_replies! {
     PinPhrase: (),
     EditPhrase: (),
     UnpinPhrase: (),
+    ClearAccessDefault: (),
     SetThreadDefaults: (),
     SetProjectProvider: (),
     ClearProjectProvider: (),

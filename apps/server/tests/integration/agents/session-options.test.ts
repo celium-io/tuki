@@ -1577,6 +1577,114 @@ test("new threads confirm the scoped model, effort and approvals before delivery
   assert.equal(trace().filter((r) => r.method === "session/prompt").length, 1);
 });
 
+test("remembered access requires a current confirmed mode and only applies to new local main drafts", async (t) => {
+  const { act, root, threadId, command, options, trace } = await prepare("v2-catalog");
+  const value = "bypassPermissions";
+  await act({ type: "clearSetup", target: command.target });
+  await act({ type: "connect" });
+  const mode = (id: string) => latestChat(primary, id)?.options.find((o) => o.id === "mode")?.value;
+  await t.waitFor(() => assert.equal(mode(threadId), "plan"), {
+    timeout: 15000,
+  });
+  const revision = requiredChat(primary, threadId).approvalRevision!;
+  const save = {
+    type: "setAccessDefault",
+    provider: "codex",
+    revision,
+    expected: null,
+    value,
+  } as const;
+  await assert.rejects(act(save), /confirmed approval/);
+  await act({ type: "confirmApproval", value, revision });
+  await t.waitFor(() => assert.equal(mode(threadId), value));
+  await assert.rejects(act(save), /changed/);
+  const current = {
+    ...save,
+    revision: requiredChat(primary, threadId).approvalRevision!,
+  };
+  await assert.rejects(act({ ...current, provider: "claude" }), /changed/);
+  await act(current);
+  await assert.rejects(act(current), /saved access mode changed/);
+  await restartAfter(0, options);
+  const open = (provider: string, parentId: string | null = null) =>
+    primary.request({
+      type: "newThread",
+      root,
+      draft: "Keep this draft",
+      provider,
+      parentId,
+    });
+  const saved = await open("codex");
+  await t.waitFor(() => assert.equal(mode(saved), value), { timeout: 15000 });
+  await thread(primary, saved).act({
+    type: "setOption",
+    configId: "mode",
+    value: "plan",
+  });
+  await t.waitFor(() => assert.equal(mode(saved), "plan"));
+  const child = await open("codex", saved);
+  await t.waitFor(() => assert.equal(mode(child), "plan"), { timeout: 15000 });
+  const other = await open("claude");
+  await t.waitFor(() => assert.equal(latestChat(primary, other)?.status, "ready"), {
+    timeout: 15000,
+  });
+  assert.notEqual(mode(other), value);
+  await request({
+    type: "setThreadDefaults",
+    root,
+    expected: {},
+    defaults: { approvals: { provider: "codex", value: "plan" } },
+  });
+  const override = await open("codex");
+  await t.waitFor(() => assert.equal(mode(override), "plan"), {
+    timeout: 15000,
+  });
+  await request({
+    type: "setThreadDefaults",
+    root,
+    expected: { approvals: { provider: "codex", value: "plan" } },
+    defaults: { approvals: { provider: "codex", value } },
+  });
+  const matching = await open("codex");
+  await t.waitFor(() => assert.equal(mode(matching), value), { timeout: 15000 });
+  const observer = await connect(matching);
+  const consent = observer.views[0].preferences.accessDefaults.codex!;
+  const clear = {
+    type: "clearAccessDefault",
+    provider: "codex",
+    revision: consent.revision,
+  } as const;
+  await assert.rejects(observer.request({ ...clear, revision: "stale" }), /changed/);
+  const hold = join(root, "hold-start");
+  writeFileSync(hold, "");
+  let delayed: string;
+  try {
+    delayed = await open("codex");
+    await observer.request(clear);
+    await assert.rejects(observer.request(clear), /changed/);
+  } finally {
+    unlinkSync(hold);
+  }
+  await t.waitFor(
+    () => assert.match(latestChat(primary, delayed)?.defaultError ?? "", /confirm/i),
+    {
+      timeout: 15000,
+    },
+  );
+  assert.equal(mode(delayed), "plan");
+  assert.equal(
+    trace().filter((row: { method: string }) => row.method === "session/prompt").length,
+    0,
+  );
+  assert.equal(
+    trace().filter(
+      (row: { method: string; params: { value: string } }) =>
+        row.method === "session/set_config_option" && row.params.value === value,
+    ).length,
+    3,
+  );
+});
+
 test("approval defaults cannot silently give the agent more access", async (t) => {
   const { root, trace } = await prepare("v1-picker");
   const viewer = await connect();

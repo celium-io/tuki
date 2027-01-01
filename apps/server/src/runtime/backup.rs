@@ -911,11 +911,13 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
         schedules: vec![],
         usage: vec![],
     };
+    backup.preferences["accessDefaults"] = json!({"codex":{"value":"agent-full-access"}});
     backup.preferences["agentMessages"] = json!("automatic");
     backup.preferences["unattendedActions"] =
         json!({"/example":{"check":{"token":"a","scope":"b"}}});
     backup.validate()?;
     assert!(backup.preferences.get("unattendedActions").is_none());
+    assert!(backup.preferences.get("accessDefaults").is_none());
     assert!(backup.preferences.get("agentMessages").is_none());
     let portable = backup.encode()?;
     let mut held: Backup = serde_json::from_slice(&portable)?;

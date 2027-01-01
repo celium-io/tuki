@@ -5,6 +5,77 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { startAgent, test } from "../fixtures/scripted-workspace.ts";
 
+test("opening the app connects once and a confirmed account default survives restart without sending", async ({
+  workspace,
+  page,
+}) => {
+  const options = { TUKI_TEST_PREVIEW: "v1-catalog", TUKI_AUTO_CONNECT: "1" };
+  const picker = (p: Page) => p.getByRole("button", { name: /^Select model,/ });
+  const full = (p: Page) =>
+    p.getByRole("group", { name: "Approvals" }).getByRole("button", { name: "Full access" });
+  const requests = async () =>
+    (await readFile(join(workspace.dir, "requests.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line).method);
+  const first = await workspace.open("session-options.ts", options);
+  await expect(picker(first)).toHaveAccessibleName(/Basic/);
+  await picker(first).click();
+  await full(first).click();
+  await first.getByRole("button", { name: "Allow full access" }).click();
+  await expect(full(first)).toHaveAttribute("aria-pressed", "true");
+  await first.getByRole("button", { name: "Set as default" }).click();
+  await first.getByRole("button", { name: "Save default" }).click();
+  await expect(first.getByRole("button", { name: "Clear default" })).toBeVisible();
+  await expect(picker(page)).toHaveAccessibleName(/Full access/);
+  expect((await requests()).filter((x) => x === "session/new")).toHaveLength(1);
+  await workspace.close();
+  const second = await workspace.open("session-options.ts", options);
+  await expect(picker(second)).toHaveAccessibleName(/Basic/);
+  await picker(second).click();
+  await expect(full(second)).toHaveAttribute("aria-pressed", "false");
+  await second.keyboard.press("Escape");
+  await second
+    .getByRole("button", { name: /^New thread in (?!No Project)/ })
+    .first()
+    .click();
+  await expect(picker(second)).toHaveAccessibleName(/Full access/);
+  await picker(second).click();
+  await expect(full(second)).toHaveAttribute("aria-pressed", "true");
+  await second.getByRole("button", { name: "Clear default" }).click();
+  await expect(second.getByRole("button", { name: "Set as default" })).toBeVisible();
+  await expect(full(second)).toHaveAttribute("aria-pressed", "true");
+  await second.keyboard.press("Escape");
+  await second
+    .getByRole("button", { name: /^New thread in (?!No Project)/ })
+    .first()
+    .click();
+  await expect(picker(second)).toHaveAccessibleName(/Basic/);
+  await picker(second).click();
+  await expect(full(second)).toHaveAttribute("aria-pressed", "false");
+  expect(await requests()).not.toContain("session/prompt");
+});
+
+test("launch restores a saved session without inventing access choices or sending again", async ({
+  workspace,
+}) => {
+  const options = { TUKI_AUTO_CONNECT: "1" };
+  const first = await workspace.open("agent.ts", options);
+  const prompt = first.getByRole("textbox", { name: "Message", exact: true });
+  await prompt.fill("Remember the model");
+  await prompt.press("Enter");
+  await expect(first.getByText("Received: Remember the model")).toBeVisible();
+  await expect(first.getByRole("button", { name: "Send message" })).toBeVisible();
+  await workspace.close();
+  const restored = await workspace.open("agent.ts", options);
+  await restored.getByRole("button", { name: /^Select model,/ }).click();
+  const menu = restored.getByRole("dialog", { name: "Select model" });
+  await expect(menu.getByText("Approvals unavailable for this session")).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Set as default" })).toHaveCount(0);
+  await expect(menu.getByRole("group", { name: "Approvals" })).toHaveCount(0);
+  await expect(restored.locator(".message.user")).toHaveCount(1);
+});
+
 test("direct model changes keep the draft without a stale global warning", async ({
   workspace,
 }) => {

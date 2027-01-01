@@ -18,7 +18,7 @@ import type { Thread } from "./history";
 import { busy, type Conversation, useChatActions } from "./store";
 import { displayName, effortOption, modelName } from "./modelChoices";
 import { previewFor, useModelPreviews } from "./modelPreviews";
-import { isFullAccess, SessionOption } from "./SessionOption";
+import { approvalName, isFullAccess, SessionOption } from "./SessionOption";
 import { useHost } from "../host/host";
 
 export type PickerVisibility = [boolean, (open: boolean) => void];
@@ -383,9 +383,38 @@ export function ModelPicker({
                 </section>
               )}
             </ModelMenu>
-            {speed && (
+            {chat.status !== "ready" && (
               <footer className="model-footer">
-                <SessionOption thread={thread} option={speed} pending />
+                <div className="session-choice">
+                  <span>Approvals</span>
+                  {chat.status === "idle" &&
+                  activeAgent?.enabled &&
+                  !thread.pendingSession &&
+                  !thread.newWorktree &&
+                  !chat.queue.length ? (
+                    <button
+                      type="button"
+                      className="text-action"
+                      disabled={disconnected || changing}
+                      onClick={() =>
+                        void selectModel(thread, provider, null, false).catch(host.report)
+                      }
+                    >
+                      Connect to choose access
+                    </button>
+                  ) : (
+                    <span>
+                      {working
+                        ? mode
+                          ? approvalName(mode)
+                          : "Available between turns"
+                        : chat.status === "starting"
+                          ? "Connecting\u2026"
+                          : "Start a session to choose access"}
+                    </span>
+                  )}
+                </div>
+                {speed && <SessionOption thread={thread} option={speed} pending />}
               </footer>
             )}
             {thread.quotaPause && (
@@ -402,14 +431,15 @@ export function ModelPicker({
                   : "Switching providers resets access and shares history on your next message."}
               </small>
             )}
-            {chat.status === "ready" && (mode || other.length > 0) && (
+            {chat.status === "ready" && (
               <footer className="model-footer">
+                {!mode && <small>Approvals unavailable for this session</small>}
                 {mode && (
                   <SessionOption
                     thread={thread}
                     option={mode}
                     revision={chat.approvalRevision}
-                    pending={applying || changing || !!chat.pendingMode}
+                    pending={disconnected || applying || changing || !!chat.pendingMode}
                   />
                 )}
                 {other.map((option) => (

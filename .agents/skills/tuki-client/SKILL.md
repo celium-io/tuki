@@ -5,6 +5,10 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 # Tuki client changes
 
+## Session access
+
+A cold picker once hid approvals until the first model change. In the [session journey](../../../e2e/conversations/session-options.spec.ts), check the first desktop window opens exactly one session and sends no prompt. Set `TUKI_AUTO_CONNECT=1` in scripted desktop launches that exercise startup. Use `0` for source launches that need a disconnected agent. Previews can list models but cannot authorize access. In the [server tests](../../../apps/server/tests/integration/agents/session-options.test.ts), compare a saved preference with explicit consent for the live account, check the provider response and reopen the profile before creating another thread.
+
 ## Paired layouts and transient feedback
 
 Closing Attach once skipped the file destination, and changing threads in the picker left the previous limit error visible. In the [file sharing journey](../../../e2e/conversations/file-destinations.spec.ts), follow focus by keyboard through rejection and cancellation. Hold the reply while typing elsewhere and verify the confirmed destination and file count against a second viewer. A saved queue entry confirms queuing only.
