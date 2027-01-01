@@ -3,6 +3,47 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 #[derive(Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ReviewSourceLine {
+    pub file: String,
+    pub side: ReviewSide,
+    pub line: u32,
+    pub text: String,
+    pub revision: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ReviewSide {
+    Added,
+    Removed,
+    Context,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ReviewFinding {
+    pub file: String,
+    pub revision: String,
+    pub side: ReviewSide,
+    pub line: u32,
+    pub severity: ReviewSeverity,
+    pub finding: String,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ReviewSeverity {
+    High,
+    Medium,
+    Low,
+}
+
+#[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum CheckpointAction {

@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { peer } from "@tuki/testing/paths";
+import { appPeer, peer } from "@tuki/testing/paths";
 import { startAgent, test } from "../fixtures/scripted-workspace.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -33,7 +33,19 @@ for (const client of ["Electron", "web"]) {
   test(
     client + " opens a frozen shell turn and restores only reviewed files",
     async ({ workspace, page: web }, info) => {
-      const desktop = await workspace.open(peer);
+      const target = { file: "garden.txt", revision: "Last turn", line: 1 };
+      const expected = [
+        { ...target, side: "removed", text: "Mint" },
+        { ...target, side: "added", text: "Rosemary" },
+      ];
+      const desktop = await workspace.open(peer, {
+        TUKI_TEST_APP_COMMAND: JSON.stringify([
+          process.execPath,
+          appPeer,
+          "--expect-lines",
+          JSON.stringify(expected),
+        ]),
+      });
       const page = client === "Electron" ? desktop : web;
       const { root, git, other } = await trackedRoutes(page, "Home\n");
       await writeFile(join(root, "garden.txt"), "Mint");
@@ -64,6 +76,36 @@ for (const client of ["Electron", "web"]) {
       await panel.getByRole("button", { name: /garden.txt Edited/ }).click();
       await expect(panel.getByLabel("Changes to garden.txt")).toContainText("+Rosemary");
       await panel.screenshot({ path: info.outputPath("last-turn.png") });
+      await writeFile(join(root, "garden.txt"), "Later working edit");
+      await panel.getByLabel("Restore new.txt").check();
+      await button(page, "View all diffs").click();
+      const turn = panel.getByRole("region", { name: "Last turn changes" });
+      const lines = turn.getByRole("region", { name: "Changed lines" });
+      await expect(lines).toContainText("+Rosemary");
+      await expect(lines).toContainText("+New");
+      await expect(lines).toContainText("-Old");
+      await expect(lines).not.toContainText("Later working edit");
+      await expect(lines).not.toContainText("guide.txt");
+      await button(page, "Split").click();
+      await expect(lines).toContainText("-Mint");
+      await expect(lines).toContainText("+Rosemary");
+      await expect(lines.locator(".dv-line").filter({ hasText: "-Mint" })).toContainText(
+        "+Rosemary",
+      );
+      await panel.screenshot({ path: info.outputPath("turn-diffs.png") });
+      await button(page, "Review with agent").click();
+      await expect(turn.getByLabel("What to review")).toHaveValue("files");
+      await expect(turn.getByRole("option", { name: /All tracked/ })).toHaveCount(0);
+      await expect(turn.getByLabel(/new.txt · Last turn/)).not.toBeChecked();
+      await turn.getByLabel(/garden.txt · Last turn/).check();
+      await expect(turn.getByRole("checkbox", { name: /Test assistant/ })).toBeChecked();
+      await button(page, "Start review").click();
+      await expect(turn.locator(".dv-finding")).toContainText("Test assistant");
+      await button(page, "Back to changes").click();
+      await expect(panel.getByLabel("Changes to garden.txt")).toContainText("+Rosemary");
+      await expect(panel.getByLabel("Restore new.txt")).toBeChecked();
+      await expect(panel.getByLabel("Restore garden.txt")).not.toBeChecked();
+      await writeFile(join(root, "garden.txt"), "Rosemary");
       await button(page, "Select all").click();
       await button(page, "Preview restore (3)").click();
       await expect(panel.getByLabel("Changes to garden.txt")).toContainText("+Mint");
@@ -92,15 +134,40 @@ for (const client of ["Electron", "web"]) {
       await expect(button(page, "Stage guide.txt")).toBeVisible();
       await expect(page.locator(".ws-panel")).toHaveCount(1);
       if (client === "web") {
+        await scope.selectOption("turn");
+        await expect(panel.locator(".ws-turn-file")).toHaveCount(3);
         for (const width of [390, 1280]) {
           await page.setViewportSize({ width, height: 800 });
-          await scope.selectOption("turn");
           await expect(panel.getByRole("checkbox")).toHaveCount(3);
           await expect
             .poll(() => panel.evaluate((e) => e.scrollWidth - e.clientWidth))
             .toBeLessThanOrEqual(1);
+          await button(page, "View all diffs").click();
+          await expect(turn.locator(".dv-finding")).toHaveCount(1);
+          await expect(lines).toContainText("+Rosemary");
+          await expect
+            .poll(() => panel.evaluate((e) => e.scrollWidth - e.clientWidth))
+            .toBeLessThanOrEqual(1);
           await panel.screenshot({ path: info.outputPath("turn-" + width + ".png") });
+          await button(page, "Back to changes").click();
         }
+        await panel.getByLabel("Restore new.txt").check();
+        await button(page, "Preview restore (1)").click();
+        await button(page, "Restore files").click();
+        await expect(button(page, "Undo restore")).toBeVisible();
+        await button(page, "View all diffs").click();
+        await expect(lines).toContainText("+New");
+        await message.fill("Run garden update");
+        await message.press("Enter");
+        await expect(panel.getByText("No file changes captured.")).toBeVisible();
+        await expect(panel.getByText("Earlier restore")).toBeVisible();
+        await expect(turn).toHaveCount(0);
+        await button(page, "Undo restore").click();
+        await button(page, "Confirm undo").click();
+        await expect
+          .poll(() => readFile(join(root, "new.txt"), "utf8").catch(() => null))
+          .toBe("New");
+        await expect(panel.getByText("Earlier restore")).toHaveCount(0);
       }
     },
   );

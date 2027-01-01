@@ -427,6 +427,9 @@ pub enum ThreadAction {
     Stop,
     // Sends text beside the shared draft, attachments and staged model.
     SendIndependent {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        tracked_id: Option<String>,
         expected_provider: String,
         text: String,
     },

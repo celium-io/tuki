@@ -183,8 +183,20 @@ export function Settings({
   const preferences = usePreferences();
   const zoom = host.platform?.zoom;
   const percent = useSyncExternalStore(watchZoom, () => zoom?.get() ?? 100);
-  const { theme, customThemes, fontSize, autoResume, openLinksExternally, sendKey, update, reset } =
-    preferences;
+  const phoneInput =
+    host.platform?.phone &&
+    (!host.platform.pairedHost || window.matchMedia("(pointer: coarse)").matches);
+  const {
+    theme,
+    customThemes,
+    fontSize,
+    autoResume,
+    openLinksExternally,
+    sendKey,
+    steerWhileBusy,
+    update,
+    reset,
+  } = preferences;
   const [confirm, setConfirm] = useState(false);
   const [failure, setFailure] = useState<{ field: string; message: string }>();
   function chooseTheme(theme: string) {
@@ -327,6 +339,26 @@ export function Settings({
                 choices={[
                   { id: "enter", name: "Enter" },
                   { id: "mod-enter", name: modifiedEnter },
+                ]}
+              />
+            </div>
+            <div data-setting="delivery" className="prefs-field">
+              <span>
+                While the agent works
+                <small>
+                  {phoneInput || sendKey === "mod-enter"
+                    ? keyLabel("Ctrl+Shift+Enter")
+                    : keyLabel("Ctrl+Enter")}{" "}
+                  {steerWhileBusy ? "to queue instead." : "to steer when available."}
+                </small>
+              </span>
+              <Choices
+                label="While the agent works"
+                value={steerWhileBusy ? "steer" : "queue"}
+                onChange={(value) => update({ steerWhileBusy: value === "steer" })}
+                choices={[
+                  { id: "queue", name: "Queue" },
+                  { id: "steer", name: "Steer" },
                 ]}
               />
             </div>

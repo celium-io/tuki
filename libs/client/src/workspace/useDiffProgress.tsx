@@ -163,5 +163,5 @@ export function useDiffProgress(
       )}
     </>
   );
-  return { controls, viewed, invalidate: () => setChecking(true) };
+  return { controls, viewed, toggle, checking, invalidate: () => setChecking(true) };
 }

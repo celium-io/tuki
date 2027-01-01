@@ -85,7 +85,7 @@ const meta = preview.meta({
   beforeEach() {
     const previous = window.tuki;
     request.mockReset();
-    Object.assign(window, { tuki: { remote: { request } } });
+    Object.assign(window, { tuki: { remote: { request }, capabilities: localCapabilities } });
     return () => {
       Object.assign(window, { tuki: previous });
     };
@@ -300,11 +300,16 @@ export const SwitchScopes = meta.story({
 
 export const LastTurn = meta.story({
   render: () => (
-    <div className="ws-scope-body" style={{ width: "min(420px, 100%)" }}>
+    <div className="ws-scope-body" style={{ width: "min(420px, 100%)", height: 450 }}>
       <TurnChanges root={root} threadId="trails" id="trail-turn" />
     </div>
   ),
   play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "View all diffs" }));
+    const lines = canvas.getByRole("region", { name: "Changed lines" });
+    await expect(await canvas.findByText("+Lake")).toBeVisible();
+    await expect(lines).toHaveTextContent("-Park");
+    await userEvent.click(canvas.getByRole("button", { name: "Back to changes" }));
     await userEvent.click(await canvas.findByRole("button", { name: /routes.txt Edited/ }));
     const diff = await canvas.findByLabelText("Changes to routes.txt");
     await expect(diff).toHaveTextContent("-Park");

@@ -95,7 +95,13 @@ function TurnScope({
   return (
     <>
       {recovery && recovery !== turn?.id && (
-        <TurnChanges key={recovery} id={recovery} root={root} threadId={threadId} recovery />
+        <TurnChanges
+          key={"recovery:" + recovery}
+          id={recovery}
+          root={root}
+          threadId={threadId}
+          recovery
+        />
       )}
       {turn?.incomplete && (
         <p role="status">Some files were skipped. Only captured changes are shown.</p>

@@ -1,6 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CheckpointAction, TurnFiles, TurnComparison, RestoreReview } from "@tuki/protocol";
 import { useHost } from "../host/host";
+import { DiffViewer } from "./DiffViewer";
+import { turnDiffSources, turnPatch } from "./diffRows";
 import { PatchExcerpt } from "./PatchExcerpt";
 import { useWorkspaceRefresh } from "./useWorkspaceRefresh";
 
@@ -9,28 +11,9 @@ function Comparison({ file, loaded }: { file: TurnComparison; loaded?: (path: st
   useEffect(() => {
     if (file.binary) return;
     let active = true;
-    void import("diff")
-      .then(({ createTwoFilesPatch }) => {
-        if (active)
-          setPatch(
-            createTwoFilesPatch(
-              "Current",
-              "Result",
-              file.before ?? "",
-              file.after ?? "",
-              undefined,
-              undefined,
-              {
-                timeout: 60,
-                maxEditLength: 600,
-                headerOptions: {
-                  includeIndex: false,
-                  includeUnderline: false,
-                  includeFileHeaders: false,
-                },
-              },
-            ) ?? null,
-          );
+    void turnPatch(file)
+      .then((result) => {
+        if (active) setPatch(result ?? null);
       })
       .catch(() => {
         if (active) setPatch(null);
@@ -135,6 +118,18 @@ export function TurnChanges({
   const host = useHost();
   const [version, refresh] = useWorkspaceRefresh(root);
   const [files, setFiles] = useState<TurnFiles>();
+  const [all, setAll] = useState(false);
+  const request = useCallback(
+    <A extends CheckpointAction>(action: A) =>
+      host.platform.remote.request({ type: "codeCheckpoints", root, threadId, action }),
+    [host, root, threadId],
+  );
+  const sources = useMemo(
+    () =>
+      files &&
+      turnDiffSources("Last turn", files.changes, (path) => request({ type: "compare", id, path })),
+    [files, request, id],
+  );
   const [checked, select] = useState(() => new Set<string>());
   const [start, setStart] = useState(0);
   const [error, setError] = useState("");
@@ -142,13 +137,10 @@ export function TurnChanges({
   const [message, setMessage] = useState("");
   const [file, setFile] = useState<TurnComparison>();
   const [review, setReview] = useState<RestoreReview & { undo: boolean }>();
-  const request = <A extends CheckpointAction>(action: A) =>
-    host.platform.remote.request({ type: "codeCheckpoints", root, threadId, action });
 
   useEffect(() => {
     let active = true;
-    void host.platform.remote
-      .request({ type: "codeCheckpoints", root, threadId, action: { type: "turn", id } })
+    void request({ type: "turn", id })
       .then((result) => {
         if (active) setFiles(result);
       })
@@ -161,7 +153,7 @@ export function TurnChanges({
     return () => {
       active = false;
     };
-  }, [host, root, threadId, id, version]);
+  }, [request, id, version]);
 
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -201,6 +193,18 @@ export function TurnChanges({
     });
   }
 
+  if (all && sources?.length) {
+    return (
+      <DiffViewer
+        title="Last turn changes"
+        scope="Last turn"
+        turnId={id}
+        root={root}
+        files={sources}
+        close={() => setAll(false)}
+      />
+    );
+  }
   return (
     <div className="ws-history ws-turn">
       {error && <p role="alert">{error}</p>}
@@ -228,6 +232,9 @@ export function TurnChanges({
           {!recovery && (
             <>
               <div className="row">
+                <button className="soft-btn" disabled={busy} onClick={() => setAll(true)}>
+                  View all diffs
+                </button>
                 <button
                   className="text-action"
                   disabled={busy}

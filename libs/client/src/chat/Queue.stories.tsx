@@ -121,6 +121,7 @@ export const ReviewQueue = meta.story({
     const files = canvas.getAllByRole("listitem");
     await expect(files[0]).toHaveTextContent("South.txt · text/plain · 2 bytes");
     await expect(files[1]).toHaveTextContent("Pasted image · image/png · 3 bytes");
+    await expect(canvas.queryByText(/can't take a direction/)).toBeNull();
     await expect(request).not.toHaveBeenCalled();
   },
 });

@@ -218,6 +218,12 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
     },
     {
       page: "chat",
+      label: "While the agent works",
+      target: "delivery",
+      terms: "composer queue steer follow-up shortcut",
+    },
+    {
+      page: "chat",
       label: "Suggest next prompt",
       target: "suggest",
       terms: "composer suggestions model tab",

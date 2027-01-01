@@ -9,7 +9,13 @@ import { useChatActions } from "../chat/store";
 import type { useGithubNavigation } from "./githubNavigation";
 import type { useGithubDrafts } from "./githubDrafts";
 
-type Output = { type: "text"; text: string } | { type: "lines"; lines: GithubReviewLines };
+type Output =
+  | { type: "text"; text: string }
+  | {
+      type: "lines";
+      lines: GithubReviewLines;
+      reload: (path: string, batch: object) => Promise<{ patch: string }>;
+    };
 export type PanelAction = Extract<
   GithubAction,
   { type: "conversation" | "reviewLines" | "link" | "write" | "logs" | "diff" }
@@ -94,8 +100,42 @@ export function useGithubActions(
           break;
         }
         case "reviewLines": {
-          const lines = await host.platform.remote.request({ ...cmd, action });
-          if (active()) setOutput({ type: "lines", lines });
+          const read = (page: number) =>
+            host.platform.remote.request({ ...cmd, action: { ...action, page } });
+          const pages = new Map<string, number>();
+          const batches = new WeakMap<object, Map<number, GithubReviewLines>>();
+          async function reload(path: string, batch: object) {
+            const page = pages.get(path);
+            if (!page || !active()) throw Error();
+            const cache = batches.get(batch) ?? new Map<number, GithubReviewLines>();
+            batches.set(batch, cache);
+            const result = cache.get(page) ?? (await read(page));
+            cache.set(page, result);
+            const patch = result.files?.find((f) => f.path === path)?.patch;
+            if (!active() || patch == null) throw Error();
+            return { patch };
+          }
+          let page: number | undefined = 1;
+          let size = 0;
+          const lines: GithubReviewLines = { files: [], rows: [], lines: [], partial: false };
+          while (page && active()) {
+            const part: GithubReviewLines = await read(page);
+            if (!active()) return;
+            if (!part.files) {
+              setOutput({ type: "lines", lines: part, reload });
+              return;
+            }
+            for (const file of part.files) {
+              if (pages.has(file.path)) throw Error("Pull request changed. Refresh the diff.");
+              pages.set(file.path, page);
+              size += file.patch?.length ?? 0;
+              if (size > 16 * 1024 * 1024) lines.partial = true;
+              lines.files!.push(size > 16 * 1024 * 1024 ? { ...file, patch: null } : file);
+            }
+            lines.partial ||= part.partial;
+            page = part.next;
+          }
+          if (active()) setOutput({ type: "lines", lines, reload });
           break;
         }
         case "link":
