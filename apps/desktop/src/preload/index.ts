@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { zoom } from "./zoom";
 import { browserApi } from "./browser";
 import type { Native } from "@tuki/client/shared/view";
 import type { SpeechActivity } from "@tuki/client/shared/platform";
@@ -6,6 +7,7 @@ import type { SpeechActivity } from "@tuki/client/shared/platform";
 const colorScheme = () => getComputedStyle(document.documentElement).colorScheme;
 
 const api: Native = {
+  zoom,
   runningWork: (running) => ipcRenderer.send("work:running", running),
   updates: process.argv.includes("--tuki-nightly")
     ? {

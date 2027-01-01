@@ -15,7 +15,10 @@ const LIMIT: usize = 64 * 1024;
 const STALE: &str = "The file or checkout changed. Review the current changes before continuing.";
 
 #[derive(Clone, Default)]
-pub(crate) struct Checkpoints(Arc<Mutex<VecDeque<Arc<Edit>>>>);
+pub(crate) struct Checkpoints(
+    Arc<Mutex<VecDeque<Arc<Edit>>>>,
+    Arc<Mutex<Option<super::turns::Review>>>,
+);
 
 struct Edit {
     id: String,
@@ -92,7 +95,7 @@ fn lines(mut text: &str) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
-fn line_ending_change(before: &str, after: &str) -> Option<String> {
+pub(super) fn line_ending_change(before: &str, after: &str) -> Option<String> {
     fn style(text: &str) -> Option<&'static str> {
         let mut endings = lines(text)
             .map(|(_, end)| end)
@@ -329,6 +332,10 @@ pub(in crate::runtime) async fn command(
         }
         CheckpointAction::Preview { id } => (id, None),
         CheckpointAction::Restore { id, preview } => (id, Some(preview)),
+        other => {
+            return super::turns::command(hub, viewer, id, project, root, other, &checkpoints.1)
+                .await;
+        }
     };
     let _git = git_lock(&root).await?;
     let edit = checkpoints

@@ -688,6 +688,12 @@ impl Transcript {
             self.prepend(latest);
         }
         let mut chat = json!(t.chat);
+        if selected
+            && !phone
+            && let Some(revision) = t.checkpoint_revision()
+        {
+            chat["checkpointRevision"] = json!(revision);
+        }
         if t.chat.status == tuki_protocol::ThreadStatus::Starting
             && (t.chat.resume_without_history
                 || t.meta.fields["pendingSession"]["type"] == "import")

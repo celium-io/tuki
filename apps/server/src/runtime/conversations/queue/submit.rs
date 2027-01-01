@@ -121,7 +121,7 @@ impl Thread {
             revision: None,
             prompt,
         });
-        if self.recovering_prompt() {
+        if self.recovering_prompt() || self.chat.editing.is_some() {
             self.chat.paused = true;
         }
         if !self.chat.paused

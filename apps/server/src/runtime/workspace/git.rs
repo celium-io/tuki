@@ -27,13 +27,11 @@ fn command(root: &Path, args: &[&str], input: bool) -> Command {
     cmd.current_dir(root)
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .arg("--no-optional-locks");
-    // check-ignore refuses literal pathspec magic. Its input is a NUL-delimited
-    // list of Git-returned names with colon and traversal components rejected.
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false"]);
+    // check-ignore rejects the literal pathspec magic even with --stdin.
     if args[0] != "check-ignore" {
         cmd.arg("--literal-pathspecs");
     }
-    cmd.args(["-c", "core.fsmonitor=false"]);
     #[cfg(windows)]
     cmd.args(["-c", "core.longpaths=true"]);
     if args[0] == "submodule" {
@@ -320,6 +318,7 @@ async fn run(cmd: Command, args: &[&str], input: Option<&[u8]>, details: bool) -
         // --check returns 2 for findings, including ordinary whitespace warnings.
         if !status.success()
             && !(args.starts_with(&["diff", "--cached", "--check"]) && status.code() == Some(2))
+            && !(args.first() == Some(&"check-ignore") && status.code() == Some(1))
         {
             return Err(failure(args[0], &summary, &diagnostic).into());
         }

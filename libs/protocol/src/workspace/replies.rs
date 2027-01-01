@@ -113,6 +113,12 @@ pub enum ChatReply {
 replies!(CheckpointReply, CheckpointReplies {
     List: Vec<CodeCheckpoint>,
     Preview: CheckpointPreview,
+    Turn: TurnFiles,
+    Compare: TurnComparison,
+    ReviewFiles: RestoreReview,
+    Recovery: Option<String>,
+    NextFiles: RestoreReview,
+    ApplyFiles: (),
     Restore: (),
 });
 
