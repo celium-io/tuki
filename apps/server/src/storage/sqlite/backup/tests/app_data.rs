@@ -71,6 +71,40 @@ fn open_copy(path: &Path, dir: &Fixture) -> Result<Sqlite> {
 }
 
 #[test]
+fn restoring_records_does_not_reactivate_external_sources() -> Result<()> {
+    let (dir, mut db, _) = legacy()?;
+    let (app, record, _) = pair(&mut db)?;
+    let state = json!({"revision":"scheduled","next":1,"checked":0,"status":"",
+        "source":{"url":"https://example.org/books.json","key":"id",
+            "columns":{"title":"title"},"refresh":"daily"}});
+    db.0.execute(
+        "INSERT INTO app_sources VALUES(?,'shelf','books',?,1)",
+        params![app, state.to_string()],
+    )?;
+    db.0.execute(
+        "INSERT INTO app_source_rows VALUES(?,'shelf',zeroblob(32),?,zeroblob(32))",
+        params![app, record],
+    )?;
+    let path = dir.0.join("books.tuki");
+    export(&dir.0, &path)?;
+    let mut copy = open_copy(&path, &dir)?;
+    assert_eq!(
+        copy.app_json(get(&app, 1, &record))?,
+        db.app_json(get(&app, 1, &record))?
+    );
+    let counts = |profile: &Sqlite| {
+        profile.0.query_row(
+            "SELECT (SELECT count(*) FROM app_sources),(SELECT count(*) FROM app_source_rows)",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )
+    };
+    assert_eq!(counts(&db)?, (1, 1));
+    assert_eq!(counts(&copy)?, (0, 0));
+    Ok(())
+}
+
+#[test]
 fn restored_links_protect_their_targets() -> Result<()> {
     let (dir, mut db, _) = legacy()?;
     let (app, source, target) = pair(&mut db)?;
@@ -79,32 +113,38 @@ fn restored_links_protect_their_targets() -> Result<()> {
         expected: 0,
         policy: crate::storage::app_writes::Policy::FullAuto {},
     })?;
-    db.app_json(SaveAppExchange {
-        app: app.clone(),
-        published: 1,
-        exchange: serde_json::from_value(json!({
-            "id": uuid::Uuid::new_v4().to_string(),
-            "question": "How many?", "answer": "Two.",
-            "agent": "Example", "model": "Basic",
-            "selected": 0, "scope": "wholeApp", "result": {"type": "answer"}
-        }))?,
-    })?;
+    let conversation = uuid::Uuid::new_v4().to_string();
+    for (chat, answer) in [(None, "One."), (Some(conversation.clone()), "Two.")] {
+        db.app_json(SaveAppExchange {
+            app: app.clone(),
+            published: 1,
+            exchange: serde_json::from_value(json!({
+                "id": uuid::Uuid::new_v4().to_string(),
+                "conversation": chat,
+                "question": "How many?", "answer": answer,
+                "agent": "Example", "model": "Basic",
+                "selected": 0, "scope": "wholeApp", "result": {"type": "answer"}
+            }))?,
+        })?;
+    }
     let path = dir.0.join("library.tuki");
     export(&dir.0, &path)?;
     let mut copy = open_copy(&path, &dir)?;
-    assert_eq!(
-        copy.app_json(Chat {
+    for (conversation, answer) in [(None, "One."), (Some(conversation), "Two.")] {
+        let page = copy.app_json(Chat {
+            conversation,
             target: tuki_protocol::AppTarget {
                 app: app.clone(),
                 published: 1,
-                view: "shelf".into()
+                view: "shelf".into(),
             },
             before: None,
             selection: vec![],
             revision: None,
-        })?["history"][0]["answer"],
-        "Two."
-    );
+        })?;
+        assert_eq!(page["history"].as_array().unwrap().len(), 1);
+        assert_eq!(page["history"][0]["answer"], answer);
+    }
     assert_eq!(
         copy.app_json(AppSettings { app: app.clone() })?["policy"]["mode"],
         "readOnly"

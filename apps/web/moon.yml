@@ -39,6 +39,7 @@ tasks:
     deps: ["~:build", "server:build"]
     inputs:
       - "tests/integration/*.test.ts"
+      - "public/sw.js"
       - "host.ts"
       - "/apps/server/src/runtime/viewers/phones/devices.rs"
       - "/libs/testing/peers/capabilities.ts"

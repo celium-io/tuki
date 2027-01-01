@@ -11,6 +11,7 @@ export function isParentMoonSetting(key: string) {
 }
 
 export const skills = [
+  "tuki-anti-patterns",
   "tuki-client",
   "tuki-design",
   "tuki-docs",

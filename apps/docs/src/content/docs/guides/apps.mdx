@@ -5,7 +5,7 @@ description: "Build a collection from scratch or a template, publish it in your 
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-On desktop or local web, enable **Apps** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab), then open **Apps** in the sidebar. Apps span projects in your profile. Paired devices and linked computers cannot open them.
+On desktop or local web, enable **Apps** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab), then open **Apps** in the sidebar. Apps span projects. Paired devices and linked computers cannot open them.
 
 ## Create an app
 
@@ -23,7 +23,7 @@ Name your app. The first field holds the title. **Add field** supports text, int
 
 **Save draft** opens a preview. **Publish app** keeps it private and preserves records.
 
-Use field labels and IDs to distinguish same-name apps.
+Compare labels and IDs for duplicate names.
 
 <GuideShot src="/images/apps-preview.png" width={961} height={618} alt="The draft shows its fields, the available actions and Publish app." />
 
@@ -33,7 +33,7 @@ Use field labels and IDs to distinguish same-name apps.
 
 <GuideShot src="/images/apps-edit-design.png" width={1100} height={800} alt="The gallery preview shows a new Store field while the field editor stays open." />
 
-Choose **Arrange**. Drag fields or use the arrows. **Start section here** groups fields until the next heading. Drag headings to move groups. Pin a gallery toggle at the top right.
+In **Arrange**, drag fields or use arrows. **Start section here** groups fields until the next heading. Drag headings to move groups. Pin a gallery toggle at the top right.
 
 <GuideShot src="/images/apps-visual-designer.png" width={1100} height={800} alt="Arrange shows a gallery with large artwork, compact spacing and Favorite pinned at the top right." />
 
@@ -53,11 +53,11 @@ Choose **Arrange → View type → Phone layout**. Hide artwork or move prices f
 
 <GuideShot src="/images/apps-layout.png" width={1191} height={880} alt="Phone shows a compact list with prices first. Artwork is unchecked and Favorite stays visible." />
 
-Pane width selects Phone below 560 px, Tablet from 560 to 899 px and Desktop from 900 px. Opening chat can switch layouts. Records and permissions stay shared.
+Pane width selects Phone below 560 px, Tablet at 560–899 px and Desktop at 900 px or wider. Opening chat can switch layouts.
 
 ## Describe your app
 
-Live agents are disabled pending isolation tests. Choose **Start with fields or a template**. Examples use scripted agents and fictional data.
+Live agents remain disabled pending isolation tests. Examples use scripted agents and fictional data.
 
 <GuideShot src="/images/apps-builder-preview.png" width={1100} height={800} alt="Builder chat proposes a gallery, with a simulated preview and a list of changes beside it." />
 
@@ -76,13 +76,13 @@ Save or reset edits before **Edit app → History**.
 
 ## Add and edit records
 
-Choose **Add record**, then **Save record**. Toggle **Favorite** directly.
+Choose **Add record**, then **Save record**. Toggle **Favorite** directly. [Import records or schedule refreshes](/guides/app-sources).
 
 <GuideShot src="/images/apps-gallery.png" width={961} height={815} alt="The gallery shows three items with row numbers beside Select. The enamel mug is marked as a favorite." />
 
 Use **Edit**, **Move to bin** or **Bin → Restore**.
 
-Resume in the same window, form and view. If the app changed, choose **Open latest**. Before copying or discarding edits, check the **Unsaved record** row ID, revision and app version.
+Resume in the same window, form and view. If prompted, choose **Open latest**. Before copying or discarding edits, check the **Unsaved record** row ID, revision and app version.
 
 <GuideShot src="/images/apps-record-copy.png" width={742} height={208} alt="An unsaved Trail mug price at Store North. The row ID and revision 2 appear beside the view and app version 1." />
 
@@ -90,18 +90,18 @@ Turning off Apps preserves records. [Full profile backups](/guides/backups) incl
 
 ## App chat
 
-Open **App chat** after publishing. On narrow screens, close chat to see records. Signing in doesn’t enable agents.
+After publishing, open **App chat**. With an available agent, choose **New chat** (+) and pick a model below your message. Switch chats by title. On narrow screens, close chat to see records.
 
-Both chats save your agent and model with unsent text. If either becomes unavailable, choose again before sending.
+Chats share records and permissions. Each keeps its own history, model and approvals. Drafts and selections stay in this window. If a model becomes unavailable, choose another.
 
 Open **Read Only** to set permissions. **Ask First** reviews every batch. **Agent Decides** can request review. **Full Auto** skips prompts. **Custom** sets rules per action.
 
 **Select** limits changes to those records. Agents can still read everything. **Allow changes across the app for this message** or removing every selection permits app-wide changes.
 
-<GuideShot src="/images/apps-chat.png" width={371} height={764} alt="Review changes names the South store mug. Next message still selects the North store mug." />
+<GuideShot src="/images/apps-chat.png" width={320} height={800} alt="The Favorites chat asks for approval before removing the enamel mug from favorites." />
 
 Under **Review changes**, check scope and row number. Choose **Approve changes** or **Decline** within five minutes.
 
-Switching agents or models clears one-message app-wide access. For stale selections, choose **Reselect** beside the record.
+Switching chats or models clears one-message app-wide access. For stale selections, choose **Reselect** beside the record.
 
 Restoring a backup recovers completed conversations and resets access to **Read Only**.

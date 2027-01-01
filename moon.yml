@@ -31,13 +31,10 @@ fileGroups:
     - ".github/actions/setup-node/action.yml"
     - ".github/actions/setup-quality/action.yml"
     - ".github/actions/install-workspace/action.yml"
-    - ".github/workflows/quality.yml"
-    - ".github/workflows/retire-queue.yml"
-    - ".github/workflows/nightly.yml"
-    - ".github/workflows/title.yml"
-    - ".github/workflows/website.yml"
-    - ".github/workflows/docs.yml"
+    - ".github/workflows/*.{yml,yaml}"
     - ".github/pull_request_template.md"
+    - ".agents/skills/tuki-anti-patterns/SKILL.md"
+    - ".agents/skills/tuki-anti-patterns/references/*.md"
     - ".agents/skills/tuki-design/SKILL.md"
     - ".agents/skills/tuki-docs/SKILL.md"
     - ".agents/skills/tuki-client/SKILL.md"
@@ -145,6 +142,14 @@ tasks:
       - "pnpm-lock.yaml"
     options:
       runInCI: false
+  merge-train:
+    command: "node .github/quality/merge-train.ts"
+    toolchains: ["system"]
+    inputs: [".github/quality/merge-train.ts", ".github/quality/title.ts"]
+    options:
+      runInCI: false
+      cache: false
+      shell: false
   check-affected:
     command: "node .github/quality/check.ts affected"
     toolchains: ["system"]
@@ -248,6 +253,7 @@ tasks:
       - "apps/server/tests/integration/projects/worktrees.test.ts"
       - "apps/server/tests/integration/projects/github.test.ts"
       - "apps/server/tests/integration/projects/code-checkpoints.test.ts"
+      - "apps/server/tests/integration/projects/turn-snapshots.test.ts"
       - "apps/server/tests/integration/conversations/prompt.test.ts"
       - "apps/server/tests/integration/conversations/prompt-recovery.test.ts"
       - "apps/server/tests/integration/conversations/prompt-rewind.test.ts"

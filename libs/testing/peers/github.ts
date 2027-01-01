@@ -36,7 +36,7 @@ const pull = {
     : {}),
   title: "Fix search",
   body: "Handle **spaces** in `query()`",
-  head: { sha: current, ref: "topic" },
+  head: { sha: current, ref: "topic", repo: { full_name: repo } },
   base: { ref: "main", repo: { full_name: repo } },
 };
 const run = {

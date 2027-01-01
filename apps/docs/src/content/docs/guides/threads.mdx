@@ -5,7 +5,7 @@ description: "Run several conversations at once and see which one needs you."
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Start threads with **+** beside a project. Each thread keeps its draft and history. A spinner indicates work in progress. A question-mark shield requests attention.
+Use **+** beside a project. Threads keep separate drafts and histories. Spinners show work, question-mark shields request attention.
 
 Projects stay folded.
 
@@ -33,7 +33,7 @@ Enable **Settings → Lab → Home**.
 
 [**Retry opening**](/troubleshooting#agents-and-messages) prevents duplicate drafts.
 
-Expand schedules in **Home**, **Ctrl+K** or the phone thread list. Choose a run by time.
+Expand schedules in **Home**, **Ctrl+K** or phone threads. Pick a run by time.
 
 <GuideShot src="/images/schedule-history.png" width={732} height={822} alt="A phone shows five Weather report runs with their start times." />
 
@@ -44,16 +44,18 @@ Expand schedules in **Home**, **Ctrl+K** or the phone thread list. Choose a run 
 ## Find the right thread
 
 - **Ctrl+K** finds projects, threads and commands, even in Settings. **Esc** restores focus.
-- Use **Ctrl+Tab** for recent threads or **Thread menu → Previous thread** in a browser.
+- **Ctrl+Tab** opens recent threads. Browsers offer **Thread menu → Previous thread**.
 - **Ctrl+F** [searches the open thread](/guides/messages#read-a-reply).
 
-On the host, press **Ctrl+K** and choose **Messages** to search this folder. If no commands or threads match, **Search messages** keeps your query.
+Choose **Messages** in **Ctrl+K** or phone **Threads**. Search phrases, titles and, with workspace access, branches or pull requests (**#42**).
 
 <GuideShot src="/images/search-messages.png" width={390} height={345} alt="Search offers Search messages for the phrase water the rosemary." />
 
-Press **Enter** to open the selected message.
+**This project** includes worktrees. **All projects** searches active chats on this computer. **Archived** searches its archives, including side chats.
 
-<GuideShot src="/images/project-messages.png" width={580} height={200} alt="The Messages filter finds north ridge in a conversation titled Check crossings." />
+**Load more** adds results. Tap or press **Enter** to open a match. Phones offer **Jump to latest**.
+
+<GuideShot src="/images/project-messages.png" width={550} height={228} alt="Archived finds North ridge in the Trail notes side chat in Atlas." />
 
 ## Start threads from a numbered reply
 
@@ -70,7 +72,7 @@ Open the new threads under **Started here**. For a creation error, correct the d
 
 ## Thread details
 
-Choose **Open thread sidebar** at the top right to see the agent, linked pull requests, side chats and subthreads. In a narrow pane, these are under **Tools**.
+**Open thread sidebar** shows the agent, pull requests, side chats and subthreads. Narrow panes use **Tools**.
 
 ## Set a thread aside
 
@@ -86,7 +88,7 @@ Review unfinished tasks, open pull requests and local changes. **Settle anyway**
 
 <GuideShot src="/images/settle-review.png" width={940} height={776} alt="Review before settling shows a task, an open pull request and local changes above Keep active and Settle anyway." />
 
-The review names any check that couldn’t finish. Tuki doesn’t fetch first, so its view of the remote can be out of date.
+Review lists incomplete checks. Without a fetch, remote information may be stale.
 
 ## Archive or delete
 

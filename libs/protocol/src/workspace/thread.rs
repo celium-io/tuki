@@ -14,6 +14,67 @@ pub struct MessageMatch {
     pub excerpt: String,
 }
 
+/// The exact message boundary reviewed in the current conversation.
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct MessageCheckpoint {
+    pub cursor_id: String,
+    pub message_id: String,
+    #[ts(type = "number")]
+    pub position: i64,
+    pub revision: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ForkWorktree {
+    pub root: String,
+    pub branch: String,
+    pub base: super::WorktreeBase,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum SearchScope {
+    Project,
+    All,
+    Archived,
+}
+
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum SearchSource {
+    Message {
+        #[ts(type = "number")]
+        position: i64,
+    },
+    Title,
+    Branch,
+    PullRequest,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ThreadSearchHit {
+    pub thread_id: String,
+    pub source: SearchSource,
+    pub excerpt: String,
+}
+
+#[derive(Default, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ThreadSearchPage {
+    pub hits: Vec<ThreadSearchHit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
@@ -204,6 +265,12 @@ pub enum ThreadAction {
         state: ThreadOrganization,
     },
     SelectThread,
+    SelectMessage {
+        #[ts(type = "number")]
+        position: i64,
+        excerpt: String,
+        archived: bool,
+    },
     SetUnread {
         unread: bool,
         #[ts(optional)]
@@ -244,6 +311,16 @@ pub enum ThreadAction {
     },
     ForkThread {
         cursor_id: Option<String>,
+    },
+    ForkFromHere {
+        point: MessageCheckpoint,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        worktree: Option<ForkWorktree>,
+    },
+    EditFromHere {
+        point: MessageCheckpoint,
+        draft_revision: u32,
     },
     ImportSession {
         listing_id: String,
@@ -351,7 +428,7 @@ pub enum ThreadAction {
         draft_generation: u32,
         attachment_ids: Vec<String>,
         feedback: String,
-        image: PromptImage,
+        images: Vec<PromptImage>,
     },
     AttachImages {
         #[serde(default, skip_serializing_if = "Option::is_none")]

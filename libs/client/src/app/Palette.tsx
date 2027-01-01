@@ -14,6 +14,7 @@ import { usePreferences } from "../preferences/store";
 import { useChats, useChatActions } from "../chat/store";
 import { IconButton } from "./IconButton";
 import { useHost } from "../host/host";
+import { useSwitcher } from "../host/HostSwitcher";
 
 export interface Action {
   title: string;
@@ -63,7 +64,8 @@ export function Palette({
   const [messages, setMessages] = useState(false);
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const canSearch = onMessage && current && host.platform.capabilities.manageHost;
+  const hidden = useSwitcher()?.hidden.has(host.id);
+  const canSearch = onMessage && current && !hidden;
   return (
     <Command.Dialog
       shouldFilter={!messages}
@@ -85,7 +87,9 @@ export function Palette({
           dir="auto"
           value={query}
           onValueChange={setQuery}
-          placeholder={messages ? "Search project messages…" : "Search threads or run a command…"}
+          placeholder={
+            messages ? "Search threads and messages…" : "Search threads or run a command…"
+          }
         />
         {canSearch && (
           <button
@@ -110,6 +114,11 @@ export function Palette({
           threadId={selected}
           root={current.workspace}
           query={query}
+          openThread={(id) => {
+            close();
+            onNavigate?.();
+            void selectThread(id);
+          }}
           choose={(match) => {
             close();
             onNavigate?.();

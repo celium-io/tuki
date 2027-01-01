@@ -89,6 +89,7 @@ const shared = z.object({
   defaultWorkspaceTools: z.boolean().default(true).catch(false),
   sendKey: z.enum(["enter", "mod-enter"]).catch("enter"),
   promptSuggestions: promptSuggestions.catch({ mode: "agent" }),
+  gitSuggestions: promptSuggestions.catch({ mode: "agent" }),
   provider: provider.catch("claude"),
   defaultModel: z.string().catch(""),
   modelOverrides: z.record(z.string(), z.string()).catch({}),

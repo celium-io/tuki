@@ -48,13 +48,15 @@ The workspace capture reads the Inter font installed with the docs. Use the full
 moon run root:capture-workspace
 ```
 
-Inspect the desktop diff, the same follow-up on the phone, the full approval and the fictional model and effort. The [composition](scripts/compose-workspace.ts) illustrates **Reply** on a separate finished thread, because the thread on the phone is waiting for approval. Match the buttons to the current watch app. Check that the microphone, **Reply** and **In development** are legible at 320 pixels and on both sides of the 640-pixel breakpoint. Copy only `workspace-review.png` and `workspace-chat.png` from the printed directory to `apps/docs/public/images`.
+Inspect the desktop diff, the same follow-up on the phone, the full approval and the fictional model and effort. Match **Deny** by its exact name in the capture check. A partial match also found **Deny with a note** and stopped the capture. The [composition](scripts/compose-workspace.ts) illustrates **Reply** on a separate finished thread, because the thread on the phone is waiting for approval. Match the buttons to the current watch app. Check that the microphone, **Reply** and **In development** are legible at 320 pixels and on both sides of the 640-pixel breakpoint. Copy only `workspace-review.png` and `workspace-chat.png` from the printed directory to `apps/docs/public/images`.
 
 Use fictional data, English text and a disposable profile. A settings capture once showed Hebrew selected and a chat capture mixed two languages, although the guides are in English. Check the selected values as well as the labels. Never capture personal projects, credentials, private links or accounts. From the worktree root, run
 
 ```sh
 moon run root:capture-docs -- queue schedule
 ```
+
+After editing a capture script, run `moon run root:format --force`. The edit dialog fixture produced the expected image but failed the root formatting check. The client formatter does not cover these scripts.
 
 A story can report success after an interaction throws. In the review discussion, two Reply buttons matched and the screenshot showed no draft. Scope the action to the expanded discussion. Keep the capture check for `playFunctionThrewException` and verify that `moon run root:capture-docs -- review-thread` shows the draft and **Review reply**.
 
@@ -85,6 +87,8 @@ moon run root:capture-website
 Read the alt text and the paragraph beside each image against the new capture. The board text names the blocking task and its elapsed time. Check that no crop cuts through a line of text.
 
 ## Check the result
+
+For branding changes, distinguish the local build from the installed app and published sites. A local preview once showed the new mark while both sites still served the old favicon. Check the icon linked by each deployed page after publication. The [docs preview](../../../apps/docs/tests/preview.ts) checks the served SVG and its content version so a changed icon gets a fresh URL.
 
 1. Run `moon run docs:validate` and `moon run root:test-repository`. The phone and workflow guides once passed validation and both preview widths while exceeding 600 words. The repository test checks that limit and stops at the first long guide. Rerun it after shortening the page. Check any changed external links.
 2. Start `moon run docs:dev`. Follow the updated steps from the sidebar and feature finder. Restart the preview if a changed component looks stale.

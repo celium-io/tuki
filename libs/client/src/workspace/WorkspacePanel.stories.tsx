@@ -8,6 +8,7 @@ import { fileSessions } from "./fileTabs";
 import { GitHelp } from "./GitHelp";
 import { WorkspacePanel } from "./index";
 import { CodeCheckpoints } from "./CodeCheckpoints";
+import { TurnChanges } from "./TurnChanges";
 import { PatchExcerpt } from "./PatchExcerpt";
 
 import { useState } from "react";
@@ -29,7 +30,6 @@ const changes: Extract<WorkspacePage, { type: "changes" }> = {
   type: "changes",
   branch: "main",
   changes: [working, extra],
-  snapshot,
 };
 let page = changes;
 const html = "<h1>Garden plan</h1>";
@@ -40,6 +40,30 @@ const writeDraft = fn();
 const request = fn(async (command: { text?: string; type?: string; action?: { type: string } }) => {
   if (command.action?.type === "reviewDiscard") return { version: snapshot, tracked: true };
   if (command.type === "codeCheckpoints") {
+    if (command.action?.type === "turn")
+      return {
+        changes: [{ path: "garden.txt", created: false, deleted: false }],
+        undo: [],
+        interrupted: false,
+      };
+    if (command.action?.type === "reviewFiles")
+      return {
+        preview: "reviewed",
+        remaining: 0,
+        files: [
+          {
+            path: "garden.txt",
+            before: "Mint\n",
+            after: "Thyme\n",
+            beforeSize: 5,
+            afterSize: 6,
+            beforeMode: 0,
+            afterMode: 0,
+            binary: false,
+            lineEndings: null,
+          },
+        ],
+      };
     if (command.action?.type === "list") return [{ id: "edit", path: "routes.txt" }];
     if (command.action?.type === "preview")
       return { preview: "proof", current: "Home\nGarden\n", restored: "Home\nLake\n" };
@@ -70,7 +94,7 @@ const query = fn(async (_root: string, q: WorkspaceQuery): Promise<WorkspacePage
     case "paths":
       return { ...q, paths: ["index.html"], truncated: true };
     case "changes":
-      return page;
+      return page.changes.some((row) => row.revision === "staged") ? { ...page, snapshot } : page;
   }
 });
 const git = fn(async (_root: string, action: GitAction) => {
@@ -147,6 +171,57 @@ const meta = preview.meta({
 
 const body = () => within(document.body);
 type Interaction = Pick<typeof userEvent, "click" | "type">;
+
+const renderTurn = () => <TurnChanges threadId="thread" root={root} id="turn" />;
+
+async function previewTurnRestore(user: Interaction) {
+  await user.click(await body().findByLabelText("Restore garden.txt"));
+  await user.click(body().getByRole("button", { name: "Preview restore (1)" }));
+  const diff = await body().findByLabelText("Changes to garden.txt");
+  await expect(diff).toHaveTextContent("-Mint");
+  await expect(diff).toHaveTextContent("+Thyme");
+  await waitFor(() => expect(body().getByRole("button", { name: "Restore files" })).toBeEnabled());
+}
+
+export const RestoreTurnPreview = meta.story({
+  render: renderTurn,
+  play: async ({ canvas, userEvent }) => {
+    await previewTurnRestore(userEvent);
+    await expect(canvas.getByText(/Your branch, commits and staged changes/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  },
+});
+
+export const RestoreTurnPending = meta.story({
+  render: renderTurn,
+  play: async ({ canvas, userEvent }) => {
+    await previewTurnRestore(userEvent);
+    request.mockReturnValueOnce(new Promise(() => {}));
+    const confirm = canvas.getByRole("button", { name: "Restore files" });
+    await userEvent.click(confirm);
+    await expect(await canvas.findByRole("status")).toHaveTextContent("Checking files");
+    await expect(confirm).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await expect(request.mock.lastCall?.[0].action).toEqual({
+      type: "applyFiles",
+      id: "turn",
+      preview: "reviewed",
+    });
+  },
+});
+
+export const RestoreTurn = meta.story({
+  render: renderTurn,
+  play: async ({ canvas, userEvent }) => {
+    await previewTurnRestore(userEvent);
+    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    await expect(canvas.getByLabelText("Restore garden.txt")).toBeChecked();
+    await expect(request).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: expect.objectContaining({ type: "applyFiles" }) }),
+    );
+  },
+});
+
 async function commentOnGarden(user: Interaction) {
   patch = initialPatch;
   await user.click(await body().findByText("routes.txt"));
@@ -746,6 +821,9 @@ export const Staging = meta.story({
     await userEvent.click(await canvas.findByRole("button", { name: "Stage routes.txt" }));
     await expect(canvas.getByRole("status")).toHaveTextContent("Updating the index…");
     await expect(canvas.getByRole("button", { name: "Stage plan.txt" })).toBeDisabled();
+    await expect(
+      canvas.queryByRole("button", { name: "Commit, push and open pull request" }),
+    ).toBeNull();
     await expect(canvas.getByRole("button", { name: "Refresh" })).toBeDisabled();
     await expect(git).toHaveBeenCalledExactlyOnceWith(
       root,
@@ -871,9 +949,16 @@ export const CommitFailed = meta.story({
     await userEvent.click(
       await within(document.body).findByRole("button", { name: "Confirm commit" }),
     );
-    await expect(await canvas.findByRole("alert")).toHaveTextContent("The staged files changed.");
+    const alert = await canvas.findByRole("alert");
+    await expect(alert).toHaveTextContent("The staged files changed.");
     await userEvent.click(canvas.getByText("Show output"));
-    await expect(canvas.getByText(/unexpected character/)).toBeVisible();
+    const output = canvas.getByText(/unexpected character/);
+    await expect(output).toBeVisible();
+    const line = document.createRange();
+    line.selectNodeContents(output);
+    await expect(line.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      alert.getBoundingClientRect().bottom,
+    );
     await expect(git).toHaveBeenLastCalledWith(
       root,
       { type: "commit", message: "Update paths", snapshot, job: expect.any(String) },
@@ -914,6 +999,9 @@ export const Clean = meta.story({
     );
     await expect(await canvas.findByText("No local changes.")).toBeVisible();
     await expect(canvas.getByRole("status")).toHaveTextContent("Created local commit.");
+    await expect(
+      canvas.queryByRole("button", { name: "Commit, push and open pull request" }),
+    ).toBeNull();
     await expect(canvas.queryByLabelText("Commit message")).toBeNull();
     await expect(hasUnsavedEdits()).toBe(false);
   },

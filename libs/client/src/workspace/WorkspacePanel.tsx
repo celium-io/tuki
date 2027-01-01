@@ -23,9 +23,11 @@ import { useWorkspaceOperation } from "./useWorkspaceOperation";
 import { useWorkspacePage, type Workspace, errorText } from "./useWorkspacePage";
 import { useDocument, htmlFile } from "./useDocument";
 import { useChats } from "../chat/store";
+import { Publish } from "./Publish";
 import { editSource, useCommitDraft } from "../host/UnsavedEdits";
 import type { Change, GitAction, WorkspaceQuery } from "../platform/workspace";
 import { Commit, StageButton } from "./SourceControl";
+import { ChangeScopes } from "./ChangeScopes";
 import { CodeCheckpoints } from "./CodeCheckpoints";
 import { GitHelp } from "./GitHelp";
 import { Repository } from "./Repository";
@@ -43,6 +45,7 @@ export interface WorkspacePanelProps {
   root: string;
   tab: "files" | "changes";
   initialPath?: string;
+  initialTurn?: string;
   chooseHtml?: boolean;
   onRunProject?: () => void;
   onPreview?: (html: string, path: string) => void;
@@ -62,8 +65,9 @@ function Repositories(props: WorkspacePanelProps) {
   const [target, setTarget] = useState<RepositoryTarget>();
   const repo = target?.threadId === threadId ? tracked?.find((r) => r.id === target.id) : undefined;
   return (
-    <Changes
-      {...props}
+    <ChangeScopes
+      threadId={threadId}
+      initialTurn={props.initialTurn}
       key={JSON.stringify([threadId, repo?.id, repo?.path ?? props.root])}
       root={repo?.path ?? props.root}
       repository={repo ? target : undefined}
@@ -85,7 +89,9 @@ function Repositories(props: WorkspacePanelProps) {
           </select>
         )
       }
-    />
+    >
+      <Changes {...props} root={repo?.path ?? props.root} repository={repo ? target : undefined} />
+    </ChangeScopes>
   );
 }
 
@@ -452,10 +458,8 @@ function Files(props: WorkspacePanelProps) {
   );
 }
 
-function Changes(
-  props: WorkspacePanelProps & { repository?: RepositoryTarget; picker: React.ReactNode },
-) {
-  const { root, repository, picker } = props;
+function Changes(props: WorkspacePanelProps & { repository?: RepositoryTarget }) {
+  const { root, repository } = props;
   const host = useHost();
   const { manageHost, browseProject, editRepository } = host.platform.capabilities;
   const threadId = useChats((s) => s.selected);
@@ -712,8 +716,12 @@ function Changes(
 
   const doc = useDocument(workspace, props, undefined, review.comment);
   return (
-    <section className="ws-panel" aria-label="Git changes" ref={review.panel} tabIndex={-1}>
-      {picker}
+    <section
+      className={manageHost ? "ws-uncommitted" : "ws-panel"}
+      aria-label="Git changes"
+      ref={review.panel}
+      tabIndex={-1}
+    >
       {doc.preview}
       {dialog}
       {job.controls}
@@ -813,11 +821,27 @@ function Changes(
               <>
                 {editRepository && page.changes.length > 0 && (
                   <Commit
+                    target={manageHost ? { threadId, trackedId: repository?.id } : undefined}
                     page={page}
                     message={message}
                     setMessage={setMessage}
                     busy={busy}
                     run={run}
+                  />
+                )}
+                {manageHost && (
+                  <Publish
+                    key={commitKey}
+                    draftKey={commitKey}
+                    target={{ threadId, trackedId: repository?.id }}
+                    page={page}
+                    message={message}
+                    busy={busy}
+                    complete={(number, submitted) => {
+                      if (commit?.message === submitted) writeMessage(undefined, commit);
+                      setNotice({ text: "Opened pull request #" + number });
+                      reload();
+                    }}
                   />
                 )}
                 {manageHost && !page.blocked && page.changes.length > 0 && (

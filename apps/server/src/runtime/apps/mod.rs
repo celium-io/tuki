@@ -9,6 +9,7 @@ use tokio::sync::oneshot;
 use tuki_protocol::{AppChat, AppChatResult, AppExchange, AppPending, AppPolicy, AppTarget};
 
 mod request;
+pub(super) mod sources;
 pub(super) use request::Message;
 
 pub(super) struct BuilderTurn {
@@ -17,7 +18,36 @@ pub(super) struct BuilderTurn {
     pub(super) stop: oneshot::Sender<()>,
 }
 
+pub(super) type ChatKey = (String, Option<String>);
+
 impl super::Data {
+    pub(super) fn app_conversations(
+        &self,
+        app: &str,
+        published: i64,
+        list: &mut Vec<tuki_protocol::AppConversation>,
+    ) {
+        for ((owner, id), turn) in &self.app_chats {
+            if owner != app || turn.published != published {
+                continue;
+            }
+            let pending = !matches!(turn.state, State::Failed(_));
+            if let Some(chat) = list.iter_mut().find(|chat| chat.id == *id) {
+                chat.pending = pending;
+                chat.agent.clone_from(&turn.agent);
+                chat.model.clone_from(&turn.model);
+            } else {
+                list.push(tuki_protocol::AppConversation {
+                    id: id.clone(),
+                    title: turn.question.chars().take(64).collect(),
+                    agent: turn.agent.clone(),
+                    model: turn.model.clone(),
+                    pending,
+                });
+            }
+        }
+    }
+
     pub(super) fn app_agent_in_use(&self, agent: &str) -> bool {
         self.app_builder
             .as_ref()
@@ -31,6 +61,7 @@ impl super::Data {
 
 pub(super) struct Turn {
     agent: String,
+    model: String,
     id: String,
     pub(super) published: i64,
     question: String,
@@ -127,25 +158,23 @@ impl Hub {
             })
             .await?;
         let mut data = self.data.lock().await;
-        if data
-            .app_chats
-            .get(&app)
-            .is_some_and(|turn| matches!(turn.state, State::Review(..)))
-        {
-            data.app_chats.remove(&app);
-        }
+        data.app_chats
+            .retain(|(owner, _), turn| owner != &app || !matches!(turn.state, State::Review(..)));
         Ok(())
     }
 
-    pub(super) async fn stop_app_turn(&self, target: &AppTarget, id: &str) -> Result<()> {
+    pub(super) async fn stop_app_turn(
+        &self,
+        key: &ChatKey,
+        published: i64,
+        id: &str,
+    ) -> Result<()> {
         let mut data = self.data.lock().await;
         let turn = data
             .app_chats
-            .get_mut(&target.app)
+            .get_mut(key)
             .filter(|t| {
-                t.id == id
-                    && t.published == target.published
-                    && matches!(t.state, State::Working(_))
+                t.id == id && t.published == published && matches!(t.state, State::Working(_))
             })
             .ok_or("Request already ended.")?;
         turn.stop();
@@ -155,10 +184,10 @@ impl Hub {
     pub(super) async fn resolve_app_review(
         self: &Arc<Self>,
         target: AppTarget,
+        key: ChatKey,
         id: String,
         approve: bool,
     ) -> Result<()> {
-        let app = target.app.clone();
         let published = target.published;
         self.store
             .app(AppOperation::CheckView(target.clone()))
@@ -167,7 +196,7 @@ impl Hub {
         data.require_lab(LabFeature::Apps)?;
         let turn = data
             .app_chats
-            .get_mut(&app)
+            .get_mut(&key)
             .filter(|t| {
                 t.id == id && t.published == published && matches!(t.state, State::Review(..))
             })
@@ -191,15 +220,15 @@ impl Hub {
                         .err()
                         .map(|_| State::Failed("Declined. Could not save the reply."))
                 };
-            hub.finish_app_turn(&app, &id, failure).await;
+            hub.finish_app_turn(&key, &id, failure).await;
         });
 
         Ok(())
     }
 
-    async fn finish_app_turn(self: &Arc<Self>, app: &str, id: &str, next: Option<State>) {
+    async fn finish_app_turn(self: &Arc<Self>, key: &ChatKey, id: &str, next: Option<State>) {
         let mut data = self.data.lock().await;
-        let Some(turn) = data.app_chats.get_mut(app).filter(|t| t.id == id) else {
+        let Some(turn) = data.app_chats.get_mut(key).filter(|t| t.id == id) else {
             return;
         };
         let deadline = match &next {
@@ -209,18 +238,18 @@ impl Hub {
         if let Some(state) = next {
             turn.state = state;
         } else {
-            data.app_chats.remove(app);
+            data.app_chats.remove(key);
         }
         data.apps_revision = uuid();
         self.notify();
         if let Some(deadline) = deadline {
             let weak = Arc::downgrade(self);
-            let (app, id) = (app.to_owned(), id.to_owned());
+            let (key, id) = (key.clone(), id.to_owned());
             tokio::spawn(async move {
                 tokio::time::sleep_until(deadline.into()).await;
                 if let Some(hub) = weak.upgrade() {
                     let mut data = hub.data.lock().await;
-                    if let Some(turn) = data.app_chats.get_mut(&app).filter(|t| t.id == id)
+                    if let Some(turn) = data.app_chats.get_mut(&key).filter(|t| t.id == id)
                         && turn.expire(Instant::now())
                     {
                         data.apps_revision = uuid();
@@ -249,10 +278,11 @@ mod tests {
         });
         let (stop, mut chat) = oneshot::channel();
         data.app_chats.insert(
-            "notes".into(),
+            ("notes".into(), None),
             Turn {
                 id: uuid(),
                 agent: "writer".into(),
+                model: "Basic".into(),
                 published: 1,
                 question: "Add a tree".into(),
                 state: State::Working(stop),
@@ -265,7 +295,10 @@ mod tests {
         builder.close();
         assert!(!data.agent_in_use("designer"));
         assert!(data.agent_in_use("writer"));
-        data.app_chats.get_mut("notes").unwrap().stop();
+        data.app_chats
+            .get_mut(&("notes".into(), None))
+            .unwrap()
+            .stop();
         assert_eq!(chat.try_recv(), Ok(()));
         assert!(!data.agent_in_use("writer"));
     }
@@ -276,6 +309,7 @@ mod tests {
             let (ticket, _stop) = apps::pending_review().await;
             let deadline = ticket.deadline();
             let exchange = AppExchange {
+                conversation: None,
                 id: uuid(),
                 question: "Add a tree".into(),
                 answer: "Apple".into(),
@@ -288,6 +322,7 @@ mod tests {
             let mut turn = Turn {
                 id: exchange.id.clone(),
                 agent: exchange.agent.clone(),
+                model: exchange.model.clone(),
                 published: 1,
                 question: exchange.question.clone(),
                 state: State::Review(ticket, exchange),

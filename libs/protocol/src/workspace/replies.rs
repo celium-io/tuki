@@ -84,6 +84,7 @@ replies!(
 );
 
 replies!(AppReply, AppReplies {
+    Source: Box<AppSourcePage>,
     #[ts(as = "BuilderReplies")]
     Builder: BuilderReply,
     List: Vec<AppSummary>,
@@ -113,6 +114,12 @@ pub enum ChatReply {
 replies!(CheckpointReply, CheckpointReplies {
     List: Vec<CodeCheckpoint>,
     Preview: CheckpointPreview,
+    Turn: TurnFiles,
+    Compare: TurnComparison,
+    ReviewFiles: RestoreReview,
+    Recovery: Option<String>,
+    NextFiles: RestoreReview,
+    ApplyFiles: (),
     Restore: (),
 });
 
@@ -242,7 +249,10 @@ workspace_replies! {
     RemoteResult: RemoteReceipt,
     Hosts: HostSettings,
     Phones: PhoneSettings,
+    ClaimAlert: bool,
+    WebPush: WebPushState,
     SearchMessages: Vec<MessageMatch>,
+    SearchThreads: ThreadSearchPage,
     TaskGraph: TaskGraph,
     HostResources: HostResources,
     DraftTask: String,
@@ -258,6 +268,10 @@ workspace_replies! {
     UntrackRepository: Vec<TrackedRepository>,
     #[ts(as = "CheckpointReplies")]
     CodeCheckpoints: CheckpointReply,
+    ReviewPublish: PublishReview,
+    Publish: PublishResult,
+    ReviewSuggestion: GitSuggestionReview,
+    SuggestGit: GitSuggestion,
     #[ts(as = "GithubReplies")]
     Github: Box<GithubReply>,
     DraftIssue: String,

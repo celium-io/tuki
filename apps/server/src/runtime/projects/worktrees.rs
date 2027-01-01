@@ -342,6 +342,69 @@ fn in_checkout(root: &str, folder: &str, resolved: &HashMap<String, PathBuf>) ->
 }
 
 impl Data {
+    pub(in crate::runtime) async fn save_checkout(
+        &mut self,
+        store: &crate::runtime::Store,
+        id: &str,
+        meta: Value,
+        created_from: Option<&str>,
+        branch: Option<&str>,
+        outbox: Option<Value>,
+    ) -> Result<()> {
+        let root = string(&meta["workspace"])?;
+        let source = &self.threads[id];
+        self.check_removal(&root)?;
+        if self.removed_folder(&root) {
+            return Err("Reopen the project that owns this checkout first.".into());
+        }
+        let project_id = if self.folder(&root).is_some() {
+            if created_from.is_some() {
+                return Err(CHANGED.into());
+            }
+            self.worktree_project(&root)?
+        } else {
+            self.worktree_project(&source.meta.workspace)?
+        }
+        .to_owned();
+        // A new checkout gets a local copy of hook definitions only. Reviews
+        // never follow a branch or a draft to another working directory.
+        let mut preferences = None;
+        if let Some(parent) = created_from {
+            let hooks = self
+                .local_actions(parent)?
+                .into_iter()
+                .filter(|a| a.hook.is_some())
+                .collect::<Vec<_>>();
+            if !hooks.is_empty() {
+                let mut next = self.preferences.clone();
+                next["projectActions"][&root] = json!(hooks);
+                preferences = Some(next);
+            }
+        }
+        store
+            .run(BindWorktree {
+                project_id: project_id.clone(),
+                preferences: preferences.clone(),
+                thread: meta,
+                created: created_from.is_some(),
+                outbox,
+                entries: vec![],
+                profile: vec![],
+            })
+            .await?;
+        if let Some(next) = preferences {
+            self.preferences = next;
+        }
+        if created_from.is_some() {
+            self.managed_worktrees.insert(root.clone());
+        }
+        if !self.projects.contains(&root) {
+            self.register_worktree(&root, &project_id, branch);
+            self.projects.push(root);
+        }
+        Ok(())
+    }
+
     pub(in crate::runtime) fn worktree_project(&self, root: &str) -> Result<&str> {
         self.folder(root)
             .and_then(|folder| folder.id.as_deref())
@@ -357,7 +420,7 @@ impl Data {
         Ok(())
     }
 
-    fn source(&self, source: Source<'_>) -> Result<&Thread> {
+    pub(in crate::runtime) fn source(&self, source: Source<'_>) -> Result<&Thread> {
         let Source {
             selected,
             id,
@@ -715,6 +778,44 @@ pub(in crate::runtime) async fn has_local_files(path: &str) -> Result<bool> {
     Ok(checkout_changes(path).await?.dirty())
 }
 
+async fn primary_branch(root: &Path) -> Option<String> {
+    // A partial .git directory isn't a checkout. Never discover a parent branch.
+    let dir = root.join(".git");
+    if !tokio::fs::symlink_metadata(&dir).await.ok()?.is_dir()
+        || !tokio::fs::symlink_metadata(dir.join("HEAD"))
+            .await
+            .ok()?
+            .is_file()
+    {
+        return None;
+    }
+    // A background Git process with the project as its working directory
+    // blocks moving or removing that folder on Windows, even after restart.
+    let name = git(
+        Path::new("."),
+        &["--git-dir", dir.to_str()?, "branch", "--show-current"],
+    )
+    .await
+    .ok()?;
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+#[tokio::test]
+async fn a_partial_git_directory_does_not_inherit_the_parent_branch() {
+    let root = std::env::temp_dir().join(uuid());
+    let child = root.join("child");
+    std::fs::create_dir_all(child.join(".git")).unwrap();
+    git(&root, &["init", "--quiet", "-b", "parent"])
+        .await
+        .unwrap();
+    let parent = primary_branch(&root).await;
+    let nested = primary_branch(&child).await;
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(parent.as_deref(), Some("parent"));
+    assert_eq!(nested, None);
+}
+
 // A checkout can already belong to an independent project or use an alias.
 // A .git file also occurs in submodules, so confirm against Git's linked rows.
 pub(in crate::runtime) async fn checkout_branch(root: &str, registered: bool) -> Option<String> {
@@ -851,17 +952,33 @@ impl Hub {
         if self.require_folder(root).await.is_err() {
             return;
         }
-        let (previous, registered) = {
+        let (previous, primary, registered) = {
             let d = self.data.lock().await;
             let Some(folder) = d.folder(root) else {
                 return;
             };
             (
                 d.worktree_branches.get(root).cloned(),
+                d.primary_branches.get(root).cloned(),
                 folder.kind == tuki_protocol::ProjectFolderKind::Worktree,
             )
         };
         let Some(branch) = checkout_branch(root, registered).await else {
+            if registered || previous.is_some() {
+                return;
+            }
+            let branch = primary_branch(Path::new(root)).await;
+            let mut d = self.data.lock().await;
+            if d.folder(root).is_some()
+                && !d.is_worktree(root)
+                && d.primary_branches.get(root) == primary.as_ref()
+            {
+                if let Some(name) = branch {
+                    d.primary_branches.insert(root.into(), name);
+                } else {
+                    d.primary_branches.remove(root);
+                }
+            }
             return;
         };
         let mut d = self.data.lock().await;
@@ -1066,19 +1183,6 @@ impl Hub {
         branch: Option<&str>,
     ) -> Result<String> {
         let source = &d.threads[id];
-        d.check_removal(&root)?;
-        if d.removed_folder(&root) {
-            return Err("Reopen the project that owns this checkout first.".into());
-        }
-        let project_id = if d.folder(&root).is_some() {
-            if created_from.is_some() {
-                return Err(CHANGED.into());
-            }
-            d.worktree_project(&root)?
-        } else {
-            d.worktree_project(&source.meta.workspace)?
-        }
-        .to_owned();
         let mut meta = if matches!(mode, WorktreeMode::MoveDraft) {
             let mut meta = json!(source.meta);
             for key in [
@@ -1106,42 +1210,8 @@ impl Hub {
         meta["updated"] = json!(now());
         let new_id = string(&meta["id"])?;
         let next = Thread::new(meta.clone(), Vec::new(), Value::Null)?;
-        // A new checkout gets a local copy of hook definitions only. Reviews
-        // never follow a branch or a draft to another working directory.
-        let mut preferences = None;
-        if let Some(parent) = created_from {
-            let hooks = d
-                .local_actions(parent)?
-                .into_iter()
-                .filter(|a| a.hook.is_some())
-                .collect::<Vec<_>>();
-            if !hooks.is_empty() {
-                let mut next = d.preferences.clone();
-                next["projectActions"][&root] = json!(hooks);
-                preferences = Some(next);
-            }
-        }
-        self.store
-            .run(BindWorktree {
-                project_id: project_id.clone(),
-                preferences: preferences.clone(),
-                thread: meta,
-                created: created_from.is_some(),
-                outbox: None,
-                entries: vec![],
-                profile: vec![],
-            })
+        d.save_checkout(&self.store, id, meta, created_from, branch, None)
             .await?;
-        if let Some(next) = preferences {
-            d.preferences = next;
-        }
-        if created_from.is_some() {
-            d.managed_worktrees.insert(root.clone());
-        }
-        if !d.projects.contains(&root) {
-            d.register_worktree(&root, &project_id, branch);
-            d.projects.push(root);
-        }
         if matches!(mode, WorktreeMode::MoveDraft) {
             let t = d.thread(id)?;
             t.disconnect();

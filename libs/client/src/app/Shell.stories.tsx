@@ -16,6 +16,7 @@ import { AttentionList, InboxReads } from "./AttentionList";
 import { MessageSearch } from "./MessageSearch";
 import { Sidebar } from "./Sidebar";
 import { sampleHosts } from "../../.storybook/hosts";
+import { HostSwitcher } from "../host/HostSwitcher";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
 
 const thread: Thread = {
@@ -529,22 +530,69 @@ export const CreatingProject = meta.story({
 
 export const ProjectMessages = meta.story({
   beforeEach() {
-    request.mockResolvedValueOnce([
-      { threadId: thread.id, position: 9, excerpt: "İzmir · Take the north ridge before sunrise." },
-    ]);
+    localStorage.setItem("tuki.hiddenHosts", JSON.stringify(["studio"]));
+    const hosts = sampleHosts(thread.id, thread.workspace);
+    hosts.linked.get("studio")!.threads.get(thread.id)!.title =
+      "Survey the east trail · North ridge";
+    useChats.setState({ hosts });
+    request
+      .mockResolvedValueOnce({
+        hits: [
+          { threadId: thread.id, source: { kind: "message", position: 9 }, excerpt: "North ridge" },
+        ],
+        next: "more",
+      })
+      .mockResolvedValueOnce({
+        hits: [
+          {
+            threadId: thread.id,
+            source: { kind: "message", position: 2 },
+            excerpt: "North ridge overlook",
+          },
+        ],
+      });
+    request.mockResolvedValueOnce({
+      hits: [
+        {
+          threadId: thread.id,
+          source: { kind: "message", position: 9 },
+          excerpt: "İzmir · Take the north ridge before sunrise.",
+        },
+      ],
+    });
+    return () => localStorage.removeItem("tuki.hiddenHosts");
   },
-  render: () => <Palette actions={[]} onMessage={choose} close={close} />,
+  render: () => (
+    <HostSwitcher>
+      <Palette actions={[]} onMessage={choose} close={close} />
+    </HostSwitcher>
+  ),
   play: async ({ userEvent }) => {
     const ui = within(document.body);
     await userEvent.click(ui.getByRole("button", { name: "Messages" }));
-    const input = ui.getByRole("combobox");
-    await expect(input).toHaveFocus();
-    await userEvent.type(input, "north ridge");
+    await userEvent.click(ui.getByRole("radio", { name: "All projects" }));
+    await userEvent.type(ui.getByRole("combobox"), "north ridge");
+    await userEvent.click(await ui.findByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(ui.getAllByRole("option")).toHaveLength(2));
+    await expect(ui.queryByText(/Survey the east trail/)).toBeNull();
+    await expect(ui.getAllByRole("option")[1]).toHaveTextContent("Check crossings");
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "searchThreads",
+      threadId: thread.id,
+      root: thread.workspace,
+      query: "north ridge",
+      scope: "all",
+      cursor: "more",
+    });
+    await expect(ui.queryByRole("button", { name: "Load more" })).toBeNull();
+    await userEvent.click(ui.getByRole("radio", { name: "This project" }));
+    await waitFor(() => expect(ui.getAllByRole("option")).toHaveLength(1));
     const row = await ui.findByRole("option");
     await expect(row).toHaveTextContent("İzmir · Take the north ridge before sunrise.");
     await expect(row.querySelector("mark")).toHaveTextContent(/^north ridge$/);
     await expect(request).toHaveBeenCalledWith({
-      type: "searchMessages",
+      type: "searchThreads",
+      scope: "project",
       threadId: thread.id,
       root: thread.workspace,
       query: "north ridge",
@@ -578,9 +626,7 @@ export const EmptyProjectSearch = meta.story({
     </Command>
   ),
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "Search messages in this working folder",
-    );
+    await expect(canvas.getByRole("status")).toHaveTextContent("Search threads and messages");
     await expect(request).not.toHaveBeenCalled();
   },
 });
@@ -614,10 +660,18 @@ export const PreviousFolderResult = meta.story({
     const input = ui.getByRole("combobox");
     await userEvent.type(input, "valley");
     await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
-    request.mockResolvedValueOnce([]);
+    request.mockResolvedValueOnce({ hits: [] });
     useChats.setState({ threads: { map: { ...thread, workspace: "/samples/parks" } } });
     await expect(await ui.findByText(/No matching messages/)).toBeVisible();
-    resolve([{ threadId: thread.id, position: 2, excerpt: "A hidden valley" }]);
+    resolve({
+      hits: [
+        {
+          threadId: thread.id,
+          source: { kind: "message", position: 2 },
+          excerpt: "A hidden valley",
+        },
+      ],
+    });
     await userEvent.keyboard("{Enter}");
     await expect(ui.queryByRole("option")).toBeNull();
     await expect(choose).not.toHaveBeenCalled();

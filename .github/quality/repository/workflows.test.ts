@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { plan as qualityPlan } from "../plan.ts";
 import { retireQueue } from "../retire-queue.ts";
@@ -24,73 +24,17 @@ test("Quality checks the proposed branch's sign-offs before planning", async () 
   assert.ok(plan.steps.indexOf(check) < plan.steps.findIndex((step) => step.id === "plan"));
 });
 
-test("title edits run their own check without restarting Quality", async () => {
-  type Triggers = { on: { pull_request: { types?: string[]; branches: string[] } } };
-  const { on, jobs, permissions, concurrency } = await readYaml<
-    Triggers & Pick<Workflow, "permissions" | "concurrency"> & { jobs: Record<string, Job> }
-  >(".github/workflows/title.yml");
-  // Required checks belong to a commit, so a push needs a new result too.
-  assert.deepEqual(on, {
-    merge_group: { branches: ["main"], types: ["checks_requested"] },
-    pull_request: {
-      branches: ["main"],
-      types: ["opened", "edited", "reopened", "synchronize"],
-    },
-  });
-  const quality = await readYaml<Triggers>(".github/workflows/quality.yml");
-  assert.equal(quality.on.pull_request.types, undefined, "An edit must not restart Quality");
-  assert.deepEqual(permissions, { contents: "read" });
-  assert.equal(concurrency["cancel-in-progress"], true);
-  // The main ruleset requires this job by name.
-  assert.deepEqual(Object.keys(jobs), ["title"]);
-  const title = jobs.title!;
-  for (const [action, changes, skip] of [
-    ["opened", {}, false],
-    ["synchronize", {}, false],
-    ["reopened", {}, false],
-    ["edited", { body: {} }, true],
-    ["edited", { title: {} }, false],
-    ["edited", { title: {}, body: {} }, false],
-    ["edited", { base: {}, body: {} }, false],
-    ["edited", {}, false],
-  ] as const) {
-    const github = {
-      event_name: "pull_request",
-      event: { action, changes, pull_request: { number: 3 } },
-    };
-    const evaluate = (value: string) =>
-      value.replace(/\$\{\{(.*?)\}\}/g, (_, expr) =>
-        String(new Function("github", "return " + expr)(github)),
-      );
-    assert.equal(evaluate(title.if!), String(!skip));
-    assert.equal(evaluate(title.name!), skip ? "description-only" : "title");
-    assert.equal(evaluate(concurrency.group), skip ? "title-3-body" : "title-3-check");
-  }
-  // A skipped job can retain its literal name expression. Run the job so GitHub
-  // reports the required title context even though the group has no PR title.
-  const queue = {
-    event_name: "merge_group",
-    event: { action: "checks_requested", pull_request: {} },
-    ref: "refs/heads/gh-readonly-queue/main/pr-3-abc",
-  };
-  const resolve = (text: string) =>
-    text.replace(/\$\{\{(.*?)\}\}/g, (_, expr) =>
-      String(new Function("github", "return " + expr)(queue)),
+test("pull requests and merge groups run without a title job", async () => {
+  type Triggers = string | string[] | Record<string, unknown>;
+  for (const file of await readdir(new URL(".github/workflows/", root))) {
+    if (!/\.ya?ml$/.test(file)) continue;
+    const { on, jobs } = await readYaml<{ on: Triggers; jobs: Record<string, Job> }>(
+      ".github/workflows/" + file,
     );
-  assert.equal(resolve(title.if!), "true");
-  assert.equal(resolve(title.name!), "title");
-  assert.equal(resolve(concurrency.group), "title-" + queue.ref + "-check");
-  const candidate = title.steps[0]!;
-  assert.equal(candidate.if, "github.event_name == 'merge_group'");
-  assert.deepEqual(candidate.env, {
-    GROUP_SHA: "${{ github.event.merge_group.head_sha }}",
-  });
-  assert.equal(candidate.run, 'test "$GROUP_SHA" = "$GITHUB_SHA"');
-  for (const step of title.steps.slice(1))
-    assert.equal(step.if, "github.event_name == 'pull_request'");
-  const check = title.steps.at(-1);
-  assert.equal(check?.run, "node .github/quality/title.ts");
-  assert.deepEqual(check?.env, { PR_TITLE: "${{ github.event.pull_request.title }}" });
+    const events = typeof on === "string" ? [on] : Array.isArray(on) ? on : Object.keys(on);
+    if (events.includes("pull_request") || events.includes("merge_group"))
+      assert.ok(!Object.hasOwn(jobs, "title"), file);
+  }
 });
 
 test("Quality jobs use GitHub-hosted runners", async () => {
@@ -166,7 +110,8 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.ok(Object.hasOwn(workflow.on, "workflow_dispatch"));
   const server = workflow.jobs["coverage-server"];
   const ui = workflow.jobs["coverage-ui"];
-  assert.ok(workflow.on.pull_request.branches.includes("main"));
+  // Editing the description or title must leave the current Quality run alone.
+  assert.deepEqual(workflow.on.pull_request, { branches: ["main"] });
   assert.deepEqual(workflow.on.merge_group, { branches: ["main"], types: ["checks_requested"] });
   assert.equal(workflow.env.MOON_CONCURRENCY, "1", "Isolate timed suites on each runner");
   for (const output of ["groups", "sites", "coverage", "mutations", "reuse", "licenses"])
@@ -501,7 +446,27 @@ test("Verify requires every scheduled group and the repository checks", async ()
 test("merge-ready rejects missing, failed or cancelled checks and allows only planned skips", async () => {
   const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
   const ready = jobs["merge-ready"];
-  assert.equal(ready.if, "always()");
+  const runGate = new Function("github", "always", "cancelled", "return " + ready.if);
+  for (const event_name of [
+    "push",
+    "pull_request",
+    "merge_group",
+    "schedule",
+    "workflow_dispatch",
+    "release",
+  ]) {
+    for (const cancelled of [true, false]) {
+      assert.equal(
+        runGate(
+          { event_name },
+          () => true,
+          () => cancelled,
+        ),
+        event_name !== "push" || !cancelled,
+        event_name,
+      );
+    }
+  }
   assert.deepEqual(ready.needs, ["plan", "verify", "coverage", "mutations", "mutation-cases"]);
   const gate = ready.steps[0]!;
   assert.equal(gate.run, 'test "$READY" = true');
@@ -610,7 +575,6 @@ test("Dependabot proposes weekly, grouped and delayed updates for every ecosyste
 
 test("a delayed deletion cannot retire a requeued candidate or an unrelated run", async () => {
   const path = ".github/workflows/retire-queue.yml";
-  assert.ok((await readYaml("moon.yml")).fileGroups.repository.includes(path));
   const retire = await readYaml<{ on: string; permissions: object; jobs: { retire: Job } }>(path);
   assert.equal(retire.on, "delete");
   assert.deepEqual(retire.permissions, {});
@@ -632,54 +596,131 @@ test("a delayed deletion cannot retire a requeued candidate or an unrelated run"
   const list =
     "GET actions/workflows/quality.yml/runs?event=merge_group&branch=" + encodeURIComponent(ref);
   const lookup = "GET git/matching-refs/heads/" + ref;
-  function requests(branch: string, refs: unknown) {
+  async function requests(branch: string, refs: unknown) {
     const calls: string[] = [];
-    retireQueue(branch, (path, method) => {
-      const call = method + " " + path;
-      calls.push(call);
-      if (call === list)
-        return JSON.stringify({
-          workflow_runs: [
-            run,
-            { ...run, id: 2, event: "push" },
-            { ...run, id: 3, status: "completed" },
-            { ...run, id: 4, head_branch: "gh-readonly-queue/main/pr-2-def" },
-          ],
-        });
-      if (call === lookup) return JSON.stringify(refs);
-      return "";
-    });
+    await retireQueue(
+      branch,
+      (path, method) => {
+        const call = method + " " + path;
+        calls.push(call);
+        if (call === list)
+          return JSON.stringify({
+            workflow_runs: [
+              run,
+              { ...run, id: 2, event: "push" },
+              { ...run, id: 3, status: "completed" },
+              { ...run, id: 4, head_branch: "gh-readonly-queue/main/pr-2-def" },
+            ],
+          });
+        if (call === lookup) return JSON.stringify(refs);
+        if (method === "GET") return '{"jobs":[],"total_count":0}';
+        return "";
+      },
+      async () => {},
+    );
     return calls;
   }
-  assert.deepEqual(requests("main", []), []);
-  assert.deepEqual(requests(ref + "/other", []), []);
-  assert.deepEqual(requests(ref, [{ ref: "refs/heads/" + ref }]), [list, lookup]);
-  assert.deepEqual(requests(ref, {}), [list, lookup]);
-  assert.deepEqual(requests(ref, []), [list, lookup, "POST actions/runs/1/cancel"]);
+  assert.deepEqual(await requests("main", []), []);
+  assert.deepEqual(await requests(ref + "/other", []), []);
+  assert.deepEqual(await requests(ref, [{ ref: "refs/heads/" + ref }]), [list, lookup]);
+  assert.deepEqual(await requests(ref, {}), [list, lookup]);
+  assert.deepEqual(await requests(ref, []), [
+    list,
+    lookup,
+    "POST actions/runs/1/cancel",
+    "GET actions/runs/1/jobs?per_page=100",
+  ]);
 });
 
-test("a completed queue run does not stop cleanup or hide a real cancellation failure", () => {
+test("only a deleted candidate with a lone stranded merge gate gets forced cancellation", async () => {
+  const ref = "gh-readonly-queue/main/pr-5-abc";
+  const worker = { name: "plan", status: "completed", conclusion: "cancelled" };
+  const gate = { name: "merge-ready", status: "queued", conclusion: null };
+  for (const mode of [
+    "stranded",
+    "active",
+    "worker",
+    "success",
+    "extra",
+    "truncated",
+    "requeued",
+    "finished",
+    "other",
+  ]) {
+    const writes: string[] = [];
+    const jobs = [
+      { ...worker, conclusion: mode === "success" ? "success" : "cancelled" },
+      {
+        ...gate,
+        name: mode === "other" ? "verify" : gate.name,
+        status: mode === "finished" ? "completed" : mode === "active" ? "in_progress" : "queued",
+      },
+    ];
+    if (mode === "extra") jobs.push({ ...gate, name: "verify" });
+    if (mode === "worker") jobs.push({ ...gate, name: "verify", status: "in_progress" });
+    const api = (path: string, method: string) => {
+      if (method === "POST") {
+        writes.push(path);
+        return "";
+      }
+      if (path.startsWith("actions/workflows/"))
+        return JSON.stringify({
+          workflow_runs: [{ id: 1, event: "merge_group", head_branch: ref, status: "queued" }],
+        });
+      if (path.startsWith("git/")) return mode === "requeued" && writes.length ? "[{}]" : "[]";
+      assert.equal(path, "actions/runs/1/jobs?per_page=100");
+      return JSON.stringify({ jobs, total_count: jobs.length + Number(mode === "truncated") });
+    };
+    await retireQueue(ref, api, async () => {});
+    assert.deepEqual(
+      writes,
+      mode === "stranded"
+        ? ["actions/runs/1/cancel", "actions/runs/1/force-cancel"]
+        : ["actions/runs/1/cancel"],
+      mode,
+    );
+  }
+});
+
+test("a completed queue run does not stop cleanup or hide a real cancellation failure", async () => {
   const ref = "gh-readonly-queue/main/pr-5-abc";
   const run = { event: "merge_group", head_branch: ref, status: "queued" };
   for (const status of ["completed", "in_progress"]) {
     const cancelled: string[] = [];
     function cleanup() {
-      retireQueue(ref, (path, method) => {
-        if (path.startsWith("actions/workflows/"))
-          return JSON.stringify({ workflow_runs: [1, 2].map((id) => ({ ...run, id })) });
-        if (path.startsWith("git/")) return "[]";
-        if (method === "GET") {
-          assert.equal(path, "actions/runs/1");
-          return JSON.stringify({ status });
-        }
-        if (path === "actions/runs/1/cancel") throw new Error("cancel failed");
-        cancelled.push(path);
-        return "";
-      });
+      return retireQueue(
+        ref,
+        (path, method) => {
+          if (path.startsWith("actions/workflows/"))
+            return JSON.stringify({ workflow_runs: [1, 2, 3].map((id) => ({ ...run, id })) });
+          if (path.startsWith("git/")) return "[]";
+          if (path.includes("/jobs?"))
+            return JSON.stringify({
+              total_count: 2,
+              jobs: [
+                { name: "plan", status: "completed", conclusion: "cancelled" },
+                { name: "merge-ready", status: "queued" },
+              ],
+            });
+          if (method === "GET") {
+            assert.ok(["actions/runs/1", "actions/runs/2"].includes(path));
+            return JSON.stringify({ status });
+          }
+          if (path === "actions/runs/1/cancel") throw new Error("cancel failed");
+          if (path === "actions/runs/2/force-cancel") throw new Error("force failed");
+          cancelled.push(path);
+          return "";
+        },
+        async () => {},
+      );
     }
-    if (status === "completed") cleanup();
-    else assert.throws(cleanup, /cancel failed/);
-    assert.deepEqual(cancelled, ["actions/runs/2/cancel"]);
+    if (status === "completed") await cleanup();
+    else await assert.rejects(cleanup(), /cancel failed/);
+    assert.deepEqual(cancelled, [
+      "actions/runs/2/cancel",
+      "actions/runs/3/cancel",
+      "actions/runs/3/force-cancel",
+    ]);
   }
 });
 
@@ -728,6 +769,60 @@ test("new commits supersede only their own Quality run and Dependabot runs take 
       event + " by " + author,
     );
   }
+});
+
+test("ordinary PR workers share slots by shard while queue builds and trusted trains run separately", async () => {
+  const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
+  const keys = new Set<string>();
+  for (const name of [
+    "groups",
+    "mutation-cases",
+    "licenses",
+    "coverage-server",
+    "coverage-ui",
+    "repository",
+    "sites",
+  ] as const) {
+    const job = jobs[name] as Job & { concurrency: { group: string; queue: string } };
+    assert.deepEqual(Object.keys(job.concurrency).sort(), ["group", "queue"]);
+    assert.equal(job.concurrency.queue, "max");
+    function key(
+      event_name: string,
+      run_id: number,
+      branch = "feature",
+      repo = "demo/project",
+      index = 0,
+    ) {
+      const github = {
+        event_name,
+        run_id,
+        head_ref: branch,
+        repository: "demo/project",
+        event: { pull_request: { head: { repo: { full_name: repo } } } },
+      };
+      const expression = jobs.plan.outputs.pool!.slice(3, -2);
+      const pool = new Function("github", "startsWith", "return " + expression)(
+        github,
+        (s: string, p: string) => s.startsWith(p),
+      );
+      return job.concurrency.group
+        .replace("${{ needs.plan.outputs.pool }}", String(pool))
+        .replace("${{ strategy.job-index }}", String(index));
+    }
+    const slot = key("pull_request", 1);
+    assert.ok(!keys.has(slot));
+    keys.add(slot);
+    assert.equal(slot, key("pull_request", 2));
+    assert.equal(slot, key("pull_request", 3, "merge-train/example", "fork/project"));
+    assert.notEqual(slot, key("pull_request", 4, "merge-train/example"));
+    for (const event of ["merge_group", "push", "schedule", "release", "workflow_dispatch"]) {
+      assert.notEqual(key(event, 1), key(event, 2));
+      assert.notEqual(slot, key(event, 1));
+    }
+    if (job.strategy) assert.notEqual(slot, key("pull_request", 1, "feature", "demo/project", 1));
+  }
+  for (const name of ["plan", "verify", "coverage", "mutations", "merge-ready"] as const)
+    assert.ok(!Object.hasOwn(jobs[name], "concurrency"));
 });
 
 test("only workers request cancellation after a pull request failure", async () => {

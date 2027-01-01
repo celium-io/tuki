@@ -26,6 +26,7 @@ const say = (text: string) => update("agent_message_chunk", { content: { type: "
 const models = [
   "large",
   "small",
+  "git-text",
   "tool",
   "permission",
   "none",
@@ -131,6 +132,17 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     record("prompt", { text, settings: { ...settings } });
     const { model } = settings;
+    if (model === "git-text") {
+      say(
+        JSON.stringify({
+          kind: "pull",
+          title: "Update trails",
+          body: "## Change\nUpdate trails",
+        }),
+      );
+      reply({ stopReason: "end_turn" });
+      continue;
+    }
     if (model === "failing") {
       fail("Rejected with example-secret");
       continue;
