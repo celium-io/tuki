@@ -12,10 +12,13 @@ use agent_client_protocol::{
     v1::schema as stable,
     v2::{ConnectionTo, Dispatch, InitializeOutcome, Responder, schema as v},
 };
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use management::Management;
 use std::collections::HashSet;
 use tokio::sync::{mpsc, oneshot};
 use tuki_protocol::{AdvertisedSkill, ServerMessage as Msg, SlashCommand};
+
+type ChildStops = mpsc::Receiver<(String, std::time::Instant)>;
 
 pub(crate) fn convert<T: serde::Serialize, U: serde::de::DeserializeOwned>(
     v: T,
@@ -150,11 +153,21 @@ async fn forward(
             .map_err(Error::into_internal_error);
     }
     messages::normalize_content(&mut n.update);
+    let reported = std::time::Instant::now();
+    if live {
+        work.observe_child(&owner, &n.update, reported);
+    }
+    if live && work.buffer(&owner, &n.update)? {
+        return Ok(());
+    }
     let event = match n.update {
         U::ToolCallUpdate(_)
         | U::ToolCallContentChunk(_)
         | U::TerminalUpdate(_)
-        | U::TerminalOutputChunk(_) => Event::Message(work.update(owner, n.update, live)?),
+        | U::TerminalOutputChunk(_) => Event::Work(
+            work.update(owner, n.update, live)?,
+            std::time::Instant::now(),
+        ),
         U::AgentMessage(m) => {
             messages::snapshot(child(), MessageRole::Agent, m.message_id, m.content, m.meta)?
         }
@@ -177,6 +190,7 @@ async fn forward(
         }),
         U::SubagentUpdate(update) => Event::Child(ChildReport::State {
             parent: Some(owner),
+            reported,
             background: update
                 .state
                 .value()
@@ -186,6 +200,7 @@ async fn forward(
         }),
         U::StateUpdate(state) if n.session_id != *root => Event::Child(ChildReport::State {
             parent: None,
+            reported,
             background: state_summary(&state).1,
             update: Box::new(
                 stable::SubagentUpdate::new(owner).state(convert::<_, stable::StateUpdate>(state)?),
@@ -478,9 +493,9 @@ pub(super) async fn run(
     adapter: crate::proxy::Endpoint,
     launch: Launch,
     requests: mpsc::Receiver<Command>,
-    children: mpsc::Receiver<String>,
+    children: ChildStops,
     events: mpsc::Sender<Event>,
-) -> Result<Option<(Launch, mpsc::Receiver<Command>, mpsc::Receiver<String>)>, Error> {
+) -> Result<Option<(Launch, mpsc::Receiver<Command>, ChildStops)>, Error> {
     let (tx, rx) = mpsc::unbounded_channel();
     let incoming = tx.clone();
     let approvals = events.clone();
@@ -683,7 +698,7 @@ async fn drive(
     agent: v::InitializeResponse,
     launch: Launch,
     mut requests: mpsc::Receiver<Command>,
-    mut children: mpsc::Receiver<String>,
+    mut children: ChildStops,
     events: mpsc::Sender<Event>,
     mut rx: mpsc::UnboundedReceiver<Incoming>,
 ) -> Result<(), Error> {
@@ -983,6 +998,9 @@ async fn drive(
     let mut rewind_request = None;
     let mut receipt = None;
     let mut deferred = pending::Deferred::default();
+    let mut stops = FuturesUnordered::new();
+    let mut refresh = tokio::time::interval(crate::session::PREVIEW_INTERVAL);
+    refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut show_state = false;
     let mut stopping = false;
     let mut stop_deadline = tokio::time::Instant::now();
@@ -1007,6 +1025,11 @@ async fn drive(
                 return Err(Error::new(agent_client_protocol::ErrorCode::INTERNAL_ERROR,
                     "Receipt confirmed. No turn status was reported. Check session history before continuing."));
             }
+            Some(ok) = stops.next(), if !stops.is_empty() => {
+                let ok: bool = ok;
+                if !ok { emit(crate::session::notice("Unable to stop this item.")).await?; }
+            }
+            _ = refresh.tick(), if work.pending() => emit(work.previews()).await?,
             result = pending::response(&mut receipt), if waiting => {
                 let (_, submission) = receipt.take().expect("pending prompt");
                 let result: Result<serde_json::Value, Error> = result;
@@ -1156,7 +1179,13 @@ async fn drive(
                 Error::new(agent_client_protocol::ErrorCode::INTERNAL_ERROR,
                     super::failure::DISCONNECTED)
             }),
-            Some(child) = children.recv() => cx.peer.send_notification(v::CancelSessionNotification::new(child))?,
+            Some((child, at)) = children.recv() => {
+                if work.can_stop_child(&child, at) {
+                    cx.peer.send_notification(v::CancelSessionNotification::new(child))?;
+                } else {
+                    emit(crate::session::notice("Subagent changed. Check its status before stopping.")).await?;
+                }
+            }
             // Session::prompt already enforces one active turn. An outstanding
             // receipt must not block commands such as stopping a live tool.
             cmd = requests.recv(), if rewind_request.is_none() && rewind.is_none() => match cmd {
@@ -1221,12 +1250,12 @@ async fn drive(
                     cancelled = Some(signal);
                     receipt = Some((Box::pin(cx.scoped_request(request, Some(&id.0))), submission));
                 }
-                Some(Command::CancelWork(owner, kind, key)) => {
+                Some(Command::CancelWork(owner, kind, key, at)) => {
                     let item = (owner, kind, key);
-                    if !work.can_cancel(&item) {
+                    if !work.can_cancel(&item, at) || stops.len() >= 32 {
                         emit(crate::session::notice("This item cannot be stopped.")).await?;
-                    } else if !cancel_work(&cx, item).await {
-                        emit(crate::session::notice("Unable to stop this item.")).await?;
+                    } else {
+                        stops.push(cancel_work(&cx, item));
                     }
                 }
                 Some(Command::Configure { id: key, value, boolean }) => {
@@ -1307,16 +1336,22 @@ fn cancel_session(cx: &Connection, id: &v::SessionId) -> Result<tokio::time::Ins
     Ok(tokio::time::Instant::now() + std::time::Duration::from_secs(5))
 }
 async fn cancel_work(cx: &Connection, (owner, kind, key): (String, String, String)) -> bool {
-    let result = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    // Cancellation must not replace the current prompt's elicitation scope.
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
         if kind == "tool" {
-            cx.request(v::CancelToolCallRequest::new(owner, key))
-                .await?;
+            cx.peer
+                .prepare_request(v::CancelToolCallRequest::new(owner, key))
+                .block_task()
+                .await
+                .is_ok()
         } else {
-            cx.request(v::CancelTerminalRequest::new(owner, key))
-                .await?;
+            cx.peer
+                .prepare_request(v::CancelTerminalRequest::new(owner, key))
+                .block_task()
+                .await
+                .is_ok()
         }
-        Ok::<_, Error>(())
     })
-    .await;
-    matches!(result, Ok(Ok(())))
+    .await
+    .unwrap_or(false)
 }

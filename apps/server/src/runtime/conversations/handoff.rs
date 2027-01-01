@@ -55,6 +55,7 @@ impl Thread {
         ]
         .iter()
         .any(|items| items.as_array().is_some_and(|items| !items.is_empty()))
+            || self.chat.activity.has_hosted()
     }
 
     pub(in crate::runtime) fn handoff_position(&self) -> Option<i64> {

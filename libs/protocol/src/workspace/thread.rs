@@ -551,6 +551,7 @@ pub enum ThreadAction {
         listing_id: Option<String>,
         cursor: Option<String>,
     },
+    // Old clients have no execution identity. Decode and refuse these requests.
     CancelWork {
         owner: String,
         kind: String,
@@ -558,6 +559,9 @@ pub enum ThreadAction {
     },
     CancelChild {
         session_id: String,
+    },
+    StopWork {
+        run: String,
     },
     DeleteSession {
         listing_id: String,

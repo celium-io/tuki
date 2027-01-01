@@ -304,10 +304,44 @@ pub struct TaskGraph {
     pub archived_blockers: Option<std::collections::BTreeMap<String, ArchivedBlocker>>,
 }
 
+/// A live execution is distinct from its transcript position. An agent may
+/// assign new work to the same child session.
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct LiveJob {
+    pub run: String,
+    #[ts(type = "number")]
+    pub position: i64,
+    #[ts(type = "number")]
+    pub started_at: u64,
+    pub title: String,
+    pub kind: LiveKind,
+    pub output: String,
+    pub truncated: bool,
+    pub background: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub background_index: Option<u32>,
+    pub cancellable: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum LiveKind {
+    Terminal,
+    Tool,
+    Subagent,
+    Hosted,
+}
+
 /// A missing section retains the viewer's previous value.
 #[derive(Default, Serialize, TS)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct ChatPatch<Row> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Vec<LiveJob>>,
     pub selected: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "unknown")]
