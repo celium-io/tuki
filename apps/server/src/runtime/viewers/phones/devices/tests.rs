@@ -244,3 +244,92 @@ async fn a_failed_write_does_not_consume_a_code_or_partially_revoke_a_phone() ->
     db.login(key, false).await?.check()?;
     Ok(())
 }
+
+#[tokio::test]
+async fn web_push_is_private_revision_checked_and_bound_to_a_live_browser() -> Result<()> {
+    use tuki_protocol::WebPushAction;
+    let db = registry()?;
+    let device = db.pair(issue(&db).await?, "App".into(), false).await?;
+    let app = db.login(device, false).await?;
+    assert!(db.web_push(&app, WebPushAction::Status).await.is_err());
+    let device = db.pair(issue(&db).await?, "Browser".into(), true).await?;
+    let grant = db.login(device, true).await?;
+    let original = db.web_push(&grant, WebPushAction::Status).await?;
+    assert!(original.choices.is_none());
+    let endpoint = "https://web.push.apple.com/test-subscription";
+    let action = |url: &str, revision: Option<String>| -> Result<WebPushAction> {
+        Ok(serde_json::from_value(json!({
+            "action":"subscribe","revision":revision,"subscription":{
+                "endpoint":url, "auth":URL_SAFE_NO_PAD.encode([1;16]), "p256dh":original.public_key
+            },
+            "choices":{"approvals":true,"questions":false,"finished":true,"failures":true,
+                "sideChats":false,"sound":false,"preview":"private"}
+        }))?)
+    };
+    let enabled = db.web_push(&grant, action(endpoint, None)?).await?;
+    let revision = enabled.revision.clone().unwrap();
+    let reply = json!(enabled).to_string();
+    assert!(!reply.contains("test-subscription") && !reply.contains("p256dh"));
+    assert_eq!(enabled.public_key, original.public_key);
+    assert!(db.web_push(&grant, action(endpoint, None)?).await.is_err());
+    for invalid in [
+        "https://127.0.0.1/test",
+        "http://web.push.apple.com/test",
+        "https://web.push.apple.com.example.org/test",
+        "https://somebody@web.push.apple.com/test",
+        "https://web.push.apple.com:8080/test",
+    ] {
+        assert!(
+            db.web_push(&grant, action(invalid, Some(revision.clone()))?)
+                .await
+                .is_err()
+        );
+    }
+    let choices = db
+        .web_push(&grant, WebPushAction::Status)
+        .await?
+        .choices
+        .unwrap();
+    assert!(choices.approvals && !choices.questions && !choices.sound);
+    let id = grant.id.clone();
+    let pending = db
+        .run(move |d| {
+            Ok(d.web_sends
+                .entry(id)
+                .or_insert_with(|| watch::channel(false).0)
+                .subscribe())
+        })
+        .await?;
+    let next = db
+        .web_push(&grant, action(endpoint, Some(revision.clone()))?)
+        .await?;
+    assert!(*pending.borrow());
+    assert!(
+        db.web_push(&grant, WebPushAction::Disable { revision })
+            .await
+            .is_err()
+    );
+    let disabled = db
+        .web_push(
+            &grant,
+            WebPushAction::Disable {
+                revision: next.revision.unwrap(),
+            },
+        )
+        .await?;
+    assert!(disabled.choices.is_none());
+    db.web_push(&grant, action(endpoint, None)?).await?;
+    db.manage(PhoneAction::Revoke {
+        id: grant.id.clone(),
+    })
+    .await?;
+    assert!(db.web_push(&grant, WebPushAction::Status).await.is_err());
+    db.run(|d| {
+        assert_eq!(
+            d.db.query_row("SELECT COUNT(*) FROM web_push", [], |r| r.get::<_, i64>(0))?,
+            0
+        );
+        Ok(())
+    })
+    .await
+}

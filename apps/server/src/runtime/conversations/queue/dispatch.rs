@@ -190,6 +190,9 @@ impl Thread {
         self.warm_until = None;
         let mut entry = json!(queued.prompt);
         entry["type"] = json!("user");
+        // A later missed, rejected or interrupted capture must never expose
+        // the preceding turn as the current restore target.
+        entry["turnBoundary"] = json!(true);
         if let Some(id) = wake {
             entry["wakeId"] = json!(id);
         }

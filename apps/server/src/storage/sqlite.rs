@@ -175,14 +175,17 @@ fn retire_agent(db: &Connection, id: &str, replacement: Option<&str>) -> Result<
     Ok(())
 }
 fn put_thread(db: &Connection, t: &Value) -> Result<()> {
-    db.execute(
+    let written = db.execute(
         "INSERT INTO threads VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
         params![field(t, "id")?, t.to_string()],
     )?;
+    if written != 1 {
+        return Err("Could not save the thread.".into());
+    }
     Ok(())
 }
 fn put_entry(db: &Connection, e: &Value) -> Result<()> {
-    db.execute(
+    let written = db.execute(
         "INSERT OR REPLACE INTO entries VALUES(?,?,?)",
         params![
             field(e, "threadId")?,
@@ -190,13 +193,19 @@ fn put_entry(db: &Connection, e: &Value) -> Result<()> {
             e.to_string()
         ],
     )?;
+    if written != 1 {
+        return Err("Could not save the conversation entry.".into());
+    }
     Ok(())
 }
 fn put_outbox(db: &Connection, o: &Value) -> Result<()> {
-    db.execute(
+    let written = db.execute(
         "INSERT OR REPLACE INTO outbox VALUES(?,?)",
         params![field(o, "id")?, o.to_string()],
     )?;
+    if written != 1 {
+        return Err("Could not save the outbox.".into());
+    }
     Ok(())
 }
 fn put_conversation(
@@ -386,8 +395,8 @@ impl Storage for Sqlite {
                     register_folder(&tx, &folder, None)?;
                 }
                 put_conversation(&tx, &thread, outbox, entries)?;
-                if let Some(child) = fork {
-                    put_thread(&tx, &child)?;
+                if let Some((child, files)) = fork {
+                    put_conversation(&tx, &child, files, vec![])?;
                 }
                 return profile::commit(tx, field(&thread, "id")?, profile);
             }
@@ -700,9 +709,9 @@ impl Storage for Sqlite {
                 );
             }
             SaveUsage { usage } => put_usage(db, &usage)?,
-            Truncate { thread, positions } => {
+            Truncate { thread, outbox, positions, notice } => {
                 let tx = db.transaction()?;
-                put_thread(&tx, &thread)?;
+                put_conversation(&tx, &thread, outbox, notice.into_iter().collect())?;
                 let id = field(&thread, "id")?;
                 for p in positions {
                     let removed = tx.execute(

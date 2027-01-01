@@ -140,7 +140,7 @@ Keep unit tests beside their modules. See [test ownership and focused runs](e2e/
 
 For changes to shared views, transport or device behavior, use the [client performance checks](.agents/skills/tuki-client/SKILL.md). Record the workload, environment and before and after measurements. Include a [project context review](AGENTS.md#project-context-review) so repeatable fixes reach future contributors. The [Tuki quality skill](.agents/skills/tuki-quality/SKILL.md) walks through choosing tests, reading failures and adding mutation cases.
 
-On pull requests, the Quality workflow checks that each proposed commit has its author’s [sign-off](CONTRIBUTING.md#sign-off). Commits that Dependabot authors in its own pull requests are exempt. A separate workflow checks the [pull request title](CONTRIBUTING.md#pull-request-title) so that editing it never restarts Quality. Description-only edits skip the runner under a different check name and leave pending or failed title checks intact. Run `moon run root:test-quality --force` to test change detection, sign-off, titles, nightly packaging rules, the license policy and site budgets.
+On pull requests, the Quality workflow checks that each proposed commit has its author’s [sign-off](CONTRIBUTING.md#sign-off). Commits that Dependabot authors in its own pull requests are exempt. Review the [pull request title](CONTRIBUTING.md#pull-request-title) before merging. Editing the title or description leaves Quality running. Run `moon run root:test-quality --force` to test change detection, sign-off, nightly release notes and packaging rules, the license policy and site budgets.
 
 ### Privacy review
 
@@ -160,11 +160,28 @@ Run `moon run root:check` for full local verification, both coverage scopes, eve
 
 ### Merge queue
 
-Wait for `title` and `merge-ready` on the reviewed PR before adding it to the queue. The first two checks to finish can be just the title and the plan. The final gate checks the plan, verification, coverage and mutation results, including intentional skips.
+Wait for `merge-ready` on the reviewed PR before adding it to the queue. The plan can pass before the other checks start. The final gate checks the plan, verification, coverage and mutation results, including intentional skips.
 
-GitHub tests each candidate with the changes ahead of it. Quality compares the merge group base with the synthetic head, restoring eligible Moon outputs under the same rules as a PR. GitHub checks titles and sign-offs on each PR. On a merge group, the `title` job verifies that the workflow is running on the requested group commit. A failed group can cause GitHub to rebuild later groups. Inspect the failed job before requeuing.
+GitHub tests each candidate with the changes ahead of it. Quality compares the merge group base with the synthetic head, restoring eligible Moon outputs under the same rules as a PR. Quality checks author sign-offs on each PR. A failed group can cause GitHub to rebuild later groups. Inspect the failed job before requeuing.
 
 For rollout, merge the workflows first. Require `merge-ready` alongside the existing checks on `main`, then enable squash merging through the queue. Start with two concurrent builds, one to five PRs per merge, a 90-minute check timeout and a passing result for each entry. In Actions Performance Metrics, track queue time and job duration for Quality. Compare two queued PRs against their individual runs before increasing concurrency.
+
+#### Batch reviewed changes before queueing
+
+GitHub starts a build for each queue entry. Its [merge limits](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) only control how many finished entries land together. For independent changes that can share one squash commit, a maintainer can submit one draft per batch instead. Five green PRs then need one draft run and one queue run in place of five queue runs. Individual PR checks still run. Keep changes that need separate release notes, attribution or reverts on the ordinary path.
+
+1. From a trusted checkout of `main`, use Git with a public sign-off identity and an authenticated GitHub CLI. Preview with `moon run root:merge-train -- 101 102 103 104 105`. The command fetches refs and builds Git objects without touching the index or working files. It prints combined trees and source pins. It leaves conflicts, empty contributions and singletons for separate review.
+2. After reviewing the source PRs, run `moon run root:merge-train -- --publish` followed by the printed `number@fullSHA` arguments in order. Supply only independent, green PRs from this repository targeting `main`. Preview can inspect queued work. Publication refuses queued PRs and auto-merge so that a change cannot land twice. The command never removes an entry or changes a source PR.
+3. Keep the command running. It opens a draft for each group of up to five, checks the exact candidate and splits a failed group in half against the same base. A singleton keeps its original PR. A failed parent stays open for diagnosis and the command exits nonzero even if both halves pass. Inspect interactions between halves before proceeding. Cancellation alone stops the train. Rerun with the same pins to resume an unchanged draft. If a source or `main` moved, review the new diff before starting again.
+4. Before marking a draft ready, repeat the [integration and privacy reviews](AGENTS.md#before-merging), check that every source is still approved at the pinned head, update the title for release notes and record the combined evidence. Queue only the reviewed candidate. GitHub runs the usual merge group checks. After verifying the squash on `main`, reconcile the source PRs against the landed tree. A squash does not preserve their individual commits.
+
+#### Combine local reviews before starting hosted Quality
+
+To avoid a separate Quality run per source, start independent work on branches from `main`. A maintainer can create or fast-forward the review base with `git fetch origin main` and `git push origin origin/main:refs/heads/merge-train/intake`. Open **draft** PRs against that base. Keep it on main's history. Never merge into it. Leave stacks, forks and changes that need separate commits on the ordinary path.
+
+Run the relevant local tests and independent reviews against `main`. Preview with `moon run root:merge-train -- --intake 101 102`. Publish with `moon run root:merge-train -- --publish --intake` followed by the printed pins. The draft sources do not trigger Quality. The combined PR targets `main` and must pass sign-off, Quality, review and queue checks as above. For a conflict or singleton, open a normal PR against `main` and verify that checks started. Close superseded drafts only after verifying their changes on `main`.
+
+One train checks up to two batches concurrently. Ordinary PRs share one running job per worker and matrix index across the repository. Each slot can hold [100 waiting jobs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency). Same-repository train candidates, merge groups and main pushes use separate slots per run. This limits contention without guaranteeing available runners. Compare wait and execution times separately. If a queue fills, inspect cancelled jobs and rerun affected checks before merging.
 
 ### Resuming checks
 

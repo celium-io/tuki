@@ -1,6 +1,16 @@
 import { Monitor, Moon, RotateCcw, Sun, TriangleAlert } from "lucide-react";
+import { AnnouncementSettings } from "./AnnouncementSettings";
+import { EventChoices, PreviewChoice, Toggle } from "./NotificationControls";
+import {
+  badgeKey,
+  localOptions,
+  optionsKey,
+  preferenceChange,
+  readOption,
+} from "./notificationOptions";
 import { alertKey, alertMode, previewKey, previewMode } from "../transport/notifications";
-import { useState, useEffect } from "react";
+import { zoomSteps } from "../platform/zoom";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import { usePreferences } from "./store";
 import { ProjectSettings } from "./ProjectSettings";
 import { DefaultModel } from "./DefaultModel";
@@ -34,7 +44,39 @@ function Alerts() {
     !native && window.isSecureContext && typeof Notification !== "undefined",
   );
   const [mode, setMode] = useState(alertMode);
-  const [preview, setPreview] = useState<string>(previewMode);
+  const [options, setOptions] = useState(() => localOptions(mode, previewMode()));
+  const [badge, setBadge] = useState(() => readOption(badgeKey) !== "false");
+  function refresh() {
+    const current = alertMode();
+    setMode(current);
+    setOptions(localOptions(current, previewMode()));
+    setBadge(readOption(badgeKey) !== "false");
+  }
+  useEffect(() => {
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, []);
+  function update(next: typeof options) {
+    // A storage event can be queued behind this click in a second tab.
+    const current = alertMode();
+    const latest = localOptions(current, previewMode());
+    if (current !== mode || JSON.stringify(latest) !== JSON.stringify(options)) {
+      refresh();
+      setError("Notifications changed in another window. Check your choices and try again.");
+      return;
+    }
+    try {
+      if (next.preview !== options.preview) localStorage.setItem(previewKey, next.preview);
+      localStorage.setItem(optionsKey, JSON.stringify(next));
+      const enabled = next.finished ? "all" : "attention";
+      localStorage.setItem(alertKey, enabled);
+      setMode(enabled);
+      setOptions(next);
+      setError("");
+    } catch {
+      setError("Could not save notification details on this device.");
+    }
+  }
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   useEffect(() => {
@@ -51,6 +93,16 @@ function Alerts() {
       if (value !== "off" && !native && (await Notification.requestPermission()) !== "granted") {
         setError("Allow notifications in your browser to receive alerts.");
         value = "off";
+      }
+      if (value !== "off") {
+        const next = {
+          ...localOptions(alertMode(), previewMode()),
+          approvals: true,
+          questions: true,
+          finished: value === "all",
+        };
+        localStorage.setItem(optionsKey, JSON.stringify(next));
+        setOptions(next);
       }
       localStorage.setItem(alertKey, value);
       setMode(value);
@@ -80,38 +132,43 @@ function Alerts() {
             ]}
           />
         </div>
+        {native?.badge && (
+          <Toggle
+            label="Waiting thread badge"
+            value={badge}
+            change={(on) => {
+              try {
+                localStorage.setItem(badgeKey, String(on));
+                setBadge(on);
+                window.dispatchEvent(new Event(preferenceChange));
+              } catch {
+                setError("Could not save badge settings on this device.");
+              }
+            }}
+          />
+        )}
         {!supported && <p>Notifications are unavailable here.</p>}
         {error && <p role="alert">{error}</p>}
       </section>
       {supported && mode !== "off" && (
         <section className="prefs-section">
           <h2>Lock screen privacy</h2>
-          <div className="prefs-field">
-            <span>Notification details</span>
-            <Choices
-              label="Notification details"
-              value={preview}
-              choices={[
-                { id: "private", name: "Private" },
-                { id: "project", name: "Project name" },
-                { id: "thread", name: "Project and title" },
-              ]}
-              onChange={(value) => {
-                try {
-                  localStorage.setItem(previewKey, value);
-                  setPreview(value);
-                  setError("");
-                } catch {
-                  setError("Could not save notification details on this device.");
-                }
-              }}
-            />
-          </div>
-          <p>Names may appear on the lock screen. Thread titles can contain prompt text.</p>
+          <PreviewChoice options={options} pending={pending} change={update} />
+        </section>
+      )}
+      {supported && mode !== "off" && (
+        <section className="prefs-section">
+          <h2>Events</h2>
+          <EventChoices options={options} pending={pending} change={update} />
         </section>
       )}
     </>
   );
+}
+
+function watchZoom(listener: () => void) {
+  window.addEventListener("resize", listener);
+  return () => window.removeEventListener("resize", listener);
 }
 
 export function Settings({
@@ -124,6 +181,8 @@ export function Settings({
   const host = useHost();
   const linking = useChats((s) => !!s.hosts);
   const preferences = usePreferences();
+  const zoom = host.platform?.zoom;
+  const percent = useSyncExternalStore(watchZoom, () => zoom?.get() ?? 100);
   const { theme, customThemes, fontSize, autoResume, openLinksExternally, sendKey, update, reset } =
     preferences;
   const [confirm, setConfirm] = useState(false);
@@ -139,8 +198,36 @@ export function Settings({
         <>
           <section className="prefs-section" data-setting="appearance">
             <h2>
-              Appearance <small>Shared</small>
+              Appearance <small>{zoom ? "Theme and chat size are shared" : "Shared"}</small>
             </h2>
+            {zoom && (
+              <div data-setting="zoom" className="prefs-field">
+                <label htmlFor="app-zoom">
+                  App zoom <small>This device</small>
+                </label>
+                <div className="row">
+                  <select
+                    id="app-zoom"
+                    aria-label="App zoom"
+                    value={percent}
+                    onChange={(e) => zoom.set(Number(e.target.value))}
+                  >
+                    {zoomSteps.map((value) => (
+                      <option key={value} value={value}>
+                        {value}%
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="text-action"
+                    disabled={percent === 100}
+                    onClick={() => zoom.set(100)}
+                  >
+                    Reset zoom
+                  </button>
+                </div>
+              </div>
+            )}
             <div data-setting="theme" className="prefs-field prefs-themes">
               <span>Theme</span>
               <div className="prefs-choice" role="radiogroup" aria-label="Theme">
@@ -218,6 +305,7 @@ export function Settings({
           )}
           <div data-setting="alerts">
             <Alerts />
+            <AnnouncementSettings />
           </div>
         </>
       );

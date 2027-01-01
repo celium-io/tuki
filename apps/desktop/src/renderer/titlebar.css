@@ -1,4 +1,5 @@
 html:is([data-mac-titlebar], [data-windows-titlebar]) {
+  --bar-height: max(40px, calc(40px / var(--app-scale, 1)));
   .desk :is(.brand, .topbar, .panel-head) {
     app-region: drag;
     user-select: none;
@@ -21,7 +22,7 @@ html[data-mac-titlebar] {
   .desk:not(:has(#navigation)) .topbar,
   .desk[data-compact="true"] .panel-head,
   #root > p {
-    padding-left: 88px;
+    padding-left: calc(88px / var(--app-scale, 1));
   }
   .prefs > .settings-header {
     position: relative;
@@ -38,7 +39,10 @@ html[data-mac-titlebar] {
 
 /* Leave the right edge of the visible header to the native caption buttons. */
 html[data-windows-titlebar] {
-  --caption-width: max(138px, calc(100vw - env(titlebar-area-width, 100vw)));
+  --caption-width: max(
+    calc(138px / var(--app-scale, 1)),
+    calc(100vw - env(titlebar-area-width, 100vw))
+  );
   .desk:not(:has(#tools)) .topbar,
   .desk .panel-head,
   .desk[data-compact="true"] .brand,

@@ -109,6 +109,9 @@ type ChildTranscriptItem = SavedMetadata &
 type Content =
   | ({
       type: "user";
+      automated?: boolean;
+      promptChanged?: boolean;
+      taskId?: string;
       continuation?: boolean;
       wakeId?: string;
       delegationNotice?: "question" | "completion";
@@ -144,6 +147,8 @@ type Content =
   | ({ type: "visual" } & Visual)
   | Extract<ServerMessage, { type: "tool" | "plan" }>;
 export type Entry = Saved<Content> & {
+  turnBoundary?: boolean;
+  turnChanges?: import("@tuki/protocol").TurnSummary;
   editResult?: import("@tuki/protocol").EditResult;
   messageId?: string;
   planVersion?: string;

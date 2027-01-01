@@ -87,6 +87,14 @@ pub enum WorkspaceCommand {
         #[ts(flatten)]
         action: HostAction,
     },
+    ClaimAlert {
+        id: String,
+    },
+    WebPush {
+        #[serde(flatten)]
+        #[ts(flatten)]
+        action: WebPushAction,
+    },
     RegisterPush {
         platform: PushPlatform,
         token: String,
@@ -95,6 +103,14 @@ pub enum WorkspaceCommand {
         thread_id: String,
         root: String,
         query: String,
+    },
+    SearchThreads {
+        thread_id: String,
+        root: String,
+        query: String,
+        scope: SearchScope,
+        #[ts(optional)]
+        cursor: Option<String>,
     },
     TaskGraph {
         thread_id: String,
@@ -369,6 +385,8 @@ pub enum WorkspaceCommand {
     },
     Ping,
     VisibleThreads {
+        #[ts(optional)]
+        focused: Option<bool>,
         main: Option<String>,
         side: Option<String>,
     },

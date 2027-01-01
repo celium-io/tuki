@@ -6,12 +6,8 @@ import type { WorkspaceCommand, WorktreeInfo, WorktreeList, WorktreeMode } from 
 import type { Thread } from "../model/model";
 import { usePreferences } from "../preferences/store";
 import type { ActionContext } from "./ProjectActions";
-import "./worktrees.css";
+import { BranchFields } from "./BranchFields";
 import { useHost } from "../host/host";
-
-function branchLabel(name: string) {
-  return name.replace(/^refs\/heads\//, "").replace(/^refs\/remotes\//, "Remote · ");
-}
 
 type Props = {
   thread: Thread;
@@ -172,29 +168,13 @@ function CheckoutDialog({
                   }}
                 >
                   <fieldset disabled={pending}>
-                    <label>
-                      New branch
-                      <input
-                        value={branch}
-                        maxLength={240}
-                        required
-                        placeholder="feature/my-task"
-                        onChange={(e) => setBranch(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      Start from
-                      <select value={ref} onChange={(e) => setRef(e.target.value)}>
-                        {!ref && (
-                          <option value="">Requested branch unavailable. Choose another</option>
-                        )}
-                        {list.bases.map((b) => (
-                          <option value={b.name} key={b.name}>
-                            {branchLabel(b.name)} · {b.commit.slice(0, 8)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <BranchFields
+                      branch={branch}
+                      setBranch={setBranch}
+                      bases={list.bases}
+                      selected={ref}
+                      setRef={setRef}
+                    />
                     {proposal ? (
                       <p>
                         The agent requested a separate checkout. Review the branch and base before

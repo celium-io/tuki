@@ -4,6 +4,34 @@ use super::super::{
 use tuki_protocol::{DraftFile, FailureKind};
 
 impl Thread {
+    pub(in crate::runtime::conversations) fn restore_prompt_draft(&mut self, prompt: Prompt) {
+        self.remember_layout(prompt.layout);
+        self.advance_draft();
+        self.meta.draft = prompt.text;
+        self.outbox_mut().images = prompt.images.into_iter().map(Attachment::from).collect();
+        self.meta.draft_files = self
+            .outbox
+            .images
+            .iter()
+            .zip(prompt.file_offsets.unwrap_or_default())
+            .map(|(file, at)| DraftFile {
+                id: file.id.clone(),
+                at,
+            })
+            .collect();
+    }
+
+    pub(in crate::runtime::conversations) fn pause_prompt(&mut self, prompt: Prompt) {
+        self.outbox_mut().queue.push_front(QueuedPrompt {
+            queued_at: Some(now()),
+            next_model: None,
+            id: uuid(),
+            revision: None,
+            prompt,
+        });
+        self.chat.paused = true;
+    }
+
     // Only a lost, unanswered first prompt can be restored safely.
     fn lost_first_prompt(&self, error: &str) -> Option<usize> {
         if self.outbox.pending.is_some() || !self.is_codex() {
@@ -48,32 +76,10 @@ impl Thread {
             && self.outbox.queue.is_empty()
             && self.outbox.images.is_empty()
         {
-            self.remember_layout(prompt.layout);
-            self.advance_draft();
-            self.meta.draft = prompt.text;
-            self.outbox_mut().images = prompt.images.into_iter().map(Attachment::from).collect();
-            if let Some(offsets) = prompt.file_offsets {
-                self.meta.draft_files = self
-                    .outbox
-                    .images
-                    .iter()
-                    .zip(offsets)
-                    .map(|(file, at)| DraftFile {
-                        id: file.id.clone(),
-                        at,
-                    })
-                    .collect();
-            }
+            self.restore_prompt_draft(prompt);
             self.notice("Codex restarted before the first message. Your message is back in the composer. Send it to start a new session.");
         } else {
-            self.outbox_mut().queue.push_front(QueuedPrompt {
-                queued_at: Some(crate::runtime::now()),
-                next_model: None,
-                id: uuid(),
-                revision: None,
-                prompt,
-            });
-            self.chat.paused = true;
+            self.pause_prompt(prompt);
             self.notice("Codex restarted. Your message is first in the paused queue.");
         }
         self.save_recovery(store, position).await
@@ -145,14 +151,7 @@ impl Thread {
         self.entries.remove(index);
         self.rows_removed();
         self.profile.detach(&[position]);
-        self.outbox_mut().queue.push_front(QueuedPrompt {
-            queued_at: Some(now()),
-            next_model: None,
-            id: uuid(),
-            revision: None,
-            prompt,
-        });
-        self.chat.paused = true;
+        self.pause_prompt(prompt);
         // Another attempt with the same result adds nothing to the history.
         if self
             .entries

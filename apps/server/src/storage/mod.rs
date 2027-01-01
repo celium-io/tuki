@@ -118,7 +118,35 @@ pub struct RecordSort {
 
 pub use tuki_protocol::AppRowKey as RecordCursor;
 
+pub struct SourceRequest {
+    pub target: tuki_protocol::AppTarget,
+    pub revision: String,
+    pub now: i64,
+    pub access: std::sync::Weak<()>,
+    pub shutdown: tokio::sync::watch::Receiver<bool>,
+    pub deadline: std::time::Instant,
+    pub action: SourceAction,
+}
+
+pub type SourceRows =
+    std::collections::BTreeMap<String, std::collections::BTreeMap<String, tuki_protocol::AppValue>>;
+pub enum SourceAction {
+    Read,
+    Preview(tuki_protocol::AppSource, SourceRows),
+    Apply(
+        tuki_protocol::AppSource,
+        SourceRows,
+        tuki_protocol::AppImport,
+    ),
+    Refresh(SourceRows),
+    Failed,
+    Pause,
+    Disconnect,
+}
+
 pub enum AppOperation {
+    DueSource(i64),
+    Source(Box<SourceRequest>),
     SaveAppExchange {
         app: String,
         published: i64,
@@ -169,6 +197,7 @@ pub enum AppOperation {
         change: AppChange,
     },
     Chat {
+        conversation: Option<String>,
         target: tuki_protocol::AppTarget,
         before: Option<String>,
         selection: Vec<tuki_protocol::AppRowKey>,
@@ -203,11 +232,14 @@ pub struct AppDocument {
 
 #[cfg_attr(test, derive(Serialize), serde(untagged))]
 pub enum AppResult {
+    Source(Box<tuki_protocol::AppSourcePage>),
+    DueSource(tuki_protocol::AppTarget, Box<tuki_protocol::AppSourceState>),
     Catalog(Vec<CatalogEntry>),
     Document(AppDocument),
     Receipt(tuki_protocol::AppReceipt),
     Settings(app_writes::Settings),
     Chat {
+        conversations: Vec<tuki_protocol::AppConversation>,
         settings: app_writes::Settings,
         history: Vec<tuki_protocol::AppExchange>,
     },
@@ -266,7 +298,7 @@ pub enum Operation {
     SaveConversation {
         pull_wake: Option<PullWake>,
         folder: Option<tuki_protocol::ProjectFolder>,
-        fork: Option<Value>,
+        fork: Option<(Value, Option<Value>)>,
         thread: Value,
         outbox: Option<Value>,
         entries: Vec<Value>,
@@ -390,6 +422,8 @@ pub enum Operation {
     },
     Truncate {
         thread: Value,
+        outbox: Option<Value>,
+        notice: Option<Value>,
         positions: Vec<i64>,
     },
     Recover {
