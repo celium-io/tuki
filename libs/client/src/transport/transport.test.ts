@@ -382,7 +382,7 @@ test("streaming text reuses command groups until the transcript structure change
   });
   await started;
   const { entries, commandGroups } = current();
-  assert.deepEqual(commandGroups?.get(0), { position: 10, count: 2 });
+  assert.deepEqual(commandGroups?.get(0), { position: 10, end: 2, label: "Ran 2 commands" });
   socket.receive({ view: { selected, entries: { length: 3, changed: [[2, text("AB")]] } } });
   assert.equal(current().commandGroups, commandGroups);
   assert.equal(current().entries[0], entries[0]);
@@ -397,13 +397,14 @@ test("streaming text reuses command groups until the transcript structure change
   socket.receive({ view: { selected, entries: { length: 3, changed: [[1, tool(11)]] } } });
   assert.deepEqual(current().commandGroups, commandGroups);
   socket.receive({ view: { selected, entries: { length: 3, changed: [[0, tool(9)]] } } });
-  assert.deepEqual(current().commandGroups?.get(0), { position: 9, count: 2 });
+  const rewound = { position: 9, end: 2, label: "Ran 2 commands" };
+  assert.deepEqual(current().commandGroups?.get(0), rewound);
   socket.receive({
     view: { selected, entries: { start: 1, length: 3, changed: [[2, tool(13)]] } },
   });
   assert.equal(current().commandGroups?.size, 0);
   socket.receive({ view: { selected, entries: { length: 4, changed: [[0, tool(9)]] } } });
-  assert.deepEqual(current().commandGroups?.get(0), { position: 9, count: 2 });
+  assert.deepEqual(current().commandGroups?.get(0), rewound);
   socket.receive({ view: { selected, entries: { length: 1, changed: [] } } });
   assert.equal(current().commandGroups?.size, 0);
 
