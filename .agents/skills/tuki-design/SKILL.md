@@ -17,6 +17,8 @@ Keep thread creation in the workspace and project removal in the project menu. S
 
 Keep new thread defaults in **Threads** and live access in **Permissions**. Use the [same model menu](../../../libs/client/src/chat/ModelMenu.tsx) for chat and defaults. Check that picking a default leaves the active model unchanged and Escape returns to the settings control. A provider alone cannot select the model for a new conversation. Check both a [prepared draft](../../../apps/desktop/tests/settings/preferences.spec.ts) and the [first prompt to a cold agent](../../../apps/server/tests/integration/agents/agent-management.test.ts). The [project override story](../../../libs/client/src/preferences/Preferences.stories.tsx) checks that linked folders inherit the model and account together.
 
+Scheduled tasks and workflows also use `.prefs`. Compact settings controls once clipped the text in both editors because their selects kept the form padding and inherited a shorter height. Keep form sizing in [automation.css](../../../libs/client/src/automation/automation.css). Check the available text height in [New Task](../../../libs/client/src/automation/schedules/Schedules.stories.tsx) and compare the workflow editor against its existing screenshots.
+
 ## Dialog focus
 
 Opening a review once focused the first trash button, so a second Enter erased a private comment. Focus the heading when the first control deletes work. In [plan comments](../../../e2e/conversations/plan-comments.spec.ts), repeat Enter, distinguish two notes on one step by name and description, then check focus after cancellation and removal. On a phone, Back should dismiss only the confirmation.
