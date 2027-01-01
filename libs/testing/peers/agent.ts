@@ -18,6 +18,7 @@ import { join, extname } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 const longCommand = "echo " + "sample ".repeat(112) + "; end-marker";
+const attachmentPath = /^\nAttached file(?: ".+")?: (.+)\n$/;
 const sideTrace = process.env.TUKI_TEST_SIDE_TRACE;
 function traceSide(event: object) {
   if (sideTrace) appendFileSync(sideTrace, JSON.stringify({ peer: process.pid, ...event }) + "\n");
@@ -269,10 +270,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       mimeType?: string;
       data?: string;
     }[] = params.prompt;
-    const text = blocks
-      .filter((b) => b.type === "text")
-      .map((b) => b.text)
-      .join("\n");
+    const parts = blocks.filter((b) => b.type === "text").map((b) => b.text ?? "");
+    const text = parts.join("\n");
     traceSide({ text });
     if (process.env.TUKI_TEST_WAKE_CHECKPOINT && text.startsWith("Tuki delegation ")) {
       const messageId = "wake-" + id;
@@ -835,9 +834,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       say("Two files found.");
     } else if (text.startsWith("Inspect uploaded file\n")) {
-      const path = blocks
-        .find((b) => b.text?.startsWith("\nAttached file"))
-        ?.text?.match(/^\nAttached file(?: ".+")?: (.+)\n$/)?.[1];
+      const path = parts.map((part) => attachmentPath.exec(part)?.[1]).find(Boolean);
       assert.ok(path);
       const handle = openSync(path, "r");
       try {
@@ -1029,7 +1026,10 @@ for await (const line of createInterface({ input: process.stdin })) {
         arguments: { url: "https://example.invalid/" },
       });
       say(result.isError ? "Agent web access blocked" : "Agent tab opened");
-    } else say("Received: " + text);
+    } else {
+      // Echo the user's prose without adding a second set of filenames and host paths to chat.
+      say("Received: " + parts.filter((part) => !attachmentPath.test(part)).join("\n"));
+    }
     update({
       sessionUpdate: "usage_update",
       used: 650,

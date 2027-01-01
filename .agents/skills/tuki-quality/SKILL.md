@@ -130,6 +130,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Agent sessions and replies
 
+- The [handoff rejection test](../../../apps/server/tests/integration/agents/handoff.test.ts) stopped reaching refusal when images gained a path fallback. Use a legacy inline document with a peer that lacks embedded context. Verify the next prompt includes the earlier history and omits the refused text.
+
 - Clearing inline positions during Stash once put files back in upload order. In the [Stash tests](../../../apps/server/tests/integration/conversations/stash.test.ts), paste in reverse order alongside loose files with the same name. Check IDs and bytes after a refused save, restart and restore. In the [paired journey](../../../e2e/conversations/stash.spec.ts), compare thumbnails with the image blocks received by the adapter. The queue mutation removes the sort.
 
 - In the [handoff journey](../../../apps/desktop/tests/agents/handoff.spec.ts), overflow the composer. Check focus, caret, scroll, immediate typing and rendered text after a fence. Send unchanged with an earlier **Next task** and check trimming still yields **Continue conversation**.
