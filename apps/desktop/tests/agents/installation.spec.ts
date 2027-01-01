@@ -22,10 +22,11 @@ test("registry browser only offers published agents and honors a cancelled insta
     };
   });
   await page.keyboard.press("Control+Comma");
-  await button("Agent Providers").click();
-  await expect(page.getByRole("searchbox")).toBeVisible();
+  await button("Providers & accounts").click();
+  await page.getByText("Add an agent", { exact: true }).click();
+  await expect(page.getByRole("searchbox", { name: "Search agents" })).toBeVisible();
   await expect(button("Unavailable")).toBeDisabled();
-  await page.getByRole("searchbox").fill("antigravity");
+  await page.getByRole("searchbox", { name: "Search agents" }).fill("antigravity");
   await expect(button("Unavailable")).toHaveCount(0);
   const review = app.waitForEvent("window");
   await button("Install").click();

@@ -1,3 +1,4 @@
+import type { SettingsPage } from "../preferences/settingsPages";
 import { conversationTitle } from "../model/chatLabels";
 import { Fragment, useEffect, useCallback, useRef, useState } from "react";
 import { ChevronRight, Ellipsis, GitBranch } from "lucide-react";
@@ -9,14 +10,14 @@ import { useHost } from "../host/host";
 import { isWaiting, type WorkflowGate } from "../model/attention";
 import { focusPrompt } from "./focusPrompt";
 
-export type Page = "settings" | "usage" | "agents" | "access";
+export type Page = "settings" | "usage" | SettingsPage;
 
 const activityView = { id: "activity", title: "Project activity" } as const;
 export function useNavigation(selected: string, manageHost: boolean) {
   const host = useHost();
   const { selectThread, onNavigate } = useChatActions();
   const [page, setPage] = useState<Page | undefined>(() =>
-    manageHost && location.hash === "#review-contexts" ? "settings" : undefined,
+    manageHost && location.hash === "#review-contexts" ? "sharing" : undefined,
   );
   const features = useEnabledFeatures();
   const [destination, setView] = useState<WorkspaceView | WorkflowGate>();

@@ -454,6 +454,7 @@ fn arranges_home(changes: &PreferencePatch) -> bool {
             font_size: None,
             send_key: None,
             provider: None,
+            default_model: None,
             prompt_suggestions: None,
         }
     )

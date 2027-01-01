@@ -1,7 +1,7 @@
 .agent-list .prefs-field {
   flex-wrap: wrap;
-  gap: 10px;
-  padding-block: 14px;
+  gap: 8px;
+  padding-block: 7px;
 }
 .agent-list .prefs-field > div {
   flex: 1 1 165px;
@@ -9,6 +9,9 @@
 }
 .agent-list small {
   font-size: 12px;
+}
+.agent-list .agent-summary small {
+  margin-top: 0;
 }
 .agent-list button {
   white-space: nowrap;
@@ -22,57 +25,72 @@
   margin: 4px 0 0;
   font-size: 12px;
 }
+.agent-catalog {
+  margin-top: 12px;
+}
+.agent-catalog summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 500;
+  line-height: var(--row-height);
+}
+.agent-catalog summary::marker {
+  color: var(--muted);
+}
 .agent-search,
 .agent-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  margin-block: 12px 6px;
+  margin-block: 6px;
 }
 .agent-search input {
   flex: 1;
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line);
   color: var(--fg);
-  padding: 8px 12px;
+  padding: 6px 8px;
   border-radius: 6px;
 }
 .agent-footer .text-action {
   margin-left: auto;
 }
 .agent-card {
-  margin-top: 12px;
-  padding-block: 4px;
-  border-radius: 12px;
-  background: var(--surface);
+  padding-block: 6px;
   container-type: inline-size;
+  font-size: 13px;
+}
+.agent-card + .agent-card {
+  border-top: 1px solid var(--line);
 }
 .agent-head,
-.agent-card li {
+.agent-card li,
+.agent-summary,
+.agent-card .agent-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 9px 14px;
+  gap: 2px 8px;
+}
+.agent-head,
+.agent-card li {
+  min-height: 30px;
+  padding-block: 1px;
 }
 .agent-card ul {
   margin: 0;
-  padding: 0;
+  padding: 0 0 0 21px;
   list-style: none;
-}
-.agent-card li,
-.agent-card > .text-action {
-  border-top: 1px solid var(--line);
 }
 .agent-card :is(.agent-head, li) > div:first-child {
   flex: 1 1 180px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.agent-card li > div:first-child,
-.agent-head :is(small, [role="status"], [role="alert"], .install-progress) {
-  padding-left: 20px;
+.agent-head :is([role="status"], [role="alert"], .install-progress) {
+  padding-left: 21px;
 }
 .agent-head .install-progress [role="status"] {
   padding: 0;
@@ -81,10 +99,16 @@
   display: block;
 }
 .agent-card .agent-actions {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
+  max-width: 100%;
+}
+.agent-card .text-action {
+  min-height: 28px;
+  padding: 4px 6px;
+}
+.agent-card .text-action svg {
+  width: 14px;
+  height: 14px;
 }
 .popup [role="menuitemcheckbox"] {
   justify-content: space-between;
@@ -97,20 +121,6 @@
 }
 .agent-card .agent-warning {
   color: var(--orange);
-}
-.account-default {
-  color: var(--muted);
-  font-size: 12px;
-}
-.agent-card > .text-action {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 8px 14px 8px 31px;
-  border-radius: 0 0 12px 12px;
-}
-.agent-card > .text-action svg {
-  width: 14px;
-  height: 14px;
 }
 .dialog.account-dialog {
   top: 50%;
@@ -171,16 +181,18 @@
 .account-path code {
   flex: 1 1 180px;
 }
-@container (max-width: 520px) {
-  .agent-card :is(li, .agent-head:has(.agent-actions > :nth-child(2))) > div:first-child {
+@container (width < 410px) {
+  .agent-card li > div:first-child {
     flex-basis: 100%;
   }
-  .agent-card :is(li .agent-actions, .agent-actions:has(> :nth-child(2))) {
-    padding-left: 20px;
+  .agent-card li .agent-actions {
+    margin-left: -6px;
   }
 }
 @media (pointer: coarse) {
+  .agent-catalog summary,
   .agent-list button,
+  .agent-card .text-action,
   .account-dialog button,
   .account-folder label,
   .account-check {

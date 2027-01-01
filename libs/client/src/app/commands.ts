@@ -65,7 +65,7 @@ export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]
   for (const agent of workspace.agents)
     add("New " + agent.name + " thread", SquarePen, () => newScratch(agent.id));
   if (manageHost) {
-    add("Manage providers", Settings2, () => setPage("agents"));
+    add("Manage providers", Settings2, () => setPage("providers"));
     add("New project", FolderPlus, workspace.createProject);
     add("Open project", FolderPlus, workspace.openProject, "Ctrl+O");
     add("New browser tab", Plus, workspace.openTab, "Ctrl+T");

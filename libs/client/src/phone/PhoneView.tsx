@@ -110,7 +110,8 @@ export function PairPhone(props: PairProps) {
         <h1>Pair with your computer</h1>
         {props.notice && <p role="status">{props.notice}</p>}
         <p>
-          On your computer, choose <strong>Settings → Phone access → Pair a phone</strong> or run{" "}
+          On your computer, choose{" "}
+          <strong>Settings → Connected devices → Phone access → Pair a phone</strong> or run{" "}
           <code>tuki pair</code> in a terminal.
         </p>
         {props.scan && (

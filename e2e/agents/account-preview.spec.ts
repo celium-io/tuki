@@ -21,7 +21,7 @@ test("preview consent belongs to one account and only the desktop can give it", 
   const account = { name: "Kiro CLI", exact: true };
   for (const page of [desktop, web]) {
     await page.keyboard.press("Control+Comma");
-    await page.getByRole("button", { name: "Agent Providers" }).click();
+    await page.getByRole("button", { name: "Providers & accounts" }).click();
     await expect(page.getByRole("region", account)).toBeVisible();
   }
   await expect(web.getByRole("button", add)).toHaveCount(0);

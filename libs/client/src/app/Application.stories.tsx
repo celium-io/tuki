@@ -288,10 +288,10 @@ export const Application = meta.story({
     await userEvent.unhover(menu);
     await expect(page.queryByRole("tooltip")).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: /^Settings/ }));
-    await expect(await canvas.findByRole("heading", { name: "Settings" })).toBeVisible();
-    const providers = canvas.getByRole("button", { name: "Agent Providers" });
+    await expect(await canvas.findByRole("heading", { name: "General" })).toBeVisible();
+    const providers = canvas.getByRole("button", { name: "Providers & accounts" });
     await userEvent.hover(providers);
-    await expect(await page.findByRole("tooltip")).toHaveTextContent("Agent Providers");
+    await expect(await page.findByRole("tooltip")).toHaveTextContent("Providers & accounts");
     await userEvent.keyboard("{Escape}");
     await expect(page.queryByRole("tooltip")).toBeNull();
     await expect(providers).toBeVisible();
