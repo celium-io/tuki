@@ -51,6 +51,7 @@ export function reconcileViews(
     if (initial || view.modelPreviews) host.modelPreviews.setState({ data: view.modelPreviews });
     const state = host.chats.getState();
     const changes: Partial<typeof state> = { selected };
+    if (initial) changes.threadUndo = undefined;
     if (view.hosts || initial)
       changes.hosts = view.hosts
         ? patchHosts(!initial ? state.hosts : undefined, view.hosts)
@@ -93,6 +94,7 @@ export function reconcileViews(
       for (const [id, thread] of Object.entries(threads)) {
         if (!thread) {
           delete next[id];
+          if (state.threadUndo?.threadId === id) changes.threadUndo = undefined;
           if (hidden?.has(id)) continue;
           drop(id);
           deleteSketch(host, id);

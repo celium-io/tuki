@@ -351,6 +351,10 @@ fn workspace_allowed(
         Cmd::Thread { action, .. } => matches!(
             action,
             SetOrganization { .. }
+                | UndoThreadAction { .. }
+                | ForgetThreadAction { .. }
+                | DiscardDraft { .. }
+                | SetNeverSettle { .. }
                 | Pin { .. }
                 | RenameThread { .. }
                 | SetArchived { .. }
@@ -372,6 +376,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         Cmd::Ping
         | Cmd::Projects
         | Cmd::Agents
+        | Cmd::MarkAllRead { .. }
         | Cmd::VisibleThreads { .. }
         | Cmd::WatchThread { .. }
         | Cmd::LoadHistory { .. }
@@ -388,7 +393,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         Cmd::Query { query, .. } => query.is_diff(),
         // An edit can arrive after its viewer has opened another thread.
         Cmd::Thread {
-            action: SelectThread | SetDraft { .. },
+            action: SelectThread | SetDraft { .. } | SetUnread { .. },
             ..
         } => true,
         Cmd::Thread {
@@ -446,6 +451,8 @@ fn arranges_home(changes: &PreferencePatch) -> bool {
             lab_thread_profiler: None,
             lab_pinned_phrases: None,
             auto_resume: None,
+            settle_idle_days: None,
+            settle_closed_pulls: None,
             open_links_externally: None,
             default_browser_access: None,
             default_workspace_tools: None,

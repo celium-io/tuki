@@ -533,6 +533,21 @@ export const UnavailableDefault = meta.story({
 
 export const ProjectOverride = meta.story({
   play: async ({ canvas, userEvent }) => {
+    const idle = canvas.getByRole("checkbox", { name: /Settle idle threads/ });
+    const pulls = canvas.getByRole("checkbox", { name: /Settle after a pull request/ });
+    await expect(idle).not.toBeChecked();
+    await expect(pulls).not.toBeChecked();
+    await userEvent.click(idle);
+    const days = canvas.getByLabelText("Days without activity");
+    await expect(days).toHaveValue(14);
+    await userEvent.clear(days);
+    await userEvent.type(days, "21{Enter}");
+    await expect(usePreferences.getState().settleIdleDays).toBe(21);
+    await userEvent.click(idle);
+    await userEvent.click(pulls);
+    await expect(usePreferences.getState().settleClosedPulls).toBe(true);
+    await expect(usePreferences.getState().settleIdleDays).toBe(0);
+    await userEvent.click(pulls);
     const recovery = canvas.getByRole("checkbox", {
       name: /Automatically resume interrupted threads/,
     });

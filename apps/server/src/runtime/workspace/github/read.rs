@@ -147,12 +147,30 @@ pub(in crate::runtime) async fn branch_pulls(repo: &str, branch: &str) -> Result
 }
 
 pub(in crate::runtime) async fn lookup_pull(repo: &str, id: &str) -> Result<Option<GithubItem>> {
+    let (pull, _) = linked_pull(repo, id).await?;
+    Ok((pull.state == "open").then_some(pull))
+}
+
+pub(in crate::runtime) async fn linked_pull(
+    repo: &str,
+    id: &str,
+) -> Result<(GithubItem, Option<u64>)> {
     let data = get(repo, &path(Pull, id)?).await?;
     let pull = item(Pull, &data)?;
     if pull.id != id || !text(&data["base"]["repo"]["full_name"]).eq_ignore_ascii_case(repo) {
         return Err(CHANGED.into());
     }
-    Ok((pull.state == "open").then_some(pull))
+    // Comments and labels can update an old PR after a thread is reopened.
+    let closed = &data[if pull.state == "merged" {
+        "merged_at"
+    } else {
+        "closed_at"
+    }];
+    let at = closed
+        .as_str()
+        .and_then(|s| s.parse::<jiff::Timestamp>().ok())
+        .and_then(|stamp| u64::try_from(stamp.as_millisecond()).ok());
+    Ok((pull, at))
 }
 
 fn elapsed(start: &str, end: &str) -> Option<u32> {

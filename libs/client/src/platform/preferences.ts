@@ -69,6 +69,8 @@ const shared = z.object({
   projectIcons: z.record(z.string(), z.string().min(1).max(8)).catch({}),
   fontSize: z.int().min(12).max(22).catch(14),
   autoResume: z.boolean().catch(true),
+  settleIdleDays: z.int().min(0).max(3650).catch(0),
+  settleClosedPulls: z.boolean().catch(false),
   labWorkflows: z.boolean().catch(false),
   labScheduledTasks: z.boolean().catch(false),
   labApps: z.boolean().catch(false),

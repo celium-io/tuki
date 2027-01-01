@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { usePhoneBack } from "./usePhoneBack";
 import { disconnectWarning, useDisconnect } from "./useDisconnect";
-import { AttentionList, useInbox } from "../app/AttentionList";
+import { InboxReads, AttentionList, useInbox } from "../app/AttentionList";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { WorkspacePanel } from "../workspace";
 import { activity, activityTitle } from "../model/activity";
@@ -356,7 +356,8 @@ function PhoneWorkspace({
   browser = false,
 }: Omit<PhoneProps, "forget"> & { disconnect: ReturnType<typeof useDisconnect> }) {
   const host = useHost();
-  const { cancelHistoryAction, dismissError, onNavigate, withHistory } = useChatActions();
+  const { cancelHistoryAction, dismissError, onNavigate, withHistory, setUnread } =
+    useChatActions();
   useAppearance();
   useButtonTooltips();
   const profiler = usePreferences((s) => s.labThreadProfiler);
@@ -512,6 +513,11 @@ function PhoneWorkspace({
       )}
       {screen === "menu" && (
         <div className="phone-list">
+          {!thread.transient && (
+            <button onClick={() => void setUnread(thread)}>
+              {thread.unread ? "Mark as read" : "Mark as unread"}
+            </button>
+          )}
           {visits.previous && <button onClick={visits.previous}>Previous thread</button>}
           <button
             disabled={historyDisabled}
@@ -651,6 +657,9 @@ const ThreadList = memo(function ThreadList({
     >
       <span>
         <strong dir="auto">{title(t)}</strong>
+        {t.organization?.type === "settled" && t.settledReason && (
+          <small className="thread-info">{t.settledReason}</small>
+        )}
         {run && <small className="thread-info">{runLabel(t)}</small>}
         <small className="thread-info">
           <bdi>{project(t.workspace)}</bdi> · <bdi>{providerName(t.provider)}</bdi>
@@ -687,12 +696,15 @@ const ThreadList = memo(function ThreadList({
       </div>
       <ViewerEdits />
       {inbox ? (
-        <AttentionList
-          {...requests}
-          onOpen={(id) => {
-            if (id === selected) onChat();
-          }}
-        />
+        <>
+          <InboxReads />
+          <AttentionList
+            {...requests}
+            onOpen={(id) => {
+              if (id === selected) onChat();
+            }}
+          />
+        </>
       ) : (
         <>
           <input

@@ -253,6 +253,23 @@ export function ThreadList({
   );
 }
 
+export function InboxReads() {
+  const { markAllRead } = useChatActions();
+  const unread = useChats((s) =>
+    Object.values(s.threads).some((t) => t.unread && !t.archived && !t.transient),
+  );
+  if (!unread) return null;
+  return (
+    <button
+      className="text-action"
+      title="Mark all as read on this host"
+      onClick={() => void markAllRead()}
+    >
+      Mark all as read
+    </button>
+  );
+}
+
 export function AttentionList(props: {
   items: InboxItem[];
   currentName?: string;

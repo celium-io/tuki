@@ -9,6 +9,7 @@ mod removal;
 mod search;
 mod settlement;
 pub(in crate::runtime) mod side_chat;
+pub(in crate::runtime) mod undo;
 use super::{
     Arc, Composer, Data, Duration, Hub, LabFeature, PathBuf, Result, Store, Value, Viewer,
     agent_tools, github, json, merge, mpsc, now, uuid,

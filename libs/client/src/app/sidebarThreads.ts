@@ -21,6 +21,7 @@ const fields = [
   "sessionId",
   "worktreeBranch",
   "unread",
+  "settledReason",
   "busy",
   "waiting",
   "scheduleId",

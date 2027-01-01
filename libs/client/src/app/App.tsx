@@ -27,6 +27,7 @@ import {
   Pencil,
   Plus,
   Search,
+  ShieldQuestion,
   Settings2,
   X,
 } from "lucide-react";
@@ -56,9 +57,17 @@ import { primaryRoot, useFolder } from "../chat/state";
 import { FolderDialog } from "../projects/FolderDialog";
 import { ProjectDialog } from "../projects/ProjectDialog";
 import { busy, useChats, useChatActions } from "../chat/store";
-import { Sidebar, ThreadStarts, OrganizationItems, type ThreadStart } from "./Sidebar";
-import { workspaceCommands } from "./commands";
-import { Palette } from "./Palette";
+import {
+  Sidebar,
+  startActions,
+  organizationActions,
+  organizationHint,
+  renderActions,
+  type ThreadStart,
+} from "./Sidebar";
+import { threadKeys, workspaceCommands } from "./commands";
+import { nextWaiting } from "../model/attention";
+import { Palette, type Action } from "./Palette";
 import { SessionDialogs } from "./SessionDialogs";
 import { ThreadDialog, type Selection } from "./ThreadDialog";
 import { IconButton } from "./IconButton";
@@ -208,6 +217,25 @@ function DisconnectWorkspace({
 }
 
 type ShellPanel = { workspace: string; action?: ActionTab; close: () => void };
+
+function ThreadUndo() {
+  const undo = useChats((s) => s.threadUndo);
+  const { finishUndo } = useChatActions();
+  if (!undo) return null;
+  return (
+    <div className="thread-undo row">
+      <span role="status">
+        {undo.message} · <bdi>{undo.title}</bdi>
+      </span>
+      <button className="text-action" onClick={() => void finishUndo(true)}>
+        Undo
+      </button>
+      <button className="icon" aria-label="Dismiss undo" onClick={() => void finishUndo(false)}>
+        <X />
+      </button>
+    </div>
+  );
+}
 
 function ConnectedWorkspace({
   terminalHost,
@@ -383,6 +411,7 @@ function ConnectedWorkspace({
     return () => showTerminal();
   }, [host, canOpenTerminal, terminal, thread?.workspace, actionTab, setSide, showTerminal]);
   const [recent, setRecent] = useState<string[]>([]);
+  const [threadMenuOpen, setThreadMenuOpen] = useState(false);
   const [palette, setPalette] = useState<"commands" | "open" | "attach">();
   const searchCaller = useRef<HTMLElement | null>(null);
   const showCommands = useCallback(() => {
@@ -491,6 +520,17 @@ function ConnectedWorkspace({
     },
     !page && !view && side && sideChat ? watching : null,
   );
+  const nextRequest = () => {
+    const state = host.chats.getState();
+    const next = nextWaiting(state.threads, state.selected);
+    if (!next) {
+      host.report("No other threads need your attention.");
+      return;
+    }
+    showChat();
+    setShowProjects(false);
+    void selectThread(next.id);
+  };
   const { markMain, markSide } = useWorkspaceShortcuts(
     !!(selection || remoteThread || projectDialog || palette || worktrees || projectActions),
     (event, lastChat) => {
@@ -531,6 +571,7 @@ function ConnectedWorkspace({
       else if (event.key === "Escape" && finding) closeSearch();
       else if (event.key === "Escape" && (side === "details" || side === "timeline") && inSide)
         panel.dismiss();
+      else if (mod && event.shiftKey && event.code === "Period" && !event.altKey) nextRequest();
       else if (mod && event.code === "KeyP") setPalette("open");
       else if (mod && event.shiftKey && event.code === "KeyN") {
         if (canCreate) void panel.create();
@@ -574,9 +615,102 @@ function ConnectedWorkspace({
       });
   }
   const providerEnabled = agents.some((a) => a.id === thread.provider);
-  const targets = chat.entries.some((e) => e.type === "user")
-    ? agents.filter((a) => a.id !== thread.provider)
-    : [];
+  const threadActions = () => {
+    const actions: Action[] = [];
+    if (visits.previous)
+      actions.push({
+        title: "Previous thread",
+        icon: ArrowLeft,
+        key: threadKeys.previous,
+        run: visits.previous,
+      });
+    actions.push({
+      title: "Next waiting thread",
+      icon: ShieldQuestion,
+      key: threadKeys.waiting,
+      run: nextRequest,
+    });
+    if (chat.entries.length)
+      actions.push({
+        title: "Find in thread",
+        icon: Search,
+        run: () => find(),
+        key: threadKeys.find,
+      });
+    actions.push(
+      { title: "Rename thread", icon: Pencil, run: () => setSelection({ type: "rename", thread }) },
+      { title: "New subthread", icon: Plus, run: () => subthread(thread) },
+    );
+    if (canDispatch)
+      actions.push({
+        title: "New remote thread",
+        icon: Monitor,
+        run: () => setRemoteThread(selected),
+      });
+    if (manageHost && scratch && canCreate)
+      actions.push({
+        title: "Turn into project",
+        icon: FolderPlus,
+        disabled: busy(chat),
+        run: () => setProjectDialog({ threadId: selected }),
+      });
+    actions.push(
+      ...startActions(
+        thread,
+        startFromMenu,
+        !!manageHost,
+        scratch,
+        !!thread.hasLocalTurn || chat.entries.some((e) => e.type === "user"),
+        agents,
+      ),
+    );
+    if (parent)
+      actions.push({
+        title: "Copy last answer to parent draft",
+        icon: GitFork,
+        disabled: busy(chat) || !thread.answerRevision,
+        run: () => void returnToParent(parent, thread),
+      });
+    if (manageHost && chat.cursors?.some((c) => c.fork || c.rewind))
+      actions.push({
+        title: "Conversation checkpoints",
+        icon: GitFork,
+        disabled: busy(chat),
+        run: () => setDialog({ kind: "checkpoints", thread }),
+      });
+    if (manageHost && thread.canList)
+      actions.push({
+        title: "Browse agent sessions",
+        icon: Files,
+        disabled: chat.status !== "ready",
+        run: () => listSessions(selected),
+      });
+    if (manageHost && (!thread.pendingSession || (thread.setup && chat.status === "idle")))
+      actions.push({
+        title: "Session setup",
+        icon: Settings2,
+        disabled:
+          (!providerEnabled && !thread.setup) || (chat.status !== "idle" && !preparing(chat)),
+        run: () => setDialog({ kind: "setup", thread }),
+      });
+    if (manageHost)
+      actions.push({
+        title: "Agent account",
+        icon: Settings2,
+        disabled: !providerEnabled,
+        run: () => setDialog({ kind: "account", thread }),
+      });
+    actions.push({ title: "Export Markdown", icon: toolIcons.export, run: exportChat });
+    if (manageHost)
+      actions.push({
+        title: "Disconnect agent",
+        icon: Settings2,
+        disabled: busy(chat) || !thread.sessionId,
+        run: () => disconnect(selected),
+      });
+    return actions;
+  };
+  const organize = () => organizationActions(host, thread, setSelection);
   const canRunActions = manageHost && canCreate && !scratch && !thread.worktreeProposal;
   const onRunProject =
     canRunActions && !host.id && host.platform.capabilities.openLinks
@@ -701,7 +835,7 @@ function ConnectedWorkspace({
                 {view?.id !== "home" && <HostPicker />}
                 <Breadcrumbs thread={thread} project={projectTitle ?? basename(thread.workspace)} />
                 <ThreadAccount provider={thread.provider} />
-                <Menu.Root modal={false}>
+                <Menu.Root modal={false} open={threadMenuOpen} onOpenChange={setThreadMenuOpen}>
                   <Menu.Trigger className="icon" aria-label="Thread menu">
                     <Ellipsis />
                   </Menu.Trigger>
@@ -712,109 +846,12 @@ function ConnectedWorkspace({
                       align="start"
                       onCloseAutoFocus={preserveNewFocus}
                     >
-                      {visits.previous && (
-                        <Menu.Item onSelect={visits.previous}>
-                          <ArrowLeft />
-                          Previous thread
-                        </Menu.Item>
-                      )}
-                      {compact && !!chat.entries.length && (
-                        <Menu.Item onSelect={() => find()}>
-                          <Search />
-                          Find in thread
-                        </Menu.Item>
-                      )}
-                      <Menu.Item onSelect={() => setSelection({ type: "rename", thread })}>
-                        <Pencil />
-                        Rename thread
-                      </Menu.Item>
-                      <Menu.Item onSelect={() => subthread(thread)}>
-                        <Plus />
-                        New subthread
-                      </Menu.Item>
-                      {canDispatch && (
-                        <Menu.Item onSelect={() => setRemoteThread(selected)}>
-                          <Monitor />
-                          New remote thread
-                        </Menu.Item>
-                      )}
-                      {manageHost && scratch && canCreate && (
-                        <Menu.Item
-                          disabled={busy(chat)}
-                          onSelect={() => setProjectDialog({ threadId: selected })}
-                        >
-                          <FolderPlus />
-                          Turn into project
-                        </Menu.Item>
-                      )}
-                      <Menu.Separator />
-                      <ThreadStarts thread={thread} onStart={startFromMenu} />
-                      {parent && (
-                        <Menu.Item
-                          disabled={busy(chat) || !thread.answerRevision}
-                          onSelect={() => void returnToParent(parent, thread)}
-                        >
-                          <GitFork />
-                          Copy last answer to parent draft
-                        </Menu.Item>
-                      )}
-                      {manageHost && chat.cursors?.some((c) => c.fork || c.rewind) && (
-                        <Menu.Item
-                          disabled={busy(chat)}
-                          onSelect={() => setDialog({ kind: "checkpoints", thread })}
-                        >
-                          <GitFork />
-                          Conversation checkpoints
-                        </Menu.Item>
-                      )}
-                      {manageHost && thread.canList && (
-                        <Menu.Item
-                          disabled={chat.status !== "ready"}
-                          onSelect={() => listSessions(selected)}
-                        >
-                          <Files />
-                          Browse agent sessions
-                        </Menu.Item>
-                      )}
-                      {manageHost &&
-                        (!thread.pendingSession || (thread.setup && chat.status === "idle")) && (
-                          <Menu.Item
-                            disabled={
-                              (!providerEnabled && !thread.setup) ||
-                              (chat.status !== "idle" && !preparing(chat))
-                            }
-                            onSelect={() => setDialog({ kind: "setup", thread })}
-                          >
-                            <Settings2 />
-                            Session setup
-                          </Menu.Item>
-                        )}
-                      {manageHost && (
-                        <Menu.Item
-                          disabled={!providerEnabled}
-                          onSelect={() => setDialog({ kind: "account", thread })}
-                        >
-                          <Settings2 />
-                          Agent account
-                        </Menu.Item>
-                      )}
-                      <Menu.Separator />
-                      <Menu.Item onSelect={exportChat}>
-                        <toolIcons.export />
-                        Export Markdown
-                      </Menu.Item>
-                      {manageHost && (
-                        <Menu.Item
-                          disabled={busy(chat) || !thread.sessionId}
-                          onSelect={() => disconnect(selected)}
-                        >
-                          Disconnect agent
-                        </Menu.Item>
-                      )}
-                      {!thread.transient && (
+                      {threadMenuOpen && renderActions(threadActions())}
+                      {threadMenuOpen && !thread.transient && (
                         <>
                           <Menu.Separator />
-                          <OrganizationItems thread={thread} onEdit={setSelection} />
+                          {organizationHint(thread)}
+                          {renderActions(organize())}
                         </>
                       )}
                     </Menu.Content>
@@ -878,6 +915,7 @@ function ConnectedWorkspace({
                   {side ? <PanelRightClose /> : <PanelRightOpen />}
                 </button>
               </header>
+              <ThreadUndo />
               {!sideError && errorStrip}
               {!(compact && side) && <SideChatFeedback panel={panel} />}
               {exportError && (
@@ -1095,16 +1133,12 @@ function ConnectedWorkspace({
           actions={workspaceCommands(
             {
               host,
-              thread,
+              threadActions: [...threadActions(), ...organize()],
               agents,
-              targets,
               navigation,
-              previous: visits.previous,
               panel,
               scratch,
-              canCreate,
               showActions: canRunActions ? showActions : undefined,
-              openWorktrees: () => setWorktrees(true),
               createProject,
               openProject,
               openTab,
@@ -1112,8 +1146,6 @@ function ConnectedWorkspace({
               toggle,
               toggleTerminal,
               toggleSidebar,
-              find: chat.entries.length ? find : undefined,
-              exportChat,
             },
             recent,
           )}

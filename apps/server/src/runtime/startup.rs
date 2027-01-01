@@ -240,6 +240,7 @@ pub async fn routes(
     hub.start_scheduler();
     hub.start_context_sync();
     hub.start_github_watches();
+    hub.start_auto_settlement();
     hub.start_idle_checks();
     hub.end_board_links(None).await;
     hub.start_links().await?;

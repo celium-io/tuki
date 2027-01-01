@@ -9,11 +9,12 @@ import { basename, type Thread } from "../chat/history";
 import { useChatActions } from "../chat/store";
 
 export interface Selection {
-  type: "rename" | "delete" | "archive" | "settle" | "snooze";
+  type: "discard" | "rename" | "delete" | "archive" | "settle" | "snooze";
   thread: Thread;
 }
 export function ThreadDialog({ selection, close }: { selection: Selection; close: () => void }) {
   const { type, thread } = selection;
+  if (type === "discard") return <DiscardDraft thread={thread} close={close} />;
   if (type === "rename") return <RenameDialog thread={thread} close={close} />;
   if (type === "snooze") return <SnoozeDialog thread={thread} close={close} />;
   if (type === "settle") return <SettleDialog thread={thread} close={close} />;
@@ -629,6 +630,51 @@ function SnoozeDialog({ thread, close }: { thread: Thread; close: () => void }) 
               </button>
             </div>
           </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function DiscardDraft({ thread, close }: { thread: Thread; close: () => void }) {
+  const { discardDraft } = useChatActions();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open && !saving) close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content className="dialog rename-dialog">
+          <Dialog.Title>Discard draft?</Dialog.Title>
+          <Dialog.Description>
+            Remove the unsent message and its attachments from “{thread.title}” on all devices?
+          </Dialog.Description>
+          {error && <p role="alert">{error}</p>}
+          <div className="row">
+            <button className="soft-btn" disabled={saving} onClick={close}>
+              Cancel
+            </button>
+            <button
+              className="soft-btn danger"
+              disabled={saving || !!error}
+              onClick={() => {
+                setSaving(true);
+                void discardDraft(thread).then(close, (reason: unknown) => {
+                  setSaving(false);
+                  setError(
+                    reason instanceof Error ? reason.message : "Check the draft and try again.",
+                  );
+                });
+              }}
+            >
+              Discard draft
+            </button>
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

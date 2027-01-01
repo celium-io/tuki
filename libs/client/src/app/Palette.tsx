@@ -20,6 +20,8 @@ export interface Action {
   key?: string;
   icon: LucideIcon;
   run: () => void;
+  disabled?: boolean;
+  danger?: boolean;
 }
 function MatchedText({ text }: { text: string }) {
   const query = useCommandState((state) => state.search.trim());
@@ -137,9 +139,11 @@ export function Palette({
           </Command.Empty>
           <Command.List>
             <Command.Group heading="Actions">
-              {actions.map(({ title, key, icon: Icon, run }) => (
+              {actions.map(({ title, key, icon: Icon, run, disabled, danger }) => (
                 <Command.Item
                   value={title}
+                  disabled={disabled}
+                  className={danger ? "danger" : undefined}
                   key={title}
                   onSelect={() => {
                     close();

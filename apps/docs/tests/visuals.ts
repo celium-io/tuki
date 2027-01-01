@@ -112,6 +112,7 @@ const illustratedSections: Record<string, string[]> = {
     "steer-the-current-turn",
     "resolve-uncertain-delivery",
   ],
+  "guides/organize-threads": ["read-reminders-and-open-requests", "run-a-thread-action"],
   "guides/threads": [
     "review-requests-across-projects",
     "see-every-project-in-home",

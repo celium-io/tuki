@@ -342,6 +342,9 @@ pub enum WorkspaceCommand {
         command: Option<String>,
     },
     Ping,
+    MarkAllRead {
+        revisions: std::collections::BTreeMap<String, String>,
+    },
     VisibleThreads {
         main: Option<String>,
         side: Option<String>,

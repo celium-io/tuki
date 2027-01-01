@@ -56,7 +56,7 @@ export function workspaceShortcut(code: string, command: boolean, alt: boolean, 
     (["KeyK", "KeyB", "KeyN", "KeyJ", "KeyP", "KeyO", "KeyU", "Comma", "Backquote"].includes(
       code,
     ) ||
-      (shift && ["KeyE", "KeyG", "KeyD"].includes(code)))
+      (shift && ["KeyE", "KeyG", "KeyD", "Period"].includes(code)))
   );
 }
 

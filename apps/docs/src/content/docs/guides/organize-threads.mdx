@@ -1,0 +1,38 @@
+---
+title: "Organize threads"
+description: "Mark a conversation unread, find the next open request, undo a change or let the host settle finished work."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Read reminders and open requests
+
+A dot in the sidebar marks an unread thread. The shield marks a request that needs an answer.
+
+Choose **Mark as unread** in the thread menu to leave a reminder on all devices. On a phone, open **Thread options**. Choose **Mark as read** or open the thread again to clear the dot. **Inbox → Mark all as read** clears current reminders on this host. Pending requests still need an answer.
+
+<GuideShot src="/images/phone-unread.png" width={780} height={526} alt="The phone Inbox shows Mark all as read above two open requests." />
+
+Press **Ctrl+Shift+.** to cycle through threads that need an answer on this host, including side chats. You can also use **Ctrl+K → Next waiting thread**.
+
+## Run a thread action
+
+Open the thread menu or press **Ctrl+K** and type the action’s name. Both use the same confirmations. When an agent is working, you can snooze the conversation. Wait for it to finish before settling or archiving it.
+
+<GuideShot src="/images/thread-commands.png" width={1124} height={530} alt="Searching for Snooze in the command palette shows four presets and a custom time." />
+
+## Undo a change
+
+Choose **Undo** after pinning, snoozing, settling, archiving or choosing **Discard draft**. Undo restores the previous wake time or draft, including attachments. If a related thread changed, Tuki keeps the newer work and explains why.
+
+Only the latest action in this window is available. Dismissing the message or disconnecting ends Undo. Deletion is permanent.
+
+## Settle automatically
+
+Both rules start off. In **Settings → Threads**, choose an idle period (initially 14 days), settling after a linked pull request merges or closes, or both. Either rule can settle a thread. Expand **Settled** to see the reason.
+
+The host checks on startup and every five minutes. Drafts, queued messages, running jobs, unfinished tasks, pending requests, open pull requests and unverified or unfinished Git work keep threads active. Pinned and snoozed threads are skipped. A pull request in another tracked checkout needs manual review unless Tuki checked that checkout too.
+
+Choose **Thread menu → Never settle automatically** to keep a thread active. **Allow automatic settling** removes the exception.
+
+[Review the work yourself before settling a thread](/guides/threads#set-a-thread-aside).

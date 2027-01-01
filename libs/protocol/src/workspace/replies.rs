@@ -325,6 +325,7 @@ workspace_replies! {
     DeclineSecret: (),
     DeleteWorkflow: (),
     DeleteSchedule: (),
+    MarkAllRead: (),
     Thread: (),
     Ping: (),
     VisibleThreads: (),

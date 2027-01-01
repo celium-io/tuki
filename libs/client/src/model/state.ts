@@ -84,6 +84,7 @@ export interface SideChatNotice {
 }
 
 export interface State {
+  threadUndo?: { id: string; threadId: string; title: string; message: string };
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
   loadingHistory?: ReadonlySet<string>;

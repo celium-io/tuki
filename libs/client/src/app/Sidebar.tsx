@@ -1,3 +1,4 @@
+import { threadKeys } from "./commands";
 import {
   automationHistory,
   automationIndex,
@@ -5,10 +6,13 @@ import {
   type HistoryRow,
 } from "../model/automationHistory";
 import type { waitingWorkflows } from "../model/attention";
-import { AttentionList, openWorkflowApproval, useInbox } from "./AttentionList";
+import { InboxReads, AttentionList, openWorkflowApproval, useInbox } from "./AttentionList";
 import { menuKeys } from "../platform/keys";
 import { ShortcutLabel } from "../ShortcutLabel";
-import { threadUpdated } from "../model/model";
+import type { Action } from "./Palette";
+import type { InstalledAgent } from "../platform/session";
+import { chatActions } from "../chat/store";
+import { threadUpdated, hasDraft } from "../model/model";
 import { sidebarThreads } from "./sidebarThreads";
 import { useStore } from "zustand";
 import { dictationReviews } from "../chat/dictationReview";
@@ -39,6 +43,10 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Mail,
+  MailOpen,
+  ShieldOff,
+  ShieldCheck,
   Plus,
   Search,
   Settings2,
@@ -144,6 +152,9 @@ const ThreadItem = memo(function ThreadItem({
         {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
         <span dir="auto">
           <span>{name}</span>
+          {t.organization?.type === "settled" && t.settledReason && (
+            <small className="row-branch">{t.settledReason}</small>
+          )}
           {unavailable && (
             <small className="row-branch folder-warning" title={t.workspace}>
               <FolderX aria-hidden="true" />
@@ -219,155 +230,202 @@ export function ThreadStarts({
     (s) => !!thread.hasLocalTurn || s.chats[thread.id]?.entries.some((e) => e.type === "user"),
   );
   const agents = useAgents((s) => s.all);
-  const manage = host.platform.capabilities.manageHost;
-  if (thread.archived || thread.sideChat) return null;
   return (
     <>
-      <Menu.Item onSelect={() => onStart({ thread, action: "side" })}>
-        <MessagesSquare />
-        New side chat
-      </Menu.Item>
-      {manage && !scratch && (
-        <Menu.Item onSelect={() => onStart({ thread, action: "worktrees" })}>
-          <GitBranch />
-          Git worktrees
-        </Menu.Item>
+      {renderActions(
+        startActions(
+          thread,
+          onStart,
+          !!host.platform.capabilities.manageHost,
+          scratch,
+          !!hasMessages,
+          agents,
+        ),
       )}
-      {manage && thread.canFork && (
-        <Menu.Item disabled={thread.busy} onSelect={() => onStart({ thread, action: "fork" })}>
-          <GitFork />
-          Fork agent session
-        </Menu.Item>
-      )}
-      {hasMessages &&
-        agents
-          .filter((a) => a.enabled && a.id !== thread.provider)
-          .map((a) => (
-            <Menu.Item
-              key={a.id}
-              onSelect={() => onStart({ thread, action: "continue", provider: a.id })}
-            >
-              <GitFork />
-              Continue with {a.name}
-            </Menu.Item>
-          ))}
-      <Menu.Item onSelect={() => onStart({ thread, action: "continue" })}>
-        <GitFork />
-        Continue in new thread
-      </Menu.Item>
     </>
   );
 }
 
+export function renderActions(actions: Action[]) {
+  return actions.map(({ title, icon: Icon, disabled, danger, run }) => (
+    <Menu.Item
+      key={title}
+      disabled={disabled}
+      className={danger ? "danger" : undefined}
+      onSelect={run}
+    >
+      <Icon />
+      {title}
+    </Menu.Item>
+  ));
+}
+
+export function startActions(
+  thread: Thread,
+  onStart: (start: ThreadStart) => void,
+  manage: boolean,
+  scratch: boolean,
+  hasMessages: boolean,
+  agents: InstalledAgent[],
+) {
+  const actions: Action[] = [];
+  if (thread.archived || thread.sideChat) return actions;
+  actions.push({
+    title: "New side chat",
+    icon: MessagesSquare,
+    key: threadKeys.side,
+    run: () => onStart({ thread, action: "side" }),
+  });
+  if (manage && !scratch)
+    actions.push({
+      title: "Git worktrees",
+      icon: GitBranch,
+      run: () => onStart({ thread, action: "worktrees" }),
+    });
+  if (manage && thread.canFork)
+    actions.push({
+      title: "Fork agent session",
+      icon: GitFork,
+      disabled: thread.busy,
+      run: () => onStart({ thread, action: "fork" }),
+    });
+  if (hasMessages)
+    for (const agent of agents) {
+      if (agent.enabled && agent.id !== thread.provider)
+        actions.push({
+          title: "Continue with " + agent.name,
+          icon: GitFork,
+          run: () => onStart({ thread, action: "continue", provider: agent.id }),
+        });
+    }
+  actions.push({
+    title: "Continue in new thread",
+    icon: GitFork,
+    run: () => onStart({ thread, action: "continue" }),
+  });
+  return actions;
+}
+
 export function OrganizationItems({
-  thread: t,
+  thread,
   onEdit,
 }: {
   thread: Thread;
   onEdit: SidebarProps["onEdit"];
 }) {
   const host = useHost();
-  const { restoreThread, setOrganization, setPinned } = useChatActions();
-  const waiting = t.waiting;
-  const working = t.busy;
-  if (t.transient || t.sideChat) return null;
   return (
     <>
-      {(waiting || working) && (
-        <Menu.Label className="action-hint">
-          {waiting
-            ? "Answer the pending request first."
-            : "Wait for the turn to finish to settle, archive or delete."}
-        </Menu.Label>
-      )}
-      <Menu.Item onSelect={() => void setPinned(t.id, !t.pinned)}>
-        {t.pinned ? <PinOff /> : <Pin />}
-        {t.pinned ? "Unpin" : "Pin"}
-      </Menu.Item>
-      {!t.archived && (
-        <>
-          {t.organization && (
-            <Menu.Item
-              onSelect={() => void setOrganization(t, { type: "active" }).catch(host.report)}
-            >
-              <Inbox />
-              {t.organization.type === "settled" ? "Reopen" : "Wake now"}
-            </Menu.Item>
-          )}
-          {t.organization?.type !== "settled" && (
-            <Menu.Item
-              disabled={working || waiting}
-              onSelect={() => onEdit({ type: "settle", thread: t })}
-            >
-              <CheckCircle />
-              Settle
-            </Menu.Item>
-          )}
-          {[1, 24].map((hours) => (
-            <Menu.Item
-              key={hours}
-              disabled={waiting}
-              onSelect={() =>
-                void setOrganization(t, {
-                  type: "snoozed",
-                  until: Date.now() + hours * 3600000,
-                }).catch(host.report)
-              }
-            >
-              <CalendarClock />
-              Snooze for {hours === 1 ? "1 hour" : "24 hours"}
-            </Menu.Item>
-          ))}
-          {["tomorrow", "next Monday"].map((day) => (
-            <Menu.Item
-              key={day}
-              disabled={waiting}
-              onSelect={() => {
-                const wake = new Date();
-                wake.setDate(
-                  wake.getDate() + (day === "tomorrow" ? 1 : 7 - ((wake.getDay() + 6) % 7)),
-                );
-                wake.setHours(9, 0, 0, 0);
-                void setOrganization(t, { type: "snoozed", until: wake.getTime() }).catch(
-                  host.report,
-                );
-              }}
-            >
-              <CalendarClock />
-              Snooze until {day} at 9 AM
-            </Menu.Item>
-          ))}
-          <Menu.Item disabled={waiting} onSelect={() => onEdit({ type: "snooze", thread: t })}>
-            <CalendarClock />
-            Snooze until…
-          </Menu.Item>
-        </>
-      )}
-      <Menu.Item
-        disabled={working || (!t.archived && waiting)}
-        onSelect={() => {
-          if (t.archived) void restoreThread(t.id);
-          else onEdit({ type: "archive", thread: t });
-        }}
-      >
-        {t.archived ? <ArchiveRestore /> : <Archive />}
-        {t.archived ? "Restore" : "Archive"}
-      </Menu.Item>
-      {host.platform.capabilities.manageHost && (
-        <>
-          <Menu.Separator />
-          <Menu.Item
-            disabled={working || waiting}
-            className="danger"
-            onSelect={() => onEdit({ type: "delete", thread: t })}
-          >
-            <Trash2 />
-            Delete
-          </Menu.Item>
-        </>
-      )}
+      {organizationHint(thread)}
+      {renderActions(organizationActions(host, thread, onEdit))}
     </>
   );
+}
+
+export function organizationHint(t: Thread) {
+  if (t.transient || t.sideChat || !(t.waiting || t.busy)) return null;
+  return (
+    <Menu.Label className="action-hint">
+      {t.waiting
+        ? "Answer the pending request first."
+        : "Wait for the turn to finish to settle, archive or delete."}
+    </Menu.Label>
+  );
+}
+
+export function organizationActions(
+  host: ReturnType<typeof useHost>,
+  t: Thread,
+  onEdit: SidebarProps["onEdit"],
+) {
+  const actions: Action[] = [];
+  if (t.transient) return actions;
+  const { setUnread, setPinned, setOrganization, setNeverSettle, restoreThread } =
+    chatActions(host);
+  actions.push({
+    title: t.unread ? "Mark as read" : "Mark as unread",
+    icon: t.unread ? MailOpen : Mail,
+    run: () => void setUnread(t),
+  });
+  if (t.sideChat) return actions;
+  const blocked = t.busy || t.waiting;
+  actions.push({
+    title: t.pinned ? "Unpin" : "Pin",
+    icon: t.pinned ? PinOff : Pin,
+    run: () => void setPinned(t.id, !t.pinned),
+  });
+  if (!t.archived) {
+    if (t.organization)
+      actions.push({
+        title: t.organization.type === "settled" ? "Reopen" : "Wake now",
+        icon: Inbox,
+        run: () => void setOrganization(t, { type: "active" }).catch(host.report),
+      });
+    if (t.organization?.type !== "settled")
+      actions.push({
+        title: "Settle",
+        icon: CheckCircle,
+        disabled: blocked,
+        run: () => onEdit({ type: "settle", thread: t }),
+      });
+    actions.push({
+      title: t.neverSettle ? "Allow automatic settling" : "Never settle automatically",
+      icon: t.neverSettle ? ShieldCheck : ShieldOff,
+      run: () => void setNeverSettle(t),
+    });
+    function snooze(until: number) {
+      void setOrganization(t, { type: "snoozed", until }).catch(host.report);
+    }
+    for (const hours of [1, 24])
+      actions.push({
+        title: "Snooze for " + (hours === 1 ? "1 hour" : "24 hours"),
+        icon: CalendarClock,
+        disabled: t.waiting,
+        run: () => snooze(Date.now() + hours * 3600000),
+      });
+    for (const day of ["tomorrow", "next Monday"])
+      actions.push({
+        title: "Snooze until " + day + " at 9 AM",
+        icon: CalendarClock,
+        disabled: t.waiting,
+        run: () => {
+          const wake = new Date();
+          wake.setDate(wake.getDate() + (day === "tomorrow" ? 1 : 7 - ((wake.getDay() + 6) % 7)));
+          wake.setHours(9, 0, 0, 0);
+          snooze(wake.getTime());
+        },
+      });
+    actions.push({
+      title: "Snooze until…",
+      icon: CalendarClock,
+      disabled: t.waiting,
+      run: () => onEdit({ type: "snooze", thread: t }),
+    });
+    if (hasDraft(t))
+      actions.push({
+        title: "Discard draft",
+        icon: Trash2,
+        run: () => onEdit({ type: "discard", thread: t }),
+      });
+  }
+  actions.push({
+    title: t.archived ? "Restore" : "Archive",
+    icon: t.archived ? ArchiveRestore : Archive,
+    disabled: t.busy || (!t.archived && t.waiting),
+    run: () => {
+      if (t.archived) void restoreThread(t.id);
+      else onEdit({ type: "archive", thread: t });
+    },
+  });
+  if (host.platform.capabilities.manageHost)
+    actions.push({
+      title: "Delete",
+      icon: Trash2,
+      disabled: blocked,
+      danger: true,
+      run: () => onEdit({ type: "delete", thread: t }),
+    });
+  return actions;
 }
 
 // The menu trigger can disappear as soon as the menu closes. Escape
@@ -867,7 +925,14 @@ export const Sidebar = memo(function Sidebar({
           <IconButton icon={FolderOpen} title="Open project" run={onOpenProject} />
         )}
       </div>
-      {inbox ? <AttentionList {...requests} onOpen={onChat} /> : projectList("active", "Projects")}
+      {inbox ? (
+        <>
+          <InboxReads />
+          <AttentionList {...requests} onOpen={onChat} />
+        </>
+      ) : (
+        projectList("active", "Projects")
+      )}
       {!inbox && (
         <div className="archive-section">
           {emptyArchive && expanded === "archived" && projectList("archived", "Archived")}

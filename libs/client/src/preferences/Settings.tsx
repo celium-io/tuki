@@ -324,9 +324,63 @@ export function Settings({ projects }: { projects: string[] }) {
 
         <section
           className="prefs-section"
-          hidden={!matches("threads automatically resume interrupted")}
+          hidden={
+            !matches(
+              "threads automatically resume interrupted settle idle days pull request merged closed",
+            )
+          }
         >
           <h2>Threads</h2>
+          <div className="prefs-field">
+            <label htmlFor="settle-idle">
+              Settle idle threads automatically
+              <small>Only when all work is finished. Pinned and snoozed threads stay put.</small>
+            </label>
+            <input
+              type="checkbox"
+              id="settle-idle"
+              checked={!!preferences.settleIdleDays}
+              onChange={(e) => update({ settleIdleDays: e.target.checked ? 14 : 0 })}
+            />
+          </div>
+          {!!preferences.settleIdleDays && (
+            <div className="prefs-field">
+              <label htmlFor="idle-days">Days without activity</label>
+              <input
+                key={preferences.settleIdleDays}
+                id="idle-days"
+                type="number"
+                min="1"
+                max="3650"
+                required
+                defaultValue={preferences.settleIdleDays}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+                onBlur={(e) => {
+                  const input = e.currentTarget;
+                  if (input.validity.valid && input.valueAsNumber !== preferences.settleIdleDays)
+                    update({ settleIdleDays: input.valueAsNumber });
+                  else input.value = String(preferences.settleIdleDays);
+                }}
+              />
+            </div>
+          )}
+          <div className="prefs-field">
+            <label htmlFor="settle-pr">
+              Settle after a pull request merges or closes
+              <small>
+                This host checks linked pull requests on startup and every five minutes. Unfinished
+                work stays active.
+              </small>
+            </label>
+            <input
+              type="checkbox"
+              id="settle-pr"
+              checked={preferences.settleClosedPulls}
+              onChange={(e) => update({ settleClosedPulls: e.target.checked })}
+            />
+          </div>
           <div className="prefs-field">
             <label htmlFor="auto-resume">
               Automatically resume interrupted threads
