@@ -117,7 +117,7 @@ Run `moon run root:plan` to inspect the local selection. Separate Moon runs repe
 - A failed worker cancels its own run, so GitHub can report that job as cancelled. Look for a step with the conclusion `failure` before calling a cancelled run superseded or a test stable.
 - When raising a worker count, keep timed checks in their own serial group. Repeat the check on several hosted runners, count every failure and compare the test names with the serial run. A faster local run says nothing about four hosted CPUs.
 - Check that `verify` rejects missing license jobs and missing mutation shards when selected, even when the standalone mutation gate is skipped. Compare a main push with the last successful push so a cancellation cannot drop changes. Test an absent or unrelated baseline and the cumulative diff.
-- Keep Quality concurrency scoped to the event and ref. Superseded runs once queued three `always()` gates after the workers stopped. Verify cancellation alone skips `verify`, `coverage` and `mutations` while a failed dependency still reaches its gate. The final `merge-ready` job uses `always()` to reject incomplete results. Check the worker and gate conditions in `repository/workflows.test.ts` and compare the jobs of consecutive runs on one PR.
+- Keep Quality concurrency scoped to the event and ref. Verify cancellation alone skips `verify`, `coverage` and `mutations` while a failed dependency still reaches its gate. A cancelled main push once kept `merge-ready` queued and blocked the next push. Skip the final gate only on cancelled pushes. Keep it on PRs and merge groups to reject incomplete results. Check every event in `repository/workflows.test.ts` and compare consecutive main runs with the last successful push.
 
 ### Merge trains
 
