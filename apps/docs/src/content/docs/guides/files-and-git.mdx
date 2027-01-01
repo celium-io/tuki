@@ -9,9 +9,9 @@ Press **Ctrl+Shift+G** to open **Changes** in a [project](/guides/projects). If 
 
 ## Read each change
 
-On the host, choose the file count beneath a reply to open **Last turn**. It includes shell edits and can include concurrent edits. Earlier changes and later pulls stay separate. [Snapshot limits](/reference/configuration#turn-snapshots) apply. **Uncommitted** shows current changes. **Branch** compares commits since the branches split. **Commit** compares one commit with its first parent.
+On the host, **Last turn** includes shell edits. **Uncommitted** shows current changes. **Branch** compares commits since the branches split. **Commit** compares one commit with its first parent.
 
-<GuideShot src="/images/last-turn.png" width={537} height={426} alt="Last turn shows garden.txt edited, new.txt created and old.txt deleted. The selected diff replaces Mint with Rosemary." />
+<GuideShot src="/images/last-turn.png" width={604} height={466} alt="Last turn shows garden.txt edited, new.txt created and old.txt deleted. The selected diff replaces Mint with Rosemary." />
 
 Read a diff and check **Viewed**. Changed files become unread again. **Next unread** and the count follow **Filter changes**, excluding unavailable comparisons. Review those in an external tool.
 
@@ -44,6 +44,16 @@ Choose the undo arrow beside a file under **Changes** or **Untracked**, check th
 Tracked files return to the staged version or last commit. Recover discarded work from Trash or the Recycle Bin under another name. For untracked files, that’s your only copy.
 
 ## Restore one agent edit
+
+The reply’s file count opens **Last turn**. Concurrent edits can appear here. Earlier edits and later pulls stay separate.
+
+1. Check files or choose **Select all**. Choose **Preview restore**.
+2. Review every page. **Restore files** removes files the turn created and brings back files it deleted. Your branch, commits and index stay in place.
+3. To reverse the last restore, choose **Undo restore** and **Confirm undo**. This works after a restart while the snapshot is available.
+
+<GuideShot src="/images/turn-restore.png" width={604} height={713} alt="Restore files previews replacing garden.txt, deleting new.txt and bringing back old.txt." />
+
+Wait for other threads in this folder. Changed files or checkouts can block restore. [Snapshot limits](/reference/configuration#turn-snapshots) apply.
 
 Check **Line endings only** for invisible changes. **CRLF → LF** removes carriage returns.
 
