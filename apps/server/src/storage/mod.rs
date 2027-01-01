@@ -260,7 +260,7 @@ pub enum Operation {
     },
     SaveConversation {
         folder: Option<tuki_protocol::ProjectFolder>,
-        fork: Option<Value>,
+        fork: Option<(Value, Option<Value>)>,
         thread: Value,
         outbox: Option<Value>,
         entries: Vec<Value>,
@@ -384,6 +384,8 @@ pub enum Operation {
     },
     Truncate {
         thread: Value,
+        outbox: Option<Value>,
+        notice: Option<Value>,
         positions: Vec<i64>,
     },
     Recover {

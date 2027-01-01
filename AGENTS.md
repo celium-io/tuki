@@ -52,6 +52,7 @@ Start with the requested change and the [development guide](DEVELOPMENT.md#verif
 
 ## Keep changes simple
 
+- Use the [Tuki anti-patterns skill](.agents/skills/tuki-anti-patterns/SKILL.md) when reviewing a design or deciding what to extract. Check whether callers share a rule or just look alike. Show the failure or the change that would force them to diverge.
 - Name the observable result and the state owner before editing. Trace each changed action from its callers through the typed command, authorization, state transition, persistence and viewer update. Keep domain decisions out of transport and rendering.
 - Prefer a direct call and an exhaustive match. Delete obsolete paths, duplicate conversions, fake acknowledgements and pass-through wrappers in the same change. Extract a helper when it names a rule or keeps callers from drifting. Avoid generic layers for hypothetical reuse.
 - Give each CI check its own prerequisites, command and artifacts. Group independent Moon tasks in a matrix when they use the same runner and setup. Share only common setup. Avoid a shared step list that makes every job branch on its name to skip unrelated work.

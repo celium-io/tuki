@@ -33,6 +33,8 @@ fileGroups:
     - ".github/actions/install-workspace/action.yml"
     - ".github/workflows/*.{yml,yaml}"
     - ".github/pull_request_template.md"
+    - ".agents/skills/tuki-anti-patterns/SKILL.md"
+    - ".agents/skills/tuki-anti-patterns/references/*.md"
     - ".agents/skills/tuki-design/SKILL.md"
     - ".agents/skills/tuki-docs/SKILL.md"
     - ".agents/skills/tuki-client/SKILL.md"
