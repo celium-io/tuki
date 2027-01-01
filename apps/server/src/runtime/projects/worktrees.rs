@@ -346,6 +346,74 @@ fn in_checkout(root: &str, folder: &str, resolved: &HashMap<String, PathBuf>) ->
 }
 
 impl Data {
+    pub(in crate::runtime) async fn save_checkout(
+        &mut self,
+        store: &crate::runtime::Store,
+        id: &str,
+        meta: Value,
+        created_from: Option<(&str, Option<&str>)>,
+        branch: Option<&str>,
+        outbox: Option<Value>,
+    ) -> Result<()> {
+        let root = string(&meta["workspace"])?;
+        let source = &self.threads[id];
+        self.check_removal(&root)?;
+        if self.removed_folder(&root) {
+            return Err("Reopen the project that owns this checkout first.".into());
+        }
+        let project_id = if self.folder(&root).is_some() {
+            if created_from.is_some() {
+                return Err(CHANGED.into());
+            }
+            self.worktree_project(&root)?
+        } else {
+            self.worktree_project(&source.meta.workspace)?
+        }
+        .to_owned();
+        // A new checkout gets a local copy of hook definitions only. Reviews
+        // never follow a branch or a draft to another working directory.
+        let mut preferences = None;
+        if let Some((parent, include_grant)) = created_from {
+            let hooks = self
+                .local_actions(parent)?
+                .into_iter()
+                .filter(|a| a.hook.is_some())
+                .collect::<Vec<_>>();
+            if !hooks.is_empty() || include_grant.is_some() {
+                let mut next = self.preferences.clone();
+                if !hooks.is_empty() {
+                    next["projectActions"][&root] = json!(hooks);
+                }
+                if let Some(grant) = include_grant {
+                    next["worktreeIncludes"][parent] = json!(grant);
+                }
+                preferences = Some(next);
+            }
+        }
+        store
+            .run(BindWorktree {
+                project_id: project_id.clone(),
+                preferences: preferences.clone(),
+                thread: meta,
+                created: created_from.is_some(),
+                outbox,
+                entries: vec![],
+                profile: vec![],
+            })
+            .await?;
+        if let Some(next) = preferences {
+            self.preferences = next;
+        }
+        if created_from.is_some() {
+            self.managed_worktrees.insert(root.clone());
+        }
+        if !self.projects.contains(&root) {
+            self.register_worktree(&root, &project_id, branch);
+            self.projects.push(root);
+        }
+        Ok(())
+    }
+
     pub(in crate::runtime) fn worktree_project(&self, root: &str) -> Result<&str> {
         self.folder(root)
             .and_then(|folder| folder.id.as_deref())
@@ -361,7 +429,7 @@ impl Data {
         Ok(())
     }
 
-    fn source(&self, source: Source<'_>) -> Result<&Thread> {
+    pub(in crate::runtime) fn source(&self, source: Source<'_>) -> Result<&Thread> {
         let Source {
             selected,
             id,
@@ -1132,19 +1200,6 @@ impl Hub {
         branch: Option<&str>,
     ) -> Result<String> {
         let source = &d.threads[id];
-        d.check_removal(&root)?;
-        if d.removed_folder(&root) {
-            return Err("Reopen the project that owns this checkout first.".into());
-        }
-        let project_id = if d.folder(&root).is_some() {
-            if created_from.is_some() {
-                return Err(CHANGED.into());
-            }
-            d.worktree_project(&root)?
-        } else {
-            d.worktree_project(&source.meta.workspace)?
-        }
-        .to_owned();
         let mut meta = if matches!(mode, WorktreeMode::MoveDraft) {
             let mut meta = json!(source.meta);
             for key in [
@@ -1173,47 +1228,8 @@ impl Hub {
         meta["updated"] = json!(now());
         let new_id = string(&meta["id"])?;
         let next = Thread::new(meta.clone(), Vec::new(), Value::Null)?;
-        // A new checkout gets a local copy of hook definitions only. Reviews
-        // never follow a branch or a draft to another working directory.
-        let mut preferences = None;
-        if let Some((parent, include_grant)) = created_from {
-            let hooks = d
-                .local_actions(parent)?
-                .into_iter()
-                .filter(|a| a.hook.is_some())
-                .collect::<Vec<_>>();
-            if !hooks.is_empty() || include_grant.is_some() {
-                let mut next = d.preferences.clone();
-                if !hooks.is_empty() {
-                    next["projectActions"][&root] = json!(hooks);
-                }
-                if let Some(grant) = include_grant {
-                    next["worktreeIncludes"][parent] = json!(grant);
-                }
-                preferences = Some(next);
-            }
-        }
-        self.store
-            .run(BindWorktree {
-                project_id: project_id.clone(),
-                preferences: preferences.clone(),
-                thread: meta,
-                created: created_from.is_some(),
-                outbox: None,
-                entries: vec![],
-                profile: vec![],
-            })
+        d.save_checkout(&self.store, id, meta, created_from, branch, None)
             .await?;
-        if let Some(next) = preferences {
-            d.preferences = next;
-        }
-        if created_from.is_some() {
-            d.managed_worktrees.insert(root.clone());
-        }
-        if !d.projects.contains(&root) {
-            d.register_worktree(&root, &project_id, branch);
-            d.projects.push(root);
-        }
         if matches!(mode, WorktreeMode::MoveDraft) {
             let t = d.thread(id)?;
             t.disconnect();

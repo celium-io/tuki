@@ -207,6 +207,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
+- Saving a fork directly as a draft bypassed the checkout destination checks and local hook definitions. Use the shared checkout registration path. In the [checkpoint tests](../../../apps/server/tests/integration/conversations/message-checkpoints.test.ts), change the reviewed base, fail the child save and verify that neither attempt leaves a branch or checkout. On success, compare the agent's working directory, hook definitions and empty trust list.
+
 - Stacking commit actions hid the diagnostic after expanding **Show output** in a short split. A visible element can still be clipped by its scroll container. In the [failed commit story](../../../libs/client/src/workspace/WorkspacePanel.stories.tsx), compare the bottom of the first diagnostic with the alert boundary.
 - Branch search once held Windows projects open after restart because Git ran in each project. For primary checkouts, check for a regular `HEAD` and pass the exact Git directory without changing into the project. Run the [nested checkout regression](../../../apps/server/src/runtime/projects/worktrees.rs), the [immediate move after restart](../../../apps/server/tests/integration/projects/worktrees.test.ts) and the [suggestion restart and cleanup test](../../../apps/server/tests/integration/conversations/reply-suggestions.test.ts).
 
