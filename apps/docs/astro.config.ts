@@ -1,8 +1,13 @@
 import starlight from "@astrojs/starlight";
 import { defineConfig, sharpImageService } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
+import { hash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import csp from "./csp.ts";
 import { sidebar } from "./sidebar.ts";
+
+// Starlight serves the icon directly from public, outside Astro's hashed asset pipeline.
+const icon = readFileSync(new URL("./public/images/icon.svg", import.meta.url));
 
 export default defineConfig({
   site: "https://docs.tuki.run",
@@ -22,7 +27,7 @@ export default defineConfig({
         alt: "Tuki",
         replacesTitle: true,
       },
-      favicon: "/images/icon.svg",
+      favicon: `/images/icon.svg?v=${hash("sha256", icon).slice(0, 12)}`,
       sidebar,
       // The same look as the earlier Mintlify site: Inter, Tuki's colors and bordered cards.
       customCss: ["@fontsource-variable/inter", "./src/styles/custom.css", "./src/styles/home.css"],
