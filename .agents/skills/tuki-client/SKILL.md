@@ -185,6 +185,8 @@ When refreshing requires leaving a rejected form, keep the edits available for c
 
 ## Choose the regression check
 
+For a [large paste](../../../e2e/conversations/suggestions.spec.ts), compare the entire resource at the adapter after reload, including the last newline. Host files have empty inline data. Never convert one to text based on its filename. Check a stored namesake, two identical files and a stale edit in the [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts).
+
 In the [paired history test](../../../e2e/conversations/transcript.spec.ts), fill the first page with agent output. Check the actual page request, multiline cursor movement and the other viewer's empty draft before editing a recalled prompt. Loading all entries for recall would defeat phone paging.
 
 The settings forms also use `.question`. Styling all its textareas shrank the session and provider editors. Scope growing answers to `.question-field` and compare the [session setup and provider screenshots](../../../apps/desktop/tests/visuals) alongside the question stories.
@@ -194,6 +196,8 @@ Upload progress joined the filename in the status text, and a partial **Deny** m
 The [phone story](../../../libs/client/src/phone/PhoneView.stories.tsx) once expected a text file inline. Check the upload bytes and the same handle in the next attachment command. Echoing the adapter's path blocks added four matches to a two-file search. Keep the scripted receipt to the user's text and check both filenames and the exported Markdown in the [document journey](../../../e2e/conversations/file-destinations.spec.ts).
 
 Workspace bindings once reached a native page through a fixed list while the terminal skipped most app commands. Resolve physical keys through the [shared index](../../../libs/client/src/platform/keys.ts) and use the same binding for menu labels, accessibility and key release. Check [swaps and reserved keys](../../../libs/client/src/platform/shortcuts.test.ts) and [hold a remapped dictation key](../../../libs/client/src/chat/dictationKey.test.ts) through release.
+
+Opening Files in a narrow window removes the sidebar. Maximizing a tool in a wide window hides the rows but leaves them mounted. Relying on the host display size once prevented the [desktop shortcut test](../../../apps/desktop/tests/settings/shortcuts.spec.ts) from reaching the maximized case. Set both widths explicitly. Check that a numbered shortcut preserves the selection in both hidden states and switches threads after restoring the layout.
 
 New thread used to open No Project unconditionally. Keep the destination in one action shared by the keyboard, sidebar and palette. The [desktop workspace test](../../../apps/desktop/tests/window/workspace.spec.ts) once wrote a shortcut directly to storage. When another command acquired that key, the client rejected the duplicate. Swap keys in Settings, reload, check both labels and verify the folder after each action. Open No Project explicitly when [testing sidebar order](../../../apps/desktop/tests/settings/shortcuts.spec.ts).
 
@@ -305,6 +309,14 @@ The approval card and the shared live region once repeated “Waiting for approv
 A queued prompt can start in the same patch that finishes the previous reply. Reading backward from the newest row can then announce half a message. Use the server’s final row position and a live event, keep the polite region outside virtualized rows and skip the initial snapshot. The [announcement tests](../../../libs/client/src/model/announcements.test.ts) include partial text after the completed turn. Check with a screen reader while typing and after reconnect.
 
 ## Keep React updates local
+
+Moving Terminal between panels must keep its portal attached to the same connection. Replacing the portal target recreates the terminal and can interrupt a running command. In the [tool panel journey](../../../e2e/conversations/tool-panels.spec.ts), hold a test open while reading a diff, resize to phone width and back, and check the original terminal input and a single run on disk. Reload separately and require an explicit action to start another shell.
+
+Keep the panel destination separate from the shortcut binding. A fixed Backquote check in the workspace would discard a remapped terminal command after the terminal received focus. In the same journey, check the shortcut exposed by **Add tab** below chat, then use it from the terminal to hide and reopen that panel.
+
+Only a chat can change the target for pinned phrases and dictation. Marking every panel as a side chat let a click on Files redirect a phrase away from the main draft. In the [phrase journey](../../../e2e/conversations/phrases.spec.ts), keep both drafts visible, click Files and verify the phrase changes only the last focused chat.
+
+Cap a long tab at the strip width without shrinking every tab to share the row. Shrinking all the columns let a close button cover its tab's click target. Check both edges of a long title in the desktop journey above, then click a middle tab in the [crowded strip](../../../e2e/conversations/side-tabs.spec.ts). Check [native window controls](../../../apps/desktop/tests/window/controls.spec.ts) with each panel maximized.
 
 A linked terminal once split a run of successful commands because grouping ignored both entries and their completion updates. Count the pair once and regroup when either status changes. In the [transcript tests](../../../libs/client/src/model/transcript.test.ts), check both arrival and completion orders. In the [paired reading test](../../../e2e/conversations/readability.spec.ts), check the expanded order and output even when the terminal arrives after a reply.
 

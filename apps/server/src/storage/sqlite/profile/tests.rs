@@ -38,6 +38,7 @@ fn write(id: &str, entry: i64, duration: u64) -> ProfileWrite {
 
 fn save(thread: &str, draft: &str, profile: Vec<ProfileWrite>) -> Operation {
     SaveConversation {
+        pull_wake: None,
         thread: json!({"id":thread,"draft":draft}),
         entries: vec![],
         fork: None,
@@ -317,6 +318,7 @@ fn profile_read_5000_turns() -> Result<()> {
     let latest = profile.last().unwrap().turn.id.clone();
     assert!(
         db.execute(SaveConversation {
+            pull_wake: None,
             thread: json!({"id":"t"}),
             entries,
             profile,

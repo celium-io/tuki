@@ -329,6 +329,12 @@ pub enum ThreadAction {
     HoldComposer {
         held: bool,
     },
+    InsertTextFile {
+        id: String,
+        revision: u32,
+        generation: u32,
+        files: Vec<DraftFile>,
+    },
     InsertDraftText {
         insertion: DraftInsertion,
         draft_generation: u32,

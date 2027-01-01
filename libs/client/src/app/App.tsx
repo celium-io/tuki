@@ -110,6 +110,37 @@ function layoutSize() {
   return window.innerWidth <= 680 ? "compact" : window.innerWidth < 1100 ? "narrow" : "wide";
 }
 
+function PanelTarget({
+  panel,
+  dock,
+}: {
+  panel: ReturnType<typeof useSidePanel>;
+  dock: "right" | "bottom";
+}) {
+  const [over, setOver] = useState(false);
+  const id = panel.moving;
+  if (!id || panel.panes[dock].active || panel.panes[dock].tabs.includes(id)) return null;
+  return (
+    <div
+      className={"panel-target " + dock}
+      data-over={over}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        panel.move(id, dock);
+      }}
+    >
+      {dock === "right" ? "Move to right" : "Move to bottom"}
+    </div>
+  );
+}
+
 function BrowserStartup() {
   const status = useSyncExternalStore(browser.onStartup, browser.startup);
   return status ? (
@@ -297,11 +328,14 @@ function ConnectedWorkspace({
   const { error, errorStrip } = useWorkspaceAlerts(() => setPage("backups"));
   const size = useSyncExternalStore(subscribeLayout, layoutSize);
   const compact = size === "compact";
-  const panel = useSidePanel(selected, compact && !!host.id);
+  const panel = useSidePanel(selected, compact && !!host.id, compact);
   const { open: setSide, watching } = panel;
   const side = view ? undefined : panel.active;
+  const right = view ? undefined : panel.panes.right.active;
+  const bottom = view ? undefined : panel.panes.bottom.active;
+  const hasTool = (id: Side) => right === id || bottom === id;
   const [turnRequest, setTurnRequest] = useState<{ thread: string; id: string; key: number }>();
-  if (turnRequest && (side !== "changes" || turnRequest.thread !== selected))
+  if (turnRequest && (!hasTool("changes") || turnRequest.thread !== selected))
     setTurnRequest(undefined);
   const hasBrowser = panel.tabs.includes("browser");
   const browserSession = useMemo<BrowserSession>(
@@ -316,7 +350,7 @@ function ConnectedWorkspace({
     };
   }, [browserSession, hasBrowser]);
   const reviewRoot =
-    side === "browser" && panel.tabs.includes("files") ? thread?.workspace : undefined;
+    hasTool("browser") && panel.tabs.includes("files") ? thread?.workspace : undefined;
   const previewFile = useMemo(() => {
     if (!reviewRoot) return;
     const saved = restoreFiles(host, reviewRoot);
@@ -346,7 +380,7 @@ function ConnectedWorkspace({
     chooseHtml: boolean;
   }>();
   // A link is only an initial selection. Reopening Files must restore the last active tab.
-  if (fileRequest && (side !== "files" || fileRequest.root !== thread?.workspace))
+  if (fileRequest && (!hasTool("files") || fileRequest.root !== thread?.workspace))
     setFileRequest(undefined);
   const [jump, setJump] = useState<TranscriptJump>();
   const clearJump = useCallback(() => setJump(undefined), []);
@@ -411,7 +445,7 @@ function ConnectedWorkspace({
     },
     [showChat, setSide],
   );
-  const terminal = side === "terminal";
+  const terminal = hasTool("terminal");
   useLayoutEffect(() => {
     if (host.id || !canOpenTerminal || !terminal || !thread) return;
     showTerminal({
@@ -419,11 +453,11 @@ function ConnectedWorkspace({
       action: actionTab,
       close: () => {
         focusPrompt();
-        setSide(undefined);
+        panel.hide("terminal");
       },
     });
     return () => showTerminal();
-  }, [host, canOpenTerminal, terminal, thread?.workspace, actionTab, setSide, showTerminal]);
+  }, [host, canOpenTerminal, terminal, thread?.workspace, actionTab, panel.hide, showTerminal]);
   const [recent, setRecent] = useState<string[]>([]);
   const [palette, setPalette] = useState<"commands" | "open" | "attach">();
   const searchCaller = useRef<HTMLElement | null>(null);
@@ -461,7 +495,12 @@ function ConnectedWorkspace({
   const showSidebar = compact ? showProjects && !side : sidebar && !(side && narrow);
   const layout = useDefaultLayout({
     id: "desk",
-    panelIds: [...(showSidebar ? ["navigation"] : []), "center", ...(side ? ["tools"] : [])],
+    panelIds: [...(showSidebar ? ["navigation"] : []), "center", ...(right ? ["tools"] : [])],
+    onlySaveAfterUserInteractions: true,
+  });
+  const column = useDefaultLayout({
+    id: "chat-column",
+    panelIds: ["conversation", ...(bottom ? ["bottom-tools"] : [])],
     onlySaveAfterUserInteractions: true,
   });
   useEffect(
@@ -499,7 +538,10 @@ function ConnectedWorkspace({
     },
     [setSide, thread?.workspace],
   );
-  const onSideFile = useCallback((file?: string) => onFile(file, side), [onFile, side]);
+  const onSideFile = useCallback(
+    (file?: string) => onFile(file, watching ?? undefined),
+    [onFile, watching],
+  );
   const openProject = useCallback(() => {
     const choose = host.platform.chooseFolder;
     if (!choose) return setProjectDialog("open");
@@ -521,10 +563,11 @@ function ConnectedWorkspace({
     } else setSidebar(!sidebar);
   };
   const toggle = (which: Side) => {
-    setSide(side === which ? undefined : which);
+    if (panel.visibleTabs.includes(which)) panel.hide(which);
+    else setSide(which);
   };
   const openTab = () => void browser.open().catch(host.report);
-  const mainVisible = !page && !view && !(compact && (showSidebar || side));
+  const mainVisible = !page && !view && !panel.only && !(compact && showSidebar);
   const visits = useThreadVisits(
     mainVisible,
     (id) => {
@@ -539,10 +582,10 @@ function ConnectedWorkspace({
       const target = event?.target instanceof Element ? event.target : undefined;
       const escape = event?.key === "Escape";
       const phrase = event && phraseSlot(event);
-      const inSide = !!target?.closest(".side-view");
-      const sideTarget = inSide && (action !== "find" || !!watching);
-      const focused = sideTarget ? sideChat : chat;
-      const owner = sideTarget ? watching : selected;
+      const pane = target?.closest<HTMLElement>(".side-view");
+      const inSide = !!pane && pane.dataset.active === watching;
+      const focused = inSide ? sideChat : chat;
+      const owner = inSide ? watching : selected;
       if (manageHost && action === "shortcuts") navigate("shortcuts");
       else if (manageHost && action === "settings") navigate("settings");
       else if (manageHost && action === "usage") navigate("usage");
@@ -562,13 +605,18 @@ function ConnectedWorkspace({
       )
         find(owner);
       else if (escape && finding) closeSearch();
-      else if (escape && (side === "details" || side === "timeline") && inSide) panel.dismiss();
+      else if (escape && panel.maximized) panel.maximize();
+      else if (
+        escape &&
+        (pane?.dataset.active === "details" || pane?.dataset.active === "timeline")
+      )
+        panel.dismiss(pane.dataset.dock === "bottom" ? "bottom" : "right");
       else if (action?.startsWith("thread")) {
         const rows = document.querySelectorAll<HTMLButtonElement>(
           ".sidebar .thread-line > .thread-name:not([inert] *)",
         );
         const row = rows[Number(action.slice(6)) - 1];
-        if (!row) return;
+        if (!row?.checkVisibility()) return;
         row.click();
       } else if (action === "effort" || action === "approvals") {
         const picker = [lastChat, "prompt", "side-prompt"]
@@ -590,10 +638,11 @@ function ConnectedWorkspace({
       else if (!scratch && action === "changes") toggle("changes");
       else if (manageHost && action === "browser") toggle("browser");
       else if (phrase) return pressPhrase(lastChat, phrase);
-      else if (action === "focus") focusPrompt(inSide && !!watching);
+      else if (action === "focus") focusPrompt(inSide);
       else if (action === "dictate") return pressDictation(lastChat, code);
       else if (
         escape &&
+        (!pane || inSide) &&
         owner &&
         focused &&
         !focused.applyingModel &&
@@ -628,6 +677,99 @@ function ConnectedWorkspace({
       ? () => setProjectActions({ threadId: selected, root: thread.workspace, launch: true })
       : undefined;
   const showActions = () => setProjectActions({ threadId: selected, root: thread.workspace });
+  const renderPanel = (dock: "right" | "bottom", side: string) => (
+    <div
+      className="side-view"
+      data-dock={dock}
+      data-active={side}
+      onFocusCapture={side === watching ? markSide : undefined}
+      onPointerDownCapture={side === watching ? markSide : undefined}
+    >
+      <PanelTabs panel={panel} dock={dock} />
+      {sideError && panel.shown(dock) && errorStrip}
+      {compact && panel.shown(dock) && <SideChatFeedback panel={panel} />}
+      {side === "details" ? (
+        <ThreadDetails key={selected} panel={panel} />
+      ) : side === "timeline" ? (
+        <Timeline key={selected} threadId={selected} onJump={jumpToEntry} />
+      ) : side === "browser" ? (
+        <Suspense fallback={<p className="ws-message">Opening browser…</p>}>
+          <BrowserPanel
+            key={JSON.stringify([selected, thread.provider, thread.handoffPosition])}
+            project={
+              onRunProject
+                ? { threadId: selected, root: thread.workspace, run: onRunProject }
+                : undefined
+            }
+            session={browserSession}
+            reviewFile={
+              previewFile
+                ? { path: previewFile, open: () => onFile(previewFile, undefined, false) }
+                : undefined
+            }
+            attachments={chat.images}
+            onCapture={(...images) => attachImages(thread, images)}
+            onFeedback={
+              thread.archived || thread.draftGeneration === undefined
+                ? undefined
+                : async (feedback, images) => {
+                    await host.platform.remote.request({
+                      type: "thread",
+                      threadId: thread.id,
+                      handoffPosition: thread.handoffPosition,
+                      action: {
+                        type: "appendBrowserFeedback",
+                        expectedProvider: thread.provider,
+                        draft: thread.draft,
+                        draftGeneration: thread.draftGeneration!,
+                        attachmentIds: chat.images.map((file) => file.id),
+                        feedback,
+                        images,
+                      },
+                    });
+                  }
+            }
+            onClose={() => panel.hide("browser")}
+          />
+        </Suspense>
+      ) : side === "terminal" ? (
+        <div
+          className="terminal-host"
+          ref={(node) => {
+            if (node && terminalHost.parentNode !== node) node.append(terminalHost);
+          }}
+        />
+      ) : side === "files" || side === "changes" ? (
+        <WorkspacePanel
+          key={side === "files" ? fileRequest?.key : turnRequest && "turn-" + turnRequest.key}
+          initialTurn={side === "changes" ? turnRequest?.id : undefined}
+          root={thread.workspace}
+          tab={side}
+          initialPath={side === "files" ? fileRequest?.path : undefined}
+          chooseHtml={side === "files" ? fileRequest?.chooseHtml : undefined}
+          onRunProject={onRunProject}
+          onPreview={(html, path) => preview(host, html, path.split("/").at(-1) ?? path, path)}
+          onAttach={referenceFile}
+        />
+      ) : side === watching && sideThread && sideChat ? (
+        <>
+          <SideChatActions thread={sideThread} parent={thread} />
+          <Chat
+            visible={!page && panel.shown(dock)}
+            key={side}
+            sidePromptRef={panel.focusSidePrompt}
+            thread={sideThread}
+            chat={sideChat}
+            onAgents={() => setPage("providers")}
+            closeSearch={finding === side ? closeSearch : undefined}
+            onFile={onSideFile}
+          />
+        </>
+      ) : (
+        <p className="empty-hint">Opening chat...</p>
+      )}
+    </div>
+  );
   return (
     <OpenSettings.Provider value={manageHost ? setPage : undefined}>
       {visits.preview}
@@ -645,7 +787,12 @@ function ConnectedWorkspace({
           onChat={showChat}
         />
       )}
-      <div className="desk" data-compact={compact} hidden={!!page && page !== "usage"}>
+      <div
+        className="desk"
+        data-compact={compact}
+        data-only={view ? undefined : panel.only}
+        hidden={!!page && page !== "usage"}
+      >
         <Group id="desk" {...layout}>
           {showSidebar && (
             <Panel
@@ -674,416 +821,359 @@ function ConnectedWorkspace({
           )}
           {showSidebar && <Separator className="split" />}
           <Panel id="center" minSize="340px">
-            {view && (
-              <main className="workspace-view" key={view.id}>
-                <header className="topbar">
-                  <IconButton icon={toolIcons.sidebar} title="Toggle sidebar" run={toggleSidebar} />
-                  <h1 tabIndex={-1} ref={heading}>
-                    {view.title}
-                  </h1>
-                  {view.id === "home" && <HostPicker />}
-                  <button className="text-action" onClick={returnToChat}>
-                    <ArrowLeft /> Back to chat
-                  </button>
-                </header>
-                {view.id === "home" ? (
-                  <>
-                    {errorStrip}
-                    <Suspense fallback={<p className="empty-hint">Opening Home…</p>}>
-                      <Home onChat={returnToChat} />
-                    </Suspense>
-                  </>
-                ) : view.id === "apps" ? (
-                  <Suspense fallback={<p className="empty-hint">Opening Apps…</p>}>
-                    <PersonalApps />
-                  </Suspense>
-                ) : view.id === "activity" ? (
-                  <Suspense fallback={<p>Opening project activity…</p>}>
-                    <ProjectActivity
-                      key={JSON.stringify([selected, thread.workspace])}
-                      threadId={selected}
-                      root={thread.workspace}
-                      onChat={showChat}
-                    />
-                  </Suspense>
-                ) : view.id === "contexts" ? (
-                  <ContextsPanel
-                    key={JSON.stringify([
-                      selected,
-                      thread.provider,
-                      thread.workspace,
-                      thread.handoffPosition,
-                    ])}
-                    thread={thread}
-                    onDraft={() => {
-                      showChat();
-                      focusPrompt();
-                    }}
-                  />
-                ) : (
-                  <div
-                    className="prefs prefs-scroll"
-                    role="region"
-                    aria-label={view.title}
-                    tabIndex={0}
-                  >
-                    <div className="prefs-body">
-                      <Suspense fallback={<p>Opening {view.title}…</p>}>
-                        {view.id === "workflows" ? (
-                          <Workflows onClose={showChat} focus={navigation.gate} />
-                        ) : (
-                          <Schedules onClose={showChat} />
-                        )}
-                      </Suspense>
-                    </div>
-                  </div>
-                )}
-              </main>
+            {panel.moving && (
+              <>
+                <PanelTarget panel={panel} dock="bottom" />
+                <PanelTarget panel={panel} dock="right" />
+              </>
             )}
-            <div
-              className="center"
-              data-host={host.id}
-              hidden={!!view}
-              onFocusCapture={markMain}
-              onPointerDownCapture={markMain}
-            >
-              <header className="topbar">
-                <IconButton icon={toolIcons.sidebar} title="Toggle sidebar" run={toggleSidebar} />
-                {view?.id !== "home" && <HostPicker />}
-                <Breadcrumbs thread={thread} project={projectTitle ?? basename(thread.workspace)} />
-                <ThreadAccount provider={thread.provider} />
-                <Menu.Root modal={false}>
-                  <Menu.Trigger className="icon" aria-label="Thread menu">
-                    <Ellipsis />
-                  </Menu.Trigger>
-                  <Menu.Portal>
-                    <Menu.Content
-                      className="popup"
-                      sideOffset={6}
-                      align="start"
-                      onCloseAutoFocus={preserveNewFocus}
-                    >
-                      {visits.previous && (
-                        <Menu.Item onSelect={visits.previous}>
-                          <ArrowLeft />
-                          Previous thread
-                        </Menu.Item>
-                      )}
-                      {compact && !!chat.entries.length && (
-                        <Menu.Item onSelect={() => find()}>
-                          <Search />
-                          Find in thread
-                        </Menu.Item>
-                      )}
-                      <Menu.Item onSelect={() => setSelection({ type: "rename", thread })}>
-                        <Pencil />
-                        Rename thread
-                      </Menu.Item>
-                      <Menu.Item onSelect={() => subthread(thread)}>
-                        <Plus />
-                        New subthread
-                      </Menu.Item>
-                      {canDispatch && (
-                        <Menu.Item onSelect={() => setRemoteThread(selected)}>
-                          <Monitor />
-                          New remote thread
-                        </Menu.Item>
-                      )}
-                      {manageHost && scratch && canCreate && (
-                        <Menu.Item
-                          disabled={busy(chat)}
-                          onSelect={() => setProjectDialog({ threadId: selected })}
-                        >
-                          <FolderPlus />
-                          Turn into project
-                        </Menu.Item>
-                      )}
-                      <Menu.Separator />
-                      <ThreadStarts thread={thread} onStart={startFromMenu} />
-                      {parent && (
-                        <Menu.Item
-                          disabled={busy(chat) || !thread.answerRevision}
-                          onSelect={() => void returnToParent(parent, thread)}
-                        >
-                          <GitFork />
-                          Copy last answer to parent draft
-                        </Menu.Item>
-                      )}
-                      {manageHost && chat.cursors?.some((c) => c.fork || c.rewind) && (
-                        <Menu.Item
-                          disabled={busy(chat)}
-                          onSelect={() => setDialog({ kind: "checkpoints", thread })}
-                        >
-                          <GitFork />
-                          Conversation checkpoints
-                        </Menu.Item>
-                      )}
-                      {manageHost && thread.canList && (
-                        <Menu.Item
-                          disabled={chat.status !== "ready"}
-                          onSelect={() => listSessions(selected)}
-                        >
-                          <Files />
-                          Browse agent sessions
-                        </Menu.Item>
-                      )}
-                      {manageHost &&
-                        (!thread.pendingSession || (thread.setup && chat.status === "idle")) && (
-                          <Menu.Item
-                            disabled={
-                              (!providerEnabled && !thread.setup) ||
-                              (chat.status !== "idle" && !preparing(chat))
-                            }
-                            onSelect={() => setDialog({ kind: "setup", thread })}
-                          >
-                            <Settings2 />
-                            Session setup
-                          </Menu.Item>
-                        )}
-                      {manageHost && (
-                        <Menu.Item
-                          disabled={!providerEnabled}
-                          onSelect={() => setDialog({ kind: "account", thread })}
-                        >
-                          <Settings2 />
-                          Agent account
-                        </Menu.Item>
-                      )}
-                      <Menu.Separator />
-                      <Menu.Item onSelect={exportChat}>
-                        <toolIcons.export />
-                        Export Markdown
-                      </Menu.Item>
-                      {manageHost && (
-                        <Menu.Item
-                          disabled={busy(chat) || !thread.sessionId}
-                          onSelect={() => disconnect(selected)}
-                        >
-                          Disconnect agent
-                        </Menu.Item>
-                      )}
-                      {!thread.transient && (
-                        <>
-                          <Menu.Separator />
-                          <OrganizationItems thread={thread} onEdit={setSelection} />
-                        </>
-                      )}
-                    </Menu.Content>
-                  </Menu.Portal>
-                </Menu.Root>
-                <div className="spacer" />
-                <SideMenu
-                  panel={panel}
-                  mode="tools"
-                  onActions={canRunActions ? showActions : undefined}
-                />
-                <div className="quick-tools">
-                  {canCreate && <SideMenu panel={panel} />}
-                  {canRunActions && (
-                    <IconButton title="Project actions" icon={Play} run={showActions} />
-                  )}
-
-                  <IconButton
-                    title="Files"
-                    icon={toolIcons.files}
-                    active={side === "files"}
-                    run={() => toggle("files")}
-                  />
-                  {!scratch && (
-                    <IconButton
-                      title="Changes"
-                      icon={toolIcons.changes}
-                      active={side === "changes"}
-                      run={() => toggle("changes")}
-                    />
-                  )}
-                  {canOpenTerminal && (
-                    <IconButton
-                      title="Terminal"
-                      icon={toolIcons.terminal}
-                      active={terminal}
-                      run={toggleTerminal}
-                    />
-                  )}
-                  {manageHost && (
-                    <IconButton
-                      title="Browser"
-                      icon={Globe}
-                      active={side === "browser"}
-                      run={() => toggle("browser")}
-                    />
-                  )}
-                </div>
-                <button
-                  className="icon thread-sidebar-toggle"
-                  data-quick-active={
-                    terminal || side === "files" || side === "changes" || side === "browser"
-                  }
-                  ref={panel.sidebarButton}
-                  aria-controls={side ? "tools" : undefined}
-                  aria-expanded={!!side}
-                  aria-label={sidebarLabel}
-                  title={sidebarLabel}
-                  onClick={() => setSide(side ? undefined : "details")}
-                >
-                  {side ? <PanelRightClose /> : <PanelRightOpen />}
-                </button>
-              </header>
-              {!sideError && errorStrip}
-              {!(compact && side) && <SideChatFeedback panel={panel} />}
-              {exportError && (
-                <div className="error-strip" role="alert">
-                  Couldn’t save the Markdown file. Choose a folder you can write to and try again.
-                  <IconButton
-                    title="Dismiss export warning"
-                    icon={X}
-                    run={() => dismissExportError(selected)}
-                  />
-                </div>
-              )}
-              {manageHost && <BrowserStartup />}
-              {manageHost && chat?.agentMessageRequest && (
-                <AgentMessageApproval
-                  key={chat.agentMessageRequest.requestId}
-                  threadId={selected}
-                  request={chat.agentMessageRequest}
-                />
-              )}
-              {manageHost && chat?.githubRequest && (
-                <GithubApproval
-                  key={chat.githubRequest.requestId}
-                  threadId={selected}
-                  request={chat.githubRequest}
-                />
-              )}
-              {manageHost && thread.worktreeProposal && canCreate && !scratch && (
-                <div className="error-strip">
-                  Review the isolated checkout before sending this draft.
-                  <button className="soft-btn" onClick={() => setWorktrees(true)}>
-                    Choose worktree
-                  </button>
-                </div>
-              )}
-              <Chat
-                visible={mainVisible}
-                key={selected}
-                onNewProject={manageHost ? createProject : undefined}
-                onReview={
-                  scratch
-                    ? undefined
-                    : (id) => {
-                        setSide("changes");
-                        setTurnRequest((prev) =>
-                          id ? { thread: thread.id, id, key: (prev?.key ?? 0) + 1 } : undefined,
-                        );
-                      }
-                }
-                onOpenFiles={
-                  host.platform.capabilities.browseProject ? () => setSide("files") : undefined
-                }
-                onRunProject={onRunProject}
-                onAgents={() => setPage("providers")}
-                onSetup={manageHost ? () => setDialog({ kind: "setup", thread }) : undefined}
-                onSideChat={canCreate ? panel.create : undefined}
-                jump={jump}
-                onJumped={clearJump}
-                closeSearch={finding === selected ? closeSearch : undefined}
-                thread={thread}
-                chat={chat}
-                onFile={onFile}
-              />
-            </div>
-          </Panel>
-          {side && <Separator className="split" />}
-          {side && (
-            <Panel id="tools" minSize="310px" defaultSize="42%">
-              <div className="side-view" onFocusCapture={markSide} onPointerDownCapture={markSide}>
-                <PanelTabs panel={panel} />
-                {sideError && errorStrip}
-                {compact && <SideChatFeedback panel={panel} />}
-                {side === "details" ? (
-                  <ThreadDetails key={selected} panel={panel} />
-                ) : side === "timeline" ? (
-                  <Timeline key={selected} threadId={selected} onJump={jumpToEntry} />
-                ) : side === "browser" ? (
-                  <Suspense fallback={<p className="ws-message">Opening browser…</p>}>
-                    <BrowserPanel
-                      key={JSON.stringify([selected, thread.provider, thread.handoffPosition])}
-                      project={
-                        onRunProject
-                          ? { threadId: selected, root: thread.workspace, run: onRunProject }
-                          : undefined
-                      }
-                      session={browserSession}
-                      reviewFile={
-                        previewFile
-                          ? { path: previewFile, open: () => onFile(previewFile, undefined, false) }
-                          : undefined
-                      }
-                      attachments={chat.images}
-                      onCapture={(...images) => attachImages(thread, images)}
-                      onFeedback={
-                        thread.archived || thread.draftGeneration === undefined
-                          ? undefined
-                          : async (feedback, images) => {
-                              await host.platform.remote.request({
-                                type: "thread",
-                                threadId: thread.id,
-                                handoffPosition: thread.handoffPosition,
-                                action: {
-                                  type: "appendBrowserFeedback",
-                                  expectedProvider: thread.provider,
-                                  draft: thread.draft,
-                                  draftGeneration: thread.draftGeneration!,
-                                  attachmentIds: chat.images.map((file) => file.id),
-                                  feedback,
-                                  images,
-                                },
-                              });
-                            }
-                      }
-                      onClose={() => setSide(undefined)}
-                    />
-                  </Suspense>
-                ) : terminal ? (
-                  <div
-                    className="terminal-host"
-                    ref={(node) => {
-                      if (node && terminalHost.parentNode !== node) node.append(terminalHost);
-                    }}
-                  />
-                ) : side === "files" || side === "changes" ? (
-                  <WorkspacePanel
-                    key={turnRequest ? "turn-" + turnRequest.key : fileRequest?.key}
-                    initialTurn={turnRequest?.id}
-                    root={thread.workspace}
-                    tab={side}
-                    initialPath={fileRequest?.path}
-                    chooseHtml={fileRequest?.chooseHtml}
-                    onRunProject={onRunProject}
-                    onPreview={(html, path) =>
-                      preview(host, html, path.split("/").at(-1) ?? path, path)
-                    }
-                    onAttach={referenceFile}
-                  />
-                ) : sideThread && sideChat ? (
-                  <>
-                    <SideChatActions thread={sideThread} parent={thread} />
-                    <Chat
-                      visible={!page}
-                      key={side}
-                      sidePromptRef={panel.focusSidePrompt}
-                      thread={sideThread}
-                      chat={sideChat}
-                      onAgents={() => setPage("providers")}
-                      closeSearch={finding === side ? closeSearch : undefined}
-                      onFile={onSideFile}
-                    />
-                  </>
-                ) : (
-                  <p className="empty-hint">Opening chat...</p>
+            <Group id="chat-column" orientation="vertical" {...column}>
+              <Panel id="conversation" minSize="240px">
+                {view && (
+                  <main className="workspace-view" key={view.id}>
+                    <header className="topbar">
+                      <IconButton
+                        icon={toolIcons.sidebar}
+                        title="Toggle sidebar"
+                        run={toggleSidebar}
+                      />
+                      <h1 tabIndex={-1} ref={heading}>
+                        {view.title}
+                      </h1>
+                      {view.id === "home" && <HostPicker />}
+                      <button className="text-action" onClick={returnToChat}>
+                        <ArrowLeft /> Back to chat
+                      </button>
+                    </header>
+                    {view.id === "home" ? (
+                      <>
+                        {errorStrip}
+                        <Suspense fallback={<p className="empty-hint">Opening Home…</p>}>
+                          <Home onChat={returnToChat} />
+                        </Suspense>
+                      </>
+                    ) : view.id === "apps" ? (
+                      <Suspense fallback={<p className="empty-hint">Opening Apps…</p>}>
+                        <PersonalApps />
+                      </Suspense>
+                    ) : view.id === "activity" ? (
+                      <Suspense fallback={<p>Opening project activity…</p>}>
+                        <ProjectActivity
+                          key={JSON.stringify([selected, thread.workspace])}
+                          threadId={selected}
+                          root={thread.workspace}
+                          onChat={showChat}
+                        />
+                      </Suspense>
+                    ) : view.id === "contexts" ? (
+                      <ContextsPanel
+                        key={JSON.stringify([
+                          selected,
+                          thread.provider,
+                          thread.workspace,
+                          thread.handoffPosition,
+                        ])}
+                        thread={thread}
+                        onDraft={() => {
+                          showChat();
+                          focusPrompt();
+                        }}
+                      />
+                    ) : (
+                      <div
+                        className="prefs prefs-scroll"
+                        role="region"
+                        aria-label={view.title}
+                        tabIndex={0}
+                      >
+                        <div className="prefs-body">
+                          <Suspense fallback={<p>Opening {view.title}…</p>}>
+                            {view.id === "workflows" ? (
+                              <Workflows onClose={showChat} focus={navigation.gate} />
+                            ) : (
+                              <Schedules onClose={showChat} />
+                            )}
+                          </Suspense>
+                        </div>
+                      </div>
+                    )}
+                  </main>
                 )}
-              </div>
+                <div
+                  className="center"
+                  data-host={host.id}
+                  hidden={!!view}
+                  onFocusCapture={markMain}
+                  onPointerDownCapture={markMain}
+                >
+                  <header className="topbar">
+                    <IconButton
+                      icon={toolIcons.sidebar}
+                      title="Toggle sidebar"
+                      run={toggleSidebar}
+                    />
+                    {view?.id !== "home" && <HostPicker />}
+                    <Breadcrumbs
+                      thread={thread}
+                      project={projectTitle ?? basename(thread.workspace)}
+                    />
+                    <ThreadAccount provider={thread.provider} />
+                    <Menu.Root modal={false}>
+                      <Menu.Trigger className="icon" aria-label="Thread menu">
+                        <Ellipsis />
+                      </Menu.Trigger>
+                      <Menu.Portal>
+                        <Menu.Content
+                          className="popup"
+                          sideOffset={6}
+                          align="start"
+                          onCloseAutoFocus={preserveNewFocus}
+                        >
+                          {visits.previous && (
+                            <Menu.Item onSelect={visits.previous}>
+                              <ArrowLeft />
+                              Previous thread
+                            </Menu.Item>
+                          )}
+                          {compact && !!chat.entries.length && (
+                            <Menu.Item onSelect={() => find()}>
+                              <Search />
+                              Find in thread
+                            </Menu.Item>
+                          )}
+                          <Menu.Item onSelect={() => setSelection({ type: "rename", thread })}>
+                            <Pencil />
+                            Rename thread
+                          </Menu.Item>
+                          <Menu.Item onSelect={() => subthread(thread)}>
+                            <Plus />
+                            New subthread
+                          </Menu.Item>
+                          {canDispatch && (
+                            <Menu.Item onSelect={() => setRemoteThread(selected)}>
+                              <Monitor />
+                              New remote thread
+                            </Menu.Item>
+                          )}
+                          {manageHost && scratch && canCreate && (
+                            <Menu.Item
+                              disabled={busy(chat)}
+                              onSelect={() => setProjectDialog({ threadId: selected })}
+                            >
+                              <FolderPlus />
+                              Turn into project
+                            </Menu.Item>
+                          )}
+                          <Menu.Separator />
+                          <ThreadStarts thread={thread} onStart={startFromMenu} />
+                          {parent && (
+                            <Menu.Item
+                              disabled={busy(chat) || !thread.answerRevision}
+                              onSelect={() => void returnToParent(parent, thread)}
+                            >
+                              <GitFork />
+                              Copy last answer to parent draft
+                            </Menu.Item>
+                          )}
+                          {manageHost && chat.cursors?.some((c) => c.fork || c.rewind) && (
+                            <Menu.Item
+                              disabled={busy(chat)}
+                              onSelect={() => setDialog({ kind: "checkpoints", thread })}
+                            >
+                              <GitFork />
+                              Conversation checkpoints
+                            </Menu.Item>
+                          )}
+                          {manageHost && thread.canList && (
+                            <Menu.Item
+                              disabled={chat.status !== "ready"}
+                              onSelect={() => listSessions(selected)}
+                            >
+                              <Files />
+                              Browse agent sessions
+                            </Menu.Item>
+                          )}
+                          {manageHost &&
+                            (!thread.pendingSession ||
+                              (thread.setup && chat.status === "idle")) && (
+                              <Menu.Item
+                                disabled={
+                                  (!providerEnabled && !thread.setup) ||
+                                  (chat.status !== "idle" && !preparing(chat))
+                                }
+                                onSelect={() => setDialog({ kind: "setup", thread })}
+                              >
+                                <Settings2 />
+                                Session setup
+                              </Menu.Item>
+                            )}
+                          {manageHost && (
+                            <Menu.Item
+                              disabled={!providerEnabled}
+                              onSelect={() => setDialog({ kind: "account", thread })}
+                            >
+                              <Settings2 />
+                              Agent account
+                            </Menu.Item>
+                          )}
+                          <Menu.Separator />
+                          <Menu.Item onSelect={exportChat}>
+                            <toolIcons.export />
+                            Export Markdown
+                          </Menu.Item>
+                          {manageHost && (
+                            <Menu.Item
+                              disabled={busy(chat) || !thread.sessionId}
+                              onSelect={() => disconnect(selected)}
+                            >
+                              Disconnect agent
+                            </Menu.Item>
+                          )}
+                          {!thread.transient && (
+                            <>
+                              <Menu.Separator />
+                              <OrganizationItems thread={thread} onEdit={setSelection} />
+                            </>
+                          )}
+                        </Menu.Content>
+                      </Menu.Portal>
+                    </Menu.Root>
+                    <div className="spacer" />
+                    <SideMenu
+                      panel={panel}
+                      mode="tools"
+                      onActions={canRunActions ? showActions : undefined}
+                    />
+                    <div className="quick-tools">
+                      {canCreate && <SideMenu panel={panel} />}
+                      {canRunActions && (
+                        <IconButton title="Project actions" icon={Play} run={showActions} />
+                      )}
+
+                      <IconButton
+                        title="Files"
+                        icon={toolIcons.files}
+                        active={hasTool("files")}
+                        run={() => toggle("files")}
+                      />
+                      {!scratch && (
+                        <IconButton
+                          title="Changes"
+                          icon={toolIcons.changes}
+                          active={hasTool("changes")}
+                          run={() => toggle("changes")}
+                        />
+                      )}
+                      {canOpenTerminal && (
+                        <IconButton
+                          title="Terminal"
+                          icon={toolIcons.terminal}
+                          active={terminal}
+                          run={toggleTerminal}
+                        />
+                      )}
+                      {manageHost && (
+                        <IconButton
+                          title="Browser"
+                          icon={Globe}
+                          active={hasTool("browser")}
+                          run={() => toggle("browser")}
+                        />
+                      )}
+                    </div>
+                    <button
+                      className="icon thread-sidebar-toggle"
+                      data-quick-active={
+                        terminal || side === "files" || side === "changes" || side === "browser"
+                      }
+                      ref={panel.sidebarButton}
+                      aria-controls={right ? "tools" : bottom ? "bottom-tools" : undefined}
+                      aria-expanded={!!side}
+                      aria-label={sidebarLabel}
+                      title={sidebarLabel}
+                      onClick={() => setSide(side ? undefined : "details")}
+                    >
+                      {side ? <PanelRightClose /> : <PanelRightOpen />}
+                    </button>
+                  </header>
+                  {!sideError && errorStrip}
+                  {!(compact && side) && <SideChatFeedback panel={panel} />}
+                  {exportError && (
+                    <div className="error-strip" role="alert">
+                      Couldn’t save the Markdown file. Choose a folder you can write to and try
+                      again.
+                      <IconButton
+                        title="Dismiss export warning"
+                        icon={X}
+                        run={() => dismissExportError(selected)}
+                      />
+                    </div>
+                  )}
+                  {manageHost && <BrowserStartup />}
+                  {manageHost && chat?.agentMessageRequest && (
+                    <AgentMessageApproval
+                      key={chat.agentMessageRequest.requestId}
+                      threadId={selected}
+                      request={chat.agentMessageRequest}
+                    />
+                  )}
+                  {manageHost && chat?.githubRequest && (
+                    <GithubApproval
+                      key={chat.githubRequest.requestId}
+                      threadId={selected}
+                      request={chat.githubRequest}
+                    />
+                  )}
+                  {manageHost && thread.worktreeProposal && canCreate && !scratch && (
+                    <div className="error-strip">
+                      Review the isolated checkout before sending this draft.
+                      <button className="soft-btn" onClick={() => setWorktrees(true)}>
+                        Choose worktree
+                      </button>
+                    </div>
+                  )}
+                  <Chat
+                    visible={mainVisible}
+                    key={selected}
+                    onNewProject={manageHost ? createProject : undefined}
+                    onReview={
+                      scratch
+                        ? undefined
+                        : (id) => {
+                            setSide("changes");
+                            setTurnRequest((prev) =>
+                              id ? { thread: thread.id, id, key: (prev?.key ?? 0) + 1 } : undefined,
+                            );
+                          }
+                    }
+                    onOpenFiles={
+                      host.platform.capabilities.browseProject ? () => setSide("files") : undefined
+                    }
+                    onRunProject={onRunProject}
+                    onAgents={() => setPage("providers")}
+                    onSetup={manageHost ? () => setDialog({ kind: "setup", thread }) : undefined}
+                    onSideChat={canCreate ? panel.create : undefined}
+                    jump={jump}
+                    onJumped={clearJump}
+                    closeSearch={finding === selected ? closeSearch : undefined}
+                    thread={thread}
+                    chat={chat}
+                    onFile={onFile}
+                  />
+                </div>
+              </Panel>
+              {bottom && <Separator className="split horizontal" />}
+              {bottom && (
+                <Panel id="bottom-tools" minSize="140px" defaultSize="34%">
+                  {renderPanel("bottom", bottom)}
+                </Panel>
+              )}
+            </Group>
+          </Panel>
+          {right && <Separator className="split" />}
+          {right && (
+            <Panel id="tools" minSize="310px" defaultSize="42%">
+              {renderPanel("right", right)}
             </Panel>
           )}
         </Group>

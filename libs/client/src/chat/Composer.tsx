@@ -51,6 +51,8 @@ import { preview } from "./MessageActions";
 import { usePromptSuggestions } from "./usePromptSuggestions";
 import { usePromptEditor } from "./usePromptEditor";
 import { usePromptHistory } from "./usePromptHistory";
+import { PastePreview, pasteThreshold } from "./PastePreview";
+import { PastedText } from "./upload";
 import { PromptTools, type PromptPanel } from "./PromptTools";
 import { pastedPromptHash, promptPrefix } from "./promptLink";
 import { useHost } from "../host/host";
@@ -602,6 +604,7 @@ export function Composer({
   const suggestions = usePromptSuggestions(thread, commands, inputId, !!onSideChat, editor);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const plainPaste = useRef(false);
   const composer = useRef<HTMLDivElement>(null);
   const { phoneInput, sendKey } = useSendKeys();
   const touch = window.matchMedia("(pointer: coarse)").matches || phoneInput;
@@ -949,6 +952,7 @@ export function Composer({
             <PromptAttachments id={id} images={editor.unplaced} reading={reading} />
           )}
           {recovery}
+          <PastePreview thread={thread} images={images} />
           {reuse && reuse.thread.id === id && (
             <Dialog.Root open onOpenChange={() => reviewReuse(undefined)}>
               <Dialog.Portal>
@@ -1087,16 +1091,22 @@ export function Composer({
               onScroll={(e) => editor.scroll(e.currentTarget)}
               {...suggestions.attributes}
               onKeyDownCapture={(event) => {
+                plainPaste.current =
+                  event.shiftKey &&
+                  (event.ctrlKey || event.metaKey) &&
+                  event.key.toLowerCase() === "v";
                 if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                 if (!suggestions.popup && !reading.length && !sending) recall.key(event);
               }}
               onBlur={(event) => {
+                plainPaste.current = false;
                 if (!event.relatedTarget || event.relatedTarget !== suggestions.searchBox.current)
                   suggestions.dismiss();
               }}
               onClick={(e) => suggestions.update(editor.selection(e.currentTarget))}
               onCompositionEnd={(e) => suggestions.update(editor.selection(e.currentTarget))}
               onKeyUp={(e) => {
+                plainPaste.current = false;
                 if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key))
                   suggestions.update(editor.selection(e.currentTarget));
               }}
@@ -1131,6 +1141,10 @@ export function Composer({
               onPaste={(event) => {
                 const clip = event.clipboardData;
                 const plain = clip.getData("text/plain");
+                if (plainPaste.current && plain) {
+                  plainPaste.current = false;
+                  return;
+                }
                 const cells =
                   plain && (plain.includes("\t") || /<table\b/i.test(clip.getData("text/html")));
                 if (
@@ -1141,6 +1155,14 @@ export function Composer({
                   if (hash) {
                     event.preventDefault();
                     setTools({ id, hash });
+                  } else if (plain.length >= pasteThreshold / 3) {
+                    const file = new PastedText(plain);
+                    if (file.size >= pasteThreshold) {
+                      event.preventDefault();
+                      const { at, before } = editor.remember(event.currentTarget);
+                      recall.commit();
+                      attach([file], at, before);
+                    }
                   }
                   return;
                 }

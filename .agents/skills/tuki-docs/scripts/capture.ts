@@ -396,6 +396,13 @@ const fixtures: Record<string, Fixture> = {
     prepare: (page) => page.getByLabel("Spoken language").selectOption("auto"),
   },
   publish: { story: "workspace-repository--review-push", crop: ".dialog", width: 540 },
+  "tool-panels": {
+    story: "workspace-client--two-tool-panels",
+    crop: "#desk",
+    width: 1080,
+    height: 680,
+    margin: 0,
+  },
   terminal: {
     story: "workspace-terminal--search",
     crop: ".ws-terminal",

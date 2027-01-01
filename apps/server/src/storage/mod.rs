@@ -255,7 +255,14 @@ pub enum AppResult {
     Done,
 }
 
+// Keep the rate limit independent of thread deletion without retaining repository names.
+pub struct PullWake {
+    pub pull: [u8; 32],
+    pub at: u64,
+}
+
 pub enum Operation {
+    CanWakePull(PullWake),
     ReadBoard {
         thread: String,
     },
@@ -289,6 +296,7 @@ pub enum Operation {
         id: String,
     },
     SaveConversation {
+        pull_wake: Option<PullWake>,
         folder: Option<tuki_protocol::ProjectFolder>,
         fork: Option<(Value, Option<Value>)>,
         thread: Value,

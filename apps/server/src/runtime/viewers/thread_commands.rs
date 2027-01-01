@@ -203,6 +203,7 @@ impl Hub {
                 | AnswerWithFiles { .. }
                 | DenyWithNote { .. }
                 | InsertDraftText { .. }
+                | InsertTextFile { .. }
                 | SelectModel { .. }
                 | SetNextModel { .. }
                 | ConfirmApproval { .. }
@@ -541,6 +542,16 @@ impl Hub {
                 }
                 return Ok(());
             }
+            InsertTextFile {
+                id: file,
+                revision,
+                generation,
+                files,
+            } => {
+                return t
+                    .insert_text_file(store, &file, revision, generation, files)
+                    .await;
+            }
             InsertDraftText {
                 insertion,
                 draft_generation,
@@ -608,7 +619,10 @@ impl Hub {
             ChangeProvider { provider } => return t.change_provider(self, provider).await,
             Connect => t.connect(self)?,
             Disconnect => t.disconnect_idle()?,
-            Stop => t.stop()?,
+            Stop => {
+                t.stop()?;
+                t.meta.fields["githubFollowups"] = serde_json::Value::Null;
+            }
             SendIndependent {
                 expected_provider,
                 text,
