@@ -514,6 +514,7 @@ impl Hub {
             Cmd::DiffReviewers => {
                 v.require_local_review()?;
                 return Ok(Reply::DiffReviewers(crate::mcp::apps::agents(
+                    crate::mcp::apps::AgentUse::DiffReview,
                     &self.app,
                     &self.data.lock().await.agents,
                 )));
@@ -531,6 +532,7 @@ impl Hub {
                 v.require_selected(&thread_id)?;
                 let mut data = self.data.lock().await;
                 let selection = crate::mcp::apps::Selection::resolve(
+                    crate::mcp::apps::AgentUse::DiffReview,
                     &self.app,
                     &data.agents,
                     &reviewer,

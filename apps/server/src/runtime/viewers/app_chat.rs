@@ -42,7 +42,11 @@ impl Hub {
                 history.reverse();
                 let mut data = self.data.lock().await;
                 data.require_lab(LabFeature::Apps)?;
-                let agents = crate::mcp::apps::agents(&self.app, &data.agents);
+                let agents = crate::mcp::apps::agents(
+                    crate::mcp::apps::AgentUse::Apps,
+                    &self.app,
+                    &data.agents,
+                );
                 data.app_conversations(&key.0, published, &mut conversations);
                 let turn = data
                     .app_chats

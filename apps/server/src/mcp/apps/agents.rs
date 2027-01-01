@@ -13,7 +13,18 @@ struct Verified {
 
 // Add a version only after dedicated-account checks of native tools and
 // configured servers for both roles. Never infer isolation from sign-in.
-const VERIFIED: &[Verified] = &[];
+const VERIFIED: &[Verified] = &[Verified {
+    provider: "claude",
+    version: agent::apps::CLAUDE_VERSION,
+    script: "@agentclientprotocol/claude-agent-acp/dist/index.js",
+    models: &["sonnet", "opus"],
+}];
+
+// Diff review uses a different prompt and tool. App checks do not qualify it.
+pub(crate) enum AgentUse {
+    Apps,
+    DiffReview,
+}
 
 enum Source {
     #[cfg(test)]
@@ -48,8 +59,11 @@ impl Verified {
         if !adapter.enabled
             || self.version.is_empty()
             || adapter.version != self.version
-            || !adapter.env.is_empty()
-            || node != "tuki:node"
+            || adapter
+                .env
+                .keys()
+                .any(|key| self.provider != "claude" || key != "CLAUDE_CODE_EXECUTABLE")
+            || (node != "tuki:node" && !adapter.legacy_npm())
             || uuid::Uuid::parse_str(key).ok()?.to_string() != key
         {
             return None;
@@ -68,6 +82,7 @@ impl Verified {
 }
 
 fn catalog(
+    purpose: AgentUse,
     state: &AppState,
     installed: &serde_json::Value,
 ) -> BTreeMap<&'static str, (Source, &'static [&'static str])> {
@@ -86,7 +101,10 @@ fn catalog(
         .collect();
     }
     let mut agents = BTreeMap::new();
-    if state.agents_file.is_some() || crate::paths::get().node.is_none() {
+    if matches!(purpose, AgentUse::DiffReview)
+        || state.agents_file.is_some()
+        || crate::paths::get().node.is_none()
+    {
         return agents;
     }
     let Some(profile) = &crate::paths::get().data else {
@@ -94,7 +112,7 @@ fn catalog(
     };
     for entry in VERIFIED {
         let managed = match entry.provider {
-            "claude" => state.claude.is_none(),
+            "claude" => cfg!(windows) && state.claude.is_none(),
             "codex" => state.codex.is_none(),
             _ => false,
         };
@@ -114,10 +132,11 @@ fn catalog(
 }
 
 pub(crate) fn agents(
+    purpose: AgentUse,
     state: &AppState,
     installed: &serde_json::Value,
 ) -> BTreeMap<String, Vec<String>> {
-    catalog(state, installed)
+    catalog(purpose, state, installed)
         .into_iter()
         .map(|(name, (_, models))| (name.into(), models.iter().map(|s| (*s).into()).collect()))
         .collect()
@@ -133,12 +152,13 @@ impl Selection {
     }
 
     pub(crate) fn resolve(
+        purpose: AgentUse,
         state: &AppState,
         installed: &serde_json::Value,
         name: &str,
         model: &str,
     ) -> Result<Self, &'static str> {
-        let (source, _) = catalog(state, installed)
+        let (source, _) = catalog(purpose, state, installed)
             .remove(name)
             .filter(|(_, models)| models.contains(&model))
             .ok_or("No verified app agent is available for this model.")?;
@@ -192,12 +212,22 @@ impl Selection {
                     return Err(DENIED);
                 }
                 self.recheck(state).await?;
-                let launch = crate::adapter_launch(state, entry.provider, cwd)
+                let mut launch = crate::adapter_launch(state, entry.provider, cwd)
                     .await
                     .map_err(|_| DENIED)?
                     .ok_or(DENIED)?;
-                if launch.command.get(1) != Some(script) || launch.command.len() != 2 {
+                if launch.command.first() != crate::paths::get().node.as_ref()
+                    || launch.command.get(1) != Some(script)
+                    || launch.command.len() != 2
+                {
                     return Err(DENIED);
+                }
+                // A detected CLI can be selected for normal chats. Apps must use
+                // the runtime shipped with this adapter, even if the host has an override.
+                if entry.provider == "claude" {
+                    launch
+                        .env
+                        .insert("CLAUDE_CODE_EXECUTABLE".into(), String::new());
                 }
                 Ok(launch)
             }
@@ -211,6 +241,30 @@ impl Selection {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_detected_cli_does_not_disqualify_the_managed_adapter() {
+        let folder = super::super::Folder::new().unwrap();
+        let profile = &folder.0;
+        let key = uuid::Uuid::new_v4().to_string();
+        let entry = &VERIFIED[0];
+        let script = profile
+            .join("agents")
+            .join(&key)
+            .join("claude-acp-example/node_modules")
+            .join(entry.script);
+        let node = profile.join(if cfg!(windows) { "node.exe" } else { "node" });
+        for program in [json!("tuki:node"), json!(node)] {
+            let mut adapter: crate::Adapter = serde_json::from_value(json!({
+                "enabled":true,"version":entry.version,"installId":key,"command":[program,script],
+                "env":{"CLAUDE_CODE_EXECUTABLE":"example-cli"}
+            }))
+            .unwrap();
+            assert_eq!(entry.command(profile, &adapter), script.to_str());
+            adapter.env.insert("OTHER".into(), "override".into());
+            assert!(entry.command(profile, &adapter).is_none());
+        }
+    }
 
     #[test]
     fn a_version_alone_never_qualifies_a_managed_command() {

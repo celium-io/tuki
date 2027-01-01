@@ -74,7 +74,11 @@ impl Hub {
                 return Ok(AppReply::Builder(BuilderReply::Open(AppEditor {
                     draft: draft.map(Definition::into_design),
                     current: current.map(Definition::into_design),
-                    agents: apps::agents(&self.app, &self.data.lock().await.agents),
+                    agents: apps::agents(
+                        apps::AgentUse::Apps,
+                        &self.app,
+                        &self.data.lock().await.agents,
+                    ),
                 }))
                 .into());
             }
@@ -193,7 +197,13 @@ impl Hub {
                 let (stop, stopped) = tokio::sync::oneshot::channel();
                 let mut data = self.data.lock().await;
                 data.require_lab(LabFeature::Apps)?;
-                let selection = apps::Selection::resolve(&self.app, &data.agents, &agent, &model)?;
+                let selection = apps::Selection::resolve(
+                    apps::AgentUse::Apps,
+                    &self.app,
+                    &data.agents,
+                    &agent,
+                    &model,
+                )?;
                 if data
                     .app_builder
                     .as_ref()

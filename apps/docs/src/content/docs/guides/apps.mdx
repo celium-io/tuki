@@ -9,11 +9,11 @@ On desktop or local web, enable **Apps** in [**Settings → Lab**](/guides/setti
 
 ## Create an app
 
-Choose **New app**. Templates start empty.
+**New app** starts empty.
 
 <GuideShot src="/images/apps-start.png" width={961} height={434} alt="New app offers Blank and three templates with their fields." />
 
-Name your app. The first field holds the title. **Add field** supports text, integers, checkboxes, artwork and prices (three-letter currency code, two decimals). Galleries require artwork.
+The first field holds the title. **Add field** supports text, integers, checkboxes, artwork and prices (three-letter currency code, two decimals). Galleries require artwork.
 
 <GuideShot src="/images/apps-setup.png" width={958} height={654} alt="A Shopping template named Weekend kit with a price in USD and a Favorite checkbox." />
 
@@ -43,7 +43,7 @@ Use **Undo**, **Redo** and **Show original** before saving.
 
 **View published app** shows real records. **Resume design** continues edits. Save before closing.
 
-After conflicting edits, choose **Open latest** when available. Copy changes before **Reset changes**.
+For conflicts, choose **Open latest**. Copy changes before **Reset changes**.
 
 <GuideShot src="/images/apps-library.png" width={961} height={414} alt="Two Trail supplies apps have different field labels. Review draft opens Camping kit and Resume design continues unsaved edits to Weekend kit." />
 
@@ -53,17 +53,19 @@ Choose **Arrange → View type → Phone layout**. Hide artwork or move prices f
 
 <GuideShot src="/images/apps-layout.png" width={1191} height={880} alt="Phone shows a compact list with prices first. Artwork is unchecked and Favorite stays visible." />
 
-Pane width selects Phone below 560 px, Tablet at 560–899 px and Desktop at 900 px or wider. Opening chat can switch layouts.
+Pane width selects Phone below 560 px, Tablet at 560–899 px and Desktop at 900 px or wider. Chat can switch layouts.
 
 ## Describe your app
 
-Live agents remain disabled pending isolation tests. Examples use scripted agents and fictional data.
+On Windows, [install Claude Agent](/agents/registry#install-a-registry-agent) and [sign in](/agents/setup#sign-in). Apps supports Sonnet and Opus through managed npm version 0.120.1. Other versions still allow manual editing.
+
+Try "Build a shopping list with USD prices and favorites." Only you can publish.
 
 <GuideShot src="/images/apps-builder-preview.png" width={1100} height={800} alt="Builder chat proposes a gallery, with a simulated preview and a list of changes beside it." />
 
 Choose **New app → Describe your app** or **Edit app → Builder chat**. Answer questions or select a preview field. **Ask builder** within a screen size targets that layout. Records stay private.
 
-Keep editing between messages. **Stop builder** cancels the live preview. **Resume builder** or **Resume design** reopens your conversation in this window. **Save draft** before closing.
+**Stop builder** cancels the preview. **Resume builder** reopens this conversation. Save before closing.
 
 ## Recover a draft or restore a version
 
@@ -82,7 +84,7 @@ Choose **Add record**, then **Save record**. Toggle **Favorite** directly. [Impo
 
 Use **Edit**, **Move to bin** or **Bin → Restore**.
 
-Resume in the same window, form and view. If prompted, choose **Open latest**. Before copying or discarding edits, check the **Unsaved record** row ID, revision and app version.
+Resume in this window. Choose **Open latest** if prompted. Before copying or discarding edits, check the **Unsaved record** row ID, revision and app version.
 
 <GuideShot src="/images/apps-record-copy.png" width={742} height={208} alt="An unsaved Trail mug price at Store North. The row ID and revision 2 appear beside the view and app version 1." />
 
@@ -90,18 +92,18 @@ Turning off Apps preserves records. [Full profile backups](/guides/backups) incl
 
 ## App chat
 
-After publishing, open **App chat**. With an available agent, choose **New chat** (+) and pick a model below your message. Switch chats by title. On narrow screens, close chat to see records.
+After publishing, open **App chat**. Choose **New chat** (+) and pick a model below your message. Switch chats by title. On narrow screens, close chat to see records.
 
-Chats share records and permissions. Each keeps its own history, model and approvals. Drafts and selections stay in this window. If a model becomes unavailable, choose another.
+Chats share records and permissions. Each keeps its own history, model and approvals. Drafts and selections stay in this window. Replace unavailable models.
 
 Open **Read Only** to set permissions. **Ask First** reviews every batch. **Agent Decides** can request review. **Full Auto** skips prompts. **Custom** sets rules per action.
 
-**Select** limits changes to those records. Agents can still read everything. **Allow changes across the app for this message** or removing every selection permits app-wide changes.
+**Select** limits changes to those records. Reads remain app-wide. **Allow changes across the app for this message** or removing every selection permits app-wide changes.
 
 <GuideShot src="/images/apps-chat.png" width={320} height={800} alt="The Favorites chat asks for approval before removing the enamel mug from favorites." />
 
 Under **Review changes**, check scope and row number. Choose **Approve changes** or **Decline** within five minutes.
 
-Switching chats or models clears one-message app-wide access. For stale selections, choose **Reselect** beside the record.
+Switching chats or models clears temporary access. For stale selections, choose **Reselect** beside the record.
 
 Restoring a backup recovers completed conversations and resets access to **Read Only**.

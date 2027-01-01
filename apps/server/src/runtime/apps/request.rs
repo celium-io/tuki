@@ -94,8 +94,13 @@ impl Hub {
         let (stop, stopped) = oneshot::channel();
         let mut data = self.data.lock().await;
         data.require_lab(LabFeature::Apps)?;
-        let selected =
-            Selection::resolve(&self.app, &data.agents, &exchange.agent, &exchange.model)?;
+        let selected = Selection::resolve(
+            apps::AgentUse::Apps,
+            &self.app,
+            &data.agents,
+            &exchange.agent,
+            &exchange.model,
+        )?;
         if let Some(t) = data.app_chats.get_mut(&key)
             && t.published == published
             && !t.expire(Instant::now())

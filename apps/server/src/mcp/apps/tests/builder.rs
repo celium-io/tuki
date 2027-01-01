@@ -15,7 +15,12 @@ fn builder(id: &str, revision: i64) -> Role {
     }
 }
 
-pub(super) async fn scripted(state: &AppState, id: &str, path: &std::path::Path) {
+pub(super) async fn scripted(
+    state: &AppState,
+    id: &str,
+    path: &std::path::Path,
+    trace: &std::path::Path,
+) {
     let store = state.storage.as_ref().unwrap();
     let build = |scenario: &str, role: Role| {
         std::fs::write(path, scenario).unwrap();
@@ -23,6 +28,20 @@ pub(super) async fn scripted(state: &AppState, id: &str, path: &std::path::Path)
     };
     let list = || store.app_json(AppOperation::Apps { after: None });
     let before = list().await.unwrap();
+    for invalid in [
+        "build-version",
+        "build-no-mode",
+        "build-auto",
+        "build-model",
+    ] {
+        std::fs::write(trace, "").unwrap();
+        assert!(build(invalid, Role::NewApp).await.is_err());
+        let stages = std::fs::read_to_string(trace).unwrap();
+        assert!(stages.contains("initialize"));
+        assert_eq!(stages.contains("session/new"), invalid != "build-version");
+        assert!(!stages.contains("session/prompt"), "{invalid}");
+        assert_eq!(list().await.unwrap(), before);
+    }
     assert!(build("build-cancel", Role::NewApp).await.is_err());
     assert_eq!(list().await.unwrap(), before);
     let Outcome::Applied(saved) = build("build-new", Role::NewApp).await.unwrap().changes else {

@@ -153,7 +153,7 @@ pub(crate) async fn run(
             prompt,
             ready,
             grant.refused.clone(),
-            1,
+            definitions().as_array().ok_or(DENIED)?,
             INSTRUCTIONS,
         ),
     )

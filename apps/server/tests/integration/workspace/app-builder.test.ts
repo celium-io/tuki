@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import type { AppBuilderAction } from "@tuki/protocol";
 import { appPeer } from "@tuki/testing/paths";
 import {
   connect,
   primary,
+  profileDir,
   request,
   requestRaw,
   restartAfter,
@@ -335,4 +338,82 @@ test("the builder stages only an editable design and recovery never rewinds reco
     },
   });
   assert.deepEqual(rows.items[0]!.fields, fields);
+});
+
+test("a managed Claude installation qualifies only for verified Apps requests", async (t) => {
+  const prior = process.env.TUKI_AGENT_NODE;
+  t.after(() => {
+    if (prior === undefined) delete process.env.TUKI_AGENT_NODE;
+    else process.env.TUKI_AGENT_NODE = prior;
+  });
+  process.env.TUKI_AGENT_NODE = process.execPath;
+  await restartAfter(0, { noAdapters: true });
+  await request({ type: "preferences", changes: { labApps: true } });
+  const installId = crypto.randomUUID();
+  const script = join(
+    profileDir(),
+    "agents",
+    installId,
+    "claude-acp-example/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
+  );
+  const agent = {
+    name: "Claude Agent",
+    command: ["tuki:node", script],
+    env: { CLAUDE_CODE_EXECUTABLE: "example-cli" },
+    enabled: true,
+    installId,
+    version: "0.120.1",
+  };
+  const open = () =>
+    request({
+      type: "apps",
+      action: { type: "builder", action: { type: "open", target: null } },
+    });
+  const saved = await request({
+    type: "saveAgent",
+    id: "claude",
+    revision: null,
+    agent,
+  });
+  assert.deepEqual(
+    (await open()).agents,
+    process.platform === "win32" ? { claude: ["sonnet", "opus"] } : {},
+  );
+  assert.deepEqual(await request({ type: "diffReviewers" }), {});
+  if (process.platform === "win32") {
+    // Fail initialization after observing only whether the CLI override was cleared.
+    mkdirSync(dirname(script), { recursive: true });
+    writeFileSync(
+      script,
+      "require('node:fs').writeFileSync(__filename + '.check', String(!process.env.CLAUDE_CODE_EXECUTABLE))",
+    );
+    await assert.rejects(
+      request({
+        type: "apps",
+        action: {
+          type: "builder",
+          action: {
+            type: "suggest",
+            id: crypto.randomUUID(),
+            agent: "claude",
+            model: "sonnet",
+            target: null,
+            history: [],
+            text: "Make a list",
+          },
+        },
+      }),
+      /Builder request failed/,
+    );
+    assert.equal(readFileSync(script + ".check", "utf8"), "true");
+  }
+  const revision = saved.find((entry) => entry.id === "claude")?.revision;
+  assert.ok(revision);
+  await request({
+    type: "saveAgent",
+    id: "claude",
+    revision,
+    agent: { ...agent, version: "0.0.1" },
+  });
+  assert.deepEqual((await open()).agents, {});
 });

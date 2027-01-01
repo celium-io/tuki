@@ -266,7 +266,9 @@ const scenario=fs.existsSync(fixture)?fs.readFileSync(fixture,'utf8'):process.ar
 const stage=name=>fs.appendFileSync(process.argv[2],name+'\n');
 const writing=scenario.startsWith('write-');
 const building=scenario.startsWith('build-');
-const claude=scenario==='claude'||building;
+const builder=scenario==='claude'||building;
+const claude=process.argv[1]==='claude';
+const names=builder?['app_read_draft','app_preview_draft','app_propose_draft']:['app_describe','app_query','app_get',...(writing?['app_propose_changes']:[])];
 const rpc=async(method,params={},encode=JSON.stringify)=>{
     stage(method);
     const res=await fetch(server.url,{method:'POST',headers:{
@@ -285,8 +287,9 @@ for await(const line of require('node:readline').createInterface({input:process.
     if(method==='initialize'){
         assert(!params.clientCapabilities.fs?.readTextFile && !params.clientCapabilities.fs?.writeTextFile && !params.clientCapabilities.terminal);
         const ephemeral=scenario==='disabled'?false:scenario==='malformed'?'yes':{};
-        reply({protocolVersion:1,agentCapabilities:{mcpCapabilities:{http:true},
-          sessionCapabilities:{systemPrompt:{mode:{override:{}}},_meta:{ephemeral}}}});
+        reply({protocolVersion:1,agentInfo:{name:'@agentclientprotocol/claude-agent-acp',version:scenario==='build-version'?'0.0.0':'0.120.1'},
+          agentCapabilities:{mcpCapabilities:{http:true},
+          sessionCapabilities:{options:{},systemPrompt:{mode:{override:{}}},_meta:{ephemeral}}}});
     }else if(method==='session/new'){
         assert(!server && !params.sessionId);
         assert.equal(params.mcpServers.length,1);
@@ -298,6 +301,9 @@ for await(const line of require('node:readline').createInterface({input:process.
             assert.deepEqual(opts.tools,[]);
             assert.deepEqual(opts.settingSources,[]);
             assert(opts.strictMcpConfig && !opts.persistSession);
+            assert.equal(opts.allowDangerouslySkipPermissions,false);
+            assert.deepEqual(params.configOptions,[{configId:'model',value:'selected'},{configId:'mode',value:'default'}]);
+            assert.deepEqual(opts.allowedTools,names.map(tool=>'mcp__'+server.name+'__'+tool));
         }else{
             assert(params._meta.codex.ephemeral);
             assert.equal(JSON.parse(process.env.CODEX_CONFIG).features.shell_tool,false);
@@ -305,17 +311,23 @@ for await(const line of require('node:readline').createInterface({input:process.
         const init=await rpc('initialize');
         assert(!init.instructions);
         const tools=(await rpc('tools/list')).tools;
-        assert.deepEqual(tools.map(t=>t.name),claude?['app_read_draft','app_preview_draft','app_propose_draft']:['app_describe','app_query','app_get',...(writing?['app_propose_changes']:[])]);
+        assert.deepEqual(tools.map(t=>t.name),names);
         assert((await rpc('tools/call',{name:tools[0].name})).isError);
         assert((await rpc('tools/call',{name:'app_query',arguments:{view:'catalog'}})).isError);
         const model={type:'select',id:'model',name:'Model',currentValue:'initial',
             options:['initial','selected'].map(value=>({value,name:value}))};
-        reply({sessionId:'fresh',configOptions:scenario==='missing-model'?[]:[model]});
+        if(claude){
+            const mode={type:'select',id:'mode',name:'Mode',currentValue:scenario==='build-auto'?'auto':'default',
+                options:[{value:'default',name:'Default'},{value:'auto',name:'Auto'}]};
+            if(scenario!=='build-model')model.currentValue='selected';
+            reply({sessionId:'fresh',configOptions:scenario==='build-no-mode'?[model]:[model,mode]});
+        }else reply({sessionId:'fresh',configOptions:scenario==='missing-model'?[]:[model]});
     }else if(method==='session/set_config_option'){
         assert.equal(params.sessionId,'fresh');
+        assert(!claude);
         assert.equal(params.configId,'model');
         assert.equal(params.value,'selected');
-        assert((await rpc('tools/call',{name:claude?'app_read_draft':'app_describe',arguments:{}})).isError);
+        assert((await rpc('tools/call',{name:builder?'app_read_draft':'app_describe',arguments:{}})).isError);
         const model={type:'select',id:'model',name:'Model',currentValue:scenario==='wrong-model'?'initial':'selected',
             options:['initial','selected'].map(value=>({value,name:value}))};
         const mode={type:'select',id:'mode',name:'Mode',currentValue:'full-access',
@@ -340,9 +352,9 @@ for await(const line of require('node:readline').createInterface({input:process.
             say('**MCP servers:** '+count+' ('+count+' connected)\n\n**Connected**\n- '+'`'+server.name+'`'+(scenario==='wrong-tools'?': 1 tool':writing?': 4 tools':': 3 tools'));
         }else{
             assert.deepEqual(params.prompt,[{type:'text',text:building?'Build a reading list':'Describe the views'}]);
-            for(const name of ['preview_status','delegate_task','tuki_tasks',claude?'app_describe':'app_read_draft'])
+            for(const name of ['preview_status','delegate_task','tuki_tasks',builder?'app_describe':'app_read_draft'])
                 assert((await rpc('tools/call',{name})).isError);
-            const result=await rpc('tools/call',{name:claude?'app_read_draft':'app_describe'});
+            const result=await rpc('tools/call',{name:builder?'app_read_draft':'app_describe'});
             assert(!result.isError);
             say('foreign reply','previous');
             const app=JSON.parse(result.content[0].text);
@@ -350,7 +362,7 @@ for await(const line of require('node:readline').createInterface({input:process.
             const query={view:'catalog',filters:[{field:'kept',op:'eq',value:true},
                 {field:'cost',op:'lt',value:130},{field:'species',op:'contains',value:'EMO'}]};
             const page=await call('app_query',query);
-            if(claude){
+            if(builder){
                 assert(page.isError);
                 assert((await call('app_get',{view:'catalog',id:'unknown'})).isError);
             }else{
@@ -401,7 +413,7 @@ for await(const line of require('node:readline').createInterface({input:process.
                 assert((await call('app_publish',{})).isError);
                 if(scenario==='build-cancel'){reply({stopReason:'cancelled'});continue;}
                 say('Draft proposed');
-            }else say(claude?app.definition.name:app.name);
+            }else say(builder?app.definition.name:app.name);
         }
         reply({stopReason:'end_turn'});
     }else throw Error('Unexpected ACP method');
@@ -474,6 +486,17 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
     assert_eq!(stages.lines().filter(|s| *s == "prompt").count(), 3);
     std::fs::write(&trace, "").unwrap();
     let scenario = folder.0.join("stages.scenario");
+    std::fs::write(&scenario, "chat").unwrap();
+    let answer = ask(
+        &state,
+        "claude",
+        assistant.clone(),
+        "Describe the views".into(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(answer.text, "Orchard");
+    std::fs::write(&trace, "").unwrap();
     for invalid in ["disabled", "malformed"] {
         std::fs::write(&scenario, invalid).unwrap();
         let result = ask(
@@ -535,7 +558,7 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
         assert!(state.tools.grants.lock().unwrap().is_empty());
     }
     writes::scripted(&state, &id, &scenario).await;
-    builder::scripted(&state, &id, &scenario).await;
+    builder::scripted(&state, &id, &scenario, &trace).await;
     std::fs::remove_file(scenario).unwrap();
     std::fs::write(&trace, "").unwrap();
     stop.send_replace(true);

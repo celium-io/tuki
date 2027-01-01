@@ -7,6 +7,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+pub(crate) const CLAUDE_VERSION: &str = "0.120.1";
+
 #[derive(Default)]
 struct Reply {
     session: Option<String>,
@@ -129,7 +131,7 @@ pub(crate) async fn ask<T: Send>(
     prompt: String,
     ready: impl Future<Output = Result<T, &'static str>> + Send,
     refused: Arc<AtomicBool>,
-    tools: usize,
+    tools: &[serde_json::Value],
     instructions: &'static str,
 ) -> Result<String, Error> {
     let config = isolated::config(&mut launch, &[])?;
@@ -183,13 +185,51 @@ pub(crate) async fn ask<T: Send>(
                         "Authorization",
                         format!("Bearer {token}"),
                     )]);
-                let request = isolated::request(
+                if launch.claude
+                    && (init
+                        .agent_capabilities
+                        .session_capabilities
+                        .options
+                        .is_none()
+                        || !init.agent_info.as_ref().is_some_and(|i| {
+                            i.name == "@agentclientprotocol/claude-agent-acp"
+                                && i.version == CLAUDE_VERSION
+                        }))
+                {
+                    return Err(Error::invalid_params());
+                }
+                let mut request = isolated::request(
                     init,
                     launch.claude,
                     launch.cwd,
                     instructions,
                     Some(acp::McpServer::Http(server)),
                 )?;
+                if launch.claude {
+                    // The adapter can inherit Auto. Set both options before any prompt and
+                    // confirm the effective values even if an initial choice was ignored.
+                    let initial = |key: &'static str, value: &str| {
+                        acp::InitialSessionConfigOption::new(
+                            key,
+                            acp::SessionConfigOptionValue::value_id(value.to_owned()),
+                        )
+                    };
+                    request = request
+                        .config_options(vec![initial("model", model), initial("mode", "default")]);
+                    let meta = request.meta.as_mut().ok_or_else(Error::invalid_params)?;
+                    let opts = &mut meta
+                        .get_mut("claudeCode")
+                        .ok_or_else(Error::invalid_params)?["options"];
+                    opts["allowDangerouslySkipPermissions"] = false.into();
+                    opts["allowedTools"] = tools
+                        .iter()
+                        .map(|tool| {
+                            let tool = tool["name"].as_str().ok_or_else(Error::invalid_params)?;
+                            Ok(serde_json::Value::String(format!("mcp__{name}__{tool}")))
+                        })
+                        .collect::<Result<Vec<_>, Error>>()?
+                        .into();
+                }
                 let session = cx.request(request).await?;
                 let id = session.session_id;
                 let (options, _) =
@@ -200,7 +240,12 @@ pub(crate) async fn ask<T: Send>(
                     .filter(|o| o.id.0.as_ref() == "model")
                     .count();
                 let options = config_options(options);
-                if review_mode(&options, modes)?.is_some() {
+                if review_mode(&options, modes)?.is_some()
+                    || (launch.claude
+                        && !options
+                            .iter()
+                            .any(|o| o.id == "mode" && o.value == "default"))
+                {
                     return Err(unsafe_mode());
                 }
                 // A displayed choice is not proof that this session supports it.
@@ -213,10 +258,17 @@ pub(crate) async fn ask<T: Send>(
                     })
                     .ok_or_else(Error::invalid_params)?;
                 if current.value != model {
+                    if launch.claude {
+                        return Err(Error::invalid_params());
+                    }
                     switch_model(&cx, &id, model, &options).await?;
                 }
                 if !launch.claude
-                    && !confirmed(&send(&cx, &reply, &id, "/mcp".into()).await?, &name, tools)
+                    && !confirmed(
+                        &send(&cx, &reply, &id, "/mcp".into()).await?,
+                        &name,
+                        tools.len(),
+                    )
                 {
                     return Err(Error::invalid_params());
                 }
