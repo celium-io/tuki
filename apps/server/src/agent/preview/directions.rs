@@ -70,7 +70,7 @@ impl Directions {
             *self = Self::default();
             return Ok(());
         };
-        if input.reply.is_closed() {
+        if !input.denial && input.reply.is_closed() {
             return Ok(());
         }
         let request = cx
@@ -109,9 +109,9 @@ impl Directions {
                 }
             }
             Ok("promptRequired" | "failed") => {
-                let _ = input
-                    .reply
-                    .send(Err("The agent did not accept this direction."));
+                if let Some(owner) = &self.owner {
+                    owner.record(Receipt::Refused(input)).await?;
+                }
             }
             _ => *self = Self::default(),
         }

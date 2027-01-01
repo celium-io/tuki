@@ -42,8 +42,8 @@
   .phone .composer-panels:has(.approval:not(.question)) {
     min-height: 120px;
   }
-  .phone .composer-panels:has(.approval > .request-body > pre):not(:has(.queued)) {
-    min-height: 148px;
+  .phone .composer-panels:has(.approval:not(.question) > .request-body > pre):not(:has(.queued)) {
+    min-height: 156px;
   }
   .phone .approval:not(.question) .request-body > strong {
     display: inline-flex;
@@ -59,8 +59,9 @@
   .phone .composer-panels:has(.approval:not(.question)) {
     min-height: 154px;
   }
-  .phone .composer-panels:has(.approval > .request-body > pre):not(:has(.queued)) {
-    min-height: 180px;
+  .phone .composer-panels:has(.approval:not(.question) > .request-body > pre):not(:has(.queued)) {
+    /* The heading and the denial actions each wrap onto a second line. */
+    min-height: 228px;
   }
 }
 .phone-inbox {

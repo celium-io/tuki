@@ -416,6 +416,7 @@ mod tests {
                 tuki_protocol::ServerMessage::Suggestions {
                     prompts: vec![format!("Review {token}")],
                     attachments: vec![vec![tuki_protocol::PromptImage {
+                        stored: None,
                         name: Some(token.clone()),
                         data: "AQ==".into(),
                         mime_type: "image/png".into(),

@@ -8,6 +8,12 @@ use tokio::sync::oneshot;
 pub(in crate::runtime) enum Input {
     Control(ClientMessage),
     StopWork(String),
+    Deny {
+        message: ClientMessage,
+        turn: u64,
+        note: String,
+        reply: oneshot::Sender<std::result::Result<(), &'static str>>,
+    },
     Prompt {
         prompt: Prompt,
         history: Option<String>,
@@ -44,6 +50,7 @@ impl Thread {
             .expect("checked steering offer")
             .send
             .send(Direction {
+                denial: false,
                 turn: self.turn,
                 text,
                 reply,
@@ -135,6 +142,20 @@ impl Hub {
                     t.steering = Some(offer);
                     self.notify();
                 }
+                return Ok(());
+            }
+            Receipt::Refused(input) => {
+                // A refusal can arrive in the same read as the turn ending.
+                // Save the follow-up before releasing that ordered callback.
+                let result = if input.denial
+                    && t.turn == input.turn
+                    && t.chat.status == ThreadStatus::Working
+                {
+                    t.queue_note(self, input.text).await
+                } else {
+                    Err("The agent did not accept this direction.")
+                };
+                let _ = input.reply.send(result);
                 return Ok(());
             }
             Receipt::Steered(input) => {

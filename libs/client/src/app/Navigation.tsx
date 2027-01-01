@@ -19,6 +19,7 @@ export function useNavigation(selected: string, manageHost: boolean) {
   const [page, setPage] = useState<Page | undefined>(() =>
     manageHost && location.hash === "#review-contexts" ? "sharing" : undefined,
   );
+  const [shortcutVisit, setShortcutVisit] = useState(0);
   const features = useEnabledFeatures();
   const [destination, setView] = useState<WorkspaceView | WorkflowGate>();
   const gate = typeof destination === "object" ? destination : undefined;
@@ -65,7 +66,11 @@ export function useNavigation(selected: string, manageHost: boolean) {
     ) {
       setActivity(undefined);
       setView((current) => (target === current && target === "contexts" ? undefined : target));
-    } else setPage(target);
+    } else {
+      // A command reopens the shortcut editor even if Settings is showing search results.
+      if (target === "shortcuts") setShortcutVisit((visit) => visit + 1);
+      setPage(target);
+    }
   }, []);
   useEffect(() => {
     if (requestedView && !view) setView(undefined);
@@ -113,6 +118,7 @@ export function useNavigation(selected: string, manageHost: boolean) {
   );
   return {
     page,
+    shortcutVisit,
     setPage,
     features,
     view,

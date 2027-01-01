@@ -1,5 +1,6 @@
 import { useRef, useLayoutEffect, useState } from "react";
-import { browserShortcut, macMenuKey, workspaceShortcut } from "../platform/browser";
+import { browserShortcut, macMenuKey } from "../platform/browser";
+import { workspaceShortcut } from "../app/bindings";
 import { browser, type Frame } from "./client";
 /** Alt 1, Ctrl 2, Meta 4, Shift 8, as CDP expects. */
 function modifiers(event: {

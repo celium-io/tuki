@@ -339,6 +339,7 @@ impl Host {
         self.pending
             .insert(request_id.clone(), (request, root, review));
         Some(ServerMessage::Permission {
+            can_deny_with_note: None,
             presentation,
             tool_id: None,
             owner: self.owner.clone(),

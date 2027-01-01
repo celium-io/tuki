@@ -304,7 +304,14 @@ fn prompt_blocks(
     if text.trim().is_empty() && images.is_empty() {
         return Err("Enter a prompt or add an attachment.");
     }
-    if images.len() > 8 || images.iter().map(|i| i.data.len()).sum::<usize>() > 12 * 1024 * 1024 {
+    if images.len() > 8
+        || images
+            .iter()
+            .filter(|i| i.stored.is_none())
+            .map(|i| i.data.len())
+            .sum::<usize>()
+            > 12 * 1024 * 1024
+    {
         return Err("Attach up to eight attachments totaling 12 MiB of base64 data.");
     }
     if let Some(layout) = layout {
@@ -317,6 +324,13 @@ fn prompt_blocks(
         )));
     }
     for (index, image) in images.into_iter().enumerate() {
+        if image.stored.is_some() {
+            if image.data.is_empty() {
+                return Err("An attached file is unavailable.");
+            }
+            blocks.push(acp::ContentBlock::Text(acp::TextContent::new(image.data)));
+            continue;
+        }
         let kind = AttachmentKind::for_mime(&image.mime_type);
         let named_uri = image.name.as_ref().map(|name| {
             use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};

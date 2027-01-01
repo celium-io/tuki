@@ -253,6 +253,8 @@ impl Thread {
                     // A provider echo includes the historical block. Keep the local prompt intact.
                     if m["contentChanged"] != false
                         && !side_prompt
+                        // The adapter may echo absolute paths in place of uploaded or unsupported media.
+                        && !(role == "user" && entry.fields["images"].as_array().is_some_and(|images| !images.is_empty()))
                         && entry.fields["withHistory"] != true
                         && entry.fields["taskId"].is_null()
                     {
@@ -667,6 +669,29 @@ mod tests {
         assert_eq!(t.entries[2].fields["text"], "new");
         assert_eq!(t.entries[3].fields["detail"], "current");
         assert!(!t.pending_handoff());
+    }
+
+    #[test]
+    fn attachment_echo_keeps_local_files_and_receives_metadata() {
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"codex"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        let file = json!({"name":"rain.csv","mimeType":"text/csv","data":"","stored":{"id":"file","size":2}});
+        t.add(json!({"type":"user","text":"Inspect","images":[file]}));
+        t.chat.status = ThreadStatus::Working;
+        t.content(
+            json!({"type":"snapshot","role":"user_message","messageId":"prompt",
+            "text":"Inspect /host/private/rain.csv","images":[],"metadata":{"set":{"revision":1}}}),
+            false,
+        );
+        let local = &t.entries[0].fields;
+        assert_eq!(local["messageId"], "prompt");
+        assert_eq!(local["metadata"]["revision"], 1);
+        assert_eq!(local["text"], "Inspect");
+        assert_eq!(local["images"][0], file);
     }
 
     #[test]

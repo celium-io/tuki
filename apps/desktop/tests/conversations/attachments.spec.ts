@@ -37,7 +37,7 @@ test("share files from the composer without replacing either draft", async ({
     .getByRole("navigation", { name: "Projects" })
     .getByText("Destination", { exact: true })
     .click();
-  await expect(page.getByText("Blocks text,resource")).toBeVisible();
+  await expect(page.getByText("Blocks text,text")).toBeVisible();
   await expect(prompt()).toHaveValue("destination draft");
   await expect(button("Remove attachment, note.txt")).toBeVisible();
 });

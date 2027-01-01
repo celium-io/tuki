@@ -860,7 +860,7 @@ export const Message = memo(function Message({
               {promptParts(entry, 0).map((part, i, parts) =>
                 typeof part === "string" ? (
                   <Fragment key={i}>{linkedText(part)}</Fragment>
-                ) : part.mimeType.startsWith("image/") ? (
+                ) : !part.stored && part.mimeType.startsWith("image/") ? (
                   <img key={i} src={imageUrl(part)} alt={part.name || "Attachment " + (i + 1)} />
                 ) : (
                   <bdi key={i}>{documentLabel(part, parts[i + 1])}</bdi>
