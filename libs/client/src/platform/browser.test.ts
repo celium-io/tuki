@@ -90,6 +90,8 @@ test("tab shortcuts use the same key mapping in the native view and UI", () => {
   assert.equal(browserShortcut("KeyW", true, false, false), "close");
   assert.equal(browserShortcut("KeyW", true, false, true), "close");
   assert.equal(browserShortcut("KeyW", false, false, false), undefined);
+  assert.equal(browserShortcut("KeyF", true, false, false, "find"), "find");
+  assert.equal(browserShortcut("KeyF", true, false, false, "files"), undefined);
   assert.equal(browserShortcut("Tab", true, false, true), "previous");
   assert.equal(browserShortcut("ArrowLeft", false, true, false), "back");
 });

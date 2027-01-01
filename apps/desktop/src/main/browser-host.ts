@@ -1,14 +1,10 @@
+import { defaults, readBindings, shortcutIndex } from "@tuki/client/shared/keys";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { websiteDialogs } from "./browser-dialogs";
 import { session, WebContentsView, type BrowserWindow } from "electron";
 import { z } from "zod";
-import {
-  browserShortcut,
-  macMenuKey,
-  webUrl,
-  workspaceShortcut,
-} from "@tuki/client/shared/browser";
+import { browserShortcut, macMenuKey, webUrl } from "@tuki/client/shared/browser";
 
 /**
  * Hosts the server's browser tabs as native views so the desktop app shows them
@@ -92,6 +88,13 @@ function privateSession(blocked?: (source: Electron.WebContents) => void) {
 export function installBrowserHost(win: BrowserWindow) {
   const host = win.webContents;
   const nativeKey = randomUUID();
+  let bindings = defaults;
+  let workspaceShortcut = shortcutIndex(bindings);
+  host.ipc.on("tuki:bindings", (event, value: unknown) => {
+    if (event.senderFrame !== host.mainFrame) return;
+    bindings = readBindings(value);
+    workspaceShortcut = shortcutIndex(bindings);
+  });
   host.ipc.handle("browser:native", (event) => {
     if (event.senderFrame !== host.mainFrame) throw Error("Invalid frame");
     return nativeKey;
@@ -250,30 +253,26 @@ export function installBrowserHost(win: BrowserWindow) {
       if (input.type !== "keyDown" || input.isComposing) return;
       const { key, code, meta: metaKey, control: ctrlKey, alt: altKey, shift: shiftKey } = input;
       if (macMenuKey({ key, code, metaKey, ctrlKey, altKey, shiftKey })) return;
+      const workspace = workspaceShortcut(code, ctrlKey || metaKey, altKey, shiftKey);
       const action = browserShortcut(
         input.code,
         input.control || input.meta,
         input.alt,
         input.shift,
+        workspace,
       );
       if (input.isAutoRepeat) {
         // The Mac menu acts on a held key unless the panel claims it.
-        if (action) event.preventDefault();
+        if (action || workspace) event.preventDefault();
         return;
       }
       if (input.key === "Enter" || input.key === " ") activate();
       if (shown !== id) return;
       if (!action) {
-        if (!workspaceShortcut(input.code, input.control || input.meta, input.alt, input.shift))
-          return;
+        if (!workspace) return;
         event.preventDefault();
         host.focus();
-        const modifiers: Electron.KeyboardInputEvent["modifiers"] = [];
-        if (input.control) modifiers.push("control");
-        if (input.meta) modifiers.push("meta");
-        if (input.shift) modifiers.push("shift");
-        host.sendInputEvent({ type: "keyDown", keyCode: input.key, modifiers });
-        host.sendInputEvent({ type: "keyUp", keyCode: input.key, modifiers });
+        host.send("tuki:workspace:shortcut", workspace, code, bindings[workspace]);
         return;
       }
       event.preventDefault();
