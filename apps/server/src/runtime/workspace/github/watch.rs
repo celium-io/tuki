@@ -73,7 +73,8 @@ impl Hub {
                     let mut incomplete = std::collections::HashSet::new();
                     if threads.iter().any(|(_, active, _)| *active)
                         && let Some(pull) = item.as_ref().filter(|i| i.state == "open")
-                        && let Ok((events, partial)) = follow::events(&repo, &id, &pull.head).await
+                        && let Ok((events, partial)) =
+                            follow::events(&repo, &id, &pull.head, false).await
                     {
                         for (thread, active, link) in &threads {
                             if *active {

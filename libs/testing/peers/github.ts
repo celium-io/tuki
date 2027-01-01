@@ -172,6 +172,7 @@ if (args[3] === "graphql") {
         ...(i % 2 ? { state: "APPROVED", submittedAt: time } : { createdAt: time }),
       };
     });
+    if (existsSync(join(dir, "deleted-comments"))) all.splice(-4);
     if (existsSync(join(dir, "feedback"))) {
       all.push({
         id: "trusted",
@@ -298,10 +299,8 @@ if (args[3] === "graphql") {
   }
   assert.ok(path.startsWith("repos/" + project + "/"));
   const endpoint = path.slice(("repos/" + project + "/").length);
-  if (
-    endpoint === "pulls/12/comments?per_page=100&sort=created&direction=desc" &&
-    existsSync(join(dir, "comments-unavailable"))
-  ) {
+  const linePage = "pulls/12/comments?per_page=100&sort=created&direction=desc";
+  if (endpoint === linePage && existsSync(join(dir, "comments-unavailable"))) {
     process.exit(1);
   }
   if (method !== "GET") {
@@ -527,7 +526,7 @@ if (args[3] === "graphql") {
               "The job was not started because recent account payments have failed or your spending limit needs to be increased.",
           },
         ],
-        "pulls/12/comments?per_page=100&sort=created&direction=desc": [],
+        [linePage]: [],
         "collaborators/alice/permission": { permission: "write", user: { login: "alice" } },
         "collaborators/eve/permission": { permission: "read", user: { login: "eve" } },
         "issues/12/comments?per_page=30": [{ user: { login: "bob" }, body: "Tested locally" }],
@@ -544,6 +543,20 @@ if (args[3] === "graphql") {
         "actions/runs/100/jobs?per_page=100": { jobs: [check] },
         "git/ref/heads/topic": { object: { sha: current } },
       };
+      const shifting = join(dir, "shifting-comments");
+      if (existsSync(shifting) || existsSync(join(dir, "missing-comment-page"))) {
+        let offset = 0;
+        if (existsSync(shifting)) {
+          if (endpoint === linePage + "&page=2") appendFileSync(shifting, "deleted");
+          if (readFileSync(shifting, "utf8")) offset = 1;
+          routes[linePage + "&page=2"] = [];
+        }
+        routes[linePage] = Array.from({ length: 100 }, (_, i) => ({
+          id: 101 - offset - i,
+          user: { login: "alice" },
+          body: "Old",
+        }));
+      }
       if (!Object.hasOwn(routes, endpoint)) {
         console.error("never show CLI errors containing private-test-token");
         process.exit(1);

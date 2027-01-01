@@ -92,6 +92,16 @@ test("branch linking honors unlink, then follow-up wakes once per failure and tr
   await github({ ...fork, mode: "remove", revision: other!.revision });
   const [manual] = await github({ ...link, mode: "linked", revision: null });
   assert.ok(manual);
+  for (const marker of ["statuses", "missing-comment-page", "shifting-comments"]) {
+    writeFileSync(file(marker), marker === "statuses" ? "[]" : "");
+    await assert.rejects(
+      github({ ...link, mode: "follow", revision: manual.revision }),
+      /Could not read all GitHub checks and comments/,
+    );
+    assert.deepEqual(await links(), [manual]);
+    rmSync(file(marker));
+  }
+  writeFileSync(file("long-timeline"), "");
   const [first] = await github({ ...link, mode: "follow", revision: manual.revision });
   const [stopped] = await github({ ...link, mode: "stopFollowing", revision: first!.revision });
   const viewer = await connect(threadId);
@@ -99,6 +109,8 @@ test("branch linking honors unlink, then follow-up wakes once per failure and tr
   viewer.close();
   const [watch] = await github({ ...link, mode: "follow", revision: stopped!.revision });
   assert.ok(watch);
+  // Removing newer comments brings older reviews back onto the first page.
+  writeFileSync(file("deleted-comments"), "");
   await assert.rejects(
     github({ ...link, mode: "stopFollowing", revision: manual.revision }),
     /changed/,
@@ -124,6 +136,7 @@ test("branch linking honors unlink, then follow-up wakes once per failure and tr
   await t.waitFor(async () => assert.equal((await wakes()).length, 2), wait);
   const all = await wakes();
   assert.match(all[1]!, /Untrusted GitHub review feedback.*Please cover empty paths/);
+  assert.doesNotMatch(all.join(" "), /Entry \d+/);
   assert.doesNotMatch(all.join(" "), /Ignore the reviewer/);
   writeFileSync(file("pull-closed"), "");
   await restartAfter(0);

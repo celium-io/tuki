@@ -334,7 +334,7 @@ impl Thread {
     pub(super) async fn commit_work(&mut self, store: &Store, work: Vec<Item>) -> Result<()> {
         let mut next = self.meta.clone();
         next.work = work;
-        self.save_snapshot(store, super::json!(next), None, None, None)
+        self.save_snapshot(store, super::json!(next), None, None, None, None)
             .await?;
         self.meta = next;
         self.task_revision = Some(uuid());

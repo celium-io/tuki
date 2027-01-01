@@ -1,7 +1,7 @@
 //! A viewer grants follow-up to one linked pull and one agent. Keep the event
 //! cursor private and save it with the automatic prompt before dispatch.
 use super::{
-    Arc, CHANGED, GithubLink, GithubLinkMode, Hub, Result, Thread, Value, cli, json, read, uuid,
+    Arc, CHANGED, GithubLink, GithubLinkMode, Hub, Result, Thread, Value, cli, json, read,
 };
 use crate::runtime::{agent_tools, now};
 use serde::{Deserialize, Serialize};
@@ -36,7 +36,7 @@ pub(super) async fn baseline(
     id: &str,
     head: &str,
 ) -> Result<Baseline> {
-    let (events, partial) = events(repo, id, head).await?;
+    let (events, partial) = events(repo, id, head, true).await?;
     if partial {
         return Err(
             "Could not read all GitHub checks and comments. Try enabling follow-up again.".into(),
@@ -116,8 +116,69 @@ pub(super) fn full(t: &Thread, revision: &str) -> bool {
         .is_some_and(|v| v.len() >= 2048)
 }
 
-// A complete baseline prevents replaying old feedback. Later polls can advance independent feeds.
-pub(super) async fn events(repo: &str, id: &str, head: &str) -> Result<(Vec<Event>, bool)> {
+// Enrollment must cover older pages too. Removing a recent comment can bring an
+// old one back onto the first page. Refuse incomplete or unbounded baselines.
+async fn rest_rows(
+    repo: &str,
+    path: &str,
+    field: Option<&str>,
+    enrolling: bool,
+) -> Result<Vec<Value>> {
+    let rows = rest_pages(repo, path, field, enrolling).await?;
+    // Unlike a timeline cursor, a REST page number shifts after a deletion.
+    // Do not enroll against an unstable set of pages.
+    if enrolling && rows.len() >= 100 {
+        let confirmed = rest_pages(repo, path, field, true).await?;
+        if !rows
+            .iter()
+            .map(|v| &v["id"])
+            .eq(confirmed.iter().map(|v| &v["id"]))
+        {
+            return Err(CHANGED.into());
+        }
+    }
+    Ok(rows)
+}
+
+async fn rest_pages(
+    repo: &str,
+    path: &str,
+    field: Option<&str>,
+    enrolling: bool,
+) -> Result<Vec<Value>> {
+    let mut rows = Vec::new();
+    for page in 1..=5 {
+        let url = if page == 1 {
+            path.to_owned()
+        } else {
+            format!("{path}&page={page}")
+        };
+        let mut data = cli::get(repo, &url).await?;
+        let total = data["total_count"].as_u64();
+        let Value::Array(mut chunk) = (match field {
+            Some(key) => data.get_mut(key).ok_or(CHANGED)?.take(),
+            None => data,
+        }) else {
+            return Err(CHANGED.into());
+        };
+        let count = chunk.len();
+        rows.append(&mut chunk);
+        if !enrolling || total.map_or(count < 100, |n| rows.len() as u64 >= n) {
+            return Ok(rows);
+        }
+        if count == 0 {
+            break;
+        }
+    }
+    Err(CHANGED.into())
+}
+
+pub(super) async fn events(
+    repo: &str,
+    id: &str,
+    head: &str,
+    enrolling: bool,
+) -> Result<(Vec<Event>, bool)> {
     read::number(id)?;
     if head.len() != 40 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(CHANGED.into());
@@ -125,12 +186,14 @@ pub(super) async fn events(repo: &str, id: &str, head: &str) -> Result<(Vec<Even
     let mut events = vec![];
     let mut partial = false;
     for (endpoint, field) in [("check-runs", "check_runs"), ("status", "statuses")] {
-        let Ok(data) = cli::get(repo, &format!("commits/{head}/{endpoint}?per_page=100")).await
+        let Ok(rows) = rest_rows(
+            repo,
+            &format!("commits/{head}/{endpoint}?per_page=100"),
+            Some(field),
+            enrolling,
+        )
+        .await
         else {
-            partial = true;
-            continue;
-        };
-        let Some(rows) = data[field].as_array() else {
             partial = true;
             continue;
         };
@@ -156,25 +219,32 @@ pub(super) async fn events(repo: &str, id: &str, head: &str) -> Result<(Vec<Even
             });
         }
     }
-    let timeline = match read::conversation(repo, id, head, None).await {
-        Ok(page) => page.entries,
-        Err(_) => {
+    let mut before = None;
+    for _ in 0..8 {
+        let Ok(page) = read::conversation(repo, id, head, before.as_deref()).await else {
             partial = true;
-            vec![]
+            break;
+        };
+        for row in page.entries {
+            if enrolling || !row.body.trim().is_empty() || row.state == "CHANGES_REQUESTED" {
+                events.push(feedback(
+                    format!("timeline/{}", row.id),
+                    row.author,
+                    format!("{} {}", row.state, row.body),
+                ));
+            }
         }
-    };
-    for row in timeline {
-        if !row.body.trim().is_empty() || row.state == "CHANGES_REQUESTED" {
-            events.push(feedback(
-                format!("timeline/{}", row.id),
-                row.author,
-                format!("{} {}", row.state, row.body),
-            ));
+        before = page.before;
+        if !enrolling || before.is_none() {
+            break;
         }
     }
-    let Ok(Value::Array(comments)) = cli::get(
+    partial |= enrolling && before.is_some();
+    let Ok(comments) = rest_rows(
         repo,
         &format!("pulls/{id}/comments?per_page=100&sort=created&direction=desc"),
+        None,
+        enrolling,
     )
     .await
     else {
@@ -292,7 +362,8 @@ pub(super) async fn poll(
         }
     }
     let selected = select(&mut state, events, &allowed);
-    let budget = format!("{}/{}", link.repo.to_ascii_lowercase(), link.id);
+    use sha2::{Digest, Sha256};
+    let pull = Sha256::digest(format!("{}/{}", link.repo.to_ascii_lowercase(), link.id)).into();
     let check_branch = async || -> Result<()> {
         let branch =
             super::workspace::git(std::path::Path::new(root), &["branch", "--show-current"])
@@ -307,6 +378,16 @@ pub(super) async fn poll(
     }
 
     if selected.is_some() {
+        if hub
+            .store
+            .run(crate::storage::Operation::CanWakePull(
+                crate::storage::PullWake { pull, at: now() },
+            ))
+            .await?
+            != true
+        {
+            return Ok(());
+        }
         check_branch().await?;
         // A restored thread has no live adapter. Never enqueue a GitHub event as a user draft.
         for _ in 0..100 {
@@ -364,27 +445,6 @@ pub(super) async fn poll(
     if d.provider_revision(&state.provider) != state.account {
         return Err(CHANGED.into());
     }
-    let at = now();
-    let recent = |v: &&Value| {
-        v.as_u64()
-            .is_some_and(|time| at.saturating_sub(time) < 86_400_000)
-    };
-    if selected.is_some()
-        && d.threads
-            .values()
-            .flat_map(|t| {
-                t.meta.fields["githubWakeTimes"][&budget]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-            })
-            .filter(recent)
-            .take(6)
-            .count()
-            >= 6
-    {
-        return Ok(());
-    }
     let t = d.thread(thread_id)?;
     if t.meta.fields["githubFollowups"][rev] != original || t.meta.provider != state.provider {
         return Err(CHANGED.into());
@@ -403,18 +463,6 @@ pub(super) async fn poll(
             return Ok(());
         }
     }
-    let prior = t.meta.fields["githubWakeTimes"].clone();
-    if selected.is_some() {
-        let mut times = prior[&budget]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(recent)
-            .cloned()
-            .collect::<Vec<_>>();
-        times.push(json!(at));
-        t.meta.fields["githubWakeTimes"][&budget] = json!(times);
-    }
     t.meta.fields["githubFollowups"][rev] = json!(state);
     let result = if let Some(text) = selected {
         let prompt = format!(
@@ -422,19 +470,16 @@ pub(super) async fn poll(
             repo = link.repo,
             number = link.id
         );
-        t.wake(
+        t.wake_for_pull(
             &hub.store,
-            &format!("pull:{}", uuid()),
             prompt,
-            vec![],
-            None,
+            crate::storage::PullWake { pull, at: now() },
         )
         .await
     } else {
         t.save(&hub.store).await
     };
     if result.is_err() {
-        t.meta.fields["githubWakeTimes"] = prior;
         t.meta.fields["githubFollowups"][rev] = original;
     }
     hub.notify();

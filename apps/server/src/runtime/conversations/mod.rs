@@ -689,7 +689,7 @@ impl Thread {
         // Choosing an agent alone must not publish a viewer's blank composer.
         // Saving actual setup is an explicit edit, including in No Project.
         if self.composer.is_none() || !next.fields["setup"].is_null() {
-            self.save_snapshot(store, json!(next), None, None, None)
+            self.save_snapshot(store, json!(next), None, None, None, None)
                 .await?;
         }
         self.meta = next;
@@ -937,14 +937,21 @@ impl Thread {
         link: Option<&Entry>,
         checkout_project: Option<&str>,
     ) -> Result<()> {
-        self.save_snapshot(store, json!(self.meta), link, checkout_project, None)
+        self.save_snapshot(store, json!(self.meta), link, checkout_project, None, None)
             .await
     }
     pub(super) async fn save_fork(&mut self, store: &Store, fork: &Thread) -> Result<()> {
         // An empty parent and its folder are still private. Publish them only
         // if SQLite can also insert the child that refers to them.
-        self.save_snapshot(store, json!(self.meta), None, None, Some(json!(fork.meta)))
-            .await
+        self.save_snapshot(
+            store,
+            json!(self.meta),
+            None,
+            None,
+            Some(json!(fork.meta)),
+            None,
+        )
+        .await
     }
     async fn save_snapshot(
         &mut self,
@@ -953,6 +960,7 @@ impl Thread {
         link: Option<&Entry>,
         checkout_project: Option<&str>,
         fork: Option<Value>,
+        pull_wake: Option<crate::storage::PullWake>,
     ) -> Result<()> {
         if self.preparing() {
             Self::clear_prepared(&mut thread);
@@ -980,6 +988,7 @@ impl Thread {
             }
         } else {
             SaveConversation {
+                pull_wake,
                 profile,
                 folder: self.pending_folder.clone(),
                 fork,
