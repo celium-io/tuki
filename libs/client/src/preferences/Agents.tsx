@@ -215,7 +215,10 @@ export function Agents() {
         })}
       </section>
       {!desktop ? (
-        <p>Open Tuki in Electron to manage installations, updates and accounts.</p>
+        <p>
+          Use the Tuki desktop app to install or update agents and to add, rename, or remove
+          accounts.
+        </p>
       ) : (
         <details
           className="agent-list agent-catalog"

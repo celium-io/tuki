@@ -51,9 +51,7 @@ fn hub(count: usize, rows: usize) -> Arc<Hub> {
     Arc::new(Hub {
         changed: app.jobs.changed.clone(),
         app,
-        store: Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        ),
+        store: Store::in_memory(),
         data: Mutex::new(data),
         home_drafts: Mutex::default(),
         context_writes: Mutex::default(),

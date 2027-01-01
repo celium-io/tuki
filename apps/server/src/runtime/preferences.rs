@@ -787,7 +787,6 @@ impl Data {
 mod tests {
     use super::*;
     use crate::runtime::Preferences;
-    use crate::storage::sqlite::Sqlite;
 
     #[test]
     fn removing_a_provider_retires_undo_in_both_directions() {
@@ -811,7 +810,7 @@ mod tests {
 
     #[tokio::test]
     async fn theme_upgrade_updates_only_existing_profiles() -> Result<()> {
-        let store = Store::new(Sqlite::open(std::path::Path::new(":memory:"))?);
+        let store = Store::in_memory();
         let mut data = Data::default();
         data.load_preferences(&store, &[]).await?;
         assert!(store.run(Preferences).await?.is_null());
@@ -859,7 +858,7 @@ mod tests {
 
     #[tokio::test]
     async fn theme_upgrade_keeps_a_selected_custom_palette_at_the_first_free_name() -> Result<()> {
-        let store = Store::new(Sqlite::open(std::path::Path::new(":memory:"))?);
+        let store = Store::in_memory();
         let original = json!({"appearance":"dark","colors":{"accent":"#55bcff"}});
         let neighbor = json!({"appearance":"light","colors":{"accent":"#3456aa"}});
         let prior = json!({

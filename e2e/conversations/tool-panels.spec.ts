@@ -119,6 +119,13 @@ test("a remapped terminal shortcut follows the tab to the bottom panel", async (
   await page.keyboard.press("Control+Shift+x");
   await expect(bottom.getByRole("tab", { selected: true })).toHaveText("Terminal");
   await expect(right).toHaveCount(0);
+  const shell = bottom.getByRole("button", { name: /^Terminal 1/ });
+  await shell.click({ button: "middle" });
+  await expect(shell).toBeVisible();
+  await bottom.getByRole("tab", { name: "Terminal" }).click({ button: "middle" });
+  await expect(bottom.getByRole("tab", { selected: true })).toHaveText("Changes");
+  await page.keyboard.press("Control+Shift+x");
+  await expect(page.getByRole("button", { name: /^Terminal 1/ })).toBeVisible();
 });
 
 test("closing or moving the tab next to a saved terminal never starts a shell", async ({

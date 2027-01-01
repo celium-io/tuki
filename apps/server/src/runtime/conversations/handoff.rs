@@ -330,9 +330,7 @@ mod tests {
     #[tokio::test]
     async fn handoff_is_durable_and_reused_ids_and_checkpoints_cannot_mutate_earlier_history()
     -> Result<()> {
-        let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-            ":memory:",
-        ))?);
+        let store = Store::in_memory();
         let mut t = conversation();
         t.add(json!({"type":"user","text":"initial"}));
         let reply = json!({"type":"snapshot","messageId":"same","role":"agent_message","text":"old","images":[]});

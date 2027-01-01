@@ -8,6 +8,9 @@ import {
 } from "../platform/agentRegistry";
 import type { Host } from "../host/host";
 
+const installHint =
+  "To install an agent, open Settings → Providers & accounts in the Tuki desktop app.";
+
 export function agentCommands(
   host: Host,
   request: Platform["remote"]["request"],
@@ -17,7 +20,7 @@ export function agentCommands(
     selection: Parameters<Native["install"]>[0],
     revision?: string,
   ): Promise<InstalledAgent[] | "cancelled"> {
-    if (!native) throw new Error("Open Tuki in Electron to install agents.");
+    if (!native) throw new Error(installHint);
     if (host.agents.getState().installing)
       throw new Error("Finish installing the other provider first.");
     const id = selection.source === "detected" ? selection.id : selection.provider;
@@ -68,7 +71,7 @@ export function agentCommands(
     uninstall: (id, revision) => request({ type: "uninstallAgent", id, revision }),
     clean: () => request({ type: "cleanAgentFiles" }),
     async install(id, version, revision, previous) {
-      if (!native) throw new Error("Open Tuki in Electron to install agents.");
+      if (!native) throw new Error(installHint);
       // Check before running install scripts. Rust rechecks after the download.
       const installed = await request({ type: "agents" });
       const current = registryInstallation(installed, id, revision);

@@ -379,6 +379,17 @@ export const OfflinePreview = meta.story({
     await expect(render).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Copy HTML" })).toBeDisabled();
     await userEvent.type(source, "<h1>Visits</h1>");
+    const pageTab = canvas.getByRole("button", { name: tab.title });
+    for (const type of ["mousedown", "auxclick"]) {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 1 });
+      pageTab.dispatchEvent(event);
+      await expect(event.defaultPrevented).toBe(true);
+    }
+    await userEvent.click(
+      await within(document.body).findByRole("button", { name: "Keep editing" }),
+    );
+    await expect(request).not.toHaveBeenCalledWith({ type: "close", id: tab.id });
+    await expect(source).toHaveValue("<h1>Visits</h1>");
     request.mockRejectedValueOnce(new Error("Could not open a new tab."));
     await userEvent.click(render);
     await expect(request).toHaveBeenCalledWith({ type: "render", html: "<h1>Visits</h1>" });
@@ -726,6 +737,15 @@ export const InvalidAddress = meta.story({
       name: "Browser address",
     });
     await checkFrame(canvas.getByLabelText("Page"));
+    await userEvent.click(address);
+    address.select();
+    await userEvent.keyboard("example{Control>}{Enter}{/Control}");
+    await expect(request).toHaveBeenCalledWith({
+      type: "navigate",
+      id: tab.id,
+      url: "https://www.example.com/",
+    });
+    request.mockClear();
     let finish!: () => void;
     const navigation = new Promise<undefined>((resolve) => {
       finish = () => resolve(undefined);

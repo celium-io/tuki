@@ -1159,9 +1159,7 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn confirmed_model_label_is_bounded_masked_and_cleared_on_handoff() {
-        let store = Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        );
+        let store = Store::in_memory();
         let mut t = Thread::new(
             json!({"id":"thread","workspace":"project","provider":"agent","sessionId":"session"}),
             vec![],
@@ -1216,9 +1214,7 @@ mod tests {
     }
     #[tokio::test]
     async fn closed_or_failed_refresh_discards_late_pages_and_details() {
-        let store = Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        );
+        let store = Store::in_memory();
         let mut t = Thread::new(
             json!({"id":"thread","workspace":"project","provider":"agent"}),
             vec![],
@@ -1265,9 +1261,7 @@ mod tests {
     }
     #[tokio::test]
     async fn stopping_a_quota_rejection_clears_the_receipt_without_recovery() {
-        let store = Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        );
+        let store = Store::in_memory();
         let mut t = Thread::new(
             json!({"id":"thread","workspace":"project","provider":"agent","sessionId":"session"}),
             vec![],
@@ -1293,9 +1287,7 @@ mod tests {
 
     #[tokio::test]
     async fn disconnecting_an_import_does_not_count_as_a_local_turn() {
-        let store = Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        );
+        let store = Store::in_memory();
         let mut t = Thread::new(
             json!({"id":"thread","workspace":"project","provider":"agent","pendingSession":{"type":"import"}}),
             vec![],
@@ -1317,9 +1309,7 @@ mod tests {
 
     #[tokio::test]
     async fn replay_and_live_updates_survive_storage_without_duplicate_usage_or_controls() {
-        let store = Store::new(
-            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
-        );
+        let store = Store::in_memory();
         let mut t = Thread::new(
             json!({"id":"thread","workspace":"project","provider":"agent","pendingSession":{"type":"import"}}),
             vec![],

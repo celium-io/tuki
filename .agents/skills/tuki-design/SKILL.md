@@ -9,6 +9,8 @@ Start with the nearest existing control and its [Storybook story](../../../DEVEL
 
 ## Settings navigation
 
+Name the app and the actions that require it in permission hints and errors. Providers once named the desktop framework and implied that all account actions required the desktop app. Check both [agent management stories](../../../libs/client/src/preferences/AgentManagement.stories.tsx) for available controls and the [browser install error](../../../libs/client/src/transport/transport.test.ts) for the settings path.
+
 Settings headings include scope hints. An exact text match for **Appearance** missed **Appearance Shared**. Match the heading by role and title prefix. For server-backed radio buttons, `check()` can inspect the state before the update arrives. Click and wait for both the checked state and the applied theme in the [desktop workspace test](../../../apps/desktop/tests/window/workspace.spec.ts).
 
 Use [settings page IDs](../../../libs/client/src/preferences/settingsPages.ts) for chat links with destinations such as `#settings/providers`. Links only open a page. Keep the destination local to this viewer and leave restricted viewers with readable text. Check the [chat journey](../../../e2e/conversations/readability.spec.ts) and search by control name in the [composer journey](../../../e2e/conversations/composer.spec.ts). A navigation callback once invalidated the memoized sidebar on each keystroke. Keep it stable and check neighboring thread reads in the Application story.

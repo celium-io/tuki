@@ -852,9 +852,7 @@ fn fork_excerpts_label_live_and_restored_delegation_notices() -> Result<()> {
 #[tokio::test]
 async fn archive_and_restore_reject_a_side_chat_in_another_project() -> Result<()> {
     for archived in [false, true] {
-        let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
-            ":memory:",
-        ))?);
+        let store = Store::in_memory();
         let mut data = Data::default();
         for meta in [
             json!({"id":"owner","workspace":"first","provider":"agent"}),

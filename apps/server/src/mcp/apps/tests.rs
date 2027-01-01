@@ -29,7 +29,7 @@ async fn change(store: &Store, id: &str, expected: i64, change: AppChange) {
 }
 
 async fn profile() -> (Store, String) {
-    let store = Store::new(Sqlite::open(std::path::Path::new(":memory:")).unwrap());
+    let store = Store::in_memory();
     let app = store
         .app_json(AppOperation::CreateApp {
             definition: definition("Orchard"),

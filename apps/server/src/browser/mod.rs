@@ -22,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
+use axum::extract::ws::Message;
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
@@ -69,7 +70,7 @@ pub fn web_url(input: &str) -> Option<String> {
 #[derive(Clone)]
 pub struct Frame {
     pub id: Arc<str>,
-    pub message: Arc<Vec<u8>>,
+    pub message: Message,
 }
 
 struct Tab {
@@ -1019,7 +1020,7 @@ fn frame(id: &str, width: &Value, height: &Value, jpeg: &[u8]) -> Option<Frame> 
     message.extend_from_slice(jpeg);
     Some(Frame {
         id: id.into(),
-        message: Arc::new(message),
+        message: Message::Binary(message.into()),
     })
 }
 

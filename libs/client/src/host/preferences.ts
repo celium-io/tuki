@@ -1,7 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import type { PreferencePatch } from "@tuki/protocol";
 import type { Platform } from "../platform/platform";
-import { schema, type Preferences } from "../platform/preferences.ts";
+import { defaultSettings, schema, type Preferences } from "../platform/preferences.ts";
 
 type Setting = Exclude<keyof PreferencePatch, "homeLayout" | "expectedHomeLayout">;
 
@@ -50,64 +50,7 @@ export function createPreferences(
     },
     reset(onError = report) {
       const remote = platform()?.remote;
-      if (!remote) {
-        const {
-          theme,
-          fontSize,
-          autoResume,
-          settleIdleDays,
-          settleClosedPulls,
-          labWorkflows,
-          labScheduledTasks,
-          labApps,
-          labContexts,
-          labThreadProfiler,
-          labPinnedPhrases,
-          labHome,
-          homeLayout,
-          openLinksExternally,
-          sendKey,
-          steerWhileBusy,
-          promptSuggestions,
-          gitSuggestions,
-          provider,
-          overrides,
-          defaultModel,
-          threadDefaults,
-          modelOverrides,
-          defaultBrowserAccess,
-          defaultWorkspaceTools,
-          agentMessages,
-        } = schema.parse({});
-        return set({
-          theme,
-          fontSize,
-          autoResume,
-          settleIdleDays,
-          settleClosedPulls,
-          labWorkflows,
-          labScheduledTasks,
-          labApps,
-          labContexts,
-          labThreadProfiler,
-          labPinnedPhrases,
-          labHome,
-          homeLayout,
-          openLinksExternally,
-          sendKey,
-          steerWhileBusy,
-          promptSuggestions,
-          gitSuggestions,
-          provider,
-          overrides,
-          defaultModel,
-          threadDefaults,
-          modelOverrides,
-          defaultBrowserAccess,
-          defaultWorkspaceTools,
-          agentMessages,
-        });
-      }
+      if (!remote) return set(defaultSettings());
       void remote.request({ type: "resetPreferences" }).catch(onError);
     },
   }));

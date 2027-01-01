@@ -1,5 +1,6 @@
 import { recoverable } from "../host/recovery";
 import { revealTab } from "../revealTab";
+import { middleClickClose } from "../middleClickClose";
 import { useStreamPage } from "./useStreamPage";
 import { useFitWidth } from "./useFitWidth";
 import { useBrowserNavigation } from "./useBrowserNavigation";
@@ -430,7 +431,12 @@ export function BrowserPanel({
             const label = matches.length > 1 ? `${matches.indexOf(t) + 1} · ${t.title}` : t.title;
             const Icon = t.loading ? LoaderCircle : t.kind === "html" ? CodeXml : Globe;
             return (
-              <div className="bp-tab" key={t.id} data-active={t.id === activeId}>
+              <div
+                className="bp-tab"
+                key={t.id}
+                data-active={t.id === activeId}
+                {...middleClickClose(() => navigation.closeTab(t.id))}
+              >
                 <button
                   className="bp-select"
                   data-agent={t.agentOwned}

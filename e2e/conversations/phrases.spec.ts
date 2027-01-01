@@ -532,6 +532,29 @@ test("clicking a tool in another panel keeps the last chat as the phrase target"
   await expect(sent(page, sentence)).toHaveCount(0);
 });
 
+test("middle-clicking a background tab keeps shortcuts with the focused chat", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer);
+  await enable(page);
+  await pin(page, sentence, undefined, "2");
+  await button(page, "Files").click();
+  await button(page, "Add tab").click();
+  await page.getByRole("menuitem", { name: "New side chat" }).click();
+  const side = page.getByRole("textbox", { name: "Side message" });
+  await side.fill("Keep this draft");
+  await message(page).fill("Main ");
+  const files = page.getByRole("tab", { name: "Files", exact: true });
+  await files.click({ button: "middle" });
+  await expect(files).toHaveCount(0);
+  await expect(message(page)).toBeFocused();
+  await page.keyboard.press("Alt+2");
+  await expect(message(page)).toHaveValue("Main " + sentence);
+  await expect(side).toHaveValue("Keep this draft");
+  await expect(sent(page, sentence)).toHaveCount(0);
+});
+
 test("a phrase shortcut in a side chat sends there", async ({ workspace }) => {
   const desktop = await workspace.open(peer);
   await enable(desktop);

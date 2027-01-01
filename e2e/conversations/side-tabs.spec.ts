@@ -2,6 +2,46 @@ import { expect } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 
+test("middle-click closes only the targeted panel tab and keeps a blank side chat", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  for (const page of [desktop, web]) {
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const chat = page.getByRole("tab", { name: /Side chat/ });
+    const files = page.getByRole("tab", { name: "Files" });
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    await button("Side chats").click();
+    await page.getByRole("menuitem", { name: "New side chat" }).click();
+    await expect(chat).toBeVisible();
+    const label = (await chat.innerText()).trim();
+    await button("Add tab").click();
+    await page.getByRole("menuitem", { name: /^Files/ }).click();
+    await expect(files).toHaveAttribute("aria-selected", "true");
+    await message.focus();
+    await chat.click({ button: "right" });
+    await expect(chat).toBeVisible();
+    await page.keyboard.press("Escape");
+    await message.focus();
+    await chat.hover();
+    await page.mouse.down({ button: "middle" });
+    await expect(message).toBeFocused();
+    await expect(chat).toBeVisible();
+    await page.mouse.up({ button: "middle" });
+    await expect(chat).toHaveCount(0);
+    await expect(files).toHaveAttribute("aria-selected", "true");
+    await expect(message).toBeFocused();
+    await button("Add tab").click();
+    await page.getByRole("menuitem", { name: label, exact: true }).click();
+    await expect(chat).toHaveAttribute("aria-selected", "true");
+    await chat.click({ button: "middle" });
+    await expect(files).toBeFocused();
+    await files.click({ button: "middle" });
+    await expect(button("Open thread sidebar")).toBeFocused();
+  }
+});
+
 test("active tabs stay inside the strip when the panel narrows", async ({ workspace, page }) => {
   await workspace.open(peer);
   const terminal = Promise.withResolvers<void>();

@@ -1,4 +1,5 @@
 import { htmlResponse } from "./browser-host";
+import { mainFrameHandler } from "./main-frame";
 import { randomUUID } from "node:crypto";
 import { protocol, type BrowserWindow } from "electron";
 import { z } from "zod";
@@ -13,8 +14,8 @@ export function installVisuals(win: BrowserWindow) {
     if (!html) return new Response(null, { status: 404 });
     return htmlResponse(html, true);
   });
-  host.ipc.handle("visual:create", (event, html) => {
-    if (event.senderFrame !== host.mainFrame) throw new Error("Invalid frame");
+  const handle = mainFrameHandler(host);
+  handle("visual:create", (_event, html) => {
     const url = "tuki-visual://" + randomUUID() + "/";
     // A 2 MiB visual plus the client's inline link handler.
     documents.set(

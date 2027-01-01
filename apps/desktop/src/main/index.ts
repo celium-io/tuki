@@ -42,6 +42,7 @@ import type { SpeechProcess } from "./speech-engine";
 import { installDictation } from "./dictation";
 import { openRecorder, recorderScheme } from "./recorder";
 import { installBackups, startBackups } from "./backups";
+import { mainFrameHandler } from "./main-frame";
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "tuki-visual", privileges: { standard: true, secure: true } },
@@ -256,23 +257,16 @@ async function main() {
       installDictation(win, models, run, openRecorder);
     }
     recoverRenderer(win);
-    const trusted = (event: Electron.IpcMainInvokeEvent) => {
-      if (event.senderFrame !== host.mainFrame) throw new Error("Invalid frame");
-    };
+    const handle = mainFrameHandler(host);
     if (process.platform === "win32") {
-      host.ipc.handle("window:appearance", (event, light) => {
-        trusted(event);
+      handle("window:appearance", (_event, light) => {
         win.setTitleBarOverlay({ symbolColor: light === true ? "#181b26" : "#e7ebf5" });
       });
     }
-    installBackups(win, trusted, backups);
+    installBackups(win, backups);
     if (updates) {
-      host.ipc.handle("update:watch", (event) => {
-        trusted(event);
-        updates.send();
-      });
-      host.ipc.handle("update:run", (event, action, version) => {
-        trusted(event);
+      handle("update:watch", () => updates.send());
+      handle("update:run", (_event, action, version) => {
         return updates.run(
           z
             .enum(["check", "download", "dismiss", "notes", "restart", "enable", "disable"])
@@ -281,16 +275,12 @@ async function main() {
         );
       });
     }
-    host.ipc.handle("links:external", (event, value: unknown) => {
-      trusted(event);
+    handle("links:external", (_event, value: unknown) => {
       const url = webLink(value);
       if (!url) throw new Error("Choose a valid HTTP or HTTPS link.");
       return shell.openExternal(url);
     });
-    host.ipc.handle("notifications:supported", (event) => {
-      trusted(event);
-      return Notification.isSupported();
-    });
+    handle("notifications:supported", () => Notification.isSupported());
     host.ipc.on("notifications:badge", (event, value) => {
       if (event.senderFrame !== host.mainFrame || !Number.isSafeInteger(value) || value < 0) return;
       const count = value;
@@ -298,8 +288,7 @@ async function main() {
         win.setOverlayIcon(count ? waitingIcon(count) : null, count + " waiting threads");
       } else app.setBadgeCount(count);
     });
-    host.ipc.handle("notifications:show", (event, target, type, context, silent) => {
-      trusted(event);
+    handle("notifications:show", (_event, target, type, context, silent) => {
       const kind = z
         .enum(["attention", "approval", "question", "completed", "failure", "workflow"])
         .parse(type);
@@ -330,30 +319,16 @@ async function main() {
       });
       alert.show();
     });
-    host.ipc.handle("host:warning", (event) => {
-      trusted(event);
-      return server.warning();
-    });
-    host.ipc.handle("host:endpoint", (event) => {
-      trusted(event);
-      return server.endpoint();
-    });
-    host.ipc.handle("projects:choose", async (event) => {
-      trusted(event);
+    handle("host:warning", () => server.warning());
+    handle("host:endpoint", () => server.endpoint());
+    handle("projects:choose", async () => {
       const { filePaths } = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
       if (filePaths[0]) return realpath(filePaths[0]);
     });
-    host.ipc.handle("agents:catalog", (event) => {
-      trusted(event);
-      return providers.catalog();
-    });
-    host.ipc.handle("agents:detect", (event) => {
-      trusted(event);
-      return providers.detect();
-    });
+    handle("agents:catalog", () => providers.catalog());
+    handle("agents:detect", () => providers.detect());
     const reviewAgent = agentReviewer(win, background);
-    host.ipc.handle("agents:automatic", async (event, installId, enabled, scheme) => {
-      trusted(event);
+    handle("agents:automatic", async (event, installId, enabled, scheme) => {
       const base = join(dataDir, "agents");
       const record = await installed(base, z.uuid().parse(installId));
       if (!record.scope) return null;
@@ -374,8 +349,7 @@ async function main() {
       await setAutomatic(base, record.installId, enabled);
       return enabled;
     });
-    host.ipc.handle("agents:install", (event, selection, scheme, ticket) => {
-      trusted(event);
+    handle("agents:install", (event, selection, scheme, ticket) => {
       const id = z.uuid().parse(ticket);
       return providers.install(
         selection,
@@ -385,12 +359,8 @@ async function main() {
         },
       );
     });
-    host.ipc.handle("files:editors", (event) => {
-      trusted(event);
-      return installedEditors();
-    });
-    host.ipc.handle("files:open", (event, input) => {
-      trusted(event);
+    handle("files:editors", () => installedEditors());
+    handle("files:open", (_event, input) => {
       return openLocalFile(
         input,
         (path) => shell.showItemInFolder(path),
@@ -417,8 +387,7 @@ async function main() {
         },
       );
     });
-    host.ipc.handle("files:copy-image", (event, bytes) => {
-      trusted(event);
+    handle("files:copy-image", (_event, bytes) => {
       if (!(bytes instanceof Uint8Array) || bytes.length < 33 || bytes.length > 64 * 1024 * 1024)
         throw Error("Cannot copy this picture.");
       const png = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -431,8 +400,7 @@ async function main() {
         new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) }),
       ]);
     });
-    host.ipc.handle("files:save", async (event, name, bytes) => {
-      trusted(event);
+    handle("files:save", async (_event, name, bytes) => {
       if (!(bytes instanceof Uint8Array) || bytes.length > 64 * 1024 * 1024)
         throw Error("File exceeds the download limit.");
       const defaultPath = z
@@ -445,8 +413,7 @@ async function main() {
       const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath });
       if (!canceled && filePath) await writeFile(filePath, bytes);
     });
-    host.ipc.handle("attachment:save", async (event, extension, data) => {
-      trusted(event);
+    handle("attachment:save", async (_event, extension, data) => {
       const ext = z.enum(["csv", "pdf", "txt"]).parse(extension);
       const encoded = z
         .string()
@@ -459,8 +426,7 @@ async function main() {
       });
       if (!canceled && filePath) await writeFile(filePath, Buffer.from(encoded, "base64"));
     });
-    host.ipc.handle("thread:export", async (event, content): Promise<MarkdownSave> => {
-      trusted(event);
+    handle("thread:export", async (_event, content): Promise<MarkdownSave> => {
       const markdown = z.string().parse(content);
       try {
         const { canceled, filePath } = await dialog.showSaveDialog(win, {
