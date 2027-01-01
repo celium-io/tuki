@@ -27,7 +27,16 @@ export function useWorkspaceShortcuts(
       event.shiftKey,
     );
     // Leave shell history and line editing alone unless the user explicitly rebound the key.
-    if (terminal && (!action || (action !== "terminal" && bindings[action] === defaults[action])))
+    if (
+      terminal &&
+      (!action ||
+        (action !== "terminal" &&
+          action !== "shortcuts" &&
+          action !== "effort" &&
+          action !== "approvals" &&
+          !action.startsWith("thread") &&
+          bindings[action] === defaults[action]))
+    )
       return;
     if (event.repeat) {
       if (action) {

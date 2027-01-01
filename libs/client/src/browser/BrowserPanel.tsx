@@ -542,7 +542,18 @@ export function BrowserPanel({
           )}
           {pageTools && (
             <Tool
-              label={"Find in page (" + keyLabel("Ctrl+F") + ")"}
+              label={
+                "Find in page" +
+                (browserShortcut(
+                  "KeyF",
+                  true,
+                  false,
+                  false,
+                  workspaceShortcut("KeyF", true, false, false),
+                )
+                  ? " (" + keyLabel("Ctrl+F") + ")"
+                  : "")
+              }
               icon={Search}
               pressed={finding}
               onClick={() => setFinding(!finding)}
