@@ -397,8 +397,15 @@ export class BrowserClient {
     project?: PreviewProject,
     show?: (id: string) => void,
   ) {
-    const id = await this.request(command);
+    // We learn the page ID only from the reply. A page listed and then closed
+    // in the meantime must not displace the survivor or steal its focus.
+    const seen = new Set<string>();
+    const stop = this.onList(() => {
+      for (const tab of this.state?.tabs ?? []) seen.add(tab.id);
+    });
+    const id = await this.request(command).finally(stop);
     if (!id) throw new Error("The browser did not return a tab.");
+    if (seen.has(id) && !this.state?.tabs.some((tab) => tab.id === id)) return id;
     this.newAddress = command.type === "open" && !command.url ? id : undefined;
     return this.reveal(id, project, show);
   }

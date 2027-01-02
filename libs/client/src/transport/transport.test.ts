@@ -1406,6 +1406,41 @@ test("closing a browser tab selects a neighbour or its surviving opener in this 
   stop();
 });
 
+test("a late open reply cannot reveal a page that already closed", async () => {
+  setWindow({ tuki: { browser: { endpoint: async () => "mock" } } });
+  const client = new BrowserClient();
+  const shown: string[] = [];
+  const stop = client.onShow((id) => shown.push(id));
+  await tick();
+  const socket = currentSocket();
+  socket.open();
+  const publish = (...ids: string[]) =>
+    socket.receive({
+      type: "state",
+      state: { host: "headless", activeId: "first", tabs: ids.map((id) => ({ id })) },
+    });
+  publish("first");
+  const opening = client.open();
+  publish("first", "second");
+  publish("first");
+  socket.receive({ type: "reply", id: socket.last.id, value: "second" });
+  await opening;
+  assert.deepEqual(shown, []);
+  assert.equal(client.pendingPage, undefined);
+  assert.equal(client.focusNewAddress("second"), false);
+  assert.equal(client.state?.activeId, "first");
+
+  // A reply before the first snapshot of a new page is still valid.
+  const next = client.open();
+  socket.receive({ type: "reply", id: socket.last.id, value: "third" });
+  await next;
+  assert.deepEqual(shown, ["third"]);
+  assert.equal(client.pendingPage, "third");
+  publish("first", "third");
+  assert.equal(client.state?.activeId, "third");
+  stop();
+});
+
 test("desktop pages wait for this socket's registration and keep the latest selection", async () => {
   let retry: (() => void) | undefined;
   setWindow({

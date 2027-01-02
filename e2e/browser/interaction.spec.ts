@@ -427,6 +427,7 @@ test("Delete keeps keyboard navigation in the strip and restores the panel trigg
   const pages = page.locator(".panel-tab[data-page]");
   await page.keyboard.press("Control+t");
   await expect(pages).toHaveCount(2);
+  await expect(pages.last()).toHaveAttribute("aria-selected", "true");
   await pages.last().press("Delete");
   await expect(pages).toHaveCount(1);
   await expect(pages).toBeFocused();
