@@ -1,0 +1,76 @@
+.saved-choice,
+.saved-views select {
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px;
+  min-width: 0;
+}
+.saved-choice {
+  margin: 4px 12px;
+  max-width: calc(100% - 24px);
+  font-size: 13px;
+}
+.saved-views {
+  width: min(400px, calc(100% - 24px));
+  max-height: 85dvh;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.saved-views :is(h2, p, fieldset) {
+  margin: 0;
+}
+.saved-views :is(p, legend) {
+  font-size: 12px;
+  color: var(--muted);
+}
+.saved-views .row {
+  justify-content: space-between;
+  gap: 8px;
+}
+.saved-views :is(fieldset, label) {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.saved-views fieldset {
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+}
+.saved-views fieldset fieldset {
+  padding-block: 6px;
+}
+.saved-views label {
+  align-items: center;
+  min-height: 30px;
+}
+.saved-views :is(input:not([type="checkbox"]), select) {
+  min-width: 0;
+  flex: 1;
+}
+.saved-views input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.saved-views .view-name {
+  flex: 1;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.saved-views .view-name:hover {
+  color: var(--accent);
+}
+@media (pointer: coarse) {
+  .saved-views label,
+  .saved-choice {
+    min-height: 44px;
+  }
+}

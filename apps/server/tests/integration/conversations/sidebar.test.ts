@@ -110,6 +110,76 @@ test("project groups are exclusive and dissolve without changing the project ord
   await assert.rejects(save({ type: "groupProject", groupId: b.id, projectId }), /changed/);
 });
 
+test("saved views survive restart and unavailable definitions leave the phone", async (t) => {
+  const { phone, stop } = await startPhoneHost();
+  t.after(stop);
+  const layout = async () => (await connect()).views[0].sidebar;
+  await primary.request({
+    type: "changeLabels",
+    change: { type: "create", name: "Check", color: "#123456", description: "", threadIds: [] },
+  });
+  const label = (await connect()).views[0].preferences.threadLabels.find(
+    (l) => l.name === "Check",
+  )!;
+  const filter: import("@tuki/protocol").SidebarFilter = {
+    name: "Review",
+    projects: [],
+    groups: [],
+    labels: [label.id],
+    matchAny: true,
+    pinnedOnly: false,
+    status: "all",
+  };
+  const save = {
+    type: "changeSidebar",
+    revision: (await layout()).revision,
+    change: {
+      type: "saveView",
+      id: null,
+      filter,
+    },
+  } as const;
+  await assert.rejects(phone.request(save), /unavailable/);
+  await assert.rejects(primary.requestRaw({ ...save, change: { type: "saveView", filter } }));
+  await primary.request(save);
+  await assert.rejects(primary.request(save), /changed/);
+  const [view] = (await layout()).views;
+  assert.ok(view);
+  assert.deepEqual(view.filter, filter);
+  const latest = () => phone.views.findLast((v) => v.sidebar)?.sidebar;
+  await t.waitFor(() => assert.deepEqual(latest()?.views, [view]));
+  await primary.request({
+    type: "changeLabels",
+    change: { type: "delete", id: label.id, revision: label.revision },
+  });
+  await t.waitFor(() => assert.deepEqual(latest()?.views, []));
+  assert.ok(!phone.views.some((v) => v.preferences && "sidebar" in v.preferences));
+  await restartAfter(Date.now());
+  const stale = await layout();
+  assert.deepEqual(stale.views, [view]);
+  await assert.rejects(
+    primary.request({ ...save, revision: stale.revision, change: { ...save.change, id: view.id } }),
+    /filter/,
+  );
+  await primary.request({
+    type: "changeSidebar",
+    revision: stale.revision,
+    change: {
+      type: "saveView",
+      id: view.id,
+      filter: { ...view.filter, labels: [], pinnedOnly: true },
+    },
+  });
+  const repaired = await layout();
+  assert.equal(repaired.views[0]?.filter.pinnedOnly, true);
+  await primary.request({
+    type: "changeSidebar",
+    revision: repaired.revision,
+    change: { type: "deleteView", id: view.id },
+  });
+  assert.deepEqual((await layout()).views, []);
+});
+
 test("project order changes no registrations and rejects a stale membership", async () => {
   using folder = createRpcProfile();
   const root = folder.path;

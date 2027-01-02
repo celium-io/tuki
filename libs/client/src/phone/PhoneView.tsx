@@ -15,6 +15,8 @@ import { ScheduleRuns } from "../app/ScheduleRuns";
 import { runLabel, scheduleRows } from "../model/automationHistory";
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useState, useRef } from "react";
 import { RelativeTime, WakeTime } from "../app/RelativeTime";
+import { filterFamily } from "../model/savedFilter";
+import { useSavedView, ViewSelect } from "../app/SavedViews";
 import { orderPins } from "../model/sidebarOrder";
 import { hasWork, hasDraft, threadUpdated, type Thread } from "../model/model";
 import { Timeline, type TranscriptJump } from "../chat/Timeline";
@@ -732,6 +734,7 @@ const ThreadList = memo(function ThreadList({
   const projectFolders = useChats((s) => s.projectFolders);
   const threads = useChats((s) => s.threads);
   const [view, setView] = useState<ThreadView>();
+  const saved = useSavedView();
   const offline = useChats((s) => s.disconnected);
   const [search, setSearch] = useState("");
   const [messages, setMessages] = useState(false);
@@ -821,6 +824,23 @@ const ThreadList = memo(function ThreadList({
   const selectedView = search || messages ? undefined : view;
   if (selectedView && !(selectedView === "snoozed" ? count : rowsByView.settled.length))
     setView(undefined);
+  const filtered = !!saved.id && !selectedView;
+  const shownChats = new Map<string, Thread[]>();
+  const settledCount = rowsByView.settled.length;
+  if (filtered) {
+    for (const group of ["active", "snoozed", "settled"] as const) {
+      rowsByView[group] = rowsByView[group].filter((t) => {
+        const project = owners.get(t.workspace) ?? "";
+        const shown = filterFamily(
+          t,
+          groups.get(t.id),
+          (c) => matches(c) && saved.matches?.(c, project, group),
+        );
+        if (shown?.length) shownChats.set(t.id, shown);
+        return !!shown;
+      });
+    }
+  }
   const threadButton = (t: Thread, run = false) => (
     <button
       key={t.id}
@@ -864,7 +884,7 @@ const ThreadList = memo(function ThreadList({
     </button>
   );
   const family = (t: Thread, run = false) => {
-    const chats = groups.get(t.id);
+    const chats = (filtered ? shownChats : groups).get(t.id);
     const button = threadButton(t, run);
     const canSettle =
       !offline &&
@@ -967,6 +987,15 @@ const ThreadList = memo(function ThreadList({
         )}
         {!messages && (
           <>
+            {!selectedView && <ViewSelect saved={saved} />}
+            {filtered &&
+              saved.matches &&
+              !Object.values(rowsByView).some((rows) => rows.length) && (
+                <p role="status">No matching threads</p>
+              )}
+            {filtered && !saved.matches && (
+              <p role="status">View unavailable. Choose another view.</p>
+            )}
             {!selectedView && projects.length > 0 && (
               <label>
                 New thread in project
@@ -989,6 +1018,7 @@ const ThreadList = memo(function ThreadList({
             {projectFolders?.map((f) => {
               const state = f.primary && f.id ? snoozes?.[f.id] : undefined;
               return state &&
+                !filtered &&
                 (search ||
                   (state.type === "snoozed" ? selectedView === "snoozed" : !selectedView)) &&
                 project(f.root).toLowerCase().includes(search.toLowerCase()) ? (
@@ -1001,7 +1031,7 @@ const ThreadList = memo(function ThreadList({
               ) : null;
             })}
             {(["active", "snoozed", "settled"] as const).map((group) => {
-              if (!search && group !== (selectedView ?? "active")) return null;
+              if (!search && !filtered && group !== (selectedView ?? "active")) return null;
               const rows = rowsByView[group];
               if (!rows.length) return null;
               return (
@@ -1030,7 +1060,7 @@ const ThreadList = memo(function ThreadList({
                 </div>
               );
             })}
-            {!selectedView && <LinkedProjects search={search} />}
+            {!selectedView && !saved.id && <LinkedProjects search={search} />}
           </>
         )}
       </div>
@@ -1038,7 +1068,7 @@ const ThreadList = memo(function ThreadList({
       {!messages && !search && (
         <ThreadViews
           snoozed={count}
-          settled={rowsByView.settled.length}
+          settled={settledCount}
           selected={selectedView}
           toggle={(v) => setView(v === view ? undefined : v)}
         />
