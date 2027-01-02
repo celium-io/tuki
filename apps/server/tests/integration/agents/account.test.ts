@@ -64,6 +64,43 @@ test("preview login questions are scoped to their account dialog and answered on
   await assert.rejects(account(input, response), /expired/);
 });
 
+test("signing out in a second viewer expires a pending login and its quota", async () => {
+  const { root } = await request({ type: "projects" });
+  const input = {
+    workspace: root,
+    id: crypto.randomUUID(),
+    browserAccess: false,
+    provider: "codex",
+  };
+  const question = await request({
+    type: "account",
+    input,
+    operation: { type: "account", method: "test", logout: false },
+  });
+  assert.equal(question.type, "question");
+  const other = await connect();
+  const logout = await other.request({
+    type: "account",
+    input: { ...input, id: crypto.randomUUID() },
+    operation: { type: "account", method: null, logout: true },
+  });
+  assert.equal(logout.state, "unauthenticated");
+  await assert.rejects(
+    request({
+      type: "account",
+      input,
+      operation: {
+        type: "answer",
+        requestId: question.requestId,
+        action: "accept",
+        content: JSON.stringify({ name: "Work" }),
+      },
+    }),
+    /expired/,
+  );
+  assert.ok(!(await request({ type: "usageLimits" })).some((row) => row.provider === "codex"));
+});
+
 // Read every profile file. Only a file that has since disappeared or the server's
 // own instance lock may be skipped, and the saved database must be among the files read.
 async function assertNoTrace(dir: string, text: string) {

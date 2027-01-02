@@ -157,7 +157,7 @@ fn size(cols: u16, rows: u16) -> Result<PtySize> {
 }
 pub(in crate::runtime) struct Login {
     pub provider: String,
-    pub revision: Value,
+    pub revision: (Value, Option<u64>),
     pub command: Vec<String>,
     pub env: HashMap<String, String>,
     pub root: String,
@@ -633,7 +633,7 @@ impl Viewer {
                 return Err("Select the terminal's project first.".into());
             }
             if let Some(login) = login.as_deref().and_then(|key| self.logins.get_mut(key)) {
-                if d.provider_revision(&login.provider) != login.revision {
+                if d.account_revision(&login.provider) != login.revision {
                     return Err("Sign-in expired".into());
                 }
                 drop(d);
@@ -641,7 +641,7 @@ impl Viewer {
                 login.check_profile(hub).await?;
                 let d = hub.data.lock().await;
                 d.check(root)?;
-                if d.provider_revision(&login.provider) != login.revision {
+                if d.account_revision(&login.provider) != login.revision {
                     return Err("Sign-in expired".into());
                 }
             }
@@ -775,7 +775,7 @@ impl Viewer {
 // A login can pause for a form or URL. Only the initiating viewer may answer.
 pub(in crate::runtime) struct PendingAccount {
     pub input: Value,
-    revision: Value,
+    revision: (Value, Option<u64>),
     request_id: String,
     pub session: crate::session::Session,
 }
@@ -790,7 +790,7 @@ pub(in crate::runtime) async fn account(
     let revision = {
         let d = h.data.lock().await;
         d.check(&root)?;
-        d.provider_revision(&provider)
+        d.account_revision(&provider)
     };
     use tuki_protocol::ClientMessage;
     let answer = match &request {
@@ -841,7 +841,7 @@ pub(in crate::runtime) async fn account(
                     can_logout,
                 } => {
                     let mut d = h.data.lock().await;
-                    if d.provider_revision(&provider) != revision {
+                    if d.account_revision(&provider) != revision {
                         return Err("This sign-in has expired.".into());
                     }
                     d.update_account(
@@ -852,6 +852,7 @@ pub(in crate::runtime) async fn account(
                         None,
                     )
                     .await?;
+                    let revision = d.account_revision(&provider);
                     drop(d);
                     h.notify();
                     let mut choices = vec![];

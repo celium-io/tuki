@@ -149,6 +149,20 @@ struct Data {
     agent_accounts: std::collections::BTreeMap<String, accounts::AgentAccount>,
 }
 impl Data {
+    fn last_owner(&self, provider: &str) -> Option<&Value> {
+        self.accounts
+            .iter()
+            .filter(|((key, _), a)| key == provider && a["limitOwner"].is_string())
+            .map(|(_, a)| a)
+            .max_by_key(|a| a["ownerSince"].as_u64())
+    }
+    fn account_revision(&self, provider: &str) -> (Value, Option<u64>) {
+        (
+            self.provider_revision(provider),
+            self.last_owner(provider)
+                .and_then(|a| a["ownerSince"].as_u64()),
+        )
+    }
     async fn update_account(
         &mut self,
         store: &Store,
@@ -166,18 +180,20 @@ impl Data {
             .as_object_mut()
             .and_then(|map| map.remove("limitOwner"))
             .filter(Value::is_string);
-        let mut checked = time;
+        let mut since = time;
         let changed = owner.as_ref().is_some_and(|id| {
-            let last = self
-                .accounts
-                .iter()
-                .filter(|((key, _), a)| key == &provider && a["limitOwner"].is_string())
-                .map(|(_, a)| a)
-                .max_by_key(|a| a["ownerChecked"].as_u64());
-            if let Some(prior) = last.and_then(|a| a["ownerChecked"].as_u64()) {
-                checked = checked.max(prior.saturating_add(1));
+            let last = self.last_owner(&provider);
+            let changed = id == "signed-out" || last.is_some_and(|a| a["limitOwner"] != *id);
+            // Preserve parallel requests for the same owner. A switch, even within
+            // the same millisecond, invalidates replies from the prior sign-in.
+            if let Some(prior) = last.and_then(|a| a["ownerSince"].as_u64()) {
+                since = if changed {
+                    time.max(prior.saturating_add(1))
+                } else {
+                    prior
+                };
             }
-            id == "signed-out" || last.is_some_and(|a| a["limitOwner"] != *id)
+            changed
         });
         let meters = patch.as_object_mut().and_then(|map| map.remove("meters"));
         let key = (provider, root);
@@ -185,7 +201,7 @@ impl Data {
         merge(&mut account, &patch);
         if let Some(id) = owner {
             account["limitOwner"] = id;
-            account["ownerChecked"] = json!(checked);
+            account["ownerSince"] = json!(since);
         }
         account["checked"] = json!(time);
         store
