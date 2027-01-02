@@ -81,7 +81,10 @@ impl Thread {
                 self.chat.default_error = Some(warning);
                 return;
             }
-            if field == "initialMode" && !crate::agent::is_review_mode(wanted) {
+            if field == "initialMode"
+                && !crate::agent::is_review_mode(wanted)
+                && self.chat.access_default.is_none()
+            {
                 self.chat.default_error =
                     Some("Confirm the saved approval mode in the model picker before sending.");
                 return;
@@ -98,6 +101,7 @@ impl Thread {
             return;
         }
         self.chat.initial_change = None;
+        self.chat.access_default = None;
         self.chat.defaults_ready = true;
         self.chat.default_error = None;
     }

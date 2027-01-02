@@ -1,8 +1,12 @@
 import { expect, spyOn, within, waitFor } from "storybook/test";
+import { useRef } from "react";
 import preview, { checked } from "../../.storybook/preview";
 import { App } from "../app/App";
 import { browser } from "../browser/client";
 import { Composer } from "./Composer";
+import { PromptReuse } from "./PromptReuse";
+import { usePromptEditor } from "./usePromptEditor";
+import type { UserPrompt } from "./history";
 import { useThreadSearch } from "./FindInThread";
 import { Message, InlineVisual } from "./Message";
 import { threadMarkdown } from "./threadMarkdown";
@@ -12,6 +16,7 @@ import { useChats } from "./store";
 import type { Entry } from "../model/model";
 import {
   setupWorkspace,
+  request,
   workspaceFrame,
   thread,
   entry,
@@ -315,13 +320,39 @@ const pastedPrompt: Entry = {
 };
 export const PastedPrompt = meta.story({
   decorators: [transcript],
-  render: () => <Message entry={pastedPrompt} onFile={noop} reuse={noop} />,
-  play: async ({ canvas }) => {
+  render: function Reuse() {
+    const replace = useRef<(value: string | UserPrompt) => void>(null);
+    const editor = usePromptEditor(thread, chat.images, "prompt");
+    return (
+      <>
+        <Message entry={pastedPrompt} onFile={noop} reuse={(value) => replace.current?.(value)} />
+        <PromptReuse
+          ref={replace}
+          thread={thread}
+          chat={{ ...chat, entries: [pastedPrompt] }}
+          editor={editor}
+          inputId="prompt"
+          reading={false}
+        />
+      </>
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByText("[notes.txt]").parentElement).toHaveTextContent(
       "Start [notes.txt] end",
     );
     await expect(threadMarkdown(thread, [pastedPrompt], [])).toContain(
       "Start File · notes.txt (text/plain) end",
     );
+    const reuse = canvas.getByRole("button", { name: "Reuse prompt" });
+    await userEvent.click(reuse);
+    const ui = within(document.body);
+    const review = await ui.findByRole("dialog", { name: "Reuse prompt text?" });
+    await expect(review).toHaveTextContent("notes.txt");
+    await expect(within(review).getByRole("button", { name: "Reuse text only" })).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(review).not.toBeInTheDocument());
+    await expect(request).not.toHaveBeenCalled();
+    await userEvent.unhover(reuse);
   },
 });

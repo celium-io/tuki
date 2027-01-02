@@ -978,6 +978,7 @@ function ConnectedWorkspace({
       {page && (
         <PreferencesPage
           key={navigation.shortcutVisit}
+          beforePageChange={navigation.beforePageChange}
           page={page}
           project={settingsProject}
           onPage={setPage}
@@ -993,7 +994,7 @@ function ConnectedWorkspace({
         className="desk"
         data-compact={compact}
         data-only={view ? undefined : panel.only}
-        hidden={!!page && page !== "usage"}
+        hidden={!!page && page !== "usage" && !host.platform.settingsDialog}
       >
         {manageHost && <AddressCleanup />}
         {panel.edits.guard.dialog}

@@ -19,13 +19,21 @@ export const sessionOptions: MutationSuite = {
     {
       spec: sessionOptionsClientTest,
       file: shared.threadCommands,
-      from: "t.chat.approval_revision.as_ref() != Some(&revision)",
-      to: "revision.is_empty()",
+      from: "if t.chat.approval_revision.as_ref() != Some(&revision)",
+      to: "if revision.is_empty()",
       pattern: "^v[12] full access requires a current review and expires on disconnect$",
       messages: [
         "v1 requires the current approval revision",
         "v2 requires the current approval revision",
       ],
+    },
+    {
+      spec: sessionOptionsClientTest,
+      file: shared.threadCommands,
+      from: "|| t.chat.approval_revision.as_ref() != Some(&revision)",
+      to: "|| revision.is_empty()",
+      pattern: "^remembered access requires a current confirmed mode",
+      messages: ["Saving a default requires the current approval revision"],
     },
     {
       spec: sessionOptionsClientTest,
@@ -112,7 +120,7 @@ export const delegation: MutationSuite = {
     {
       spec: "apps/server/tests/integration/conversations/thread-actions.test.ts",
       file: "runtime/conversations/history.rs",
-      from: "self.descendants(id, false, active, false, &jobs)",
+      from: "self.descendants(id, include, false, &jobs)",
       to: "Vec::<String>::new()",
       pattern: "^finished descendants follow",
       messages: ["Settle the finished child with its parent"],

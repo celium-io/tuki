@@ -7,8 +7,16 @@ import type {
   BrowserState,
   FrameHeader,
 } from "@tuki/protocol";
+import { z } from "zod";
 import type { BrowserShortcut } from "../platform/browser";
 import { localHost } from "../host/host";
+
+const frameHeader = z.object({
+  id: z.string().min(1),
+  width: z.uint32().positive(),
+  height: z.uint32().positive(),
+});
+const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 /** A streamed frame of the watched tab: its viewport size and the JPEG to draw. */
 export interface Frame {
@@ -122,7 +130,7 @@ export class BrowserClient {
 
   private openSocket(url: string) {
     const socket = new WebSocket(url);
-    socket.binaryType = "blob";
+    socket.binaryType = "arraybuffer";
     this.socket = socket;
     let firstState = true;
     socket.onopen = () => {
@@ -131,7 +139,7 @@ export class BrowserClient {
     };
     socket.onmessage = (event) => {
       if (this.socket !== socket) return;
-      if (typeof event.data !== "string") return void this.frame(event.data as Blob);
+      if (typeof event.data !== "string") return this.frame(event.data);
       const message = JSON.parse(event.data) as BrowserEvent;
       if (firstState && message.type === "state") {
         firstState = false;
@@ -266,11 +274,22 @@ export class BrowserClient {
     return () => void this.pickers.delete(listener);
   }
 
-  private async frame(data: Blob) {
-    const view = new DataView(await data.slice(0, 2).arrayBuffer());
-    const length = view.getUint16(0);
-    const header: FrameHeader = JSON.parse(await data.slice(2, 2 + length).text());
-    const frame = { header, image: data.slice(2 + length, data.size, "image/jpeg") };
+  // Decode inline so another tab or socket cannot take over between receipt and delivery.
+  private frame(data: unknown) {
+    if (!(data instanceof ArrayBuffer) || data.byteLength < 2) return;
+    const length = new DataView(data).getUint16(0);
+    if (2 + length >= data.byteLength) return;
+    let header: FrameHeader;
+    try {
+      header = frameHeader.parse(JSON.parse(utf8.decode(new Uint8Array(data, 2, length))));
+    } catch {
+      return;
+    }
+    if (header.id !== this.watching) return;
+    const frame = {
+      header,
+      image: new Blob([new Uint8Array(data, 2 + length)], { type: "image/jpeg" }),
+    };
     for (const listener of this.frames) listener(frame);
   }
 

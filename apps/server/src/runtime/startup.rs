@@ -4,13 +4,13 @@ use super::viewers::{
     connection::{upgrade, visual},
 };
 use super::{
-    Accounts, AddProject, Agents, AppState, Arc, Data, Entries, HashMap, Hub, LoadAgentAccounts,
-    ManagedWorktrees, Mutex, Outbox, PathBuf, PhoneEndpoint, Preferences, ProjectFolders, Projects,
-    Result, Router, Schedules, StartupThread, Store, Thread, Threads, Value, Workflows,
-    agent_tools, get, json, post, projects, string, uuid, workflows,
+    Accounts, AddProject, Agents, AppState, Arc, Data, HashMap, Histories, Hub, LoadAgentAccounts,
+    ManagedWorktrees, Mutex, PathBuf, PhoneEndpoint, Preferences, ProjectFolders, Projects, Result,
+    Router, Schedules, StartupThread, Store, Thread, Threads, Value, Workflows, agent_tools, get,
+    json, post, projects, string, uuid, workflows,
 };
 pub enum Startup {
-    Source,
+    Source { connect: bool },
     Resume,
     OpenProject,
     Scratch(tuki_protocol::ProjectFolder),
@@ -158,17 +158,26 @@ pub async fn routes(
     // Read every conversation before recovering any of them. A bad later row
     // must not consume an earlier turn's interrupted state or a workflow.
     if startup.is_some() {
-        for (index, meta) in threads.iter().enumerate() {
-            let id = string(&meta["id"])?;
-            let thread = Thread::new(
-                meta.clone(),
-                serde_json::from_value(store.run(Entries { id: id.clone() }).await?)?,
-                store.run(Outbox { id: id.clone() }).await?,
-            )?;
-            if data.threads.insert(id, thread).is_some() {
-                return Err("Duplicate conversation".into());
+        // Keep only one batch of raw history alongside the restored threads.
+        for batch in threads.chunks(64) {
+            let ids = batch
+                .iter()
+                .map(|meta| string(&meta["id"]))
+                .collect::<Result<_>>()?;
+            let mut histories = store.run(Histories { ids }).await?;
+            for meta in batch {
+                let id = string(&meta["id"])?;
+                let history = &mut histories[&id];
+                let thread = Thread::new(
+                    meta.clone(),
+                    serde_json::from_value(history["entries"].take())?,
+                    history["outbox"].take(),
+                )?;
+                if data.threads.insert(id, thread).is_some() {
+                    return Err("Duplicate conversation".into());
+                }
+                progress(data.threads.len(), threads.len());
             }
-            progress(index + 1, threads.len());
         }
     }
     if startup.is_some() && explicit_workspace {
@@ -300,7 +309,7 @@ async fn restore(
     // Restored timestamps can be ahead of this computer's clock. Use the
     // chosen conversation's ID for the first window instead of relying on time.
     let initial = match startup {
-        Startup::Source => data.latest(None),
+        Startup::Source { .. } => data.latest(None),
         Startup::Resume => data.latest_available().await,
         Startup::OpenProject => data.latest(Some(&root)),
         Startup::Scratch(folder) => Some(
@@ -312,7 +321,7 @@ async fn restore(
     // if it's the first saved folder still present on disk.
     let scratch = data.removed_folder(&root)
         || data.is_scratch(&root)
-        || (matches!(startup, Startup::Source) && !explicit_workspace);
+        || (matches!(startup, Startup::Source { .. }) && !explicit_workspace);
     let id = match initial {
         Some(id) => id,
         None if scratch => {
@@ -327,7 +336,8 @@ async fn restore(
         None => data.create(store, root, None, json!({})).await?,
     };
     data.startup_thread = match startup {
-        Startup::Source => None,
+        Startup::Source { connect: false } => None,
+        Startup::Source { connect: true } => Some(StartupThread::Fallback(id)),
         Startup::OpenProject => Some(StartupThread::Open(id)),
         Startup::Resume | Startup::Scratch(_) => Some(StartupThread::Fallback(id)),
     };

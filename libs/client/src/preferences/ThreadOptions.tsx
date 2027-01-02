@@ -1,6 +1,8 @@
+import { useAgents } from "../agents/agents";
 import { useState } from "react";
 import type { ConfigOption, ThreadDefaults } from "@tuki/protocol";
 import { useHost } from "../host/host";
+import { isFullAccess } from "../chat/SessionOption";
 import { effortOption } from "../chat/modelChoices";
 import { usePreferences } from "./store";
 
@@ -18,6 +20,12 @@ export function ThreadOptions({
   const host = useHost();
   const all = usePreferences((s) => s.threadDefaults);
   const own = all[scope] ?? {};
+  const savedAccess = usePreferences((s) => s.accessDefaults[agent]);
+  const installed = useAgents((s) => s.all.find((a) => a.id === agent));
+  const access =
+    installed?.enabled && savedAccess?.installation === (installed.revision ?? null)
+      ? savedAccess
+      : undefined;
   const project = parent && parent !== scope ? all[parent] : undefined;
   const server = scope ? all[""] : undefined;
   const [pending, setPending] = useState(false);
@@ -61,6 +69,32 @@ export function ThreadOptions({
           <label htmlFor={"new-" + key}>{label}</label>
           <div id={"new-" + key + "-description"}>
             <small>{source(key)}</small>
+            {key === "approvals" && access && !selected && (
+              <small>
+                Account default ·{" "}
+                {isFullAccess(access.value)
+                  ? "Full access"
+                  : (option?.choices.find((c) => c.id === access.value)?.name ?? access.value)}
+                . Change in the model picker.
+              </small>
+            )}
+            {key === "approvals" && savedAccess && !scope && (
+              <button
+                className="text-action"
+                type="button"
+                onClick={() =>
+                  void host.platform.remote
+                    .request({
+                      type: "clearAccessDefault",
+                      provider: agent,
+                      revision: savedAccess.revision,
+                    })
+                    .catch(host.report)
+                }
+              >
+                Clear account default
+              </button>
+            )}
             {unavailable && (
               <small role="alert">Unavailable for this account. Choose another value.</small>
             )}
@@ -73,6 +107,7 @@ export function ThreadOptions({
             )}
             {key === "approvals" &&
               selected &&
+              !(access?.value === selected.value && selected.provider === agent) &&
               !["default", "plan", "read-only"].includes(selected.value) && (
                 <small>Confirm this mode in each new thread before sending.</small>
               )}
@@ -100,7 +135,7 @@ export function ThreadOptions({
           )}
           {option?.choices.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name}
+              {key === "approvals" && isFullAccess(c.id) ? "Full access" : c.name}
             </option>
           ))}
         </select>

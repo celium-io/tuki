@@ -92,6 +92,10 @@ for (const mode of ["desktop", "headless"]) {
           "Cache-Control": "no-store",
           Connection: "close",
         });
+        if (path === "/one" || path === "/two") {
+          res.end(`<title>Route ${path.slice(1)}</title>`);
+          return;
+        }
         if (path === "/popup" && noOpener) {
           res.end(
             `<title>Parent</title><a style="position:fixed;inset:0;background:#00cc44" href="/pending" target="_blank" rel="noopener">Open</a>`,
@@ -211,13 +215,13 @@ for (const mode of ["desktop", "headless"]) {
               await address.fill(origin + "/" + path);
               await address.press("Enter");
               await expect(page.locator('.panel-tab[data-page][aria-selected="true"]')).toHaveText(
-                path === "popup" ? "Parent" : "Welcome",
+                path === "popup" ? "Parent" : `Route ${path}`,
               );
               // Finish each navigation before switching away from its tab.
               await expect(reload).toBeVisible();
             }
-            await page.locator(".panel-tab[data-page]").nth(1).click();
-            await other.locator(".panel-tab[data-page]").nth(1).click();
+            await page.getByRole("tab", { name: "Parent", exact: true }).click();
+            await other.getByRole("tab", { name: "Parent", exact: true }).click();
             await expect(address).toHaveValue(origin + "/popup");
             await expect(reload).toBeVisible();
           }
@@ -312,19 +316,21 @@ for (const mode of ["desktop", "headless"]) {
               ).toBeVisible();
               if (delayPopup) {
                 // A resize waits for the site only while the desktop shows another tab.
-                await page.locator(".panel-tab[data-page]").first().click();
+                await page.getByRole("tab", { name: "Parent", exact: true }).click();
                 await expect(address).toHaveValue(origin + "/popup");
               }
-              await other.locator(".panel-tab[data-page]").nth(1).click();
+              // The sign-in page has no stable title until the server replies.
+              const pending = '.panel-tab[data-page][aria-selected="false"]';
+              await other.locator(pending).click();
               await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/Basic");
               if (delayPopup) {
                 // The pending popup once blocked frames from every other tab.
-                await other.locator(".panel-tab[data-page]").first().click();
+                await other.getByRole("tab", { name: "Parent", exact: true }).click();
                 await expect
                   .poll(() => other.locator(".bp-stream canvas").evaluate(showsControl))
                   .toBe(true);
-                await other.locator(".panel-tab[data-page]").nth(1).click();
-                await page.locator(".panel-tab[data-page]").nth(1).click();
+                await other.locator(pending).click();
+                await page.locator(pending).click();
                 await expect(address).toHaveValue(origin + "/Basic");
               }
             }
@@ -339,7 +345,10 @@ for (const mode of ["desktop", "headless"]) {
               await expect(page.getByLabel("Website message")).toBeVisible();
               await expect(page.getByLabel("Website password")).toHaveCount(0);
               await expect(other.getByLabel("Website message")).toHaveCount(0);
-              await page.locator(".panel-tab[data-page]").first().click();
+              await page
+                .locator(".panel-tab[data-page]")
+                .filter({ has: page.getByLabel("Website message") })
+                .click();
             }
             await expect(page.getByLabel("Website password")).toBeVisible();
             await expect(other.getByLabel("Website password")).toHaveCount(0);
@@ -349,12 +358,12 @@ for (const mode of ["desktop", "headless"]) {
               await expect(other.getByRole("tab", { name: "Welcome", exact: true })).toBeVisible();
               expect(hits.filter((h) => h === "/Basic")).toHaveLength(2);
               if (scenario === "popup sign-in during navigation") {
-                await other.locator(".panel-tab[data-page]").first().click();
+                await other.locator('.panel-tab[data-page][aria-selected="false"]').click();
                 await other.getByRole("button", { name: "Use phone width" }).click();
                 finishNavigation!();
-                await expect(other.locator(".panel-tab[data-page]").first()).toHaveText(
-                  "Next page",
-                );
+                await expect(
+                  other.locator('.panel-tab[data-page][aria-selected="true"]'),
+                ).toHaveText("Next page");
                 await expect.poll(() => hits).toContain("/width/390");
                 await expect(address).toHaveValue(origin + "/Basic");
                 await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/pending");
@@ -378,9 +387,9 @@ for (const mode of ["desktop", "headless"]) {
           closePopup!();
           await expect(page.locator(".panel-tab[data-page]")).toHaveCount(3);
           await expect(address).toHaveValue(origin + "/popup");
-          await other.locator(".panel-tab[data-page]").first().click();
+          await other.getByRole("tab", { name: "Route one", exact: true }).click();
           await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/one");
-          await page.locator(".panel-tab-close button").nth(1).click();
+          await page.getByRole("button", { name: "Close Parent tab", exact: true }).click();
           await expect(address).toHaveValue(origin + "/two");
           await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/one");
         } else {

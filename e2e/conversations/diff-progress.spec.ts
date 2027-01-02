@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { peer } from "@tuki/testing/paths";
-import { startAgent, test } from "../fixtures/scripted-workspace.ts";
+import { test } from "../fixtures/scripted-workspace.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -19,6 +19,7 @@ for (const client of ["Electron", "web"]) {
     await button(page, "Create project").click();
     const project = page.locator(".center .crumb span");
     await expect(project).toHaveText("Trails");
+    await expect(button(page, "Select model, Claude Code, Demo")).toBeVisible();
     const root = await project.getAttribute("title");
     if (!root) throw new Error("No project folder");
     await button(other, "New thread in Trails").click();
@@ -34,7 +35,6 @@ for (const client of ["Electron", "web"]) {
     git("-c", "user.name=Example", "-c", "user.email=demo@example.org", "commit", "-qm", "Trails");
     for (const path of names) await writeFile(join(root, path), "Creek\n");
     const index = git("ls-files", "--stage");
-    await startAgent(page);
     const changes = (p: Page) => button(p, "Changes").click();
     const panel = page.getByRole("region", { name: "Git changes" });
     const viewed = panel.getByRole("checkbox", { name: "Viewed" });

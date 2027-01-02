@@ -142,7 +142,7 @@ test("touch search and overflow keep actions reachable at the available width", 
     await feature.click();
     await expect(feature).toBeChecked();
   }
-  await desktop.getByRole("button", { name: /^Back to chat/ }).click();
+  await desktop.getByRole("button", { name: "Close settings" }).click();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "Toggle sidebar" }).tap();
   const nav = page.locator(".sidebar");

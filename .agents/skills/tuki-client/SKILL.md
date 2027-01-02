@@ -5,6 +5,12 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 # Tuki client changes
 
+## Session access
+
+A cold picker once hid approvals until the first model change. In the [session journey](../../../e2e/conversations/session-options.spec.ts), check the first desktop window opens exactly one session and sends no prompt. Set `TUKI_AUTO_CONNECT=1` in scripted desktop launches that exercise startup. Use `0` for source launches that need a disconnected agent. Previews can list models but cannot authorize access. In the [server tests](../../../apps/server/tests/integration/agents/session-options.test.ts), compare a saved preference with explicit consent for the live account, check the provider response and reopen the profile before creating another thread.
+
+Creating a project prepares its own agent even when the desktop launched disconnected. The [checkpoint](../../../e2e/conversations/code-checkpoints.spec.ts) and [diff review](../../../e2e/conversations/diff-progress.spec.ts) journeys timed out waiting for **Start session** after the agent was already connected. Wait for the new project's reported model in the picker before continuing.
+
 ## Paired layouts and transient feedback
 
 Clearing a displayed warning alone lets the next daily backup check bring it back. Keep acknowledgement separate from recovery. Replay the same failure, switch threads and reload in [desktop recovery](../../../apps/desktop/tests/startup/recovery.spec.ts). Verify the Settings count and the remaining remedy independently. In [browser pairing](../../../e2e/pairing/phone.spec.ts), check dismissal in chat before opening device options, where the banner is hidden.
