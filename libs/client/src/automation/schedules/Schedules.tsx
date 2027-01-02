@@ -316,6 +316,19 @@ function Editor({ task, root, pending, cancel, save, start }: EditorProps) {
                   {timingDescription(review.spec.timing)} &middot;{" "}
                   {review.enabled ? "Enabled" : "Paused"}
                 </p>
+                {review.spec.timing.type !== "once" && (
+                  <p>
+                    {review.spec.maxRuns ? "Run limit: " + review.spec.maxRuns : "No run limit"}
+                    {" · "}
+                    {review.spec.endAt
+                      ? "Ends " + new Date(review.spec.endAt).toLocaleString()
+                      : "No end date"}
+                    {" · "}
+                    {review.spec.stopWhenDone
+                      ? "Stop on agent completion"
+                      : "Keep running after agent completion"}
+                  </p>
+                )}
                 <button
                   type="button"
                   className="soft-btn"
@@ -324,6 +337,19 @@ function Editor({ task, root, pending, cancel, save, start }: EditorProps) {
                     (current.editRevision ?? current.revision)
                   }
                   onClick={() => {
+                    // Keep newer limits when this editor only changed other fields.
+                    if (spec.timing.type !== "once") {
+                      set({
+                        ...spec,
+                        maxRuns:
+                          spec.maxRuns === base.spec.maxRuns ? review.spec.maxRuns : spec.maxRuns,
+                        endAt: spec.endAt === base.spec.endAt ? review.spec.endAt : spec.endAt,
+                        stopWhenDone:
+                          spec.stopWhenDone === base.spec.stopWhenDone
+                            ? review.spec.stopWhenDone
+                            : spec.stopWhenDone,
+                      });
+                    }
                     setBase(review);
                     setReview(undefined);
                   }}

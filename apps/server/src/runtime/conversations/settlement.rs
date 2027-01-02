@@ -530,6 +530,17 @@ impl Data {
 
     fn auto_targets(&self, id: &str) -> Result<Option<Vec<String>>> {
         let ids = self.organization_ids(id, &ThreadOrganization::Settled)?;
+        // Check every affected conversation, including descendants, again after Git review.
+        if self.schedules.values().any(|task| {
+            task.enabled
+                && task
+                    .spec
+                    .thread_id
+                    .as_ref()
+                    .is_some_and(|thread| ids.contains(thread))
+        }) {
+            return Ok(None);
+        }
         let jobs = self.jobs.thread_ids();
         for t in self.threads.values().filter(|t| {
             ids.contains(&t.meta.id)

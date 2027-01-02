@@ -431,7 +431,7 @@ test("a run limit stops an interval and rejects stale and manual replays", async
   );
 });
 
-test("an opted-in task stops on explicit completion even after a rename", async (t) => {
+test("an opted-in task stops on explicit completion even after a rename and pause", async (t) => {
   const { root } = await request({ type: "projects" });
   const task = await request({
     type: "createSchedule",
@@ -461,6 +461,18 @@ test("an opted-in task stops on explicit completion even after a rename", async 
     spec: { ...task.spec, name: "Renamed" },
   });
   assert.notEqual(renamed.revision, run.revision);
+  const paused = await request({
+    type: "setScheduleEnabled",
+    id: run.id,
+    revision: renamed.revision,
+    enabled: false,
+  });
+  await request({
+    type: "setScheduleEnabled",
+    id: run.id,
+    revision: paused.revision,
+    enabled: true,
+  });
   const approval = requiredChat(viewer, run.lastThreadId!).permissions[0]!;
   await thread(viewer, run.lastThreadId!).act({
     type: "respond",

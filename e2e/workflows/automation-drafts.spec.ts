@@ -151,6 +151,10 @@ test("a run preserves an edit while a second edit needs review", async ({ worksp
   for (const viewer of [p, page]) await button(viewer, "Edit").click();
   await prompt.fill("Mine");
   await field(page, "Prompt").fill("Theirs");
+  await page.getByText("When to stop").click();
+  await page.getByLabel("After this many runs").fill("2");
+  await page.getByLabel("End date and time").fill("2099-01-01T09:00");
+  await page.getByLabel("Stop when the agent reports the task is done").check();
   await button(page, "Save changes").click();
   await expect(page.locator(".schedule-summary")).toContainText("Theirs");
   await button(p, "Save changes").click();
@@ -160,7 +164,12 @@ test("a run preserves an edit while a second edit needs review", async ({ worksp
   await expect(p.getByText("Theirs", { exact: true })).toBeVisible();
   await expect(prompt).toHaveValue("Mine");
   await expect(page.locator(".schedule-summary")).toContainText("Theirs");
+  await expect(p.getByText(/Run limit: 2 .*Ends .*2099.*Stop on agent completion/)).toBeVisible();
   await button(p, "Use my edits for the next save").click();
   await button(p, "Save changes").click();
   await expect(page.locator(".schedule-summary")).toContainText("Mine");
+  await button(page, "Edit").click();
+  await expect(page.getByLabel("After this many runs")).toHaveValue("2");
+  await expect(page.getByLabel("End date and time")).toHaveValue("2099-01-01T09:00");
+  await expect(page.getByLabel("Stop when the agent reports the task is done")).toBeChecked();
 });

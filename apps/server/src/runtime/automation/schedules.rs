@@ -407,7 +407,10 @@ impl Hub {
                 task.enabled = enabled;
                 task.pause_reason = None;
                 task.next_run_at = if enabled {
-                    task.completion_run = None;
+                    // Resuming future runs does not replace a turn still awaiting approval.
+                    if !data.previous_run_active(&task) {
+                        task.completion_run = None;
+                    }
                     data.validate_schedule(&task.spec, scope)?;
                     Some(next(&task.spec.timing, now)?)
                 } else {

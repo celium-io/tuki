@@ -109,9 +109,42 @@ test("the host notifies a registered phone through the relay and stops on revoca
   );
   const expected = [approval, done, ["other-registration", done[1], done[2]]];
   await t.waitFor(() => assert.deepEqual(deliveries, expected), { timeout: 15000 });
+  // A reminder in the same thread should reach the surviving phone exactly once.
+  await primary.request({ type: "preferences", changes: { labScheduledTasks: true } });
+  const { root } = await primary.request({ type: "projects" });
+  const reminder = await primary.request({
+    type: "createSchedule",
+    spec: {
+      name: "Reminder",
+      prompt: "Scheduled check",
+      threadId: id,
+      root,
+      provider: primary.views[0].threads[id]!.provider,
+      timing: { type: "once", at: Date.now() + 2000 },
+    },
+  });
+  const scheduled = [...expected, ["other-registration", done[1], done[2]]];
+  await t.waitFor(
+    () => {
+      assert.ok(
+        primary.views.some((v) =>
+          v.schedules?.some((s) => s.id === reminder.id && !s.enabled && s.lastThreadId === id),
+        ),
+      );
+      assert.ok(
+        primary.views.some((v) =>
+          v.entries?.changed.some(
+            ([, entry]) => entry.type === "agent" && entry.text === "Received: Scheduled check",
+          ),
+        ),
+      );
+      assert.deepEqual(deliveries, scheduled);
+    },
+    { timeout: 15000 },
+  );
   await restartAfter(0, { remotePort: port, pushRelayFile });
   const { devices } = await primary.request({ type: "phones", action: "list" });
   assert.equal(devices.length, 1);
   assert.notEqual(devices[0]!.id, deviceId);
-  assert.deepEqual(deliveries, expected);
+  assert.deepEqual(deliveries, scheduled);
 });
