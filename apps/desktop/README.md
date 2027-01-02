@@ -7,7 +7,7 @@ Those native features are file dialogs, ACP registry installs with a trust promp
 ## Where it fits
 
 - The app builds with [`libs/client`](../../libs/client/README.md) and [`libs/protocol`](../../libs/protocol/README.md). Starting it also needs the [server binary](../server/README.md).
-- Packaging uses the [shared release steps](../../libs/packaging/README.md) and includes the [web host](../web/README.md) and its assets for browser access. A local Electron build can run without them.
+- Packaging uses the [shared release steps](../../libs/packaging/README.md) and includes the [web host](../web/README.md) and its assets for browser access. The [CLI](../cli/README.md) ships in `resources/bin` and shares the desktop runtime. On Linux the launcher forwards `--cli` inside the AppImage mount. Install this wrapper when the first artifact build starts. Replacing Electron in `afterPack` would make the builder apply its fuses to a shell script. Test both launcher modes in `desktop:test-package`. Never save a temporary mount path as a service command. A local Electron build can run without these files.
 - **Used by:** people who use the Tuki desktop app. The shared Playwright runner launches this shell for tests that need a desktop viewer.
 
 ## Common tasks

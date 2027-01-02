@@ -315,7 +315,14 @@ impl Runtime {
         let exe = env::current_exe()?;
         let root = exe.parent().context("Missing install directory")?;
         let suffix = env::consts::EXE_SUFFIX;
-        let runtime = if root.join("tuki-cli.json").is_file() {
+        // The bundled command shares desktop's runtime, without a standalone updater.
+        let desktop = root.ends_with("bin") && root.join("../app-update.yml").is_file();
+        let runtime = if desktop || root.join("tuki-cli.json").is_file() {
+            let root = if desktop {
+                root.parent().context("Missing desktop resources")?
+            } else {
+                root
+            };
             Self {
                 node: root.join(format!("runtime/node{suffix}")),
                 binary: root.join(format!("server/tuki-server{suffix}")),

@@ -1,0 +1,69 @@
+---
+import Base from "../layouts/Base.astro";
+import Header from "../layouts/Header.astro";
+import { platforms } from "../platforms";
+import "../downloads.css";
+
+const source = "https://github.com/celium-io/tuki";
+const revision = process.env.GITHUB_SHA || "main";
+const systems = Object.entries(platforms);
+const packages = { windows: "Windows installer", mac: "Disk image", linux: "AppImage" };
+const description = "Get Tuki for Windows, macOS and Linux. Includes the desktop app and the tuki command-line tool.";
+---
+<Base title="Download Tuki" description={description} appearance>
+  <Header />
+  <main class="download">
+    <h1>Download <span>Tuki</span></h1>
+    <p class="intro desktop">Includes the desktop app and the <strong>tuki</strong> command-line tool.</p>
+    <p class="intro cli">Run a Tuki host without installing the desktop app. <a href="https://docs.tuki.run/guides/headless">Setup guide</a></p>
+    <div class="switch" role="radiogroup" aria-label="Operating system">
+      {systems.map(([id, os]) =>
+        <label><input name="platform" type="radio" id={id} checked={id === "windows"} />
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={os.icon} /></svg>{os.label}
+        </label>
+      )}
+    </div>
+    <section aria-label="Installer">
+      {systems.map(([id, os]) => {
+        const windows = id === "windows";
+        const ext = windows ? "ps1" : "sh";
+        return <div class={id}>
+          <div class="package">
+            <div>
+              <h2>Tuki <span class="cli">Headless </span>for {os.label}</h2>
+              <p>{os.arch} · <span class="desktop">{packages[id as keyof typeof packages]}{id === "linux" && <> · <a data-platform="deb" href={source + "/releases"}>Download .deb</a></>}</span><span class="cli">Standalone CLI</span></p>
+            </div>
+            {["desktop", "cli"].map(kind =>
+              <a class={"primary " + kind} data-platform={id} href={source + "/releases"}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>
+                Download {kind === "desktop" ? os.format : ".zip"}
+              </a>
+            )}
+          </div>
+          <div class="command">
+            <div>
+              {windows ? "PowerShell" : "Terminal"}
+              <button hidden aria-live="polite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h12v12H9zM15 6V3H3v12h3"/></svg><span>Copy</span></button>
+            </div>
+            {["desktop", "cli"].map(kind =>
+              <code class={kind}><b>{windows ? "irm" : "curl"}</b>{windows ? " " : " -fsSL "}<em>https://tuki.run/{kind === "cli" ? "headless" : "install"}.{ext}</em> <i>|</i> <b>{windows ? "iex" : "sh"}</b></code>
+            )}
+          </div>
+          <div class="meta">
+            <span>This command runs a script from tuki.run.{!windows && <> Requires Python 3<span class="cli"> and unzip</span>.</>}</span>
+            <a href={source + "/blob/" + revision + "/apps/website/public/install." + ext}>View script on GitHub ↗</a>
+          </div>
+        </div>
+      })}
+      <div role="status"></div>
+    </section>
+    <div class="extras">
+      <label><input id="cli" type="checkbox" aria-label="Headless installation" /><span class="desktop">Installing on a server? Get headless Tuki →</span><span class="cli">← Desktop + CLI</span></label>
+      <span>Nightly preview · <a href="https://docs.tuki.run/nightly">Verify &amp; install ↗</a></span>
+    </div>
+    <p class="note">Nightly builds don’t have a verified publisher signature yet. <a href={source + "/releases"}>All releases ↗</a></p>
+  </main>
+  <script>
+    import "../downloads";
+  </script>
+</Base>

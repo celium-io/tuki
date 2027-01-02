@@ -81,6 +81,12 @@ fn install(profile: &Path, mut manage: impl FnMut(Action) -> Result<Value>) -> R
 
 pub fn run(action: Action, profile: &Path) -> Result<Value> {
     if action == Action::Install {
+        #[cfg(target_os = "linux")]
+        ensure!(
+            !env::var_os("APPDIR")
+                .is_some_and(|root| { env::current_exe().is_ok_and(|exe| exe.starts_with(root)) }),
+            "Install headless Tuki before registering a service. AppImage mounts are temporary."
+        );
         fs::create_dir_all(profile)?;
     }
     let profile = if profile.try_exists()? {

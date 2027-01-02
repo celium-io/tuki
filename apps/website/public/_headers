@@ -14,3 +14,11 @@
 /install.ps1
   Content-Type: text/plain; charset=utf-8
   Cache-Control: no-cache
+
+/headless.sh
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: no-cache
+
+/headless.ps1
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: no-cache

@@ -7,6 +7,7 @@ import {
   cpSync,
   mkdtempDisposableSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -47,7 +48,7 @@ const targets = {
 const require = createRequire(import.meta.url);
 const electronDist = join(dirname(require.resolve("electron/package.json")), "dist");
 const version = process.env.TUKI_VERSION || desktop.version;
-const { server, target } = release(version);
+const { server, program, target } = release(version);
 
 using stage = mkdtempDisposableSync(join(tmpdir(), "tuki-package-"));
 const app = join(stage.path, "app");
@@ -72,6 +73,7 @@ delete process.env.WIN_CSC_LINK;
 process.env.CSC_IDENTITY_AUTO_DISCOVERY = "false";
 // PRs use the same keyless signature as local previews. No signing secrets are used.
 if (process.platform === "darwin") process.env.CSC_FOR_PULL_REQUEST = "true";
+let linuxLauncher: string | undefined;
 const icon = resolve("src/main/tuki.png");
 await build({
   projectDir: app,
@@ -91,6 +93,7 @@ await build({
     publish: null,
     files: ["out/**/*", "package.json"],
     extraResources: [
+      { from: program, to: "bin/tuki" + exe },
       { from: server, to: "server/tuki-server" + exe },
       { from: resolve("../web/dist"), to: "web/dist" },
       { from: resolve("../web/host.ts"), to: "web/host.ts" },
@@ -119,9 +122,19 @@ await build({
         copyModules(dirname(require.resolve(whisper)), join(speech, "node_modules", whisper));
         cpSync(resolve("packaging/speech-notices"), speech, { recursive: true });
       }
+      if (process.platform === "linux") linuxLauncher = join(appOutDir, "tuki-desktop");
       if (!windows)
-        for (const file of ["server/tuki-server", "runtime/node"])
+        for (const file of ["bin/tuki", "server/tuki-server", "runtime/node"])
           chmodSync(join(resources, file), 0o755);
+    },
+    artifactBuildStarted() {
+      // electron-builder flips fuses after afterPack. Keep Electron at its original
+      // path until then, and install the wrapper once before either Linux target reads it.
+      if (!linuxLauncher) return;
+      renameSync(linuxLauncher, join(dirname(linuxLauncher), "tuki-electron"));
+      cpSync(resolve("packaging/linux-launcher.sh"), linuxLauncher);
+      chmodSync(linuxLauncher, 0o755);
+      linuxLauncher = undefined;
     },
     win: { icon: resolve("src/main/tuki.ico"), asarUnpack: "**/*.ico" },
     nsis: {

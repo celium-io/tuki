@@ -141,7 +141,8 @@ export function writeNotices(folder: string, target: string, desktop: boolean) {
       "normal",
       "-p",
       "tuki-server",
-      ...(desktop ? [] : ["-p", "tuki-cli"]),
+      "-p",
+      "tuki-cli",
     ]).split(/\r?\n/),
   );
   for (const crate of packages) {

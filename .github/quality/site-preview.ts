@@ -100,7 +100,7 @@ async function serveBuilt(site: "docs" | "website") {
     const rule = rules.at(-1);
     const header = line.trim().match(/^([^:]+):\s*(.*)$/);
     assert.ok(rule && header?.[1] && header[2] !== undefined, "Invalid _headers entry");
-    rule.headers[header[1]] = header[2];
+    rule.headers[header[1].toLowerCase()] = header[2];
   }
   const redirects =
     site === "website"
@@ -132,13 +132,17 @@ async function serveBuilt(site: "docs" | "website") {
     if (redirect) return response.writeHead(redirect.status, { location: redirect.location }).end();
     let file = resolve(dist, "." + (path === "/" ? "/index.html" : path));
     if (!file.startsWith(dist + sep)) return response.writeHead(403).end();
-    if (!extname(file)) file = resolve(file, "index.html");
+    if (!extname(file)) file = site === "website" ? file + ".html" : resolve(file, "index.html");
     const found = existsSync(file) && extname(file);
     const headers: Record<string, string> = {
       "content-type": types[extname(found ? file : ".html")] ?? "text/plain",
     };
     for (const { pattern, headers: list } of rules)
-      if (pattern === "/*" || (pattern.endsWith("/*") && path.startsWith(pattern.slice(0, -1))))
+      if (
+        pattern === path ||
+        pattern === "/*" ||
+        (pattern.endsWith("/*") && path.startsWith(pattern.slice(0, -1)))
+      )
         Object.assign(headers, list);
     let body = readFileSync(found ? file : resolve(dist, "404.html"));
     if (

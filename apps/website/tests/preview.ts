@@ -96,12 +96,13 @@ async function checkWebsite(browser: Browser, origin: string) {
       await page.locator("body").innerText(),
       /Explore lap data|Enlarge workspace|fictional agents|simulated lap data|pair a phone|watch apps/i,
     );
-    const menu = page.locator(".platforms");
-    await page.locator("summary").click();
-    assert.deepEqual(await menu.locator("a").allInnerTexts(), ["Windows", "macOS", "Linux"]);
-    assert.equal(await menu.locator("a svg:visible").count(), 3);
-    await page.keyboard.press("Escape");
-    assert.equal(await menu.isVisible(), false);
+    assert.equal(await page.locator("#downloads, .command, details").count(), 0);
+    assert.equal(
+      await page.locator("nav").getByRole("link", { name: "Download Tuki" }).getAttribute("href"),
+      "/downloads",
+    );
+    const other = page.getByRole("link", { name: "Other platforms" });
+    assert.equal(await other.getAttribute("href"), "/downloads");
     const bookmarks = page.getByRole("link", { name: "Bookmarks" });
     assert.ok(await bookmarks.isVisible());
     assert.equal(await bookmarks.getAttribute("href"), "https://docs.tuki.run/guides/bookmarks");
@@ -109,6 +110,18 @@ async function checkWebsite(browser: Browser, origin: string) {
     const box = await img.boundingBox();
     assert.ok(box && box.width >= Math.min(width * 0.8, 1000));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await other.click();
+    await page.getByRole("heading", { name: "Download Tuki", exact: true }).waitFor();
+    assert.equal(await page.locator(".switch svg:visible").count(), 3);
+    for (const radio of await page.getByRole("radio").all()) {
+      await radio.check();
+      for (const headless of [true, false]) {
+        await page.getByRole("checkbox").setChecked(headless);
+        assert.equal(await page.locator(".command:visible").count(), 1);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+    }
+    await page.goto(origin);
   }
   const theme = page.getByLabel("Theme");
   const background = () =>
@@ -160,9 +173,9 @@ async function checkDownloads(browser: Browser, origin: string) {
     ["Windows", "Download for Windows", windows],
     ["macOS", "Download for macOS", mac],
     ["Linux", "Download for Linux", linux],
-    ["Android", "View releases", deb],
-    ["iPad", "View releases", deb],
-    ["unknown", "View releases", deb],
+    ["Android", "Download Tuki", deb],
+    ["iPad", "Download Tuki", deb],
+    ["unknown", "Download Tuki", deb],
   ] as const) {
     const page = await browser.newPage({
       userAgent:
@@ -189,15 +202,22 @@ async function checkDownloads(browser: Browser, origin: string) {
     await page.route(releases + "/download/**", (route) => route.fulfill({ status: 204 }));
     await page.goto(origin);
     assert.equal(requests, 0);
-    const primary = page.getByRole("link", { name: expected });
-    assert.equal(await primary.getAttribute("href"), releases);
+    const primary = page.locator(".choices").getByRole("link", { name: expected });
+    assert.equal(await primary.getAttribute("href"), "/downloads");
     const target = page.waitForRequest(releases + "/download/**");
     if (file === deb) {
-      await page.getByRole("link", { name: "Downloads", exact: true }).click();
+      await primary.click();
+      await page.getByRole("radio", { name: "Linux" }).check();
       await page.getByRole("link", { name: /\.deb/ }).click();
     } else await primary.click();
     assert.equal((await target).url(), releases + "/download/v" + version + "/" + file);
     assert.equal(requests, 1);
+    if (file !== deb) await page.getByRole("link", { name: "Other platforms" }).click();
+    await page.locator(".command button:visible").waitFor();
+    assert.ok(
+      await page.getByRole("radio", { name: file === deb ? "Linux" : platform }).isChecked(),
+      platform,
+    );
     if (platform === "Windows") {
       await page.evaluate(
         () =>
@@ -209,14 +229,17 @@ async function checkDownloads(browser: Browser, origin: string) {
             },
           }) && undefined,
       );
-      for (const kind of ["Desktop app", "CLI"]) {
-        const isCli = kind === "CLI";
-        await page.getByRole("radio", { name: kind }).check();
-        assert.equal(await page.locator("[data-platform=deb]").isVisible(), !isCli);
+      for (const isCli of [false, true]) {
+        await page.getByRole("checkbox").setChecked(isCli);
         for (const [i, id] of ["windows", "mac", "linux"].entries()) {
-          const row = page.locator("#" + id);
+          await page.locator("#" + id).check();
+          assert.equal(
+            await page.locator("[data-platform=deb]").isVisible(),
+            !isCli && id === "linux",
+          );
+          const row = page.locator("." + id);
           const download = page.waitForRequest(releases + "/download/**");
-          await row.locator(".files a:visible").first().click();
+          await row.locator(".primary:visible").first().click();
           assert.equal(
             (await download).url(),
             releases + "/download/v" + version + "/" + (isCli ? cli[i] : [windows, mac, linux][i]),
@@ -224,11 +247,18 @@ async function checkDownloads(browser: Browser, origin: string) {
           await row.getByRole("button").click();
           const line = await page.locator("body").getAttribute("data-copied");
           assert.equal(line, await row.locator("code:visible").innerText());
-          assert.ok(
-            line && line.includes("https://tuki.run/install." + (id === "windows" ? "ps1" : "sh")),
+          const script = isCli ? "headless" : "install";
+          assert.equal(
+            line,
+            id === "windows"
+              ? `irm https://tuki.run/${script}.ps1 | iex`
+              : `curl -fsSL https://tuki.run/${script}.sh | sh`,
           );
-          commands.push(line);
-          assert.equal(line.includes(id === "windows" ? " -Cli" : " --cli"), isCli);
+          assert.match(
+            (await row.locator(".meta a").getAttribute("href")) ?? "",
+            /\/blob\/(main|[0-9a-f]{40})\/apps\/website\/public\/install\.(ps1|sh)$/,
+          );
+          commands.push(line!);
         }
       }
     }
@@ -237,6 +267,15 @@ async function checkDownloads(browser: Browser, origin: string) {
 
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
+  await page.goto(origin + "/downloads");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+  });
+  await page.locator(".command button:visible").click();
+  assert.equal(
+    await page.evaluate(() => window.getSelection()?.toString()),
+    await page.locator("code:visible").innerText(),
+  );
   for (const reply of [
     { status: 403 },
     { json: [{ ...nightly, immutable: false }] },
@@ -244,9 +283,9 @@ async function checkDownloads(browser: Browser, origin: string) {
     { json: [{ ...nightly, assets: assets.slice(1) }] },
   ]) {
     await page.route(api, (route) => route.fulfill(reply));
-    await page.goto(origin);
-    await page.locator("summary").click();
-    await page.locator(".platforms").getByRole("link", { name: "Windows" }).click();
+    await page.goto(origin + "/downloads");
+    await page.locator("#windows").check();
+    await page.locator(".primary:visible").click();
     assert.equal(
       await page.getByRole("status").first().getByRole("link").getAttribute("href"),
       releases,
@@ -256,16 +295,21 @@ async function checkDownloads(browser: Browser, origin: string) {
   await page.close();
   const plain = await browser.newPage({ javaScriptEnabled: false });
   await plain.goto(origin);
-  assert.equal(
-    await plain.getByRole("link", { name: "View releases" }).getAttribute("href"),
-    releases,
-  );
-  assert.equal(await plain.locator("button:visible").count(), 0);
   assert.ok(await plain.locator("picture img").isVisible());
-  await plain.getByRole("radio", { name: "CLI" }).check();
-  assert.equal(await plain.locator("code.cli:visible").count(), 3);
-  assert.equal(await plain.locator(".files a:visible").first().getAttribute("href"), releases);
+  await plain.locator(".primary").click();
+  await plain.getByRole("radio", { name: "macOS" }).check();
+  await plain.getByRole("checkbox").check();
+  assert.equal(await plain.locator("button:visible").count(), 0);
+  assert.equal(await plain.locator("code.cli:visible").innerText(), commands[4]);
+  assert.equal(await plain.locator(".primary:visible").getAttribute("href"), releases);
   await plain.close();
+  for (const path of ["install.ps1", "install.sh", "headless.ps1", "headless.sh"]) {
+    const response = await fetch(origin + "/" + path);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "text/plain; charset=utf-8");
+    assert.equal(response.headers.get("cache-control"), "no-cache");
+    assert.equal(await response.text(), readFileSync(resolve("apps/website/dist", path), "utf8"));
+  }
   checkInstallers(commands, version);
 }
 
@@ -283,7 +327,7 @@ function checkInstallers(commands: string[], version: string) {
       release,
     ]),
   );
-  for (const name of ["install.ps1", "install.sh"])
+  for (const name of ["install.ps1", "install.sh", "headless.sh", "headless.ps1"])
     copyFileSync(resolve("apps/website/dist", name), join(cwd, name));
   const windows = process.platform === "win32";
   const archive = (exe: string) => {
@@ -313,15 +357,16 @@ function checkInstallers(commands: string[], version: string) {
         execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(),
         "../../../bin/bash.exe",
       )
-    : "sh";
+    : "bash";
   put("uname", '#!/bin/sh\necho "$OS_NAME"\n');
   put(
     "curl",
     `#!/bin/sh
 set -eu
-if [ "$2" = https://tuki.run/install.sh ]; then
+if [ "$2" = https://tuki.run/install.sh ] || [ "$2" = https://tuki.run/headless.sh ]; then
   if [ "$SCENARIO" = offline ]; then exit 22; fi
-  cat install.sh
+  if [ "$SCENARIO" = partial ]; then sed '$d' install.sh; exit 22; fi
+  cat "$(basename "$2")"
   exit
 fi
 if [ "$SCENARIO" = race ]; then
@@ -336,13 +381,22 @@ case "$3" in
 esac
 `,
   );
-  put("ditto", '#!/bin/sh\nmkdir -p "$4/Tuki.app" && cp "$3" "$4/Tuki.app/sample"\n');
+  put(
+    "ditto",
+    '#!/bin/sh\nmkdir -p "$4/Tuki.app/Contents/Resources/bin" && cp "$3" "$4/Tuki.app/Contents/Resources/bin/tuki" && chmod +x "$4/Tuki.app/Contents/Resources/bin/tuki"\n',
+  );
   if (windows) put("shasum", "#!/bin/sh\nsha256sum\n");
   if (process.platform === "darwin") put("sha256sum", "#!/bin/sh\nshasum -a 256\n");
   if (windows) put("python3", '#!/bin/sh\nexec python "$@"\n');
   archive("");
   for (const [i, system, platform, suffix, output] of [
-    [1, "Darwin arm64", "darwin-arm64", "mac-arm64.zip", "Applications/Tuki.app/sample"],
+    [
+      1,
+      "Darwin arm64",
+      "darwin-arm64",
+      "mac-arm64.zip",
+      "Applications/Tuki.app/Contents/Resources/bin/tuki",
+    ],
     [2, "Linux x86_64", "linux-x64", "linux-x86_64.AppImage", ".local/bin/tuki-desktop"],
   ] as const) {
     for (const cli of [false, true]) {
@@ -350,10 +404,10 @@ esac
       const home = platform + (cli ? "-cli" : "");
       mkdirSync(join(cwd, home));
       const target = join(cwd, home, cli ? ".local/bin/tuki" : output);
-      const run = (scenario = "") =>
+      const run = (scenario = "", line = commands[i + (cli ? 3 : 0)]) =>
         spawnSync(
           shell,
-          ["-c", `export PATH="$PWD:$PATH" HOME="$PWD/${home}"; ${commands[i + (cli ? 3 : 0)]}`],
+          ["-c", `set -o pipefail; export PATH="$PWD:$PATH" HOME="$PWD/${home}"; ${line}`],
           { cwd, env: { ...process.env, OS_NAME: system, SCENARIO: scenario }, encoding: "utf8" },
         );
       fixture(name, cli, true);
@@ -362,6 +416,8 @@ esac
       fixture(name, cli);
       if (!cli && platform === "linux-x64") {
         assert.equal(run("offline").status, 22);
+        assert.notEqual(run("partial").status, 0);
+        assert.ok(!existsSync(target));
         const concurrent = run("race");
         assert.notEqual(concurrent.status, 0);
         assert.equal(readFileSync(target, "utf8").trim(), "existing");
@@ -370,6 +426,18 @@ esac
       const result = run();
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(target, "utf8"), "fixture");
+      assert.ok(existsSync(join(cwd, home, ".local/bin/tuki")), home);
+      if (cli) {
+        for (const flag of ["--headless", "--cli"]) {
+          assert.match(run("", "sh install.sh " + flag).stderr, /already exists/);
+        }
+      } else if (platform === "linux-x64") {
+        writeFileSync(target, '#!/bin/sh\nprintf "%s\\n" "$@"\n');
+        assert.equal(
+          run("", '"$HOME/.local/bin/tuki" doctor "two words"').stdout.trim(),
+          "--cli\ndoctor\ntwo words",
+        );
+      }
       assert.match(run().stderr, /already exists/);
     }
   }
@@ -382,9 +450,10 @@ $ErrorActionPreference = 'Stop'
 $env:LOCALAPPDATA = $env:TEMP = (Get-Location).Path
 $env:PROCESSOR_ARCHITECTURE = "AMD64"
 $env:PROCESSOR_ARCHITEW6432 = ""
-function Invoke-RestMethod { Get-Content releases -Raw | ConvertFrom-Json }
-Remove-Item Alias:iwr -ErrorAction Ignore
-function iwr($Uri, $OutFile, [switch]$UseBasicParsing) { Copy-Item install.ps1 $OutFile }
+function Invoke-RestMethod($Uri) {
+  if ($Uri -like 'https://tuki.run/*') { return Get-Content -LiteralPath (Split-Path $Uri -Leaf) -Raw }
+  Get-Content releases -Raw | ConvertFrom-Json
+}
 function Invoke-WebRequest($Uri, $OutFile, [switch]$UseBasicParsing) {
   Copy-Item -LiteralPath (Split-Path $Uri -Leaf) -Destination $OutFile
 }
@@ -410,6 +479,8 @@ function Start-Process($FilePath,[switch]$PassThru) {
   put("SHA256SUMS", desktopSum + readFileSync(sums, "utf8"));
   const result = run(commands[0] + "\n" + commands[3]);
   assert.equal(result.status, 0, result.stderr);
+  for (const flag of ["-Headless", "-Cli"])
+    assert.match(run("& ./install.ps1 " + flag).stderr, /already exists/);
   for (const file of ["launched", "Programs/Tuki CLI/tuki.exe"])
     assert.equal(readFileSync(join(cwd, file), "utf8"), "fixture");
 }

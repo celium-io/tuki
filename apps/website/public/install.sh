@@ -1,5 +1,7 @@
 #!/bin/sh
 # Install a new desktop or CLI nightly for this user. Never replace an existing install.
+# Parse the entire installer before running a streamed download.
+(
 set -eu
 
 fail() { echo "$*" >&2; exit 1; }
@@ -7,8 +9,8 @@ fail() { echo "$*" >&2; exit 1; }
 install_tuki() {
   case "$#:${1-}" in
     0:) kind=desktop ;;
-    1:--cli) kind=cli ;;
-    *) fail "Usage: sh install.sh [--cli]" ;;
+    1:--headless|1:--cli) kind=cli ;;
+    *) fail "Usage: sh install.sh [--headless]" ;;
   esac
   case "$(uname -sm)" in
     'Linux x86_64') platform=linux-x64 ;;
@@ -27,7 +29,7 @@ install_tuki() {
     fi
   done
 
-  command -v python3 >/dev/null || fail "Install Python 3 or use https://tuki.run/#downloads"
+  command -v python3 >/dev/null || fail "Install Python 3 or use https://tuki.run/downloads"
   staging="$HOME"
   if [ "$kind:$platform" = desktop:linux-x64 ]; then
     # Publish the verified AppImage with a hard link on the destination filesystem.
@@ -92,12 +94,23 @@ else:
       ;;
   esac
   echo "Installed $command"
+  if [ "$kind" = desktop ]; then
+    mkdir -p "$bin"
+    if [ -e "$bin/tuki" ] || [ -L "$bin/tuki" ]; then
+      echo "Keeping your existing $bin/tuki."
+    elif [ "$platform" = linux-x64 ]; then
+      printf '%s\n' '#!/bin/sh' 'exec "$HOME/.local/bin/tuki-desktop" --cli "$@"' > "$work/tuki"
+      chmod +x "$work/tuki"
+      python3 -I -c 'import os, sys; os.link(sys.argv[1], sys.argv[2])' "$work/tuki" "$bin/tuki"
+    elif [ -f "$target/Contents/Resources/bin/tuki" ]; then
+      ln -s "$target/Contents/Resources/bin/tuki" "$bin/tuki"
+    fi
+  fi
   case ":$PATH:" in
     *":$bin:"*) ;;
-    *) if [ "$command" != "$HOME/Applications/Tuki.app" ]; then
-         echo 'Add this to your shell profile: export PATH="$HOME/.local/bin:$PATH"'
-       fi ;;
+    *) echo 'Add this to your shell profile: export PATH="$HOME/.local/bin:$PATH"' ;;
   esac
 }
 
 install_tuki "$@"
+)

@@ -29,6 +29,8 @@ Run these from the repository root with the [isolated environment](../../DEVELOP
 - [service.rs](src/service.rs) registers login startup. [update.rs](src/update.rs) checks the archive and swaps the stopped installation. The previous components stay in a backup directory.
 - [package.ts](package.ts) uses the [shared release steps](../../libs/packaging/README.md) to package matching binaries, Node, npm, web assets and third-party notices. Keep the notices under `runtime/` so the CLI updater replaces them with the bundled dependencies. Build natively on each supported platform with tar on Windows or zip and unzip on Unix. Set `TUKI_VERSION` to stamp a preview.
 
+Desktop ships the same executable in its resources under `bin/`. It shares the server, Node and web files one directory up. Update the app as a unit. Only the standalone ZIP owns a CLI update manifest. The [desktop package check](../desktop/packaging/smoke.ts) exercises both runtime discovery and update refusal.
+
 ## Rules and pitfalls
 
 - Release a Unix test lock explicitly before checking that another operation can proceed. Closing one descriptor can leave the lock held through a duplicate. The [service test](src/service/tests.rs) retains a copy and requires immediate installation eligibility after unlocking.

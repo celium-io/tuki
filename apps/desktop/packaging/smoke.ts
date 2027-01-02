@@ -133,6 +133,7 @@ if (process.platform === "linux" && !process.argv[2]) {
   );
   const pkg = join(cwd, "deb");
   execFileSync("dpkg-deb", ["--raw-extract", deb, pkg]);
+  assert.ok(existsSync(join(pkg, "opt/Tuki/resources/bin/tuki")));
   const control = readFileSync(join(pkg, "DEBIAN/control"), "utf8");
   assert.match(control, /^Package: tuki$/m);
   assert.match(control, /^Depends: .*libasound2t64\s*\|\s*libasound2(?:,|$)/m);
@@ -187,6 +188,27 @@ const run = (file: string, ...args: string[]) =>
     encoding: "utf8",
     timeout: 30000,
   }).trim();
+const cli = "bin/tuki" + platform.exe;
+const bundleVersion = process.env.TUKI_VERSION || desktop.version;
+assert.equal(run(cli, "--version"), "tuki " + bundleVersion);
+const doctor = JSON.parse(run(cli, "doctor", "--json"));
+assert.equal(doctor.version, bundleVersion);
+assert.equal(doctor.runtime, true);
+assert.equal(doctor.web, true);
+const update = spawnSync(join(resources, cli), ["update", "--recover"], {
+  env,
+  cwd,
+  encoding: "utf8",
+});
+assert.notEqual(update.status, 0);
+assert.match(update.stderr, /Update the bundled CLI with Tuki desktop/);
+if (process.platform === "linux") {
+  assert.equal(run("../tuki-desktop", "--cli", "--version"), "tuki " + bundleVersion);
+  assert.equal(
+    run("../tuki-desktop", "--no-sandbox", "--cli", "--version"),
+    "tuki " + bundleVersion,
+  );
+}
 const npm = (...args: string[]) =>
   run(node, join(resources, "runtime/node_modules/npm/bin/npm-cli.js"), ...args);
 assert.match(readFileSync(join(resources, "LICENSE"), "utf8"), /Apache License/);
