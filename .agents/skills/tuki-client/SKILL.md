@@ -330,7 +330,9 @@ A queued prompt can start in the same patch that finishes the previous reply. Re
 
 ## Keep React updates local
 
-An agent can append to the same reply after a tool starts. Use the server's `streamingFrom` position, including when the prompt is outside the phone's page or work resumes without a prompt. In the [streaming journey](../../../e2e/conversations/streaming.spec.ts), hold the last chunk across a tool call and reload, then check the final text once. Use **Tokens** for tests that need to see an unfinished code block. Check that the mode explanation wraps at 320 pixels in the [phone stories](../../../libs/client/src/phone/PhoneView.stories.tsx).
+An agent can append to the same reply after a tool starts. Use the server's `streamingFrom` position, including when the prompt is outside the phone's page or work resumes without a prompt. In the [streaming journey](../../../e2e/conversations/streaming.spec.ts), hold the last chunk across a tool call and reload, then check the final text once. Use **Tokens** for tests that need to see an unfinished code block.
+
+When changing **Thread options**, run all [phone stories](../../../libs/client/src/phone/PhoneView.stories.tsx) on Windows and macOS. Checking only the menu and watch stories missed the same menu in **Speaking**. Verify that the explanation wraps at 320 pixels and **Stop reading** stays available alongside the selected streaming mode.
 
 The [approval](../../../e2e/conversations/display.spec.ts), [browser stop](../../../e2e/browser/agent-pages.spec.ts) and [steering](../../../e2e/conversations/steering.spec.ts) tests once waited for progress text that the scripted agent never finished. When a test waits for a paragraph before acting, send the blank line that ends it. In the approval test, split the blank line across the decision. Check that the approval works while text is buffered, the completed paragraph appears before the turn ends and the remaining text appears once after stopping and reloading.
 

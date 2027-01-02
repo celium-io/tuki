@@ -1104,6 +1104,7 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-phone--watch-pending":
       return expect(page.getByRole("button", { name: /Watch and widgets/ })).toBeDisabled();
     case "workspace-phone--speaking":
+      await expect(button("Paragraphs")).toHaveAttribute("aria-pressed", "true");
       return expect(button("Stop reading")).toBeEnabled();
     case "workspace-phone--watch-failure":
       return expect(alert).toContainText("Could not update watch access");
