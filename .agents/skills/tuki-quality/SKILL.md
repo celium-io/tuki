@@ -367,6 +367,8 @@ Pinning an empty composer once failed because a metadata update could only chang
 
 The second window in [sidebar ordering](../../../e2e/conversations/sidebar-order.spec.ts) uses the [trusted test renderer](../../../e2e/fixtures/scripted-workspace.ts). Building only desktop and web left it showing the previous order and missing the new controls. Run `moon run e2e:run -- sidebar-order.spec.ts` so all three rebuild. Check the moved item in both windows and collapse a group in only one.
 
+In [saved views](../../../libs/client/src/model/savedFilter.test.ts), search and saved filters must match the same conversation. Separate family checks once showed an unrelated side chat. Remove a label during Match any and verify the entire filter stops matching. Inspect the [paired patch](../../../apps/server/tests/integration/conversations/sidebar.test.ts) and check that only the host can repair the saved view.
+
 ### Sidebar project actions
 
 - Expand only the idle label to avoid overlapping actions. Check positions across focus in the [navigation story](../../../libs/client/src/app/Navigation.stories.tsx), first click from outside in the [resources journey](../../../e2e/conversations/resources.spec.ts), and folding and context menus in the [desktop thread tests](../../../apps/desktop/tests/conversations/threads.spec.ts).

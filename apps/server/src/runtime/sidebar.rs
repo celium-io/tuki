@@ -38,7 +38,50 @@ pub(super) fn validate(layout: &SidebarLayout) -> Result<()> {
             return Err("Use a unique group name of 1 to 64 characters.".into());
         }
     }
+    if layout.views.len() > 64 {
+        return Err("Use up to 64 saved views.".into());
+    }
+    names.clear();
+    for view in &layout.views {
+        let f = &view.filter;
+        uuid::Uuid::parse_str(&view.id)?;
+        if !ids.insert(&view.id)
+            || !distinct(&f.projects)
+            || !distinct(&f.groups)
+            || !distinct(&f.labels)
+            || f.projects.len() > 256
+            || f.groups.len() > 64
+            || f.labels.len() > 256
+        {
+            return Err("Invalid saved view.".into());
+        }
+        if f.name.trim() != f.name
+            || f.name.is_empty()
+            || f.name.chars().any(char::is_control)
+            || f.name.encode_utf16().count() > 64
+            || !names.insert(f.name.to_lowercase())
+        {
+            return Err("Use a unique view name of 1 to 64 characters.".into());
+        }
+    }
     Ok(())
+}
+
+fn filter_available(
+    filter: &tuki_protocol::SidebarFilter,
+    projects: &[String],
+    groups: &[tuki_protocol::SidebarGroup],
+    labels: &[tuki_protocol::ThreadLabel],
+) -> bool {
+    filter.projects.iter().all(|id| projects.contains(id))
+        && filter
+            .groups
+            .iter()
+            .all(|id| groups.iter().any(|g| &g.id == id))
+        && filter
+            .labels
+            .iter()
+            .all(|id| labels.iter().any(|l| &l.id == id))
 }
 
 fn check_order(ids: &[String], expected: impl Iterator<Item = String>) -> Result<()> {
@@ -89,6 +132,12 @@ impl Data {
             group.projects.retain(|id| visible.contains(id));
             !phone || !group.projects.is_empty()
         });
+        if phone && !layout.views.is_empty() {
+            let labels = self.labels().unwrap_or_default();
+            layout
+                .views
+                .retain(|v| filter_available(&v.filter, &projects, &layout.groups, &labels));
+        }
         layout.projects = projects;
         layout
     }
@@ -154,6 +203,36 @@ impl Data {
         }
         let mut fields = Vec::new();
         match change {
+            SidebarChange::SaveView { id, mut filter } => {
+                let projects: Vec<_> = self
+                    .visible_projects(|_| false)
+                    .1
+                    .into_iter()
+                    .filter(|p| p.primary)
+                    .filter_map(|p| p.id.clone())
+                    .collect();
+                if !filter_available(&filter, &projects, &layout.groups, &self.labels()?) {
+                    return Err("A filter is no longer available. Review the saved view.".into());
+                }
+                filter.name = filter.name.trim().to_owned();
+                if let Some(id) = id {
+                    layout
+                        .views
+                        .iter_mut()
+                        .find(|v| v.id == id)
+                        .ok_or(STALE)?
+                        .filter = filter;
+                } else {
+                    layout
+                        .views
+                        .push(tuki_protocol::SidebarView { id: uuid(), filter });
+                }
+            }
+            SidebarChange::DeleteView { id } => {
+                let index = layout.views.iter().position(|v| v.id == id).ok_or(STALE)?;
+                layout.views.remove(index);
+            }
+
             SidebarChange::CreateGroup { name } => {
                 layout.groups.push(tuki_protocol::SidebarGroup {
                     id: uuid(),

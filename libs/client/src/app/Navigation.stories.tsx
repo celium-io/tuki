@@ -353,7 +353,7 @@ export const ProjectGroups = meta.story({
     });
   },
   play: async ({ mount, userEvent }) => {
-    const layout = { revision: "one", projects: ["atlas", "garden"], groups: [] };
+    const layout = { revision: "one", projects: ["atlas", "garden"], groups: [], views: [] };
     const parent = { ...thread, pinned: true };
     const reply = { ...parent, id: "reply", parentId: parent.id };
     const projects = [

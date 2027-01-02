@@ -165,6 +165,8 @@ pub struct SidebarLayout {
     pub revision: String,
     #[serde(default)]
     pub groups: Vec<SidebarGroup>,
+    #[serde(default)]
+    pub views: Vec<SidebarView>,
     pub projects: Vec<String>,
 }
 
@@ -176,6 +178,14 @@ pub struct SidebarLayout {
     deny_unknown_fields
 )]
 pub enum SidebarChange {
+    SaveView {
+        #[serde(deserialize_with = "Option::deserialize")]
+        id: Option<String>,
+        filter: SidebarFilter,
+    },
+    DeleteView {
+        id: String,
+    },
     CreateGroup {
         name: String,
     },
@@ -209,4 +219,32 @@ pub struct SidebarGroup {
     pub id: String,
     pub name: String,
     pub projects: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SidebarView {
+    pub id: String,
+    pub filter: SidebarFilter,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SidebarFilter {
+    pub name: String,
+    pub projects: Vec<String>,
+    pub groups: Vec<String>,
+    pub labels: Vec<String>,
+    pub match_any: bool,
+    pub pinned_only: bool,
+    pub status: SidebarStatus,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum SidebarStatus {
+    All,
+    Active,
+    Snoozed,
+    Settled,
 }

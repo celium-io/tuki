@@ -4,7 +4,8 @@ import {
   type History,
   type HistoryRow,
 } from "../model/automationHistory";
-import { failed, needsAttention, waitingWorkflows } from "../model/attention";
+import { filterFamily } from "../model/savedFilter";
+import { failed, needsAttention, waitingGate, waitingWorkflows } from "../model/attention";
 import { MarkAllRead, ThreadList, openWorkflowApproval } from "./AttentionList";
 import { FileItems } from "../workspace/FileActions";
 import type { BookmarkMenu } from "./useBookmarks";
@@ -14,6 +15,7 @@ import type { Action } from "./Palette";
 import { actionList } from "./commands";
 import { chatActions } from "../chat/store";
 import { threadUpdated, hasDraft } from "../model/model";
+import { SavedViews, useSavedView, ViewSelect } from "./SavedViews";
 import { ArrangeSidebar } from "./ArrangeSidebar";
 import { orderPins } from "../model/sidebarOrder";
 import { sidebarThreads } from "./sidebarThreads";
@@ -27,6 +29,7 @@ import { useAgents, useProviderName } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
 import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  ListFilter,
   ArrowUpDown,
   Bookmark,
   Globe,
@@ -708,7 +711,9 @@ export const Sidebar = memo(function Sidebar({
   const { newScratch, newThread } = useChatActions();
   const dictations = useStore(dictationReviews(host).store);
   const selectedThread = useChats((s) => s.selected);
-  const layout = useChats((s) => s.sidebar);
+  const saved = useSavedView();
+  const { layout } = saved;
+  const [editingViews, setEditingViews] = useState(false);
   const canArrange = useChats((s) => s.canArrange);
   const [closedGroups, setClosedGroups] = useState<string[]>([]);
   const [arranging, setArranging] = useState(false);
@@ -732,8 +737,8 @@ export const Sidebar = memo(function Sidebar({
   const children = useMemo(() => sideChatsByParent(threads), [threads]);
   const labels = useMemo(() => sideChatLabels(Object.entries(threads)), [threads]);
   const current = threads[selectedThread]?.sideChat ? selectedThread : activeSide;
-  function renderRow({ thread, depth, label }: HistoryRow) {
-    const chats = children.get(thread.id);
+  function renderRow({ thread, depth, label }: HistoryRow, visibleChildren = children) {
+    const chats = visibleChildren.get(thread.id);
     const parent = (
       <ThreadItem
         key={thread.id}
@@ -903,15 +908,33 @@ export const Sidebar = memo(function Sidebar({
     const flat = group === "settled" || group === "snoozed";
     const grouped = group !== "active";
     const memberships = grouped ? [] : (layout?.groups ?? []);
+    const filtered = !grouped && !!saved.id;
+    const visibleChildren = filtered ? new Map<string, Thread[]>() : children;
     const entries = Array.from(groups);
+    if (filtered) {
+      for (const [position, [id, project]] of entries.entries()) {
+        const items = project.items.filter((t) => {
+          const shown = filterFamily(t, children.get(t.id), (c) =>
+            saved.matches?.(c, id, section(t)),
+          );
+          if (shown?.length) visibleChildren.set(t.id, shown);
+          return !!shown;
+        });
+        // Keep the complete project intact for Arrange and compact views.
+        entries[position] = [id, { ...project, items }];
+      }
+    }
     const sections: ((typeof entries)[number] | import("@tuki/protocol").SidebarGroup)[] = [];
-    if (!memberships.length) sections.push(...entries);
+    const visibleEntries = filtered
+      ? entries.filter(([id, p]) => p.items.length || projectFlows.get(id)?.some(waitingGate))
+      : entries;
+    if (!memberships.length) sections.push(...visibleEntries);
     else {
       const owners = new Map(
         memberships.flatMap((g) => g.projects.map((id) => [id, g.id] as const)),
       );
       const members = new Map<string, typeof entries>();
-      for (const entry of entries) {
+      for (const entry of visibleEntries) {
         const owner = owners.get(entry[0]);
         if (!owner) sections.push(entry);
         else {
@@ -966,7 +989,7 @@ export const Sidebar = memo(function Sidebar({
             );
           }
           const [id, { root, title, items }] = entry;
-          const rows = flat ? [] : items.filter((t) => section(t) === group);
+          const rows = flat ? [] : filtered ? items : items.filter((t) => section(t) === group);
           if (!grouped) orderPins(rows, (t) => t.parentId ?? "");
           const sleep = snoozes?.[id];
           const sleeping = sleep?.type === "snoozed";
@@ -1165,22 +1188,29 @@ export const Sidebar = memo(function Sidebar({
                   {automationHistory(
                     nestedThreads(rows),
                     index,
-                    grouped ? undefined : projectFlows.get(id),
+                    grouped
+                      ? undefined
+                      : filtered
+                        ? projectFlows
+                            .get(id)
+                            ?.filter(waitingGate)
+                            .map((flow) => ({ ...flow, runs: flow.runs.slice(0, 1) }))
+                        : projectFlows.get(id),
                   ).map((item) =>
                     "runs" in item ? (
                       <RunHistory
                         key={item.key}
                         history={item}
-                        sideChats={children}
+                        sideChats={visibleChildren}
                         gates={gates}
                         selected={
                           sideChatParent(threads, threads[selectedThread])?.id ?? selectedThread
                         }
                         activeSide={current}
-                        render={renderRow}
+                        render={(row) => renderRow(row, visibleChildren)}
                       />
                     ) : (
-                      renderRow(item)
+                      renderRow(item, visibleChildren)
                     ),
                   )}
                 </DisclosureBody>
@@ -1198,7 +1228,14 @@ export const Sidebar = memo(function Sidebar({
                 </Fragment>
               ),
           )}
-        {!grouped && <LinkedProjects />}
+        {!grouped && !filtered && <LinkedProjects />}
+        {filtered && !visibleEntries.length && (
+          <p className="empty-hint">
+            {saved.matches
+              ? "No matching threads"
+              : "View unavailable. Choose another view or review its filters."}
+          </p>
+        )}
         {group === "archived" && !list.some((t) => t.archived) && (
           <p className="empty-hint">No archived threads</p>
         )}
@@ -1222,6 +1259,9 @@ export const Sidebar = memo(function Sidebar({
         else onClose?.();
       }}
     >
+      {editingViews && layout?.views && host.platform.capabilities.manageHost && (
+        <SavedViews layout={layout} close={() => setEditingViews(false)} select={saved.select} />
+      )}
       {arranging && canArrange && layout && (
         <ArrangeSidebar
           layout={layout}
@@ -1283,6 +1323,9 @@ export const Sidebar = memo(function Sidebar({
       </div>
       <div className="projects-head">
         <span>Projects</span>
+        {layout?.views && host.platform.capabilities.manageHost && (
+          <IconButton icon={ListFilter} title="Saved views" run={() => setEditingViews(true)} />
+        )}
         {canArrange && (
           <IconButton icon={ArrowUpDown} title="Arrange sidebar" run={() => setArranging(true)} />
         )}
@@ -1292,6 +1335,7 @@ export const Sidebar = memo(function Sidebar({
           <IconButton icon={FolderOpen} title="Open project" run={onOpenProject} />
         )}
       </div>
+      <ViewSelect saved={saved} />
       {projectList("active", "Projects")}
       <div className="archive-section">
         {(

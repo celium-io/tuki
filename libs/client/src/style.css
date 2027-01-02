@@ -515,7 +515,7 @@ kbd {
   text-align: center;
 }
 .sidebar:has(> .sidebar-search)
-  > :is(.shortcuts, .projects-head, .project-list, .archive-section, .sidebar-foot) {
+  > :is(.shortcuts, .projects-head, .saved-choice, .project-list, .archive-section, .sidebar-foot) {
   display: none;
 }
 .sidebar .sidebar-search {

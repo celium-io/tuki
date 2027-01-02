@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { expect, within, fireEvent } from "storybook/test";
+import { SavedViews, ViewSelect } from "./SavedViews";
+import { expect, within, fireEvent, fn } from "storybook/test";
 import preview from "../../.storybook/preview";
-import { setupWorkspace, workspaceFrame, thread, noop } from "../../.storybook/workspace";
+import { setupWorkspace, workspaceFrame, thread, noop, request } from "../../.storybook/workspace";
 import { useChats } from "../chat/store";
 import { usePreferences } from "../preferences/store";
 import { LabelSettings } from "../preferences/LabelSettings";
@@ -74,7 +75,51 @@ function Filters() {
 }
 export const Filter = meta.story({
   render: () => <Filters />,
-  play: async ({ canvas }) => {
+  play: async ({ mount, userEvent }) => {
+    const filter = {
+      name: "Builds",
+      projects: [],
+      groups: [],
+      labels: ["build"],
+      status: "active" as const,
+      matchAny: false,
+      pinnedOnly: false,
+    };
+    const layout = {
+      revision: "one",
+      projects: [],
+      groups: [],
+      views: [{ id: "builds", filter }],
+    };
+    await mount(<SavedViews layout={layout} close={noop} select={noop} />);
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "Saved views" }),
+    );
+    await userEvent.click(dialog.getByRole("button", { name: "Edit Builds" }));
+    await expect(dialog.getByRole("checkbox", { name: "CI" })).toBeChecked();
+    await userEvent.click(dialog.getByRole("checkbox", { name: "Audit" }));
+    await userEvent.click(dialog.getByRole("checkbox", { name: "Match any label" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Save view" }));
+    await expect(await dialog.findByText("New view")).toBeVisible();
+    const select = fn();
+    const chooser = await mount(
+      <ViewSelect saved={{ layout, id: "", select, active: undefined, matches: undefined }} />,
+    );
+    await userEvent.selectOptions(
+      chooser.getByRole("combobox", { name: "Sidebar view" }),
+      "builds",
+    );
+    const canvas = await mount(<Filters />);
+    await expect(request).toHaveBeenCalledWith({
+      type: "changeSidebar",
+      revision: "one",
+      change: {
+        type: "saveView",
+        id: "builds",
+        filter: { ...filter, labels: ["build", "review"], matchAny: true },
+      },
+    });
+    await expect(select).toHaveBeenCalledWith("builds");
     await fireEvent.click(canvas.getByRole("button", { name: "Labels" }));
     await fireEvent.click(canvas.getByRole("button", { name: "Audit" }));
     await expect(canvas.getByRole("button", { name: /Audit/ })).toHaveAttribute(
