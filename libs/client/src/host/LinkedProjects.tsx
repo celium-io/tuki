@@ -86,7 +86,7 @@ const HostProjects = memo(function HostProjects({
     : switcher?.home.platform.capabilities.manageHost
       ? "This computer"
       : "Original host";
-  function threadRow(id: string, t: HostThread, project: string, title: string) {
+  function threadRow(id: string, t: HostThread, project: string, title: string, parent?: string) {
     const label = t.archived
       ? "Archived"
       : connected && t.waiting
@@ -106,7 +106,7 @@ const HostProjects = memo(function HostProjects({
         className="linked-thread"
         aria-description={host.name + " · " + project}
         key={id}
-        onClick={() => switcher.open(hostId, id)}
+        onClick={() => switcher.open(hostId, id, parent)}
       >
         <bdi title={t.title}>
           {t.sideChat && "Side chat · "}
@@ -167,7 +167,7 @@ const HostProjects = memo(function HostProjects({
                   count={chats.length}
                   current={search}
                 >
-                  {chats.map((chat) => threadRow(chat.id, chat, project, title))}
+                  {chats.map((chat) => threadRow(chat.id, chat, project, title, id))}
                 </SideChatGroup>
               );
             })}

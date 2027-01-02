@@ -194,7 +194,7 @@ export function App() {
     };
   }, [home, notifications]);
   const workspace = (
-    <HostSwitcher>
+    <HostSwitcher sidePanels>
       <WorkspaceAccess>
         <ConnectedWorkspace terminalHost={terminalHost} showTerminal={setPanel} />
       </WorkspaceAccess>

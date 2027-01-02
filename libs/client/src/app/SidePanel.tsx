@@ -1,3 +1,4 @@
+import { useSwitcher } from "../host/HostSwitcher";
 import { sideChatParent } from "../model/sideChats";
 import { recoverable } from "../host/recovery";
 import { revealTab } from "../revealTab";
@@ -130,8 +131,14 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
   const profiler = usePreferences((s) => s.labThreadProfiler);
   const storageKey = hostKey(host, "panelTabs");
   const desktop = host.platform.panelStorage === "local";
+  const initialSide = useSwitcher()?.initialSide;
   const [savedLayouts, setLayouts] = useState(() => {
     const restored = restoreLayouts(storageKey, desktop);
+    // Verify the parent link again in the destination snapshot.
+    if (initialSide && sideChatParent(threads, threads[initialSide])?.id === selected) {
+      restored[selected] = openTab(restored[selected] ?? empty, initialSide);
+      return restored;
+    }
     // A linked alert can mount a compact workspace with tabs saved at full
     // width. Keep its tabs but do not cover the destination conversation.
     if (startInChat && Object.hasOwn(restored, selected))
