@@ -1,3 +1,4 @@
+import { findCommand, runCommand } from "../fixtures/desktop-window.ts";
 import { type Page, expect } from "@playwright/test";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,9 +13,8 @@ const saved = (page: Page) => row(page, /^Saved/);
 const button = (page: Page, name: string) => saved(page).getByRole("button", { name, exact: true });
 
 async function browse(page: Page) {
-  await page.getByRole("button", { name: "Thread menu" }).click();
-  await expect(page.getByRole("menuitem", { name: "Disconnect agent" })).toBeEnabled();
-  await page.getByRole("menuitem", { name: "Browse agent sessions" }).click();
+  await expect(await findCommand(page, "Disconnect agent")).toBeEnabled();
+  await runCommand(page, "Browse agent sessions");
 }
 
 for (const version of ["v1", "v2"]) {

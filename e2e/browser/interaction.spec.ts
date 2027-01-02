@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { peer } from "@tuki/testing/paths";
-import { resizeWorkspaceWindow } from "../fixtures/desktop-window.ts";
+import { resizeWorkspaceWindow, runCommand } from "../fixtures/desktop-window.ts";
 import { test as base } from "../fixtures/scripted-workspace.ts";
 
 const test = base.extend<{ site: { url: string; events: string[] } }>({
@@ -100,8 +100,7 @@ test("menus and settings hide only the native view", async ({ workspace, site })
     ["Session setup", "Session setup"],
     ["Agent account", "Claude Code account"],
   ] as const) {
-    await button(d, "Thread menu").click();
-    await d.getByRole("menuitem", { name, exact: true }).click();
+    await runCommand(d, name);
     const dialog = d.getByRole("dialog", { name: title, exact: true });
     await expect(dialog).toBeVisible();
     await expect.poll(visible).toBe(false);

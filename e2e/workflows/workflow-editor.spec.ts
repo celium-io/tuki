@@ -281,7 +281,8 @@ test("settling the last review keeps its workflow approval in Projects", async (
   const started = await run.locator("time").innerText();
   const settle = async () => {
     await run.locator(".thread-name").press("Shift+F10");
-    await expect(page.getByRole("menuitem", { name: "New side chat" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Rename", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "New side chat" })).toHaveCount(0);
     await page.getByRole("menuitem", { name: "Settle", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(button("Settled")).toBeVisible();

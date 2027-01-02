@@ -1,3 +1,4 @@
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { expect, type Page } from "@playwright/test";
 import { basename, join } from "node:path";
 import { readFile } from "node:fs/promises";
@@ -318,8 +319,7 @@ test.describe("document labels", () => {
       await workspace.application.evaluate(({ dialog }, filePath) => {
         dialog.showSaveDialog = async () => ({ canceled: false, filePath });
       }, path);
-      await button(desktop, "Thread menu").click();
-      await desktop.getByRole("menuitem", { name: "Export Markdown" }).click();
+      await runCommand(desktop, "Export Markdown");
       await expect
         .poll(() => readFile(path, "utf8").catch(() => ""))
         .toMatch(/May\.txt[^]*June\.txt/);
