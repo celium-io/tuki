@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { useServer, connect, primary, restartAfter } from "@tuki/testing/workspace-rpc";
+
+useServer();
+
+test(
+  "cancel after 50 of 100 chats, restart, refresh the list and import only missing chats",
+  { timeout: 240_000 },
+  async () => {
+    const { root } = await primary.request({ type: "projects" });
+    const dataDir = join(root, "import-profile");
+    mkdirSync(dataDir);
+    const options = { dataDir, codexScript: "chat-import.ts", codexFlag: "--read-only" };
+    await restartAfter(0, options);
+    const list = { type: "listChatImports", root, provider: "codex" } as const;
+    const first = await primary.request(list);
+    assert.equal(first.chats.length, 100);
+    assert.equal(first.readOnly, true);
+    assert.equal(first.truncated, false);
+    const command = (listingId: string, sessionId: string) =>
+      ({ type: "importChat", listingId, sessionId }) as const;
+    const initial = command(first.listingId, "chat-0");
+    const selected = primary.views[0].selected;
+    const browser = await connect(selected, true);
+    await assert.rejects(browser.request(list), /profile owner/);
+    await assert.rejects(browser.request(initial), /profile owner/);
+    const other = await connect(selected);
+    await assert.rejects(other.request(initial), /Refresh/);
+    await assert.rejects(primary.request(command(first.listingId, "outside")), /listed chat/);
+    for (const item of first.chats.slice(0, 50))
+      assert.equal(await primary.request(command(first.listingId, item.sessionId)), true);
+    assert.equal(primary.views.at(-1)!.selected, selected);
+    const snapshot = async () =>
+      Object.values((await connect()).views[0].threads).filter((t) => t.provider === "codex");
+    assert.equal((await snapshot()).length, 50);
+    await restartAfter(0, options);
+    await assert.rejects(primary.request(initial), /Refresh/);
+    const second = await primary.request(list);
+    assert.equal(second.chats.filter((row) => row.saved).length, 50);
+    for (const [i, item] of second.chats.entries())
+      assert.equal(await primary.request(command(second.listingId, item.sessionId)), i >= 50);
+    await restartAfter(0, options);
+    const saved = await snapshot();
+    assert.equal(saved.length, 100);
+    assert.equal(new Set(saved.map((t) => t.sessionId)).size, 100);
+    assert.equal(readFileSync(join(root, "reads.txt"), "utf8").trim().split("\n").length, 100);
+    const view = (await connect(saved.find((t) => t.sessionId === "chat-51")!.id)).views[0];
+    assert.deepEqual(
+      view.entries.changed.map(([, e]) => [e.type, "text" in e && e.text]),
+      [
+        ["user", "Question chat-51"],
+        ["agent", "Answer chat-51"],
+      ],
+    );
+  },
+);
+
+test("failed replay commits no partial chat and a fresh list invalidates the previous choices", async () => {
+  const { root } = await primary.request({ type: "projects" });
+  const dataDir = join(root, "retry-profile");
+  mkdirSync(dataDir);
+  await restartAfter(0, { dataDir, codexScript: "chat-import.ts", codexFlag: "--load" });
+  const list = { type: "listChatImports", root, provider: "codex" } as const;
+  const previous = await primary.request(list);
+  const current = await primary.request(list);
+  assert.equal(current.readOnly, false);
+  const request = {
+    type: "importChat",
+    listingId: current.listingId,
+    sessionId: "chat-0",
+  } as const;
+  await assert.rejects(primary.request({ ...request, listingId: previous.listingId }), /Refresh/);
+  const flag = join(root, "reject-import");
+  writeFileSync(flag, "");
+  await assert.rejects(primary.request(request), {
+    message: "Could not read chats. Check agent sign-in and try again.",
+  });
+  unlinkSync(flag);
+  assert.ok(
+    !Object.values((await connect()).views[0].threads).some((t) => t.sessionId === "chat-0"),
+  );
+  assert.equal(await primary.request(request), true);
+  assert.equal(await primary.request(request), false);
+});
+
+test("v2 replaces repeated snapshots and awaits replay completion", async () => {
+  const { root } = await primary.request({ type: "projects" });
+  const dataDir = join(root, "preview-profile");
+  mkdirSync(dataDir);
+  await restartAfter(0, { dataDir, codexScript: "chat-import.ts", codexFlag: "--preview" });
+  const { listingId } = await primary.request({ type: "listChatImports", root, provider: "codex" });
+  assert.equal(await primary.request({ type: "importChat", listingId, sessionId: "chat-1" }), true);
+  const row = Object.values((await connect()).views[0].threads).find(
+    (t) => t.sessionId === "chat-1",
+  )!;
+  const view = (await connect(row.id)).views[0];
+  assert.ok(!Object.hasOwn(view.threads[row.id]!, "chatImport"));
+  assert.deepEqual(
+    view.entries.changed.map(([, e]) => "text" in e && e.text),
+    ["Recovered"],
+  );
+});

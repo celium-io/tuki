@@ -9,6 +9,7 @@ mod contexts;
 mod conversations;
 pub(crate) mod jobs;
 pub use jobs::Jobs;
+mod history_import;
 mod labels;
 mod legacy_import;
 mod phrases;
@@ -118,6 +119,7 @@ impl Drop for RemoteTask {
 struct Data {
     jobs: Arc<Jobs>,
     resource_revision: String,
+    session_revisions: HashMap<String, u64>,
     git_revisions: HashMap<String, String>,
     startup_thread: Option<StartupThread>,
     action_reviews: HashMap<String, project_actions::Review>,
@@ -302,6 +304,7 @@ pub struct Hub {
     data: Mutex<Data>,
     home_drafts: Mutex<()>,
     context_writes: Mutex<()>,
+    imports: tokio::sync::Semaphore,
     model_reads: tokio::sync::Semaphore,
     predictions: tokio::sync::Semaphore,
     changed: watch::Sender<u64>,

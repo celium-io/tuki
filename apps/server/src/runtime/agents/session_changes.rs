@@ -41,6 +41,7 @@ impl Data {
                 ..
             } => {
                 if pending.remove(session) {
+                    *self.session_revisions.entry(provider.clone()).or_default() += 1;
                     let archived = match event {
                         Event::Archived { archived, .. } => Some(*archived),
                         _ => None,
@@ -101,6 +102,10 @@ impl Data {
     // The agent may have committed the operation before the connection failed.
     // Require a fresh list instead of guessing which state to publish.
     fn invalidate_session_pages(&mut self, provider: &str, sessions: &[&str]) {
+        *self
+            .session_revisions
+            .entry(provider.to_owned())
+            .or_default() += 1;
         for t in self
             .threads
             .values_mut()
@@ -215,6 +220,8 @@ mod tests {
                     .pending_session_changes
                     .is_empty()
             );
+            assert_eq!(data.session_revisions["first"], 1);
+            assert!(!data.session_revisions.contains_key("second"));
             for id in ["issuer", "peer"] {
                 assert!(data.threads[id].chat.fields["listing"].is_null());
             }
@@ -249,6 +256,7 @@ mod tests {
             data.session_event("issuer", &serde_json::from_value(deleted).unwrap())
                 .unwrap()
         );
+        assert_eq!(data.session_revisions["first"], 1);
         assert!(data.threads["peer"].chat.pending_listing.is_none());
         assert!(data.threads["peer"].listed_session("saved").is_none());
         for id in ["issuer", "other"] {

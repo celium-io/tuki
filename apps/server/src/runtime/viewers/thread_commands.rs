@@ -32,7 +32,7 @@ impl Thread {
     }
 
     // A pending fork protects its source from deletion but opens a different conversation.
-    fn local_session_id(&self) -> Option<&str> {
+    pub(in crate::runtime) fn local_session_id(&self) -> Option<&str> {
         let pending = &self.meta.fields["pendingSession"];
         if pending["type"] == "import" {
             pending["sessionId"].as_str()
