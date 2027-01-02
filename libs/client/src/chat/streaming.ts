@@ -16,7 +16,7 @@ export function isStreaming(entry: Entry, from: number | undefined) {
 export function paragraphSource(text: string) {
   let end = 0;
   for (const line of text.matchAll(
-    /^[ \t]*(?:(?:`{3}|~{3}|#{1,6}(?:[ \t]|$)).*)?(?:\r\n|\r|(?<!\r)\n)/gm,
+    /^[ \t>]*(?:(?:`{3}|~{3}|#{1,6}(?:[ \t]|$)).*)?(?:\r\n|\r|(?<!\r)\n)/gm,
   )) {
     end = line.index + line[0].length;
   }
@@ -27,20 +27,25 @@ export function completeParagraphs(lines: string) {
   if (!lines) return "";
   // Use Answer's block grammar. A blank line inside an open fence belongs
   // to the block, even inside a list. Only a blank line outside it counts.
-  const last = markdown.parse(lines).children.at(-1);
-  let tail = last;
-  while (tail?.type === "list" || tail?.type === "listItem" || tail?.type === "blockquote")
+  // Extend a quote with one blank quoted line for parsing only. Otherwise
+  // the end of the input can look like the end of an open quoted fence.
+  const indent = /(?:^|[\r\n])([ \t>]*)(?:[`~#].*)?(?:\r\n|\r|\n)$/.exec(lines)?.[1];
+  const source = indent?.includes(">") ? lines + indent : lines;
+  let tail = markdown.parse(source).children.at(-1);
+  while (tail?.type === "list" || tail?.type === "listItem" || tail?.type === "blockquote") {
+    if (!tail.children.length) break;
     tail = tail.children.at(-1);
+  }
   const start = tail?.position?.start.offset;
-  const end = last?.position?.end.offset;
-  if (!last || start === undefined || end === undefined) return "";
+  const end = tail?.position?.end.offset;
+  if (!tail || start === undefined || end === undefined) return "";
   const gap = lines.slice(end).replaceAll("\r\n", "\n");
   if (
-    last.type === "heading" ||
-    last.type === "thematicBreak" ||
-    (last.type === "code"
+    tail.type === "heading" ||
+    tail.type === "thematicBreak" ||
+    (tail.type === "code"
       ? gap && /^(?:`{3}|~{3})/.test(lines.slice(start))
-      : /[\r\n][ \t]*[\r\n]/.test(gap))
+      : /[\r\n][ \t>]*[\r\n]/.test(gap))
   )
     return lines;
   // An unfinished block in a list can start after the marker or indentation.

@@ -33,6 +33,22 @@ test("nested fences and incomplete lists stay together, and an empty prefix crea
   assert.equal(visible("# Heading\nNext"), "# Heading\n");
 });
 
+test("quoted paragraphs and nested fences appear before the enclosing block ends", () => {
+  const first = "> First line\n> still here\n>\n";
+  assert.equal(visible(first + "> More"), first);
+  assert.equal(visible("Before\n\n>\n"), "Before\n\n");
+  assert.equal(visible("> > First\n> >\n> > More"), "> > First\n> >\n");
+  for (const [open, body, end] of [
+    ["> ~~~~js\n", "> work()\n>\n> ~~~\n", "> ~~~~\n"],
+    ["- ~~~~js\n", "  work()\n\n  ~~~\n", "  ~~~~\n"],
+    ["> - ~~~~js\n", ">   work()\n>\n>   ~~~\n", ">   ~~~~\n"],
+  ] as const) {
+    const code = open + body + end;
+    for (let i = 0; i < code.length; i++) assert.equal(visible(code.slice(0, i)), "");
+    assert.equal(visible(code + "Next"), code);
+  }
+});
+
 test("appending a loose list or indented code cannot retract a settled paragraph", () => {
   for (const source of [
     "- First\n\n- Second\n\n",
