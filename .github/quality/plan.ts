@@ -614,9 +614,8 @@ export function hostedPlan(env: NodeJS.ProcessEnv) {
         .filter((group) => group.name === "verify-static")
         .map((group) => ({
           ...group,
-          targets:
-            "desktop:test client:test web:test mobile:test push-relay:test testing:test e2e:test " +
-            group.targets,
+          units:
+            "desktop:test client:test web:test mobile:test push-relay:test testing:test e2e:test",
         })),
       sites: [],
       coverage: "none",
