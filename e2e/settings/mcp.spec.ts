@@ -26,7 +26,9 @@ test("MCP servers keep a project override separate from this computer", async ({
   const scope = page.getByLabel("MCP settings for");
   await scope.selectOption({ label: workspace.dir });
   const local = page.getByLabel("Enabled in this project");
-  await local.uncheck();
+  await expect(local).toBeChecked();
+  // This controlled input changes only after the server commits the override.
+  await local.click();
   await expect(local).not.toBeChecked();
   await scope.selectOption({ label: "This computer" });
   await expect(page.getByRole("checkbox", { name: "Enabled", exact: true })).toBeChecked();

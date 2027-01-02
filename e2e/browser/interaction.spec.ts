@@ -21,6 +21,7 @@ const test = base.extend<{ site: { url: string; events: string[] } }>({
         return;
       }
       if (req.url === "/archive") {
+        events.push("archive");
         const size = 2 * 1024 * 1024 + 31;
         res.writeHead(200, {
           "Content-Disposition": "attachment; filename=trails.bin",
@@ -310,15 +311,22 @@ test("stream a download only to the initiating window and cancel without replay"
   await expect(button(desktop, "Save as")).toHaveCount(0);
   await button(page, "Cancel transfer").click();
   await expect(page.getByText("Transfer cancelled.")).toBeVisible();
+  // Settle the notice resize before dismissing it. Otherwise the next
+  // fixed-coordinate click can straddle two differently sized frames.
+  await readyCanvas(page);
+  expect(site.events.filter((e) => e === "archive")).toHaveLength(1);
   await button(page, "Dismiss").click();
   await click(page, 336);
   await button(page, "Save as").click();
   await expect(page.getByText(/Transfer failed\. Check the file permissions/)).toBeVisible();
   await expect(page.getByText(/private-disk-location/)).toHaveCount(0);
+  await readyCanvas(page);
+  expect(site.events.filter((e) => e === "archive")).toHaveLength(2);
   await button(page, "Dismiss").click();
   await click(page, 336);
   await button(page, "Save as").click();
   await expect(page.getByText("Download saved.")).toBeVisible();
+  expect(site.events.filter((e) => e === "archive")).toHaveLength(3);
   await button(page, "Dismiss").click();
   await page.locator(".bp-downloads summary").click();
   await expect(page.locator(".bp-downloads")).toContainText("trails.bin");
