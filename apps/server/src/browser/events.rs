@@ -446,6 +446,7 @@ impl Browser {
 
     /// Reads history and title after the page changes.
     pub(super) fn refresh(&self, id: String) {
+        let navigation = self.tabs().tabs.get(&id).map(|tab| tab.navigation);
         let browser = self.clone();
         tokio::spawn(async move {
             let Ok((cdp, session)) = browser.session(&id).await else {
@@ -467,6 +468,18 @@ impl Browser {
                 .ok()
                 .and_then(|result| result["result"]["value"].as_str().map(str::to_owned));
             browser.update(&id, |tab| {
+                if Some(tab.navigation) != navigation {
+                    return;
+                }
+                // Electron can finish its first document before Page.enable
+                // delivers frameNavigated. Confirm the successful response
+                // against Chromium's committed entry, never the pending URL.
+                if !tab.loading
+                    && tab.error.is_none()
+                    && let Some(url) = history["entries"][index as usize]["url"].as_str()
+                {
+                    tab.confirm_response(url);
+                }
                 tab.can_go_back = index > 0;
                 tab.can_go_forward = index + 1 < count;
                 if tab.kind == TabKind::Web {
