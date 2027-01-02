@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useEffect, useRef, useState } from "react";
 import type { WorktreeBase } from "@tuki/protocol";
 import { useHost } from "../host/host";
@@ -140,119 +140,116 @@ export function CheckpointDialog({
         if (!open) close();
       }}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog settle-dialog message-checkpoint"
-          onCloseAutoFocus={(event) => {
-            if (review.opener.isConnected) {
-              event.preventDefault();
-              review.opener.focus();
-            }
-          }}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          <Dialog.Title>{edit ? "Edit from here?" : "Fork from here?"}</Dialog.Title>
-          <blockquote dir="auto">
-            {end != null ? text.slice(0, end) + "…" : text}
-            {!!files?.length && <strong>{files.join(", ")}</strong>}
-          </blockquote>
-          <Dialog.Description>
-            {edit ? (
-              <>
-                This removes the selected message
-                {later ? " and " + later + " later " + (later === 1 ? "prompt" : "prompts") : ""},
-                including replies, for everyone viewing this thread.
-              </>
-            ) : entry.type === "user" ? (
-              "Start a new thread just before this message. The original thread stays unchanged."
-            ) : (
-              "Start a new thread with the conversation through this reply. The original thread stays unchanged."
-            )}
-          </Dialog.Description>
-          {!edit && !thread.sideChat && (
-            <div className="worktrees checkpoint-folder">
-              <label>
-                Fork location
-                <select
-                  ref={location}
-                  value={isolated ? "worktree" : "here"}
-                  onChange={(event) => {
-                    setBases(undefined);
-                    setError("");
-                    setIsolated(event.target.value === "worktree");
-                  }}
-                >
-                  <option value="here">This folder</option>
-                  <option value="worktree">New worktree</option>
-                </select>
-              </label>
-              {isolated &&
-                (error ? (
-                  <p role="alert">{error}</p>
-                ) : bases ? (
-                  <fieldset>
-                    <BranchFields
-                      branch={branch}
-                      setBranch={setBranch}
-                      bases={bases}
-                      selected={selected}
-                      setRef={setSelected}
-                    />
-                    <p>Starts at the selected commit. Local changes stay in this folder.</p>
-                  </fieldset>
-                ) : (
-                  <p role="status">Reading branches…</p>
-                ))}
-            </div>
-          )}
-          <p>
-            {entry.type === "user" &&
-              "The original message and any attachments will be ready to edit. "}
-            Nothing will be sent. Project files stay as they are.
-          </p>
-          {edit && chat.queue.length > 0 && <p>Queued messages will stay paused.</p>}
-          {changed || offline ? (
-            <p role="alert">Check the connection and review the message again.</p>
+      <Dialog.Surface
+        className="dialog settle-dialog message-checkpoint"
+        onCloseAutoFocus={(event) => {
+          if (review.opener.isConnected) {
+            event.preventDefault();
+            review.opener.focus();
+          }
+        }}
+        onKeyDown={Dialog.containKeys}
+      >
+        <Dialog.Title>{edit ? "Edit from here?" : "Fork from here?"}</Dialog.Title>
+        <blockquote dir="auto">
+          {end != null ? text.slice(0, end) + "…" : text}
+          {!!files?.length && <strong>{files.join(", ")}</strong>}
+        </blockquote>
+        <Dialog.Description>
+          {edit ? (
+            <>
+              This removes the selected message
+              {later ? " and " + later + " later " + (later === 1 ? "prompt" : "prompts") : ""},
+              including replies, for everyone viewing this thread.
+            </>
+          ) : entry.type === "user" ? (
+            "Start a new thread just before this message. The original thread stays unchanged."
           ) : (
-            edit &&
-            occupied && (
-              <p role="alert">
-                Review your current draft and attachments before editing an earlier message.
-              </p>
-            )
+            "Start a new thread with the conversation through this reply. The original thread stays unchanged."
           )}
-          <div className="row">
-            <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
-            {point.fork && (
-              <button
-                className={edit ? "soft-btn" : "primary-btn"}
-                disabled={changed || offline || (isolated && !worktree)}
-                onClick={fork}
-              >
-                {edit ? "Fork instead" : "Fork from here"}
-              </button>
-            )}
-            {edit && (
-              <button
-                className="primary-btn"
-                disabled={changed || offline || occupied || draftRevision == null}
-                onClick={() => {
-                  if (!point.edit || draftRevision == null) return;
-                  close();
-                  void messageCheckpoint(thread, {
-                    type: "editFromHere",
-                    point: { ...message, cursorId: point.edit },
-                    draftRevision,
-                  });
+        </Dialog.Description>
+        {!edit && !thread.sideChat && (
+          <div className="worktrees checkpoint-folder">
+            <label>
+              Fork location
+              <select
+                ref={location}
+                value={isolated ? "worktree" : "here"}
+                onChange={(event) => {
+                  setBases(undefined);
+                  setError("");
+                  setIsolated(event.target.value === "worktree");
                 }}
               >
-                Edit from here
-              </button>
-            )}
+                <option value="here">This folder</option>
+                <option value="worktree">New worktree</option>
+              </select>
+            </label>
+            {isolated &&
+              (error ? (
+                <p role="alert">{error}</p>
+              ) : bases ? (
+                <fieldset>
+                  <BranchFields
+                    branch={branch}
+                    setBranch={setBranch}
+                    bases={bases}
+                    selected={selected}
+                    setRef={setSelected}
+                  />
+                  <p>Starts at the selected commit. Local changes stay in this folder.</p>
+                </fieldset>
+              ) : (
+                <p role="status">Reading branches…</p>
+              ))}
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
+        )}
+        <p>
+          {entry.type === "user" &&
+            "The original message and any attachments will be ready to edit. "}
+          Nothing will be sent. Project files stay as they are.
+        </p>
+        {edit && chat.queue.length > 0 && <p>Queued messages will stay paused.</p>}
+        {changed || offline ? (
+          <p role="alert">Check the connection and review the message again.</p>
+        ) : (
+          edit &&
+          occupied && (
+            <p role="alert">
+              Review your current draft and attachments before editing an earlier message.
+            </p>
+          )
+        )}
+        <div className="row">
+          <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+          {point.fork && (
+            <button
+              className={edit ? "soft-btn" : "primary-btn"}
+              disabled={changed || offline || (isolated && !worktree)}
+              onClick={fork}
+            >
+              {edit ? "Fork instead" : "Fork from here"}
+            </button>
+          )}
+          {edit && (
+            <button
+              className="primary-btn"
+              disabled={changed || offline || occupied || draftRevision == null}
+              onClick={() => {
+                if (!point.edit || draftRevision == null) return;
+                close();
+                void messageCheckpoint(thread, {
+                  type: "editFromHere",
+                  point: { ...message, cursorId: point.edit },
+                  draftRevision,
+                });
+              }}
+            >
+              Edit from here
+            </button>
+          )}
+        </div>
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

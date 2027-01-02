@@ -721,3 +721,99 @@ test("project display edits preserve omitted fields and other projects across vi
   assert.equal(prefs.projectTitles?.[other.root], "Neighbor title");
   assert.equal(prefs.projectIcons?.[other.root], "N");
 });
+
+test("a project snooze follows new threads without replacing child choices or replaying completions", async (t) => {
+  const dataDir = await isolatedProfile(t);
+  const { id, workspace: root } = await createThread(t, {
+    type: "createProject",
+    name: "Atlas",
+    git: false,
+  });
+  const act = thread(primary, id).act;
+  await act({ type: "setDraft", draft: "Keep my notes" });
+  await act({ type: "pin", pinned: true });
+  const before = await snapshot(id);
+  const projectId = folder(before).id!;
+  const state = { type: "snoozed", until: null } as const;
+  await act({
+    type: "setOrganization",
+    revision: before.threads[id]!.organizationRevision!,
+    state,
+  });
+  const other = await connect(id, true);
+  const revision = other.views[0].resourceRevision;
+  const snooze = {
+    type: "setProjectSnooze",
+    projectId,
+    revision,
+    change: { type: "snooze", until: null },
+  } as const;
+  await assert.rejects(primary.requestRaw({ ...snooze, change: { type: "snooze" } }), /Invalid/);
+  await assert.rejects(request({ ...snooze, projectId: "missing" }), /changed/);
+  await assert.rejects(request({ ...snooze, change: { type: "snooze", until: 1 } }), /future/);
+  const start = other.views.length;
+  await request(snooze);
+  await t.waitFor(() =>
+    assert.deepEqual(
+      other.views.findLast((v) => v.projectSnoozes)?.projectSnoozes?.[projectId],
+      state,
+    ),
+  );
+  assert.ok(!other.views.slice(start).some((v) => v.threads?.[id]));
+  await assert.rejects(other.request({ ...snooze, change: { type: "wake" } }), /changed/);
+  const child = await createThread(t, {
+    type: "newThread",
+    root,
+    provider: "claude",
+    draft: "Check route",
+    parentId: null,
+  });
+  await thread(primary, child.id).act({ type: "submit", text: "Check route" });
+  await t.waitFor(
+    () => assert.ok(other.views.some((v) => v.threads?.[child.id]?.quietCompletion)),
+    { timeout: 15000 },
+  );
+  assert.ok(
+    !other.views.some((v) =>
+      v.alerts?.some((e) => e.threadId === child.id && e.kind === "completed"),
+    ),
+  );
+  await restartAfter(0, { dataDir });
+  const saved = await snapshot(id);
+  assert.deepEqual(saved.projectSnoozes[projectId], state);
+  assert.deepEqual(saved.threads[id]?.organization, state);
+  assert.equal(saved.threads[id]?.draft, "Keep my notes");
+  assert.equal(saved.threads[id]?.pinned, true);
+  assert.equal(saved.threads[child.id]?.organization, undefined);
+  const earlier = Date.now() + 1600;
+  await thread(primary, child.id).act({
+    type: "setOrganization",
+    revision: saved.threads[child.id]!.organizationRevision!,
+    state: { type: "snoozed", until: earlier },
+  });
+  await t.waitFor(
+    () => assert.ok(primary.views.some((v) => v.threads?.[child.id]?.wokeAt === earlier)),
+    { timeout: 5000 },
+  );
+  const afterChildWake = await snapshot(id);
+  assert.deepEqual(afterChildWake.projectSnoozes[projectId], state);
+  await request({ ...snooze, revision: afterChildWake.resourceRevision, change: { type: "wake" } });
+  const awake = await snapshot(id);
+  assert.deepEqual(awake.projectSnoozes, {});
+  assert.deepEqual(awake.threads[id]?.organization, state);
+  const until = Date.now() + 1800;
+  await request({ ...snooze, revision: awake.resourceRevision, change: { type: "snooze", until } });
+  await restartAfter(until + 10, { dataDir });
+  await t.waitFor(
+    () =>
+      assert.deepEqual(
+        primary.views.findLast((v) => v.projectSnoozes)?.projectSnoozes?.[projectId],
+        { type: "woke", at: until },
+      ),
+    { timeout: 5000 },
+  );
+  const timed = await snapshot(id);
+  assert.deepEqual(timed.threads[id]?.organization, state);
+  await request({ ...snooze, revision: timed.resourceRevision, change: { type: "wake" } });
+  assert.deepEqual((await snapshot(id)).projectSnoozes, {});
+});

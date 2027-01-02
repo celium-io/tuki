@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { RepositoryTarget } from "@tuki/protocol";
-import { useHost } from "../host/host";
+import { requestThread, useHost } from "../host/host";
 import { checkoutDestination } from "./checkoutPath";
 
 export function GitHelp({
@@ -53,16 +53,11 @@ export function GitHelp({
     setError("");
     setPending(true);
     try {
-      await host.platform.remote.request({
-        type: "thread",
-        threadId,
-        handoffPosition: thread.handoffPosition,
-        action: {
-          type: "appendDiffComments",
-          trackedId: target?.id,
-          draft: thread.draft,
-          feedback,
-        },
+      await requestThread(host, thread, {
+        type: "appendDiffComments",
+        trackedId: target?.id,
+        draft: thread.draft,
+        feedback,
       });
       done();
     } catch {

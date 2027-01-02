@@ -1,13 +1,13 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import { Close, Description, Root, Surface, Title, containKeys } from "../Dialog";
 import { Modal } from "./Modal";
-import { expect, fireEvent, within, waitFor } from "storybook/test";
+import { expect, fireEvent, fn, within, waitFor } from "storybook/test";
 import { useState } from "react";
 import preview from "../../.storybook/preview";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { OrganizationItems, ThreadStarts } from "./Sidebar";
 import { App } from "./App";
 import { RemoveProject } from "../projects/RemoveProject";
-import { ThreadDialog } from "./ThreadDialog";
+import { ProjectSnoozeDialog, ThreadDialog } from "./ThreadDialog";
 import { useChats } from "../chat/store";
 import {
   setupWorkspace,
@@ -67,8 +67,8 @@ export const RemoveFromList = meta.story({
           <button onClick={() => setOpen(true)}>Review removal</button>
           {open && (
             <Modal onDismiss={pending ? undefined : () => setOpen(false)}>
-              <Dialog.Title>Project actions</Dialog.Title>
-              <Dialog.Description>Review project changes.</Dialog.Description>
+              <Title>Project actions</Title>
+              <Description>Review project changes.</Description>
               <button onClick={() => setPending(false)} disabled={!pending}>
                 Cancel operation
               </button>
@@ -88,6 +88,26 @@ export const RemoveFromList = meta.story({
     await userEvent.click(cancel);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(opener).toHaveFocus());
+
+    // Portal events still reach the project list unless the surface contains them.
+    const shortcut = fn();
+    await mount(
+      <div onKeyDown={shortcut}>
+        <Root defaultOpen>
+          <Surface className="dialog" onKeyDown={containKeys}>
+            <Title>Remove project?</Title>
+            <Description>Remove Trails from the project list?</Description>
+            <Close>Cancel</Close>
+          </Surface>
+        </Root>
+      </div>,
+    );
+    const dialog = await ui.findByRole("dialog", { name: "Remove project?" });
+    await expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    await expect(shortcut).not.toHaveBeenCalled();
+
     await mount(removal);
     const modal = within(await ui.findByRole("dialog"));
     await expect(modal.getByRole("button", { name: "Cancel" })).toHaveFocus();
@@ -116,10 +136,7 @@ export const SharedActions = meta.story({
       "Pin",
       "Settle",
       "Never settle automatically",
-      "Snooze for 1 hour",
-      "Snooze until tomorrow at 9 AM",
-      "Snooze until next Monday at 9 AM",
-      "Snooze until…",
+      "Snooze…",
       "Archive",
       "Delete",
     ]) {
@@ -172,10 +189,10 @@ export const ThreadMenu = meta.story({
       "true",
     );
 
-    await userEvent.click(popup.getByRole("menuitem", { name: "Snooze until…" }));
+    await userEvent.click(popup.getByRole("menuitem", { name: "Snooze…" }));
     const snooze = within(await page.findByRole("dialog"));
     const input = snooze.getByLabelText("Wake date and time");
-    await expect(input).toHaveFocus();
+    await expect(snooze.getByRole("button", { name: "In 1 hour" })).toHaveFocus();
     const date = "2099-04-04T11:00";
     await fireEvent.change(input, { target: { value: date } });
     let reject!: (reason: Error) => void;
@@ -571,5 +588,30 @@ export const ArchiveTasks = meta.story({
     await open("fresh");
     await ui.findByText(/Unfinished tasks stay/);
     await expect(archive()).toBeEnabled();
+  },
+});
+
+export const SnoozeProject = meta.story({
+  beforeEach() {
+    useChats.setState({
+      resourceRevision: "current",
+      projectFolders: [
+        { id: "trails", primary: true, name: "Trails", kind: "external", root: thread.workspace },
+      ],
+    });
+  },
+  render: () => (
+    <ProjectSnoozeDialog
+      project={{ id: "trails", title: "Trails", revision: "current" }}
+      close={noop}
+    />
+  ),
+  play: async () => {
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "Snooze project" }),
+    );
+    await expect(dialog.getByRole("button", { name: "Until I wake it" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Snooze" })).toBeDisabled();
+    await expect(dialog.getByLabelText("Wake date and time")).toBeVisible();
   },
 });

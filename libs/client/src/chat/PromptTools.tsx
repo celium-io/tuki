@@ -5,7 +5,7 @@ import type { Thread } from "./history";
 import { useChatActions, useChats } from "./store";
 import { promptLink, readPrompt } from "./promptLink";
 import "./prompt-tools.css";
-import { useHost } from "../host/host";
+import { requestThread, useHost } from "../host/host";
 
 export type PromptPanel = "Stash" | "Prompt link";
 type StashAction = Extract<
@@ -132,7 +132,7 @@ export function PromptTools({
     setSaving(true);
     setFailure("");
     try {
-      await host.platform.remote.request({ type: "thread", threadId: id, handoffPosition, action });
+      await requestThread(host, { id, handoffPosition }, action);
       if (attempt.current !== action) return;
       // A patch can remove the row before this reply. Never redirect the next Enter.
       if (

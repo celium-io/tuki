@@ -15,7 +15,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useDiscard } from "../host/editorDrafts";
 import { settingsPages, type SettingsPage } from "./settingsPages";
 import { usePreferences } from "./store";
@@ -448,49 +448,47 @@ export function PreferencesPage({
         if (!open) onClose();
       }}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade settings-shade" />
-        <Dialog.Content
-          ref={content}
-          className="settings-window"
-          aria-describedby={undefined}
-          onOpenAutoFocus={(event) => {
+      <Dialog.Surface
+        overlay="shade settings-shade"
+        ref={content}
+        className="settings-window"
+        aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          if (page === "settings") search.current?.focus();
+          else heading.current?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (document.activeElement !== document.body) return;
+          if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body)
+            opener.focus({ preventScroll: true });
+          else document.querySelector<HTMLElement>(".settings-link")?.focus();
+        }}
+        onEscapeKeyDown={(event) => {
+          const target = event.target;
+          if (
+            target instanceof Element &&
+            (target.closest(".key-edit") ||
+              (target instanceof HTMLInputElement &&
+                target.type === "search" &&
+                target.value &&
+                (target === search.current || target.closest(".key-settings"))))
+          ) {
             event.preventDefault();
-            if (page === "settings") search.current?.focus();
-            else heading.current?.focus();
-          }}
-          onCloseAutoFocus={(event) => {
+          } else if (query) {
             event.preventDefault();
-            if (document.activeElement !== document.body) return;
-            if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body)
-              opener.focus({ preventScroll: true });
-            else document.querySelector<HTMLElement>(".settings-link")?.focus();
-          }}
-          onEscapeKeyDown={(event) => {
-            const target = event.target;
-            if (
-              target instanceof Element &&
-              (target.closest(".key-edit") ||
-                (target instanceof HTMLInputElement &&
-                  target.type === "search" &&
-                  target.value &&
-                  (target === search.current || target.closest(".key-settings"))))
-            ) {
-              event.preventDefault();
-            } else if (query) {
-              event.preventDefault();
-              setQuery("");
-              search.current?.focus();
-            }
-          }}
-        >
-          {settings}
-          <Dialog.Close className="icon settings-close" aria-label="Close settings">
-            <X />
-          </Dialog.Close>
-          {discard.dialog}
-        </Dialog.Content>
-      </Dialog.Portal>
+            setQuery("");
+            search.current?.focus();
+          }
+        }}
+      >
+        {settings}
+        <Dialog.Close className="icon settings-close" aria-label="Close settings">
+          <X />
+        </Dialog.Close>
+        {discard.dialog}
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

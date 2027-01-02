@@ -112,7 +112,7 @@ impl Drop for RemoteTask {
     }
 }
 
-#[cfg_attr(test, derive(Default))]
+#[derive(Default)]
 struct Data {
     jobs: Arc<Jobs>,
     resource_revision: String,
@@ -467,12 +467,23 @@ impl Hub {
             }
             return Err(error);
         }
-        let thread = d.thread(id)?;
-        let alert = notification.and_then(|kind| thread.alert(kind, last_position));
-        if let Some(event) = &alert {
-            if event.kind == AlertKind::Completed {
-                thread.completed_turn = Some(event.id.clone());
+        let thread = &d.threads[id];
+        let mut alert = notification.and_then(|kind| thread.alert(kind, last_position));
+        if let Some(event) = &alert
+            && event.kind == AlertKind::Completed
+        {
+            // Preserve the completion signal for the timeline and workspace refresh.
+            // A delayed viewer must not announce a quiet completion after wake.
+            let quiet = thread.meta.fields["organization"]["type"] == "snoozed"
+                || d.project_snoozed(&thread.meta.workspace);
+            let thread = d.thread(id)?;
+            thread.completed_turn = Some(event.id.clone());
+            thread.quiet_completion = quiet;
+            if quiet {
+                alert = None;
             }
+        }
+        if let Some(event) = &alert {
             d.alerts.record(event.clone());
         }
         drop(d);

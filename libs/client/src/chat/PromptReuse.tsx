@@ -1,7 +1,7 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useImperativeHandle, useState } from "react";
 import { flushSync } from "react-dom";
-import { useHost } from "../host/host";
+import { requestThread, useHost } from "../host/host";
 import { sameDraft } from "./dictationReview";
 import type { Thread, UserPrompt } from "./history";
 import { useChats, type Conversation } from "./store";
@@ -55,20 +55,15 @@ export function PromptReuse({
     const cancel = editor.expectReplacement(entry.text);
     try {
       await host.platform.remote.syncDraft(id);
-      await host.platform.remote.request({
-        type: "thread",
-        threadId: id,
-        handoffPosition: thread.handoffPosition,
-        action: {
-          type: "setDraft",
-          draft: entry.text,
-          draftGeneration: thread.draftGeneration,
-          reviewed: {
-            draft,
-            provider: thread.provider,
-            files: thread.draftFiles ?? [],
-            attachmentIds: images.map((file) => file.id),
-          },
+      await requestThread(host, thread, {
+        type: "setDraft",
+        draft: entry.text,
+        draftGeneration: thread.draftGeneration,
+        reviewed: {
+          draft,
+          provider: thread.provider,
+          files: thread.draftFiles ?? [],
+          attachmentIds: images.map((file) => file.id),
         },
       });
     } catch (error) {
@@ -78,50 +73,47 @@ export function PromptReuse({
   }
   return (
     <Dialog.Root open onOpenChange={() => reviewReuse(undefined)}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog settle-dialog"
-          onKeyDown={(e) => e.stopPropagation()}
-          onCloseAutoFocus={(event) => {
-            if (document.activeElement?.id === inputId) event.preventDefault();
-          }}
-        >
-          <Dialog.Title>Reuse prompt text?</Dialog.Title>
-          <Dialog.Description>
-            Replace the draft text without sending a message. You can undo this edit.
-          </Dialog.Description>
-          {!!entry.images?.length && (
-            <p>
-              Original files won’t be added
-              <br />
-              <strong dir="auto">
-                {entry.images.map((file) => file.name || file.mimeType).join(", ")}
-              </strong>
-            </p>
-          )}
-          {!!files.length && (
-            <p>
-              These files will stay attached
-              <br />
-              <strong dir="auto">
-                {[
-                  ...editor.projection.labels.map((label) => label.name),
-                  ...editor.unplaced.map((file) => file.name || file.mimeType),
-                ].join(", ")}
-              </strong>
-            </p>
-          )}
-          {changed && <p role="alert">The conversation changed. Review the draft and try again.</p>}
-          {reading && <p role="status">Wait for files to finish attaching.</p>}
-          <div className="row">
-            <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
-            <button className="primary-btn" disabled={blocked} onClick={replaceReviewedText}>
-              {files.length ? "Replace text and keep files" : "Reuse text only"}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
+      <Dialog.Surface
+        className="dialog settle-dialog"
+        onKeyDown={Dialog.containKeys}
+        onCloseAutoFocus={(event) => {
+          if (document.activeElement?.id === inputId) event.preventDefault();
+        }}
+      >
+        <Dialog.Title>Reuse prompt text?</Dialog.Title>
+        <Dialog.Description>
+          Replace the draft text without sending a message. You can undo this edit.
+        </Dialog.Description>
+        {!!entry.images?.length && (
+          <p>
+            Original files won’t be added
+            <br />
+            <strong dir="auto">
+              {entry.images.map((file) => file.name || file.mimeType).join(", ")}
+            </strong>
+          </p>
+        )}
+        {!!files.length && (
+          <p>
+            These files will stay attached
+            <br />
+            <strong dir="auto">
+              {[
+                ...editor.projection.labels.map((label) => label.name),
+                ...editor.unplaced.map((file) => file.name || file.mimeType),
+              ].join(", ")}
+            </strong>
+          </p>
+        )}
+        {changed && <p role="alert">The conversation changed. Review the draft and try again.</p>}
+        {reading && <p role="status">Wait for files to finish attaching.</p>}
+        <div className="row">
+          <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+          <button className="primary-btn" disabled={blocked} onClick={replaceReviewedText}>
+            {files.length ? "Replace text and keep files" : "Reuse text only"}
+          </button>
+        </div>
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

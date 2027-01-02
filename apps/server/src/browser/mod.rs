@@ -977,29 +977,6 @@ impl Browser {
     }
 }
 
-/// Pointer input for [`Browser::mouse`].
-pub struct MouseInput {
-    pub action: MouseAction,
-    pub x: f64,
-    pub y: f64,
-    pub button: String,
-    pub buttons: u32,
-    pub click_count: u32,
-    pub modifiers: u32,
-    pub delta_x: f64,
-    pub delta_y: f64,
-}
-
-/// Key input for [`Browser::key`].
-pub struct KeyInput {
-    pub action: KeyAction,
-    pub key: String,
-    pub code: String,
-    pub key_code: u32,
-    pub modifiers: u32,
-    pub text: Option<String>,
-}
-
 fn preview_url(id: &str) -> String {
     format!("https://{id}.{PREVIEW_HOST}/")
 }

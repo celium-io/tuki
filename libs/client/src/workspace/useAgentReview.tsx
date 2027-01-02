@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RepositoryTarget, ReviewFinding, ReviewSourceLine } from "@tuki/protocol";
 import { useChats } from "../chat/store";
 import { editorDrafts } from "../host/editorDrafts";
-import { hostKey, useHost } from "../host/host";
+import { requestThread, hostKey, useHost } from "../host/host";
 import { checkoutDestination } from "./checkoutPath";
 import { lineLabel, sameChange, type ChangedLine } from "./diffComments";
 import {
@@ -264,11 +264,10 @@ export function useAgentReview(
       const latest = current().thread;
       if (latest.provider !== action.provider || latest.handoffPosition !== action.handoffPosition)
         throw Error("The agent changed. Check the destination again.");
-      await host.platform.remote.request({
-        type: "thread",
-        threadId,
-        handoffPosition: action.handoffPosition,
-        action: action.fix
+      await requestThread(
+        host,
+        { id: threadId, handoffPosition: action.handoffPosition },
+        action.fix
           ? {
               type: "sendIndependent",
               trackedId: target?.id,
@@ -289,7 +288,7 @@ export function useAgentReview(
                 ],
               },
             },
-      });
+      );
       setMessage(action.fix ? "Sent the selected finding." : "Added to draft without sending.");
     } catch {
       setMessage("Could not confirm the request. Check the diff and conversation before retrying.");

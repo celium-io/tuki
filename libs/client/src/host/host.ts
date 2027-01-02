@@ -1,7 +1,8 @@
-import type { HostTarget, WorkspaceErrorCode } from "@tuki/protocol";
+import type { HostTarget, ThreadAction, WorkspaceErrorCode } from "@tuki/protocol";
 import { createContext, useContext } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 import type { AgentState } from "../agents/agents";
+import type { Thread } from "../model/model";
 import type { State } from "../model/state";
 import type { Platform } from "../platform/platform";
 import type { View } from "../platform/view";
@@ -35,6 +36,15 @@ export interface Host {
     data?: View["modelPreviews"];
     catalog?: NonNullable<View["modelPreviews"]>["providers"];
   }>;
+}
+
+// A delayed action still belongs to the agent shown when it began.
+export function requestThread(
+  host: Host,
+  { id, handoffPosition }: Pick<Thread, "id" | "handoffPosition">,
+  action: ThreadAction,
+) {
+  return host.platform.remote.request({ type: "thread", threadId: id, handoffPosition, action });
 }
 
 export function createHost(id: string, platform: () => Platform, pairing?: string): Host {

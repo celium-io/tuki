@@ -38,6 +38,33 @@ test("a phone sees organization across reconnect without receiving edit authorit
     phone.request({ type: "threadImpact", threadId: id, settle: true }),
     /unavailable on a paired phone/,
   );
+  const projectId = desktop.views[0].projectFolders.find((f) => f.primary && f.id)!.id!;
+  const project = {
+    type: "setProjectSnooze",
+    projectId,
+    revision: reopened.views[0].resourceRevision ?? desktop.views[0].resourceRevision,
+    change: { type: "snooze", until: null },
+  } as const;
+  await assert.rejects(phone.request(project), /unavailable on a paired phone/);
+  const host = await connect(id);
+  await host.request({ ...project, revision: host.views[0].resourceRevision });
+  await t.waitFor(() =>
+    assert.deepEqual(phone.views.findLast((v) => v.projectSnoozes)?.projectSnoozes?.[projectId], {
+      type: "snoozed",
+      until: null,
+    }),
+  );
+  const fresh = await connect(id);
+  await fresh.request({
+    ...project,
+    revision: fresh.views[0].resourceRevision,
+    change: { type: "wake" },
+  });
+  await t.waitFor(() =>
+    assert.deepEqual(phone.views.findLast((v) => v.projectSnoozes)?.projectSnoozes, {}),
+  );
+  await host.close();
+  await fresh.close();
   const mobile = thread(phone, id).act;
   const revision = await snapshot();
   await assert.rejects(mobile({ type: "pin", pinned: false }), /unavailable on a paired phone/);

@@ -57,6 +57,35 @@ test("tool summaries retain unrecognized inputs and never reinterpret plain or i
   );
 });
 
+test("partial execution approvals never infer a name or arguments from the description", () => {
+  const description = 'Allow the tuki MCP server to run tool "delegate_tasks"?';
+  const review = {
+    ...request,
+    options: [],
+    detail: JSON.stringify({
+      description,
+      subject: { type: "tool_call", toolCall: { kind: "execute", toolCallId: "step" } },
+    }),
+  };
+  const partial = toolDetail(review)!;
+  assert.equal(partial.description, description);
+  assert.equal(partial.name, undefined);
+  assert.equal(partial.title, request.title);
+  assert.equal(partial.missing, true);
+  assert.deepEqual(partial.fields, []);
+  assert.equal(toolDetail({ ...review, presentation: undefined }), undefined);
+  assert.equal(toolDetail({ ...review, detail: review.detail.slice(0, -1) }), undefined);
+  assert.equal(
+    toolDetail({ ...review, detail: review.detail.replace("execute", "edit") }),
+    undefined,
+  );
+  assert.equal(
+    toolDetail({ ...tool("mcp__tuki__delegate_tasks", {}), presentation: "workspaceTool" })
+      ?.missing,
+    false,
+  );
+});
+
 test("only redundant headers collapse, never changes, external paths or ambiguous metadata", () => {
   const ambiguous = "move /root/name -> /root/folder -> /external/name";
   assert.equal(patchSummary(ambiguous, "/root"), ambiguous);

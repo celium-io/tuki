@@ -8,6 +8,8 @@ function directory(
   busy: boolean,
   status: HostStatus = "connected",
   control = "first",
+  snoozed = false,
+  quietCompletion = false,
 ) {
   return patchHosts(undefined, {
     linked: {
@@ -15,6 +17,7 @@ function directory(
         origin: "https://desk.example",
         status,
         control,
+        projects: [{ primary: true, id: "t", root: "/trails", name: "Trails", snoozed }],
         threads: {
           job: {
             workspace: "/trails",
@@ -27,6 +30,7 @@ function directory(
             unread: false,
             busy,
             waiting,
+            quietCompletion,
           },
         },
       },
@@ -48,6 +52,17 @@ test("only live changes on visible hosts notify this viewer", () => {
     thread: "job",
     waiting: false,
   });
+  assert.equal(
+    linkedAlert(running, directory(false, false, "connected", "first", true), hidden, "all"),
+    undefined,
+  );
+  assert.deepEqual(
+    linkedAlert(running, directory(true, true, "connected", "first", true), hidden, "attention"),
+    { host: "desk", thread: "job", waiting: true },
+  );
+  // The linked directory may batch a quiet completion and a manual wake together.
+  const alreadyAwake = directory(false, false, "connected", "first", false, true);
+  assert.equal(linkedAlert(running, alreadyAwake, hidden, "all"), undefined);
   assert.equal(linkedAlert(running, done, hidden, "attention"), undefined);
   assert.equal(linkedAlert(running, pending, hidden, "off"), undefined);
   assert.equal(linkedAlert(undefined, pending, hidden, "all"), undefined);

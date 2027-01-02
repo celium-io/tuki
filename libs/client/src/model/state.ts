@@ -120,6 +120,7 @@ export interface State {
   gitRevisions?: Partial<Record<string, string>>;
   taskGraphRevision?: string;
   managedProjects?: string;
+  projectSnoozes?: Record<string, import("@tuki/protocol").ProjectSnooze>;
   projectFolders?: import("@tuki/protocol").ProjectFolder[];
   automatedWorktrees?: string[];
   unavailableFolders?: ReadonlySet<string>;

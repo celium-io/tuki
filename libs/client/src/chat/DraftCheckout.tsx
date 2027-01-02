@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { GitBranch } from "lucide-react";
 import type { DraftCheckout } from "@tuki/protocol";
-import { useHost, type Host } from "../host/host";
+import { requestThread, useHost, type Host } from "../host/host";
 import type { Thread } from "../model/model";
 
 type Review = Extract<DraftCheckout, { state: "review" }>;
@@ -97,14 +97,10 @@ export function useDraftCheckout(thread: Thread, enabled: boolean) {
     setError(undefined);
     choose(selected ? undefined : { id: thread.id, branch: "" });
     if (thread.newWorktree)
-      void host.platform.remote
-        .request({
-          type: "thread",
-          threadId: thread.id,
-          handoffPosition: thread.handoffPosition,
-          action: { type: "useCurrentCheckout", root: thread.workspace },
-        })
-        .catch(host.report);
+      void requestThread(host, thread, {
+        type: "useCurrentCheckout",
+        root: thread.workspace,
+      }).catch(host.report);
   };
   const controls = (confirm: () => void, disabled: boolean) => (
     <>

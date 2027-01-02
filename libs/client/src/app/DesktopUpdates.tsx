@@ -1,5 +1,5 @@
 import { hasUnsavedEdits } from "../host/editorDrafts";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { CircleArrowDown, CircleAlert, CircleCheck, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { DesktopUpdate, Platform, UpdateAction } from "../platform/platform";
@@ -131,14 +131,11 @@ export function UpdateButton({ updates }: { updates: Updates }) {
       <Dialog.Trigger className="icon update-trigger" data-tooltip={title} aria-label={title}>
         <Icon />
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog" onKeyDown={(e) => e.stopPropagation()}>
-          <Dialog.Title>Tuki updates</Dialog.Title>
-          <Dialog.Description>Installed nightly · {state.current}</Dialog.Description>
-          <Controls state={state} updates={updates} />
-        </Dialog.Content>
-      </Dialog.Portal>
+      <Dialog.Surface className="dialog" onKeyDown={Dialog.containKeys}>
+        <Dialog.Title>Tuki updates</Dialog.Title>
+        <Dialog.Description>Installed nightly · {state.current}</Dialog.Description>
+        <Controls state={state} updates={updates} />
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

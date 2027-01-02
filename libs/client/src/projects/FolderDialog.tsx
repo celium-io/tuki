@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useId, useState } from "react";
 
 export function FolderDialog({
@@ -29,52 +29,49 @@ export function FolderDialog({
   }
   return (
     <Dialog.Root open onOpenChange={(open) => !open && !pending && close()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog" onKeyDown={(event) => event.stopPropagation()}>
-          <Dialog.Title>{title}</Dialog.Title>
-          <Dialog.Description>
-            Enter the full path to a folder on the computer running Tuki.
-          </Dialog.Description>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-          >
-            <label>
-              Folder path
-              <input
-                dir="ltr"
-                autoComplete="off"
-                spellCheck={false}
-                required
-                disabled={pending}
-                value={value}
-                aria-invalid={!!error}
-                aria-describedby={error ? errorId : undefined}
-                onChange={(event) => {
-                  setValue(event.target.value);
-                  setError("");
-                }}
-              />
-            </label>
-            {error && (
-              <p id={errorId} className="danger" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="row">
-              <Dialog.Close className="soft-btn" type="button" disabled={pending}>
-                Cancel
-              </Dialog.Close>
-              <button className="primary-btn" type="submit" disabled={pending || !root}>
-                {pending ? "Checking folder…" : title}
-              </button>
-            </div>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
+      <Dialog.Surface className="dialog" onKeyDown={Dialog.containKeys}>
+        <Dialog.Title>{title}</Dialog.Title>
+        <Dialog.Description>
+          Enter the full path to a folder on the computer running Tuki.
+        </Dialog.Description>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <label>
+            Folder path
+            <input
+              dir="ltr"
+              autoComplete="off"
+              spellCheck={false}
+              required
+              disabled={pending}
+              value={value}
+              aria-invalid={!!error}
+              aria-describedby={error ? errorId : undefined}
+              onChange={(event) => {
+                setValue(event.target.value);
+                setError("");
+              }}
+            />
+          </label>
+          {error && (
+            <p id={errorId} className="danger" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="row">
+            <Dialog.Close className="soft-btn" type="button" disabled={pending}>
+              Cancel
+            </Dialog.Close>
+            <button className="primary-btn" type="submit" disabled={pending || !root}>
+              {pending ? "Checking folder…" : title}
+            </button>
+          </div>
+        </form>
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

@@ -11,7 +11,7 @@ test("header and sidebar share actions by mouse and keyboard", async ({
     for (const name of [
       "Pin",
       "Settle",
-      "Snooze for 1 hour",
+      "Snooze…",
       "Archive",
       "Delete",
       "New side chat",
@@ -177,7 +177,7 @@ test("project folds survive sidebar toggles and custom snoozes show a wake date"
   await expect(closed).toHaveAttribute("title", title!);
   await closed.click();
   await button("Thread menu").click();
-  await page.getByRole("menuitem", { name: "Snooze until…", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Snooze…", exact: true }).click();
   const input = page.getByLabel("Wake date and time");
   await input.fill("2020-01-01T09:00");
   await expect(page.getByRole("alert")).toContainText("future");

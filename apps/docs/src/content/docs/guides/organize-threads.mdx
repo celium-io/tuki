@@ -1,6 +1,6 @@
 ---
 title: "Organize threads"
-description: "Mark a conversation unread, find the next open request, undo a change or let the host settle finished work."
+description: "Snooze threads and projects, manage unread reminders, find open requests and settle finished work."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
@@ -17,13 +17,25 @@ Press **Ctrl+Shift+.** to cycle through threads that need an answer on this host
 
 ## Run a thread action
 
-Open the thread menu or press **Ctrl+K** and type the action’s name. Both use the same confirmations. When an agent is working, you can snooze the conversation. Wait for it to finish before settling or archiving it.
+Open the thread menu or press **Ctrl+K** and type the exact action name, such as **Snooze for 1 hour** or **Snooze indefinitely**. Wait for the agent to finish before settling or archiving a thread.
 
-<GuideShot src="/images/thread-commands.png" width={1124} height={530} alt="Searching for Snooze in the command palette shows four presets and a custom time." />
+<GuideShot src="/images/thread-commands.png" width={1124} height={294} alt="The command palette shows Snooze for 1 hour after typing its full name." />
+
+## Snooze a thread or project
+
+Choose **Snooze…** in the thread menu or **Snooze project…** in the project menu. Pick a preset, enter a local date and time, or choose **Until I wake it**.
+
+<GuideShot src="/images/project-snooze.png" width={440} height={362} alt="Snooze project offers four times, Until I wake it and a custom wake date and time." />
+
+Check the time zone offset. If clocks skip that minute, pick another. Repeated times use the first occurrence. After a thread rename, choose **Review changes** to check the name without losing your date.
+
+Agents keep working. Tuki quiets routine completion alerts. Requests and failures still appear. A project snooze covers new threads too.
+
+Open **Snoozed** and choose **Wake now** to return early. Waking a project preserves each thread’s own snooze. Timed returns show **Woke**. A paired phone shows the schedule. Change it on the host.
 
 ## Undo a change
 
-Choose **Undo** after pinning, snoozing, settling, archiving or choosing **Discard draft**. Undo restores the previous wake time or draft, including attachments. If a related thread changed, Tuki keeps the newer work and explains why.
+Choose **Undo** after pinning, snoozing, settling or archiving a thread, or after **Discard draft**. Undo restores the previous wake time or draft, including attachments. If a related thread changed, Tuki keeps the newer work and explains why.
 
 Only the latest action in this window is available. Dismissing the message or disconnecting ends Undo. Deletion is permanent.
 
@@ -37,4 +49,4 @@ The host checks on startup and every five minutes. Drafts, queued messages, runn
 
 Choose **Thread menu → Never settle automatically** to keep a thread active. **Allow automatic settling** removes the exception.
 
-[Review the work yourself before settling a thread](/guides/threads#set-a-thread-aside).
+[Review the work yourself before settling a thread](/guides/threads#settle-a-thread).

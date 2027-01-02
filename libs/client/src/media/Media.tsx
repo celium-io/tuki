@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { ChevronLeft, ChevronRight, Copy, Download, Play, X } from "lucide-react";
 import { useRef, useState, useEffect, type ReactNode } from "react";
 import type { PromptImage } from "@tuki/protocol";
@@ -157,68 +157,66 @@ export function Media({
             if (!open) select(undefined);
           }}
         >
-          <Dialog.Portal>
-            <Dialog.Overlay className="media-shade" />
-            <Dialog.Content
-              className="media-viewer"
-              aria-describedby={undefined}
-              onOpenAutoFocus={(event) => {
+          <Dialog.Surface
+            overlay="media-shade"
+            className="media-viewer"
+            aria-describedby={undefined}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              (event.currentTarget as HTMLElement).focus();
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              trigger.current?.focus({ preventScroll: true });
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") event.stopPropagation();
+              if (
+                event.target instanceof HTMLVideoElement ||
+                event.altKey ||
+                event.metaKey ||
+                event.ctrlKey
+              )
+                return;
+              if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
                 event.preventDefault();
-                (event.currentTarget as HTMLElement).focus();
-              }}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                trigger.current?.focus({ preventScroll: true });
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") event.stopPropagation();
-                if (
-                  event.target instanceof HTMLVideoElement ||
-                  event.altKey ||
-                  event.metaKey ||
-                  event.ctrlKey
-                )
-                  return;
-                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                  event.preventDefault();
-                  event.currentTarget.focus();
-                  move(event.key === "ArrowLeft" ? -1 : 1);
-                }
-              }}
-            >
-              <div className="media-bar">
-                <Dialog.Title>
-                  <bdi>{name}</bdi>
-                </Dialog.Title>
-                <MediaActions key={index} file={active} />
-                <Dialog.Close aria-label="Close preview">
-                  <X />
-                </Dialog.Close>
+                event.currentTarget.focus();
+                move(event.key === "ArrowLeft" ? -1 : 1);
+              }
+            }}
+          >
+            <div className="media-bar">
+              <Dialog.Title>
+                <bdi>{name}</bdi>
+              </Dialog.Title>
+              <MediaActions key={index} file={active} />
+              <Dialog.Close aria-label="Close preview">
+                <X />
+              </Dialog.Close>
+            </div>
+            {items.length > 1 && (
+              <div className="media-bar media-nav">
+                <button aria-disabled={!index} aria-label="Previous" onClick={() => move(-1)}>
+                  <ChevronLeft />
+                </button>
+                <span aria-live="polite">
+                  {index + 1} / {items.length}
+                </span>
+                <button
+                  aria-disabled={index === items.length - 1}
+                  aria-label="Next"
+                  onClick={() => move(1)}
+                >
+                  <ChevronRight />
+                </button>
               </div>
-              {items.length > 1 && (
-                <div className="media-bar media-nav">
-                  <button aria-disabled={!index} aria-label="Previous" onClick={() => move(-1)}>
-                    <ChevronLeft />
-                  </button>
-                  <span aria-live="polite">
-                    {index + 1} / {items.length}
-                  </span>
-                  <button
-                    aria-disabled={index === items.length - 1}
-                    aria-label="Next"
-                    onClick={() => move(1)}
-                  >
-                    <ChevronRight />
-                  </button>
-                </div>
-              )}
-              {isTranscriptImage(active.mimeType) ? (
-                <Picture key={index} src={mediaUrl(active)} name={name} />
-              ) : (
-                <Video key={index} file={active} />
-              )}
-            </Dialog.Content>
-          </Dialog.Portal>
+            )}
+            {isTranscriptImage(active.mimeType) ? (
+              <Picture key={index} src={mediaUrl(active)} name={name} />
+            ) : (
+              <Video key={index} file={active} />
+            )}
+          </Dialog.Surface>
         </Dialog.Root>
       )}
     </>
