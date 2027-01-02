@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ProjectIconPicker } from "../projects/ProjectIconPicker";
 import type { ProjectAppearanceEdit, ProjectResource, Workflow } from "@tuki/protocol";
-import { expect, within, waitFor } from "storybook/test";
+import { expect, fireEvent, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { App } from "./App";
 import { Sidebar } from "./Sidebar";
@@ -424,9 +424,13 @@ export const ProjectGroups = meta.story({
     await expect(request).toHaveBeenCalledWith({ type: "newScratch", draft: "", provider: null });
     const close = canvas.queryByRole("button", { name: "Close sidebar" });
     if (close) await userEvent.click(close);
-    await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
     const ui = within(document.body);
-    await expect(ui.queryByRole("menuitem", { name: "Git worktrees" })).toBeNull();
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await fireEvent.change(await ui.findByRole("combobox"), { target: { value: "Git worktrees" } });
+    await expect(await ui.findByText("No matching commands or threads")).toBeVisible();
+    await expect(ui.queryByRole("option", { name: "Git worktrees" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
     await userEvent.click(await ui.findByRole("menuitem", { name: "Turn into project" }));
     await userEvent.type(await ui.findByLabelText("Project name"), "Sketches");
     await userEvent.click(ui.getByRole("button", { name: "Create project" }));

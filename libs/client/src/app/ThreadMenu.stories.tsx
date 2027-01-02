@@ -4,7 +4,7 @@ import { expect, fireEvent, fn, within, waitFor } from "storybook/test";
 import { useState } from "react";
 import preview from "../../.storybook/preview";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { OrganizationItems, ThreadStarts } from "./Sidebar";
+import { OrganizationItems } from "./Sidebar";
 import { App } from "./App";
 import { RemoveProject } from "../projects/RemoveProject";
 import { ProjectSnoozeDialog, ThreadDialog } from "./ThreadDialog";
@@ -121,29 +121,31 @@ export const SharedActions = meta.story({
     <Menu.Root defaultOpen modal={false}>
       <Menu.Trigger>Thread actions</Menu.Trigger>
       <Menu.Content className="popup">
-        <ThreadStarts thread={thread} onStart={noop} />
-        <Menu.Separator />
         <OrganizationItems thread={thread} onEdit={noop} />
       </Menu.Content>
     </Menu.Root>
   ),
   play: async () => {
     const menu = within(await within(document.body).findByRole("menu"));
-    for (const name of [
-      "New side chat",
-      "Continue in new thread",
+    await expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Mark as unread",
+      "Labels…",
       "Pin",
       "Settle",
-      "Never settle automatically",
       "Snooze…",
       "Archive",
       "Delete",
-    ]) {
-      await expect(menu.getByRole("menuitem", { name })).toBeVisible();
-    }
+    ]);
+    await expect(menu.getAllByRole("separator")).toHaveLength(2);
+    await expect(menu.getByRole("menuitem", { name: "Labels…" })).toBeVisible();
   },
 });
+
+async function command(name: string) {
+  const page = within(document.body);
+  await fireEvent.change(await page.findByRole("combobox"), { target: { value: name } });
+  return page.findByRole("option", { name });
+}
 
 const menuParent = {
   ...thread,
@@ -177,18 +179,30 @@ export const ThreadMenu = meta.story({
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
     await expect(page.queryByRole("menu")).toBeNull();
+    await userEvent.keyboard("{Control>}k{/Control}");
+    for (const name of [
+      "New subthread",
+      copyAnswer,
+      "Disconnect agent",
+      "Continue with Claude Code",
+    ]) {
+      await expect(await command(name)).not.toHaveAttribute("aria-disabled", "true");
+    }
+    await expect(await command("Session setup")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
     await userEvent.keyboard("{Enter}");
     const popup = within(await page.findByRole("menu"));
-    for (const name of ["New subthread", copyAnswer, "Disconnect agent"]) {
-      const action = popup.getByRole("menuitem", { name });
-      await expect(action).toBeVisible();
-      await expect(action).not.toHaveAttribute("aria-disabled", "true");
-    }
-    await expect(popup.getByRole("menuitem", { name: "Session setup" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-
+    await expect(popup.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Rename thread",
+      "Mark as unread",
+      "Labels…",
+      "Pin",
+      "Settle",
+      "Snooze…",
+      "Archive",
+      "Delete",
+    ]);
     await userEvent.click(popup.getByRole("menuitem", { name: "Snooze…" }));
     const snooze = within(await page.findByRole("dialog"));
     const input = snooze.getByLabelText("Wake date and time");
@@ -291,40 +305,30 @@ export const BusyThreadMenu = meta.story({
     useChats.setState({ chats: { demo: { ...chat, status: "ready" } } });
     canvas.getByRole("button", { name: /^Review changes/ }).focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await expect(await page.findByRole("menuitem", { name: "Fork agent session" })).toHaveAttribute(
+    await expect(await page.findByRole("menuitem", { name: "Settle" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(await canvas.findByRole("button", { name: "Thread menu" }));
-    const popup = within(await page.findByRole("menu"));
-    await expect(popup.getByRole("menuitem", { name: "Fork agent session" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await expect(await command("Fork agent session")).toHaveAttribute("aria-disabled", "true");
     menuSubthread(true);
-    await waitFor(() =>
-      expect(popup.getByRole("menuitem", { name: "Disconnect agent" })).toHaveAttribute(
-        "aria-disabled",
-        "true",
-      ),
-    );
     for (const name of [
       copyAnswer,
       "Disconnect agent",
       "Fork agent session",
       "Browse agent sessions",
-      "Archive",
-      "Delete",
-      "Settle",
     ]) {
+      await expect(await command(name)).toHaveAttribute("aria-disabled", "true");
+    }
+    await expect(await command("New subthread")).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await canvas.findByRole("button", { name: "Thread menu" }));
+    const popup = within(await page.findByRole("menu"));
+    for (const name of ["Archive", "Delete", "Settle"]) {
       await expect(popup.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
     }
     await expect(popup.getByText(/Wait for the turn to finish/)).toBeVisible();
-    await expect(popup.getByRole("menuitem", { name: "New subthread" })).not.toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
     await expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ type: "thread" }));
   },
 });
@@ -332,9 +336,11 @@ export const NewSubthread = meta.story({
   render: () => <App />,
   play: async ({ canvas, userEvent }) => {
     const popup = within(document.body);
-    await userEvent.click(await canvas.findByRole("button", { name: "Thread menu" }));
-    await expect(popup.queryByRole("menuitem", { name: copyAnswer })).toBeNull();
-    await userEvent.click(await popup.findByRole("menuitem", { name: "New subthread" }));
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await fireEvent.change(await popup.findByRole("combobox"), { target: { value: copyAnswer } });
+    await expect(await popup.findByText("No matching commands or threads")).toBeVisible();
+    await expect(popup.queryByRole("option", { name: copyAnswer })).toBeNull();
+    await userEvent.click(await command("New subthread"));
     await expect(request).toHaveBeenCalledWith({
       type: "newThread",
       root: thread.workspace,
@@ -367,15 +373,17 @@ export const NewSubthread = meta.story({
     await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue("");
     await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
     await expect(await popup.findByRole("menuitem", { name: "Previous thread" })).toBeEnabled();
-    await expect(await popup.findByRole("menuitem", { name: copyAnswer })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    await expect(popup.getByRole("menuitem", { name: "Disconnect agent" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    await expect(popup.queryByRole("menuitem", { name: "Fork agent session" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await expect(await command(copyAnswer)).toHaveAttribute("aria-disabled", "true");
+    await expect(await command("Disconnect agent")).toHaveAttribute("aria-disabled", "true");
+    await fireEvent.change(await popup.findByRole("combobox"), {
+      target: { value: "Fork agent session" },
+    });
+    await expect(await popup.findByText("No matching commands or threads")).toBeVisible();
+    await expect(popup.queryByRole("option", { name: "Fork agent session" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
   },
 });
 export const CopyToParent = meta.story({
@@ -385,8 +393,8 @@ export const CopyToParent = meta.story({
   render: () => <App />,
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText("Ready for review.")).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
-    await userEvent.click(await within(document.body).findByRole("menuitem", { name: copyAnswer }));
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.click(await command(copyAnswer));
     await expect(request).toHaveBeenCalledWith({
       type: "thread",
       threadId: menuParent.id,
@@ -425,10 +433,8 @@ export const DisconnectAgent = meta.story({
     await expect(
       await canvas.findByRole("button", { name: /^Select model, Codex, Meadow/ }),
     ).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
-    await userEvent.click(
-      await within(document.body).findByRole("menuitem", { name: "Disconnect agent" }),
-    );
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.click(await command("Disconnect agent"));
     await expect(request).toHaveBeenCalledWith(threadCommand({ type: "disconnect" }));
     useChats.setState({ chats: { demo: { ...chat, status: "idle", options: [], cursors: [] } } });
     await expect(

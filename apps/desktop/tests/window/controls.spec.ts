@@ -150,7 +150,7 @@ test("macOS title bar leaves room for window controls across navigation changes"
   await expect(brand).toBeHidden();
   expect((await toggle.boundingBox())!.x).toBeGreaterThanOrEqual(80);
   await button("Thread menu").click();
-  await expect(page.getByRole("menuitem", { name: "Export Markdown" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Rename thread" })).toBeVisible();
   await page.keyboard.press("Escape");
   await toggle.click();
   await button("Settings").click();

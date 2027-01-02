@@ -1,11 +1,11 @@
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { type Page, expect } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 async function openAccount(page: Page) {
-  await page.getByRole("button", { name: "Thread menu" }).click();
-  await page.getByRole("menuitem", { name: "Agent account" }).click();
+  await runCommand(page, "Agent account");
 }
 
 for (const version of ["1", "2"]) {

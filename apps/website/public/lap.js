@@ -128,7 +128,3 @@ el("graph").onpointermove = (e) => {
 };
 el("graph").onpointerleave = () => read(8);
 select(corners[1]);
-
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") parent.postMessage("close-lap", "*");
-});

@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { githubPeer, peer, startWeb } from "@tuki/testing/paths";
-import { workspaceWindow } from "../fixtures/desktop-window.ts";
+import { findCommand, workspaceWindow } from "../fixtures/desktop-window.ts";
 import { desktopOptions, openLocalRenderer } from "../fixtures/scripted-workspace.ts";
 type SpeechResult = { transcript: string }[] & { isFinal: boolean };
 type SpeechWindow = typeof window & {
@@ -66,8 +66,11 @@ test("No Project, promotion and shared project context across Electron and web",
     await expect(button(web, "Project actions")).toHaveCount(0);
     await prompt(desktop).fill("Keep this draft");
     await expect(prompt(web)).toHaveValue("Keep this draft");
+    const worktrees = await findCommand(desktop, "Git worktrees");
+    await expect(desktop.getByText("No matching commands or threads")).toBeVisible();
+    await expect(worktrees).toHaveCount(0);
+    await desktop.keyboard.press("Escape");
     await button(desktop, "Thread menu").click();
-    await expect(desktop.getByRole("menuitem", { name: "Git worktrees" })).toHaveCount(0);
     await desktop.getByRole("menuitem", { name: "Turn into project" }).click();
     await create(desktop, "Field notes");
     await expect(crumb(web)).toHaveText("Field notes");

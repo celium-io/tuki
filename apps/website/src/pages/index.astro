@@ -4,6 +4,7 @@ import Base from "../layouts/Base.astro";
 import wordmark from "../assets/wordmark.svg?raw";
 import apex from "../assets/apex.png";
 import lap from "../lap.html?raw";
+import { platforms } from "../platforms";
 import "../home.css";
 
 const docs = "https://docs.tuki.run";
@@ -11,14 +12,46 @@ const source = "https://github.com/celium-io/tuki";
 const mobile = await getImage({ src: apex, width: 515, quality: 80, format: "webp" });
 const desktop = await getImage({ src: apex, width: 1030, quality: 88, format: "webp" });
 const description = "Tuki brings your coding harnesses into one open-source agentic development environment (ADE). Instead of being the bottleneck, you maximize the potential of your AI agents.";
+const systems = Object.entries(platforms);
+const features = [
+  ["Multiple agents", "Run agents in parallel or hand a thread to another harness with the conversation intact.", "handoffs", "M3 7h6l4 10h8m-4-4 4 4-4 4M3 17h5m5-10h8m-4-4 4 4-4 4"],
+  ["Projects & threads", "Group threads by project. Delegate a subthread, snooze it until later or settle it when you’re done.", "organize-threads", "M4 4h6v5H4zM7 9v10h6M7 13h6m1-2h6v4h-6zm0 6h6v4h-6z"],
+  ["Bookmarks", "Pin dashboards, issues and team chats above your projects. Open them without leaving Tuki.", "bookmarks", "M6 3h12v18l-6-4-6 4z"],
+  ["Built-in browser", "Try a change at phone width. Point to an element and send it to your agent with a note.", "browser-feedback", "M3 4h18v16H3zM3 9h18M6 6.5h.5M11 12l5 3-2 1-1 2z"],
+  ["Git & code review", "Give each agent a separate worktree. Review the diff and send feedback on specific lines.", "reviews", "M6 8v8m0 0a2.5 2.5 0 1 0 .1 0M6 8a2.5 2.5 0 1 0-.1 0M18 8a2.5 2.5 0 1 0-.1 0M18 8q0 7-10 9"],
+  ["Scheduled tasks", "Schedule recurring work, like checking for failing builds before your morning review.", "scheduled-tasks", "M20 12a8 8 0 1 1-8-8 8 8 0 0 1 8 8ZM12 7v5l3 2"],
+] as const;
+const powershell = (cli: boolean) =>
+  '& { $p = "$env:TEMP/$(New-Guid).ps1"; try { iwr https://tuki.run/install.ps1 -UseBasicParsing -ErrorAction Stop -OutFile $p; & $p' +
+  (cli ? ' -Cli' : '') + ' } finally { Remove-Item $p -ErrorAction Ignore } }';
 ---
-
-<Base title="Tuki · Be the force multiplier" description={description} theme="#fff8ec">
+<Base title="Tuki · Be the force multiplier" description={description} appearance>
+  <svg class="terrain" viewBox="0 0 550 510" fill="none" aria-hidden="true">
+    {Array.from({length: 28}, (_, i) =>
+      <path d={`M${105+13*i} -60 C${511+9*i} ${-58+4*i} ${400+3*i} ${164+3*i} ${352+5*i} ${221+2*i} S${216+10*i} ${409+1.5*i} 610 ${390+8*i}`} />
+    )}
+  </svg>
   <header>
     <a href="/" class="logo" aria-label="Tuki home" set:html={wordmark} />
     <nav aria-label="Main">
+      <a href="#downloads" aria-label="Downloads">
+        <span>Downloads</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+      </a>
       <a href={docs}>Docs</a>
       <a href={source}>GitHub <span aria-hidden="true">↗</span></a>
+      <label class="theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="system" d="M2 4h20v13H2zM12 17v4m-4 0h8"/>
+          <path class="light" d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+          <path class="dark" d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/>
+        </svg>
+        <select id="theme" aria-label="Theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
     </nav>
   </header>
   <main>
@@ -27,19 +60,17 @@ const description = "Tuki brings your coding harnesses into one open-source agen
     <section aria-label="Download Tuki">
       <div class="choices">
         <a class="primary" href={source + "/releases"}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
-          </svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>
           <span>View releases</span>
         </a>
         <details>
           <summary>All platforms</summary>
           <div class="platforms">
-            <button data-platform="windows" hidden>Windows · x64</button>
-            <button data-platform="mac" hidden>macOS · Apple silicon</button>
-            <button data-platform="linux" hidden>Linux · x64 AppImage</button>
-            <button data-platform="deb" hidden>Linux · amd64 .deb</button>
-            <a href={source + "/releases"}>All releases ↗</a>
+            {systems.map(([id, os]) =>
+              <a href={"#" + id} data-platform={id}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d={os.icon} /></svg>{os.label}
+              </a>
+            )}
           </div>
         </details>
       </div>
@@ -53,28 +84,61 @@ const description = "Tuki brings your coding harnesses into one open-source agen
           <img src={desktop.src} width="1030" height="730" fetchpriority="high" alt="Apex Lab in Tuki. Four pinned bookmarks sit above the projects. Three nested agent threads run both setups, compare telemetry and check tire wear. Setup B gains 18 km/h at Turn 7." />
         </picture>
         <template>
-          <iframe title="Compare simulated laps at Kestrel Circuit" sandbox="allow-scripts" srcdoc={lap}></iframe>
+          <iframe title="Compare lap speeds at Kestrel Circuit" sandbox="allow-scripts" srcdoc={lap}></iframe>
         </template>
       </div>
-      <figcaption>
-        <span>Fictional agents and simulated lap data.</span>
-        <button id="explore" hidden>Explore lap data</button>
-        <a href={apex.src}>Enlarge workspace ↗</a>
-      </figcaption>
-      <dialog aria-label="Lap data">
-        <button id="close">Close ×</button>
-      </dialog>
     </figure>
-    <p class="bookmarks">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
-        <path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5-7 5z" />
-      </svg>
-      <span><a href={docs + "/guides/bookmarks"}>Desktop bookmarks</a> let you open dashboards, issues and team chats right in Tuki while your agents keep working.</span>
-    </p>
-    <nav class="devices" aria-label="More ways to use Tuki">
-      <a href={docs + "/guides/phone"}>Pair a phone</a>
-      <a href={docs + "/guides/watch"}>Watch apps (in development)</a>
-    </nav>
+    <section class="features">
+      <h2>One workspace for your agents</h2>
+      <div class="grid">
+        {features.map(([title, text, guide, path]) =>
+          <article>
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg><a href={docs + "/guides/" + guide}>{title}</a></h3>
+            <p>{text}</p>
+          </article>
+        )}
+      </div>
+      <article class="devices">
+        <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h10v18H3zM7 18h2m8-10h5v8h-5zm2 0V5m0 11v3"/></svg>Phone &amp; watch</h3>
+        <p>Answer questions and approve commands from <a href={docs + "/guides/phone"}>your phone</a> or <a href={docs + "/guides/watch"}>your watch (in development)</a>.</p>
+      </article>
+    </section>
+    <section id="downloads">
+      <div class="heading">
+        <h2>Downloads</h2>
+        <div class="switch" role="group" aria-label="Package">
+          <label><input name="package" type="radio" checked />Desktop app</label>
+          <label><input name="package" type="radio" id="cli" />CLI</label>
+        </div>
+      </div>
+      <p class="desktop">Download the desktop app or run the command for your system. The shell script needs Python 3.</p>
+      <p class="cli">Run Tuki without a desktop. The shell script needs Python 3 and unzip. <a href={docs + "/guides/headless"}>Set up a headless host</a>.</p>
+      <div role="status"></div>
+      {systems.map(([id, os]) =>
+        <article id={id} class="package">
+          <div>
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d={os.icon} /></svg>{os.label}</h3>
+            <span>{os.arch}</span>
+          </div>
+          <div class="files">
+            <a class="desktop" data-platform={id} href={source + "/releases"}>↓ {os.format}</a>
+            {id === "linux" && <a class="desktop" data-platform="deb" href={source + "/releases"}>↓ .deb</a>}
+            <a class="cli" data-platform={id} href={source + "/releases"}>↓ CLI .zip</a>
+          </div>
+          <div class="command">
+            <div>
+              <a href={id === "windows" ? "/install.ps1" : "/install.sh"}>{id === "windows" ? "PowerShell" : "Shell"} script</a>
+              <button hidden aria-live="polite">Copy command</button>
+            </div>
+            {["desktop", "cli"].map(kind =>
+              <code class={kind}>{id === "windows" ? powershell(kind === "cli") :
+                '(s=$(curl -fsSL https://tuki.run/install.sh) && sh -c "$s" tuki' + (kind === "cli" ? " --cli)" : ")")}</code>
+            )}
+          </div>
+        </article>
+      )}
+      <p class="note">Nightly builds don’t have a verified publisher signature yet. <a href={docs + "/nightly"}>Verify &amp; install</a> · <a href={source + "/releases"}>All releases ↗</a></p>
+    </section>
   </main>
   <footer>
     <a href={source + "/blob/main/LICENSE"}>Apache-2.0</a>
@@ -84,8 +148,6 @@ const description = "Tuki brings your coding harnesses into one open-source agen
   import "../downloads";
   const workspace = document.querySelector<HTMLElement>(".workspace")!;
   const template = document.querySelector("template")!;
-  const explore = document.querySelector<HTMLButtonElement>("#explore")!;
-  const dialog = document.querySelector("dialog")!;
   new ResizeObserver(([entry]) => {
     const width = entry!.contentRect.width;
     if (width >= 800 && !workspace.querySelector("iframe")) {
@@ -93,14 +155,5 @@ const description = "Tuki brings your coding harnesses into one open-source agen
     }
     workspace.style.setProperty("--scale",String(width / 1030));
   }).observe(workspace);
-  window.addEventListener("message", event => {
-    if (event.data === "close-lap" && dialog.open && event.source === dialog.querySelector("iframe")?.contentWindow) dialog.close();
-  });
-  explore.hidden = false;
-  explore.onclick = () => {
-    if (!dialog.querySelector("iframe")) dialog.append(template.content.cloneNode(true));
-    dialog.showModal();
-  };
-  document.querySelector<HTMLButtonElement>("#close")!.onclick = () => dialog.close();
 </script>
 </Base>

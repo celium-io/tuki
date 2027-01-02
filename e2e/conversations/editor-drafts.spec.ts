@@ -1,3 +1,4 @@
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -96,9 +97,9 @@ for (const name of [
         await field(p, "Message").fill("Map");
         await field(p, "Message").press("Enter");
         await expect(p.locator(".message.agent").last()).toContainText("Received: Map");
-      }
-      await click("Thread menu");
-      await p.getByRole("menuitem", { name, exact: true }).click();
+        await click("Thread menu");
+        await p.getByRole("menuitem", { name, exact: true }).click();
+      } else await runCommand(p, name);
     } else {
       await click(name);
       if (name === "Project actions") await click("Add local action");
