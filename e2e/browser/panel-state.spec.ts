@@ -156,12 +156,23 @@ for (const client of ["desktop", "web"]) {
       writeFileSync(path, body.replaceAll("Seedling", "Flower"));
       let restored = page;
       if (client === "desktop") {
+        await expect
+          .poll(() =>
+            p.evaluate(() => {
+              const key = sessionStorage.getItem("lastThread")!;
+              return JSON.parse(localStorage.getItem("panelTabs") ?? "{}")[key]?.active;
+            }),
+          )
+          .toBe("browser");
         await p.evaluate(() => {
           const key = sessionStorage.getItem("lastThread")!;
           const layouts = JSON.parse(localStorage.getItem("panelTabs")!);
           layouts[key].tabs.push("terminal");
           localStorage.setItem("panelTabs", JSON.stringify(layouts));
         });
+        await workspace.application.evaluate(({ session }) =>
+          session.defaultSession.flushStorageData(),
+        );
         await workspace.close();
         restored = await workspace.open(peer);
       } else {

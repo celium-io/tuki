@@ -1569,12 +1569,15 @@ test("new host threads confirm Auto review before sending and respect a saved ac
   writeFileSync(hold, "");
   const id = await open();
   try {
-    await t.waitFor(() => assert.equal(changes().length, 1), {
-      timeout: 15000,
-    });
+    await t.waitFor(
+      () => {
+        assert.equal(changes().length, 1);
+        assert.equal(mode(id), "plan");
+      },
+      { timeout: 15000 },
+    );
     assert.equal(changes()[0].params.configId, "mode");
     assert.equal(changes()[0].params.value, "agent");
-    assert.equal(mode(id), "plan");
     await assert.rejects(
       thread(primary, id).act({ type: "submit", text: "Draft" }),
       /confirm|pending|wait/i,
