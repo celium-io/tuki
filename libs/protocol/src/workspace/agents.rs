@@ -98,6 +98,26 @@ pub struct SecretRequest {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct ProjectTaskRequest {
+    pub request_id: String,
+    pub title: String,
+    pub task: String,
+    pub provider: String,
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTaskReview {
+    pub review_id: String,
+    pub root: String,
+    pub repository: String,
+    pub base: super::WorktreeTarget,
+    pub branch: String,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentMessageRequest {
     pub request_id: String,
     pub target_id: String,

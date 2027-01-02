@@ -4,6 +4,8 @@ use crate::runtime::{
     Arc, Data, Duration, Hub, Result, Thread, Value, agent_tools, json, uuid, worktrees,
 };
 use agent_tools::{Caller, validate_provider};
+mod project;
+pub(in crate::runtime) use project::PendingProjectTask;
 use serde::{Deserialize, Serialize};
 use tokio::time::{Instant, timeout_at};
 use tuki_protocol::ThreadStatus;
@@ -153,6 +155,39 @@ pub(crate) const MAX_TITLE_CHARS: usize = 120;
 pub(crate) const MAX_TASK_CHARS: usize = 32_000;
 pub(crate) const MAX_MODEL_CHARS: usize = 128;
 
+#[test]
+fn project_task_receipt_is_bound_to_one_project_and_cannot_authorize_a_follow_up() {
+    let mut data = Data::default();
+    data.projects.extend(["source".into(), "checkout".into()]);
+    data.managed_worktrees.insert("checkout".into());
+    data.folders.push(
+        serde_json::from_value(json!({
+            "id":"destination","name":"Billing","root":"checkout","primary":false,"kind":"worktree"
+        }))
+        .unwrap(),
+    );
+    let parent = Thread::new(
+        json!({"id":"parent","provider":"example","workspace":"source"}),
+        vec![],
+        Value::Null,
+    )
+    .unwrap();
+    let child = Thread::new(
+        json!({"id":"child","provider":"example","workspace":"checkout","parentId":"parent",
+            "isolatedTask":true,"delegatedProjectId":"destination"}),
+        vec![json!({"position":0,"type":"agent","text":"Done",
+            "delegatedRun":{"id":"child:1","owner":"parent","state":"completed"}})],
+        Value::Null,
+    )
+    .unwrap();
+    data.threads.insert("parent".into(), parent);
+    data.threads.insert("child".into(), child);
+    assert!(data.receipt_target("parent", "child").is_ok());
+    assert!(data.task_target("parent", "child").is_err());
+    data.folders[0].id = Some("replacement".into());
+    assert!(data.receipt_target("parent", "child").is_err());
+}
+
 pub(in crate::runtime) fn valid_message(message: &str) -> bool {
     !message.trim().is_empty() && message.chars().count() <= MAX_TASK_CHARS
 }
@@ -231,6 +266,14 @@ impl Data {
     // An isolated child is outside ordinary workspace scope. Only its originating
     // thread can access its receipts and follow up across the checkout boundary.
     pub(in crate::runtime) fn task_target(&self, owner: &str, id: &str) -> Result<&Thread> {
+        let child = self.receipt_target(owner, id)?;
+        if child.meta.fields["delegatedProjectId"].is_string() {
+            return Err("Unknown task thread in this project.".into());
+        }
+        Ok(child)
+    }
+
+    pub(in crate::runtime) fn receipt_target(&self, owner: &str, id: &str) -> Result<&Thread> {
         let child = self.task_link(owner, id)?;
         if self.threads[owner].meta.fields["archived"] == true
             || child.meta.fields["archived"] == true
@@ -246,8 +289,12 @@ impl Data {
         let child = self.threads.get(id).ok_or("Unknown task thread.")?;
         self.check(&parent.meta.workspace)?;
         self.check(&child.meta.workspace)?;
+        let destination = child.meta.fields["delegatedProjectId"].as_str();
         if child.meta.fields["sideChat"] == true
-            || (child.meta.workspace != parent.meta.workspace
+            || (destination.is_some_and(|project| {
+                self.worktree_project(&child.meta.workspace).ok() != Some(project)
+            }))
+            || ((destination.is_some() || child.meta.workspace != parent.meta.workspace)
                 && !(self.managed_worktrees.contains(&child.meta.workspace)
                     && child.meta.fields["isolatedTask"] == true
                     && child.meta.fields["parentId"] == owner
@@ -259,8 +306,15 @@ impl Data {
     }
 
     pub(in crate::runtime) fn task_status(&self, owner: &str, id: &str) -> Result<Value> {
-        self.task_target(owner, task_thread(id)?)?
-            .task_status(owner, id)
+        let child = self.receipt_target(owner, task_thread(id)?)?;
+        let mut status = child.task_status(owner, id)?;
+        if child.meta.fields["delegatedProjectId"].is_string() {
+            status.as_object_mut().unwrap().remove("question");
+            if status["error"].is_string() {
+                status["error"] = json!("Review the task in the destination project.");
+            }
+        }
+        Ok(status)
     }
 
     // Only a final reply to the parent counts as delivery. Watchers and
@@ -469,7 +523,7 @@ impl Hub {
         } in children
         {
             let reply = self
-                .launch_child(owner, child, task, checkout, &authorize)
+                .launch_child(owner, child, task, checkout, None, &authorize)
                 .await;
             match reply {
                 Ok(receipt) => tasks.push(receipt),
@@ -486,11 +540,21 @@ impl Hub {
         mut child: Thread,
         task: Task,
         git: Option<(String, String)>,
+        destination: Option<&project::Destination>,
         authorize: impl Fn(&Data) -> Result<()>,
     ) -> Result<Value> {
         let root = child.meta.workspace.clone();
         let provider = child.meta.provider.clone();
-        let revision = if let Some(model) = task.model.as_deref() {
+        if let Some(target) = destination {
+            target
+                .identity
+                .check_base(&root, &target.review.base)
+                .await?;
+        }
+        // A model preview starts a process in its working directory. For a
+        // reviewed destination only the isolated session may confirm the model.
+        let revision = if let Some(model) = task.model.as_deref().filter(|_| destination.is_none())
+        {
             authorize(&*self.data.lock().await)?;
             Some(
                 self.delegation_model(owner, &root, &provider, model)
@@ -508,7 +572,12 @@ impl Hub {
             {
                 return Err("The agent changed. Check its models and try again.".into());
             }
-            if d.threads[owner].meta.workspace != root || !self.available_provider(d, &provider) {
+            if let Some(target) = destination {
+                target.check(d, owner, &provider)?;
+            } else if d.threads[owner].meta.workspace != root {
+                return Err("The parent project changed.".into());
+            }
+            if !self.available_provider(d, &provider) {
                 return Err("The parent project or enabled agent changed.".into());
             }
             d.check(&root)
@@ -516,10 +585,35 @@ impl Hub {
         check(&*self.data.lock().await)?;
         let checkout = if let Some((branch, base)) = &git {
             let project_id = self.data.lock().await.worktree_project(&root)?.to_owned();
-            let checkout =
-                worktrees::NewWorktree::prepare(&root, project_id, branch, base, None).await?;
+            let reviewed = destination.map(|d| d.review.base.head.as_str());
+            let mut checkout =
+                worktrees::NewWorktree::prepare(&root, project_id, branch, base, reviewed).await?;
+            if let Some(target) = destination {
+                if checkout.branch != target.review.branch {
+                    return Err("The reviewed branch is no longer available.".into());
+                }
+                target
+                    .identity
+                    .check_base(&root, &target.review.base)
+                    .await?;
+                checkout.bind_repository(&target.identity);
+            }
             check(&*self.data.lock().await)?;
             checkout.add().await?;
+            if let Some(target) = destination {
+                let verified = async {
+                    target
+                        .identity
+                        .check_base(&root, &target.review.base)
+                        .await?;
+                    checkout.verify_target().await?;
+                    target.identity.check_checkout(&checkout.path).await
+                }
+                .await;
+                if let Err(error) = verified {
+                    return checkout.finish(Err(error)).await;
+                }
+            }
             child.meta.workspace.clone_from(&checkout.path);
             child.meta.fields["isolatedTask"] = json!(true);
             Some(checkout)

@@ -485,6 +485,7 @@ impl Thread {
                 self.reconcile_work(failed || outcome != "end_turn");
                 let result = self.profile.edit_result(failed || outcome != "end_turn");
                 self.profile.finish(failed || self.outbox.pending.is_some());
+                self.project_task = None;
                 self.message_approval = None;
                 self.github_approval = None;
                 self.secret = None;

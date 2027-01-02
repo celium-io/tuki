@@ -186,7 +186,7 @@ impl NewWorktree<'_> {
         }
         self.verify_target().await
     }
-    async fn verify_target(&self) -> Result<()> {
+    pub(in crate::runtime) async fn verify_target(&self) -> Result<()> {
         let target = Path::new(&self.path);
         if !include::directory(target) || dunce::canonicalize(target)? != target {
             return Err(CHANGED.into());

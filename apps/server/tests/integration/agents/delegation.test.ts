@@ -1,7 +1,17 @@
 import type { ProjectActions } from "@tuki/protocol";
 import { test, type TestContext } from "node:test";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempDisposableSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +28,24 @@ import {
 } from "@tuki/testing/workspace-rpc";
 
 useServer();
+
+test("project task commands require an active request before resolving a project", async (t) => {
+  const p = await parent(t);
+  const web = await connect(p.threadId, true);
+  const key = { threadId: p.threadId, requestId: randomUUID() };
+  const projectId = p.client.views[0].projectFolders.find((f) => f.primary)?.id;
+  assert.ok(projectId);
+  for (const id of [projectId, randomUUID()]) {
+    const review = { type: "reviewProjectTask", ...key, projectId: id } as const;
+    await assert.rejects(web.requestRaw(review), /owner/);
+    await assert.rejects(p.client.request(review), /expired/);
+  }
+  const start = { type: "startProjectTask", ...key, reviewId: randomUUID() } as const;
+  await assert.rejects(web.requestRaw(start), /owner/);
+  await assert.rejects(p.client.request(start), /expired/);
+  await assert.rejects(p.client.request({ type: "declineProjectTask", ...key }), /expired/);
+  assert.equal(requiredChat(p.client, p.threadId).projectTaskRequest, undefined);
+});
 
 test("archive preserves unfinished work and deletion checks the current tasks", async (t) => {
   const p = await savedParent(t);
@@ -203,6 +231,171 @@ async function parent(t: TestContext, project?: string, parentId: string | null 
   await agent.access(true, initial.chat.workspaceTools.revision);
   return agent;
 }
+
+async function projectTask(t: TestContext) {
+  const p = await parent(t);
+  const base = mkdtempDisposableSync(join(tmpdir(), "tuki-delegation-"));
+  t.after(async () => {
+    await restartAfter(0);
+    base.remove();
+  });
+  const root = join(base.path, "payments");
+  mkdirSync(root);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], {
+      encoding: "utf8",
+      windowsHide: true,
+    }).trim();
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  git("config", "core.hooksPath", "disabled");
+  git("commit", "--allow-empty", "--no-gpg-sign", "-qm", "initial");
+  await (await connect()).request({ type: "addRoot", root });
+  const projectId = (await connect()).views[0].projectFolders.find((f) => f.root === root)?.id;
+  assert.ok(projectId);
+  const ask = async (task = "approval") => {
+    // The tool stays pending through owner review and the real Git checkout.
+    const result = p.call(t, "request_project_task", { title: "Check payments", task }, 60000);
+    const pending = () => requiredChat(p.client, p.threadId).projectTaskRequest;
+    await t.waitFor(() => assert.ok(pending()), { timeout: 10000 });
+    const request = pending()!;
+    assert.equal(request.task, task);
+    const key = { threadId: p.threadId, requestId: request.requestId };
+    const review = () => p.client.request({ type: "reviewProjectTask", ...key, projectId });
+    const start = (reviewId: string) => ({ type: "startProjectTask", ...key, reviewId }) as const;
+    return { result, key, review, start };
+  };
+  return { p, root, git, projectId, ask };
+}
+
+test("project task requires an owner review and never accepts a destination from MCP", async (t) => {
+  const { p, root, git, projectId, ask } = await projectTask(t);
+  assert.ok(
+    (
+      await p.call(t, "request_project_task", {
+        title: "Forged",
+        task: "approval",
+        projectId,
+      })
+    ).error,
+  );
+  const { key, result, review, start } = await ask();
+  const web = await connect(p.threadId, true);
+  assert.equal(web.views[0].chat.projectTaskRequest, undefined);
+  await assert.rejects(web.requestRaw({ type: "reviewProjectTask", ...key, projectId }), /owner/);
+  await assert.rejects(p.client.request(start(randomUUID())), /changed/);
+  const preview = await review();
+  assert.equal(preview.root, root);
+  assert.equal(preview.base.head, git("rev-parse", "HEAD"));
+  await assert.rejects(web.requestRaw(start(preview.reviewId)), /owner/);
+  await p.client.request({ type: "declineProjectTask", ...key });
+  await assert.rejects(p.client.request(start(preview.reviewId)));
+  assert.match((await result).error, /declined/i);
+  assert.equal(git("branch", "--list", "tuki/task-*"), "");
+  assert.equal(
+    (await connect()).views[0].projectFolders.filter((f) => f.id === projectId).length,
+    1,
+  );
+});
+
+test("project task races two owners, limits follow-ups and delivers only the original run", async (t) => {
+  const { p, root, git, projectId, ask } = await projectTask(t);
+  const second = await connect(p.threadId);
+  const { result, review, start } = await ask();
+  const first = await review();
+  const preview = await review();
+  await assert.rejects(second.request(start(first.reviewId)), /changed/);
+  const command = start(preview.reviewId);
+  const answers = await Promise.allSettled([p.client.request(command), second.request(command)]);
+  assert.equal(answers.filter((a) => a.status === "fulfilled").length, 1);
+  const task = await result;
+  assert.ok(task.taskId, JSON.stringify(task));
+  assert.equal(task.workspace, undefined);
+  const worker = await pending(t, task.threadId);
+  const view = await snapshot(task.threadId);
+  const child = view.threads[task.threadId]!;
+  assert.equal(child.parentId, p.threadId);
+  assert.notEqual(child.workspace, root);
+  assert.equal(view.projectFolders.find((f) => f.root === child.workspace)?.id, projectId);
+  assert.equal(view.chat.workspaceTools?.enabled, false);
+  assert.ok(!view.chat.browserAccess);
+  assert.equal(git("branch", "--list", "tuki/task-*").replace(/^\+ /, ""), preview.branch);
+  await worker.accept();
+  await waitForResult(t, p, task.taskId);
+  const status = await p.call(t, "task_status", { taskId: task.taskId });
+  assert.equal(status.status, "completed");
+  assert.ok(status.result);
+  assert.ok(
+    (
+      await p.call(t, "tuki_thread_send", {
+        threadId: task.threadId,
+        message: "more",
+      })
+    ).error,
+  );
+  assert.ok((await p.call(t, "tuki_thread_read", { threadId: task.threadId })).error);
+  const other = await parent(t);
+  assert.ok((await other.call(t, "task_status", { taskId: task.taskId })).error);
+  const cancel = await ask();
+  await p.client.request(cancel.start((await cancel.review()).reviewId));
+  const running = await cancel.result;
+  await pending(t, running.threadId);
+  await p.call(t, "task_cancel", { taskId: running.taskId });
+  await t.waitFor(
+    async () => assert.equal((await snapshot(running.threadId)).chat.status, "ready"),
+    { timeout: 10000 },
+  );
+  assert.equal((await p.call(t, "task_status", { taskId: running.taskId })).status, "cancelled");
+  await restartAfter(0);
+  const restored = await snapshot(p.threadId);
+  assert.ok(
+    restored.chat.delegatedTasks?.some(
+      (item) => item.taskId === task.taskId && item.status === "completed",
+    ),
+  );
+  assert.equal(restored.chat.projectTaskRequest, undefined);
+});
+
+test("project task refuses a replacement repository, moved base and removed project", async (t) => {
+  const { p, root, git, projectId, ask } = await projectTask(t);
+  for (const change of ["replace", "redirect", "advance", "remove"]) {
+    const { result, review, start } = await ask();
+    const preview = await review();
+    if (change === "replace") {
+      renameSync(root, root + "-old");
+      cpSync(root + "-old", root, { recursive: true });
+    } else if (change === "redirect") {
+      writeFileSync(join(root, ".git", "commondir"), "../../payments-old/.git\n");
+    } else if (change === "advance") {
+      git("commit", "--allow-empty", "--no-gpg-sign", "-qm", "changed");
+    } else {
+      const second = await connect();
+      await second.request({
+        type: "removeProject",
+        projectId,
+        revision: second.views[0].resourceRevision,
+      });
+    }
+    await p.client.request(start(preview.reviewId));
+    const reply = await result;
+    if (change === "redirect") unlinkSync(join(root, ".git", "commondir"));
+    assert.ok(reply.error, JSON.stringify(reply));
+    assert.ok(!JSON.stringify(reply).includes("payments"));
+    for (const cwd of [root, root + "-old"]) {
+      assert.equal(
+        execFileSync("git", ["branch", "--list", "tuki/task-*"], {
+          cwd,
+          windowsHide: true,
+          encoding: "utf8",
+        }),
+        "",
+      );
+      assert.equal(existsSync(join(cwd, ".git", "worktrees")), false);
+    }
+    assert.ok(!(await snapshot(p.threadId)).chat.delegatedTasks?.length);
+  }
+});
 
 const snapshot = async (id: string) => (await connect(id)).views[0];
 const entries = async (id: string) => (await snapshot(id)).entries.changed.map(([, e]) => e);

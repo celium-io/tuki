@@ -682,7 +682,14 @@ impl Hub {
                 view.alerts = Some(events);
             }
         }
-        view.main = prev.main.patch(&d, t, true, phone, workspace);
+        view.main = prev.main.patch(
+            &d,
+            t,
+            true,
+            phone,
+            workspace,
+            matches!(v.role, ViewerRole::Owner),
+        );
         for ((transcript, patch), watch) in [
             (&mut prev.side, &mut view.side),
             (&mut prev.other_side, &mut view.other_side),
@@ -695,7 +702,7 @@ impl Hub {
                 && side.meta.id != v.selected
                 && side.meta.fields["archived"] != true
             {
-                *patch = Some(transcript.patch(&d, side, false, phone, workspace));
+                *patch = Some(transcript.patch(&d, side, false, phone, workspace, false));
             } else {
                 *watch = None;
                 *transcript = Transcript::default();
@@ -755,6 +762,7 @@ impl Transcript {
         selected: bool,
         phone: bool,
         workspace: bool,
+        owner: bool,
     ) -> ChatPatch<Value> {
         let mut view = ChatPatch {
             selected: t.meta.id.clone(),
@@ -842,6 +850,9 @@ impl Transcript {
             {
                 chat["interruptedTask"] = json!({"taskId":id,"message":message});
             }
+            if owner && let Some(pending) = &t.project_task {
+                chat["projectTaskRequest"] = json!(pending.request);
+            }
             if let Some(pending) = &t.message_approval {
                 chat["agentMessageRequest"] = json!(pending.request);
             }
@@ -912,7 +923,7 @@ impl Transcript {
                         model: None,
                         preview: None,
                     };
-                    if let Ok(child) = d.task_target(&t.meta.id, &summary.child_id) {
+                    if let Ok(child) = d.receipt_target(&t.meta.id, &summary.child_id) {
                         child.describe_task(&t.meta.id, &mut summary, hint);
                     }
                     Some(summary)
@@ -1029,7 +1040,7 @@ mod tests {
         state.threads.insert("child".into(), thread("child", rows));
         let mut viewer = Transcript::default();
         let patch = |viewer: &mut Transcript, state: &Data| {
-            json!(viewer.patch(state, &state.threads["parent"], true, false, false))
+            json!(viewer.patch(state, &state.threads["parent"], true, false, false, false))
         };
         assert_eq!(
             patch(&mut viewer, &state)["chat"]["delegatedTasks"][0]["preview"],
@@ -1080,20 +1091,20 @@ mod tests {
         ).unwrap();
         let mut viewer = Transcript::default();
         let mut phone = Transcript::default();
-        let initial = json!(viewer.patch(&state, &parent, true, false, false));
+        let initial = json!(viewer.patch(&state, &parent, true, false, false, false));
         let tasks = initial["chat"]["delegatedTasks"].as_array().unwrap();
         assert_eq!(tasks.len(), 32);
         assert_eq!(tasks[0]["taskId"], "child:3");
         assert_eq!(tasks[31]["status"], "unavailable");
-        let paired = json!(phone.patch(&state, &parent, true, true, false));
+        let paired = json!(phone.patch(&state, &parent, true, true, false, false));
         assert!(paired["chat"].get("delegatedTasks").is_none());
         assert_eq!(
-            json!(viewer.patch(&state, &parent, true, false, false)),
+            json!(viewer.patch(&state, &parent, true, false, false, false)),
             json!({"selected":"parent"})
         );
         parent.entries.clear();
         parent.transcript_revision += 1;
-        let cleared = json!(viewer.patch(&state, &parent, true, false, false));
+        let cleared = json!(viewer.patch(&state, &parent, true, false, false, false));
         assert!(cleared["chat"].is_object());
         assert!(cleared["chat"].get("delegatedTasks").is_none());
     }
@@ -1109,18 +1120,18 @@ mod tests {
             Value::Null,
         ).unwrap();
         let mut viewer = Previous::default();
-        let initial = json!(viewer.main.patch(&state, &thread, true, true, false));
+        let initial = json!(viewer.main.patch(&state, &thread, true, true, false, false));
         assert_eq!(initial["entries"]["start"], 160);
         viewer.load_history("parent", 160, false).unwrap();
         thread.entries.truncate(2);
         thread.transcript_revision += 1;
-        let patch = json!(viewer.main.patch(&state, &thread, true, true, false));
+        let patch = json!(viewer.main.patch(&state, &thread, true, true, false, false));
         assert_eq!(patch["entries"]["start"], 0);
         assert_eq!(patch["entries"]["length"], 2);
         assert_eq!(patch["entries"]["changed"][0][1]["position"], 0);
         assert_eq!(patch["entries"]["changed"][1][1]["position"], 1);
         assert!(viewer.load_history("parent", 60, true).is_err());
-        let repeated = json!(viewer.main.patch(&state, &thread, true, true, false));
+        let repeated = json!(viewer.main.patch(&state, &thread, true, true, false, false));
         assert_eq!(repeated, json!({"selected":"parent"}));
     }
 }

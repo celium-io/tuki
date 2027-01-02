@@ -143,6 +143,18 @@ impl Data {
         Ok(())
     }
 
+    pub(in crate::runtime) fn check_project_launch(&self, project: &str) -> Result<()> {
+        if self
+            .project_launches
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .any(|p| p.as_str() == project)
+        {
+            return Err("Wait for the project task to finish starting.".into());
+        }
+        Ok(())
+    }
+
     fn check_close(
         &self,
         project: &str,
@@ -162,6 +174,7 @@ impl Data {
             return Err("Another window has a new thread in this project. Save a draft or switch threads there first. If the window closed, try again in a few minutes.".into());
         }
         let jobs = self.jobs.thread_ids();
+        self.check_project_launch(project)?;
         if self.removing_worktree.is_some()
             || roots.iter().any(|root| self.action_in_use(Path::new(root)))
             || self.workflows.values().any(|w| {

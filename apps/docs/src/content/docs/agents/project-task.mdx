@@ -1,0 +1,18 @@
+---
+title: "Delegate to another project"
+description: "Review the destination and approve one task in a new local Git worktree."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+Ask your agent to request a task in another project on this computer. The parent needs [Workspace tools](/agents/permissions#allow-workspace-tools) and a session that allows changes.
+
+1. On desktop, select **Review project task** in the parent conversation.
+2. Choose another open Git project. Check the folder, repository, base branch and commit, new branch, agent, model and instructions.
+3. Select **Start task** to approve one run or **Decline** to cancel the request. The request expires after two minutes.
+
+<GuideShot src="/images/project-task.png" width={960} height={980} alt="The owner reviews the Billing repository, its main branch and commit, and the new worktree branch before starting one task." />
+
+Tuki creates a new worktree from the reviewed commit. Uncommitted changes stay in the original folder. Worktrees share Git history, references and configuration. Only approve projects you trust.
+
+The child starts with browser control and workspace tools off. [Open the task](/agents/delegation#follow-the-result) to answer questions or approve commands. The parent can check progress, cancel that run and read its final answer. Starting another task requires a new review. If the project moves, the base changes or the server restarts before launch, request a fresh review.

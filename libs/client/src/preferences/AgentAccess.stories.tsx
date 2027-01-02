@@ -1,6 +1,7 @@
 import { expect, fn, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { AgentMessageApproval } from "../workspace/AgentMessageApproval";
+import { ProjectTaskApproval } from "../workspace/ProjectTaskApproval";
 import { createHost, HostContext } from "../host/host";
 import { AgentAccess, IdleAgents } from "./AgentAccess";
 import { useChats } from "../chat/store";
@@ -28,6 +29,11 @@ function LiveAccess() {
   return (
     <div className="thread-details">
       <ThreadAccess thread={target!} chat={session!} />
+      {session?.projectTaskRequest && (
+        <div style={{ width: 340 }}>
+          <ProjectTaskApproval threadId={thread.id} request={session.projectTaskRequest} />
+        </div>
+      )}
     </div>
   );
 }
@@ -94,7 +100,52 @@ export const GlobalPermissions = meta.story({
     );
   },
 });
+const head = "3ac9de72f58e30bb9ca25e37d7e125863c10302c";
 export const WorkspaceTools = meta.story({
+  beforeEach() {
+    useChats.setState({
+      projectFolders: [
+        { id: "source", root: thread.workspace, name: "Shop", primary: true, kind: "external" },
+        {
+          id: "billing",
+          root: "/projects/billing",
+          name: "Billing",
+          primary: true,
+          kind: "external",
+        },
+      ],
+    });
+
+    const root = "/projects/billing";
+    request.mockImplementation(async (command) => {
+      const { type } = command as { type: string };
+      if (type === "reviewProjectTask")
+        return {
+          reviewId: "review",
+          repository: root + "/.git",
+          root,
+          base: { branch: "main", head, path: root },
+          branch: "tuki/task-35160d954a51",
+        };
+      if (type === "setWorkspaceTools" || type === "declineProjectTask") {
+        const session = useChats.getState().chats.demo!;
+        const next = { ...session };
+        if (type === "declineProjectTask") delete next.projectTaskRequest;
+        else
+          next.projectTaskRequest = {
+            requestId: "request",
+            title: "Review invoice validation",
+            task: "Check how the invoice parser handles a missing currency code.",
+            provider: "Orchard",
+            model: "Meadow",
+          };
+        useChats.setState({ chats: { demo: next } });
+      }
+    });
+    return () => {
+      request.mockReset();
+    };
+  },
   render: () => <LiveAccess />,
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByRole("heading", { name: "Agent access" })).toBeVisible();
@@ -123,6 +174,29 @@ export const WorkspaceTools = meta.story({
       revision: "current",
       enabled: true,
     });
+    await userEvent.click(canvas.getByRole("button", { name: "Review project task" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    const start = dialog.getByRole("button", { name: "Start task" });
+    await expect(start).toBeDisabled();
+    await expect(dialog.queryByRole("option", { name: /Shop/ })).toBeNull();
+    await userEvent.selectOptions(dialog.getByLabelText("Destination project"), "billing");
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "reviewProjectTask",
+      threadId: thread.id,
+      requestId: "request",
+      projectId: "billing",
+    });
+    await expect(await dialog.findByText(head)).toBeVisible();
+    await expect(start).toBeEnabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Decline" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "declineProjectTask",
+      threadId: thread.id,
+      requestId: "request",
+    });
+    await waitFor(() =>
+      expect(canvas.queryByRole("button", { name: "Review project task" })).toBeNull(),
+    );
   },
 });
 export const ReviewIdleAgents = meta.story({

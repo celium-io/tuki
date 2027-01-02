@@ -47,6 +47,7 @@ import { isPage, pageKey } from "./panelLayout";
 import { browser, type BrowserSession } from "../browser/client";
 import { restoreFiles } from "../workspace/fileTabs";
 import { WorkspacePanel } from "../workspace";
+import { ProjectTaskApproval } from "../workspace/ProjectTaskApproval";
 import { AgentMessageApproval } from "../workspace/AgentMessageApproval";
 import { GithubApproval } from "../workspace/GithubApproval";
 import { PreferencesPage, usePreferences } from "../preferences";
@@ -1189,6 +1190,13 @@ function ConnectedWorkspace({
                     </div>
                   )}
                   {manageHost && <BrowserStartup />}
+                  {chat?.projectTaskRequest && (
+                    <ProjectTaskApproval
+                      key={chat.projectTaskRequest.requestId}
+                      threadId={selected}
+                      request={chat.projectTaskRequest}
+                    />
+                  )}
                   {manageHost && chat?.agentMessageRequest && (
                     <AgentMessageApproval
                       key={chat.agentMessageRequest.requestId}

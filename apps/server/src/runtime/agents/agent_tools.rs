@@ -206,6 +206,7 @@ impl Thread {
             if let Some(approval) = self.github_approval.take() {
                 self.profile.answer(&approval.request.request_id);
             }
+            self.clear_project_task();
             self.clear_message_request();
             self.clear_secret_wait();
             self.uploads.clear();

@@ -547,7 +547,7 @@ async function agent(t: TestContext, threadId: string) {
   });
   return {
     client,
-    call: (name: string, args?: object) => call(t, name, args),
+    call: (name: string, args?: object, timeout?: number) => call(t, name, args, timeout),
     grant: async (enabled: boolean) => {
       const current = grant();
       assert.ok(current);
@@ -1440,6 +1440,51 @@ function pauseCheckout({ root, git }: ReturnType<typeof repository>) {
   git("config", "filter.gate.required", "true");
   return { waiting, release };
 }
+
+test("a project task reserves its reviewed destination through checkout and rollback", async (t) => {
+  const source = await open(repository(t).root);
+  const other = await open(repository(t).root);
+  const parent = await agent(t, source.threadId);
+  const observer = await agent(t, other.threadId);
+  await parent.grant(true);
+  await observer.grant(true);
+  const target = repository(t);
+  const { waiting, release } = pauseCheckout(target);
+  const { root, git } = target;
+  assert.equal((await observer.call("tuki_project_create", { root })).root, root);
+  const viewer = await connect(source.threadId);
+  const projectId = folder(viewer.views[0], root).id;
+  assert.ok(projectId);
+  const result = parent.call(
+    "request_project_task",
+    { title: "Review", task: "Check files" },
+    60000,
+  );
+  const pending = () => latestChat(viewer, source.threadId)?.projectTaskRequest;
+  await t.waitFor(() => assert.ok(pending()), { timeout: 10000 });
+  const key = { threadId: source.threadId, requestId: pending()!.requestId };
+  const review = await viewer.request({ type: "reviewProjectTask", ...key, projectId });
+  await viewer.request({ type: "startProjectTask", ...key, reviewId: review.reviewId });
+  try {
+    await t.waitFor(() => assert.ok(existsSync(waiting)), { timeout: 10000 });
+    await assert.rejects(
+      viewer.request({
+        type: "removeProject",
+        projectId,
+        revision: viewer.views[0].resourceRevision,
+      }),
+      /project task/,
+    );
+    assert.match((await observer.call("tuki_project_delete", { root })).error, /project task/);
+    await parent.grant(false);
+  } finally {
+    writeFileSync(release, "");
+  }
+  assert.ok((await result).error);
+  assert.equal(git("branch", "--list", review.branch), "");
+  assert.equal(git("worktree", "list", "--porcelain").match(/^worktree /gm)?.length, 1);
+  assert.equal((await observer.call("tuki_project_delete", { root })).removed, root);
+});
 
 test("revoking a grant during checkout rolls back the new branch and worktree", async (t) => {
   const { root, git } = repository(t);

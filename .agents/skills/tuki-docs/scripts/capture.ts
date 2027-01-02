@@ -689,6 +689,19 @@ const fixtures: Record<string, Fixture> = {
         .getByLabel("Continuation instructions")
         .fill("Check the search diff and run the tests before editing any files."),
   },
+  "project-task": {
+    story: "workspace-client--workspace-tools",
+    crop: ".project-task-review",
+    width: 680,
+    margin: 0,
+    async prepare(page) {
+      await page.getByLabel("Workspace tools for this session").click();
+      await page.getByRole("button", { name: "Review project task" }).click();
+      await page.getByLabel("Destination project").selectOption("billing");
+      await page.getByRole("button", { name: "Start task" }).waitFor();
+      await page.locator(".project-task-review code").waitFor();
+    },
+  },
   "agent-message": {
     story: "workspace-client--decline-message",
     crop: ".message-review",
