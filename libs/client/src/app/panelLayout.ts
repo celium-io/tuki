@@ -4,6 +4,7 @@ export type Dock = "right" | "bottom";
 const group = z.object({
   tabs: z.array(z.string()).transform((tabs) => [...new Set(tabs)]),
   active: z.string().optional(),
+  previousTool: z.string().optional(),
 });
 export type TabGroup = z.infer<typeof group>;
 // Keep the original right-hand fields so existing windows can read them.
@@ -18,7 +19,11 @@ export const empty: Layout = { tabs: [] };
 
 export function groups(layout: Layout): Record<Dock, TabGroup> {
   return {
-    right: { tabs: layout.tabs, active: layout.active },
+    right: {
+      tabs: layout.tabs,
+      active: layout.active,
+      ...(layout.previousTool && { previousTool: layout.previousTool }),
+    },
     bottom: layout.bottom ?? empty,
   };
 }
@@ -47,9 +52,38 @@ export function filterLayout(layout: Layout, keep: (id: string) => boolean) {
   function filter(group: TabGroup, bottom = false) {
     const tabs = group.tabs.filter((id) => keep(id) && !(bottom && layout.tabs.includes(id)));
     const active = group.active && tabs.includes(group.active) ? group.active : undefined;
-    return { tabs, active };
+    return {
+      tabs,
+      active,
+      ...(group.previousTool &&
+        tabs.includes(group.previousTool) && { previousTool: group.previousTool }),
+    };
   }
   return pack(layout, { right: filter(layout), bottom: filter(layout.bottom ?? empty, true) });
+}
+
+// "browser" is an empty address draft or a saved launch position. Live pages
+// keep their opaque IDs only for this viewer session.
+export const pageKey = (id: string) => "page:" + id;
+export const isPage = (id?: string) => id === "browser" || !!id?.startsWith("page:");
+
+function select(panes: Record<Dock, TabGroup>, dock: Dock, id: string, tabs: string[]) {
+  const group = panes[dock];
+  panes[dock] = { tabs, active: id };
+  if (!isPage(id)) return;
+  const previous = isPage(group.active) ? group.previousTool : group.active;
+  if (previous && tabs.includes(previous)) panes[dock].previousTool = previous;
+  // Electron and the streamed client each have a single visible page slot.
+  const other = dock === "right" ? "bottom" : "right";
+  const sibling = panes[other];
+  if (isPage(sibling.active)) {
+    const fallback = sibling.previousTool;
+    panes[other] = {
+      tabs: sibling.tabs,
+      active:
+        fallback && sibling.tabs.includes(fallback) && !isPage(fallback) ? fallback : undefined,
+    };
+  }
 }
 
 export function openTab(layout: Layout, id?: string, preferred?: Dock): Layout {
@@ -59,12 +93,20 @@ export function openTab(layout: Layout, id?: string, preferred?: Dock): Layout {
     panes.bottom = { tabs: panes.bottom.tabs };
     return pack(layout, panes, "right");
   }
+  // A new page may already be listed when its create reply arrives.
+  if (
+    preferred &&
+    isPage(id) &&
+    location(layout, id) !== preferred &&
+    (layout.tabs.includes(id) || layout.bottom?.tabs.includes(id))
+  )
+    return moveTab(layout, id, preferred);
   const target =
     layout.tabs.includes(id) || layout.bottom?.tabs.includes(id)
       ? location(layout, id)
-      : (preferred ?? "right");
+      : (preferred ?? (isPage(id) && isPage(panes.bottom.active) ? "bottom" : "right"));
   const { tabs } = panes[target];
-  panes[target] = { tabs: tabs.includes(id) ? tabs : [...tabs, id], active: id };
+  select(panes, target, id, tabs.includes(id) ? tabs : [...tabs, id]);
   const next = pack(layout, panes, target);
   if (id === "terminal") next[terminalOpened] = true;
   return next;
@@ -76,41 +118,101 @@ export function dismissGroup(layout: Layout, dock: Dock) {
   return pack(layout, panes, dock === "bottom" ? "right" : "bottom");
 }
 
-export function removeTab(layout: Layout, id: string): Layout {
+export function removeTab(
+  layout: Layout,
+  id: string,
+  allow: (tab: string) => boolean = () => true,
+): Layout {
   const panes = groups(layout);
   const dock = location(layout, id);
   const group = panes[dock];
   const index = group.tabs.indexOf(id);
   if (index < 0) return layout;
   const tabs = group.tabs.filter((tab) => tab !== id);
-  const eligible = (tab: string) => tab !== "terminal" || !!layout[terminalOpened];
+  const sibling = panes[dock === "right" ? "bottom" : "right"];
+  const eligible = (tab: string) =>
+    allow(tab) &&
+    (tab !== "terminal" || !!layout[terminalOpened]) &&
+    (!isPage(tab) || !isPage(sibling.active));
   const active =
     group.active === id
       ? (tabs.slice(index).find(eligible) ?? tabs.slice(0, index).findLast(eligible))
       : group.active;
-  panes[dock] = { tabs, active };
+  panes[dock] = { ...group, tabs, active };
+  if (active && group.active === id) select(panes, dock, active, tabs);
   return pack(layout, panes);
 }
 
 export function moveTab(layout: Layout, id: string, to: Dock, before?: string): Layout {
   const from = location(layout, id);
   if (!groups(layout)[from].tabs.includes(id) || id === before) return layout;
-  const panes = groups(removeTab(layout, id));
-  const tabs = [...panes[to].tabs];
+  const panes = groups(from === to ? layout : removeTab(layout, id));
+  const tabs = panes[to].tabs.filter((tab) => tab !== id);
   const at = before === undefined ? tabs.length : tabs.indexOf(before);
   if (at < 0) return layout;
   tabs.splice(at, 0, id);
   const activate = id !== "terminal" || layout[terminalOpened];
-  panes[to] = { tabs, active: activate ? id : panes[to].active };
+  if (activate) select(panes, to, id, tabs);
+  else panes[to] = { ...panes[to], tabs };
   return pack(layout, panes, activate ? to : layout.foreground);
+}
+
+// Merge shared pages into this window's order. A background update must
+// never open a hidden panel, select an agent page or replace a draft.
+export function syncPages(
+  layout: Layout,
+  pages: readonly { id: string; agentOwned?: boolean }[],
+  opener?: string,
+) {
+  const ids = [...layout.tabs, ...(layout.bottom?.tabs ?? [])].filter(isPage);
+  if (!ids.length) return layout;
+  const live = new Map(pages.map((page) => [pageKey(page.id), page]));
+  const missing = [...live.keys()].filter((id) => !ids.includes(id));
+  let next = layout;
+  if (missing.length) {
+    const panes = groups(layout);
+    const dock = location(
+      layout,
+      ids.find((id) => panes.right.active === id || panes.bottom.active === id) ?? ids[0]!,
+    );
+    const group = panes[dock];
+    panes[dock] = { ...group, tabs: [...group.tabs, ...missing] };
+    next = pack(layout, panes);
+  }
+  for (const id of ids) {
+    if (id === "browser" || live.has(id)) continue;
+    const dock = location(next, id);
+    const active = groups(next)[dock].active === id;
+    next = removeTab(
+      next,
+      id,
+      (tab) => !isPage(tab) || tab === "browser" || live.get(tab)?.agentOwned === false,
+    );
+    if (active && opener && live.has(pageKey(opener)) && !live.get(pageKey(opener))?.agentOwned)
+      next = openTab(next, pageKey(opener));
+  }
+  return next;
 }
 
 // Only inert tools can reopen from disk. A terminal's position is a preference,
 // never permission to start a shell or replay input.
 export function desktopLayouts(layouts: Record<string, Layout>, selected?: string) {
   const saved = Object.entries(layouts).flatMap(([id, layout]) => {
+    const panes = groups(layout);
+    const pages = [...layout.tabs, ...(layout.bottom?.tabs ?? [])].filter(isPage);
+    const savedPage =
+      pages.find((id) => id === layout.active || id === layout.bottom?.active) ?? pages[0];
+    for (const dock of ["right", "bottom"] as const) {
+      const group = panes[dock];
+      panes[dock] = {
+        tabs: group.tabs
+          .filter((id) => !isPage(id) || id === savedPage)
+          .map((id) => (id === savedPage ? "browser" : id)),
+        active: group.active && group.active === savedPage ? "browser" : group.active,
+      };
+    }
     const safe = filterLayout(
-      layout,
+      pack(layout, panes),
       (tab) =>
         ["files", "changes", "browser", "details"].includes(tab) ||
         (tab === "terminal" && location(layout, tab) === "bottom"),
@@ -127,6 +229,8 @@ export function readLayouts(raw: string): Record<string, Layout> {
   const layouts = z.record(z.string(), schema.catch(empty)).parse(JSON.parse(raw));
   for (const [key, layout] of Object.entries(layouts)) {
     const safe = filterLayout(layout, () => true);
+    if (safe.previousTool === "terminal") delete safe.previousTool;
+    if (safe.bottom?.previousTool === "terminal") delete safe.bottom.previousTool;
     if (safe.active === "terminal") safe.active = undefined;
     if (safe.bottom?.active === "terminal") safe.bottom.active = undefined;
     layouts[key] = safe;

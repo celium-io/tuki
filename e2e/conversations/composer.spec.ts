@@ -141,7 +141,7 @@ test("settings search and exact commands in each viewer", async ({ page: web, wo
   await web.keyboard.press("Control+k");
   await web.getByRole("combobox").fill("Toggle browser");
   await web.getByRole("option", { name: /Toggle browser/ }).click();
-  await expect(web.getByLabel("Browser tabs")).toBeVisible();
+  await expect(web.locator(".tuki-browser")).toBeVisible();
   await web.keyboard.press("Control+k");
   await expect(web.getByRole("combobox", { name: "Commands and threads" })).toBeFocused();
   await expect(web.getByRole("option", { name: /Toggle browser/ })).toHaveCount(0);

@@ -43,7 +43,9 @@ window.addEventListener(
       event.defaultPrevented ||
       event.isComposing ||
       !(event.target instanceof Element) ||
-      event.target.closest(".tuki-browser,.key-edit")
+      event.target.closest(
+        ".tuki-browser,[data-active=browser] .panel-tab[aria-selected=true],.key-edit",
+      )
     )
       return;
     const action = browserShortcut(

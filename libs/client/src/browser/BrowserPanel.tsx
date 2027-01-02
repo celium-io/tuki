@@ -1,6 +1,4 @@
 import { recoverable } from "../host/recovery";
-import { revealTab } from "../revealTab";
-import { middleClickClose } from "../middleClickClose";
 import { useStreamPage } from "./useStreamPage";
 import { useFitWidth } from "./useFitWidth";
 import { useBrowserNavigation } from "./useBrowserNavigation";
@@ -11,6 +9,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -35,8 +34,7 @@ import {
   Minus,
   Monitor,
   ZoomIn,
-  MessageSquare,
-  PanelRightClose,
+  Ellipsis,
   Plus,
   RotateCw,
   Search,
@@ -51,7 +49,7 @@ import {
   type BrowserShortcut,
   type BrowserTab,
 } from "../platform/browser";
-import { useBindings, workspaceShortcut } from "../app/bindings";
+import { workspaceShortcut } from "../app/bindings";
 import { keyLabel } from "../platform/keys";
 import { WebsiteChallenge } from "./WebsiteChallenge";
 import { PageDialog } from "./PageDialog";
@@ -88,11 +86,6 @@ function Tool({ label, icon: Icon, onClick, disabled, pressed, ref }: ToolProps)
       <Icon size={15} />
     </button>
   );
-}
-
-function TabMessage({ tab }: { tab: BrowserTab }) {
-  const challenge = useSyncExternalStore(browser.onChallenge, () => browser.challenge(tab.id));
-  return tab.dialog || challenge ? <MessageSquare size={14} aria-label="Website message" /> : null;
 }
 
 function NativePage({
@@ -254,6 +247,10 @@ function FindBar({
 }
 
 export function BrowserPanel({
+  pageId,
+  tabKeys,
+  onReviewChange,
+  onSwitch,
   project,
   session,
   reviewFile,
@@ -262,6 +259,10 @@ export function BrowserPanel({
   onFeedback,
   attachments = [],
 }: {
+  pageId?: string | null;
+  tabKeys?: React.Ref<React.KeyboardEventHandler>;
+  onReviewChange?: (reviewing: boolean) => void;
+  onSwitch?: (step: number) => void;
   session?: BrowserSession;
   reviewFile?: { path: string; open: () => void };
   onClose: () => void;
@@ -284,7 +285,19 @@ export function BrowserPanel({
   }, [session, phone, zooms]);
   const [error, setError] = useState("");
   const panel = useRef<HTMLElement>(null);
-  const { tabs, activeId } = state ?? { tabs: [] as BrowserTab[], activeId: null };
+  const tabs = state?.tabs ?? [];
+  const activeId = pageId === undefined ? (state?.activeId ?? null) : pageId;
+  const [more, setMore] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const trigger = moreButton.current;
+    if (!more || !trigger) return;
+    const observer = new ResizeObserver(() => {
+      if (!trigger.offsetWidth) setMore(false);
+    });
+    observer.observe(trigger);
+    return () => observer.disconnect();
+  }, [more]);
   const tab = tabs.find((t) => t.id === activeId);
   const challenge = useSyncExternalStore(browser.onChallenge, () => browser.challenge(activeId));
   const preview = tab?.kind === "html";
@@ -318,12 +331,21 @@ export function BrowserPanel({
     onFeedback,
     setError,
   });
+  const reviewingPage = !!capture.review;
+  useLayoutEffect(() => {
+    if (!reviewingPage) return;
+    onReviewChange?.(true);
+    return () => onReviewChange?.(false);
+  }, [reviewingPage, onReviewChange]);
   const restoreFocus = useRef<"area" | "element" | null>(null);
   useLayoutEffect(() => {
     if (capture.review || !restoreFocus.current) return;
     const button = restoreFocus.current === "area" ? areaButton : feedbackButton;
     restoreFocus.current = null;
-    (button.current ?? panel.current)?.focus();
+    (moreButton.current?.offsetWidth
+      ? moreButton.current
+      : (button.current ?? panel.current)
+    )?.focus();
   }, [capture.review]);
   const reviewing = !!capture.comparison;
   const canZoom = tab && pageTools && !tab.dialog && !reviewing;
@@ -362,14 +384,11 @@ export function BrowserPanel({
     } else if (action === "new" || action === "location") {
       void browser.open().catch(report);
     } else if (action === "close") {
-      if (tab) navigation.closeTab(tab.id);
-      else onClose();
-    } else if (tab && (action === "previous" || action === "next")) {
-      const index = tabs.indexOf(tab);
-      const next = tabs[(index + (action === "next" ? 1 : -1) + tabs.length) % tabs.length]!;
-      browser.select(next.id);
+      onClose();
+    } else if (action === "previous" || action === "next") {
+      onSwitch?.(action === "next" ? 1 : -1);
       panel.current?.focus();
-    } else if (tab && action !== "next" && action !== "previous") {
+    } else if (tab) {
       void browser.action(action, tab.id).catch(report);
     }
   }
@@ -381,20 +400,24 @@ export function BrowserPanel({
     perform(action);
   });
   useEffect(() => browser.onShortcut((action) => onShortcut(action)), []);
-  const bindings = useBindings();
-  const tabOrder = JSON.stringify(tabs.map((t) => t.id));
-  useLayoutEffect(() => {
-    const strip = panel.current?.querySelector<HTMLElement>(".bp-tabs");
-    const current = strip?.querySelector<HTMLElement>('.bp-tab[data-active="true"]');
-    if (!strip || !current) return;
-    return revealTab(strip, current, ".bp-tab");
-  }, [activeId, tabOrder]);
-
   useEffect(() => {
     setError("");
     setFinding(false);
+    setMore(false);
   }, [activeId]);
 
+  function handleKey(event: React.KeyboardEvent) {
+    const { code, ctrlKey, metaKey, altKey, shiftKey } = event;
+    const workspace = workspaceShortcut(code, ctrlKey || metaKey, altKey, shiftKey);
+    const action = browserShortcut(code, ctrlKey || metaKey, altKey, shiftKey, workspace);
+    if (!action || event.nativeEvent.isComposing || macMenuKey(event)) return;
+    // Also claim a held key. The Mac menu acts on any key the panel leaves.
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) perform(action);
+  }
+  // The selected tab is a sibling of the page, with the same keyboard commands.
+  useImperativeHandle(tabKeys, () => handleKey);
   if (!state) return <p className="empty-hint">{error || "Opening browser…"}</p>;
   return (
     <section
@@ -402,96 +425,15 @@ export function BrowserPanel({
       tabIndex={-1}
       ref={panel}
       aria-label="Browser"
-      onKeyDown={(event) => {
-        const { code, ctrlKey, metaKey, altKey, shiftKey } = event;
-        const workspace = workspaceShortcut(code, ctrlKey || metaKey, altKey, shiftKey);
-        const action = browserShortcut(code, ctrlKey || metaKey, altKey, shiftKey, workspace);
-        if (!action || event.nativeEvent.isComposing || macMenuKey(event)) return;
-        // Also claim a held key. The Mac menu acts on any key the panel leaves.
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat) perform(action);
-      }}
+      onKeyDown={handleKey}
     >
       {navigation.dialog}
-      <div className="bp-strip">
-        {capture.captureError && (
-          <div className="bp-error bp-capture-error" data-native={native} role="alert">
-            <span>{capture.captureError}</span>
-            <Tool label="Dismiss" icon={X} onClick={() => capture.setCaptureError("")} />
-          </div>
-        )}
-        <nav className="bp-tabs" aria-label="Browser tabs">
-          {!tabs.length && <span className="bp-title">Browser</span>}
-          {tabs.map((t) => {
-            const matches =
-              t.kind === "html"
-                ? tabs.filter((other) => other.kind === "html" && other.title === t.title)
-                : [];
-            const label = matches.length > 1 ? `${matches.indexOf(t) + 1} · ${t.title}` : t.title;
-            const Icon = t.loading ? LoaderCircle : t.kind === "html" ? CodeXml : Globe;
-            return (
-              <div
-                className="bp-tab"
-                key={t.id}
-                data-active={t.id === activeId}
-                {...middleClickClose(() => navigation.closeTab(t.id))}
-              >
-                <button
-                  className="bp-select"
-                  data-agent={t.agentOwned}
-                  aria-description={t.agentOwned ? "Agent tab" : undefined}
-                  aria-current={t.id === activeId ? "page" : undefined}
-                  title={label}
-                  onClick={() => browser.select(t.id)}
-                >
-                  {t.agentOwned && t.id !== activeId ? (
-                    <AgentIcon />
-                  ) : (
-                    <Icon size={14} className={t.loading ? "bp-spin" : undefined} />
-                  )}
-                  <span dir="auto">{label || t.url}</span>
-                  {t.id !== activeId && <TabMessage tab={t} />}
-                </button>
-                <Tool label={`Close ${label}`} icon={X} onClick={() => navigation.closeTab(t.id)} />
-              </div>
-            );
-          })}
-        </nav>
-        {tab && pageTools && !reviewing && (
-          <>
-            <button
-              className="bp-compare"
-              aria-label={capture.comparisonLabel}
-              title={capture.comparisonLabel}
-              ref={capture.compareButton}
-              disabled={tab.loading || capture.working || capture.capturing}
-              onClick={() => void capture.compare(tab)}
-            >
-              {capture.working ? (
-                <LoaderCircle className="bp-spin" size={15} />
-              ) : (
-                <Columns2 size={15} />
-              )}
-              <span>{capture.comparisonLabel}</span>
-            </button>
-            {capture.baseline && (
-              <Tool
-                label="Discard before"
-                icon={X}
-                disabled={capture.working}
-                onClick={capture.discardBefore}
-              />
-            )}
-          </>
-        )}
-        <Tool
-          label={"New browser tab" + (bindings.tab ? " (" + keyLabel(bindings.tab) + ")" : "")}
-          icon={Plus}
-          onClick={() => perform("new")}
-        />
-        <Tool label="Hide browser" icon={PanelRightClose} onClick={onClose} />
-      </div>
+      {capture.captureError && (
+        <div className="bp-error bp-capture-error" data-native={native} role="alert">
+          <span>{capture.captureError}</span>
+          <Tool label="Dismiss" icon={X} onClick={() => capture.setCaptureError("")} />
+        </div>
+      )}
       {!reviewing && (
         <div className="bp-toolbar">
           {!preview && (
@@ -538,67 +480,128 @@ export function BrowserPanel({
               onClick={navigation.toggleSource}
             />
           )}
-          {tab && pageTools && onFeedback && !tab.dialog && (
-            <>
-              <Tool
-                ref={feedbackButton}
-                label="Comment on element"
-                icon={MousePointer2}
-                disabled={tab.loading || capture.working || capture.capturing || locked}
-                onClick={() => void capture.inspect(tab.id)}
-              />
-              <Tool
-                ref={areaButton}
-                label="Mark area"
-                icon={SquareDashed}
-                disabled={tab.loading || capture.working || capture.capturing || locked}
-                onClick={() => void capture.inspect(tab.id, true)}
-              />
-            </>
-          )}
-          {tab && pageTools && (
-            <Tool
-              label={capture.capturing ? "Capturing screenshot" : "Attach screenshot to draft"}
-              icon={capture.capturing ? LoaderCircle : Camera}
-              disabled={tab.loading || capture.capturing || capture.working}
-              onClick={() => void capture.attachScreenshot(tab.id)}
-            />
-          )}
-          {pageTools && (
-            <Tool
-              label={
-                "Find in page" +
-                (browserShortcut(
-                  "KeyF",
-                  true,
-                  false,
-                  false,
-                  workspaceShortcut("KeyF", true, false, false),
-                )
-                  ? " (" + keyLabel("Ctrl+F") + ")"
-                  : "")
+          <div
+            className="bp-page-tools"
+            onKeyDown={(event) => {
+              if (more && event.key === "Escape") {
+                event.stopPropagation();
+                setMore(false);
+                moreButton.current?.focus();
               }
-              icon={Search}
-              pressed={finding}
-              onClick={() => setFinding(!finding)}
-            />
-          )}
-          {canZoom && (
-            <Tool
-              label="Page zoom"
-              icon={ZoomIn}
-              disabled={locked || phone}
-              pressed={zoomOpen && !locked && !phone}
-              onClick={() => setZoomOpen(!zoomOpen)}
-            />
-          )}
-          <Tool
-            label={phone ? "Use full width" : "Use phone width"}
-            icon={phone ? Monitor : Smartphone}
-            disabled={locked || !!tab?.pdf || !!challenge}
-            pressed={phone && !locked}
-            onClick={() => setPhone(!phone)}
-          />
+            }}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setMore(false);
+            }}
+          >
+            <button
+              className="bp-tool bp-more"
+              aria-label="Page tools"
+              ref={moreButton}
+              aria-expanded={more}
+              onClick={() => setMore(!more)}
+            >
+              <Ellipsis size={16} />
+            </button>
+            <div
+              className="bp-actions"
+              data-open={more}
+              onClick={(event) => {
+                if (more && (event.target as Element).closest("button")) {
+                  setMore(false);
+                  moreButton.current?.focus();
+                }
+              }}
+            >
+              {tab && pageTools && onFeedback && !tab.dialog && (
+                <>
+                  <Tool
+                    ref={feedbackButton}
+                    label="Comment on element"
+                    icon={MousePointer2}
+                    disabled={tab.loading || capture.working || capture.capturing || locked}
+                    onClick={() => void capture.inspect(tab.id)}
+                  />
+                  <Tool
+                    ref={areaButton}
+                    label="Mark area"
+                    icon={SquareDashed}
+                    disabled={tab.loading || capture.working || capture.capturing || locked}
+                    onClick={() => void capture.inspect(tab.id, true)}
+                  />
+                </>
+              )}
+              {tab && pageTools && (
+                <Tool
+                  label={capture.capturing ? "Capturing screenshot" : "Attach screenshot to draft"}
+                  icon={capture.capturing ? LoaderCircle : Camera}
+                  disabled={tab.loading || capture.capturing || capture.working}
+                  onClick={() => void capture.attachScreenshot(tab.id)}
+                />
+              )}
+              {pageTools && (
+                <Tool
+                  label={
+                    "Find in page" +
+                    (browserShortcut(
+                      "KeyF",
+                      true,
+                      false,
+                      false,
+                      workspaceShortcut("KeyF", true, false, false),
+                    )
+                      ? " (" + keyLabel("Ctrl+F") + ")"
+                      : "")
+                  }
+                  icon={Search}
+                  pressed={finding}
+                  onClick={() => setFinding(!finding)}
+                />
+              )}
+              {canZoom && (
+                <Tool
+                  label="Page zoom"
+                  icon={ZoomIn}
+                  disabled={locked || phone}
+                  pressed={zoomOpen && !locked && !phone}
+                  onClick={() => setZoomOpen(!zoomOpen)}
+                />
+              )}
+              <Tool
+                label={phone ? "Use full width" : "Use phone width"}
+                icon={phone ? Monitor : Smartphone}
+                disabled={locked || !!tab?.pdf || !!challenge}
+                pressed={phone && !locked}
+                onClick={() => setPhone(!phone)}
+              />
+              {tab && pageTools && !reviewing && (
+                <>
+                  <button
+                    className="bp-compare"
+                    aria-label={capture.comparisonLabel}
+                    title={capture.comparisonLabel}
+                    ref={capture.compareButton}
+                    disabled={tab.loading || capture.working || capture.capturing}
+                    onClick={() => void capture.compare(tab)}
+                  >
+                    {capture.working ? (
+                      <LoaderCircle className="bp-spin" size={15} />
+                    ) : (
+                      <Columns2 size={15} />
+                    )}
+                    <span>{capture.comparisonLabel}</span>
+                  </button>
+                  {capture.baseline && (
+                    <Tool
+                      label="Discard before"
+                      icon={X}
+                      disabled={capture.working}
+                      onClick={capture.discardBefore}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+          </div>
         </div>
       )}
       {canZoom && zoomOpen && !locked && !phone && (

@@ -55,7 +55,7 @@ test("Close Window and full screen keys reach the Mac menu", async ({
   await page.keyboard.press("Control+t");
   const address = page.getByLabel("Browser address");
   await expect(address).toBeFocused();
-  const tabs = page.locator(".bp-tab");
+  const tabs = page.locator(".panel-tab[data-page]");
   await expect(tabs).toHaveCount(1);
   expect(await unhandled(address, fullScreen)).toBe(true);
   expect(await unhandled(address, { code: "KeyW", shiftKey: true })).toBe(true);
@@ -84,7 +84,7 @@ test("the panel claims its keys again after a native page passes them on", async
   const address = page.getByLabel("Browser address");
   await address.fill(origin);
   await address.press("Enter");
-  await expect(button("Trail map")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Trail map", selected: true })).toBeVisible();
   await button("Page zoom").click();
   const percent = page.locator(".bp-percent");
   const native = (action: "zoom" | "hold" | "menu" | "keys") =>

@@ -135,10 +135,16 @@ test("active tabs stay inside the strip when the panel narrows", async ({ worksp
       )
       .toBe(true);
   await page.keyboard.press("Control+Shift+g");
-  for (const label of ["Files", "Terminal", "Browser", "Thread details", "New side chat"]) {
+  for (const label of [
+    "Files",
+    "Terminal",
+    "New browser page",
+    "Thread details",
+    "New side chat",
+  ]) {
     await page.getByRole("button", { name: "Add tab", exact: true }).click();
     const item = page.getByRole("menuitem", { name: new RegExp("^" + label) });
-    if (label === "Browser") {
+    if (label === "New browser page") {
       await expect(page.getByText("Opening terminal…")).toBeVisible();
       await item.hover();
       await expect(item).toBeFocused();
@@ -150,7 +156,12 @@ test("active tabs stay inside the strip when the panel narrows", async ({ worksp
     await expect(
       page.getByRole("tab", {
         selected: true,
-        name: label === "New side chat" ? "Side chat" : label,
+        name:
+          label === "New side chat"
+            ? "Side chat"
+            : label === "New browser page"
+              ? "New page"
+              : label,
       }),
     ).toBeVisible();
     await insideStrip();
@@ -213,6 +224,44 @@ test("closing the creator's tab keeps another viewer's pending side draft", asyn
   await web.reload();
   await expect(side).toHaveValue("Crossing");
 });
+
+for (const target of ["side chat", "main chat"])
+  test(
+    "a delayed watch update keeps focus in the " + target + " after a page switch",
+    async ({ page, workspace }) => {
+      let hold = false;
+      const pending: (() => void)[] = [];
+      await page.routeWebSocket("**/client", (viewer) => {
+        const server = viewer.connectToServer();
+        server.onMessage((message) => {
+          const view = JSON.parse(String(message)).view;
+          if (hold && (pending.length || (view && !view.side)))
+            pending.push(() => viewer.send(message));
+          else viewer.send(message);
+        });
+      });
+      await workspace.open(peer);
+      await page.getByRole("button", { name: "Side chats" }).click();
+      await page.getByRole("menuitem", { name: "New side chat" }).click();
+      const editor = page.getByRole("textbox", { name: "Side message", exact: true });
+      await expect(editor).toBeFocused();
+      hold = true;
+      await page.keyboard.press("Control+t");
+      await expect(page.getByLabel("Browser address")).toBeFocused();
+      await expect.poll(() => pending.length).toBeGreaterThan(0);
+      await page.getByRole("tab", { name: /Side chat/ }).click();
+      await editor.fill("Keep writing");
+      await expect(editor).toBeFocused();
+      pending.shift()!();
+      await expect(editor).toHaveCount(0);
+      const main = page.getByRole("textbox", { name: "Message", exact: true });
+      if (target === "main chat") await main.focus();
+      hold = false;
+      for (const send of pending) send();
+      await expect(editor).toHaveValue("Keep writing");
+      await expect(target === "main chat" ? main : editor).toBeFocused();
+    },
+  );
 
 test("an edit in the main chat preserves focus on a side answer link", async ({
   page: web,

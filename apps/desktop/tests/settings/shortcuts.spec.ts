@@ -47,7 +47,8 @@ test("a saved swap follows focus from the message box to a shell and a native ta
     const field = page.getByLabel("Browser address");
     await field.fill("http://127.0.0.1:" + address.port);
     await field.press("Enter");
-    await expect(button("Trail guide")).toBeVisible();
+    const guide = page.getByRole("tab", { name: "Trail guide", exact: true });
+    await expect(guide).toHaveAttribute("aria-selected", "true");
     for (const [code, tab] of [
       ["E", "Changes"],
       ["G", "Files"],
@@ -58,7 +59,7 @@ test("a saved swap follows focus from the message box to a shell and a native ta
       await page.keyboard.press("Control+Backquote");
       await page.locator(".side-view .xterm-helper-textarea").press("Control+Shift+Key" + code);
       await expect(selected).toHaveAttribute("aria-selected", "true");
-      await page.getByRole("tab", { name: "Browser", exact: true }).click();
+      await guide.click();
       await expect(page.locator(".bp-frame")).toBeVisible();
       await app.evaluate(({ BrowserWindow, WebContentsView }, keyCode) => {
         const view = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) =>

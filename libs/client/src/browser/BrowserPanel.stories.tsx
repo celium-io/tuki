@@ -1,10 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useLayoutEffect } from "react";
 import { expect, fn, mocked, spyOn, waitFor, within } from "storybook/test";
 import type { BrowserState, PromptImage, WorkspaceCommand } from "@tuki/protocol";
 import preview, { checked } from "../../.storybook/preview";
 import { PromptAttachments } from "../chat/PromptAttachments";
 import PdfPage from "./PdfPage";
 import { WebsiteChallenge } from "./WebsiteChallenge";
+import { useChats } from "../chat/state";
+import { localCapabilities } from "../platform/platform";
+import { PanelTabs, useSidePanel } from "../app/SidePanel";
+import { AddressCleanup } from "./useBrowserNavigation";
 import { BrowserPanel } from "./BrowserPanel";
 import { ElementReview, type AddFeedback } from "./ElementReview";
 import { browser } from "./client";
@@ -73,6 +77,28 @@ const capture = fn(async (_id: string) => chart().toDataURL().split(",")[1]!);
 const request = fn(async (command: Parameters<typeof browser.request>[0]) => {
   if (command.type === "capture") return capture(command.id);
 });
+function BrowserWithTabs(args: React.ComponentProps<typeof BrowserPanel>) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      <PageStrip />
+      <BrowserPanel {...args} />
+    </div>
+  );
+}
+function PageStrip() {
+  const panel = useSidePanel("browser-story");
+  const { open } = panel;
+  useLayoutEffect(() => {
+    open("browser");
+  }, [open]);
+  return (
+    <>
+      <AddressCleanup />
+      {panel.edits.guard.dialog}
+      <PanelTabs panel={panel} />
+    </>
+  );
+}
 const meta = preview.meta({
   title: "Workspace/Browser",
   component: BrowserPanel,
@@ -85,6 +111,25 @@ const meta = preview.meta({
     ),
   ],
   beforeEach() {
+    const platform = window.tuki;
+    const previousChats = useChats.getState();
+    const thread = {
+      id: "browser-story",
+      title: "Plan a garden",
+      workspace: "D:/projects/garden",
+      updated: 1,
+      provider: "codex",
+      draft: "",
+    };
+    useChats.setState({ selected: thread.id, threads: { [thread.id]: thread } });
+    Object.assign(window, {
+      tuki: {
+        ...platform,
+        browser: platform?.browser ?? {},
+        capabilities: localCapabilities,
+        remote: { ...platform?.remote, request: fn(async () => {}) },
+      },
+    });
     const { state: savedState, onChange, watch, comparison, request: send } = browser;
     capture.mockReset();
     browser.comparison = compare;
@@ -105,6 +150,8 @@ const meta = preview.meta({
       };
     };
     return () => {
+      useChats.setState(previousChats, true);
+      Object.assign(window, { tuki: platform });
       Object.assign(browser, { state: savedState, onChange, watch, comparison, request: send });
     };
   },
@@ -254,6 +301,12 @@ export const Loading = meta.story({
 
 let updateTabs: Parameters<typeof browser.onChange>[0];
 export const Blank = meta.story({
+  render: (args) => (
+    <>
+      <AddressCleanup />
+      <BrowserPanel {...args} />
+    </>
+  ),
   beforeEach() {
     browser.state = { ...state, tabs: [], activeId: null };
     browser.onChange = (listener) => {
@@ -263,7 +316,7 @@ export const Blank = meta.story({
   },
   play: async ({ canvas, userEvent }) => {
     let opened!: (id: string) => void;
-    const open = spyOn(browser, "open").mockReturnValueOnce(
+    request.mockReturnValueOnce(
       new Promise((resolve) => {
         opened = resolve;
       }),
@@ -273,19 +326,23 @@ export const Blank = meta.story({
         name: "Browser address",
       });
       await userEvent.type(initial, "https://example.org/first{Enter}");
-      await checked(expect(open).toHaveBeenCalledWith("https://example.org/first"), {
-        opened: open.mock.calls,
-      });
+      await checked(
+        expect(request).toHaveBeenCalledWith({ type: "open", url: "https://example.org/first" }),
+        {
+          opened: request.mock.calls.flatMap(([command]) =>
+            command.type === "open" ? [[command.url]] : [],
+          ),
+        },
+      );
       await userEvent.click(initial);
       await userEvent.clear(initial);
       await userEvent.keyboard("https://example.org/next");
+      // The open reply can precede the snapshot. Cleanup must retain the newer edit.
+      opened(tab.id);
+      await new Promise(requestAnimationFrame);
       browser.state = state;
       updateTabs(state);
-      opened(tab.id);
-      await expect(await canvas.findByRole("button", { name: tab.title })).toHaveAttribute(
-        "aria-current",
-        "page",
-      );
+      await expect(await canvas.findByLabelText("Page")).toBeVisible();
       await waitFor(() =>
         expect(canvas.getByRole("textbox", { name: "Browser address" })).toHaveValue(
           "https://example.org/next",
@@ -300,7 +357,7 @@ export const Blank = meta.story({
       browser.state = { ...state, tabs: [], activeId: null };
       updateTabs(browser.state);
     } finally {
-      open.mockRestore();
+      request.mockReset();
     }
 
     await expect(await canvas.findByText("Open a website or a local app")).toBeVisible();
@@ -333,6 +390,7 @@ function offlinePreview() {
 }
 
 export const OfflinePreview = meta.story({
+  render: BrowserWithTabs,
   beforeEach() {
     browser.state = {
       ...state,
@@ -379,7 +437,7 @@ export const OfflinePreview = meta.story({
     await expect(render).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Copy HTML" })).toBeDisabled();
     await userEvent.type(source, "<h1>Visits</h1>");
-    const pageTab = canvas.getByRole("button", { name: tab.title });
+    const pageTab = canvas.getByRole("tab", { name: tab.title });
     for (const type of ["mousedown", "auxclick"]) {
       const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 1 });
       pageTab.dispatchEvent(event);
@@ -796,6 +854,7 @@ export const InvalidAddress = meta.story({
 });
 
 export const PageZoom = meta.story({
+  render: BrowserWithTabs,
   play: async ({ canvas, userEvent }) => {
     const page = await canvas.findByLabelText<HTMLCanvasElement>("Page");
     await checkFrame(page);
@@ -834,6 +893,7 @@ export const PageZoom = meta.story({
 });
 
 export const PhoneWidth = meta.story({
+  render: BrowserWithTabs,
   play: async ({ canvas, userEvent }) => {
     const page = await canvas.findByLabelText<HTMLCanvasElement>("Page");
     await checkFrame(page);
@@ -864,7 +924,10 @@ async function review(
   click: (target: HTMLElement) => Promise<void>,
 ) {
   compare.mockResolvedValueOnce(checkout(false)).mockResolvedValueOnce(checkout(true));
+  const tools = canvas.queryByRole("button", { name: "Page tools" });
+  if (tools) await click(tools);
   await click(await canvas.findByRole("button", { name: "Save before" }));
+  if (tools) await click(tools);
   await click(await canvas.findByRole("button", { name: "Compare with current" }));
   await expect(await canvas.findByRole("button", { name: "Attach both" })).toBeEnabled();
   await expect(compare).toHaveBeenCalledWith(tab.id);
@@ -907,6 +970,11 @@ export const PhoneComparison = meta.story({
     </div>
   ),
   play: async ({ canvas, userEvent }) => {
+    const tools = await canvas.findByRole("button", { name: "Page tools" });
+    await userEvent.click(tools);
+    await userEvent.keyboard("{Escape}");
+    await expect(tools).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(tools);
     const comment = await canvas.findByRole("button", { name: "Comment on element" });
     compare.mockResolvedValueOnce({ data: chart().toDataURL().split(",")[1]!, view: "visits" });
     await userEvent.click(comment);
@@ -924,7 +992,8 @@ export const PhoneComparison = meta.story({
     await expect(await canvas.findByText(":root > *:nth-child(2)")).toBeVisible();
     await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
     await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(comment).toHaveFocus());
+    await waitFor(() => expect(tools).toHaveFocus());
+    await userEvent.click(tools);
     compare.mockResolvedValueOnce({ data: chart().toDataURL().split(",")[1]!, view: "visits" });
     const area = canvas.getByRole("button", { name: "Mark area" });
     await userEvent.click(area);
@@ -933,7 +1002,8 @@ export const PhoneComparison = meta.story({
     await expect(await canvas.findByRole("img", { name: "Marked screenshot" })).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Include selector" })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(area).toHaveFocus());
+    await waitFor(() => expect(tools).toHaveFocus());
+    await userEvent.click(tools);
     await expect(addFeedback).not.toHaveBeenCalled();
     compare.mockRejectedValueOnce(new Error("Unavailable"));
     const page = await canvas.findByLabelText("Page");
@@ -943,7 +1013,8 @@ export const PhoneComparison = meta.story({
     await expect(alert).toHaveTextContent("Could not capture");
     await expect(alert.clientWidth).toBeGreaterThan(290);
     await expect(page.clientHeight).toBe(height);
-    await expect(canvas.getByRole("navigation", { name: "Browser tabs" })).toBeVisible();
+    await expect(canvas.getByLabelText("Browser address")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss" }));
     await review(canvas, userEvent.click);
     await expect(canvas.getByRole("img", { name: "Before screenshot" })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "After" }));
@@ -1046,6 +1117,7 @@ export const ComparisonPending = meta.story({
 });
 
 export const BackgroundAgent = meta.story({
+  render: BrowserWithTabs,
   beforeEach() {
     browser.state = {
       ...state,
@@ -1054,12 +1126,12 @@ export const BackgroundAgent = meta.story({
   },
   play: async ({ canvas }) => {
     await checkFrame(await canvas.findByLabelText("Page"));
-    await expect(canvas.getByRole("button", { name: "Draft report" })).toHaveAccessibleDescription(
+    await expect(canvas.getByRole("tab", { name: "Draft report" })).toHaveAccessibleDescription(
       "Agent tab",
     );
-    await expect(canvas.getByRole("button", { name: tab.title })).toHaveAttribute(
-      "aria-current",
-      "page",
+    await expect(canvas.getByRole("tab", { name: tab.title })).toHaveAttribute(
+      "aria-selected",
+      "true",
     );
   },
 });

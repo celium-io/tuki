@@ -78,7 +78,8 @@ export function editorDrafts<T>({ warnOnClose = true } = {}) {
       next.set(id, expected);
       store.setState(next, true);
     }
-    return [saved, write, () => store.getState().get(key), moveTo] as const;
+    const read = useCallback(() => store.getState().get(key), [store, key]);
+    return [saved, write, read, moveTo] as const;
   }
   function useAll(enabled = true) {
     const host = useHost();

@@ -145,14 +145,14 @@ test("links use the saved browser and right-click overrides it once", async ({
     await web.setViewportSize({ width: 390, height: 844 });
     await map.click();
     await expect(desktop.getByLabel("Browser address")).toHaveValue(url);
-    await expect(desktop.getByRole("button", { name: "Trail map", exact: true })).toBeVisible();
+    await expect(desktop.getByRole("tab", { name: "Trail map", exact: true })).toBeVisible();
     await expect(web.getByLabel("Browser address")).toHaveCount(0);
     await expect(web.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
     await web.keyboard.press("Control+Shift+b");
     await expect(web.getByLabel("Browser address")).toHaveValue(url);
-    await web.getByRole("button", { name: "Hide browser" }).click();
+    await web.getByRole("button", { name: "Close panel" }).click();
     await web.setViewportSize({ width: 1280, height: 720 });
-    await desktop.getByRole("button", { name: "Hide browser" }).click();
+    await desktop.getByRole("button", { name: "Close panel" }).click();
     await map.click({ button: "right" });
     await desktop.getByRole("menuitem", { name: "Open in external browser" }).click();
     await expect.poll(() => opened.jsonValue()).toEqual([url]);

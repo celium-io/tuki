@@ -10,17 +10,17 @@ test("agent previews, offline inline scripts, saved visual, Markdown and usage",
 }) => {
   await send("visual");
   await expect(page.getByText("Published.", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Browser tabs")).toHaveCount(0);
+  await expect(page.locator(".tuki-browser")).toHaveCount(0);
   await page.keyboard.press("Control+Shift+b");
-  await expect(page.getByLabel("Browser tabs")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Build report", exact: true })).toBeVisible();
+  await expect(page.locator(".tuki-browser")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Build report", exact: true })).toBeVisible();
   const frame = page.frameLocator('iframe[title="Build report"]');
   await page.screenshot({ path: test.info().outputPath("visual.png") });
   await expect(frame.locator("body")).toHaveAttribute("data-blocked", "yes");
   await expect(frame.locator("#result")).toHaveText("undefined undefined");
   await frame.getByText("Inspect").click();
   await expect(frame.getByText("Selected")).toBeVisible();
-  await button("Hide browser").click();
+  await button("Close panel").click();
   await page.reload();
   await expect(frame.getByText("Build report")).toBeVisible();
   await page
@@ -29,7 +29,7 @@ test("agent previews, offline inline scripts, saved visual, Markdown and usage",
     .hover();
   await button("Run HTML").click();
   await expect(page.getByText("Offline preview")).toBeVisible();
-  await button("Hide browser").click();
+  await button("Close panel").click();
   await page.keyboard.press("Control+u");
   await expect(page.getByRole("heading", { name: "Usage", exact: true })).toBeVisible();
   await expect(page.locator(".prefs-counts").getByText("100", { exact: true })).toBeVisible();
@@ -70,7 +70,7 @@ test("MCP controls only the agent's own tabs and revocation cancels a pending re
     const access = page.getByLabel("Browser control for this session");
     await access.click();
     await expect(access).toBeChecked();
-    await page.getByRole("tab", { name: "Browser", exact: true }).click();
+    await page.locator(".panel-tab[data-page]").first().click();
     const address = page.getByLabel("Browser address");
     await address.fill(url + "/mine");
     await address.press("Enter");
@@ -78,7 +78,7 @@ test("MCP controls only the agent's own tabs and revocation cancels a pending re
     await send("browse " + url);
     await expect(page.getByText("Prior tabs 0. Result Edited")).toBeVisible();
     await expect(address).toHaveValue(url + "/mine");
-    const agentTabs = page.locator(".bp-select[data-agent=true]");
+    const agentTabs = page.locator(".panel-tab[data-page][data-agent=true]");
     await agentTabs.first().click();
     async function desktopWidth() {
       return app.evaluate(({ BrowserWindow, WebContentsView }) => {
@@ -99,7 +99,7 @@ test("MCP controls only the agent's own tabs and revocation cancels a pending re
     await page.getByRole("tab", { name: "Thread details" }).click();
     await access.click();
     await expect(access).not.toBeChecked();
-    await page.getByRole("tab", { name: "Browser", exact: true }).click();
+    await agentTabs.last().click();
     await expect(page.getByText("Snapshot denied")).toBeVisible();
     await button("Stop loading").click();
   } finally {
