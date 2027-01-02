@@ -46,7 +46,7 @@ import { useThreadVisits } from "../app/useThreadVisits";
 import { browserName } from "./browserName";
 import { pairingLink, loopback } from "./phoneLink";
 import mark from "../marks/tuki.svg";
-import { ExpiryWarning } from "./Expiry";
+import { ExpiryWarning, renewal } from "./Expiry";
 import { useHost } from "../host/host";
 import { HostSwitcher, HostPicker, ViewerEdits } from "../host/HostSwitcher";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
@@ -503,17 +503,19 @@ function PhoneWorkspace({
           </>
         )}
       </header>
-      <ExpiryWarning expires={expires} />
-      {(error || disconnected) && (
-        <div className="error-strip" role="alert">
-          {error ?? "Reconnecting…"}
-          {!disconnected && (
-            <button aria-label="Dismiss" className="icon" onClick={dismissError}>
-              <X />
-            </button>
-          )}
-        </div>
-      )}
+      <div className="phone-alerts">
+        <ExpiryWarning expires={expires} visible={inChat} />
+        {(error || disconnected) && (
+          <div className="error-strip" role="alert">
+            {error ?? "Reconnecting…"}
+            {!disconnected && (
+              <button aria-label="Dismiss" className="icon" onClick={dismissError}>
+                <X />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       {showThreads && <ThreadList onHome={openHome} onChat={openChat} onJump={jumpToEntry} />}
       {screen === "home" && (
         <Suspense fallback={<p className="empty-hint">Opening Home…</p>}>
@@ -557,7 +559,11 @@ function PhoneWorkspace({
           {!host.id && companion && <PhoneTools companion={companion} />}
           {!host.id && <DeviceNotifications text screenReaderOnly={!browser} />}
           <small>{origin}</small>
-          {expires && <small>Browser access expires {new Date(expires).toLocaleString()}</small>}
+          {expires && (
+            <small>
+              Browser access expires {new Date(expires).toLocaleString()}. {renewal}
+            </small>
+          )}
           <button
             onClick={() => {
               disconnect.reset();

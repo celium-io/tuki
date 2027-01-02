@@ -3,8 +3,82 @@ import { expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { desktopOptions, test as scripted } from "../../../../e2e/fixtures/scripted-workspace.ts";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+
+scripted(
+  "acknowledging one warning preserves the other and both recovery paths",
+  async ({ workspace, page: web }) => {
+    const profile = join(workspace.dir, "profile");
+    const folder = join(profile, "backups");
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(profile, "daily-backup"), "on");
+    await writeFile(join(folder, new Date().toISOString().slice(0, 10) + ".tuki"), "damaged");
+    const config = { TUKI_REMOTE_ORIGIN: "https://desk.example/", TUKI_REMOTE_PORT: "39141" };
+    const page = await workspace.open("agent.ts", config);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const settings = button("Settings");
+    await expect(settings).toHaveAccessibleDescription("2 unacknowledged warnings");
+    await expect(settings.locator(".warning-count")).toHaveText("2");
+    await expect(
+      web.getByRole("button", { name: "Settings", exact: true }),
+    ).toHaveAccessibleDescription("");
+    await page.getByText("2 warnings", { exact: true }).click();
+    await expect(page.getByRole("link", { name: "Clients" })).toBeVisible();
+    await page.locator(".workspace-warnings").screenshot({
+      path: scripted.info().outputPath("daily-warnings.png"),
+      style: ".workspace-warnings { max-width: 539px; }",
+    });
+    await button("Dismiss phone access warning").click();
+    await expect(button("Dismiss backup warning")).toBeFocused();
+    await expect(settings).toHaveAccessibleDescription("1 unacknowledged warning");
+    await expect(settings.locator(".warning-count")).toHaveText("1");
+    await page.evaluate(async (root) => {
+      const threadId = await window.tuki.remote.request({
+        type: "newThread",
+        root,
+        provider: null,
+        draft: "Check the garden",
+        parentId: null,
+      });
+      await window.tuki.remote.request({
+        type: "thread",
+        threadId,
+        action: { type: "selectThread" },
+      });
+    }, workspace.dir);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
+      "Check the garden",
+    );
+    await expect(button("Dismiss phone access warning")).toHaveCount(0);
+    await expect(button("Dismiss backup warning")).toBeVisible();
+    await page.reload();
+    await expect(button("Dismiss backup warning")).toBeVisible();
+    await expect(settings).toHaveAccessibleDescription("1 unacknowledged warning");
+    await settings.click();
+    await expect(button("Clients")).toHaveAccessibleDescription("Unresolved warning");
+    await button("Clients").click();
+    await expect(page.getByRole("alert")).toContainText("HTTPS address");
+    await expect(button("Pair a phone")).toHaveCount(0);
+    await expect(button("Pair web browser")).toHaveCount(0);
+    await expect(button("Pair local browser")).toBeEnabled();
+    await button("Backups & reset").click();
+    await button("Dismiss from chat").click();
+    await expect(page.getByRole("alert")).toContainText("Daily backup failed");
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveAccessibleDescription("");
+    await expect(settings.locator(".warning-count")).toHaveCount(0);
+    await expect(page.locator(".workspace-warning")).toHaveCount(0);
+    await workspace.close();
+    const reopened = await workspace.open("agent.ts", config);
+    await reopened.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(
+      reopened.getByRole("button", { name: "Backups & reset" }),
+    ).toHaveAccessibleDescription("Unresolved warning");
+    await reopened.keyboard.press("Escape");
+    await expect(reopened.locator(".workspace-warning")).toHaveCount(0);
+  },
+);
 
 scripted(
   "a failed phone setup links to recovery steps and clears after restart",

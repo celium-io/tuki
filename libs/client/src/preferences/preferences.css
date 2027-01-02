@@ -488,6 +488,13 @@
 .settings-shell nav {
   grid-area: 2 / 1;
 }
+.settings-shell nav button .settings-warning,
+.warning-detail [role="alert"] {
+  color: var(--orange);
+}
+.warning-detail .soft-btn {
+  margin-top: 8px;
+}
 .settings-shell main {
   grid-area: 1 / 2 / -1;
 }

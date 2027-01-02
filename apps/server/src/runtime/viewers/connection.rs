@@ -8,6 +8,33 @@ use tuki_protocol::{
     GitAction, GitOperation, RepositoryAction, WorkspaceCommand as Cmd, WorkspaceReply,
 };
 
+struct Comparison {
+    id: Value,
+    thread: String,
+    reviewing: bool,
+    task: tokio::task::JoinHandle<crate::runtime::Result<WorkspaceReply>>,
+}
+
+impl Comparison {
+    fn start(id: Value, thread: String, reviewing: bool, read: super::PendingReply) -> Self {
+        // A Git suggestion can queue for the same lock as a viewer refresh.
+        // Polling it only in select! would strand the first waiter during refresh.
+        Self {
+            id,
+            thread,
+            reviewing,
+            task: tokio::spawn(read),
+        }
+    }
+}
+
+impl Drop for Comparison {
+    fn drop(&mut self) {
+        // Dropping a bare JoinHandle would leave the CLI running.
+        self.task.abort();
+    }
+}
+
 struct GitJob {
     request: Value,
     key: Option<String>,
@@ -239,7 +266,7 @@ pub(super) async fn session(
     let mut git_tasks = tokio::task::JoinSet::<crate::runtime::Result<WorkspaceReply>>::new();
     let mut git_job: Option<GitJob> = None;
     let mut remote_id = None;
-    let mut comparison: Option<(Value, String, super::PendingReply, bool)> = None;
+    let mut comparison: Option<Comparison> = None;
     let mut builder: Option<(Value, super::PendingReply)> = None;
     let mut source: Option<(Value, super::PendingReply)> = None;
     let mut boards = tokio::task::JoinSet::new();
@@ -371,15 +398,15 @@ pub(super) async fn session(
                 if viewer.check_connected().is_err() { continue; }
                 if !send(&mut ws, command_reply(id, result)).await { break }
             }
-            // A paged GitHub read must not stall the viewer. Dropping the
-            // future also stops the CLI on disconnect or replacement.
-            result = async { comparison.as_mut().expect("pending comparison").2.as_mut().await }, if comparison.is_some() => {
-                let (id, thread, _, _) = comparison.take().expect("pending comparison");
+            result = async { (&mut comparison.as_mut().expect("pending comparison").task).await }, if comparison.is_some() => {
+                let pending = comparison.take().expect("pending comparison");
                 if viewer.check_connected().is_err() { continue; }
+                let id = &pending.id;
                 let reply = match result {
-                    _ if thread != viewer.selected => json!({"id":id,"error":"Select this conversation first."}),
-                    Ok(value) => json!({"id":id,"value":value}),
-                    Err(error) => json!({"id":id,"error":error.to_string()}),
+                    _ if pending.thread != viewer.selected => json!({"id":id,"error":"Select this conversation first."}),
+                    Ok(Ok(value)) => json!({"id":id,"value":value}),
+                    Ok(Err(error)) => json!({"id":id,"error":error.to_string()}),
+                    Err(_) => json!({"id":id,"error":"The comparison stopped unexpectedly."}),
                 };
                 if !send(&mut ws, reply).await { break }
             }
@@ -518,12 +545,16 @@ pub(super) async fn session(
                     continue;
                 }
                 if let Some(read) = viewer.comparison.take() {
-                    if comparison.as_ref().is_some_and(|(_,_,_,active)| reviewing || *active) {
+                    if comparison.as_ref().is_some_and(|pending| reviewing || pending.reviewing) {
                         if !send(&mut ws, json!({"id":req["id"],"error":"Wait for the current comparison or review to finish."})).await { break }
                         continue;
                     }
-                    if let Some((id, _, _, _)) = comparison.replace((req["id"].take(), viewer.selected.clone(), read, reviewing))
-                        && !send(&mut ws, json!({"id":id,"error":"Comparison replaced."})).await { break }
+                    if let Some(old) = comparison.take() {
+                        let reply = json!({"id":old.id,"error":"Comparison replaced."});
+                        drop(old);
+                        if !send(&mut ws, reply).await { break }
+                    }
+                    comparison = Some(Comparison::start(req["id"].take(), viewer.selected.clone(), reviewing, read));
                     continue;
                 }
                 if viewer.steering.is_some() && steering_id.is_none() && result.is_ok() {
@@ -543,6 +574,7 @@ pub(super) async fn session(
             }
         }
     }
+    drop(comparison);
     drop(git_tasks);
     if let Some(task) = folder_check {
         task.abort();
@@ -586,5 +618,52 @@ pub(super) async fn session(
     let mut visuals = h.visuals.lock().await;
     for id in viewer.visuals {
         visuals.remove(&id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::{Mutex, oneshot};
+    use tokio::time::timeout;
+
+    #[tokio::test]
+    async fn comparison_releases_the_lock_before_the_viewer_reads_its_reply() {
+        let data = Arc::new(Mutex::new(false));
+        let editing = data.lock().await;
+        let (queued, waiting) = oneshot::channel();
+        let shared = data.clone();
+        let read = Box::pin(async move {
+            let mut lock = std::pin::pin!(shared.lock());
+            assert!(futures_util::poll!(&mut lock).is_pending());
+            queued.send(()).unwrap();
+            *lock.await = true;
+            Ok(WorkspaceReply::Empty)
+        });
+        let mut comparison = Comparison::start(json!(1), "topic".into(), false, read);
+        timeout(Duration::from_secs(5), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        // Queue the refresh second, then release the other viewer's edit.
+        let mut refresh = std::pin::pin!(data.lock());
+        assert!(futures_util::poll!(&mut refresh).is_pending());
+        drop(editing);
+        assert!(*timeout(Duration::from_secs(5), refresh).await.unwrap());
+        (&mut comparison.task).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn dropping_a_comparison_cancels_the_pending_read() {
+        let (mut release, held) = oneshot::channel::<()>();
+        let read = Box::pin(async move {
+            held.await.unwrap();
+            Ok(WorkspaceReply::Empty)
+        });
+        let comparison = Comparison::start(json!(1), "topic".into(), false, read);
+        drop(comparison);
+        timeout(Duration::from_secs(5), release.closed())
+            .await
+            .unwrap();
     }
 }

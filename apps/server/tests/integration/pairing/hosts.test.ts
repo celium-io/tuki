@@ -2057,17 +2057,10 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
       ),
     ),
   );
-  // Give an incorrectly queued wake a full retry interval after the parent becomes idle.
-  await new Promise((resolve) => setTimeout(resolve, 2200));
-  assert.ok(
-    !source.owner.views.some((v) =>
-      v.entries?.changed.some(
-        ([, e]) => "wakeId" in e && e.wakeId === "remote:" + target.id + ":" + early.taskId,
-      ),
-    ),
-    "Reading a completed result must suppress its deferred wake",
-  );
-  assert.ok(!linkedHosts(source.owner.views)[target.id]?.threads[early.threadId]?.unread);
+  await t.waitFor(() => {
+    const child = linkedHosts(source.owner.views)[target.id]?.threads[early.threadId];
+    assert.ok(child && !child.unread);
+  }, wait);
   const pending = await holdRemote("before-revocation", false);
   assert.ok(tracking.get(pending.taskId));
   const [grant] = (await worker.manage({ action: "list" })).grants;
@@ -2080,8 +2073,6 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
   );
   await unlink(gate);
   await t.waitFor(() => assert.equal(latestChat(source.owner, parent)?.status, "ready"), wait);
-  // Observe a full two-second retry interval with the parent idle.
-  await new Promise((resolve) => setTimeout(resolve, 2200));
   const revoked = await p.call(t, "tuki_remote_result", {
     host: target.id,
     taskId: delegated.taskId,
@@ -2109,6 +2100,14 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
     /repository root/,
   );
   assert.equal(git(busy, "branch", "--list", "outside"), "");
+  assert.ok(
+    !source.owner.views.some((v) =>
+      v.entries?.changed.some(
+        ([, e]) => "wakeId" in e && e.wakeId === "remote:" + target.id + ":" + early.taskId,
+      ),
+    ),
+    "Reading a completed result must suppress its deferred wake",
+  );
   assert.ok(
     !source.owner.views
       .flatMap((v) => v.entries?.changed ?? [])

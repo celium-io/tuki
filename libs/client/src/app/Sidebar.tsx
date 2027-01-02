@@ -737,6 +737,11 @@ export const Sidebar = memo(function Sidebar({
   onOpenBeside,
 }: SidebarProps) {
   const host = useHost();
+  const warningCount = useChats(
+    (s) =>
+      Number(!!s.hostWarning && !s.hostWarning.acknowledged) +
+      Number(!!s.backupWarning && !s.backupWarning.acknowledged),
+  );
   const { newScratch, newThread } = useChatActions();
   const dictations = useStore(dictationReviews(host).store);
   const selectedThread = useChats((s) => s.selected);
@@ -1085,10 +1090,20 @@ export const Sidebar = memo(function Sidebar({
           <button
             className="text-action settings-link"
             data-tooltip="Open settings"
+            aria-description={
+              warningCount
+                ? warningCount + " unacknowledged warning" + (warningCount === 1 ? "" : "s")
+                : undefined
+            }
             onClick={() => onPage("settings")}
           >
             <Settings2 />
             Settings
+            {warningCount > 0 && (
+              <span className="warning-count" aria-hidden>
+                {warningCount}
+              </span>
+            )}
           </button>
         )}
         {emptyArchive && (

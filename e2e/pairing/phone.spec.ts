@@ -26,7 +26,7 @@ test("browser pairing warns before its fixed deadline and explains expiry", asyn
     try {
       const result = db
         .prepare("UPDATE phones SET expires=? WHERE expires IS NOT NULL")
-        .run(Date.now() + 8000);
+        .run(Date.now() + 12000);
       expect(result.changes).toBe(1);
     } finally {
       db.close();
@@ -35,6 +35,15 @@ test("browser pairing warns before its fixed deadline and explains expiry", asyn
     await expect(
       page.getByRole("status").filter({ hasText: "Browser access expires" }),
     ).toBeVisible();
+    await button(page, "Dismiss browser expiry warning").click();
+    await page.reload();
+    await expect(button(page, "Thread options")).toBeVisible();
+    await expect(page.getByText(/Browser access expires/)).toHaveCount(0);
+    await expect(button(page, "Dismiss browser expiry warning")).toHaveCount(0);
+    await button(page, "Thread options").click();
+    await expect(page.getByText(/Browser access expires/)).toHaveCount(1);
+    await expect(page.getByText(/Get a fresh link from your computer/)).toBeVisible();
+    await expect(button(page, "Settings")).toHaveCount(0);
     await expect(page.getByText("Browser access expired. Pair again to continue.")).toBeVisible({
       timeout: 16000,
     });

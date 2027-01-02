@@ -917,7 +917,26 @@ test("Git suggestions send only the reviewed index to a separate tools-off model
       revision: review.revision,
       kind: "pull",
     });
-  assert.deepEqual(await send(), {
+  // The requesting viewer must publish another viewer's edit while the model is busy.
+  const editor = await connect(threadId);
+  t.after(() => editor.close());
+  const editDuringSuggestion = async () => {
+    try {
+      await t.waitFor(() => assert.ok(events().includes("new")), wait);
+      const draft = "Keep this follow-up";
+      await thread(editor, threadId).act({ type: "setDraft", draft });
+      await t.waitFor(() => {
+        const latest = client.views.findLast((view) => view.threads?.[threadId]);
+        assert.equal(latest?.threads?.[threadId]?.draft, draft);
+      }, wait);
+      assert.equal(prompts().length, 0);
+    } finally {
+      writeFileSync(log + ".ready", "");
+    }
+  };
+  writeFileSync(log + ".hold", "");
+  const [suggestion] = await Promise.all([send(), editDuringSuggestion()]);
+  assert.deepEqual(suggestion, {
     kind: "pull",
     title: "Update trails",
     body: "## Change\nUpdate trails",

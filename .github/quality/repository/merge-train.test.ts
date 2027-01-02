@@ -278,9 +278,16 @@ test("owners mark exact intake heads and competing assemblers cannot take the sa
     [9, "nine"],
     [10, "ten"],
     [11, "eleven"],
+    [12, "alpha"],
+    [13, "alpha"],
+    [14, "beta"],
   ] as const) {
     git("switch", "-C", "work", id === 3 ? "refs/pull/1/head" : "main");
     if (id === 3) git("rm", "one");
+    if (id === 12) {
+      writeFileSync(join(dir.path, "beta"), String(id));
+      git("add", "beta");
+    }
     writeFileSync(join(dir.path, file), String(id));
     git("add", file);
     git("commit", "-s", "-m", "change");
@@ -342,15 +349,29 @@ test("owners mark exact intake heads and competing assemblers cannot take the sa
     pins.set(100, git("rev-parse", draft.head));
     return { number: 100 };
   };
-  const execute = (args: string[]) => runTrain(args, local, api, async () => {});
+  let collections = 0;
+  const execute = (args: string[]) =>
+    runTrain(args, local, api, async () => {
+      collections++;
+    });
   const print = t.mock.method(console, "log", () => {});
+  const groups = () =>
+    print.mock.calls
+      .filter((c) => c.arguments[0] === "Candidate")
+      .map((c) => c.arguments.slice(2).map((pin) => Number(String(pin).split("@")[0])));
   await assert.rejects(execute(["--ready", "1"]), /pin/);
   await assert.rejects(execute(["--ready", "1@" + sha]), /Ineligible/);
   await assert.rejects(execute(mark(5)), /Ineligible/);
   await assert.rejects(execute(["--auto", "1"]), /--auto/);
   await execute(mark(1));
+  assert.equal(collections, 2, "a lone owner gives a second reviewer time to join");
   assert.equal(git("branch", "--list", "merge-train/ready/1"), "");
   assert.ok(print.mock.calls.some((c) => String(c.arguments[0]).startsWith("No partner")));
+  for (const n of [12, 13, 14]) git("update-ref", ref(n), pins.get(n)!);
+  await execute(["--auto"]);
+  assert.deepEqual(groups(), [[13, 14]], "one broad PR must not block a compatible pair");
+  for (const n of [12, 13, 14]) git("update-ref", "-d", ref(n));
+  print.mock.resetCalls();
   git("update-ref", ref(1), pins.get(1)!);
   assert.equal(git("rev-parse", ref(1)), pins.get(1));
   moved = true;
@@ -374,7 +395,9 @@ test("owners mark exact intake heads and competing assemblers cannot take the sa
   assert.equal(git("rev-parse", ref(1)), pins.get(1));
   assert.equal(git("branch", "--list", "merge-train/1-*"), "");
   withdraw = false;
+  collections = 0;
   await execute(mark(4));
+  assert.equal(collections, 0, "five marks trigger an immediate scan");
   assert.equal(drafts.length, 1);
   assert.equal(git("branch", "--list", "merge-train/ready/1", "merge-train/ready/4"), "");
   for (const n of [2, 3, 5]) assert.equal(git("rev-parse", ref(n)), pins.get(n));
@@ -386,10 +409,6 @@ test("owners mark exact intake heads and competing assemblers cannot take the sa
   for (const n of [7, 8, 9, 10, 11]) git("update-ref", ref(n), pins.get(n)!);
   print.mock.resetCalls();
   await execute(["--auto"]);
-  const groups = () =>
-    print.mock.calls
-      .filter((c) => c.arguments[0] === "Candidate")
-      .map((c) => c.arguments.slice(2).map((pin) => Number(String(pin).split("@")[0])));
   assert.deepEqual(groups(), [[6, 7, 8, 9]]);
   assert.equal(git("rev-parse", "merge-train/admission"), pins.get(100));
   busy = true;

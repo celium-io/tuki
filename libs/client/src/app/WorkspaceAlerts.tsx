@@ -1,6 +1,8 @@
 import { SettingsLink, SettingsText } from "../preferences/SettingsLink";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { acknowledge, reportBackupWarning, type WorkspaceWarning } from "../host/warnings";
+import { focusPrompt } from "./focusPrompt";
 import { useChats, useChatActions } from "../chat/store";
 import { useHost } from "../host/host";
 import { RecoveredDrafts } from "../host/UnsavedEdits";
@@ -39,46 +41,81 @@ export function WorkspaceAccess({ children }: { children: ReactNode }) {
   );
 }
 
+function WarningRow({ warning }: { warning: WorkspaceWarning }) {
+  const host = useHost();
+  const backup = warning.kind === "backup";
+  const label = backup ? "backup" : warning.kind === "phone" ? "phone access" : "web access";
+  return (
+    <div className="error-strip workspace-warning" role={backup ? "alert" : "status"}>
+      <span>
+        <span>
+          {backup
+            ? "Daily backup failed."
+            : warning.kind === "phone"
+              ? "Phone access couldn’t start."
+              : warning.message}
+        </span>{" "}
+        {backup ? (
+          <SettingsLink page="backups">Backups &amp; reset</SettingsLink>
+        ) : (
+          <SettingsLink page="devices">Clients</SettingsLink>
+        )}
+      </span>
+      <IconButton
+        title={"Dismiss " + label + " warning"}
+        icon={X}
+        run={() => {
+          acknowledge(host, warning);
+          requestAnimationFrame(() => {
+            if (document.activeElement !== document.body) return;
+            const next = document.querySelector<HTMLButtonElement>(".workspace-warning .icon");
+            if (next) next.focus();
+            else focusPrompt();
+          });
+        }}
+      />
+    </div>
+  );
+}
+
 // Keep the subscription alive while navigating between Home, Settings and chat.
-export function useWorkspaceAlerts(openSettings: () => void) {
+export function useWorkspaceAlerts() {
   const host = useHost();
   const { dismissError } = useChatActions();
   const error = useChats((s) => s.error);
-  const warning = useChats((s) => s.hostWarning);
-  const [backupError, setBackupError] = useState<string>();
+  const access = useChats((s) => s.hostWarning);
+  const backup = useChats((s) => s.backupWarning);
+  const warnings = [access, backup].filter((w): w is WorkspaceWarning => !!w && !w.acknowledged);
   useEffect(() => {
-    setBackupError(undefined);
-    return host.platform.backups?.onDailyError?.(setBackupError);
+    if (!host.platform.capabilities.manageHost) return;
+    return host.platform.backups?.onDailyError?.((warning) => reportBackupWarning(host, warning));
   }, [host]);
 
   const errorStrip = (
     <>
       {host.platform.capabilities.manageHost && <AgentChanges />}
       <ExpiryWarning expires={host.platform.pairedHost?.expires} />
-      {warning && (
-        <div className="error-strip" role="alert">
-          {warning.kind === "phone" ? (
-            <span>
-              Phone access couldn’t start. <SettingsLink page="devices">Clients</SettingsLink>
-            </span>
-          ) : (
-            warning.message
-          )}
-        </div>
-      )}
-      {backupError && (
-        <div className="error-strip" role="alert">
-          {backupError}
-          <button className="soft-btn" onClick={openSettings}>
-            Settings
-          </button>
-          <IconButton
-            title="Dismiss backup warning"
-            icon={X}
-            run={() => setBackupError(undefined)}
-          />
-        </div>
-      )}
+      {host.platform.capabilities.manageHost &&
+        (warnings.length > 1 ? (
+          <div className="workspace-warnings">
+            <details>
+              <summary>{warnings.length} warnings</summary>
+              {warnings.map((warning) => (
+                <WarningRow key={warning.kind} warning={warning} />
+              ))}
+            </details>
+            <IconButton
+              title="Dismiss both warnings"
+              icon={X}
+              run={() => {
+                for (const warning of warnings) acknowledge(host, warning);
+                focusPrompt();
+              }}
+            />
+          </div>
+        ) : (
+          warnings[0] && <WarningRow warning={warnings[0]} />
+        ))}
       {error && (
         <div className="error-strip" role="alert">
           <SettingsText text={error} />

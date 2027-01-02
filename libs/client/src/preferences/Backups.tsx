@@ -2,8 +2,13 @@ import { SettingHelp } from "./SettingHelp";
 import { useEffect, useState } from "react";
 import { Download, FolderOpen, History } from "lucide-react";
 import type { BackupReview, DailyBackup, Platform } from "../platform/platform";
+import { useChats } from "../chat/state";
+import { useHost } from "../host/host";
+import { WarningDetail } from "./WarningDetail";
 
 export function Backups({ api }: { api?: Platform["backups"] }) {
+  const host = useHost();
+  const warning = useChats((s) => s.backupWarning);
   const [daily, setDaily] = useState<DailyBackup>();
   const [review, setReview] = useState<BackupReview>();
   const [profile, setProfile] = useState("");
@@ -22,12 +27,15 @@ export function Backups({ api }: { api?: Platform["backups"] }) {
       .finally(() => active && setChecking(false));
     api?.daily().then(
       (value) => active && setDaily(value),
-      () => active && setError("Could not check daily backups."),
+      () => {
+        if (active && !host.chats.getState().backupWarning)
+          setError("Could not check daily backups.");
+      },
     );
     return () => {
       active = false;
     };
-  }, [api]);
+  }, [api, host]);
 
   async function run(label: string, work: () => Promise<void>) {
     setPending(label);
@@ -36,7 +44,11 @@ export function Backups({ api }: { api?: Platform["backups"] }) {
     try {
       await work();
     } catch (e) {
-      setError(String(e).replace(/^Error: (Error invoking remote method '[^']+': Error: )?/, ""));
+      const message = String(e).replace(
+        /^Error: (Error invoking remote method '[^']+': Error: )?/,
+        "",
+      );
+      if (message !== host.chats.getState().backupWarning?.message) setError(message);
     } finally {
       setPending("");
     }
@@ -166,7 +178,9 @@ export function Backups({ api }: { api?: Platform["backups"] }) {
                 text="Saves once per UTC day while the desktop app runs. Remove old copies manually."
               />
               {daily?.enabled && (
-                <small>{daily.saved ? "Last saved to " + daily.saved : daily.directory}</small>
+                <small>
+                  {daily.saved && !warning ? "Last saved to " + daily.saved : daily.directory}
+                </small>
               )}
             </span>
             <input
@@ -180,7 +194,11 @@ export function Backups({ api }: { api?: Platform["backups"] }) {
               }}
             />
           </div>
-          {daily?.error && <p role="alert">{daily.error}</p>}
+          {warning ? (
+            <WarningDetail warning={warning} />
+          ) : (
+            !api.onDailyError && daily?.error && <p role="alert">{daily.error}</p>
+          )}
         </>
       )}
     </section>

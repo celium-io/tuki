@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useChats } from "../chat/store";
 import { QRCodeSVG } from "qrcode.react";
 import type { Platform } from "../platform/platform";
+import { WarningDetail } from "./WarningDetail";
 
 type Manage = NonNullable<Platform["managePhones"]>;
 
@@ -109,7 +110,7 @@ export function Phones({ manage, remote }: { manage: Manage; remote?: string }) 
   return (
     <section className="prefs-section">
       <h2>{remote ? <bdi>{remote}</bdi> : "This computer"}</h2>
-      {warning && <p role="alert">{warning.message}</p>}
+      {warning && <WarningDetail warning={warning} />}
       {info ? (
         <>
           {!warning && <p className="client-origin">{info.origin || "Remote access off"}</p>}
