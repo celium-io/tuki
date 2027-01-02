@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
-import { delegationNotice, promptSearchText, type Entry } from "./history";
+import { delegationNotice, promptSearchText, workText, type Entry } from "./history";
 import { steps } from "./planComments";
 import stripAnsi from "strip-ansi";
 import { threadMatches, type ReplyIndex } from "./threadMatches";
@@ -18,9 +18,10 @@ function searchText(entry: Entry) {
     case "thought":
       return entry.text;
     case "work": {
-      const text =
-        entry.terminalId && entry.text === "Terminal " + entry.terminalId ? "" : entry.text;
-      return [entry.title, entry.declinedPlan, stripAnsi(text ?? "")].filter(Boolean).join("\n");
+      const { input, output } = workText(entry);
+      return [entry.title, entry.declinedPlan, stripAnsi(input), stripAnsi(output)]
+        .filter(Boolean)
+        .join("\n");
     }
     case "tool":
       return [entry.title, stripAnsi(entry.detail ?? "")].join("\n");

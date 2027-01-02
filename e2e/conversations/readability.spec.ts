@@ -51,7 +51,14 @@ const command = {
 const survey = [
   { type: "user", text: "Check the trail report." },
   { ...command, id: "a", title: "Read map", text: "Trail map" },
-  { ...command, id: "b", title: "Read survey", text: "Terminal stream", terminalId: "stream" },
+  {
+    ...command,
+    id: "b",
+    title: "Read survey",
+    hasInput: true,
+    text: '{"area":"wetland"}\nTerminal stream',
+    terminalId: "stream",
+  },
   {
     ...command,
     kind: "terminal",
@@ -82,6 +89,9 @@ async function findSurvey(page: Page) {
   await expect(page.locator(".tool[open]").getByText(/River crossing/)).toBeInViewport();
   await search.fill("Terminal stream");
   await expect(page.locator(".thread-find output")).toHaveText("No matches");
+  await search.fill("wetland");
+  await expect(page.locator(".matched-detail")).toContainText("wetland");
+  await expect(page.locator(".matched-detail")).not.toContainText("Terminal stream");
   await search.fill("Legacy lookup");
   await expect(page.locator(".matched-detail")).toHaveText("Legacy lookup");
   await search.press("Escape");

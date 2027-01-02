@@ -40,6 +40,7 @@ import type { Visual } from "../platform/session";
 import {
   delegationNotice,
   wakeLabel,
+  workText,
   childMessages,
   imageUrl,
   playable,
@@ -368,11 +369,8 @@ export function ToolCall({
     (toolStatus ? " · Tool " + toolStatus.replaceAll("_", " ") : "");
   const tool = linked ?? (entry.type === "work" ? entry : undefined);
   const text = tool?.text ?? (entry.type === "tool" ? entry.detail : "");
-  const split = tool?.hasInput ? text.indexOf("\n") : -1;
-  const input = tool?.hasInput ? text.slice(0, split < 0 ? undefined : split) : "";
-  const output = tool?.hasInput ? (split < 0 ? "" : text.slice(split + 1)) : text;
-  const detail =
-    linked && output === "Terminal " + entry.id ? "" : job && !linked ? job.output : output;
+  const { input, output } = tool ? workText(tool) : { input: "", output: text };
+  const detail = job && !linked ? job.output : output;
   const title = toolTitle(entry.title, workspace);
   const patch = tool?.hasDiff || /^@@ -\d+/m.test(detail);
   const report = /^agentId:.*SendMessage/im.test(detail);
