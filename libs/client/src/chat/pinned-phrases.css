@@ -1,6 +1,3 @@
-.composer-frame {
-  position: relative;
-}
 .pinned-phrases {
   --phrase-size: 28px;
   display: flex;

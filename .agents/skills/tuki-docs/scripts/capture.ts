@@ -37,10 +37,6 @@ const origin = "https://storybook.invalid";
 const site = "https://tuki.invalid";
 const composer = { padding: "21px 0 0", keepFocus: true };
 
-// A picture of the parrot’s button does nothing.
-const hideButtons = (page: Page) =>
-  page.addStyleTag({ content: ".perch button { display: none !important }" });
-
 async function refreshJobs(page: Page) {
   await page.getByRole("button", { name: "Refresh project actions" }).click();
   await page.getByText("Measure rendering").waitFor();
@@ -151,15 +147,13 @@ const fixtures: Record<string, Fixture> = {
     width: 1200,
     height: 630,
     margin: 0,
-    prepare: hideButtons,
   },
   "website-readme": {
-    crop: ".stage, .stage .perch",
+    crop: ".stage",
     width: 1000,
     height: 1300,
     margin: 32,
-    keep: 688,
-    prepare: hideButtons,
+    keep: 606,
   },
   "website-jobs": {
     story: "workspace-project-actions--review",
@@ -333,7 +327,7 @@ const fixtures: Record<string, Fixture> = {
   },
   "pinned-phrases": {
     story: "workspace-pinned-phrases--manage",
-    crop: ".popup, .composer-frame",
+    crop: ".popup, .composer",
     width: 530,
   },
   dictation: {

@@ -44,24 +44,8 @@
   overflow: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 1fr auto minmax(min-content, 1fr);
   align-items: center;
   text-align: center;
-}
-.welcome .parrot-scene {
-  grid-row: 3;
-  margin: 0;
-}
-.prompt-grass {
-  display: block;
-  width: calc(100% - 20px);
-  height: 18px;
-  margin-inline: auto;
-  shape-rendering: crispEdges;
-  pointer-events: none;
-}
-.welcome-project {
-  grid-row: 2;
 }
 .welcome-project .row {
   justify-content: center;
@@ -193,10 +177,8 @@
 .attachment-recovery small {
   flex-basis: 100%;
 }
-.composer-frame {
-  flex: none;
-}
 .composer {
+  flex: none;
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--line), var(--muted) 18%);
   border-radius: 14px;
@@ -1421,20 +1403,6 @@ details.queued pre {
     gap: 1px;
   }
 }
-.phone .welcome .parrot-scene {
-  width: 112px;
-}
-@container chat (max-width: 340px) {
-  .welcome .parrot-scene {
-    width: 112px;
-  }
-}
-@media (max-height: 650px) {
-  .welcome .parrot-scene {
-    width: 112px;
-  }
-}
-
 .slash {
   padding: 5px;
   margin-bottom: 6px;

@@ -4,8 +4,6 @@ This Astro app builds the public landing page and the 404 page for tuki.run.
 
 ## Where it fits
 
-- **Depends on:** [`libs/client`](../../libs/client/README.md) for the parrot generator only.
-
 The website owns the images in `src/assets/`. Update those files explicitly when changing the landing page. The docs build and deploy independently. The repository’s verification tasks check and build the site without publishing it.
 
 ## Common tasks
@@ -36,8 +34,7 @@ Quality runs this check on the PR. To tune a page or reproduce a failure, run `m
 | --- | --- |
 | `src/pages/` | Landing page and custom 404 page |
 | `src/layouts/Base.astro` | Shared HTML, metadata, font and page colors |
-| `src/components/` | The changing parrot and the screenshots below the first screen |
-| `src/parrot/` | Drawing, swarm animation and timing for the parrot |
+| `src/components/` | The screenshots below the first screen |
 | `src/assets/` | Original screenshots, wordmark, icon and font |
 | `public/_headers` | Browser security and caching rules |
 | `public/fonts/` | The font’s license, published with the site |
@@ -45,7 +42,7 @@ Quality runs this check on the PR. To tune a page or reproduce a failure, run `m
 
 Astro inlines the small stylesheets and builds a lossless WebP for each screenshot. The board image changes at 640 px. Check both sides. The README uses `readme.png` and `board-phone.png`, and link previews use `social.png`. All three come from [the website captures](../../.agents/skills/tuki-docs/SKILL.md#refresh-the-website-images).
 
-The birds come from the generator the app uses for new threads, exported as `@tuki/client/parrot`. Import nothing else from the client here. It would add React to the page. Moon lists both generator files as inputs, so a change to them checks this site too. The [boundary test](../../.github/quality/boundaries.test.ts) stops the generator from importing a third file.
+The site builds independently of the app. The [boundary test](../../.github/quality/boundaries.test.ts) rejects imports from the shared client.
 
 ## Font
 

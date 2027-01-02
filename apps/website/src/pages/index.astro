@@ -1,7 +1,6 @@
 ---
 import { getImage, Image } from "astro:assets";
 import Base from "../layouts/Base.astro";
-import Parrot from "../components/Parrot.astro";
 import Shot from "../components/Shot.astro";
 import { losslessQuality } from "../quality.ts";
 import wordmark from "../assets/wordmark.svg?raw";
@@ -49,7 +48,6 @@ const source = "https://github.com/celium-io/tuki";
         </div>
       </div>
       <div class="stage">
-        <Parrot id="thread-24" every={6.5} />
         <picture>
           <source media="(max-width: 639px)" srcset={mobile.src} width={boardPhone.width} height={boardPhone.height} />
           <Image
@@ -167,10 +165,6 @@ const source = "https://github.com/celium-io/tuki";
   </main>
 
   <footer>
-    <div class="cute">
-      <p>Every thread gets a parrot. It doesn’t do anything. It’s cute though.</p>
-      <Parrot id="thread-16" every={9} />
-    </div>
     <p>
       <a href={source + "/blob/main/LICENSE"}>Apache-2.0</a>. Tuki isn’t affiliated with the
       companies that make these agents.
@@ -264,15 +258,7 @@ const source = "https://github.com/celium-io/tuki";
     font-size: 0.9375rem;
   }
   .stage {
-    position: relative;
-    margin-top: 96px;
-  }
-  .stage :global(.perch) {
-    position: absolute;
-    right: 52px;
-    /* The feet overlap the edge of the board. */
-    bottom: calc(100% - var(--parrot, 104px) * 0.265);
-    z-index: 1;
+    margin-top: clamp(32px, 6vw, 72px);
   }
   .stage img {
     display: block;
@@ -313,25 +299,8 @@ const source = "https://github.com/celium-io/tuki";
     margin-top: 14px;
   }
   footer {
-    /* The parrot’s canvas is wider than the page margin on a phone. */
-    overflow-x: clip;
-    padding-block: 72px 32px;
+    padding-block: 32px;
     color: var(--muted);
-    font-size: 0.9375rem;
-  }
-  .cute {
-    display: flex;
-    align-items: end;
-    justify-content: space-between;
-    gap: 56px;
-    margin-bottom: 26px;
-  }
-  .cute :global(button) {
-    left: auto;
-    right: calc(100% - 6px);
-    bottom: 16px;
-  }
-  footer > p {
     font-size: 0.875rem;
   }
   @media (min-width: 760px) {
@@ -354,10 +323,6 @@ const source = "https://github.com/celium-io/tuki";
     h1 {
       margin-bottom: 0;
       font-size: clamp(5rem, 9.4vw, 8rem);
-    }
-    .stage {
-      --parrot: 132px;
-      margin-top: 132px;
     }
   }
 </style>
