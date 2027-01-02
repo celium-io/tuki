@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { plan as qualityPlan } from "../plan.ts";
-import { measure, mergeTimes, stepTimes } from "../ci-report.ts";
+import { measure, mergeTimes, runnerTotals, stepTimes } from "../ci-report.ts";
 import { retirePull, retireQueue } from "../retire-queue.ts";
 import {
   isParentMoonSetting,
@@ -13,6 +13,8 @@ import {
   type Job,
   type Workflow,
 } from "./config.ts";
+
+const candidate = "github.event_name == 'pull_request' || github.event_name == 'merge_group'";
 
 test("Quality checks the proposed branch's sign-offs before planning", async () => {
   const { plan } = (await readYaml<Workflow>(".github/workflows/quality.yml")).jobs;
@@ -289,7 +291,7 @@ test("quality jobs own their checks and install only the tools they use", async 
     assert.ok(report);
     assert.ok(producer.steps.indexOf(upload) < producer.steps.indexOf(report));
     assert.equal(report.run, "moon run root:coverage-report --force -- " + scope);
-    assert.equal(report.if, "github.event_name == 'pull_request'");
+    assert.equal(report.if, candidate);
     assert.equal(report.shell, "bash");
     const download = coverage.steps.find(
       (step) =>
@@ -319,7 +321,6 @@ test("quality jobs own their checks and install only the tools they use", async 
   );
   assert.doesNotMatch(JSON.stringify(mutations), /llvm|pnpm install|upload-artifact/);
   assert.equal(mutations.if, "needs.plan.outputs.mutations != '[]'");
-  assert.equal(mutations.strategy["fail-fast"], "${{ github.event_name == 'pull_request' }}");
   assert.equal(mutations.strategy.matrix.cases, "${{ fromJSON(needs.plan.outputs.mutations) }}");
   assert.deepEqual(gate.needs, ["plan", "mutation-cases"]);
   assert.equal(
@@ -359,7 +360,6 @@ test("quality jobs own their checks and install only the tools they use", async 
 test("Verify requires every scheduled group and the repository checks", async () => {
   const { groups, verify } = (await readYaml<Workflow>(".github/workflows/quality.yml")).jobs;
   const { tasks } = await readYaml("moon.yml");
-  assert.equal(groups.strategy["fail-fast"], "${{ github.event_name == 'pull_request' }}");
   assert.equal(groups.if, "needs.plan.outputs.groups != '[]'");
   assert.equal(groups.strategy.matrix.include, "${{ fromJSON(needs.plan.outputs.groups) }}");
   assert.deepEqual(tasks.verify!.deps, [
@@ -556,7 +556,6 @@ test("dependency changes check Rust and production JavaScript licenses on both p
   assert.equal(tasks["licenses-rust"]!.command, "cargo deny --locked check licenses sources");
   assert.equal(tasks["licenses-js"]!.command, "node .github/quality/licenses.ts");
   assert.equal(licenses["runs-on"], "${{ matrix.os }}");
-  assert.equal(licenses.strategy["fail-fast"], "${{ github.event_name == 'pull_request' }}");
   assert.deepEqual(licenses.strategy.matrix.os, ["ubuntu-latest", "windows-2025"]);
   const runs = licenses.steps
     .slice(0, -1)
@@ -642,6 +641,33 @@ test("runner time excludes never-started jobs and copied results on retry", () =
       { ...job, name: "coverage", steps: [] },
     ]),
     { runner: 5000, longest: 5000, worker: "verify", queue: 60000, gates: 60000 },
+  );
+});
+
+test("cancelled main pushes distinguish zero runner time and sum before rounding", () => {
+  const push = {
+    event: "push",
+    branch: "main",
+    result: "cancelled",
+    runner: 2000,
+  };
+  assert.deepEqual(
+    runnerTotals([
+      push,
+      push,
+      { ...push, runner: 0 },
+      { ...push, event: "pull_request", runner: 60000 },
+      { ...push, branch: "other", runner: 60000 },
+      { ...push, result: "failure", runner: 60000 },
+      { ...push, result: "success", runner: 60000 },
+    ]),
+    {
+      total: 4.1,
+      cancelled: 2.1,
+      mainCancelled: 0.1,
+      mainWithTime: 2,
+      mainWithoutTime: 1,
+    },
   );
 });
 
@@ -907,7 +933,7 @@ test("a completed queue run does not stop cleanup or hide a real cancellation fa
   }
 });
 
-test("new commits supersede only their own Quality run and Dependabot runs take turns", async () => {
+test("main finishes active Quality work and keeps one pending push while PRs replace stale runs", async () => {
   const { concurrency } = await readYaml<Workflow>(".github/workflows/quality.yml");
   function resolve(event_name: string, author: string, ref: string) {
     // Whoever pushed or reran the commit must not move a Dependabot run out of its queue.
@@ -931,7 +957,7 @@ test("new commits supersede only their own Quality run and Dependabot runs take 
   const bot = "dependabot[bot]";
   for (const [event, author, ref, expected] of [
     ["pull_request", "demo", "refs/pull/1/merge", ["refs/pull/1/merge", true, "single"]],
-    ["push", "demo", "refs/heads/main", ["refs/heads/main", true, "single"]],
+    ["push", "demo", "refs/heads/main", ["refs/heads/main", false, "single"]],
     [
       "merge_group",
       "demo",
@@ -1010,11 +1036,15 @@ test("ordinary PR workers share slots by shard while queue builds and trusted tr
     assert.ok(!Object.hasOwn(jobs[name], "concurrency"));
 });
 
-test("only workers request cancellation after a pull request failure", async () => {
+test("workers stop failed PR and merge group runs while main and publication runs finish", async () => {
   const { jobs, permissions } = await readYaml<Workflow>(".github/workflows/quality.yml");
   assert.deepEqual(permissions, { contents: "read" });
+  for (const matrix of [jobs.groups, jobs.licenses, jobs["mutation-cases"]]) {
+    assert.equal(matrix.strategy["fail-fast"], "${{ " + candidate + " }}");
+  }
   const workers = [
     "repository",
+    "sites",
     "licenses",
     "groups",
     "coverage-server",
@@ -1031,11 +1061,11 @@ test("only workers request cancellation after a pull request failure", async () 
     assert.deepEqual(
       job.steps.at(-1),
       {
-        if: "failure() && !cancelled() && github.event_name == 'pull_request'",
+        if: "failure() && !cancelled() && (" + candidate + ")",
         run: "gh run cancel ${{ github.run_id }}",
         env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" },
       },
-      name + " must cancel the run after a pull request failure",
+      name + " must stop the whole failed candidate run",
     );
   }
 });

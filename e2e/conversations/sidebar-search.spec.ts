@@ -4,6 +4,52 @@ import { test } from "../fixtures/scripted-workspace.ts";
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 700 } });
 
+test("only a full action name can take keyboard selection from matching threads", async ({
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  const prompt = desktop.getByRole("textbox", { name: "Message", exact: true });
+  for (const title of ["New thread notes", "New thread plans"]) {
+    await prompt.fill(title);
+    await prompt.press("Enter");
+    await expect(desktop.getByText("Received: " + title, { exact: true })).toBeVisible();
+    await desktop.keyboard.press("Control+n");
+    await expect(desktop.locator(".crumb strong")).toHaveText("New thread");
+  }
+  const search = desktop.locator(".sidebar").getByRole("button", { name: "Search", exact: true });
+  const input = desktop.getByRole("combobox", { name: "Commands and threads" });
+  const options = desktop.locator(".palette").getByRole("option");
+  const actions = desktop.locator('[cmdk-group][data-value="Actions"]').getByRole("option");
+  await search.click();
+  await expect(input).toBeFocused();
+  await expect(options).toHaveText([/New thread plans/, /New thread notes/]);
+  for (const query of ["   ", "new", "thread", "nw thrd", "new  thread", "new thread!"]) {
+    await input.fill(query);
+    await expect(actions).toHaveCount(0);
+  }
+  await input.fill("  nEW ThReAD  ");
+  await expect(actions).toHaveText([/^New thread/]);
+  await input.fill("new thread");
+  await expect(options).toHaveText([/^New thread/, /New thread plans/, /New thread notes/]);
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await desktop.getByRole("button", { name: "Open full search" }).click();
+  await expect(input).toHaveValue("new thread");
+  await expect(options).toHaveText([/^New thread/, /New thread plans/, /New thread notes/]);
+  await input.press("ArrowRight");
+  await input.press("Backspace");
+  await expect(input).toHaveValue("new threa");
+  await expect(options).toHaveText([/New thread plans/, /New thread notes/]);
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  await expect(desktop.locator(".crumb strong")).toHaveText("New thread plans");
+  await desktop.keyboard.press("Control+k");
+  await input.fill("new thread");
+  await input.press("ArrowDown");
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await expect(desktop.locator(".crumb strong")).toHaveText("New thread notes");
+});
+
 test("sidebar search keeps the query and message scope through full search", async ({
   workspace,
   page,
@@ -140,7 +186,7 @@ test("a narrower window keeps full search open when the sidebar disappears", asy
   await workspace.open(peer);
   const nav = page.locator(".sidebar");
   await nav.getByRole("button", { name: "Search", exact: true }).click();
-  await nav.getByRole("button", { name: "Messages" }).click();
+  await nav.getByRole("button", { name: "Messages", exact: true }).click();
   await nav.getByRole("radio", { name: "Archived" }).check();
   await nav.getByRole("combobox", { name: "Commands and threads" }).fill("release notes");
   await nav.getByRole("button", { name: "Open full search" }).click();

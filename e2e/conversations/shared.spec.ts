@@ -743,6 +743,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
       "Continue after restart",
     );
     await fresh.keyboard.press("Control+k");
+    await fresh.getByRole("combobox", { name: "Commands and threads" }).fill("Scheduled tasks");
     await fresh.getByRole("option", { name: /Scheduled tasks/ }).click();
     await expect(fresh.getByRole("heading", { name: "Scheduled tasks" })).toBeInViewport({
       ratio: 1,
@@ -753,6 +754,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await fresh.getByRole("button", { name: /Last run|Running/ }).click();
     await expect(fresh.getByText("Received: review scheduled changes")).toBeVisible();
     await fresh.keyboard.press("Control+k");
+    await fresh.getByRole("combobox", { name: "Commands and threads" }).fill("Workflows");
     await fresh.getByRole("option", { name: /Workflows/ }).click();
     await expect(fresh.getByRole("heading", { name: "Workflows" })).toBeInViewport({ ratio: 1 });
     await expect(fresh.getByText("Cross-client review", { exact: true })).toBeVisible();

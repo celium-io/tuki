@@ -289,6 +289,12 @@ export const PhoneApprovalMode = meta.story({
   play: async ({ canvas }) => {
     await expect(await canvas.findByText("Accept Edits")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: /^Approvals/ })).toBeNull();
+    show({}, { ...chat, options: [...chat.options, mode("manual")] });
+    await waitFor(() => expect(canvas.queryByText("Accept Edits")).toBeNull());
+    await expect(canvas.queryByText(/^manual$/i)).toBeNull();
+    await expect(canvas.queryByTitle(/manual/i)).toBeNull();
+    show({}, { ...chat, options: [...chat.options, mode("acceptEdits")] });
+    await expect(await canvas.findByText("Accept Edits")).toBeVisible();
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 });

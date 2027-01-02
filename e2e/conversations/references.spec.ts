@@ -25,6 +25,8 @@ test("file prefixes outrank side answers and palette searches visible labels", a
   await query.fill("tuki-e2e");
   await expect(page.locator(".palette")).not.toContainText("Current working folder question");
   await query.fill("light");
+  await expect(page.getByRole("option", { name: "Light theme" })).toHaveCount(0);
+  await query.fill("Light theme");
   await expect(page.getByRole("option", { name: "Light theme" })).toBeVisible();
   await query.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");

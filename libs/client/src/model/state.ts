@@ -104,7 +104,7 @@ export interface State {
   disconnected?: boolean;
   loadingHistory?: ReadonlySet<string>;
   supportsVisibility?: boolean;
-  hostWarning?: string;
+  hostWarning?: import("../platform/view").HostWarning;
   expiredDrafts?: { id: string; title: string; draft: string }[];
   openWorkflow?: import("./attention").WorkflowGate;
   workflows: import("@tuki/protocol").Workflow[];
