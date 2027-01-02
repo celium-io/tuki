@@ -140,6 +140,16 @@ impl Tab {
         }
     }
 
+    pub(super) fn confirm_response(&mut self, url: &str) {
+        if self
+            .history
+            .as_ref()
+            .is_some_and(|history| history.response.is_some())
+        {
+            self.commit_visit(url);
+        }
+    }
+
     pub(super) fn commit_visit(&mut self, url: &str) {
         let Some(history) = &mut self.history else {
             return;
