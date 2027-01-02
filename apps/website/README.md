@@ -1,6 +1,6 @@
 # Tuki website
 
-This Astro app builds the public landing page and the 404 page for tuki.run.
+This Astro app builds the public landing page, Download Tuki and the 404 page for tuki.run.
 
 ## Where it fits
 
@@ -30,15 +30,21 @@ Run these from the repository root.
 
 The capture launches the [client build script](../../libs/client/scripts/apex/build.ts) as a separate Node process. Importing it directly brought Vite and client modules into the root type check without their cache inputs. After changing the build, run `pnpm exec tsc --project tsconfig.tools.json --listFilesOnly` and check that the client sources stay out of that list.
 
-## Downloads and performance
+## Download Tuki and performance
 
-[Downloads](src/downloads.ts) look up public nightlies on GitHub only after a click. A stable-only lookup misses those releases. Match the published package name and checksum list on an immutable release. Keep the architecture visible. Browser platform hints cannot reliably distinguish Intel Macs from Apple silicon. Visitors can always open all releases, including when scripts are disabled or the API is unavailable.
+[Download Tuki](src/pages/downloads.astro) and the homepage [look up](src/downloads.ts) public nightlies on GitHub only after a click. A stable-only lookup misses those releases. Match the published package name and checksum list on an immutable release. Keep the architecture visible. Browser platform hints cannot reliably distinguish Intel Macs from Apple silicon. Visitors can always open all releases, including when scripts are disabled or the API is unavailable.
+
+The site can deploy before a new nightly. The release note “Desktop includes the Tuki CLI.” identifies bundles. Without it the old Linux app opens the GUI for `--cli`. Keep the release test and installer fixtures aligned so older builds never register a broken command.
 
 Keep the filenames in the [shell](public/install.sh) and [PowerShell](public/install.ps1) installers aligned with the [release job](../../.github/quality/nightly.ts). Both must select an immutable nightly, take the checksum for the exact filename and verify the package before unpacking or launching it. A checksum from the same release catches corruption but cannot establish publisher identity. Test with disposable folders and simulated releases. Real Windows setup tests require an isolated account or VM.
 
-Piping a failed download straight into a shell returned success when the response was empty. Check the download before running the script. Reserve new destinations when writing the files, since a second install can finish during the download. The preview check runs the copied commands against fixtures for both failures.
+Use the short pipelines only for interactive installs. They execute remote code. An empty response can make a pipeline return success, so download and check the script separately in automation. Keep the shell installer inside one subshell so a truncated script cannot start an installation. Generate the headless endpoints from the same scripts and test the actual copied commands. Reserve new destinations when writing the files, since a second install can finish during the download. The preview check runs the copied commands against fixtures for both failures.
 
-Astro renders two WebP sizes from the same PNG. Check both sides of the 640 px breakpoint. Run `moon run website:performance --force` on an idle machine for browser checks and the three-run Lighthouse CI medians. See [setup, budgets and reports](../../DEVELOPMENT.md#site-performance).
+A 1030 px export stretched across the desktop looked blurry beside the live chart. Astro renders four WebP sizes from the same PNG. Keep the full 2060 px source available for high-density desktops. The [preview check](tests/preview.ts) verifies image selection, reserved dimensions and chart alignment. Check both sides of the 640 px breakpoint. Run `moon run website:performance --force` on an idle machine for browser checks and the three-run Lighthouse CI medians. See [setup, budgets and reports](../../DEVELOPMENT.md#site-performance).
+
+## Platform artwork
+
+The Windows and Mac illustrations are original device icons. The [Linux penguin](https://kernel.org/doc/Documentation/images/logo.gif) is Tux by Larry Ewing. Keep the [required credit](https://kernel.org/doc/Documentation/images/COPYING-logo) on the download page.
 
 ## Font
 

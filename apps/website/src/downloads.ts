@@ -14,6 +14,7 @@ function detect(): Platform | undefined {
 }
 
 type Release = {
+  body?: string;
   draft: boolean;
   prerelease: boolean;
   immutable: boolean;
@@ -44,25 +45,26 @@ async function resolveInstaller(platform: Platform | "deb", cli: boolean) {
   const uploaded = (file: string) =>
     release.assets.some((a) => a.name === file && a.state === "uploaded");
   if (!uploaded(name) || !uploaded("SHA256SUMS")) throw Error("Incomplete release");
-  return releases + "/download/" + release.tag_name + "/" + name;
+  return {
+    url: releases + "/download/" + release.tag_name + "/" + name,
+    legacy: !cli && !release.body?.includes("Desktop includes the Tuki CLI."),
+  };
 }
 
-const primary = document.querySelector<HTMLAnchorElement>(".primary")!;
-const picker = document.querySelector("details")!;
-
-const summary = picker.querySelector("summary")!;
+const primary = document.querySelector<HTMLAnchorElement>(".choices .primary");
 let pending = false;
 
 async function download(link: HTMLAnchorElement, platform: Platform | "deb") {
   const message = link.closest("section")!.querySelector<HTMLElement>("[role=status]")!;
   if (pending) return;
   pending = true;
-  if (picker.open) summary.focus();
-  picker.open = false;
   message.textContent = "Finding the latest nightly…";
   try {
-    location.assign(await resolveInstaller(platform, link.classList.contains("cli")));
-    message.textContent = "";
+    const { url, legacy } = await resolveInstaller(platform, link.classList.contains("cli"));
+    location.assign(url);
+    message.textContent = legacy
+      ? "This earlier nightly needs a separate CLI. Choose Get headless Tuki on the download page."
+      : "";
   } catch {
     const link = document.createElement("a");
     link.href = releases;
@@ -74,10 +76,14 @@ async function download(link: HTMLAnchorElement, platform: Platform | "deb") {
 }
 
 const detected = detect();
-if (detected) {
+if (detected && !primary) {
+  const row = document.getElementById(detected)!;
+  row.classList.add("detected");
+  row.parentElement!.prepend(row);
+}
+if (detected && primary) {
   primary.querySelector("span")!.textContent = "Download for " + platforms[detected].label;
   document.querySelector("#variant")!.textContent = " · " + platforms[detected].arch;
-  summary.textContent = "Other platforms";
   primary.onclick = (event) => {
     event.preventDefault();
     void download(primary, detected);
@@ -94,30 +100,22 @@ for (const command of document.querySelectorAll<HTMLElement>(".command")) {
   const button = command.querySelector("button")!;
   button.hidden = false;
   let reset: number;
-  cli.closest(".switch")!.addEventListener("change", () => {
-    button.textContent = "Copy command";
+  const label = button.querySelector("span")!;
+  document.addEventListener("change", () => {
+    label.textContent = "Copy";
   });
   button.onclick = async () => {
     const visible = command.querySelector(cli.checked ? "code.cli" : "code.desktop")!;
     try {
       await navigator.clipboard.writeText(visible.textContent!);
       if (!visible.getClientRects().length) return;
-      button.textContent = "Copied!";
+      label.textContent = "Copied!";
     } catch {
       if (!visible.getClientRects().length) return;
       window.getSelection()?.selectAllChildren(visible);
-      button.textContent = "Selected · copy manually";
+      label.textContent = "Selected · copy manually";
     }
     clearTimeout(reset);
-    reset = window.setTimeout(() => (button.textContent = "Copy command"), 2500);
+    reset = window.setTimeout(() => (label.textContent = "Copy"), 2500);
   };
 }
-document.addEventListener("click", (event) => {
-  if (!picker.contains(event.target as Node)) picker.open = false;
-});
-picker.onkeydown = (event) => {
-  if (event.key === "Escape") {
-    picker.open = false;
-    summary.focus();
-  }
-};

@@ -1,0 +1,221 @@
+.download {
+  max-width: 1050px;
+  margin: 0 auto;
+  padding-bottom: 36px;
+}
+.download h1 {
+  font-size: clamp(2.35rem, 6vw, 4.5rem);
+}
+.download .intro {
+  margin: 14px 0 30px;
+}
+.download:has(#cli:checked) .desktop,
+.download:not(:has(#cli:checked)) .cli {
+  display: none;
+}
+.package {
+  display: grid;
+  grid-template-columns: minmax(195px, 1fr) 219px minmax(420px, 2fr);
+  align-items: center;
+  gap: 24px;
+  padding: 21px 0;
+  border-top: 1px solid var(--rule);
+}
+.download section {
+  border-bottom: 1px solid var(--rule);
+}
+.platform,
+.command div,
+.script,
+.extras {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.platform svg,
+.platform img {
+  width: 40px;
+  height: 42px;
+  object-fit: contain;
+  flex: none;
+}
+.platform .windows {
+  color: light-dark(#096bb7, #65c2ff);
+}
+.platform svg {
+  stroke-width: 2.5;
+}
+.platform h2 {
+  font-size: 1.55rem;
+  letter-spacing: -0.035em;
+}
+.platform p {
+  margin-top: 4px;
+  font-size: 0.9rem;
+  color: var(--secondary);
+}
+.files .primary {
+  padding-inline: 10px;
+  font-size: 0.95rem;
+  gap: 7px;
+}
+.package:not(.detected) .primary {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  color: var(--text);
+}
+.package:not(.detected) .primary svg {
+  color: inherit;
+}
+.package:not(.detected) .primary:hover {
+  background: var(--soft);
+}
+.command {
+  min-width: 0;
+  background: #101423;
+  color: var(--ink);
+  border: 1px solid #36394a;
+  border-radius: 11px;
+}
+.command div,
+.extras {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.command div {
+  padding: 5px 15px;
+  gap: 4px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  min-height: 38px;
+}
+.script {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.script a {
+  font-size: 0.78rem;
+}
+.command button:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0 5px 6px;
+  font-size: inherit;
+  color: var(--ink);
+}
+.command button svg {
+  width: 16px;
+  height: 16px;
+}
+.command button:hover {
+  color: var(--lime);
+}
+.command code {
+  display: block;
+  padding: 10px 15px 13px;
+  border-top: 1px solid #ffffff20;
+  font:
+    clamp(0.9rem, 1.32vw, 1.05rem)/1.55 ui-monospace,
+    Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.command b {
+  color: #85efbc;
+}
+.command em {
+  color: #9bceff;
+  font-style: normal;
+}
+.command i {
+  color: #ff82ac;
+  font-style: normal;
+}
+.extras {
+  margin: 28px 0 12px;
+  color: var(--secondary);
+  font-size: 0.95rem;
+}
+.extras label {
+  position: relative;
+  color: var(--text);
+  font-weight: 700;
+  font-size: 1rem;
+}
+.extras label:hover {
+  text-decoration: underline;
+}
+.download .note {
+  text-align: left;
+  margin-top: 12px;
+}
+.credit {
+  font-size: 0.78rem;
+}
+@media (max-width: 1010px) {
+  .package {
+    grid-template-columns: 1fr auto;
+    gap: 14px;
+  }
+  .command {
+    grid-column: 1/-1;
+  }
+  .command code {
+    font-size: clamp(0.79rem, 3.35vw, 1rem);
+  }
+  .files .primary {
+    min-width: 218px;
+  }
+}
+@media (max-width: 550px) {
+  .package {
+    gap: 12px;
+    padding: 16px 0;
+  }
+  .platform {
+    gap: 8px;
+  }
+  .platform h2 {
+    font-size: 1.26rem;
+  }
+  .platform p {
+    font-size: 0.8rem;
+  }
+  .platform img,
+  .platform svg {
+    width: 30px;
+    height: 34px;
+  }
+  .files .primary {
+    min-width: 0;
+    font-size: 0.86rem;
+    padding: 11px;
+    gap: 6px;
+  }
+  .files svg {
+    width: 17px;
+    height: 17px;
+  }
+  .command div {
+    padding: 5px 10px;
+  }
+  .command code {
+    padding: 9px 10px 11px;
+  }
+  .download .intro {
+    margin-bottom: 20px;
+  }
+  .script {
+    gap: 4px 8px;
+  }
+}
+@media (max-width: 435px) {
+  .files svg {
+    display: none;
+  }
+  .files .primary {
+    padding: 10px 8px;
+  }
+}

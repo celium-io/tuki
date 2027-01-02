@@ -2,7 +2,7 @@
 
 Shared release steps for the desktop installers and the CLI archive.
 
-Each app assembles its own download. This library checks the build machine, compiles the release binaries and copies the bundled npm and collects dependency licenses. It runs only when a package is built and never ships with Tuki.
+Both distributions ship the CLI and server. Each app assembles its own download. This library checks the build machine, compiles the release binaries and copies the bundled npm and collects dependency licenses. It runs only when a package is built and never ships with Tuki.
 
 ## Where it fits
 

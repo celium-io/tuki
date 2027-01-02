@@ -7,11 +7,11 @@ description: "Leave agents running on a server or a spare computer and connect f
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Keep the computer with your projects awake between visits.
+For persistent services, [get headless Tuki](https://tuki.run/downloads). AppImage mounts are temporary. Unix scripts need Python 3 and `unzip`. Use `--headless` or PowerShell’s `-Headless`.
 
 ## Set up the host
 
-1. [Download and verify the CLI](/nightly#check-a-cli-zip) for Windows x64, Apple silicon or Linux x64. To build it, follow [Run from source](/nightly#run-from-source) through **Install dependencies**, install `zip` on Linux, then run `moon run cli:package`.
+1. [Download and verify the CLI](/nightly#check-a-cli-zip) for Windows x64, Apple silicon or Linux x64. Alternatively, follow [Run from source](/nightly#run-from-source) through **Install dependencies**, install `zip` on Linux, then run `moon run cli:package`.
 2. Extract the ZIP to a permanent folder separate from projects, the desktop app and the [profile](/reference/configuration). Add that folder to `PATH` and check `tuki --version`.
 3. Use the agent’s terminal login under the account running Tuki.
 4. Quit Tuki on this computer. Run `tuki setup` and choose a project, agent and [who can connect](#choose-how-to-connect).

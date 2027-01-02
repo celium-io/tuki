@@ -1,0 +1,35 @@
+---
+import wordmark from "../assets/wordmark.svg?raw";
+import "../home.css";
+const { home = false } = Astro.props;
+const docs = "https://docs.tuki.run";
+const source = "https://github.com/celium-io/tuki";
+---
+<svg class="terrain" viewBox="0 0 550 510" fill="none" aria-hidden="true">
+  {Array.from({length: 28}, (_, i) =>
+    <path d={`M${105+13*i} -60 C${511+9*i} ${-58+4*i} ${400+3*i} ${164+3*i} ${352+5*i} ${221+2*i} S${216+10*i} ${409+1.5*i} 610 ${390+8*i}`} />
+  )}
+</svg>
+<header>
+  <a href="/" class="logo" aria-label="Tuki home" set:html={wordmark} />
+  <nav aria-label="Main">
+    {home && <a href="/downloads" aria-label="Download Tuki">
+      <span>Download Tuki</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+    </a>}
+    <a href={docs}>Docs</a>
+    <a href={source}>GitHub <span aria-hidden="true">↗</span></a>
+    <label class="theme">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="system" d="M2 4h20v13H2zM12 17v4m-4 0h8"/>
+        <path class="light" d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+        <path class="dark" d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/>
+      </svg>
+      <select id="theme" aria-label="Theme">
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+  </nav>
+</header>

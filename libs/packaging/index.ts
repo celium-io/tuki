@@ -40,7 +40,7 @@ assert.equal(
   "Unexpected Node executable",
 );
 
-export function release(version: string, cli = false) {
+export function release(version: string) {
   assert(host);
   assert.match(version, /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/, "Invalid TUKI_VERSION");
 
@@ -50,7 +50,7 @@ export function release(version: string, cli = false) {
   const remap = [homedir() + "=/build", root + "=/tuki"];
   // Build the server with the same feature graph for either distribution.
   // Cargo can then reuse it whichever packager runs second.
-  for (const pkg of cli ? ["tuki-cli", "tuki-server"] : ["tuki-server"]) {
+  for (const pkg of ["tuki-cli", "tuki-server"]) {
     execFileSync("cargo", ["build", "--release", "--locked", "--target", host.rust, "-p", pkg], {
       cwd: root,
       stdio: "inherit",
@@ -74,7 +74,7 @@ export function release(version: string, cli = false) {
   }
   const server = join(target, host.rust, "release/tuki-server" + exe);
   const program = join(target, host.rust, "release/tuki" + exe);
-  for (const file of cli ? [program, server] : [server]) {
+  for (const file of [program, server]) {
     const binary = readFileSync(file);
     assert(
       !windows || !binary.toString("latin1").match(/vcruntime\d+(_\d+)?\.dll/i),

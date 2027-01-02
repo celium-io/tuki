@@ -207,6 +207,7 @@ test("publish exactly eight downloads, FFmpeg source and their checksums before 
   const notes = calls[0]![calls[0]!.indexOf("--notes") + 1]!;
   assert.match(notes, /^## New\n- keep diagrams connected \(#8\)\n/);
   assert.ok(notes.includes("\n\nPreview of " + sha + ". Check downloads against SHA256SUMS."));
+  assert.ok(notes.includes("Desktop includes the Tuki CLI."));
   assert.deepEqual(calls.slice(1), [
     ["release", "delete", releases[0]!.tag_name, "--yes", "--cleanup-tag"],
   ]);

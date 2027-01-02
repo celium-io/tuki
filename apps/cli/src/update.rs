@@ -392,6 +392,10 @@ pub fn run(options: Options) -> Result<Value> {
         "Run update from the packaged CLI"
     );
     let dir = install_dir()?;
+    ensure!(
+        !(dir.ends_with("bin") && dir.join("../app-update.yml").is_file()),
+        "Update the bundled CLI with Tuki desktop"
+    );
     if options.recover {
         return recover(&dir);
     }

@@ -18,7 +18,7 @@ const version =
   JSON.parse(
     execFileSync("cargo", ["metadata", "--no-deps", "--format-version=1"], { encoding: "utf8" }),
   ).packages.find((p: { name: string }) => p.name === "tuki-cli").version;
-const { server, program, target } = release(version, true);
+const { server, program, target } = release(version);
 const info = { version, platform: process.platform, arch: process.arch };
 using stage = mkdtempDisposableSync(join(tmpdir(), "tuki-cli-"));
 const root = stage.path;

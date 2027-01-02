@@ -1,0 +1,77 @@
+---
+import Base from "../layouts/Base.astro";
+import Header from "../layouts/Header.astro";
+import { platforms } from "../platforms";
+import tux from "../assets/tux.gif";
+import "../downloads.css";
+
+const source = "https://github.com/celium-io/tuki";
+const revision = process.env.GITHUB_SHA || "main";
+const systems = Object.entries(platforms);
+const description = "Get Tuki for Windows, macOS and Linux. Includes the desktop app and the tuki command-line tool.";
+---
+<Base title="Download Tuki" description={description} appearance>
+  <Header />
+  <main class="download">
+    <h1>Download <span>Tuki</span></h1>
+    <p class="intro desktop">Includes the desktop app and the <strong>tuki</strong> command-line tool.</p>
+    <p class="intro cli">Run a Tuki host without installing the desktop app. <a href="https://docs.tuki.run/guides/headless">Setup guide</a></p>
+    <section aria-label="Installers">
+      {systems.map(([id, os]) => {
+        const windows = id === "windows";
+        const ext = windows ? "ps1" : "sh";
+        return <div class="package" id={id} role="group" aria-labelledby={id + "-name"}>
+          <div class="platform">
+            {id === "linux" ? <img src={tux.src} alt="" width="34" height="40" /> :
+              <svg class={id} viewBox="0 0 40 40" aria-hidden="true">
+                {windows ? <>
+                  <rect x="3" y="5" width="34" height="30" rx="4" />
+                  <path d="M3 14h34M13 14v21M8 9.5h1m4 0h1M19 27l4-5 3 3 3-4 4 6" />
+                </> : <>
+                  <path d="M5 29V9q0-3 3-3h24q3 0 3 3v20M2 29h36l-2 3q-1 2-4 2H8q-3 0-4-2ZM18 9h4" />
+                  <path d="M14 16v2m12-2v2m-11 4q5 4 10 0"/>
+                </>}
+              </svg>
+            }
+            <div>
+              <h2 id={id + "-name"}>{os.label}</h2>
+              <p>{os.arch}{id === "linux" && <span class="desktop"> · <a data-platform="deb" aria-label="Download .deb for Linux" href={source + "/releases"}>.deb</a></span>}</p>
+            </div>
+          </div>
+          <div class="files">
+            {["desktop", "cli"].map(kind =>
+              <a class={"primary " + kind} aria-label={"Download " + (kind === "desktop" ? os.format : ".zip") + " for " + os.label} data-platform={id} href={source + "/releases"}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>
+                Download {kind === "desktop" ? os.format : ".zip"}
+              </a>
+            )}
+          </div>
+          <div class="command">
+            <div>
+              <span class="script">
+                {windows ? "PowerShell" : "Terminal"}
+                <a href={source + "/blob/" + revision + "/apps/website/public/install." + ext} aria-label={"View " + os.label + " script on GitHub"}>Source ↗</a>
+                <a class="cli" href={"/headless." + ext}>Headless script</a>
+              </span>
+              <button hidden aria-live="polite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h12v12H9zM15 6V3H3v12h3"/></svg><span>Copy</span></button>
+            </div>
+            {["desktop", "cli"].map(kind =>
+              <code class={kind}><b>{windows ? "irm" : "curl"}</b>{windows ? " " : " -fsSL "}<em>https://tuki.run/{kind === "cli" ? "headless" : "install"}.{ext}</em> <i>|</i> <b>{windows ? "iex" : "sh"}</b></code>
+            )}
+          </div>
+        </div>
+      })}
+      <div role="status"></div>
+    </section>
+    <p class="note">Commands run scripts from tuki.run. macOS and Linux require Python 3<span class="cli"> and unzip</span>.</p>
+    <div class="extras">
+      <label><input id="cli" type="checkbox" aria-label="Headless installation" /><span class="desktop">Installing on a server? Get headless Tuki →</span><span class="cli">← Desktop + CLI</span></label>
+      <span>Nightly preview · <a href="https://docs.tuki.run/nightly">Verify &amp; install ↗</a></span>
+    </div>
+    <p class="note">Nightly builds don’t have a verified publisher signature yet. <a href={source + "/releases"}>All releases ↗</a></p>
+    <p class="note credit"><a href="https://kernel.org/doc/Documentation/images/COPYING-logo">Tux by Larry Ewing</a></p>
+  </main>
+  <script>
+    import "../downloads";
+  </script>
+</Base>

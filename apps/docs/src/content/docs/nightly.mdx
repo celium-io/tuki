@@ -6,19 +6,20 @@ description: "Install a preview on Windows, macOS or Linux, or build it from sou
 import GuideShot from "../../components/GuideShot.astro";
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-[Download Tuki](https://tuki.run/#downloads) or [build from source](#run-from-source). Previews can break and lack a verified publisher signature.
+[Download Tuki](https://tuki.run/downloads) or [build from source](#run-from-source). Previews can break and lack a verified publisher signature.
 
 ## One-line install
 
-Copy the **Desktop app** or **CLI** command from Downloads. Both [PowerShell](https://tuki.run/install.ps1) and [shell](https://tuki.run/install.sh) scripts verify checksums.
+Desktop includes and updates `tuki`. For servers choose [Get headless Tuki](/guides/headless).
 
-- Windows opens Setup. If scripts are blocked, install manually.
-- macOS and Linux need Python 3. Find Tuki in `~/Applications` or `~/.local/bin/tuki-desktop`, respectively.
-- [CLI](/guides/headless) users need `unzip` outside Windows. Add the printed folder to `PATH`.
+The command runs a [PowerShell](https://tuki.run/install.ps1) or [shell](https://tuki.run/install.sh) script that checks package hashes. For automation, download and verify scripts first. Empty pipelines can report success.
+
+- Windows opens Setup. Add the app’s `resources\bin` to `PATH`.
+- macOS and Linux need Python 3. Add `~/.local/bin` to `PATH`.
 
 ## Check and install
 
-Download the package and matching `SHA256SUMS` from [GitHub Releases](https://github.com/celium-io/tuki/releases). Check them in an empty folder. **Stop if checksums differ.**
+Get your package and `SHA256SUMS` from [GitHub Releases](https://github.com/celium-io/tuki/releases). Check them in an empty folder. **Stop if checksums differ.**
 
 <Tabs>
   <TabItem label="Windows">
@@ -28,21 +29,21 @@ Download the package and matching `SHA256SUMS` from [GitHub Releases](https://gi
     Get-FileHash .\Tuki-Setup-*.exe
     ```
 
-    Run the installer. If SmartScreen warns about an unknown publisher and you trust the file, choose **More info → Run anyway**. Open **Tuki (Beta)** from Start. If needed, point custom shortcuts at `Tuki (Beta).exe` in the same folder. **Unify agent contexts** is optional and lets you [review what to share](/agents/context-unifier) on first launch.
+    Run the installer. If SmartScreen warns about an unknown publisher and you trust the file, choose **More info → Run anyway**. Open **Tuki (Beta)** from Start. Retarget old shortcuts to `Tuki (Beta).exe`. Optionally [review shared contexts](/agents/context-unifier) with **Unify agent contexts**.
   </TabItem>
   <TabItem label="macOS">
-    For a Mac with Apple silicon, use `Tuki-<version>-mac-arm64.dmg`.
+    Apple silicon uses `Tuki-<version>-mac-arm64.dmg`.
 
     ```sh
     shasum -a 256 Tuki-*.dmg
     ```
 
-    Drag **Tuki** into **Applications**, replacing `Tuki.app`. Open **Tuki (Beta)** there. Finder may show **Tuki**.
+    Drag **Tuki** into **Applications**, replacing `Tuki.app`. Open **Tuki (Beta)** there. Finder may show **Tuki**. Run `/Applications/Tuki.app/Contents/Resources/bin/tuki --help` for the CLI.
 
     Apple hasn’t notarized Tuki. If macOS blocks it and you trust the file, open **System Settings → Privacy & Security** and choose **Open Anyway**. See [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac).
   </TabItem>
   <TabItem label="Linux">
-    For Ubuntu or Debian x64, use the `.deb`. For other x64 distributions, use the `.AppImage`.
+    Use `.deb` on Ubuntu or Debian x64, `.AppImage` elsewhere on x64.
 
     ```sh
     sha256sum --check --ignore-missing SHA256SUMS
@@ -54,7 +55,7 @@ Download the package and matching `SHA256SUMS` from [GitHub Releases](https://gi
     sudo apt install ./Tuki-*.deb
     ```
 
-    Open **Tuki (Beta)** from the launcher or run `tuki-desktop`. The separate [command-line tools](#check-a-cli-zip) use `tuki`.
+    Launch **Tuki (Beta)** or run `tuki-desktop`. Append `--cli --help` to either Linux launch command.
 
     AppImages need [FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). Keep FUSE 3 installed. Run `sudo apt install libfuse2t64` on Ubuntu 24.04/26.04 or Debian 13, `sudo apt install libfuse2` on Ubuntu 22.04 or Debian 12.
 
