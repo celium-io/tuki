@@ -156,7 +156,7 @@ test("hundreds of new files stay grouped and a viewed file counts after refresh"
   const group = panel.getByRole("button", { name: /routes\/.*400/ });
   await expect(group).toHaveAttribute("aria-expanded", "true");
   await expect(panel.getByText("0/401 reviewed")).toBeVisible();
-  const file = panel.getByTitle("routes/0.txt", { exact: true });
+  const file = panel.getByRole("button", { name: "? 0.txt", exact: true });
   await expect(file).toBeVisible();
   const rows = await panel.locator(".ws-change").count();
   expect(rows).toBeLessThan(80);
@@ -164,6 +164,7 @@ test("hundreds of new files stay grouped and a viewed file counts after refresh"
   await expect(file).toHaveCount(0);
   await group.click();
   await file.click();
+  await expect(panel.locator(".ws-title")).toHaveText("Untracked / routes/0.txt");
   await panel.getByLabel("Viewed").click();
   await expect(panel.getByLabel("Viewed")).toBeChecked();
   await expect(panel.getByText("1/401 reviewed")).toBeVisible();

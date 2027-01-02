@@ -756,7 +756,7 @@ test("phone reviews a read-only diff, sends the remaining attachment and disconn
     await button(phone, "Changes").click();
     await expect(button(phone, "Commit staged")).toHaveCount(0);
     await expect(button(phone, "Stage notes.md")).toHaveCount(0);
-    await phone.getByTitle("notes.md", { exact: true }).first().click();
+    await button(phone, "M notes.md").click();
     await expect(phone.locator(".ws-panel")).toContainText("New route");
     await expect(button(phone, "Stage notes.md")).toHaveCount(0);
     expect(git("diff", "notes.md")).toBe(before);
