@@ -118,6 +118,12 @@ Each includes Electron, the Rust server, `web/host.ts`, `web/dist/`, Node.js and
 
 The installed name is **Tuki (Beta)**. Keep the package name `tuki`, app ID `app.tuki.desktop`, profile constants, update cache and download names stable. Windows uses `Tuki (Beta).exe` and checks both executable names during an upgrade. If the old `Tuki.exe` existed, keep that path as a hard link for custom shortcuts. The disposable runner simulates this path by renaming the installed executable before reapplying the installer. Keep `Tuki.app` and its helper names on macOS so Finder replaces the previous bundle. The Debian package keeps `tuki.desktop` and uses `tuki-desktop` for its executable. Its pre-install script removes only the old desktop alternative so the CLI can use `tuki`. Check the generated package metadata and scripts with the [packaged smoke test](packaging/smoke.ts).
 
+### Browser maintenance
+
+The daily [Browser updates workflow](../../.github/workflows/browser-updates.yml) produces a reviewable patch when stable Electron or Chrome for Testing advances. It has read-only access. Download the artifact from a successful run, check its base commit, review the upstream releases, apply it in a clean worktree and submit it through the normal pull request checks. Check breaking changes before accepting a major version. The lockfile alone cannot update the FFmpeg pins or the standalone server's archive hashes. The existing package and source checks still apply.
+
+For a browser compatibility warning, compare the outgoing main document request with the actual engine in a fresh profile. WhatsApp Web rejected the desktop app token and the standalone HeadlessChrome product. Test signed out in both Bookmarks and Browser, then navigate to another origin and verify the original header. Keep changes scoped to that exact HTTPS origin and preserve the runtime version. Never capture login codes.
+
 ### Nightly updates
 
 [The desktop updater](src/main/updates.ts) checks immutable prereleases and passes a verified file to electron-updater on Windows and Linux AppImage. Other packages, custom profile launches and desktops attached to standalone servers link to the release. The renderer can request an action for the offered version. It cannot choose an installer or feed. Keep automatic installation on quit disabled. The NSIS installer waits for graceful exit and refuses a remaining instance. AppImage replacement stages a verified file beside the original before renaming it.

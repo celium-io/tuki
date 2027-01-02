@@ -50,6 +50,7 @@ async function setup(t: TestContext, platform: "linux" | "win32") {
   t.after(() => hooks.deregister());
   const { desktopUpdates } = await import("./updates.ts");
   const { NsisUpdater, AppImageUpdater } = await import("electron-updater");
+  t.mock.property(process, "versions", { ...process.versions, chrome: "156.0.8078.159" });
   const original = { platform: process.platform, arch: process.arch };
   const env = process.env;
   t.after(() => {
@@ -116,6 +117,7 @@ async function setup(t: TestContext, platform: "linux" | "win32") {
     assert.ok(viewer.state?.status === "ready" || viewer.state?.status === "failed"),
   );
   assert.equal(viewer.state?.status, "ready");
+  assert.equal(viewer.state?.chromium, "156.0.8078.159");
   return { updates, viewer, release, fetch, download, install, image, path };
 }
 

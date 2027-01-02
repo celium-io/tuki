@@ -84,6 +84,7 @@ export const Application = meta.story({
       watch(listener) {
         listener({
           current: "0.1.0-nightly.20261001.1",
+          chromium: "156.0.8078.159",
           version: "0.1.0-nightly.20261002.2",
           automatic: true,
           supported: true,
@@ -138,6 +139,9 @@ export const Application = meta.story({
     await expect(await failed.findByText("Panel loaded")).toBeVisible();
     await expect(attempts).toBe(2);
     const settings = await mount(<SettingsForm />);
+    await expect(
+      await settings.findByText("Chromium 156.0.8078.159 updates with Tuki."),
+    ).toBeVisible();
     const name = settings.getByRole("textbox", { name: "Project name" });
     await userEvent.type(name, "Trail map");
     await expect(settings.queryByRole("button", { name: "Unsaved edits" })).toBeNull();
@@ -151,6 +155,7 @@ export const Application = meta.story({
       watch(listener) {
         listener({
           current: "0.1.0-nightly.20261001.1",
+          chromium: "156.0.8078.159",
           version: "0.1.0-nightly.20261002.2",
           automatic: false,
           supported: false,

@@ -549,11 +549,17 @@ mod tests {
     }
 
     async fn agent_tab() -> (Browser, Cdp, UnboundedReceiver<String>, String) {
+        headless_tab(Some("agent".into())).await
+    }
+
+    async fn headless_tab(
+        owner: Option<String>,
+    ) -> (Browser, Cdp, UnboundedReceiver<String>, String) {
         let browser = Browser::new(BrowserHost::Headless);
         let (cdp, _, mut out) = browser.attach_desktop().await.unwrap();
         let opening = tokio::spawn({
             let browser = browser.clone();
-            async move { browser.open(None, Some("agent".into())).await }
+            async move { browser.open(None, owner).await }
         });
         for (method, result) in [
             (
@@ -779,6 +785,74 @@ mod tests {
         assert_eq!(sent["method"], "Tuki.closeTab");
         assert!(events.try_recv().is_err());
         assert!(browser.tabs().popups.is_empty());
+    }
+
+    #[tokio::test]
+    async fn whatsapp_only_changes_the_headless_product_on_document_requests() {
+        let (browser, cdp, mut out, tab) = headless_tab(None).await;
+        let (viewer, _events) = tokio::sync::mpsc::channel(8);
+        browser.bind_viewer(&tab, viewer, false);
+        let fetch = command(out.try_recv().unwrap(), "Fetch.enable");
+        assert!(
+            fetch["params"]["patterns"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"resourceType":"Document", "requestStage":"Request"}))
+        );
+        command(out.try_recv().unwrap(), "Security.enable");
+        command(
+            out.try_recv().unwrap(),
+            "Security.setOverrideCertificateErrors",
+        );
+        browser.update(&tab, |t| t.frame = Some("main".into()));
+        let mut resume = |params: &Value| {
+            browser.handle(
+                &cdp,
+                &Event {
+                    method: "Fetch.requestPaused".into(),
+                    session: Some("session".into()),
+                    params: params.clone(),
+                },
+            );
+            let cmd = command(out.try_recv().unwrap(), "Fetch.continueRequest");
+            assert_eq!(cmd["params"]["requestId"], "one");
+            cmd["params"].get("headers").cloned()
+        };
+        let mut paused = json!({"frameId":"main","requestId":"one","resourceType":"Document","request":{
+            "url":"https://web.whatsapp.com/", "headers":{
+                "user-agent":"Mozilla/5.0 HeadlessChrome/159.0.8154.112 Safari/537.36",
+                "Accept":"text/html"
+            }
+        }});
+        let headers = resume(&paused).unwrap();
+        let headers = headers.as_array().unwrap();
+        assert_eq!(headers.len(), 2);
+        assert!(headers.contains(
+            &json!({"name":"user-agent","value":"Mozilla/5.0 Chrome/159.0.8154.112 Safari/537.36"})
+        ));
+        assert!(headers.contains(&json!({"name":"Accept","value":"text/html"})));
+        for (field, value) in [
+            ("frameId", json!("child")),
+            ("resourceType", json!("Script")),
+            ("responseStatusCode", json!(200)),
+            ("responseErrorReason", json!("Failed")),
+        ] {
+            let mut other = paused.clone();
+            other[field] = value;
+            assert!(resume(&other).is_none());
+        }
+        for url in [
+            "https://web.whatsapp.com.example.org/",
+            "http://web.whatsapp.com/",
+            "https://web.whatsapp.com:8443/",
+            "https://web.whatsapp.com@example.org/",
+        ] {
+            paused["request"]["url"] = json!(url);
+            assert!(resume(&paused).is_none());
+        }
+        paused["request"]["url"] = json!("https://web.whatsapp.com/");
+        paused["request"]["headers"]["user-agent"] = json!("Mozilla/5.0 Chrome/156.0.0.0");
+        assert!(resume(&paused).is_none());
     }
 
     #[tokio::test]

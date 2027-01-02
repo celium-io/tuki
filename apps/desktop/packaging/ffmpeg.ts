@@ -8,15 +8,15 @@ import desktop from "../package.json" with { type: "json" };
 
 // Update the binary hashes and Chromium DEPS revision together. Check the
 // unpacked library before signing, since codesign changes the Mach-O bytes.
-const electron = "45.8.2";
+const electron = "45.8.3";
 const chromium = "156.0.8078.159";
 const revision = "9db86ce5b5b454dfc96c435f9f0723012980c37f";
 const binaries = {
-  win32: ["ffmpeg.dll", "22996d33741bc8eeea2417d739d22b73fe810647303c14b5843196268c8ba4d7"],
-  linux: ["libffmpeg.so", "3e3c1777b268e76a7433e778f0a0e9668e468f70368f5efc0f64266d1f1d587c"],
+  win32: ["ffmpeg.dll", "3b86b373764a06ad7ce62519714e9b79c26fdd6ccfa945d3b4aab562e354d513"],
+  linux: ["libffmpeg.so", "ff6693d83c30fc1e2bc791abf4750f4b4ae832be75430bd09468649381ed6eae"],
   darwin: [
     "../Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib",
-    "987be5c7e8cb6dc3ec4913f1078b85b5b91d04e53ebce392a9c7a01c3c56d028",
+    "9968fca06aed6753ce2f6079c01d9455e80e63afe900377bd82b4990f79b57f6",
   ],
 } as const;
 

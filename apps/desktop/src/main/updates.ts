@@ -71,6 +71,7 @@ export function desktopUpdates(
   const disabled = join(dir, "disable-update-download");
   let state: DesktopUpdate = {
     current,
+    chromium: process.versions.chrome,
     status: "checking",
     automatic: supported && !existsSync(disabled),
     supported,

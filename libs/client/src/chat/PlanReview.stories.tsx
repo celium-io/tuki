@@ -287,6 +287,7 @@ export const Added = meta.story({
           watch(listener) {
             listener({
               current: "1",
+              chromium: "156.0.8078.159",
               version: "2",
               status: "ready",
               automatic: false,
