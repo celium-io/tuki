@@ -335,7 +335,11 @@ test("only a paired browser can register Web Push and change its own current set
 
 test("a directly paired workspace can arrange pins", async (t) => {
   const port = await freePort();
-  using profile = createRpcProfile();
+  const profile = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
   await restartAfter(0, { remotePort: port, dataDir: profile.path });
   const a = await createThread(t, primary, "Map");
   const b = await createThread(t, primary, "Legend");
