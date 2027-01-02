@@ -290,7 +290,12 @@ async fn run(args: &[String], desktop: bool) -> Result<(), Box<dyn Error + Send 
             (Some(dir), _) => dir,
             (None, _) => std::env::current_dir()?,
         };
-        (dir, runtime::Startup::Source)
+        (
+            dir,
+            runtime::Startup::Source {
+                connect: desktop && std::env::var("TUKI_AUTO_CONNECT").as_deref() != Ok("0"),
+            },
+        )
     };
     let remote =
         if maintenance {

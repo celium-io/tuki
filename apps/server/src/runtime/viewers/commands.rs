@@ -383,7 +383,7 @@ impl Hub {
                 let folder = projects::managed_folder(&name, git).await?;
                 let mut d = self.data.lock().await;
                 v.selected = d.open_folder(store, folder, None).await?;
-                d.apply_new_chat_access(&v.selected)?;
+                self.prepare_selection(&mut d, v, true)?;
             }
             Cmd::PromoteScratch { thread_id, name } => {
                 self.promote_scratch(&v.selected, &v.connection, &thread_id, &name)
@@ -1106,6 +1106,18 @@ impl Hub {
             Cmd::UnpinPhrase { id, revision } => {
                 let mut d = self.data.lock().await;
                 d.unpin_phrase(store, &id, &revision).await?;
+            }
+            Cmd::ClearAccessDefault { provider, revision } => {
+                v.require_local_review()?;
+                let mut d = self.data.lock().await;
+                let mut prefs = d.preferences.clone();
+                if prefs["accessDefaults"][&provider]["revision"] != revision {
+                    return Err("The saved access mode changed. Review it again.".into());
+                }
+                if let Some(map) = prefs["accessDefaults"].as_object_mut() {
+                    map.remove(&provider);
+                }
+                d.save_preferences(store, prefs).await?;
             }
             Cmd::SetThreadDefaults {
                 root,

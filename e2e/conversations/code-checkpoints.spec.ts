@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { reviewPeer, peer } from "@tuki/testing/paths";
-import { startAgent, test } from "../fixtures/scripted-workspace.ts";
+import { test } from "../fixtures/scripted-workspace.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -13,6 +13,7 @@ async function trackedRoutes(page: Page, before: string) {
   await button(page, "Create project").click();
   const crumb = page.locator(".center .crumb span");
   await expect(crumb).toHaveText("Paths");
+  await expect(button(page, "Select model, Claude Code, Demo")).toBeVisible();
   const root = await crumb.getAttribute("title");
   if (!root) throw new Error("No project folder");
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, windowsHide: true });
@@ -63,7 +64,6 @@ for (const client of ["Electron", "web"]) {
         "Plant herbs",
       );
       await writeFile(other, "Keep my edit.");
-      await startAgent(page);
       const message = page.getByRole("textbox", { name: "Message", exact: true });
       await message.fill("Run garden cleanup");
       await message.press("Enter");
@@ -179,7 +179,6 @@ for (const client of ["Electron", "web"]) {
       const page = client === "Electron" ? desktop : web;
       const before = "Home\nLake\n";
       const { file, other, root } = await trackedRoutes(page, before);
-      await startAgent(page);
       // A direct edit is visible in Git but has no verified source for restore.
       await writeFile(other, "Edited outside Tuki.\n");
       await button(page, "Changes").click();
@@ -283,7 +282,6 @@ for (const { lines, prefix, stale } of [
       const before = Array.from({ length: lines }, (_, i) => prefix + i + ending).join("");
       const edited = "Home\nGarden\n";
       await writeFile(file, before);
-      await startAgent(page);
       const message = page.getByRole("textbox", { name: "Message", exact: true });
       await message.fill("edit tracked file");
       await message.press("Enter");

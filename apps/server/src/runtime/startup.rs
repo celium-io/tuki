@@ -10,7 +10,7 @@ use super::{
     agent_tools, get, json, post, projects, string, uuid, workflows,
 };
 pub enum Startup {
-    Source,
+    Source { connect: bool },
     Resume,
     OpenProject,
     Scratch(tuki_protocol::ProjectFolder),
@@ -295,7 +295,7 @@ async fn restore(
     // Restored timestamps can be ahead of this computer's clock. Use the
     // chosen conversation's ID for the first window instead of relying on time.
     let initial = match startup {
-        Startup::Source => data.latest(None),
+        Startup::Source { .. } => data.latest(None),
         Startup::Resume => data.latest_available().await,
         Startup::OpenProject => data.latest(Some(&root)),
         Startup::Scratch(folder) => Some(
@@ -307,7 +307,7 @@ async fn restore(
     // if it's the first saved folder still present on disk.
     let scratch = data.removed_folder(&root)
         || data.is_scratch(&root)
-        || (matches!(startup, Startup::Source) && !explicit_workspace);
+        || (matches!(startup, Startup::Source { .. }) && !explicit_workspace);
     let id = match initial {
         Some(id) => id,
         None if scratch => {
@@ -322,7 +322,8 @@ async fn restore(
         None => data.create(store, root, None, json!({})).await?,
     };
     data.startup_thread = match startup {
-        Startup::Source => None,
+        Startup::Source { connect: false } => None,
+        Startup::Source { connect: true } => Some(StartupThread::Fallback(id)),
         Startup::OpenProject => Some(StartupThread::Open(id)),
         Startup::Resume | Startup::Scratch(_) => Some(StartupThread::Fallback(id)),
     };
