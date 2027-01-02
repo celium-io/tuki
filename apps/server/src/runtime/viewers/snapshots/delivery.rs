@@ -151,7 +151,7 @@ async fn row_previews_follow_replaced_questions_and_bounded_replies() {
     );
     stream(&hub, 9999).await;
     assert!(hub.view(&mut viewer).await.threads.is_none());
-    let clear = json!({"type":"snapshot","contentChanged":true,"role":"agent","text":"","messageId":"9999"});
+    let clear = json!({"type":"snapshot","contentChanged":true,"role":"agent_message","text":"","messageId":"9999"});
     hub.receive("0", 0, serde_json::from_value(clear).unwrap())
         .await
         .unwrap();
