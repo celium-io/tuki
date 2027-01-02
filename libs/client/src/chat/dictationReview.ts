@@ -1,5 +1,5 @@
 import { createStore } from "zustand";
-import { perHost, type Host } from "../host/host";
+import { requestThread, perHost, type Host } from "../host/host";
 import type { Thread } from "../model/model";
 
 export type Words = { original: string; text: string };
@@ -15,25 +15,13 @@ export const dictationReviews = perHost((host: Host) => {
   const store = createStore<Record<string, Review>>(() => ({}));
   const held = new Set<string>();
   async function hold(thread: Thread) {
-    await host.platform.remote.request({
-      type: "thread",
-      threadId: thread.id,
-      handoffPosition: thread.handoffPosition,
-      action: { type: "holdComposer", held: true },
-    });
+    await requestThread(host, thread, { type: "holdComposer", held: true });
     held.add(thread.id);
   }
   function release(id: string) {
     const thread = host.chats.getState().threads[id];
     if (!held.delete(id) || !thread?.transient) return;
-    void host.platform.remote
-      .request({
-        type: "thread",
-        threadId: id,
-        handoffPosition: thread.handoffPosition,
-        action: { type: "holdComposer", held: false },
-      })
-      .catch(host.report);
+    void requestThread(host, thread, { type: "holdComposer", held: false }).catch(host.report);
   }
   let unsubscribe: (() => void) | undefined;
   function clear(id: string) {

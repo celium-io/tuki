@@ -34,6 +34,8 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- Derive `TS` on wire types. The [binding generator](src/bindings.rs) follows their fields and writes a single sorted module. Register a type there only if the client needs it independently and no existing export reaches it. This includes types carried as raw JSON. Individual export tests used to rewrite the same file and could leave partial declarations. Run `moon run protocol:check-bindings` and review any removed public types. The generator maps large integers to JavaScript numbers for JSON. Keep values within the safe integer range or send strings for exact identifiers.
+
 - Use `#[serde_with::skip_serializing_none]` when every absent option in a message should be omitted. Keep individual field rules when a missing key and a JSON null have different effects. Check [sparse changes](src/lib.rs) with false and empty values and [viewer patches](src/workspace/viewer.rs) with an explicit clear. Run `moon run protocol:test protocol:check-bindings` to check the wire format and generated types together.
 
 - Keep the `WorkspaceCommand` enum in [workspace.rs](src/workspace.rs). Define payloads and nested actions in the [domain modules](src/workspace/) and re-export them through the same facade. A check limited to the facade missed untyped payloads after a move. The [boundary tests](../../.github/quality/boundaries.test.ts) check both locations. For a move, run `moon run protocol:check-bindings` and expect no generated diff.

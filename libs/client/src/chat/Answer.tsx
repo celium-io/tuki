@@ -2,7 +2,7 @@ import { FileActions } from "../workspace/FileActions";
 import { fileLocation } from "../workspace/fileTabs";
 import { SettingsLink } from "../preferences/SettingsLink";
 import { settingsPage, settingsPaths } from "../preferences/settingsPages";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useColorScheme } from "../preferences/colorScheme";
 import { observeDiagram } from "./diagram";
 import { useEffect, useId, useState, useMemo, useRef, type ReactNode } from "react";
@@ -44,69 +44,66 @@ function DiagramViewer({ url }: { url: string }) {
       <Dialog.Trigger className="icon" title="Expand diagram" aria-label="Expand diagram">
         <Expand />
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog diagram-viewer" aria-describedby={undefined}>
-          <header>
-            <Dialog.Title>Mermaid diagram</Dialog.Title>
-            <button
-              className="icon"
-              aria-label="Zoom out"
-              title="Zoom out"
-              disabled={zoom === null || zoom === 25}
-              onClick={() => zoom !== null && setZoom(zoom - 25)}
-            >
-              <Minus />
-            </button>
-            <button
-              className="soft-btn"
-              aria-label="Reset zoom"
-              title="Reset zoom"
-              onClick={() => setZoom(100)}
-            >
-              {zoom === null ? "Fit" : zoom + "%"}
-            </button>
-            <button
-              className="icon"
-              aria-label="Zoom in"
-              title="Zoom in"
-              disabled={zoom === 400}
-              onClick={() => setZoom((zoom ?? 100) + 25)}
-            >
-              <Plus />
-            </button>
-            <button className="soft-btn" aria-pressed={zoom === null} onClick={() => setZoom(null)}>
-              Fit to window
-            </button>
-            <Dialog.Close className="icon" title="Close diagram" aria-label="Close diagram">
-              <X />
-            </Dialog.Close>
-          </header>
-          <div
-            className="diagram-pan"
-            tabIndex={0}
-            role="region"
-            aria-label="Diagram"
-            data-fit={zoom === null || undefined}
-            onPointerDown={(event) => {
-              if (event.pointerType === "mouse" && event.button === 0)
-                event.currentTarget.setPointerCapture(event.pointerId);
-            }}
-            onPointerMove={(event) => {
-              const area = event.currentTarget;
-              if (event.pointerType === "mouse" && area.hasPointerCapture(event.pointerId))
-                area.scrollBy(-event.movementX, -event.movementY);
-            }}
+      <Dialog.Surface className="dialog diagram-viewer" aria-describedby={undefined}>
+        <header>
+          <Dialog.Title>Mermaid diagram</Dialog.Title>
+          <button
+            className="icon"
+            aria-label="Zoom out"
+            title="Zoom out"
+            disabled={zoom === null || zoom === 25}
+            onClick={() => zoom !== null && setZoom(zoom - 25)}
           >
-            <img
-              draggable={false}
-              src={url}
-              alt="Mermaid diagram"
-              style={{ zoom: (zoom ?? 100) / 100 }}
-            />
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
+            <Minus />
+          </button>
+          <button
+            className="soft-btn"
+            aria-label="Reset zoom"
+            title="Reset zoom"
+            onClick={() => setZoom(100)}
+          >
+            {zoom === null ? "Fit" : zoom + "%"}
+          </button>
+          <button
+            className="icon"
+            aria-label="Zoom in"
+            title="Zoom in"
+            disabled={zoom === 400}
+            onClick={() => setZoom((zoom ?? 100) + 25)}
+          >
+            <Plus />
+          </button>
+          <button className="soft-btn" aria-pressed={zoom === null} onClick={() => setZoom(null)}>
+            Fit to window
+          </button>
+          <Dialog.Close className="icon" title="Close diagram" aria-label="Close diagram">
+            <X />
+          </Dialog.Close>
+        </header>
+        <div
+          className="diagram-pan"
+          tabIndex={0}
+          role="region"
+          aria-label="Diagram"
+          data-fit={zoom === null || undefined}
+          onPointerDown={(event) => {
+            if (event.pointerType === "mouse" && event.button === 0)
+              event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            const area = event.currentTarget;
+            if (event.pointerType === "mouse" && area.hasPointerCapture(event.pointerId))
+              area.scrollBy(-event.movementX, -event.movementY);
+          }}
+        >
+          <img
+            draggable={false}
+            src={url}
+            alt="Mermaid diagram"
+            style={{ zoom: (zoom ?? 100) / 100 }}
+          />
+        </div>
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

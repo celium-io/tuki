@@ -2,7 +2,7 @@ import { useChats } from "../chat/store";
 import { GitSuggest, type GitTarget } from "./GitSuggest";
 import { recoverable } from "../host/recovery";
 import { useDiscard } from "../host/editorDrafts";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { Suspense, useState } from "react";
 import { PatchExcerpt } from "./PatchExcerpt";
 import { RelativeTime } from "../app/RelativeTime";
@@ -104,37 +104,31 @@ export function Github({
           <GitPullRequest size={15} />
         </Dialog.Trigger>
       )}
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog ws-confirm ws-repo gh-panel"
-          onKeyDown={(e) => e.stopPropagation()}
+      <Dialog.Surface className="dialog ws-confirm ws-repo gh-panel" onKeyDown={Dialog.containKeys}>
+        <Dialog.Title>GitHub</Dialog.Title>
+        <Dialog.Close
+          className="ws-action ws-repo-close"
+          aria-label="Close GitHub"
+          disabled={running}
         >
-          <Dialog.Title>GitHub</Dialog.Title>
-          <Dialog.Close
-            className="ws-action ws-repo-close"
-            aria-label="Close GitHub"
-            disabled={running}
-          >
-            <X size={16} />
-          </Dialog.Close>
-          <GithubPanel
-            key={JSON.stringify([
-              panelHost(host),
-              threadId,
-              trackedId,
-              link?.repo,
-              link?.kind,
-              link?.id,
-            ])}
-            close={() => setOpen(false)}
-            initialLink={link}
-            trackedId={trackedId}
-            threadId={threadId}
-            setBusy={setRunning}
-          />
-        </Dialog.Content>
-      </Dialog.Portal>
+          <X size={16} />
+        </Dialog.Close>
+        <GithubPanel
+          key={JSON.stringify([
+            panelHost(host),
+            threadId,
+            trackedId,
+            link?.repo,
+            link?.kind,
+            link?.id,
+          ])}
+          close={() => setOpen(false)}
+          initialLink={link}
+          trackedId={trackedId}
+          threadId={threadId}
+          setBusy={setRunning}
+        />
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

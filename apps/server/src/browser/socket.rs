@@ -4,7 +4,7 @@ use axum::extract::ws::{Message, WebSocket};
 use tokio::sync::{broadcast, mpsc};
 use tuki_protocol::{BrowserCommand, BrowserEvent, BrowserRequest};
 
-use super::{Browser, KeyInput, MouseInput};
+use super::Browser;
 
 #[derive(Default)]
 struct ViewerWatch {
@@ -90,19 +90,6 @@ async fn handle(
         };
         slot.send(BrowserEvent::Reply { id, value, error });
     };
-    match &command {
-        Mouse {
-            id,
-            action: super::MouseAction::Down,
-            ..
-        }
-        | Key {
-            id,
-            action: super::KeyAction::Down,
-            ..
-        } if watching.tab.as_ref() == Some(id) => browser.bind_viewer(id, replies.clone(), true),
-        _ => {}
-    }
     match command {
         AnswerChallenge {
             id: tab,
@@ -179,69 +166,11 @@ async fn handle(
         {
             done(slot, Err("The page is no longer visible.".into()))
         }
-        Mouse {
-            id: tab,
-            action,
-            x,
-            y,
-            button,
-            buttons,
-            click_count,
-            modifiers,
-            delta_x,
-            delta_y,
-        } => {
-            if action == super::MouseAction::Down
-                && button == "left"
-                && let Some(event) = browser.picker(&tab, Some((x, y))).await
-            {
+        Mouse { .. } | Key { .. } | InsertText { .. } => {
+            if let Some(event) = browser.viewer_input(command, replies).await {
                 slot.send(event);
-                return;
             }
-            browser.mouse(
-                &tab,
-                MouseInput {
-                    action,
-                    x,
-                    y,
-                    button,
-                    buttons,
-                    click_count,
-                    modifiers,
-                    delta_x,
-                    delta_y,
-                },
-            )
         }
-        Key {
-            id: tab,
-            action,
-            key,
-            code,
-            key_code,
-            modifiers,
-            text,
-        } => {
-            if action == super::KeyAction::Down
-                && matches!(key.as_str(), "Enter" | " " | "F4")
-                && let Some(event) = browser.picker(&tab, None).await
-            {
-                slot.send(event);
-                return;
-            }
-            browser.key(
-                &tab,
-                KeyInput {
-                    action,
-                    key,
-                    code,
-                    key_code,
-                    modifiers,
-                    text,
-                },
-            )
-        }
-        InsertText { id: tab, text } => browser.insert_text(&tab, &text),
         Source { id: tab } => done(slot, browser.source(&tab).map(Some)),
         InspectElement {
             id: tab,
@@ -532,7 +461,36 @@ mod tests {
             open.await.unwrap()
         };
         let (clicked, mut events) = mpsc::channel(32);
-        browser.bind_viewer(&tab, clicked, true);
+        // A middle click opens the popup for the viewer who actually sent it.
+        let mut watching = ViewerWatch {
+            tab: Some(tab.clone()),
+            ..Default::default()
+        };
+        let click = json!({"type":"mouse","id":tab,"action":"down","button":"middle",
+            "buttons":4,"clickCount":1,"modifiers":2,"x":15,"y":23,"deltaX":0,"deltaY":0});
+        handle(
+            &browser,
+            BrowserRequest {
+                id: 6,
+                command: serde_json::from_value(click).unwrap(),
+            },
+            &mut watching,
+            &clicked,
+            1,
+            clicked.clone().try_reserve_owned().unwrap(),
+        )
+        .await;
+        // Tab initialization can still be enabling CDP domains when the click arrives.
+        let sent = std::iter::from_fn(|| commands.try_recv().ok())
+            .map(|raw| serde_json::from_str::<Value>(&raw).unwrap())
+            .find(|frame| frame["method"] == "Input.dispatchMouseEvent")
+            .expect("middle click was not dispatched");
+        assert_eq!(sent["sessionId"], tab);
+        assert_eq!(
+            sent["params"],
+            json!({"type":"mousePressed","button":"middle",
+            "buttons":4,"clickCount":1,"modifiers":2,"x":15.0,"y":23.0,"deltaX":0.0,"deltaY":0.0})
+        );
         let child = uuid::Uuid::new_v4().to_string();
         let popup =
             json!({"tabId":tab,"childId":child,"frameId":"main","url":"https://example.org/slow"});

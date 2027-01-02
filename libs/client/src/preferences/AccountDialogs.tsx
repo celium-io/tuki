@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import type { AgentAccountStatus } from "@tuki/protocol";
 import { useState, type ReactNode } from "react";
 import type { AgentAccount, InstalledAgent } from "../platform/session";
@@ -40,41 +40,35 @@ function AccountForm({
   }
   return (
     <Dialog.Root open onOpenChange={(open) => !open && !pending && close()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog account-dialog"
-          onKeyDown={(event) => event.stopPropagation()}
+      <Dialog.Surface className="dialog account-dialog" onKeyDown={Dialog.containKeys}>
+        <Dialog.Title>{title}</Dialog.Title>
+        <Dialog.Description>{description}</Dialog.Description>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run();
+          }}
         >
-          <Dialog.Title>{title}</Dialog.Title>
-          <Dialog.Description>{description}</Dialog.Description>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void run();
-            }}
-          >
-            <fieldset disabled={pending}>{children}</fieldset>
-            {error && (
-              <p className="danger" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="row">
-              <Dialog.Close type="button" className="soft-btn" disabled={pending}>
-                Cancel
-              </Dialog.Close>
-              <button
-                type="submit"
-                className={danger ? "soft-btn danger" : "primary-btn"}
-                disabled={pending || blocked}
-              >
-                {pending ? busy : submit}
-              </button>
-            </div>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
+          <fieldset disabled={pending}>{children}</fieldset>
+          {error && (
+            <p className="danger" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="row">
+            <Dialog.Close type="button" className="soft-btn" disabled={pending}>
+              Cancel
+            </Dialog.Close>
+            <button
+              type="submit"
+              className={danger ? "soft-btn danger" : "primary-btn"}
+              disabled={pending || blocked}
+            >
+              {pending ? busy : submit}
+            </button>
+          </div>
+        </form>
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

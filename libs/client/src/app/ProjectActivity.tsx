@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -585,295 +585,289 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           }
         }}
       >
-        <Dialog.Portal>
-          <Dialog.Overlay className="shade" />
-          <Dialog.Content
-            ref={detail}
-            className="dialog pa-detail"
-            onKeyDown={(e) => e.stopPropagation()}
-            onCloseAutoFocus={(event) => {
-              preserveNewFocus(event);
-              if (event.defaultPrevented) return;
-              event.preventDefault();
-              const button = origin.current;
-              origin.current = null;
-              if (button?.isConnected && !button.disabled) button.focus();
-              else focusBoard();
-            }}
-          >
-            <div className="row">
-              <Dialog.Title>{creating ? "Add task" : task && taskLabel(task.taskId)}</Dialog.Title>
-              <span className="spacer" />
-              <Dialog.Close ref={close} disabled={saving} className="icon" aria-label="Close task">
-                <X />
-              </Dialog.Close>
-            </div>
-            <Dialog.Description>
-              {creating
-                ? "Choose the thread responsible for this work."
-                : task && name(task.parentId) + " · " + source[task.source ?? "delegation"]}
-            </Dialog.Description>
-            {error && mode !== "links" && <p role="alert">{error}</p>}
-            {creating ? (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!canCreate) return;
-                  if (
-                    await edit(
-                      owner.id,
-                      { action: "create", title },
-                      {
-                        form: e.currentTarget,
-                        expectedOwner: {
-                          title: owner.title,
-                          provider: owner.provider,
-                          handoffPosition: owner.handoffPosition,
-                        },
+        <Dialog.Surface
+          ref={detail}
+          className="dialog pa-detail"
+          onKeyDown={Dialog.containKeys}
+          onCloseAutoFocus={(event) => {
+            preserveNewFocus(event);
+            if (event.defaultPrevented) return;
+            event.preventDefault();
+            const button = origin.current;
+            origin.current = null;
+            if (button?.isConnected && !button.disabled) button.focus();
+            else focusBoard();
+          }}
+        >
+          <div className="row">
+            <Dialog.Title>{creating ? "Add task" : task && taskLabel(task.taskId)}</Dialog.Title>
+            <span className="spacer" />
+            <Dialog.Close ref={close} disabled={saving} className="icon" aria-label="Close task">
+              <X />
+            </Dialog.Close>
+          </div>
+          <Dialog.Description>
+            {creating
+              ? "Choose the thread responsible for this work."
+              : task && name(task.parentId) + " · " + source[task.source ?? "delegation"]}
+          </Dialog.Description>
+          {error && mode !== "links" && <p role="alert">{error}</p>}
+          {creating ? (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!canCreate) return;
+                if (
+                  await edit(
+                    owner.id,
+                    { action: "create", title },
+                    {
+                      form: e.currentTarget,
+                      expectedOwner: {
+                        title: owner.title,
+                        provider: owner.provider,
+                        handoffPosition: owner.handoffPosition,
                       },
-                    )
-                  ) {
-                    setCreating(false);
-                    writeDraft(undefined, draft);
-                  }
-                }}
-              >
-                <label>
-                  Thread
-                  <ThreadDestination label="Thread" destination={destination} disabled={saving} />
-                </label>
-                {titleField}
-                <button className="primary-btn" disabled={!canCreate}>
-                  Create task
-                </button>
-              </form>
-            ) : (
-              task && (
-                <>
+                    },
+                  )
+                ) {
+                  setCreating(false);
+                  writeDraft(undefined, draft);
+                }
+              }}
+            >
+              <label>
+                Thread
+                <ThreadDestination label="Thread" destination={destination} disabled={saving} />
+              </label>
+              {titleField}
+              <button className="primary-btn" disabled={!canCreate}>
+                Create task
+              </button>
+            </form>
+          ) : (
+            task && (
+              <>
+                <p>
+                  {taskState(task)}
+                  {task.time > 0 && " · " + new Date(task.time).toLocaleString()}
+                  {elapsed(task, now) !== undefined
+                    ? " · " + duration(elapsed(task, now)!) + " elapsed"
+                    : ""}
+                  {waitedFor(task) ? " · " + duration(waitedFor(task)) + " waiting" : ""}
+                </p>
+                {task.source === "manual" && !archived && (
                   <p>
-                    {taskState(task)}
-                    {task.time > 0 && " · " + new Date(task.time).toLocaleString()}
-                    {elapsed(task, now) !== undefined
-                      ? " · " + duration(elapsed(task, now)!) + " elapsed"
-                      : ""}
-                    {waitedFor(task) ? " · " + duration(waitedFor(task)) + " waiting" : ""}
+                    You update the status here. Sending a message or receiving a reply leaves it
+                    unchanged.
                   </p>
-                  {task.source === "manual" && !archived && (
-                    <p>
-                      You update the status here. Sending a message or receiving a reply leaves it
-                      unchanged.
-                    </p>
-                  )}
-                  {task.stage === "review" && (
-                    <p>
-                      The turn ended without a final task update. Check the result in the thread.
-                    </p>
-                  )}
-                  {archived ? (
-                    <button
-                      key={task.taskId}
-                      className="soft-btn"
-                      disabled={disabled}
-                      onClick={(event) => void restore(task.parentId, event.currentTarget)}
-                    >
-                      Restore thread
-                    </button>
-                  ) : (
-                    (task.source === "manual" ||
-                      task.source === "agent" ||
-                      (task.source === "plan" && !threads[task.childId]?.busy)) && (
-                      <div className="pa-controls">
-                        {stages
-                          .filter(
-                            (s) =>
-                              task.source === "manual" ||
-                              s.value === "completed" ||
-                              s.value === "cancelled",
-                          )
-                          .map((s) => (
-                            <button
-                              className="soft-btn"
-                              key={s.value}
-                              aria-pressed={task.stage === s.value}
-                              disabled={disabled || s.value === task.stage}
-                              onClick={() =>
-                                void edit(task.childId, {
-                                  action: "update",
-                                  taskId: task.taskId,
-                                  status: s.value,
-                                })
-                              }
-                            >
-                              {s.label}
-                            </button>
-                          ))}
-                      </div>
-                    )
-                  )}
-                  {!archived &&
-                    task.source === "manual" &&
-                    (mode === "delete" || mode === "rename" ? (
-                      <form
-                        key={task.taskId}
-                        onSubmit={async (e) => {
-                          e.preventDefault();
-                          if (!canSave) return;
-                          const form = e.currentTarget;
-                          if (
-                            await edit(
-                              task.childId,
-                              mode === "delete"
-                                ? { action: "delete", taskId: task.taskId }
-                                : { action: "rename", taskId: task.taskId, title },
-                              { form },
-                            )
-                          ) {
-                            if (mode === "rename") writeDraft(undefined, draft);
-                            if (form.isConnected) select(mode === "delete" ? "" : selected);
-                          }
-                        }}
-                      >
-                        {mode === "rename" ? (
-                          titleField
-                        ) : (
-                          <p>Delete this task? Its thread will stay.</p>
-                        )}
-                        {stale && mode === "rename" && draft && (
-                          <>
-                            <p role="alert">
-                              The saved title changed. Compare your edit with the title above.
-                            </p>
-                            <button
-                              type="button"
-                              disabled={disabled}
-                              onClick={() =>
-                                writeDraft(
-                                  { ...draft, source: { ...draft.source, detail: task.title } },
-                                  draft,
-                                )
-                              }
-                            >
-                              Keep my title
-                            </button>
-                          </>
-                        )}
-                        {stale && mode === "delete" && (
-                          <p role="alert">Tasks changed. Cancel and review the latest task.</p>
-                        )}
-                        <div className="pa-controls">
+                )}
+                {task.stage === "review" && (
+                  <p>The turn ended without a final task update. Check the result in the thread.</p>
+                )}
+                {archived ? (
+                  <button
+                    key={task.taskId}
+                    className="soft-btn"
+                    disabled={disabled}
+                    onClick={(event) => void restore(task.parentId, event.currentTarget)}
+                  >
+                    Restore thread
+                  </button>
+                ) : (
+                  (task.source === "manual" ||
+                    task.source === "agent" ||
+                    (task.source === "plan" && !threads[task.childId]?.busy)) && (
+                    <div className="pa-controls">
+                      {stages
+                        .filter(
+                          (s) =>
+                            task.source === "manual" ||
+                            s.value === "completed" ||
+                            s.value === "cancelled",
+                        )
+                        .map((s) => (
                           <button
-                            autoFocus={mode === "delete"}
-                            type="button"
-                            disabled={saving}
+                            className="soft-btn"
+                            key={s.value}
+                            aria-pressed={task.stage === s.value}
+                            disabled={disabled || s.value === task.stage}
                             onClick={() =>
-                              guard.confirm(
-                                () => {
-                                  if (mode === "rename") writeDraft(undefined, draft);
-                                  select(selected);
-                                },
-                                mode === "rename" && !!draft,
+                              void edit(task.childId, {
+                                action: "update",
+                                taskId: task.taskId,
+                                status: s.value,
+                              })
+                            }
+                          >
+                            {s.label}
+                          </button>
+                        ))}
+                    </div>
+                  )
+                )}
+                {!archived &&
+                  task.source === "manual" &&
+                  (mode === "delete" || mode === "rename" ? (
+                    <form
+                      key={task.taskId}
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!canSave) return;
+                        const form = e.currentTarget;
+                        if (
+                          await edit(
+                            task.childId,
+                            mode === "delete"
+                              ? { action: "delete", taskId: task.taskId }
+                              : { action: "rename", taskId: task.taskId, title },
+                            { form },
+                          )
+                        ) {
+                          if (mode === "rename") writeDraft(undefined, draft);
+                          if (form.isConnected) select(mode === "delete" ? "" : selected);
+                        }
+                      }}
+                    >
+                      {mode === "rename" ? (
+                        titleField
+                      ) : (
+                        <p>Delete this task? Its thread will stay.</p>
+                      )}
+                      {stale && mode === "rename" && draft && (
+                        <>
+                          <p role="alert">
+                            The saved title changed. Compare your edit with the title above.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            onClick={() =>
+                              writeDraft(
+                                { ...draft, source: { ...draft.source, detail: task.title } },
+                                draft,
                               )
                             }
                           >
-                            {mode === "rename" && draft ? "Discard edit" : "Cancel"}
+                            Keep my title
                           </button>
-                          <button className="primary-btn" disabled={!canSave}>
-                            {mode === "delete" ? "Delete task" : "Save title"}
-                          </button>
-                        </div>
-                      </form>
-                    ) : (
-                      !mode && (
-                        <div className="pa-controls">
-                          {(linked ||
-                            (task.stage !== "completed" && task.stage !== "cancelled")) && (
-                            <button
-                              key={task.taskId}
-                              className="primary-btn"
-                              disabled={disabled || !ownerThread}
-                              onClick={(event) => {
-                                if (!linked) void createDraft(event.currentTarget);
-                                else if (linked.archived)
-                                  void restore(linked.id, event.currentTarget);
-                                else open(linked.id);
-                              }}
-                            >
-                              {linked
-                                ? linked.archived
-                                  ? "Restore conversation"
-                                  : "Continue"
-                                : "Create draft"}
-                            </button>
-                          )}
+                        </>
+                      )}
+                      {stale && mode === "delete" && (
+                        <p role="alert">Tasks changed. Cancel and review the latest task.</p>
+                      )}
+                      <div className="pa-controls">
+                        <button
+                          autoFocus={mode === "delete"}
+                          type="button"
+                          disabled={saving}
+                          onClick={() =>
+                            guard.confirm(
+                              () => {
+                                if (mode === "rename") writeDraft(undefined, draft);
+                                select(selected);
+                              },
+                              mode === "rename" && !!draft,
+                            )
+                          }
+                        >
+                          {mode === "rename" && draft ? "Discard edit" : "Cancel"}
+                        </button>
+                        <button className="primary-btn" disabled={!canSave}>
+                          {mode === "delete" ? "Delete task" : "Save title"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    !mode && (
+                      <div className="pa-controls">
+                        {(linked || (task.stage !== "completed" && task.stage !== "cancelled")) && (
                           <button
-                            data-action="rename"
-                            disabled={disabled}
-                            onClick={() => setMode("rename")}
-                          >
-                            Rename
-                          </button>
-                          <button
-                            data-action="delete"
-                            disabled={disabled}
-                            onClick={() => {
-                              setRevision(graph!.revision);
-                              setMode("delete");
+                            key={task.taskId}
+                            className="primary-btn"
+                            disabled={disabled || !ownerThread}
+                            onClick={(event) => {
+                              if (!linked) void createDraft(event.currentTarget);
+                              else if (linked.archived)
+                                void restore(linked.id, event.currentTarget);
+                              else open(linked.id);
                             }}
                           >
-                            Delete
+                            {linked
+                              ? linked.archived
+                                ? "Restore conversation"
+                                : "Continue"
+                              : "Create draft"}
                           </button>
-                        </div>
-                      )
-                    ))}
-                  {task.blockers.map((b) => (
-                    <button key={b} disabled={!byId.has(b)} onClick={() => select(b)}>
-                      Depends on {taskLabel(b)}
+                        )}
+                        <button
+                          data-action="rename"
+                          disabled={disabled}
+                          onClick={() => setMode("rename")}
+                        >
+                          Rename
+                        </button>
+                        <button
+                          data-action="delete"
+                          disabled={disabled}
+                          onClick={() => {
+                            setRevision(graph!.revision);
+                            setMode("delete");
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    )
+                  ))}
+                {task.blockers.map((b) => (
+                  <button key={b} disabled={!byId.has(b)} onClick={() => select(b)}>
+                    Depends on {taskLabel(b)}
+                  </button>
+                ))}
+                {tasks
+                  .filter((t) => t.blockers.includes(task.taskId))
+                  .map((t) => (
+                    <button key={t.taskId} onClick={() => select(t.taskId)}>
+                      Prerequisite for {name(t.parentId)} · {taskLabel(t.taskId)}
                     </button>
                   ))}
-                  {tasks
-                    .filter((t) => t.blockers.includes(task.taskId))
-                    .map((t) => (
-                      <button key={t.taskId} onClick={() => select(t.taskId)}>
-                        Prerequisite for {name(t.parentId)} · {taskLabel(t.taskId)}
+                {!archived &&
+                  task.source !== "turn" &&
+                  (mode === "links" ? (
+                    <DependencyGraph
+                      key={task.taskId}
+                      threadId={threadId}
+                      root={root}
+                      taskId={task.taskId}
+                      state={state}
+                      onClose={() => select(selected)}
+                    />
+                  ) : (
+                    !mode && (
+                      <button
+                        data-action="links"
+                        className="text-action"
+                        disabled={disabled}
+                        onClick={() => setMode("links")}
+                      >
+                        <Network />
+                        Edit blockers
                       </button>
-                    ))}
-                  {!archived &&
-                    task.source !== "turn" &&
-                    (mode === "links" ? (
-                      <DependencyGraph
-                        key={task.taskId}
-                        threadId={threadId}
-                        root={root}
-                        taskId={task.taskId}
-                        state={state}
-                        onClose={() => select(selected)}
-                      />
-                    ) : (
-                      !mode && (
-                        <button
-                          data-action="links"
-                          className="text-action"
-                          disabled={disabled}
-                          onClick={() => setMode("links")}
-                        >
-                          <Network />
-                          Edit blockers
-                        </button>
-                      )
-                    ))}
-                  <button
-                    className="text-action"
-                    disabled={!threads[task.childId]}
-                    onClick={() => open(task.childId)}
-                  >
-                    {task.source === "manual" ? "Open parent thread" : "Open thread"}
-                    <ArrowRight />
-                  </button>
-                </>
-              )
-            )}
-          </Dialog.Content>
-        </Dialog.Portal>
+                    )
+                  ))}
+                <button
+                  className="text-action"
+                  disabled={!threads[task.childId]}
+                  onClick={() => open(task.childId)}
+                >
+                  {task.source === "manual" ? "Open parent thread" : "Open thread"}
+                  <ArrowRight />
+                </button>
+              </>
+            )
+          )}
+        </Dialog.Surface>
       </Dialog.Root>
       {guard.dialog}
     </div>

@@ -7,7 +7,6 @@ use ts_rs::TS;
 /// Only failures that a viewer can act on need a stable code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum WorkspaceErrorCode {
     HomeLayoutChanged,
     WhiteboardChanged,
@@ -52,7 +51,6 @@ impl std::fmt::Display for WorkspaceErrorCode {
 impl std::error::Error for WorkspaceErrorCode {}
 
 #[derive(Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct WorkspaceFailure {
     #[ts(type = "unknown")]
     pub id: Value,
@@ -64,7 +62,7 @@ pub struct WorkspaceFailure {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts", optional_fields = nullable)]
+#[ts(optional_fields = nullable)]
 pub struct ViewerSelection {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<HostTarget>,
@@ -79,7 +77,6 @@ pub struct ViewerSelection {
 /// Pin the requested connection to the link the viewer actually saw.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct HostTarget {
     pub id: String,
     pub revision: String,
@@ -92,7 +89,6 @@ pub struct HostTarget {
 /// One-use enrollment by HTTP for browsers or by WebSocket for native phones.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct PhonePairing {
     pub version: u32,
     pub pair: String,
@@ -102,9 +98,8 @@ pub struct PhonePairing {
 /// First snapshot only. A browser can change its device cookie in another tab.
 #[serde_with::skip_serializing_none]
 #[derive(Clone, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct RemoteAccess {
-    #[ts(optional, type = "number")]
+    #[ts(optional)]
     pub expires: Option<i64>,
     #[ts(optional)]
     pub host: Option<String>,
@@ -116,7 +111,6 @@ pub struct RemoteAccess {
 /// A viewer presents credentials. Only the host decides what they authorize.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(untagged, deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub enum ViewerHandshake {
     Local {
         token: String,
@@ -142,7 +136,7 @@ pub enum ViewerHandshake {
 /// Changed indices are relative to the new window. Local viewers omit start.
 #[serde_with::skip_serializing_none]
 #[derive(Serialize, TS)]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct EntryPatch<Row> {
     // This viewer is reading a bounded window around an older search result.
     pub later: Option<bool>,
@@ -155,7 +149,7 @@ pub struct EntryPatch<Row> {
 #[serde_with::skip_serializing_none]
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct DelegatedTaskSummary {
     pub task_id: String,
     pub child_id: String,
@@ -168,7 +162,6 @@ pub struct DelegatedTaskSummary {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum DelegatedTaskStatus {
     Starting,
     Running,
@@ -183,7 +176,6 @@ pub enum DelegatedTaskStatus {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum WorkStatus {
     Pending,
     Running,
@@ -196,7 +188,6 @@ pub enum WorkStatus {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum TaskSource {
     Manual,
     Agent,
@@ -207,11 +198,10 @@ pub enum TaskSource {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct WorkOwner {
     pub title: String,
     pub provider: String,
-    #[ts(optional, type = "number")]
+    #[ts(optional)]
     pub handoff_position: Option<i64>,
 }
 
@@ -222,7 +212,6 @@ pub struct WorkOwner {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[ts(export, export_to = "protocol.ts")]
 pub enum WorkEdit {
     Create { title: String },
     Rename { task_id: String, title: String },
@@ -232,19 +221,15 @@ pub enum WorkEdit {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct ResourceReading {
     pub cpu: Option<f32>,
-    #[ts(type = "number")]
     pub memory: u64,
 }
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct HostResources {
     pub host: ResourceReading,
-    #[ts(type = "number")]
     pub total_memory: u64,
     pub gpu: Option<u32>,
     pub threads: std::collections::BTreeMap<String, ResourceReading>,
@@ -254,28 +239,26 @@ pub struct HostResources {
 #[serde_with::skip_serializing_none]
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct ProjectTask {
     pub task_id: String,
     pub child_id: String,
     pub parent_id: String,
     pub title: String,
-    #[ts(type = "number")]
     pub time: u64,
-    #[ts(optional, type = "number")]
+    #[ts(optional)]
     pub created: Option<u64>,
     pub status: DelegatedTaskStatus,
     pub blockers: Vec<String>,
     pub source: Option<TaskSource>,
     pub stage: Option<WorkStatus>,
-    #[ts(optional, type = "number")]
+    #[ts(optional)]
     pub finished: Option<u64>,
-    #[ts(optional, type = "number")]
+    #[ts(optional)]
     pub waited_ms: Option<u64>,
 }
 
 #[derive(Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct ArchivedBlocker {
     pub title: String,
     pub status: DelegatedTaskStatus,
@@ -283,7 +266,6 @@ pub struct ArchivedBlocker {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct TaskGraph {
     pub revision: String,
     pub tasks: Vec<ProjectTask>,
@@ -296,12 +278,9 @@ pub struct TaskGraph {
 /// assign new work to the same child session.
 #[derive(Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct LiveJob {
     pub run: String,
-    #[ts(type = "number")]
     pub position: i64,
-    #[ts(type = "number")]
     pub started_at: u64,
     pub title: String,
     pub kind: LiveKind,
@@ -316,7 +295,6 @@ pub struct LiveJob {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum LiveKind {
     Terminal,
     Tool,
@@ -327,7 +305,7 @@ pub enum LiveKind {
 /// A missing section retains the viewer's previous value.
 #[serde_with::skip_serializing_none]
 #[derive(Default, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct ChatPatch<Row> {
     pub activity: Option<Vec<LiveJob>>,
     pub selected: String,
@@ -340,7 +318,6 @@ pub struct ChatPatch<Row> {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct EditResult {
     pub files: u32,
     pub incomplete: bool,
@@ -350,7 +327,7 @@ pub struct EditResult {
 #[serde_with::skip_serializing_none]
 #[derive(Default, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct WorkspacePatch<Row> {
     pub alerts: Option<Vec<super::ThreadAlert>>,
     pub managed_projects: Option<String>,
@@ -390,7 +367,6 @@ pub struct WorkspacePatch<Row> {
 }
 
 #[derive(Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct WorkspaceUpdate<Row> {
     pub view: WorkspacePatch<Row>,
 }

@@ -3,7 +3,6 @@ use ts_rs::TS;
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum RepositoryAction {
     Initialize,
     Inspect,
@@ -36,7 +35,7 @@ pub enum RepositoryAction {
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub enum GitOperation {
     Merge {
         source: String,
@@ -92,7 +91,6 @@ pub enum GitOperation {
 }
 
 #[derive(Debug, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct HistoryCommit {
     pub id: String,
     pub author: String,
@@ -101,7 +99,6 @@ pub struct HistoryCommit {
 }
 
 #[derive(Debug, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct RepositoryHistory {
     pub commits: Vec<HistoryCommit>,
     pub more: bool,
@@ -111,7 +108,6 @@ pub struct RepositoryHistory {
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct ConflictPreview {
     pub path: String,
     pub review: String,
@@ -123,7 +119,6 @@ pub struct ConflictPreview {
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct ConflictFile {
     pub path: String,
     pub code: String,
@@ -134,7 +129,6 @@ pub struct ConflictFile {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum ConflictChoice {
     Working,
     Current,
@@ -143,7 +137,6 @@ pub enum ConflictChoice {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum GitProgress {
     Merge,
     Rebase,
@@ -155,7 +148,6 @@ pub enum GitProgress {
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct MergeState {
     pub operation: GitProgress,
     pub markers: Vec<String>,
@@ -165,7 +157,6 @@ pub struct MergeState {
 }
 
 #[derive(Debug, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct RepositoryInfo {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -189,7 +180,6 @@ pub struct RepositoryInfo {
 }
 
 #[derive(Debug, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct GitRemote {
     pub name: String,
     pub fetch: Option<String>,

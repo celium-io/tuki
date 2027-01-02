@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useHost } from "../host/host";
 import { errorText, type Workspace } from "./useWorkspacePage";
 
@@ -136,66 +136,60 @@ export function useWorkspaceOperation(
           if (!busy && !value) setOperation(undefined);
         }}
       >
-        <Dialog.Portal>
-          <Dialog.Overlay className="shade" />
-          <Dialog.Content
-            className="dialog ws-confirm"
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            <Dialog.Title>{actionLabel}</Dialog.Title>
-            <Dialog.Description>{operation.path || root}</Dialog.Description>
-            {operation.type === "discard" && (
-              <p>
-                {operation.deleted
-                  ? "Restore the deleted file from the index."
-                  : operation.tracked
-                    ? "Move the working copy to Trash and restore the staged version. Staged changes stay intact."
-                    : "This file is untracked. Move it to Trash."}
-              </p>
-            )}
-            {operation.type === "delete" && (
-              <p>
-                Recover this file from the host computer’s Trash until it is emptied. Staged changes
-                stay intact.
-              </p>
-            )}
-            {operation.type === "initialize" && (
-              <p>Create a Git repository here. No files will be staged.</p>
-            )}
-            {naming && (
-              <label>
-                {operation.type === "createFolder" ? "Folder name" : "File name"}
-                <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
-              </label>
-            )}
-            {operation.type === "rename" && (
-              <p>
-                Use a project-relative path to move the file, for example src/helpers.js. Create the
-                destination folder first.
-              </p>
-            )}
-            {naming && name && invalidName && (
-              <p role="alert">
-                {operation.type === "rename"
-                  ? "Use / between valid folder and file names inside this project."
-                  : "Use one name without slashes or reserved characters."}
-              </p>
-            )}
-            {failure && <p role="alert">{failure}</p>}
-            <div className="row">
-              <Dialog.Close className="soft-btn" disabled={busy}>
-                Cancel
-              </Dialog.Close>
-              <button
-                className="primary-btn"
-                disabled={busy || !!(naming && invalidName)}
-                onClick={() => void confirm()}
-              >
-                {actionLabel}
-              </button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
+        <Dialog.Surface className="dialog ws-confirm" onKeyDown={Dialog.containKeys}>
+          <Dialog.Title>{actionLabel}</Dialog.Title>
+          <Dialog.Description>{operation.path || root}</Dialog.Description>
+          {operation.type === "discard" && (
+            <p>
+              {operation.deleted
+                ? "Restore the deleted file from the index."
+                : operation.tracked
+                  ? "Move the working copy to Trash and restore the staged version. Staged changes stay intact."
+                  : "This file is untracked. Move it to Trash."}
+            </p>
+          )}
+          {operation.type === "delete" && (
+            <p>
+              Recover this file from the host computer’s Trash until it is emptied. Staged changes
+              stay intact.
+            </p>
+          )}
+          {operation.type === "initialize" && (
+            <p>Create a Git repository here. No files will be staged.</p>
+          )}
+          {naming && (
+            <label>
+              {operation.type === "createFolder" ? "Folder name" : "File name"}
+              <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+          )}
+          {operation.type === "rename" && (
+            <p>
+              Use a project-relative path to move the file, for example src/helpers.js. Create the
+              destination folder first.
+            </p>
+          )}
+          {naming && name && invalidName && (
+            <p role="alert">
+              {operation.type === "rename"
+                ? "Use / between valid folder and file names inside this project."
+                : "Use one name without slashes or reserved characters."}
+            </p>
+          )}
+          {failure && <p role="alert">{failure}</p>}
+          <div className="row">
+            <Dialog.Close className="soft-btn" disabled={busy}>
+              Cancel
+            </Dialog.Close>
+            <button
+              className="primary-btn"
+              disabled={busy || !!(naming && invalidName)}
+              onClick={() => void confirm()}
+            >
+              {actionLabel}
+            </button>
+          </div>
+        </Dialog.Surface>
       </Dialog.Root>
     ),
   };

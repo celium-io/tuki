@@ -49,7 +49,6 @@ pub use worktrees::*;
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = "protocol.ts")]
 pub enum WorkspaceCommand {
     ReviewIdleAgents,
     DisconnectIdleAgents {
@@ -370,13 +369,13 @@ pub enum WorkspaceCommand {
     },
     Thread {
         thread_id: String,
-        #[ts(optional, type = "number")]
+        #[ts(optional)]
         handoff_position: Option<i64>,
         action: ThreadAction,
     },
     NewSideChat {
         parent_id: String,
-        #[ts(optional, type = "number")]
+        #[ts(optional)]
         handoff_position: Option<i64>,
         draft: String,
         command: Option<String>,
@@ -447,7 +446,7 @@ pub enum WorkspaceCommand {
     ContinueThread {
         parent_id: String,
         provider: String,
-        #[ts(optional, type = "number")]
+        #[ts(optional)]
         handoff_position: Option<i64>,
     },
     LaunchSuggestion {
@@ -475,7 +474,6 @@ pub enum WorkspaceCommand {
     Agents,
     Browser,
     Usage {
-        #[ts(type = "number")]
         start: i64,
     },
     PreloadModels {
@@ -485,7 +483,7 @@ pub enum WorkspaceCommand {
     SessionOptions {
         thread_id: String,
         target: SetupTarget,
-        #[ts(optional, type = "number")]
+        #[ts(optional)]
         handoff_position: Option<i64>,
         directories: Vec<String>,
     },

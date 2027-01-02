@@ -9,6 +9,8 @@ Start with the nearest existing control and its [Storybook story](../../../DEVEL
 
 ## Settings navigation
 
+Use [Dialog.Surface](../../../libs/client/src/Dialog.tsx) for a standard portal, overlay and content. Keep custom portal containers and independently mounted siblings explicit. Check focus after dismissal and exercise parent keyboard shortcuts while the dialog is open.
+
 Name the app and the actions that require it in permission hints and errors. Providers once named the desktop framework and implied that all account actions required the desktop app. Check both [agent management stories](../../../libs/client/src/preferences/AgentManagement.stories.tsx) for available controls and the [browser install error](../../../libs/client/src/transport/transport.test.ts) for the settings path.
 
 Settings headings include scope hints. An exact text match for **Appearance** missed **Appearance Shared**. Match the heading by role and title prefix. For server-backed radio buttons, `check()` can inspect the state before the update arrives. Click and wait for both the checked state and the applied theme in the [desktop workspace test](../../../apps/desktop/tests/window/workspace.spec.ts).

@@ -1,9 +1,9 @@
 import { entryAt } from "../model/transcript.ts";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import type { PlanComment as SavedComment } from "@tuki/protocol";
 import { MessagesSquare, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { hasWorkspaceCode, useHost } from "../host/host";
+import { requestThread, hasWorkspaceCode, useHost } from "../host/host";
 import { editSource, usePlanDraft, type PlanReviewDraft } from "../host/UnsavedEdits";
 import { shorten } from "../model/activity";
 import { CommentForm, useCommentForm } from "./CommentForm";
@@ -155,11 +155,10 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
         return;
       }
       submitted = true;
-      await host.platform.remote.request({
-        type: "thread",
-        threadId: id,
-        handoffPosition: current.handoffPosition,
-        action: { type: "appendPlanComments", draft: current.draft, comments },
+      await requestThread(host, current, {
+        type: "appendPlanComments",
+        draft: current.draft,
+        comments,
       });
       finish(empty);
       close();
@@ -200,180 +199,175 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
           }}
         >
           {open && (
-            <Dialog.Portal>
-              <Dialog.Overlay className="shade" />
-              <Dialog.Content
-                className="dialog ws-confirm ws-review plan-review"
-                onOpenAutoFocus={(event) => {
-                  origin.current =
-                    document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                  if (reviewing) {
-                    event.preventDefault();
-                    title.current?.focus();
-                  }
-                }}
-                onCloseAutoFocus={(event) => {
+            <Dialog.Surface
+              className="dialog ws-confirm ws-review plan-review"
+              onOpenAutoFocus={(event) => {
+                origin.current =
+                  document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                if (reviewing) {
                   event.preventDefault();
-                  if (origin.current?.isConnected) origin.current.focus();
-                  else if (host.chats.getState().selected === id)
-                    document.getElementById("prompt")?.focus();
-                }}
-                onKeyDown={(event) => event.stopPropagation()}
-                onInteractOutside={(event) => event.preventDefault()}
-              >
-                <Dialog.Title ref={title} tabIndex={-1}>
-                  {reviewing ? "Review comments" : editing ? "Edit comment" : "Add a comment"}
-                </Dialog.Title>
-                <Dialog.Description>
-                  {reviewing
-                    ? "Add these quotes and comments to your message. You decide when to send it."
-                    : planLabel(open)}
-                </Dialog.Description>
-                {reviewing ? (
-                  <>
-                    {size?.over && (
-                      <p role="alert">
-                        The draft and comments exceed 32,000 bytes. Shorten the draft or edit a
-                        comment.
-                      </p>
-                    )}
-                    {notes.map((note, index) => (
-                      <div className="ws-review-note" key={note.id}>
-                        <button
-                          className="ws-action"
-                          disabled={saving}
-                          aria-label={removeLabel(note, index)}
-                          aria-describedby={
-                            note.comment.length > descriptionLimit ? note.id + "-excerpt" : note.id
-                          }
-                          aria-haspopup="dialog"
-                          onClick={(event) => setRemoval({ note, trigger: event.currentTarget })}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                        <small>{planLabel(note)}</small>
-                        <code dir="auto">{planQuote(note)}</code>
-                        {size?.errors[index] && <p role="alert">{size.errors[index]}</p>}
-                        {(size?.over || size?.errors[index] || review?.draftLimit) &&
-                          !note.uncertain && (
-                            <button
-                              className="soft-btn plan-comment-edit"
-                              aria-label={
-                                "Edit comment on " +
-                                ("quote" in note ? "plan line " : "step ") +
-                                (note.index + 1) +
-                                `, comment ${index + 1} of ${notes.length}`
-                              }
-                              onClick={() => setOpen(note)}
-                            >
-                              Edit
-                            </button>
-                          )}
-                        {note.comment.length > descriptionLimit && (
-                          <span hidden id={note.id + "-excerpt"}>
-                            {shorten(note.comment, descriptionLimit)}
-                          </span>
+                  title.current?.focus();
+                }
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                if (origin.current?.isConnected) origin.current.focus();
+                else if (host.chats.getState().selected === id)
+                  document.getElementById("prompt")?.focus();
+              }}
+              onKeyDown={Dialog.containKeys}
+              onInteractOutside={(event) => event.preventDefault()}
+            >
+              <Dialog.Title ref={title} tabIndex={-1}>
+                {reviewing ? "Review comments" : editing ? "Edit comment" : "Add a comment"}
+              </Dialog.Title>
+              <Dialog.Description>
+                {reviewing
+                  ? "Add these quotes and comments to your message. You decide when to send it."
+                  : planLabel(open)}
+              </Dialog.Description>
+              {reviewing ? (
+                <>
+                  {size?.over && (
+                    <p role="alert">
+                      The draft and comments exceed 32,000 bytes. Shorten the draft or edit a
+                      comment.
+                    </p>
+                  )}
+                  {notes.map((note, index) => (
+                    <div className="ws-review-note" key={note.id}>
+                      <button
+                        className="ws-action"
+                        disabled={saving}
+                        aria-label={removeLabel(note, index)}
+                        aria-describedby={
+                          note.comment.length > descriptionLimit ? note.id + "-excerpt" : note.id
+                        }
+                        aria-haspopup="dialog"
+                        onClick={(event) => setRemoval({ note, trigger: event.currentTarget })}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                      <small>{planLabel(note)}</small>
+                      <code dir="auto">{planQuote(note)}</code>
+                      {size?.errors[index] && <p role="alert">{size.errors[index]}</p>}
+                      {(size?.over || size?.errors[index] || review?.draftLimit) &&
+                        !note.uncertain && (
+                          <button
+                            className="soft-btn plan-comment-edit"
+                            aria-label={
+                              "Edit comment on " +
+                              ("quote" in note ? "plan line " : "step ") +
+                              (note.index + 1) +
+                              `, comment ${index + 1} of ${notes.length}`
+                            }
+                            onClick={() => setOpen(note)}
+                          >
+                            Edit
+                          </button>
                         )}
-                        <div id={note.id} className="plan-comment-text" dir="auto">
-                          {note.comment}
-                        </div>
-                        {stale.includes(note) && <p>This plan changed or is no longer visible.</p>}
+                      {note.comment.length > descriptionLimit && (
+                        <span hidden id={note.id + "-excerpt"}>
+                          {shorten(note.comment, descriptionLimit)}
+                        </span>
+                      )}
+                      <div id={note.id} className="plan-comment-text" dir="auto">
+                        {note.comment}
                       </div>
-                    ))}
-                    {removal && removalIndex >= 0 && (
-                      <Dialog.Root open onOpenChange={() => setRemoval(undefined)}>
-                        <Dialog.Portal>
-                          <Dialog.Overlay className="shade discard-shade" />
-                          <Dialog.Content
-                            className="dialog ws-confirm ws-review discard-changes"
-                            onCloseAutoFocus={(event) => {
-                              event.preventDefault();
-                              if (removal.trigger.isConnected) removal.trigger.focus();
-                              else title.current?.focus();
+                      {stale.includes(note) && <p>This plan changed or is no longer visible.</p>}
+                    </div>
+                  ))}
+                  {removal && removalIndex >= 0 && (
+                    <Dialog.Root open onOpenChange={() => setRemoval(undefined)}>
+                      <Dialog.Surface
+                        overlay="shade discard-shade"
+                        className="dialog ws-confirm ws-review discard-changes"
+                        onCloseAutoFocus={(event) => {
+                          event.preventDefault();
+                          if (removal.trigger.isConnected) removal.trigger.focus();
+                          else title.current?.focus();
+                        }}
+                      >
+                        <Dialog.Title>{removeLabel(removal.note, removalIndex)}?</Dialog.Title>
+                        <Dialog.Description hidden>
+                          {shorten(removal.note.comment, descriptionLimit)}
+                        </Dialog.Description>
+                        <code dir="auto">{removal.note.comment}</code>
+                        <div className="row">
+                          <Dialog.Close className="soft-btn">Keep comment</Dialog.Close>
+                          <Dialog.Close
+                            className="primary-btn"
+                            disabled={saving}
+                            onClick={() => {
+                              update({ notes: notes.filter((item) => item !== removal.note) });
+                              if (notes.length === 1) close();
                             }}
                           >
-                            <Dialog.Title>{removeLabel(removal.note, removalIndex)}?</Dialog.Title>
-                            <Dialog.Description hidden>
-                              {shorten(removal.note.comment, descriptionLimit)}
-                            </Dialog.Description>
-                            <code dir="auto">{removal.note.comment}</code>
-                            <div className="row">
-                              <Dialog.Close className="soft-btn">Keep comment</Dialog.Close>
-                              <Dialog.Close
-                                className="primary-btn"
-                                disabled={saving}
-                                onClick={() => {
-                                  update({ notes: notes.filter((item) => item !== removal.note) });
-                                  if (notes.length === 1) close();
-                                }}
-                              >
-                                Remove comment
-                              </Dialog.Close>
-                            </div>
-                          </Dialog.Content>
-                        </Dialog.Portal>
-                      </Dialog.Root>
-                    )}
-                    {!!stale.length && (
-                      <label>
-                        <input
-                          type="checkbox"
-                          disabled={saving}
-                          checked={confirmed}
-                          onChange={(event) =>
-                            accept(event.target.checked ? stale.map((note) => note.id) : [])
-                          }
-                        />
-                        Include the original steps from the earlier plan
-                      </label>
-                    )}
-                    {error && <p role="alert">{error}</p>}
-                    <div className="row">
-                      <Dialog.Close className="soft-btn" disabled={saving}>
-                        Back
-                      </Dialog.Close>
-                      <button
-                        className="primary-btn"
-                        disabled={blocked}
-                        onClick={() => void append()}
-                      >
-                        {saving ? "Adding…" : "Add to draft"}
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <CommentForm
-                    form={discard.form}
-                    threadId={id}
-                    detail={planLabel(open)}
-                    quote={planQuote(open)}
-                    initial={editing?.comment}
-                    validate={(comment) => planCommentError(budget, comment)}
-                    save={(comment) => {
-                      if (latestReview() !== review || saving || thread.archived) return false;
-                      if (editing) {
-                        accept([]);
-                        update({
-                          notes: notes.map((note) =>
-                            note === editing ? { ...note, comment } : note,
-                          ),
-                        });
-                        setOpen("review");
-                        return;
-                      }
-                      const note = {
-                        ...open,
-                        comment,
-                        id: crypto.randomUUID(),
-                        revision: thread.planRevision ?? 0,
-                      };
-                      update({ notes: [...notes, note] });
-                      close();
-                    }}
-                  />
-                )}
-              </Dialog.Content>
-            </Dialog.Portal>
+                            Remove comment
+                          </Dialog.Close>
+                        </div>
+                      </Dialog.Surface>
+                    </Dialog.Root>
+                  )}
+                  {!!stale.length && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        disabled={saving}
+                        checked={confirmed}
+                        onChange={(event) =>
+                          accept(event.target.checked ? stale.map((note) => note.id) : [])
+                        }
+                      />
+                      Include the original steps from the earlier plan
+                    </label>
+                  )}
+                  {error && <p role="alert">{error}</p>}
+                  <div className="row">
+                    <Dialog.Close className="soft-btn" disabled={saving}>
+                      Back
+                    </Dialog.Close>
+                    <button
+                      className="primary-btn"
+                      disabled={blocked}
+                      onClick={() => void append()}
+                    >
+                      {saving ? "Adding…" : "Add to draft"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <CommentForm
+                  form={discard.form}
+                  threadId={id}
+                  detail={planLabel(open)}
+                  quote={planQuote(open)}
+                  initial={editing?.comment}
+                  validate={(comment) => planCommentError(budget, comment)}
+                  save={(comment) => {
+                    if (latestReview() !== review || saving || thread.archived) return false;
+                    if (editing) {
+                      accept([]);
+                      update({
+                        notes: notes.map((note) =>
+                          note === editing ? { ...note, comment } : note,
+                        ),
+                      });
+                      setOpen("review");
+                      return;
+                    }
+                    const note = {
+                      ...open,
+                      comment,
+                      id: crypto.randomUUID(),
+                      revision: thread.planRevision ?? 0,
+                    };
+                    update({ notes: [...notes, note] });
+                    close();
+                  }}
+                />
+              )}
+            </Dialog.Surface>
           )}
         </Dialog.Root>
       </>

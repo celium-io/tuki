@@ -5,7 +5,6 @@ use ts_rs::TS;
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct WorkflowDefinition {
     pub name: String,
     pub trigger: WorkflowTrigger,
@@ -14,7 +13,6 @@ pub struct WorkflowDefinition {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub enum WorkflowTrigger {
     Manual {},
     Schedule { timing: Timing },
@@ -24,7 +22,6 @@ pub enum WorkflowTrigger {
 
 #[derive(Clone, Copy, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum WorkflowEvent {
     IssueOpened,
     PullRequestOpened,
@@ -32,7 +29,6 @@ pub enum WorkflowEvent {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct WorkflowStep {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -43,7 +39,6 @@ pub struct WorkflowStep {
 
 #[derive(Clone, Copy, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum WorkflowCondition {
     Success,
     Failure,
@@ -52,7 +47,6 @@ pub enum WorkflowCondition {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub enum WorkflowAction {
     Agents {
         agents: Vec<WorkflowAgent>,
@@ -69,7 +63,7 @@ pub enum WorkflowAction {
 #[serde_with::skip_serializing_none]
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct WorkflowAgent {
     pub provider: String,
     pub prompt: String,
@@ -79,7 +73,6 @@ pub struct WorkflowAgent {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct WorkflowTarget {
     pub root: String,
     pub id: String,
@@ -88,14 +81,12 @@ pub struct WorkflowTarget {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct Workflow {
     pub root: String,
     pub id: String,
     pub revision: String,
     pub definition: WorkflowDefinition,
     pub enabled: bool,
-    #[ts(type = "number | null")]
     pub next_run_at: Option<u64>,
     /// Why Tuki turned the trigger off. Resuming or keeping it off clears this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,25 +107,21 @@ pub struct Workflow {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct PendingDelivery {
     pub source: String,
-    #[ts(type = "number")]
     pub received_at: u64,
 }
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct WorkflowRun {
     pub id: String,
     pub source: String,
-    #[ts(type = "number")]
     pub started_at: u64,
     /// Set while the next agents wait for others to finish. It holds the time this
     /// run joined the line, which decides who goes first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional, type = "number")]
+    #[ts(optional)]
     pub queued_at: Option<u64>,
     pub status: WorkflowStatus,
     pub steps: Vec<WorkflowCheckpoint>,
@@ -142,7 +129,6 @@ pub struct WorkflowRun {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum WorkflowStatus {
     Running,
     Waiting,
@@ -155,7 +141,6 @@ pub enum WorkflowStatus {
 }
 
 #[derive(Clone, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct WorkflowLabels {
     #[serde(rename = "actionId", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -164,7 +149,7 @@ pub struct WorkflowLabels {
 }
 
 #[derive(Clone, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct WorkflowCheckpoint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<WorkflowLabels>,
@@ -172,7 +157,7 @@ pub struct WorkflowCheckpoint {
     pub status: WorkflowStatus,
     pub tasks: Vec<WorkflowTask>,
     #[serde(default, rename = "exitCode", skip_serializing_if = "Option::is_none")]
-    #[ts(optional, type = "number")]
+    #[ts(optional)]
     pub exit_code: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -180,7 +165,6 @@ pub struct WorkflowCheckpoint {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct WorkflowTask {
     pub thread_id: String,
     pub task_id: String,
