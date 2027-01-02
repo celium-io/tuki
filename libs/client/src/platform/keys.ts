@@ -21,7 +21,7 @@ export const controlKey = here.mac ? "⌃" : "Ctrl";
 export const previousThreadKey = "Ctrl+Tab";
 const system = [previousThreadKey, "Ctrl+`"];
 // Browsers open their own window or tab for ⌘N, ⇧⌘N and ⌘T.
-const reserved = ["Ctrl+N", "Ctrl+Shift+N", "Ctrl+T"];
+const reserved = ["Ctrl+N", "Ctrl+Shift+N", "Ctrl+T", "Ctrl+Shift+T"];
 
 function command(keys: string, { mac, browser }: Keyboard) {
   return mac && !system.includes(keys) && !(browser && reserved.includes(keys));
@@ -79,6 +79,7 @@ export const commands = {
   terminal: ["Toggle terminal", "Ctrl+`"],
   browser: ["Toggle browser", "Ctrl+Shift+B"],
   tab: ["New browser tab", "Ctrl+T"],
+  reopenTab: ["Reopen closed tab", "Ctrl+Shift+T"],
   nextWaiting: ["Next waiting thread", "Ctrl+Shift+."],
   focusApproval: ["Focus approval request", "Ctrl+Shift+,"],
   bookmarks: ["Switch between chat and bookmark", "Ctrl+Shift+O"],

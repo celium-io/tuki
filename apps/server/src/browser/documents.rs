@@ -7,7 +7,7 @@ pub(super) type Viewer = tokio::sync::mpsc::Sender<BrowserEvent>;
 const MAX_PDF: usize = 12 * 1024 * 1024;
 
 pub(super) struct DocumentRequest {
-    id: String,
+    pub(super) id: String,
     viewer: Viewer,
 }
 
@@ -251,6 +251,9 @@ impl Browser {
                 origin,
                 certificate,
             });
+            if let Some(history) = &mut tab.history {
+                *history = Default::default();
+            }
             tab.challenge = Some(Challenge {
                 close,
                 id: id.clone(),
@@ -308,6 +311,9 @@ impl Browser {
                 .frame
                 .as_ref()
                 .map_or(tab.requested.is_some(), |id| params["frameId"] == *id);
+            if main {
+                tab.visit_response(params);
+            }
             if main && params.get("responseStatusCode").is_none() {
                 if tab.frame.is_none() {
                     tab.frame = params["frameId"].as_str().map(String::from);

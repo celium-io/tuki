@@ -1224,6 +1224,12 @@ pub struct BrowserElement {
 )]
 #[ts(optional_fields)]
 pub enum BrowserEvent {
+    /// Only delivered to the viewer that navigated or explicitly closed the page.
+    History {
+        tab: String,
+        url: String,
+        closed: bool,
+    },
     Popup {
         opener: String,
         tab: String,

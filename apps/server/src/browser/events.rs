@@ -66,6 +66,7 @@ impl Browser {
                 }
                 let url = frame["url"].as_str().unwrap_or_default().to_owned();
                 let id = self.on_session(session, |tab| {
+                    tab.commit_visit(&url);
                     tab.clear_activation();
                     tab.requested = None;
                     tab.popup_loading = false;
@@ -116,6 +117,7 @@ impl Browser {
                         && tab.kind == TabKind::Web
                         && let Some(url) = web_url(&url)
                     {
+                        tab.same_document_visit(&url);
                         tab.url = url;
                     }
                 });
@@ -444,6 +446,7 @@ impl Browser {
 
     /// Reads history and title after the page changes.
     pub(super) fn refresh(&self, id: String) {
+        let navigation = self.tabs().tabs.get(&id).map(|tab| tab.navigation);
         let browser = self.clone();
         tokio::spawn(async move {
             let Ok((cdp, session)) = browser.session(&id).await else {
@@ -465,6 +468,18 @@ impl Browser {
                 .ok()
                 .and_then(|result| result["result"]["value"].as_str().map(str::to_owned));
             browser.update(&id, |tab| {
+                if Some(tab.navigation) != navigation {
+                    return;
+                }
+                // Electron can finish its first document before Page.enable
+                // delivers frameNavigated. Confirm the successful response
+                // against Chromium's committed entry, never the pending URL.
+                if !tab.loading
+                    && tab.error.is_none()
+                    && let Some(url) = history["entries"][index as usize]["url"].as_str()
+                {
+                    tab.confirm_response(url);
+                }
                 tab.can_go_back = index > 0;
                 tab.can_go_forward = index + 1 < count;
                 if tab.kind == TabKind::Web {
@@ -527,8 +542,11 @@ impl Browser {
     pub(super) fn forget(&self, id: &str) -> bool {
         let mut tabs = self.tabs();
         tabs.popups.remove(id);
-        if tabs.tabs.remove(id).is_none() {
+        let Some(tab) = tabs.tabs.remove(id) else {
             return false;
+        };
+        if let Some(history) = tab.history {
+            history.closed(id);
         }
         tabs.order.retain(|t| t != id);
         tabs.watchers.remove(id);

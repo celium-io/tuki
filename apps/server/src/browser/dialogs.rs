@@ -41,7 +41,11 @@ impl Browser {
 
     /// Only a viewer's close runs the site's unsaved-change check. Cleanup and
     /// revocation must be able to tear down a guest without asking the page.
-    pub(super) async fn request_close(&self, id: &str) -> Result<(), String> {
+    pub(super) async fn request_close(
+        &self,
+        id: &str,
+        viewer: &documents::Viewer,
+    ) -> Result<(), String> {
         let (check, question) = {
             let tabs = self.tabs();
             let Some(tab) = tabs.tabs.get(id) else {
@@ -68,9 +72,55 @@ impl Browser {
             BrowserHost::Desktop => "Tuki.requestClose",
             BrowserHost::Headless => "Page.close",
         };
+        // A fast close can beat the title refresh for Electron's first page.
+        // Resolve that pending commit before the host destroys the document.
+        let pending = self
+            .tabs()
+            .tabs
+            .get(id)
+            .filter(|tab| !tab.loading && tab.pending_visit())
+            .map(|tab| tab.navigation);
+        if let Some(navigation) = pending {
+            let history = cdp
+                .call(Some(&session), "Page.getNavigationHistory", json!({}))
+                .await?;
+            let mut tabs = self.tabs();
+            let Some(tab) = tabs.tabs.get_mut(id) else {
+                return Ok(());
+            };
+            if tab.navigation != navigation || tab.loading {
+                return Err("The page changed before closing. Try again.".into());
+            }
+            if let Some(index) = history["currentIndex"].as_u64()
+                && let Some(url) = history["entries"][index as usize]["url"].as_str()
+            {
+                tab.confirm_response(url);
+            }
+        }
+        {
+            let mut tabs = self.tabs();
+            if let Some(tab) = tabs.tabs.get_mut(id)
+                && tab.error.is_none()
+                && !tab.loading
+                && tab.challenge.is_none()
+                && let Some(history) = &mut tab.history
+            {
+                history.closing = Some(viewer.clone());
+            }
+        }
         // Only the host's tab-closed event removes the tab. Stay leaves it intact.
         self.navigation_call(&cdp, &session, method, json!({}))
             .await
+            .inspect_err(|_| {
+                if let Some(history) = self
+                    .tabs()
+                    .tabs
+                    .get_mut(id)
+                    .and_then(|tab| tab.history.as_mut())
+                {
+                    history.closing = None;
+                }
+            })
             .map(drop)
     }
 
@@ -400,7 +450,8 @@ mod tests {
         assert!(!state.tabs[0].loading);
         // A load error is not evidence that the current document has no edits.
         browser.update(&tab, |page| page.error = Some("Unreachable".into()));
-        let mut close = pin!(browser.request_close(&tab));
+        let (viewer, _events) = tokio::sync::mpsc::channel(4);
+        let mut close = pin!(browser.request_close(&tab, &viewer));
         assert!(poll!(&mut close).is_pending());
         let cmd: Value = serde_json::from_str(&outgoing.try_recv().unwrap()).unwrap();
         assert_eq!(cmd["method"], "Tuki.requestClose");

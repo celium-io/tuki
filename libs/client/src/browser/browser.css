@@ -99,6 +99,31 @@
   background: var(--hover);
 }
 
+.bp-history {
+  max-height: min(40%, 280px);
+  overflow: auto;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.bp-history > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.tuki-browser .bp-history button {
+  padding: 6px;
+  height: auto;
+}
+.tuki-browser .bp-history > button {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+
 .bp-zoom {
   display: flex;
   justify-content: flex-end;

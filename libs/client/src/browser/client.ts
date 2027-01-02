@@ -9,7 +9,8 @@ import type {
 } from "@tuki/protocol";
 import { z } from "zod";
 import type { BrowserShortcut } from "../platform/browser";
-import { localHost } from "../host/host";
+import { hostKey, localHost } from "../host/host";
+import { historyFor, record, type History } from "./history";
 
 const frameHeader = z.object({
   id: z.string().min(1),
@@ -191,6 +192,12 @@ export class BrowserClient {
   }
 
   private receive(event: BrowserEvent) {
+    if (event.type === "history") {
+      if (!event.closed) this.visit?.(event.tab, event.url);
+      const entry = { url: event.url, id: crypto.randomUUID(), time: Date.now() };
+      void this.changeHistory((data) => record(data, entry, event.closed)).catch(localHost.report);
+      return;
+    }
     if (event.type === "popup") {
       if (this.selected === event.opener && this.states.size) {
         this.openers.set(event.tab, event.opener);
@@ -478,6 +485,92 @@ export class BrowserClient {
     } finally {
       this.rendering.delete(key);
     }
+  }
+
+  private historyChanges = new EventTarget();
+  private historyKey() {
+    return hostKey(localHost, "browserHistory");
+  }
+
+  onHistory(refresh: () => void) {
+    this.historyChanges.addEventListener("change", refresh);
+    const channel = new BroadcastChannel(this.historyKey());
+    channel.onmessage = refresh;
+    return () => {
+      channel.close();
+      this.historyChanges.removeEventListener("change", refresh);
+    };
+  }
+
+  readHistory() {
+    return historyFor(this.historyKey());
+  }
+
+  private async changeHistory(change: (data: History) => void) {
+    const key = this.historyKey();
+    try {
+      await historyFor(key, change);
+    } catch {
+      throw new Error("Could not save browser history on this device.");
+    }
+    this.historyChanges.dispatchEvent(new Event("change"));
+    const channel = new BroadcastChannel(key);
+    channel.postMessage(null);
+    channel.close();
+  }
+
+  clearHistory() {
+    return this.changeHistory((data) => {
+      data.visits = [];
+      data.closed = [];
+    });
+  }
+
+  private visit?: (id: string, url: string) => void;
+  async reopen() {
+    await navigator.locks.request(this.historyKey(), { ifAvailable: true }, async (lock) => {
+      if (!lock) return;
+      const last = (await this.readHistory()).closed[0];
+      if (!last) throw new Error("No recently closed browser tabs.");
+      // The visit can precede the Open reply. Only consume this entry once
+      // the same viewer successfully commits the requested address.
+      const visited = new Set<string>();
+      let wake: (() => void) | undefined;
+      this.visit = (tab, url) => {
+        if (url === last.url) {
+          visited.add(tab);
+          wake?.();
+        }
+      };
+      try {
+        const id = await this.open(last.url);
+        await new Promise<void>((resolve, reject) => {
+          const timeout = window.setTimeout(() => finish(false), 15000);
+          let seen = false;
+          const check = () => {
+            if (visited.has(id)) return finish(true);
+            const tab = this.state?.tabs.find((tab) => tab.id === id);
+            if (tab) seen = true;
+            if (tab?.error || (seen && !tab)) finish(false);
+          };
+          const stop = this.onList(check);
+          wake = check;
+          function finish(ok: boolean) {
+            window.clearTimeout(timeout);
+            stop();
+            if (ok) resolve();
+            else
+              reject(new Error("Could not reopen the page. It is still in recently closed tabs."));
+          }
+          check();
+        });
+      } finally {
+        this.visit = undefined;
+      }
+      await this.changeHistory((data) => {
+        data.closed = data.closed.filter((entry) => entry.id !== last.id);
+      });
+    });
   }
 
   open = (url?: string, show?: (id: string) => void) =>

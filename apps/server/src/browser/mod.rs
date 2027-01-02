@@ -12,6 +12,7 @@ pub use chromium::dependency_check;
 mod dialogs;
 mod documents;
 mod events;
+mod history;
 mod input;
 mod interaction;
 mod recording;
@@ -99,6 +100,7 @@ struct Tab {
     viewer: Option<documents::Viewer>,
     popup_url: Option<String>,
     popup_viewer: Option<documents::Viewer>,
+    history: Option<history::History>,
     gesture: Option<(std::time::Instant, documents::Viewer)>,
     document_request: Option<documents::DocumentRequest>,
     challenge: Option<documents::Challenge>,
@@ -139,16 +141,22 @@ impl Tab {
     }
 
     fn begin_viewer_navigation(&mut self, viewer: Option<documents::Viewer>) {
+        self.invalidate_navigation();
         if let Some(viewer) = viewer
             && self.owner.is_none()
         {
+            if let Some(history) = &mut self.history {
+                history.requested = Some(viewer.clone());
+            }
             self.viewer = Some(viewer);
         }
-        self.invalidate_navigation();
     }
 
     fn invalidate_navigation(&mut self) {
         self.clear_activation();
+        if let Some(history) = &mut self.history {
+            history.cancel();
+        }
         self.requested = None;
         self.popup_loading = false;
         self.document_request = None;
@@ -661,7 +669,6 @@ impl Browser {
                     target,
                     kind,
                     html,
-                    owner,
                     title,
                     // A paused headless popup can omit its first frameStartedLoading.
                     // Publish the pending navigation before the viewer selects it.
@@ -679,6 +686,9 @@ impl Browser {
                     requested: None,
                     popup_loading: opening_popup,
                     viewer: None,
+                    history: (kind == TabKind::Web && !opening_popup && owner.is_none())
+                        .then(history::History::default),
+                    owner,
                     gesture: None,
                     popup_url: None,
                     popup_viewer: adopted.and_then(|popup| popup.viewer),
@@ -757,11 +767,11 @@ impl Browser {
         let id = self
             .create(TabKind::Web, title, None, owner, None, None)
             .await?;
-        if let Some(v) = viewer {
+        if let Some(v) = viewer.clone() {
             self.bind_viewer(&id, v, false);
         }
         if let Some(url) = url {
-            self.navigate(&id, &url).await?;
+            self.navigate_for(&id, &url, viewer).await?;
         }
         Ok(id)
     }

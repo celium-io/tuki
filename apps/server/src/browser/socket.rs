@@ -280,7 +280,7 @@ async fn run(
                 .answer_dialog(&id, &dialog_id, accept, prompt_text)
                 .await,
         ),
-        Close { id } => none(browser.request_close(&id).await),
+        Close { id } => none(browser.request_close(&id, viewer).await),
         Find { id, text, forward } => none(browser.find(&id, &text, forward).await),
         PageWidth { id } => browser
             .run(&id, serde_json::json!({"type":"pageWidth"}))

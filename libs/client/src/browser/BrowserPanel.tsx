@@ -1,3 +1,4 @@
+import { HistoryList } from "./HistoryList";
 import { useNativePage } from "./useNativePage";
 import { recoverable } from "../host/recovery";
 import { useStreamPage } from "./useStreamPage";
@@ -31,6 +32,7 @@ import {
   Copy,
   Eye,
   Globe,
+  History,
   LoaderCircle,
   Minus,
   Monitor,
@@ -248,6 +250,8 @@ export function BrowserPanel({
   const [picker, setPicker] = useState<Picker>();
   const [dismissed, setDismissed] = useState<string>();
   const [phone, setPhone] = useState(session?.phone ?? false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyButton = useRef<HTMLButtonElement>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [zooms, setZooms] = useState(() => session?.zooms ?? new Map<string, Zoom>());
   const [finding, setFinding] = useState(false);
@@ -376,6 +380,7 @@ export function BrowserPanel({
   useEffect(() => {
     setError("");
     setFinding(false);
+    setHistoryOpen(false);
     setMore(false);
   }, [activeId]);
 
@@ -485,6 +490,13 @@ export function BrowserPanel({
                 }
               }}
             >
+              <Tool
+                label="History"
+                icon={History}
+                ref={historyButton}
+                pressed={historyOpen}
+                onClick={() => setHistoryOpen(!historyOpen)}
+              />
               {tab && pageTools && onFeedback && !tab.dialog && (
                 <>
                   <Tool
@@ -576,6 +588,14 @@ export function BrowserPanel({
             </div>
           </div>
         </div>
+      )}
+      {historyOpen && !reviewing && (
+        <HistoryList
+          dismiss={() => {
+            setHistoryOpen(false);
+            historyButton.current?.focus();
+          }}
+        />
       )}
       {canZoom && zoomOpen && !locked && !phone && (
         <div className="bp-zoom" role="group" aria-label="Zoom controls">
