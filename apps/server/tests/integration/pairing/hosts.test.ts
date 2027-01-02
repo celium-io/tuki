@@ -103,6 +103,16 @@ test("a linked host lists projects and live status without opening a thread", as
   assert.ok(Math.abs(Date.now() - grant.used) < 60000);
 
   const before = laptop.owner.views.length;
+  const revision = studio.owner.views.findLast((v) => v.resourceRevision)!.resourceRevision!;
+  await studio.owner.request({
+    type: "setProjectSnooze",
+    projectId: folderShown!.id!,
+    revision,
+    change: { type: "snooze", until: null },
+  });
+  await t.waitFor(() => assert.equal(list()?.projects?.[0]?.snoozed, true), wait);
+  await act({ type: "submit", text: "Check quiet completion" });
+  await t.waitFor(() => assert.equal(list()?.threads[id]?.quietCompletion, true), wait);
   await act({ type: "submit", text: "approval" });
   await t.waitFor(() => assert.equal(list()?.threads[id]?.waiting, true), wait);
   assert.equal(list()?.threads[id]?.busy, true);

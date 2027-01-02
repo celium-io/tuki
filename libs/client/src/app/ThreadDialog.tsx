@@ -1,3 +1,4 @@
+import { snoozeOptions } from "./snooze";
 import { Modal } from "./Modal";
 import { WebLink } from "../WebLink";
 import { useDiscard } from "../host/editorDrafts";
@@ -502,7 +503,12 @@ function snoozeNotice(reviewed: Thread, current: Thread | undefined, failed: boo
         : `“${reviewed.title}” was renamed to “${current.title}”.`;
     const state = current.organization;
     if (state?.type === "snoozed")
-      return change + " It’s now snoozed until " + new Date(state.until).toLocaleString() + ".";
+      return (
+        change +
+        (state.until === null
+          ? " It’s now snoozed indefinitely."
+          : " It’s now snoozed until " + new Date(state.until).toLocaleString() + ".")
+      );
     return change + (state?.type === "settled" ? " It’s now settled." : " It’s now active.");
   }
   if (failed)
@@ -513,6 +519,76 @@ function SnoozeDialog({ thread, close }: { thread: Thread; close: () => void }) 
   const { setOrganization } = useChatActions();
   const current = useChats((s) => s.threads[thread.id]);
   const [reviewed, setReviewed] = useState(thread);
+  return (
+    <SnoozePicker
+      kind="thread"
+      title={reviewed.title}
+      close={close}
+      notice={(failed) => snoozeNotice(reviewed, current, failed)}
+      review={
+        current && !current.archived && !current.waiting ? () => setReviewed(current) : undefined
+      }
+      save={(until) => setOrganization(reviewed, { type: "snoozed", until })}
+    />
+  );
+}
+
+export interface ProjectTarget {
+  id: string;
+  title: string;
+  revision: string;
+}
+export function ProjectSnoozeDialog({
+  project,
+  close,
+}: {
+  project: ProjectTarget;
+  close: () => void;
+}) {
+  const host = useHost();
+  const revision = useChats((s) => s.resourceRevision);
+  const available = useChats((s) =>
+    s.projectFolders?.some((f) => f.id === project.id && f.primary),
+  );
+  return (
+    <SnoozePicker
+      kind="project"
+      title={project.title}
+      close={close}
+      notice={(failed) =>
+        !available || revision !== project.revision
+          ? "Project changed. Open its menu again."
+          : failed
+            ? "Couldn’t confirm snooze. Check the project and try again."
+            : undefined
+      }
+      save={(until) =>
+        host.platform.remote.request({
+          type: "setProjectSnooze",
+          projectId: project.id,
+          revision: project.revision,
+          change: { type: "snooze", until },
+        })
+      }
+    />
+  );
+}
+
+function SnoozePicker({
+  kind,
+  title,
+  close,
+  notice: check,
+  review,
+  save,
+}: {
+  kind: "thread" | "project";
+  title: string;
+  close: () => void;
+  notice: (failed: boolean) => string | undefined;
+  review?: () => void;
+  save: (until: number | null) => Promise<unknown>;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const [date, setDate] = useState("");
   const [expired, setExpired] = useState(false);
@@ -524,14 +600,14 @@ function SnoozeDialog({ thread, close }: { thread: Thread; close: () => void }) 
     (expired || (wake?.until !== undefined && wake.until <= Date.now())
       ? "Choose a future date and time."
       : "");
-  const notice = snoozeNotice(reviewed, current, failed);
+  const notice = check(failed);
   const blocked = saving || !!notice || !!error || !wake?.until;
 
-  function submit() {
-    if (blocked || !wake?.until) return;
-    if (wake.until <= Date.now()) return setExpired(true);
+  function submit(until: number | null) {
+    if (saving || notice) return;
+    if (until !== null && until <= Date.now()) return setExpired(true);
     setSaving(true);
-    void setOrganization(reviewed, { type: "snoozed", until: wake.until }).then(close, () => {
+    void save(until).then(close, () => {
       setSaving(false);
       setFailed(true);
     });
@@ -539,16 +615,28 @@ function SnoozeDialog({ thread, close }: { thread: Thread; close: () => void }) 
 
   return (
     <Modal className="snooze-dialog" onDismiss={saving ? undefined : close}>
-      <Dialog.Title>Snooze thread</Dialog.Title>
+      <Dialog.Title>Snooze {kind}</Dialog.Title>
       <Dialog.Description>
-        {notice
-          ? "Check the thread and your local wake time."
-          : `Choose when “${reviewed.title}” returns to Projects in your local time.`}
+        “{title}” will move to Snoozed. {kind === "project" ? "New threads are included. " : ""}
+        Agents keep working. Requests and failures still appear.
       </Dialog.Description>
+      <div className="snooze-options">
+        {snoozeOptions.map((option) => (
+          <button
+            key={option.command}
+            type="button"
+            className="soft-btn"
+            disabled={saving || !!notice}
+            onClick={() => submit(option.until())}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          submit();
+          if (!blocked && wake?.until) submit(wake.until);
         }}
       >
         <label>
@@ -573,12 +661,12 @@ function SnoozeDialog({ thread, close }: { thread: Thread; close: () => void }) 
           </p>
         )}
         {!saving && notice && <p role="alert">{notice}</p>}
-        {!saving && notice && current && !current.archived && !current.waiting && (
+        {!saving && notice && review && (
           <button
             type="button"
             className="soft-btn"
             onClick={() => {
-              setReviewed(current);
+              review();
               setFailed(false);
               input.current?.focus();
             }}
