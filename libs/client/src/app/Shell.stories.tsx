@@ -1,4 +1,5 @@
 import { Command } from "cmdk";
+import { useState } from "react";
 import { expect, fn, within, waitFor } from "storybook/test";
 import preview, { checked } from "../../.storybook/preview";
 import type { Thread } from "../model/model";
@@ -15,6 +16,9 @@ import { usePreferences } from "../preferences/store";
 import { MarkAllRead } from "./AttentionList";
 import { MessageSearch } from "./MessageSearch";
 import { Sidebar } from "./Sidebar";
+import { DisclosureBody } from "./DisclosureBody";
+import { SideChatGroup } from "./SideChatGroup";
+import { patchHosts } from "../model/linkedHosts";
 import { sampleHosts } from "../../.storybook/hosts";
 import { HostSwitcher } from "../host/HostSwitcher";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
@@ -64,6 +68,76 @@ const meta = preview.meta({
   ],
 });
 
+function ProjectWithSideChat() {
+  const [open, setOpen] = useState(true);
+  const [current, setCurrent] = useState<string>();
+  return (
+    <>
+      <button aria-expanded={open} onClick={() => setOpen(!open)}>
+        Trails
+      </button>
+      <button onClick={() => setCurrent("tide")}>Open Tide times</button>
+      <DisclosureBody open={open}>
+        <SideChatGroup title={thread.title} count={1} parent={thread.title} current={current}>
+          <button onClick={() => setCurrent("tide")} aria-current={current === "tide"}>
+            Tide times
+          </button>
+        </SideChatGroup>
+      </DisclosureBody>
+    </>
+  );
+}
+
+const openSideChat = fn();
+export const NestedSideChats = meta.story({
+  args: { onSideChat: openSideChat, activeSide: "tide" },
+  beforeEach() {
+    openSideChat.mockClear();
+    const child = { ...thread, parentId: thread.id };
+    useChats.setState({
+      threads: {
+        map: thread,
+        tide: { ...child, id: "tide", sideChat: true, title: "Tide times" },
+        lunch: { ...child, id: "lunch", sideChat: true, title: "Lunch stops", unread: true },
+        work: { ...child, id: "work", title: "Check trail closures" },
+      },
+    });
+  },
+  play: async ({ args, mount, userEvent }) => {
+    const project = await mount(<ProjectWithSideChat />);
+    const folder = project.getByRole("button", { name: "Trails" });
+    await userEvent.click(folder);
+    await waitFor(() => expect(project.queryByText(thread.title)).toBeNull());
+    await userEvent.click(folder);
+    const group = project.getByRole("button", { name: "Side chats for Check crossings (1)" });
+    await userEvent.click(group);
+    await expect(group).toHaveTextContent("1");
+    await waitFor(() => expect(project.queryByText("Tide times")).toBeNull());
+    await userEvent.click(project.getByRole("button", { name: "Open Tide times" }));
+    await expect(group).toHaveAttribute("aria-expanded", "true");
+    await expect(project.getByRole("button", { name: "Tide times", current: true })).toBeVisible();
+
+    const canvas = await mount(<Sidebar {...args} />);
+    const prior = useChats.getState().threads;
+    const run = { ...thread, id: "run", title: "Forecast", scheduleId: "weather" };
+    const child = { ...thread, id: "wind", sideChat: true, parentId: run.id, title: "Wind" };
+    useChats.setState({ threads: { ...prior, run, wind: { ...child, waiting: true } } });
+    const history = await canvas.findByRole("button", { name: /Forecast.*Needs attention/ });
+    await expect(history).toHaveAttribute("aria-expanded", "false");
+    useChats.setState({ threads: { ...prior, run, wind: { ...child, turnFailed: true } } });
+    await waitFor(() => expect(history).toHaveTextContent("Turn failed"));
+    useChats.setState({ threads: prior });
+    const toggle = canvas.getByRole("button", { name: "Side chats for Check crossings (2)" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(toggle);
+    await waitFor(() => expect(canvas.queryByText("Tide times")).toBeNull());
+    await expect(canvas.getByText("Check trail closures")).toBeVisible();
+    await userEvent.click(toggle);
+    await userEvent.click(await canvas.findByText("Lunch stops"));
+    await expect(openSideChat).toHaveBeenCalledExactlyOnceWith("map", "lunch");
+  },
+});
+
 export const LinkedComputers = meta.story({
   beforeEach() {
     useChats.setState({ hosts: sampleHosts(thread.id, thread.workspace) });
@@ -71,6 +145,33 @@ export const LinkedComputers = meta.story({
   play: async ({ canvas, userEvent }) => {
     const studio = canvas.getByRole("region", { name: "Studio · View only" });
     const cabin = canvas.getByRole("region", { name: "Cabin · View only" });
+    const chats = within(studio).getByRole("group", {
+      name: "Side chats for Survey the east trail",
+    });
+    await expect(chats).toHaveTextContent("Detour options");
+    await expect(within(chats).queryByRole("button")).toBeNull();
+    const prior = useChats.getState().hosts;
+    const studioHost = prior!.linked.get("studio")!;
+    const remote = studioHost.threads;
+    const hosts = patchHosts(prior, {
+      name: prior!.name,
+      linked: {
+        studio: {
+          ...studioHost,
+          threads: {
+            [thread.id]: { ...remote.get(thread.id)!, waiting: false, busy: false },
+            detour: { ...remote.get("detour")!, waiting: true },
+          },
+        },
+      },
+    });
+    useChats.setState({ hosts });
+    await waitFor(() => expect(chats).toHaveTextContent("Needs attention"));
+    await userEvent.click(within(studio).getByText("Trails"));
+    await expect(studio.querySelector("summary")).toHaveAccessibleDescription("1 need attention");
+    await expect(within(studio).getByText("1")).toBeVisible();
+    await userEvent.click(within(studio).getByText("Trails"));
+    useChats.setState({ hosts: prior });
     await expect(studio).toHaveTextContent("Needs attention");
     await expect(studio.querySelector("time")).toHaveTextContent("5m");
     await expect(cabin).toHaveTextContent("Offline");

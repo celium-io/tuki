@@ -19,7 +19,8 @@ type Switcher = {
   directory?: HostDirectory;
   hidden: Set<string>;
   hide: (id: string) => void;
-  open: (id: string, thread?: string) => void;
+  open: (id: string, thread?: string, sideParent?: string) => void;
+  initialSide?: string;
   pending?: string;
 };
 
@@ -67,13 +68,20 @@ async function selectThread(host: Host, thread: string, explicit: boolean) {
 
 // Keep the signed-in connection alive. Each additional server gets a viewer
 // only when opened. Changing the mounted host clears dialogs and edit targets.
-export function HostSwitcher({ children }: { children: ReactNode }) {
+export function HostSwitcher({
+  children,
+  sidePanels = false,
+}: {
+  children: ReactNode;
+  sidePanels?: boolean;
+}) {
   const home = useHost();
   const directory = useStore(home.chats, (state) => state.hosts);
   const disconnected = useStore(home.chats, (state) => state.disconnected);
   const sessions = useRef(new Map<string, Session>());
   const turn = useRef(0);
-  const [active, setActive] = useState(home);
+  const [destination, setActive] = useState<{ host: Host; side?: string }>({ host: home });
+  const active = destination.host;
   const [pending, setPending] = useState<string>();
   const [hidden, setHidden] = useState(hiddenHosts);
   const previous = useRef(directory);
@@ -139,7 +147,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
     const reveal = () => {
       turn.current++;
       setPending(undefined);
-      setActive(home);
+      setActive({ host: home });
       setError("");
     };
     window.addEventListener("tuki-show-chat", reveal);
@@ -152,7 +160,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
       // its list must never switch the composer back under someone typing.
       turn.current++;
       setPending(undefined);
-      setActive(home);
+      setActive({ host: home });
       setNotice(undefined);
       return;
     }
@@ -163,7 +171,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
       sessions.current.delete(id);
       if (row?.status === "ended") setEnded({ id, name: row.name });
       session.close();
-      setActive((old) => (old === session.host ? home : old));
+      setActive((old) => (old.host === session.host ? { host: home } : old));
     }
   }, [directory, home, disconnected]);
 
@@ -176,7 +184,9 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
     };
   }, [home]);
 
-  async function open(id: string, thread?: string) {
+  async function open(id: string, requested?: string, sideParent?: string) {
+    const beside = sidePanels && sideParent && id !== shown.id;
+    const thread = beside ? sideParent : requested;
     const ticket = ++turn.current;
     setError("");
     setEnded(undefined);
@@ -212,7 +222,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
           const connection = home.openLink({ id, revision }, thread, () => {
             if (sessions.current.get(id)?.host !== connection.host) return;
             sessions.current.delete(id);
-            setActive((old) => (old === connection.host ? home : old));
+            setActive((old) => (old.host === connection.host ? { host: home } : old));
             setEnded({ id, name: home.chats.getState().hosts?.linked.get(id)?.name ?? row.name });
           });
           session = { ...connection, name: row.name, revision, opening: { thread } };
@@ -243,7 +253,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
       const target = thread ?? host.chats.getState().selected;
       if (target) await waitForSelection(selectThread(host, target, thread !== undefined));
       if (turn.current === ticket && (!id || sessions.current.get(id)?.host === host))
-        setActive(host);
+        setActive({ host, side: beside ? requested : undefined });
     } catch {
       if (turn.current === ticket)
         setError("Could not open this host or thread. Check access and try again.");
@@ -261,7 +271,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
         setPending(undefined);
         setError("");
         home.chats.setState({ openWorkflow: id });
-        setActive(home);
+        setActive({ host: home });
         return;
       }
       if (!shown.id) return;
@@ -304,7 +314,18 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
       );
     });
   return (
-    <Switch value={{ home, directory, hidden, hide, open, pending, offlineEdits }}>
+    <Switch
+      value={{
+        home,
+        directory,
+        hidden,
+        hide,
+        open,
+        pending,
+        offlineEdits,
+        initialSide: shown === active ? destination.side : undefined,
+      }}
+    >
       <HostContext key={shown.id} value={shown}>
         {children}
       </HostContext>

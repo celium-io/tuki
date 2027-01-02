@@ -1,5 +1,7 @@
 import { browser } from "../browser/client";
 import { usePageEdits } from "../browser/useBrowserNavigation";
+import { useSwitcher } from "../host/HostSwitcher";
+import { sideChatParent } from "../model/sideChats";
 import { recoverable } from "../host/recovery";
 import { revealTab } from "../revealTab";
 import { middleClickClose } from "../middleClickClose";
@@ -130,14 +132,21 @@ function untilInteraction() {
 
 export function useSidePanel(selected: string, startInChat = false, compact = false) {
   const host = useHost();
-  const { discardUnusedSideChat, newSideChat, watchThread, onNavigate } = useChatActions();
+  const { discardUnusedSideChat, newSideChat, watchThread, onNavigate, selectThread } =
+    useChatActions();
   const threads = useChats((s) => s.threads);
   const scratch = useFolder(threads[selected]?.workspace)?.kind === "scratch";
   const profiler = usePreferences((s) => s.labThreadProfiler);
   const storageKey = hostKey(host, "panelTabs");
   const desktop = host.platform.panelStorage === "local";
+  const initialSide = useSwitcher()?.initialSide;
   const [savedLayouts, setLayouts] = useState(() => {
     const restored = restoreLayouts(storageKey, desktop);
+    // Verify the parent link again in the destination snapshot.
+    if (initialSide && sideChatParent(threads, threads[initialSide])?.id === selected) {
+      restored[selected] = openTab(restored[selected] ?? empty, initialSide);
+      return restored;
+    }
     // A linked alert can mount a compact workspace with tabs saved at full
     // width. Keep its tabs but do not cover the destination conversation.
     if (startInChat && Object.hasOwn(restored, selected))
@@ -343,14 +352,22 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
       page.title === "New tab" && !page.url ? "New page" : page.title || page.url || "New page";
     return same.length > 1 ? same.indexOf(page) + 1 + " \u00b7 " + name : name;
   }
+
+  const reopen = useCallback(
+    (parentId: string, id: string) => {
+      const intent = untilInteraction();
+      void selectThread(parentId, () => {
+        const { threads } = host.chats.getState();
+        if (!intent.signal.aborted && sideChatParent(threads, threads[id])?.id === parentId)
+          open(id, parentId);
+      }).finally(() => intent.abort());
+    },
+    [host, selectThread, open],
+  );
   const notice = useChats((s) => s.sideChatNotices?.get(selected));
   const created = notice?.created;
   const child = created ? threads[created] : undefined;
-  const ready =
-    child?.sideChat &&
-    child.parentId === selected &&
-    !child.archived &&
-    child.workspace === threads[selected]?.workspace;
+  const ready = sideChatParent(threads, child)?.id === selected;
   useLayoutEffect(() => {
     const pending = creating.current;
     if (ready && created && pending && !pending.intent.signal.aborted)
@@ -469,6 +486,7 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     watching,
     other,
     open,
+    reopen,
     close,
     create,
     focusSidePrompt,

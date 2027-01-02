@@ -7,32 +7,31 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 ## Review an action
 
-At **Waiting for approval**, read the full command or path. Choose **Allow once** or **Deny**. **Cancel request** drops one action. **Stop** interrupts the agent.
+Read the full command or path before choosing **Allow once** or **Deny**. **Cancel request** drops one action. **Stop** interrupts the agent.
 
-<GuideShot src="/images/approval.png" width={1130} height={354} alt="The main agent is waiting for approval to write a file. Cancel request, Deny and Allow once appear below the path." />
+<GuideShot src="/images/approval.png" width={801} height={157} alt="A command review shows A beside Yes and Shift+A beside the option to allow similar commands in future." />
 
-**Deny with a note** denies first. The main agent receives your note this turn if supported, or next turn.
+From chat, press **Ctrl+Shift+,** (**⇧⌘,** on Mac) to focus the request. **A** focuses one-time approval. **Shift+A** focuses approval for similar future actions. Check the scope before confirming with **Enter** or **Space**. [All shortcuts](/reference/shortcuts#approval-requests)
+
+**N** opens **Deny with a note**. Sending denies first. The agent receives your note this turn if supported, otherwise next turn.
 
 <GuideShot src="/images/deny-note.png" width={801} height={251} alt="A note asks the agent to use sample data. Back and Deny and send note appear below it." />
 
-In the request, **A** focuses **Allow once**, **D** focuses **Deny**, **N** opens the note. **Enter** confirms the focused button.
-
-For **Replace project file**, review the diff. **Deny** preserves the file. If it changes before approval, ask the agent to retry.
+For **Replace project file**, review the diff. **Deny** preserves the file. Ask the agent to retry if the file changes.
 
 <GuideShot src="/images/replace-file.png" width={1240} height={534} alt="Replace project file shows Lake removed and Garden added in routes.txt, with Deny and Allow once below." />
 
-Chat-only devices show additions. Review the full change on the host.
+Chat-only devices show additions. Review the full diff on the host.
 
-Chat explains blocked writes. Use existing folders without links and UTF-8 text without null bytes. Files and previews each have a 2 MiB limit.
+Use existing folders without links and UTF-8 text without null bytes. Files and previews each have a 2 MiB limit.
 
-- **File changes.** Check full paths outside the project.
-- **Commands.** Read the full command. Chat may abbreviate it.
-- **Tools.** Check the server, destination and inputs. **Full input** shows the original request.
-- **Links.** Check the address, choose **Copy URL** and open it in a browser you trust.
+- Check paths outside the project. Chat may abbreviate commands.
+- For tools, check the server and destination. **Full input** shows the original request.
+- Check the address before choosing **Copy URL**. Open links in a trusted browser.
 
 Cancel incomplete requests. After **Delivery unconfirmed**, check whether approval is pending. Tuki never repeats a decision.
 
-**Approvals** in the [model picker](/agents/models#change-speed-and-approvals) controls when agents ask. **Full access** can allow commands and file changes outside your project without asking.
+Set **Approvals** in the [model picker](/agents/models#change-speed-and-approvals). **Full access** can allow commands and file changes outside your project without asking.
 
 ## Answer a question
 
@@ -48,7 +47,7 @@ Check the count and choose **Send answers**. **Skip 1 and send** leaves an optio
 
 ## Allow workspace tools
 
-[Workspace tools](/agents/tools) let trusted agents read other chats in the same working folder, start tasks, change shared settings and schedule work when [enabled](/guides/scheduled-tasks). Only grant access to agents you trust.
+Only grant [workspace tools](/agents/tools) to trusted agents. They can read other chats in the same folder, start tasks, change shared settings and [schedule work](/guides/scheduled-tasks) when enabled.
 
 1. Open the thread in the main view. Open the thread sidebar and choose **Thread details**.
 2. Check the thread name, then select **Workspace tools** under **Agent access**. Everyone viewing the thread shares the change.

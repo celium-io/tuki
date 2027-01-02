@@ -60,10 +60,25 @@ test("the same side chat code identifies each approval and each answer", async (
     for (const page of [desktop, web, phone]) {
       for (const label of labels) {
         const row = rows(page).filter({ hasText: label });
+        await expect(row).toHaveCount(1);
         await expect(row).toBeVisible();
         await expect(row).toHaveAccessibleName(/Needs attention/);
       }
     }
+    const fold = button(web, "Side chats for " + parent + " (2)");
+    const marker = rows(web).filter({ hasText: labels[0]! }).getByLabel("Needs attention");
+    const color = await marker.evaluate((icon) => getComputedStyle(icon).color);
+    await fold.click();
+    await expect(fold).toHaveAccessibleDescription("Needs attention");
+    await expect(fold.locator("small")).toHaveCSS("color", color);
+    await expect(rows(web).filter({ hasText: labels[0]! })).toBeHidden();
+    await fold.click();
+    const project = button(web, "Atlas");
+    await project.click();
+    await expect(project).toHaveAccessibleDescription("2 need attention");
+    await expect(fold).toBeHidden();
+    await project.click();
+    await expect(rows(web).filter({ hasText: labels[0]! })).toBeVisible();
     const actions = button(web, "Actions for " + labels[0]!);
     await actions.click();
     await expect(web.getByRole("menuitem", { name: "Rename" })).toBeVisible();
@@ -76,10 +91,13 @@ test("the same side chat code identifies each approval and each answer", async (
     const selected = desktop.getByRole("tab", { selected: true, name: pending, exact: true });
     await expect(selected).toBeInViewport();
     await rows(web).filter({ hasText: labels[0]! }).click();
-    await expect(web.locator(".crumb strong")).toHaveText(labels[0]!);
+    await expect(web.locator(".center .crumb strong")).toHaveText(parent);
+    await expect(
+      web.getByRole("tab", { selected: true, name: "Needs attention " + labels[0]! }),
+    ).toBeVisible();
     await expect(button(web, "Allow once")).toBeVisible();
-    await button(web, "Open parent thread, " + parent).click();
-    await expect(web.locator(".crumb strong")).toHaveText(parent);
+    await button(web, "Close panel").click();
+    await expect(web.locator(".center .crumb strong")).toHaveText(parent);
     for (const i of [1, 0]) {
       await rows(phone).filter({ hasText: labels[i]! }).tap();
       await expect(button(phone, "Allow once")).toBeVisible();
@@ -99,14 +117,16 @@ test("the same side chat code identifies each approval and each answer", async (
     }
     await button(phone, "Deny").tap();
     await expect(phone.locator(".message.agent")).toContainText("Permission: deny");
-    await expect(rows(web).filter({ hasText: labels[0]! })).toHaveCount(0);
-    await expect(rows(web).filter({ hasText: labels[1]! })).toBeVisible();
+    const answered = rows(web).filter({ hasText: labels[0]! });
+    await expect(answered).toBeVisible();
+    await expect(answered).not.toHaveAccessibleName(/Needs attention/);
+    await expect(rows(web).filter({ hasText: labels[1]! })).toHaveAccessibleName(/Needs attention/);
     await expect(selected).toBeInViewport();
     await selected.click();
     await button(desktop, "Allow once").click();
     await expect(desktop.locator(".side-view .message.agent")).toContainText("Permission: once");
     await button(phone, "Threads").tap();
-    await phone.getByRole("button", { name: parent }).tap();
+    await phone.locator(".phone-threads").getByText(parent, { exact: true }).tap();
     for (const [index, page] of [web, desktop].entries()) {
       await main(page).fill("@appro");
       const options = page.getByRole("option", { name: /Append last answer/ });
