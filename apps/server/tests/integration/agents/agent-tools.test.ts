@@ -1322,7 +1322,7 @@ test("credential prompts belong to the selected session, resolve once and expire
 });
 
 test("schedule tools manage only the caller's project and reject stale revisions", async (t) => {
-  const { call, client } = await workspace(t);
+  const { call, client, threadId } = await workspace(t);
   const { root } = await client.request({ type: "projects" });
   const spec = {
     name: "Report",
@@ -1337,6 +1337,26 @@ test("schedule tools manage only the caller's project and reject stale revisions
   const task = await call(t, "schedule_task", spec);
   assert.deepEqual(task.spec, { ...spec, root, provider: "claude" });
   const key = ({ id, revision }: { id: string; revision: string }) => ({ id, revision });
+  const continuing = await client.request({
+    type: "createSchedule",
+    spec: { ...spec, root, provider: "claude", threadId },
+  });
+  assert.deepEqual(await call(t, "list_scheduled_tasks"), [task]);
+  for (const tool of ["run_scheduled_task_now", "delete_scheduled_task"])
+    assert.match((await call(t, tool, key(continuing))).error, /no longer exists/);
+  assert.match(
+    (await call(t, "schedule_task", { ...spec, ...key(continuing) })).error,
+    /no longer exists/,
+  );
+  await client.request({ type: "deleteSchedule", ...key(continuing) });
+  const limits = { maxRuns: 3, endAt: Date.now() + 86400000, stopWhenDone: true };
+  const capped = await client.request({
+    type: "createSchedule",
+    spec: { ...spec, root, provider: "claude", ...limits },
+  });
+  const changed = await call(t, "schedule_task", { ...spec, ...key(capped), name: "Renamed" });
+  assert.deepEqual(changed.spec, { ...capped.spec, name: "Renamed" });
+  await client.request({ type: "deleteSchedule", ...key(changed) });
   const edited = await call(t, "schedule_task", { ...spec, ...key(task), name: "Edited" });
   assert.equal(edited.spec.name, "Edited");
   assert.match((await call(t, "delete_scheduled_task", key(task))).error, /changed/);

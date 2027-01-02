@@ -10,6 +10,15 @@ use tuki_protocol::{Prompt, ScheduleSpec, ScheduledTask, Timing};
 // Scheduled tasks and the agents of workflows share these places.
 const CONCURRENT: usize = 4;
 
+pub(in crate::runtime) fn pause_task(task: &mut ScheduledTask, reason: &str) {
+    task.enabled = false;
+    task.next_run_at = None;
+    task.pause_reason = Some(reason.to_owned());
+    task.edit_revision
+        .get_or_insert_with(|| task.revision.clone());
+    task.revision = uuid();
+}
+
 fn scheduler_period(fast: bool) -> Duration {
     if cfg!(debug_assertions) && fast {
         Duration::from_millis(100)
@@ -23,6 +32,7 @@ pub(in crate::runtime) enum Change {
     Update(String, String, ScheduleSpec),
     Enable(String, String, bool),
     Run(String, String),
+    Due(String, String),
     Acknowledge(String, String),
     Delete(String, String),
 }
@@ -77,13 +87,25 @@ pub(in crate::runtime) fn after_due(timing: &Timing, due: u64, now: u64) -> Resu
 }
 
 impl Thread {
+    pub(in crate::runtime) fn take_scheduled_turn(&mut self) -> Option<(String, bool)> {
+        let fields = self.meta.fields.as_object_mut()?;
+        let run = fields.remove("scheduledTurn")?;
+        let stop = fields
+            .remove("stopWhenDone")
+            .is_some_and(|value| value == true);
+        Some((run.as_str()?.to_owned(), stop))
+    }
+
     pub(in crate::runtime) fn busy_including_scheduled_work(&self) -> bool {
-        self.busy() || (self.release_after_run && self.schedule_active())
+        self.busy()
+            || self.scheduled_background
+            || (self.release_after_run && self.schedule_active())
     }
 
     pub(in crate::runtime) fn schedule_active(&self) -> bool {
         let chat = &self.chat.fields;
         self.busy()
+            || self.scheduled_background
             || !self.chat.permissions.is_empty()
             || chat["workState"]["state"] == "requires_action"
             || (self.release_after_run && self.unfinished_entries())
@@ -116,6 +138,39 @@ pub(in crate::runtime) fn valid_model(spec: &ScheduleSpec) -> bool {
 }
 
 impl Data {
+    fn task_stop_reason(&self, task: &ScheduledTask, now: u64) -> Option<&'static str> {
+        if task.spec.end_at.is_some_and(|end| end <= now) {
+            return Some("End date reached.");
+        }
+        if task.spec.stop_when_done == Some(true)
+            && let Some(run) = task.completion_run.as_deref()
+            && task
+                .last_thread_id
+                .as_ref()
+                .and_then(|id| self.threads.get(id))
+                .is_some_and(|t| t.meta.fields["completedSchedule"] == run)
+        {
+            return Some("The agent finished the task.");
+        }
+        self.target_problem(&task.spec)
+    }
+
+    // Another run must not overwrite a completion before its pause is durable.
+    fn can_schedule_in(&self, id: &str) -> bool {
+        let Some(thread) = self.threads.get(id) else {
+            return false;
+        };
+        thread.accepts_schedule()
+            && thread.meta.fields["completedSchedule"]
+                .as_str()
+                .is_none_or(|run| {
+                    !self
+                        .schedules
+                        .values()
+                        .any(|task| task.enabled && task.completion_run.as_deref() == Some(run))
+                })
+    }
+
     fn previous_run_active(&self, task: &ScheduledTask) -> bool {
         task.last_thread_id
             .as_ref()
@@ -133,7 +188,9 @@ impl Data {
             .filter(|t| {
                 let schedule = t.meta.fields["scheduleId"].is_string();
                 let workflow = t.meta.fields["workflowRunId"].is_string();
-                (schedule || workflow) && t.release_after_run
+                t.scheduled_background
+                    || t.meta.fields["scheduledTurn"].is_string()
+                    || (schedule || workflow) && t.release_after_run
                     || schedule && t.meta.fields["scheduleStatus"] == "running"
                     || workflow && t.running_workflow()
             })
@@ -154,6 +211,13 @@ impl Data {
             // A task that cannot start must not block the line behind it.
             .filter(|(_, s)| self.validate_schedule(&s.spec, None).is_ok())
             .filter(|(_, s)| !self.previous_run_active(s))
+            .filter(|(_, s)| self.task_stop_reason(s, now).is_none())
+            .filter(|(_, s)| {
+                s.spec
+                    .thread_id
+                    .as_ref()
+                    .is_none_or(|id| self.can_schedule_in(id))
+            })
             .collect();
         due.sort_by_key(|(at, _)| *at);
         due
@@ -189,8 +253,47 @@ impl Data {
             })
     }
 
+    fn target_problem(&self, spec: &ScheduleSpec) -> Option<&'static str> {
+        let id = spec.thread_id.as_ref()?;
+        let Some(t) = self.threads.get(id) else {
+            return Some("The scheduled thread was deleted.");
+        };
+        if t.meta.fields["archived"] == true {
+            return Some("The scheduled thread was archived.");
+        }
+        if t.meta.workspace != spec.root
+            || t.meta.provider != spec.provider
+            || t.meta.fields["sideChat"] == true
+            || t.meta.fields["workflowRunId"].is_string()
+            || t.meta.fields["scheduleId"].is_string()
+            || t.meta.fields["newWorktree"] == true
+            || t.meta.fields["worktreeProposal"].is_object()
+            || t.meta.fields["pendingSession"].is_object()
+            || t.meta.fields["setup"].is_object()
+            || t.unsent_draft()
+        {
+            return Some("Choose an existing conversation with the same project and agent.");
+        }
+        None
+    }
+
     fn validate_schedule(&self, spec: &ScheduleSpec, scope: Option<&str>) -> Result<()> {
         self.check_project(&spec.root)?;
+        if let Some(reason) = self.target_problem(spec) {
+            return Err(reason.into());
+        }
+        if spec.thread_id.is_some() && (scope.is_some() || spec.model.is_some()) {
+            return Err(
+                "A continuing task uses the conversation's current agent and model.".into(),
+            );
+        }
+        if spec.max_runs == Some(0)
+            || spec
+                .end_at
+                .is_some_and(|end| end <= now() || end >= 253402300800000)
+        {
+            return Err("Choose a positive run count or a future end date.".into());
+        }
         if scope.is_some_and(|root| root != spec.root) {
             return Err("Choose the current project.".into());
         }
@@ -217,7 +320,9 @@ impl Data {
         let task = self
             .schedules
             .get(id)
-            .filter(|task| scope.is_none_or(|root| task.spec.root == root))
+            .filter(|task| {
+                scope.is_none_or(|root| task.spec.root == root && task.spec.thread_id.is_none())
+            })
             .ok_or("This schedule no longer exists.")?;
         if task.revision != revision
             && !(editing && task.edit_revision.as_deref() == Some(revision))
@@ -245,6 +350,8 @@ impl Hub {
         let scope = root.as_deref();
         let now = now();
         let mut run = None;
+        let mut continuing = None;
+        let due = matches!(change, Change::Due(..));
         let acknowledgement = matches!(change, Change::Acknowledge(..));
         let mut task = match change {
             Change::Create(spec) => {
@@ -253,6 +360,9 @@ impl Hub {
                     return Err("Remove an old schedule before adding another.".into());
                 }
                 ScheduledTask {
+                    completion_run: None,
+                    run_count: None,
+                    pause_reason: None,
                     created_by: session.map(|c| tuki_protocol::ScheduleCreator {
                         thread_id: c.id.clone(),
                         provider: spec.provider.clone(),
@@ -273,14 +383,26 @@ impl Hub {
                 if session.is_some() {
                     spec.provider.clone_from(&task.spec.provider);
                     spec.model.clone_from(&task.spec.model);
+                    spec.max_runs = task.spec.max_runs;
+                    spec.end_at = task.spec.end_at;
+                    spec.stop_when_done = task.spec.stop_when_done;
                 }
                 data.validate_schedule(&spec, scope)?;
                 if task.spec.root != spec.root {
                     return Err("Create a new task to change projects.".into());
                 }
+                if task.spec.thread_id != spec.thread_id {
+                    return Err("Create a new task to change conversations.".into());
+                }
+                if task.spec.max_runs != spec.max_runs {
+                    task.run_count = None;
+                }
                 if task.spec.timing != spec.timing {
                     let due = next(&spec.timing, now)?;
                     task.next_run_at = task.enabled.then_some(due);
+                }
+                if spec.stop_when_done != Some(true) {
+                    task.completion_run = None;
                 }
                 task.spec = spec;
                 task
@@ -291,7 +413,12 @@ impl Hub {
                     return Ok(Some(task));
                 }
                 task.enabled = enabled;
+                task.pause_reason = None;
                 task.next_run_at = if enabled {
+                    // Resuming future runs does not replace a turn still awaiting approval.
+                    if !data.previous_run_active(&task) {
+                        task.completion_run = None;
+                    }
                     data.validate_schedule(&task.spec, scope)?;
                     Some(next(&task.spec.timing, now)?)
                 } else {
@@ -316,53 +443,88 @@ impl Hub {
                 self.notify();
                 return Ok(None);
             }
-            Change::Run(id, revision) => {
+            Change::Run(id, revision) | Change::Due(id, revision) => {
                 let mut task = data.current_task(&id, &revision, scope, false)?;
+                if let Some(reason) = data.task_stop_reason(&task, now) {
+                    return Err(reason.into());
+                }
                 data.validate_schedule(&task.spec, scope)?;
+                if task
+                    .spec
+                    .max_runs
+                    .is_some_and(|limit| task.run_count.unwrap_or(0) >= limit)
+                {
+                    return Err("The run limit was reached. Edit the task first.".into());
+                }
                 if data.previous_run_active(&task) {
                     return Err("The previous run is still active.".into());
                 }
                 let spec = &task.spec;
-                let mut thread = data.new_thread(
-                    spec.root.clone(),
-                    Some(spec.provider.clone()),
-                    json!({
-                        "title": spec.name, "customTitle": true, "unread": true,
-                        "scheduleId": task.id, "scheduleStatus": "running", "scheduleStartedAt": now
-                    }),
-                )?;
-                let run_id = thread.id();
-                thread
-                    .outbox_mut()
-                    .queue
-                    .push_back(crate::runtime::conversations::QueuedPrompt {
-                        queued_at: Some(crate::runtime::now()),
-                        next_model: spec.model.as_ref().map(|id| tuki_protocol::NextModel {
-                            model: id.clone(),
-                            effort: None,
+                if let Some(target) = &spec.thread_id {
+                    if !data.can_schedule_in(target) {
+                        return Err("Waiting for the conversation and its queue.".into());
+                    }
+                    let t = data.thread(target)?;
+                    if t.live.is_none() {
+                        t.connect(self)?;
+                        self.notify();
+                        if due {
+                            return Ok(None);
+                        }
+                        return Err("Connecting to the conversation. Run again when ready.".into());
+                    }
+                    continuing = Some(target.clone());
+                    task.last_thread_id = Some(target.clone());
+                } else {
+                    let mut thread = data.new_thread(
+                        spec.root.clone(),
+                        Some(spec.provider.clone()),
+                        json!({
+                            "title": spec.name, "customTitle": true, "unread": true,
+                            "scheduleId": task.id, "scheduleStatus": "running", "scheduleStartedAt": now
                         }),
-                        revision: None,
-                        id: run_id,
-                        prompt: Prompt {
-                            text: spec.prompt.clone(),
-                            images: vec![],
-                            ..Default::default()
+                    )?;
+                    let run_id = thread.id();
+                    thread.outbox_mut().queue.push_back(
+                        crate::runtime::conversations::QueuedPrompt {
+                            queued_at: Some(crate::runtime::now()),
+                            next_model: spec.model.as_ref().map(|id| tuki_protocol::NextModel {
+                                model: id.clone(),
+                                effort: None,
+                            }),
+                            revision: None,
+                            id: run_id,
+                            prompt: Prompt {
+                                text: spec.prompt.clone(),
+                                images: vec![],
+                                ..Default::default()
+                            },
                         },
-                    });
+                    );
+                    task.last_thread_id = Some(thread.id());
+                    run = Some(thread);
+                }
                 task.last_run_at = Some(now);
-                task.last_thread_id = Some(thread.id());
                 if let Some(due) = task.next_run_at
                     && due <= now
                 {
                     task.next_run_at = after_due(&spec.timing, due, now)?;
                     task.enabled = task.next_run_at.is_some();
                 }
-                run = Some(thread);
+                if let Some(limit) = spec.max_runs {
+                    let count = task.run_count.unwrap_or(0) + 1;
+                    task.run_count = Some(count);
+                    if count >= limit {
+                        task.enabled = false;
+                        task.next_run_at = None;
+                        task.pause_reason = Some("Run limit reached.".into());
+                    }
+                }
                 task
             }
         };
         // A repeated run, delete or pause still requires the exact latest revision.
-        if run.is_some() {
+        if run.is_some() || continuing.is_some() {
             task.edit_revision
                 .get_or_insert_with(|| task.revision.clone());
         } else if !acknowledgement {
@@ -374,12 +536,36 @@ impl Hub {
             task.edit_revision = None;
         }
         task.revision = uuid();
-        self.store
-            .run(SaveSchedule {
-                task: json!(task),
-                run: run.as_ref().map(|t| (json!(t.meta), t.saved_queue())),
-            })
-            .await?;
+        if run.is_some() || continuing.is_some() {
+            task.completion_run =
+                (task.spec.stop_when_done == Some(true)).then(|| task.revision.clone());
+        }
+        if task.enabled
+            && task
+                .spec
+                .max_runs
+                .is_some_and(|limit| task.run_count.unwrap_or(0) >= limit)
+        {
+            return Err("Edit the run limit before resuming.".into());
+        }
+        if let Some(target) = continuing {
+            data.thread(&target)?
+                .scheduled_turn(&self.store, &task)
+                .await?;
+        } else {
+            if let Some(t) = run.as_mut() {
+                t.meta.fields["scheduledTurn"] = json!(task.revision);
+                if task.spec.stop_when_done == Some(true) {
+                    t.meta.fields["stopWhenDone"] = json!(true);
+                }
+            }
+            self.store
+                .run(SaveSchedule {
+                    task: json!(task),
+                    run: run.as_ref().map(|t| (json!(t.meta), t.saved_queue())),
+                })
+                .await?;
+        }
         data.schedules.insert(task.id.clone(), task.clone());
         if let Some(mut thread) = run {
             if let Err(error) = thread.connect(self) {
@@ -418,13 +604,38 @@ impl Hub {
                     if data.wake_threads(&hub.store, now).await.unwrap_or(false) {
                         hub.notify();
                     }
+                    let stopped: Vec<_> = data
+                        .schedules
+                        .values()
+                        .filter(|task| task.enabled)
+                        .filter_map(|task| {
+                            let reason = data.task_stop_reason(task, now)?;
+                            let mut task = task.clone();
+                            pause_task(&mut task, reason);
+                            Some(task)
+                        })
+                        .collect();
+                    for task in stopped {
+                        if hub
+                            .store
+                            .run(SaveSchedule {
+                                task: json!(task),
+                                run: None,
+                            })
+                            .await
+                            .is_ok()
+                        {
+                            data.schedules.insert(task.id.clone(), task);
+                            hub.notify();
+                        }
+                    }
                     data.due_schedules(now)
                 };
                 for (id, revision) in due {
                     if *shutdown.borrow() {
                         return;
                     }
-                    if let Err(error) = hub.schedule(None, Change::Run(id, revision)).await {
+                    if let Err(error) = hub.schedule(None, Change::Due(id, revision)).await {
                         tracing::warn!(%error,"could not start scheduled task");
                     }
                 }

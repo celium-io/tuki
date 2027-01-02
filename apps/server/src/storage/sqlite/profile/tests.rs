@@ -38,7 +38,7 @@ fn write(id: &str, entry: i64, duration: u64) -> ProfileWrite {
 
 fn save(thread: &str, draft: &str, profile: Vec<ProfileWrite>) -> Operation {
     SaveConversation {
-        pull_wake: None,
+        claim: None,
         thread: json!({"id":thread,"draft":draft}),
         entries: vec![],
         fork: None,
@@ -201,6 +201,7 @@ fn rewinding_detaches_reused_positions_and_deleting_removes_only_owned_rows() ->
     })?;
     assert_eq!(read(&mut db, "t", None)?[1]["rewound"], true);
     db.execute(ArchiveThreads {
+        schedules: vec![],
         boards: Default::default(),
         ids: vec!["t".into()],
         owner: "t".into(),
@@ -318,7 +319,7 @@ fn profile_read_5000_turns() -> Result<()> {
     let latest = profile.last().unwrap().turn.id.clone();
     assert!(
         db.execute(SaveConversation {
-            pull_wake: None,
+            claim: None,
             thread: json!({"id":"t"}),
             entries,
             profile,

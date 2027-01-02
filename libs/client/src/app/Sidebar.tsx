@@ -90,6 +90,8 @@ import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
 
 type WaitingWorkflow = ReturnType<typeof waitingWorkflows>[number];
 
+export type ThreadEdit = Selection | { type: "schedule"; thread: Thread; once: boolean };
+
 interface SidebarProps {
   folds?: readonly [string[], (next: string[]) => void];
   view?: WorkspaceView;
@@ -102,7 +104,7 @@ interface SidebarProps {
   onClose?: () => void;
   onPage: (page: Page | WorkspaceView) => void;
   onSearch: (button: HTMLButtonElement) => void;
-  onEdit: (selection: Selection) => void;
+  onEdit: (selection: ThreadEdit) => void;
   onOpenBeside?: (id: string) => void;
   onSideChat?: (parent: string, chat: string) => void;
   activeSide?: string;
@@ -290,14 +292,21 @@ export function OrganizationItems({
 }) {
   const host = useHost();
   const disconnected = useChats((s) => s.disconnected);
-  const [details, timing, removal] = organizationActions(host, thread, onEdit, disconnected);
+  const schedules = usePreferences((s) => s.labScheduledTasks);
+  const [details, timing, removal] = organizationActions(
+    host,
+    thread,
+    onEdit,
+    disconnected,
+    schedules,
+  );
   return (
     <>
       {renderActions(details)}
       {timing.length > 0 && (
         <>
           <Menu.Separator />
-          {organizationHint(thread)}
+          {organizationHint(thread, schedules)}
           {renderActions(timing)}
         </>
       )}
@@ -311,12 +320,14 @@ export function OrganizationItems({
   );
 }
 
-function organizationHint(t: Thread) {
+function organizationHint(t: Thread, schedules: boolean) {
   if (t.transient || t.sideChat || !(t.waiting || t.busy)) return null;
   return (
     <Menu.Label className="action-hint">
       {t.waiting
-        ? "Answer the pending request first."
+        ? schedules
+          ? "Answer before you settle, snooze, archive or delete."
+          : "Answer the pending request first."
         : "Wait for the turn to finish to settle, archive or delete."}
     </Menu.Label>
   );
@@ -327,6 +338,7 @@ export function organizationActions(
   t: Thread,
   onEdit: SidebarProps["onEdit"],
   disconnected: boolean | undefined,
+  schedules: boolean,
   palette = false,
 ) {
   const details = actionList();
@@ -376,6 +388,29 @@ export function organizationActions(
     timing.add("Snooze…", CalendarClock, () => onEdit({ type: "snooze", thread: t }), {
       disabled: t.waiting || disconnected,
     });
+    if (schedules && host.platform.capabilities.manageHost && !t.scheduleId && !t.workflowRunId) {
+      const state = host.chats.getState();
+      const scratch = state.projectFolders?.some(
+        (f) => f.root === t.workspace && f.kind === "scratch",
+      );
+      if (
+        !scratch &&
+        (t.hasLocalTurn || state.chats[t.id]?.entries.some((e) => e.type === "user"))
+      ) {
+        timing.add(
+          "Schedule in this thread",
+          CalendarClock,
+          () => onEdit({ type: "schedule", thread: t, once: false }),
+          { disabled: disconnected },
+        );
+        timing.add(
+          "Remind me",
+          CalendarClock,
+          () => onEdit({ type: "schedule", thread: t, once: true }),
+          { disabled: disconnected },
+        );
+      }
+    }
     if (palette)
       for (const option of snoozeOptions)
         timing.add(

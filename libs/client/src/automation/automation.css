@@ -143,7 +143,7 @@
 .prefs .schedule-form select {
   height: 34px;
 }
-.prefs .schedule-form :is(input, select, textarea) {
+.prefs .schedule-form :is(input:not([type="checkbox"]), select, textarea) {
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -153,6 +153,16 @@
   border-radius: 7px;
   font: inherit;
   padding: 8px 10px;
+}
+.schedule-form summary {
+  cursor: pointer;
+}
+.schedule-form details[open] > * + * {
+  margin-top: 10px;
+}
+.schedule-form label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
 }
 .schedule-form textarea {
   resize: vertical;

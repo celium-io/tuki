@@ -657,8 +657,28 @@ impl Data {
             .map(|(folder, thread)| (folder.clone(), json!(thread.meta)));
         match change {
             Change::Archive(archived) => {
+                let mut pauses = vec![];
+                if archived {
+                    for task in self.schedules.values() {
+                        if task.enabled
+                            && task
+                                .spec
+                                .thread_id
+                                .as_ref()
+                                .is_some_and(|id| ids.contains(id))
+                        {
+                            let mut paused = task.clone();
+                            crate::runtime::schedules::pause_task(
+                                &mut paused,
+                                "The scheduled thread was archived.",
+                            );
+                            pauses.push(paused);
+                        }
+                    }
+                }
                 store
                     .run(ArchiveThreads {
+                        schedules: pauses.iter().map(|task| json!(task)).collect(),
                         ids: ids.iter().cloned().collect(),
                         boards,
                         owner: id.to_owned(),
@@ -666,6 +686,9 @@ impl Data {
                         replacement,
                     })
                     .await?;
+                for task in pauses {
+                    self.schedules.insert(task.id.clone(), task);
+                }
                 for key in &ids {
                     let t = self.thread(key)?;
                     t.disconnect();

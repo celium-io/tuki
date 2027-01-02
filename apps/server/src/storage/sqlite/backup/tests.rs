@@ -331,7 +331,7 @@ fn restore_preserves_queued_work_without_transferring_retry_authority() -> Resul
         "images":[]
     });
     source.execute(SaveConversation {
-        pull_wake: None,
+        claim: None,
         profile: vec![],
         fork: None,
         folder: None,
@@ -441,7 +441,7 @@ fn live_connection_token_in_user_text_blocks_publication() -> Result<()> {
     let mut thread = db.execute(Threads)?[0].take();
     thread["draft"] = json!("http://127.0.0.1/#private-token");
     db.execute(SaveConversation {
-        pull_wake: None,
+        claim: None,
         profile: vec![],
         fork: None,
         folder: None,

@@ -243,6 +243,7 @@ impl Thread {
     pub(super) fn pause_model_change(&mut self) {
         self.chat.applying = None;
         if self.scheduled_prompt() {
+            self.take_scheduled_turn();
             self.outbox_mut().queue.pop_front();
             self.chat.paused = !self.outbox.queue.is_empty();
             self.meta.fields["scheduleStatus"] = super::json!("failed");

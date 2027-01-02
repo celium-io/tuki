@@ -6,10 +6,17 @@ struct Wake<'a> {
     id: &'a str,
     children: Vec<String>,
     host: Option<&'a str>,
-    pull: Option<crate::storage::PullWake>,
+    claim: Option<crate::storage::DispatchClaim>,
 }
 
 impl Thread {
+    fn schedule_instructions(&self, prompt: &mut Prompt) {
+        if self.meta.fields["scheduledTurn"].is_string() && self.meta.fields["stopWhenDone"] == true
+        {
+            prompt.text.push_str("\n\nIf this recurring task is fully complete and no more runs are needed, reply with exactly {\"schedule\":\"done\"}. Otherwise report the result normally.");
+        }
+    }
+
     pub(in crate::runtime::conversations) fn side_context(&self, position: i64) -> Option<&str> {
         self.meta.fields["sideContext"].as_str().filter(|context| {
             !context.is_empty()
@@ -25,6 +32,7 @@ impl Thread {
         mut prompt: Prompt,
         position: i64,
     ) -> Prompt {
+        self.schedule_instructions(&mut prompt);
         if let Some(contract) = self.active_contract() {
             prompt.layout = None;
             prompt.text.push_str(&format!("\n\nTuki outputSchema: {}\nReturn only one JSON object matching this schema, at most 32000 UTF-8 bytes. No Markdown.",json!(contract)));
@@ -196,6 +204,7 @@ impl Thread {
         self.begin_work();
         self.clear_suggestions();
         let automated = self.owns_active_task(&queued.id)
+            || self.meta.fields["scheduledTurn"].is_string()
             || self.meta.fields["scheduleStatus"] == "running"
             || self.running_workflow();
         self.chat.start_turn(automated);
@@ -240,7 +249,7 @@ impl Thread {
                 id,
                 children,
                 host,
-                pull: None,
+                claim: None,
             }),
             text,
         )
@@ -260,9 +269,49 @@ impl Thread {
                 id: &id,
                 children: vec![],
                 host: None,
-                pull: Some(pull),
+                claim: Some(crate::storage::DispatchClaim::Pull(pull)),
             }),
             text,
+        )
+        .await
+    }
+
+    pub(in crate::runtime) fn accepts_schedule(&self) -> bool {
+        self.check_task_idle().is_ok()
+            && !self.schedule_active()
+            && !self.checkout_pending()
+            && !self.checking_defaults()
+            && self.chat.model_error.is_none()
+            && !self.pending_handoff()
+            && self.chat.editing.is_none()
+            && self.chat.pending_settings == 0
+            && self.chat.default_error.is_none()
+            && !self.awaiting_initial_access()
+            && self.chat.pending_mode.is_none()
+            && self.outbox.steering_id.is_none()
+            && self.meta.fields["quotaPause"].is_null()
+            && self.meta.fields["resumeId"].is_null()
+            && self.meta.fields["agentFailure"].is_null()
+            && self.meta.fields["turnFailed"] != true
+    }
+
+    pub(in crate::runtime) async fn scheduled_turn(
+        &mut self,
+        store: &Store,
+        task: &tuki_protocol::ScheduledTask,
+    ) -> Result<()> {
+        if self.chat.status != ThreadStatus::Ready || !self.accepts_schedule() {
+            return Err("Waiting for this conversation to be ready.".into());
+        }
+        self.dispatch_saved(
+            store,
+            Some(Wake {
+                id: &task.revision,
+                children: vec![],
+                host: None,
+                claim: Some(crate::storage::DispatchClaim::Schedule(json!(task))),
+            }),
+            task.spec.prompt.clone(),
         )
         .await
     }
@@ -326,19 +375,29 @@ impl Thread {
             revision: None,
             prompt,
         };
-        self.record_dispatch(&queued, history.is_some(), wake);
+        let scheduled = match notification.as_ref().and_then(|w| w.claim.as_ref()) {
+            Some(crate::storage::DispatchClaim::Schedule(task)) => {
+                self.meta.fields["scheduledTurn"] = task["revision"].clone();
+                self.meta.fields["stopWhenDone"] = json!(task["spec"]["stopWhenDone"] == true);
+                true
+            }
+            _ => false,
+        };
+        self.record_dispatch(&queued, history.is_some(), wake.filter(|_| !scheduled));
         self.chat.start_turn(true);
-        let mut budget = None;
+        let mut claim = None;
         if let Some(Wake {
             children,
             host,
-            pull,
+            claim: dispatch,
             ..
         }) = notification
         {
-            budget = pull;
+            claim = dispatch;
             let entry = &mut self.entries.last_mut().expect("recorded wake").fields;
-            entry["wakeChildren"] = json!(children);
+            if !scheduled {
+                entry["wakeChildren"] = json!(children);
+            }
             if let Some(host) = host {
                 entry["wakeHost"] = json!(host);
             }
@@ -348,8 +407,8 @@ impl Thread {
                 .expect("recorded continuation")
                 .fields["continuation"] = json!(true);
         }
-        let result = if let Some(pull) = budget {
-            self.save_snapshot(store, json!(self.meta), None, None, None, Some(pull))
+        let result = if let Some(claim) = claim {
+            self.save_snapshot(store, json!(self.meta), None, None, None, Some(claim))
                 .await
         } else {
             self.save(store).await
@@ -362,8 +421,10 @@ impl Thread {
             self.chat.finish_work();
             return Err(error);
         }
+        let mut prompt = queued.prompt;
+        self.schedule_instructions(&mut prompt);
         slot.send(Input::Prompt {
-            prompt: queued.prompt,
+            prompt,
             position,
             history,
             retry: None,

@@ -1,6 +1,6 @@
 ---
 title: "Scheduled tasks"
-description: "Run a prompt once or on a schedule, each time in a new conversation."
+description: "Run a prompt once or on a schedule in a new or existing conversation."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
@@ -9,46 +9,51 @@ Turn on **Scheduled tasks** in [**Settings → Lab**](/guides/settings#try-exper
 
 ## Create a task
 
-1. Choose **Scheduled tasks → New task**. Name it, then pick a [project](/guides/projects), an agent and a model.
+1. Choose **Scheduled tasks → New task**. Name it. For **New thread each run**, pick a [project](/guides/projects), agent and model.
 2. Write a prompt that works on its own, such as “Review yesterday’s commits for missing tests. Don’t change any files.”
 3. Under **Repeat**, choose **Once**, **On selected days** or **At an interval**. Check the time zone.
-4. Choose **Create task** and check **Next**.
+4. For recurring tasks, open **When to stop** to set a run limit, end date or let the agent report completion. **Run now** counts toward the limit.
+5. Choose **Create task** and check **Next**.
 
-<GuideShot src="/images/schedule.png" width={1382} height={1278} alt="On selected days is active for a code review at 9 AM every Monday through Friday." />
+<GuideShot src="/images/schedule.png" width={1382} height={1484} alt="On selected days is active for a code review at 9 AM every Monday through Friday." />
 
-If **Project** says **(unavailable)**, your draft stays open. For a new task, you can pick another project. To use a worktree that disappeared from the list, [start a thread in it](/guides/worktrees#use-an-existing-checkout).
+If a project is unavailable, your draft stays open. Pick another project or [reopen the worktree](/guides/worktrees#use-an-existing-checkout).
 
-Keep [Tuki running](/desktop-and-web). If it was closed, each task’s missed runs become one when you reopen it.
+Keep [Tuki running](/desktop-and-web). After a restart, each task runs once for all missed times.
 
 For several steps or a checkpoint you approve, use a [workflow](/guides/workflows).
 
-If an agent creates a task, the notice above chat lets you **Pause** future runs or **Delete** the task. **Dismiss** leaves the schedule running. Under **Scheduled tasks**, follow **Created by** to open the original thread while it’s available.
+## Continue a conversation
+
+After sending a message, choose **Thread menu → Schedule in this thread** or **Remind me** for a one-time prompt. Check the thread title before saving.
+
+Runs use the thread’s model and permissions. They wait for approvals and queued messages, leaving your draft untouched. Archiving pauses the task. After restoring the thread, choose **Resume**.
 
 ## Check a run
 
-Expand the task in the sidebar to see its runs. **Needs approval** opens the one waiting for you, and can hold up the next run. **Run now** adds an extra run.
+Expand a task in the sidebar for separate runs. For **Continue this thread**, review replies in that conversation. **Needs approval** opens a pending request.
 
-If a run fails because its model isn’t available, the prompt was never sent. Edit the task and pick another model.
+If the agent can’t confirm the model, the run fails before sending the prompt. Edit the task to choose another model.
 
 ## Wait for a free place
 
-Scheduled tasks and the agents of automatic [workflows](/guides/workflows) share four places. A task without room shows **Waiting to start**. A workflow shows **Waiting for a free place**.
+Tasks and [workflow](/guides/workflows) agents share four places. **Waiting to start** and **Waiting for a free place** mean all available places are taken or reserved.
 
-- Work starts in the order it was due. A later workflow step joins the line when the one before it finishes.
-- A workflow step starts when all its agents fit. With more than four, it waits until no other automatic work runs.
-- **Run now** starts right away but still uses places. An agent that waits for your approval doesn’t.
+- Work starts in due order. Each workflow step joins the queue after the previous one finishes.
+- All agents in a step start together. Steps with more than four wait for all places.
+- **Run now** adds a run and uses a place. Waiting for approval frees it. After reconnecting, try **Run now** again.
 
-If nothing moves, stop the task or agent that hangs. **Waiting for** and an agent’s name means that agent is off or missing. [Set it up](/agents/setup) and the work starts by itself.
+If an agent is missing, [set it up](/agents/setup). The task starts automatically.
 
 ## Change or stop a task
 
-- **Edit** changes the prompt, agent, model or timing. For a different project, create a new task.
-- **Pause** holds future runs until you choose **Resume**. If a one-time task’s date has passed, choose **Edit** and set a new time first.
+- **Edit** changes prompts, timing, stop conditions and, for new threads, agent and model. Create a new task to change projects or conversations.
+- **Pause** stops future runs until **Resume**. Reschedule expired one-time tasks first.
 - **Delete** removes the schedule and keeps the conversations.
 - To stop a run, open its thread and choose **Stop**.
 
-If someone else changed the task while you were editing, choose **Review current version** and compare. **Use my edits for the next save** replaces theirs.
+Compare conflicts with **Review current version**. **Use my edits for the next save** replaces the other person’s changes.
 
-Turning off **Scheduled tasks** in **Lab** pauses every task. Runs in progress continue. After you turn it back on, choose **Resume** for each one.
+Turning off **Scheduled tasks** pauses future runs. After turning it back on, resume each task individually.
 
-Agents with [workspace access](/agents/tools) can create and change tasks. **Turning off an agent’s access leaves its tasks running**, so pause those yourself.
+Agents with [workspace access](/agents/tools) can schedule new threads. Choose **Created by** for the original chat. **Dismiss** hides the notice. **Revoking access leaves tasks running**, so pause or delete them separately.

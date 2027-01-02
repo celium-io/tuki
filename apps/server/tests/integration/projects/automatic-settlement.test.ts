@@ -168,6 +168,34 @@ test("idle days use host time and leave new drafts and dirty checkouts active", 
   const changed = await create(dirty.path, "");
   const draft = await create(clean.path, "Still working");
   const idle = await create(clean.path, "");
+  const reminder = await create(clean.path, "");
+  await request({ type: "preferences", changes: { labScheduledTasks: true } });
+  const viewer = await connect(reminder);
+  const target = thread(viewer, reminder);
+  await target.act({ type: "selectThread" });
+  await target.act({ type: "submit", text: "Review notes" });
+  await t.waitFor(
+    () =>
+      assert.ok(
+        viewer.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) => e.type === "agent" && e.text === "Received: Review notes",
+          ),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  await request({
+    type: "createSchedule",
+    spec: {
+      name: "Check back",
+      prompt: "Review again",
+      root: clean.path,
+      threadId: reminder,
+      provider: "claude",
+      timing: { type: "once", at: Date.now() + 86400000 },
+    },
+  });
   await request({ type: "preferences", changes: { settleIdleDays: 2 } });
   await assert.rejects(
     request({ type: "preferences", changes: { settleIdleDays: 3651 } }),
@@ -185,6 +213,7 @@ test("idle days use host time and leave new drafts and dirty checkouts active", 
     age.run(start - 3, resumed);
     age.run(start - 2, changed);
     age.run(start - 1, draft);
+    age.run(start - 4, reminder);
     age.run(start, idle);
   });
   await t.waitFor(
@@ -194,6 +223,10 @@ test("idle days use host time and leave new drafts and dirty checkouts active", 
   );
   const rows = (await connect()).views[0].threads;
   assert.equal(rows[idle]?.organization?.type, "settled");
+  assert.ok(
+    rows[reminder] && !rows[reminder].organization,
+    "A pending reminder must keep its conversation active",
+  );
   assert.ok(rows[resumed] && !rows[resumed].organization);
   assert.ok(!rows[changed]?.organization);
   assert.ok(!rows[draft]?.organization);

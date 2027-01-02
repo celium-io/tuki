@@ -4,7 +4,13 @@ import { editorDrafts, useDiscard } from "../../host/editorDrafts";
 import { ArrowUpRight, CalendarClock, Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import type { ScheduledTask, ScheduleSpec, WorkspaceCommand } from "@tuki/protocol";
 import { useAgents, useMissingAgents, useProviderName } from "../../agents/agents";
-import { dateLabel, defaultTiming, timingDescription, TimingFields } from "../timing/TimingFields";
+import {
+  dateInput,
+  dateLabel,
+  defaultTiming,
+  timingDescription,
+  TimingFields,
+} from "../timing/TimingFields";
 import { useDueRefresh } from "../timing/useDueRefresh";
 import type { Thread } from "../../model/model";
 import { useChats, useChatActions } from "../../chat/store";
@@ -20,6 +26,7 @@ import { useHost } from "../../host/host";
 type TaskDraft = { task?: ScheduledTask; initial: ScheduleSpec; spec: ScheduleSpec };
 const useTaskDraft = editorDrafts<TaskDraft>();
 type EditorProps = {
+  start?: { thread: Thread; once: boolean };
   task?: ScheduledTask;
   root: string;
   pending: boolean;
@@ -27,7 +34,7 @@ type EditorProps = {
   save: (command: WorkspaceCommand) => void;
 };
 
-function Editor({ task, root, pending, cancel, save }: EditorProps) {
+function Editor({ task, root, pending, cancel, save, start }: EditorProps) {
   const preferredProvider = useProjectProvider();
   const projectLabel = useProjectLabel();
   const projects = useProjectChoices();
@@ -38,13 +45,28 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
       saved?.initial ??
       task?.spec ?? {
         root,
-        name: "",
+        name: start?.once ? "Reminder" : "",
         prompt: "",
-        provider: preferredProvider(root),
-        timing: defaultTiming("weekly"),
+        threadId: start?.thread.id,
+        provider: start?.thread.provider ?? preferredProvider(root),
+        timing: defaultTiming(start?.once ? "once" : "weekly"),
       },
   );
   const spec = saved?.spec ?? initial;
+  const target = useChats((s) => s.threads[spec.threadId ?? s.selected]);
+  const hasMessages = useChats(
+    (s) =>
+      !!target?.hasLocalTurn ||
+      !!(target && s.chats[target.id]?.entries.some((e) => e.type === "user")),
+  );
+  const canContinue =
+    target &&
+    !target.archived &&
+    !target.sideChat &&
+    !target.scheduleId &&
+    !target.workflowRunId &&
+    target.workspace === spec.root &&
+    hasMessages;
   function set(next: ScheduleSpec) {
     write(
       JSON.stringify(next) === JSON.stringify(initial) ? undefined : { task, initial, spec: next },
@@ -74,6 +96,7 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
   const available = projects.includes(spec.root);
   const valid =
     available &&
+    (!spec.threadId || (canContinue && target.provider === spec.provider)) &&
     spec.prompt.trim() &&
     spec.name.trim() &&
     agent &&
@@ -118,11 +141,33 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
           onChange={(e) => set({ ...spec, name: e.target.value })}
         />
       </label>
+      <label>
+        Conversation
+        <select
+          disabled={!!task}
+          value={spec.threadId ?? ""}
+          onChange={(e) =>
+            set({
+              ...spec,
+              threadId: e.target.value || undefined,
+              provider: e.target.value && target ? target.provider : spec.provider,
+              model: undefined,
+            })
+          }
+        >
+          <option value="">New thread each run</option>
+          {(canContinue || spec.threadId) && (
+            <option value={spec.threadId ?? target?.id}>
+              Continue this thread · {target?.title ?? "Unavailable"}
+            </option>
+          )}
+        </select>
+      </label>
       <div className="schedule-pair">
         <label>
           Project
           <select
-            disabled={!!task}
+            disabled={!!task || !!spec.threadId}
             value={spec.root}
             onChange={(e) =>
               set({
@@ -149,6 +194,7 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
           Agent
           <select
             value={spec.provider}
+            disabled={!!spec.threadId}
             onChange={(e) => set({ ...spec, provider: e.target.value, model: undefined })}
           >
             {!enabled.some((a) => a.id === spec.provider) && (
@@ -164,23 +210,25 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
           </select>
         </label>
       </div>
-      <label>
-        Model
-        <select
-          value={spec.model ?? ""}
-          onChange={(e) => set({ ...spec, model: e.target.value || undefined })}
-        >
-          <option value="">Agent default</option>
-          {spec.model && !models.some((m) => m.id === spec.model) && (
-            <option value={spec.model}>{spec.model} (saved)</option>
-          )}
-          {models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!spec.threadId && (
+        <label>
+          Model
+          <select
+            value={spec.model ?? ""}
+            onChange={(e) => set({ ...spec, model: e.target.value || undefined })}
+          >
+            <option value="">Agent default</option>
+            {spec.model && !models.some((m) => m.id === spec.model) && (
+              <option value={spec.model}>{spec.model} (saved)</option>
+            )}
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Prompt
         <textarea
@@ -192,9 +240,64 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
           onChange={(e) => set({ ...spec, prompt: e.target.value })}
         />
       </label>
-      <TimingFields value={spec.timing} onChange={(timing) => set({ ...spec, timing })} />
+      <TimingFields
+        value={spec.timing}
+        onChange={(timing) =>
+          set({
+            ...spec,
+            timing,
+            ...(timing.type === "once"
+              ? { maxRuns: undefined, endAt: undefined, stopWhenDone: undefined }
+              : {}),
+          })
+        }
+      />
+      {spec.timing.type !== "once" && (
+        <details open={!!initial.maxRuns || !!initial.endAt || !!initial.stopWhenDone}>
+          <summary>When to stop</summary>
+          <div className="schedule-pair">
+            <label>
+              After this many runs
+              <input
+                type="number"
+                min={1}
+                max={4294967295}
+                placeholder="No limit"
+                value={spec.maxRuns ?? ""}
+                onChange={(e) =>
+                  set({ ...spec, maxRuns: e.target.value ? Number(e.target.value) : undefined })
+                }
+              />
+            </label>
+            <label>
+              End date and time
+              <input
+                type="datetime-local"
+                value={spec.endAt ? dateInput(spec.endAt) : ""}
+                onChange={(e) =>
+                  set({
+                    ...spec,
+                    endAt: e.target.value ? new Date(e.target.value).getTime() : undefined,
+                  })
+                }
+              />
+            </label>
+          </div>
+          <label>
+            <input
+              type="checkbox"
+              checked={!!spec.stopWhenDone}
+              onChange={(e) => set({ ...spec, stopWhenDone: e.target.checked || undefined })}
+            />
+            Stop when the agent reports the task is done
+          </label>
+        </details>
+      )}
       <p>
-        Each run starts a new thread with the agent’s usual permissions and may use account credits.
+        {spec.threadId
+          ? "Runs wait for your messages and use the thread’s current model and permissions. Your draft stays in place."
+          : "Each run starts a new thread with the agent’s usual permissions."}{" "}
+        Runs may use account credits.
         {task && !task.enabled ? " This task stays paused until you resume it." : ""}
       </p>
       {current &&
@@ -213,6 +316,19 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
                   {timingDescription(review.spec.timing)} &middot;{" "}
                   {review.enabled ? "Enabled" : "Paused"}
                 </p>
+                {review.spec.timing.type !== "once" && (
+                  <p>
+                    {review.spec.maxRuns ? "Run limit: " + review.spec.maxRuns : "No run limit"}
+                    {" · "}
+                    {review.spec.endAt
+                      ? "Ends " + new Date(review.spec.endAt).toLocaleString()
+                      : "No end date"}
+                    {" · "}
+                    {review.spec.stopWhenDone
+                      ? "Stop on agent completion"
+                      : "Keep running after agent completion"}
+                  </p>
+                )}
                 <button
                   type="button"
                   className="soft-btn"
@@ -221,6 +337,19 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
                     (current.editRevision ?? current.revision)
                   }
                   onClick={() => {
+                    // Keep newer limits when this editor only changed other fields.
+                    if (spec.timing.type !== "once") {
+                      set({
+                        ...spec,
+                        maxRuns:
+                          spec.maxRuns === base.spec.maxRuns ? review.spec.maxRuns : spec.maxRuns,
+                        endAt: spec.endAt === base.spec.endAt ? review.spec.endAt : spec.endAt,
+                        stopWhenDone:
+                          spec.stopWhenDone === base.spec.stopWhenDone
+                            ? review.spec.stopWhenDone
+                            : spec.stopWhenDone,
+                      });
+                    }
                     setBase(review);
                     setReview(undefined);
                   }}
@@ -245,8 +374,10 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
 
 export function Schedules({
   onClose,
+  start,
   request,
 }: {
+  start?: EditorProps["start"];
   onClose: () => void;
   request?: (command: WorkspaceCommand) => Promise<void>;
 }) {
@@ -256,9 +387,12 @@ export function Schedules({
   const tasks = useChats((s) => s.schedules);
   const threads = useChats((s) => s.threads);
   const [saved, write] = useTaskDraft("editor");
-  const [edit, setEdit] = useState<Pick<EditorProps, "root" | "task"> | undefined>(
-    () => saved && { task: saved.task, root: saved.initial.root },
+  const [edit, setEdit] = useState<Pick<EditorProps, "root" | "task" | "start"> | undefined>(() =>
+    saved
+      ? { task: saved.task, root: saved.initial.root }
+      : start && { root: start.thread.workspace, start },
   );
+  const [resumingDraft] = useState(!!saved && !!start);
   const [deleting, setDeleting] = useState<string>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -323,10 +457,17 @@ export function Schedules({
           </button>
         )}
       </div>
+      {resumingDraft && saved && edit && !edit.start && (
+        <p role="status">
+          You have an unfinished task. Save or discard it before starting a new one from the thread
+          menu.
+        </p>
+      )}
       {edit ? (
         <Editor
           key={edit.task?.id ?? "new"}
           root={edit.root}
+          start={edit.start}
           task={edit.task}
           pending={pending}
           cancel={clear}
@@ -346,7 +487,12 @@ export function Schedules({
               const { id, revision, enabled, spec } = task;
               const last = task.lastThreadId ? threads[task.lastThreadId] : undefined;
               const earlier = priorRuns.get(id)?.filter((run) => run.id !== last?.id);
-              const active = !!(last?.busy || last?.waiting);
+              const target = spec.threadId ? threads[spec.threadId] : last;
+              const active = !!(target?.busy || target?.waiting);
+              const blocked =
+                (spec.maxRuns !== undefined && (task.runCount ?? 0) >= spec.maxRuns) ||
+                (spec.endAt !== undefined && spec.endAt <= now) ||
+                (!!spec.threadId && (!target || target.archived));
               const missing = missingAgents([spec.provider]);
               const finished =
                 spec.timing.type === "once" &&
@@ -380,6 +526,17 @@ export function Schedules({
                       </small>
                     )}
                     <p dir="auto">{spec.prompt}</p>
+                    {spec.threadId && (
+                      <small>
+                        Continue in {threads[spec.threadId]?.title ?? "unavailable thread"}
+                      </small>
+                    )}
+                    {spec.maxRuns && (
+                      <small>
+                        {task.runCount ?? 0} of {spec.maxRuns} runs
+                      </small>
+                    )}
+                    {task.pauseReason && <small>{task.pauseReason}</small>}
                     <small>{timingDescription(spec.timing)}</small>
                   </div>
                   <div className="schedule-state">
@@ -442,7 +599,7 @@ export function Schedules({
                     <div className="schedule-buttons">
                       <button
                         className="soft-btn"
-                        disabled={pending || active}
+                        disabled={pending || active || blocked}
                         onClick={() => submit({ type: "runSchedule", id, revision })}
                       >
                         <Play />
@@ -450,7 +607,7 @@ export function Schedules({
                       </button>
                       {!finished && (
                         <button
-                          disabled={pending}
+                          disabled={pending || (!enabled && blocked)}
                           onClick={() =>
                             submit({ type: "setScheduleEnabled", id, revision, enabled: !enabled })
                           }

@@ -539,6 +539,25 @@ impl Thread {
                 self.chat.finish_work();
                 self.meta.fields["running"] = json!(false);
                 self.meta.fields["updated"] = json!(now());
+                if let Some((run, stop_when_done)) = self.take_scheduled_turn() {
+                    self.scheduled_background =
+                        self.meta.fields["scheduleId"].is_null() && self.unfinished_entries();
+                    if normal
+                        && stop_when_done
+                        && self
+                            .entries
+                            .iter()
+                            .rev()
+                            .take_while(|entry| entry.fields["type"] != "user")
+                            .find(|entry| entry.fields["type"] == "agent")
+                            .and_then(|entry| entry.fields["text"].as_str())
+                            .filter(|text| text.len() < 128)
+                            .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                            .is_some_and(|reply| reply == json!({"schedule":"done"}))
+                    {
+                        self.meta.fields["completedSchedule"] = json!(run);
+                    }
+                }
                 if self.meta.fields["scheduleStatus"] == "running" {
                     self.release_after_run = true;
                     self.meta.fields["scheduleStatus"] = json!(if failed {
@@ -621,6 +640,9 @@ impl Thread {
                 request_id: None, ..
             } => {}
             _ => self.record_content(project(&event), false, Some(&event)),
+        }
+        if self.scheduled_background && !self.unfinished_entries() {
+            self.scheduled_background = false;
         }
         if self.release_after_run
             && !self.schedule_active()

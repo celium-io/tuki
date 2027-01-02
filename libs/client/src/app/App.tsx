@@ -67,7 +67,13 @@ import { primaryRoot, useFolder } from "../chat/state";
 import { FolderDialog } from "../projects/FolderDialog";
 import { ProjectDialog } from "../projects/ProjectDialog";
 import { busy, useChats, useChatActions } from "../chat/store";
-import { Sidebar, organizationActions, OrganizationItems, renderActions } from "./Sidebar";
+import {
+  Sidebar,
+  organizationActions,
+  OrganizationItems,
+  renderActions,
+  type ThreadEdit,
+} from "./Sidebar";
 import { actionList, workspaceCommands } from "./commands";
 import { useAttentionCount } from "./AttentionList";
 import { nextWaiting } from "../model/attention";
@@ -184,7 +190,7 @@ function SidebarToggle({ visible, toggle }: { visible: boolean; toggle: () => vo
 
 type ThreadStart = {
   thread: Thread;
-  action: "worktrees" | "side" | "fork" | "continue";
+  action: "worktrees" | "side" | "fork" | "continue" | "schedule" | "remind";
   provider?: string;
 };
 
@@ -448,7 +454,12 @@ function ConnectedWorkspace({
 
   const [finding, setFinding] = useState<string>();
   const [start, setStart] = useState<ThreadStart>();
-  const startFromPalette = useCallback(
+  const schedulesEnabled = usePreferences((s) => s.labScheduledTasks);
+  const [schedule, setSchedule] = useState<{ thread: Thread; once: boolean }>();
+  useEffect(() => {
+    if (view?.id !== "schedules") setSchedule(undefined);
+  }, [view?.id]);
+  const startThreadAction = useCallback(
     (next: ThreadStart) => {
       // Recheck the selection before starting work after a thread switch.
       void selectThread(next.thread.id, () => setStart(next));
@@ -469,6 +480,13 @@ function ConnectedWorkspace({
     )
       return;
     switch (start.action) {
+      case "schedule":
+      case "remind":
+        if (schedulesEnabled && manageHost) {
+          setSchedule({ thread, once: start.action === "remind" });
+          navigate("schedules");
+        }
+        break;
       case "worktrees":
         setWorktrees(true);
         break;
@@ -482,7 +500,17 @@ function ConnectedWorkspace({
         continueThread(chosen, start.provider);
         break;
     }
-  }, [start, thread, setWorktrees, panel.create, forkThread, continueThread]);
+  }, [
+    start,
+    thread,
+    setWorktrees,
+    panel.create,
+    forkThread,
+    continueThread,
+    navigate,
+    schedulesEnabled,
+    manageHost,
+  ]);
   const [folded, setFolded] = useState<string[]>([]);
   const folds = useMemo(() => [folded, setFolded] as const, [folded]);
   const [sidebar, setSidebar] = useState(true);
@@ -521,6 +549,18 @@ function ConnectedWorkspace({
     setPalette("commands");
   };
   const [selection, setSelection] = useState<Selection>();
+  const editThread = useCallback(
+    (edit: ThreadEdit) => {
+      if (edit.type !== "schedule") {
+        setSelection(edit);
+        return;
+      }
+      // Leave any open task editor before opening the requested conversation.
+      showChat();
+      startThreadAction({ thread: edit.thread, action: edit.once ? "remind" : "schedule" });
+    },
+    [showChat, startThreadAction],
+  );
   const [remoteThread, setRemoteThread] = useState<string>();
   const execution = useChats(
     (s) => s.hosts?.execution && [...s.hosts.linked.values()].some((row) => row.control),
@@ -766,24 +806,24 @@ function ConnectedWorkspace({
       });
     if (!palette) return actions;
     if (!thread.archived && !thread.sideChat) {
-      add("New side chat", MessagesSquare, () => startFromPalette({ thread, action: "side" }), {
+      add("New side chat", MessagesSquare, () => startThreadAction({ thread, action: "side" }), {
         key: bindings.sideChat,
       });
       if (manageHost && !scratch)
-        add("Git worktrees", GitBranch, () => startFromPalette({ thread, action: "worktrees" }));
+        add("Git worktrees", GitBranch, () => startThreadAction({ thread, action: "worktrees" }));
       if (manageHost && thread.canFork)
-        add("Fork agent session", GitFork, () => startFromPalette({ thread, action: "fork" }), {
+        add("Fork agent session", GitFork, () => startThreadAction({ thread, action: "fork" }), {
           disabled: thread.busy,
         });
       if (thread.hasLocalTurn || chat.entries.some((e) => e.type === "user"))
         for (const agent of agents) {
           if (agent.enabled && agent.id !== thread.provider)
             add("Continue with " + agent.name, GitFork, () =>
-              startFromPalette({ thread, action: "continue", provider: agent.id }),
+              startThreadAction({ thread, action: "continue", provider: agent.id }),
             );
         }
       add("Continue in new thread", GitFork, () =>
-        startFromPalette({ thread, action: "continue" }),
+        startThreadAction({ thread, action: "continue" }),
       );
     }
     if (parent)
@@ -990,7 +1030,7 @@ function ConnectedWorkspace({
                 onSearch={openSidebarSearch}
                 onProjectSettings={manageHost ? openProjectSettings : undefined}
                 onPage={navigate}
-                onEdit={setSelection}
+                onEdit={editThread}
               />
             </Panel>
           )}
@@ -1075,7 +1115,7 @@ function ConnectedWorkspace({
                             {view.id === "workflows" ? (
                               <Workflows onClose={showChat} focus={navigation.gate} />
                             ) : (
-                              <Schedules onClose={showChat} />
+                              <Schedules onClose={showChat} start={schedule} />
                             )}
                           </Suspense>
                         </div>
@@ -1111,7 +1151,7 @@ function ConnectedWorkspace({
                         >
                           {threadMenuOpen && renderActions(threadActions(false))}
                           {threadMenuOpen && !thread.transient && (
-                            <OrganizationItems thread={thread} onEdit={setSelection} />
+                            <OrganizationItems thread={thread} onEdit={editThread} />
                           )}
                         </Menu.Content>
                       </Menu.Portal>
@@ -1347,7 +1387,14 @@ function ConnectedWorkspace({
             host,
             threadActions: [
               ...threadActions(true),
-              ...organizationActions(host, thread, setSelection, disconnected, true).flat(),
+              ...organizationActions(
+                host,
+                thread,
+                editThread,
+                disconnected,
+                schedulesEnabled,
+                true,
+              ).flat(),
             ],
             agents,
             navigation,
