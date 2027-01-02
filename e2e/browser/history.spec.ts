@@ -19,6 +19,11 @@ for (const mode of ["native", "headless"]) {
       const requests: string[] = [];
       const server = createServer((request, response) => {
         requests.push(request.url!);
+        if (request.url === "/start") {
+          response.writeHead(302, { location: "/flowers?filter=blue#top" });
+          response.end();
+          return;
+        }
         response.writeHead(200, { "content-type": "text/html" });
         response.end("<title>Wildflowers</title><a href='/map'>Map</a>");
       });
@@ -28,7 +33,9 @@ for (const mode of ["native", "headless"]) {
         const page = await workspace.open(peer, env);
         await page.keyboard.press("Control+Shift+b");
         const input = page.getByLabel("Browser address");
-        await input.fill(url + "?filter=blue#top");
+        await input.fill(
+          mode === "headless" ? new URL("/start", url).href : url + "?filter=blue#top",
+        );
         await input.press("Enter");
         const tab = page.getByRole("tab", { name: /Wildflowers/ });
         await expect(tab).toBeVisible();
