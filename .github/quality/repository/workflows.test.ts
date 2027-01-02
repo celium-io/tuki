@@ -788,11 +788,16 @@ test("ordinary PR workers share slots by shard while queue builds and trusted tr
     assert.ok(!Object.hasOwn(jobs[name], "concurrency"));
 });
 
-test("main push matrices leave slots for the queue without throttling merge groups", async () => {
+test("main pushes cap verification and mutations without throttling merge groups", async () => {
   const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
-  for (const job of [jobs.groups, jobs["mutation-cases"]]) {
-    assert.equal(job.strategy["max-parallel"], "${{ github.event_name == 'push' && 2 || 20 }}");
-  }
+  assert.equal(
+    jobs.groups.strategy["max-parallel"],
+    "${{ github.event_name == 'push' && 6 || 20 }}",
+  );
+  assert.equal(
+    jobs["mutation-cases"].strategy["max-parallel"],
+    "${{ github.event_name == 'push' && 5 || 20 }}",
+  );
 });
 
 test("workers stop failed PR and merge group runs while main and publication runs finish", async () => {
