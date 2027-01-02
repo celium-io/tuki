@@ -24,7 +24,7 @@ import { useStore } from "zustand";
 import { dictationReviews } from "../chat/dictationReview";
 import { useAgents, useProviderName } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
-import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Bookmark,
   Globe,
@@ -83,7 +83,7 @@ import { Tags } from "lucide-react";
 import { LabelDots } from "./Labels";
 import { ProjectSnoozeDialog, type ProjectTarget, type Selection } from "./ThreadDialog";
 import { snoozeOptions } from "./snooze";
-import { ThreadViews } from "./ThreadViews";
+import { ThreadProject, ThreadViews } from "./ThreadViews";
 import { useHost } from "../host/host";
 import { preserveNewFocus } from "./focusPrompt";
 import { DeviceNotifications } from "../preferences/DeviceNotifications";
@@ -113,6 +113,7 @@ interface SidebarProps {
 
 const ThreadItem = memo(function ThreadItem({
   thread,
+  project,
   sideCurrent,
   onSideChat,
   unavailable,
@@ -124,6 +125,7 @@ const ThreadItem = memo(function ThreadItem({
   onClose,
 }: {
   thread: Thread;
+  project?: { title: string; icon: ReactNode };
   sideCurrent?: boolean;
   onSideChat?: SidebarProps["onSideChat"];
   unavailable?: boolean;
@@ -149,6 +151,7 @@ const ThreadItem = memo(function ThreadItem({
   const canOpen = !side && !active && !t.archived && sameProject && onOpenBeside;
   const title = side ? (label ?? thread.title) : thread.title;
   const name = !side && label ? label + " · " + providerName(t.provider) : title;
+  const tooltip = identified ? providerName(t.provider) + " · " + title : title;
   const disconnected = useChats((s) => s.disconnected);
   const waiting = !disconnected && t.waiting;
   const working = t.busy;
@@ -174,7 +177,8 @@ const ThreadItem = memo(function ThreadItem({
       <button
         className="thread-name"
         aria-current={active ? (side ? "true" : "page") : undefined}
-        title={identified ? providerName(t.provider) + " · " + title : title}
+        title={project ? project.title + " · " + tooltip : tooltip}
+        aria-description={project?.title}
         onClick={(event) => {
           onClose?.();
           if (side && thread.parentId && onSideChat) onSideChat(thread.parentId, thread.id);
@@ -182,6 +186,7 @@ const ThreadItem = memo(function ThreadItem({
           else void selectThread(t.id);
         }}
       >
+        {project && <ThreadProject icon={project.icon} />}
         {Icon ? (
           <Icon
             aria-label={waiting ? "Needs attention" : failed(t) ? "Turn failed" : undefined}
@@ -189,7 +194,7 @@ const ThreadItem = memo(function ThreadItem({
             className={waiting ? "needs-review" : failed(t) ? "turn-failed" : working ? "spin" : ""}
           />
         ) : (
-          <AgentIcon provider={identified ? t.provider : undefined} />
+          !project && <AgentIcon provider={identified ? t.provider : undefined} />
         )}
         {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
         <span dir="auto">
@@ -219,7 +224,9 @@ const ThreadItem = memo(function ThreadItem({
         {t.organization?.type === "snoozed" ? (
           <WakeTime until={t.organization.until} />
         ) : (
-          !t.scheduleId && !t.workflowRunId && <RelativeTime timestamp={threadUpdated(t)} />
+          (project || (!t.scheduleId && !t.workflowRunId)) && (
+            <RelativeTime timestamp={threadUpdated(t)} />
+          )
         )}
       </button>
       <Menu.Root modal={false} open={menu} onOpenChange={setMenu}>
@@ -880,7 +887,8 @@ export const Sidebar = memo(function Sidebar({
     }
     if (lastSide.current === current) return;
     lastSide.current = current;
-    if (folded.includes(revealKey)) setFolded(folded.filter((key) => key !== revealKey));
+    if ((ownerSection === "active" || ownerSection === "archived") && folded.includes(revealKey))
+      setFolded(folded.filter((key) => key !== revealKey));
     if (ownerSection !== "active") setExpanded(ownerSection);
   }, [current, owner, ownerSection, revealKey, folded, setFolded]);
   const snoozed = Array.from(groups).reduce(
@@ -906,7 +914,32 @@ export const Sidebar = memo(function Sidebar({
   );
   if ((expanded === "snoozed" && !snoozed) || (expanded === "settled" && !settled))
     setExpanded(undefined);
+  function flatThread(t: Thread) {
+    const id = owners.get(t.workspace) ?? t.workspace;
+    const parent = groups.get(id);
+    const root = parent?.root ?? t.workspace;
+    return (
+      <ThreadItem
+        key={t.id}
+        thread={t}
+        project={{
+          title: parent?.title ?? projectLabel(root),
+          icon: symbol(t.workspace),
+        }}
+        unavailable={unavailable?.has(t.workspace) || unavailable?.has(root)}
+        depth={0}
+        label={t.sideChat ? labels.get(t.id) : undefined}
+        sideCurrent={t.sideChat ? t.id === current : undefined}
+        onSideChat={onSideChat}
+        onClose={onChat}
+        onEdit={onEdit}
+        onStart={onStart}
+        onOpenBeside={onOpenBeside}
+      />
+    );
+  }
   function projectList(group: string, label: string) {
+    const flat = group === "settled" || group === "snoozed";
     const grouped = group !== "active";
     return (
       <nav className="project-list" aria-label={label}>
@@ -926,7 +959,7 @@ export const Sidebar = memo(function Sidebar({
           />
         )}
         {Array.from(groups, ([id, { root, title, items }]) => {
-          const rows = items.filter((t) => section(t) === group);
+          const rows = flat ? [] : items.filter((t) => section(t) === group);
           const sleep = snoozes?.[id];
           const sleeping = sleep?.type === "snoozed";
           const showSleep = sleeping && group === "snoozed";
@@ -971,28 +1004,47 @@ export const Sidebar = memo(function Sidebar({
                   host.platform.capabilities.manageHost &&
                   contextActions(() => setProjectMenu(key), projectFocus))}
               >
-                <button
-                  title={root ?? "Each new thread gets its own folder"}
-                  aria-expanded={!closed}
-                  aria-description={attention ? attention + " need attention" : undefined}
-                  onClick={() =>
-                    setFolded(closed ? folded.filter((r) => r !== key) : [...folded, key])
-                  }
-                >
-                  <span className="project-label">
-                    <ChevronDown className={closed ? "fold" : ""} />
-                    {!root ? <Inbox /> : symbol(root)}
-                    <span dir="auto">{title}</span>
-                    {!grouped && sleep?.type === "woke" && (
-                      <small className="wake-label">Woke</small>
+                {showSleep && root ? (
+                  <div className="project-wake">
+                    <span className="project-label" title={title}>
+                      <ThreadProject icon={symbol(root)} />
+                      <span dir="auto">{title}</span>
+                    </span>
+                    <WakeTime until={sleep.until} />
+                    {revision && host.platform.capabilities.manageHost && (
+                      <button
+                        disabled={disconnected}
+                        onClick={wakeProject}
+                        aria-description={title}
+                      >
+                        Wake now
+                      </button>
                     )}
-                    {attention > 0 && (
-                      <b className="workflow-count" aria-hidden="true">
-                        {attention}
-                      </b>
-                    )}
-                  </span>
-                </button>
+                  </div>
+                ) : (
+                  <button
+                    title={root ?? "Each new thread gets its own folder"}
+                    aria-expanded={!closed}
+                    aria-description={attention ? attention + " need attention" : undefined}
+                    onClick={() =>
+                      setFolded(closed ? folded.filter((r) => r !== key) : [...folded, key])
+                    }
+                  >
+                    <span className="project-label">
+                      <ChevronDown className={closed ? "fold" : ""} />
+                      {!root ? <Inbox /> : symbol(root)}
+                      <span dir="auto">{title}</span>
+                      {!grouped && sleep?.type === "woke" && (
+                        <small className="wake-label">Woke</small>
+                      )}
+                      {attention > 0 && (
+                        <b className="workflow-count" aria-hidden="true">
+                          {attention}
+                        </b>
+                      )}
+                    </span>
+                  </button>
+                )}
                 {root && host.platform.capabilities.manageHost && (
                   <Menu.Root
                     modal={false}
@@ -1086,48 +1138,50 @@ export const Sidebar = memo(function Sidebar({
                   <IconButton icon={Plus} title={"New thread in " + title} run={startThread} />
                 )}
               </div>
-              {showSleep && (
-                <div className="project-wake">
-                  <WakeTime until={sleep.until} />
-                  {revision && host.platform.capabilities.manageHost && (
-                    <button disabled={disconnected} onClick={wakeProject}>
-                      Wake now
-                    </button>
-                  )}
-                </div>
-              )}
               {root && unavailable?.has(root) && (
                 <small className="folder-warning" title={root}>
                   <FolderX aria-hidden="true" />
                   Folder unavailable
                 </small>
               )}
-              <DisclosureBody open={!closed}>
-                {automationHistory(
-                  nestedThreads(rows),
-                  index,
-                  grouped ? undefined : projectFlows.get(id),
-                ).map((item) =>
-                  "runs" in item ? (
-                    <RunHistory
-                      key={item.key}
-                      history={item}
-                      sideChats={children}
-                      gates={gates}
-                      selected={
-                        sideChatParent(threads, threads[selectedThread])?.id ?? selectedThread
-                      }
-                      activeSide={current}
-                      render={renderRow}
-                    />
-                  ) : (
-                    renderRow(item)
-                  ),
-                )}
-              </DisclosureBody>
+              {!flat && (
+                <DisclosureBody open={!closed}>
+                  {automationHistory(
+                    nestedThreads(rows),
+                    index,
+                    grouped ? undefined : projectFlows.get(id),
+                  ).map((item) =>
+                    "runs" in item ? (
+                      <RunHistory
+                        key={item.key}
+                        history={item}
+                        sideChats={children}
+                        gates={gates}
+                        selected={
+                          sideChatParent(threads, threads[selectedThread])?.id ?? selectedThread
+                        }
+                        activeSide={current}
+                        render={renderRow}
+                      />
+                    ) : (
+                      renderRow(item)
+                    ),
+                  )}
+                </DisclosureBody>
+              )}
             </section>
           );
         })}
+        {flat &&
+          list.map(
+            (t) =>
+              section(t) === group && (
+                <Fragment key={t.id}>
+                  {flatThread(t)}
+                  {children.get(t.id)?.map(flatThread)}
+                </Fragment>
+              ),
+          )}
         {!grouped && <LinkedProjects />}
         {group === "archived" && !list.some((t) => t.archived) && (
           <p className="empty-hint">No archived threads</p>
@@ -1218,7 +1272,7 @@ export const Sidebar = memo(function Sidebar({
         ).map(([key, label, count]) =>
           count > 0 || expanded === key ? (
             <DisclosureBody key={key} open={expanded === key}>
-              {projectList(key, label)}
+              {() => projectList(key, label)}
             </DisclosureBody>
           ) : null,
         )}

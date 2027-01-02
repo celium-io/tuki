@@ -589,6 +589,7 @@ pub enum WorkspaceCommand {
         revision: String,
     },
     CleanAgentFiles,
+    UsageLimits,
     AgentAccounts,
     AddAgentAccount {
         agent: String,

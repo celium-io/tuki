@@ -582,7 +582,7 @@ const fixtures: Record<string, Fixture> = {
     width: 760,
   },
   usage: {
-    story: "preferences-usage--tokens",
+    story: "preferences-usage--limits",
     crop: ".usage",
     width: 850,
     height: 820,
@@ -833,6 +833,13 @@ const fixtures: Record<string, Fixture> = {
         .waitFor();
     },
     hasTouch: true,
+    margin: 0,
+  },
+  "settled-threads": {
+    story: "workspace-navigation--snoozed-and-settled",
+    crop: ".archive-section",
+    width: 820,
+    height: 800,
     margin: 0,
   },
   "thread-actions": {
