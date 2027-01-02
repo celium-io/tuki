@@ -117,7 +117,6 @@ test("nightlies compare the entire package against the last published preview", 
   });
   const build = (base: string, head: string) =>
     shouldPublish(
-      true,
       head,
       () =>
         JSON.stringify([

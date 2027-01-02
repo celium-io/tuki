@@ -460,6 +460,16 @@ test("Moon classifies every project by its role", () => {
   assert.deepEqual(new Map(projects.map(({ source, layer }) => [source, layer])), expected);
   checkPrerequisites(projects);
   checkLocalCommands(projects);
+  for (const { id, tasks } of projects) {
+    for (const [name, task] of Object.entries(tasks ?? {})) {
+      for (const { target } of task.deps ?? []) {
+        if (/^(cli|desktop):(?:package|test-package|ffmpeg-source)$/.test(target)) {
+          assert.equal(name, "test-package", id + ":" + name + " would build release packages");
+          assert.equal(target, id + ":package");
+        }
+      }
+    }
+  }
 });
 
 function checkLocalCommands(projects: MoonProject[]) {
