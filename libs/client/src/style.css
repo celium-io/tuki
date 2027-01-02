@@ -130,6 +130,7 @@ button {
   padding-block: 6px;
 }
 #button-tooltip span {
+  white-space: pre-line;
   display: block;
   padding: 5px 9px;
   border: 1px solid var(--panel-line);
@@ -382,6 +383,38 @@ kbd {
 .error-strip .icon {
   margin-left: auto;
 }
+.workspace-warning {
+  padding-block: 4px;
+}
+.workspace-warning .icon {
+  color: inherit;
+}
+.workspace-warnings {
+  position: relative;
+}
+.workspace-warnings > .icon {
+  position: absolute;
+  top: 4px;
+  right: 14px;
+  color: var(--orange);
+}
+.workspace-warnings summary {
+  cursor: pointer;
+  padding: 9px 54px 9px 14px;
+  font-size: 12px;
+  color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 7%, transparent);
+}
+.warning-count {
+  border-radius: 1em;
+  background: color-mix(in srgb, var(--orange) 15%, transparent);
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  min-width: 18px;
+  text-align: center;
+}
 .sidebar {
   container-type: inline-size;
   background: color-mix(in srgb, var(--bg) 50%, var(--surface));
@@ -474,14 +507,7 @@ kbd {
   text-align: center;
 }
 .sidebar:has(> .sidebar-search)
-  > :is(
-    .shortcuts,
-    .projects-head,
-    .project-list,
-    .attention-list,
-    .archive-section,
-    .sidebar-foot
-  ) {
+  > :is(.shortcuts, .projects-head, .project-list, .archive-section, .sidebar-foot) {
   display: none;
 }
 .sidebar .sidebar-search {
@@ -882,10 +908,10 @@ kbd {
 .thread-line[data-active="true"] {
   background: var(--hover);
 }
+.thread-line button:focus-visible {
+  outline-offset: -2px;
+}
 @media (forced-colors: active) {
-  .thread-line button:focus-visible {
-    outline-offset: -2px;
-  }
   .side-chat-row[data-active="true"] .thread-name {
     color: HighlightText;
     background: Highlight;
@@ -915,9 +941,10 @@ kbd {
   font-size: 10.5px;
   color: var(--muted);
 }
-.thread-line:not(.side-chat-row):is(:hover, :focus-within, [data-menu-open="true"]) time {
+.thread-line:is(:hover, :focus-within, [data-menu-open="true"]) time {
   visibility: hidden;
 }
+.side-chat-toggle .needs-review,
 .thread-line .needs-review {
   color: var(--orange);
 }
@@ -963,9 +990,6 @@ kbd {
   .thread-line .thread-name {
     min-height: 44px;
     padding-inline-end: 46px;
-  }
-  .side-chat-row .thread-name {
-    padding-inline-end: 9px;
   }
   .thread-line .thread-more {
     height: 44px;
@@ -1409,4 +1433,22 @@ svg.agent-icon {
   clip-path: inset(50%);
   overflow: hidden;
   white-space: nowrap;
+}
+
+.thread-count {
+  position: relative;
+}
+.thread-count b {
+  position: absolute;
+  inset: 0 0 auto auto;
+  min-width: 16px;
+  line-height: 16px;
+  border-radius: 10px;
+  font-size: 11px;
+  color: var(--surface);
+  background: var(--accent);
+}
+.thread-line .turn-failed,
+.automation-history .turn-failed {
+  color: var(--accent);
 }

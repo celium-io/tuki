@@ -37,7 +37,8 @@ export interface InstallProgress {
 export type MarkdownSave = "saved" | "canceled" | "failed";
 
 export type HostWarning =
-  { kind: "phone"; reason: PhoneFailure; message: string } | { kind: "web"; message: string };
+  | { kind: "phone"; reason: PhoneFailure; message: string }
+  | { kind: "web"; message: string; retrying?: boolean };
 
 export interface Native {
   zoom?: import("./platform").Platform["zoom"];

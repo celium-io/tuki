@@ -41,13 +41,13 @@ Your [queued message](/guides/queue) goes out when the turn ends. For urgent cha
 
 ## Follow the work
 
-Open a summary like **Ran 2 commands** to see consecutive tool calls in order. Select a call to see its output. The summary counts reads, searches and file edits separately. Running and failed calls stay visible.
+Open a summary like **Ran 3 commands · 1 failed**. Select a command for its status and output. Summaries count reads, searches and edits separately and flag failures, cancellations and interruptions. Running commands stay visible.
 
-<GuideShot src="/images/commands.png" width={1008} height={260} alt="Ran 2 commands on one line, above Compile failed and Watch changes." />
+<GuideShot src="/images/commands.png" width={1008} height={204} alt="Ran 3 commands · 1 failed above the running Watch changes command." />
 
 At the bottom, replies scroll into view automatically. Scroll up to pause. **Jump to latest** resumes following.
 
-**Tuki marks commands still running at turn end as cancelled.** Check your files before rerunning them.
+Commands can outlast a turn. Check your files before retrying a cancelled command.
 
 ## Read a reply
 

@@ -2,7 +2,7 @@ import { DeviceNotifications } from "../preferences/DeviceNotifications";
 import { conversationTitle, sideChatLabels } from "../model/chatLabels";
 import { recoverable } from "../host/recovery";
 import { SideChatGroup } from "../app/SideChatGroup";
-import { sideChatsByParent } from "../model/sideChats";
+import { sideChatParent, sideChatsByParent } from "../model/sideChats";
 import { primaryRoot } from "../model/projects";
 import { ScheduleRuns } from "../app/ScheduleRuns";
 import { runLabel, scheduleRows } from "../model/automationHistory";
@@ -30,7 +30,8 @@ import {
 } from "lucide-react";
 import { usePhoneBack } from "./usePhoneBack";
 import { disconnectWarning, useDisconnect } from "./useDisconnect";
-import { InboxReads, AttentionList, useInbox } from "../app/AttentionList";
+import { failed, needsAttention } from "../model/attention";
+import { MarkAllRead, useAttentionCount } from "../app/AttentionList";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { WorkspacePanel } from "../workspace";
 import { activity, activityTitle } from "../model/activity";
@@ -48,7 +49,7 @@ import { useThreadVisits } from "../app/useThreadVisits";
 import { browserName } from "./browserName";
 import { pairingLink } from "./phoneLink";
 import mark from "../marks/tuki.svg";
-import { ExpiryWarning } from "./Expiry";
+import { ExpiryWarning, renewal } from "./Expiry";
 import { useHost } from "../host/host";
 import { HostSwitcher, HostPicker, ViewerEdits } from "../host/HostSwitcher";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
@@ -330,23 +331,19 @@ function NavigationButton({
   onClick: () => void;
   expanded?: boolean;
 }) {
-  const threads = useChats((s) => (selected === undefined ? undefined : s.threads));
-  const { items } = useInbox(threads);
+  const others = useAttentionCount(selected !== undefined, selected);
   if (selected === undefined)
     return (
       <button className="icon" aria-label="Back to chat" onClick={onClick}>
         <ArrowLeft />
       </button>
     );
-  const others = items.filter(
-    (item) => "computer" in item || ("id" in item && item.id !== selected),
-  ).length;
   return (
     <button
-      className="icon phone-inbox"
+      className="icon thread-count"
       aria-label="Threads"
       aria-expanded={expanded}
-      aria-description={others ? others + " waiting" : undefined}
+      aria-description={others ? others + " need attention" : undefined}
       onClick={onClick}
     >
       <List />
@@ -507,17 +504,19 @@ function PhoneWorkspace({
           </>
         )}
       </header>
-      <ExpiryWarning expires={expires} />
-      {(error || disconnected) && (
-        <div className="error-strip" role="alert">
-          {error ?? "Reconnecting…"}
-          {!disconnected && (
-            <button aria-label="Dismiss" className="icon" onClick={dismissError}>
-              <X />
-            </button>
-          )}
-        </div>
-      )}
+      <div className="phone-alerts">
+        <ExpiryWarning expires={expires} visible={inChat} />
+        {(error || disconnected) && (
+          <div className="error-strip" role="alert">
+            {error ?? "Reconnecting…"}
+            {!disconnected && (
+              <button aria-label="Dismiss" className="icon" onClick={dismissError}>
+                <X />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       {showThreads && <ThreadList onHome={openHome} onChat={openChat} onJump={jumpToEntry} />}
       {screen === "home" && (
         <Suspense fallback={<p className="empty-hint">Opening Home…</p>}>
@@ -561,7 +560,11 @@ function PhoneWorkspace({
           {!host.id && companion && <PhoneTools companion={companion} />}
           {!host.id && <DeviceNotifications text screenReaderOnly={!browser} />}
           <small>{origin}</small>
-          {expires && <small>Browser access expires {new Date(expires).toLocaleString()}</small>}
+          {expires && (
+            <small>
+              Browser access expires {new Date(expires).toLocaleString()}. {renewal}
+            </small>
+          )}
           <button
             onClick={() => {
               disconnect.reset();
@@ -631,46 +634,46 @@ const ThreadList = memo(function ThreadList({
   const projects = useProjectChoices();
   const projectFolders = useChats((s) => s.projectFolders);
   const threads = useChats((s) => s.threads);
-  const requests = useInbox(threads);
   const [search, setSearch] = useState("");
   const [messages, setMessages] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const current = threads[selected];
-  const [inbox, setInbox] = useState(false);
   const label = useProjectLabel("compact");
   const icon = useProjectIcon();
   const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
-  const waiting = requests.items;
   const labels = sideChatLabels(Object.entries(threads));
   const title = (t: Thread) => labels.get(t.id) ?? phoneTitle(t);
   const groups = sideChatsByParent(threads);
+  const selectedParent = sideChatParent(threads, current)?.id;
   const matches = (t: Thread) =>
     (title(t) + " " + label(t.workspace) + " " + basename(t.workspace))
       .toLowerCase()
       .includes(search.toLowerCase());
-  const visible =
-    !inbox && !messages
-      ? Object.values(threads)
-          .filter(
-            (t) =>
-              !t.archived &&
-              !t.sideChat &&
-              (!t.transient || t.id === selected) &&
-              (groups.has(t.id) ||
-                hasWork(t) ||
-                t.pinned ||
-                t.organization ||
-                t.title !== "New thread" ||
-                t.id === selected) &&
-              (matches(t) || groups.get(t.id)?.some(matches)),
-          )
-          .sort(
-            (a, b) =>
-              Number(!!b.waiting) - Number(!!a.waiting) ||
-              Number(!!b.pinned) - Number(!!a.pinned) ||
-              threadUpdated(b) - threadUpdated(a),
-          )
-      : [];
+  const attention = (t: Thread) => !!needsAttention(t) || !!groups.get(t.id)?.some(needsAttention);
+  const visible = !messages
+    ? Object.values(threads)
+        .filter(
+          (t) =>
+            !t.archived &&
+            !sideChatParent(threads, t) &&
+            (!t.transient || t.id === selected) &&
+            (groups.has(t.id) ||
+              needsAttention(t) ||
+              hasWork(t) ||
+              t.pinned ||
+              t.organization ||
+              t.title !== "New thread" ||
+              t.id === selected) &&
+            (matches(t) || groups.get(t.id)?.some(matches)),
+        )
+        .sort(
+          (a, b) =>
+            Number(!!b.waiting) - Number(!!a.waiting) ||
+            Number(attention(b)) - Number(attention(a)) ||
+            Number(!!b.pinned) - Number(!!a.pinned) ||
+            threadUpdated(b) - threadUpdated(a),
+        )
+    : [];
   const threadButton = (t: Thread, run = false) => (
     <button
       key={t.id}
@@ -691,7 +694,13 @@ const ThreadList = memo(function ThreadList({
         {run && <small className="thread-info">{runLabel(t)}</small>}
         <small className="thread-info">
           <bdi>{project(t.workspace)}</bdi> · <bdi>{providerName(t.provider)}</bdi>
-          {t.waiting ? " · Needs attention" : t.busy ? " · Working" : ""}
+          {t.waiting
+            ? " · Needs attention"
+            : failed(t)
+              ? " · Turn failed"
+              : t.busy
+                ? " · Working"
+                : ""}
         </small>
       </span>
       {t.organization?.type === "snoozed" ? (
@@ -716,6 +725,7 @@ const ThreadList = memo(function ThreadList({
         parent={parent}
         title={title(t)}
         count={shown.length}
+        attention={shown.some(needsAttention)}
         current={search || chats.find((chat) => chat.id === selected)?.id}
       >
         {shown.map((chat) => threadButton(chat))}
@@ -735,116 +745,107 @@ const ThreadList = memo(function ThreadList({
             Home
           </button>
         )}
-        <button className="inbox-toggle" aria-pressed={inbox} onClick={() => setInbox(!inbox)}>
-          Inbox{waiting.length > 0 && <b>{waiting.length}</b>}
-        </button>
+        <MarkAllRead />
       </div>
       <ViewerEdits />
-      {inbox ? (
-        <>
-          <InboxReads />
-          <AttentionList
-            {...requests}
-            onOpen={(id) => {
-              if (id === selected) onChat();
+      <Command shouldFilter={false} label="Search threads" className="phone-search">
+        <div className="row">
+          {messages ? (
+            <Command.Input
+              ref={input}
+              dir="auto"
+              aria-label="Search threads and messages"
+              placeholder="Search messages…"
+              value={search}
+              onValueChange={setSearch}
+            />
+          ) : (
+            <input
+              ref={input}
+              dir="auto"
+              type="search"
+              aria-label="Search threads"
+              placeholder="Search threads"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          )}
+          <button
+            className="soft-btn message-filter"
+            disabled={!current && !messages}
+            aria-pressed={messages}
+            onKeyDown={(event) => event.stopPropagation()}
+            onClick={() => {
+              setMessages(!messages);
+              requestAnimationFrame(() => input.current?.focus());
             }}
+          >
+            Messages
+          </button>
+        </div>
+        {messages && current && (
+          <MessageSearch
+            threadId={selected}
+            root={current.workspace}
+            query={search}
+            choose={(match) => void selectMessage(match, onJump)}
+            openThread={(id) => void selectThread(id, onChat)}
           />
-        </>
-      ) : (
+        )}
+      </Command>
+      {!messages && (
         <>
-          <Command shouldFilter={false} label="Search threads" className="phone-search">
-            <div className="row">
-              {messages ? (
-                <Command.Input
-                  ref={input}
-                  dir="auto"
-                  aria-label="Search threads and messages"
-                  placeholder="Search messages…"
-                  value={search}
-                  onValueChange={setSearch}
-                />
-              ) : (
-                <input
-                  ref={input}
-                  dir="auto"
-                  type="search"
-                  aria-label="Search threads"
-                  placeholder="Search threads"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              )}
-              <button
-                className="soft-btn message-filter"
-                disabled={!current && !messages}
-                aria-pressed={messages}
-                onKeyDown={(event) => event.stopPropagation()}
-                onClick={() => {
-                  setMessages(!messages);
-                  requestAnimationFrame(() => input.current?.focus());
+          {projects.length > 0 && (
+            <label>
+              New thread in project
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) newThread(e.target.value);
                 }}
               >
-                Messages
-              </button>
-            </div>
-            {messages && current && (
-              <MessageSearch
-                threadId={selected}
-                root={current.workspace}
-                query={search}
-                choose={(match) => void selectMessage(match, onJump)}
-                openThread={(id) => void selectThread(id, onChat)}
-              />
-            )}
-          </Command>
-          {!messages && (
-            <>
-              {projects.length > 0 && (
-                <label>
-                  New thread in project
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      if (e.target.value) newThread(e.target.value);
-                    }}
-                  >
-                    <option value="">Choose a project</option>
-                    {projects.map((p) => (
-                      <option dir="auto" key={p} value={p}>
-                        {project(p)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <LocalHostLabel search={search} />
-              {(["active", "snoozed", "settled"] as const).map((group) => {
-                const rows = visible.filter(
-                  (t) => (t.waiting ? "active" : (t.organization?.type ?? "active")) === group,
-                );
-                if (!rows.length) return null;
-                return (
-                  <div className="phone-threads" key={group}>
-                    {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
-                    {scheduleRows(rows, (root) => primaryRoot(projectFolders, root)).map((t) =>
-                      t.scheduleRuns && t.scheduleRuns.length > 1 ? (
-                        <ScheduleRuns
-                          key={t.id}
-                          title={t.title}
-                          runs={t.scheduleRuns}
-                          project={project(t.workspace)}
-                          renderRun={(thread) => family(thread, true)}
-                        />
-                      ) : (
-                        family(t)
-                      ),
-                    )}
-                  </div>
-                );
-              })}
-              <LinkedProjects search={search} />
-            </>
+                <option value="">Choose a project</option>
+                {projects.map((p) => (
+                  <option dir="auto" key={p} value={p}>
+                    {project(p)}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
+          <LocalHostLabel search={search} />
+          {(["active", "snoozed", "settled"] as const).map((group) => {
+            const rows = visible.filter(
+              (t) => (attention(t) ? "active" : (t.organization?.type ?? "active")) === group,
+            );
+            if (!rows.length) return null;
+            return (
+              <div className="phone-threads" key={group}>
+                {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
+                {scheduleRows(
+                  rows,
+                  (root) => primaryRoot(projectFolders, root),
+                  (t) =>
+                    selectedParent === t.id ||
+                    (!!search && groups.has(t.id)) ||
+                    !!groups.get(t.id)?.some(needsAttention),
+                ).map((t) =>
+                  t.scheduleRuns && t.scheduleRuns.length > 1 ? (
+                    <ScheduleRuns
+                      key={t.id}
+                      title={t.title}
+                      runs={t.scheduleRuns}
+                      project={project(t.workspace)}
+                      renderRun={(thread) => family(thread, true)}
+                    />
+                  ) : (
+                    family(t)
+                  ),
+                )}
+              </div>
+            );
+          })}
+          <LinkedProjects search={search} />
         </>
       )}
     </nav>

@@ -1,5 +1,5 @@
 import type { ScheduledTask, Workflow, WorkflowRun, WorkflowStatus } from "@tuki/protocol";
-import { isQueued } from "./attention.ts";
+import { isQueued, needsAttention, waitingGate } from "./attention.ts";
 import type { Thread } from "./model";
 
 export type HistoryRow = { thread: Thread; depth: number; label?: string };
@@ -43,11 +43,12 @@ export type ScheduleRow = Thread & { scheduleRuns?: Thread[] };
 export function scheduleRows(
   threads: Thread[],
   project: (root: string) => string = (root) => root,
+  separate?: (thread: Thread) => boolean,
 ) {
   const rows: ScheduleRow[] = [];
   const groups = new Map<string, Thread[]>();
   for (const t of threads) {
-    if (!t.scheduleId || t.waiting) {
+    if (!t.scheduleId || needsAttention(t) || separate?.(t)) {
       rows.push(t);
       continue;
     }
@@ -143,11 +144,12 @@ export function automationHistory(
     }
     parent.rows.push({ ...row, label });
   }
-  // An approval belongs in Projects even if every earlier thread moved to another section.
+  // Keep decisions in Projects even if all task threads moved to another section.
   for (const flow of workflows) {
+    const gate = waitingGate(flow);
     for (const run of flow.runs) {
       if (byRun.has(run.id)) continue;
-      if (run.status !== "waiting" && run.steps.some((step) => step.tasks.length)) continue;
+      if (run.id !== gate?.runId && run.steps.some((step) => step.tasks.length)) continue;
       history("workflow:" + flow.id, flow.definition.name).runs.push({
         id: run.id,
         started: run.startedAt,

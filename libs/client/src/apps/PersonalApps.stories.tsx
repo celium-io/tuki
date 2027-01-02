@@ -77,7 +77,7 @@ export const TurnedOff = meta.story({
   },
   render: () => <App />,
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: /^Inbox/ })).toBeVisible();
+    await expect(canvas.getByRole("navigation", { name: "Projects" })).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Apps" })).toBeNull();
   },
 });

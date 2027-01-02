@@ -257,7 +257,11 @@ export async function launchServer(
         });
         return;
       }
-      warn({ kind: "web", message: "Web and phone access are offline. Reconnecting…" });
+      warn({
+        kind: "web",
+        retrying: true,
+        message: "Web and phone access are offline. Reconnecting…",
+      });
       timer = setTimeout(() => void launch(), 500 * 2 ** (attempts - 1));
     };
     const launch = async () => {

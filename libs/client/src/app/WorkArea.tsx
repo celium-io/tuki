@@ -6,7 +6,6 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   ArrowDown,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   CornerDownRight,
@@ -26,7 +25,7 @@ import { ArchivedConversation } from "../chat/AgentFailure";
 import { useReadingAttachments } from "../chat/PromptAttachments";
 import { SecretPrompt } from "../chat/SecretPrompt";
 import { BackgroundWork } from "../chat/LiveWork";
-import { Message } from "../chat/Message";
+import { Message, ToolStatus } from "../chat/Message";
 import { CheckpointDialog, messagePoints, type CheckpointReview } from "../chat/MessageCheckpoint";
 import { ReplySuggestions, type ReplyList } from "../chat/ReplySuggestions";
 import { usePlanReview } from "../chat/PlanReview";
@@ -221,6 +220,7 @@ function SideOrigin({ parentId }: { parentId: string }) {
 }
 
 const Transcript = memo(function Transcript({
+  sessionId,
   visible,
   sent,
   result,
@@ -235,6 +235,7 @@ const Transcript = memo(function Transcript({
   onJumped,
   reuse,
 }: Pick<ChatProps, "chat" | "onFile" | "closeSearch" | "jump" | "onJumped"> & {
+  sessionId?: string;
   visible: boolean;
   sent: number;
   result?: React.ReactNode;
@@ -246,7 +247,7 @@ const Transcript = memo(function Transcript({
 }) {
   const host = useHost();
   const { loadHistory } = useChatActions();
-  const { entries, historyStart, commandGroups: groups = groupCommands(entries) } = chat;
+  const { entries, historyStart, commandGroups: groups = groupCommands(entries, sessionId) } = chat;
   const [review, setReview] = useState<CheckpointReview>();
   const canFork = useChats((s) => s.threads[id]?.canFork);
   const boundary = useChats(
@@ -508,7 +509,7 @@ const Transcript = memo(function Transcript({
                       });
                     }}
                   >
-                    <CheckCircle2 aria-hidden="true" />
+                    <ToolStatus status={group.problem ?? "completed"} />
                     {/* Allow wrapping only between counts. */}
                     {group.label.replaceAll(/(?<!·) /g, "\u00a0")}
                     <ChevronRight aria-hidden="true" />
@@ -784,6 +785,7 @@ export function Chat({
         </div>
       ) : (
         <Transcript
+          sessionId={thread.sessionId}
           key={chat.historyLater ? "earlier" : "live"}
           visible={visible}
           sent={sent}

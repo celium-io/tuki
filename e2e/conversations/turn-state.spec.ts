@@ -37,6 +37,8 @@ for (const text of ["delayed follow-up", "crash command"]) {
       await send(page, text);
       const row = page.locator(".thread-line[data-active=true]");
       await expect(row.locator(".spin")).toBeVisible();
+      await expect(row).toContainText(text);
+      if (text === "crash command") await expect(page.locator(".tool .spin")).toBeVisible();
       await expect(web.locator(".composer .stop")).toBeVisible();
       await leave(page, workspace.dir);
       await web.goto("about:blank");

@@ -13,11 +13,12 @@ import { ThreadAccount } from "../agents/ThreadAccount";
 import { Palette } from "./Palette";
 import { AgentChanges } from "./AgentChanges";
 import { usePreferences } from "../preferences/store";
-import { AttentionList, InboxReads } from "./AttentionList";
+import { MarkAllRead } from "./AttentionList";
 import { MessageSearch } from "./MessageSearch";
 import { Sidebar } from "./Sidebar";
 import { DisclosureBody } from "./DisclosureBody";
 import { SideChatGroup } from "./SideChatGroup";
+import { patchHosts } from "../model/linkedHosts";
 import { sampleHosts } from "../../.storybook/hosts";
 import { HostSwitcher } from "../host/HostSwitcher";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
@@ -117,6 +118,15 @@ export const NestedSideChats = meta.story({
     await expect(project.getByRole("button", { name: "Tide times", current: true })).toBeVisible();
 
     const canvas = await mount(<Sidebar {...args} />);
+    const prior = useChats.getState().threads;
+    const run = { ...thread, id: "run", title: "Forecast", scheduleId: "weather" };
+    const child = { ...thread, id: "wind", sideChat: true, parentId: run.id, title: "Wind" };
+    useChats.setState({ threads: { ...prior, run, wind: { ...child, waiting: true } } });
+    const history = await canvas.findByRole("button", { name: /Forecast.*Needs attention/ });
+    await expect(history).toHaveAttribute("aria-expanded", "false");
+    useChats.setState({ threads: { ...prior, run, wind: { ...child, turnFailed: true } } });
+    await waitFor(() => expect(history).toHaveTextContent("Turn failed"));
+    useChats.setState({ threads: prior });
     const toggle = canvas.getByRole("button", { name: "Side chats for Check crossings (2)" });
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(toggle);
@@ -140,6 +150,28 @@ export const LinkedComputers = meta.story({
     });
     await expect(chats).toHaveTextContent("Detour options");
     await expect(within(chats).queryByRole("button")).toBeNull();
+    const prior = useChats.getState().hosts;
+    const studioHost = prior!.linked.get("studio")!;
+    const remote = studioHost.threads;
+    const hosts = patchHosts(prior, {
+      name: prior!.name,
+      linked: {
+        studio: {
+          ...studioHost,
+          threads: {
+            [thread.id]: { ...remote.get(thread.id)!, waiting: false, busy: false },
+            detour: { ...remote.get("detour")!, waiting: true },
+          },
+        },
+      },
+    });
+    useChats.setState({ hosts });
+    await waitFor(() => expect(chats).toHaveTextContent("Needs attention"));
+    await userEvent.click(within(studio).getByText("Trails"));
+    await expect(studio.querySelector("summary")).toHaveAccessibleDescription("1 need attention");
+    await expect(within(studio).getByText("1")).toBeVisible();
+    await userEvent.click(within(studio).getByText("Trails"));
+    useChats.setState({ hosts: prior });
     await expect(studio).toHaveTextContent("Needs attention");
     await expect(studio.querySelector("time")).toHaveTextContent("5m");
     await expect(cabin).toHaveTextContent("Offline");
@@ -150,26 +182,6 @@ export const LinkedComputers = meta.story({
     await userEvent.click(within(cabin).getByText("Trails"));
     await expect(within(cabin).getByText("Winter route")).not.toBeVisible();
     await expect(within(studio).getByText("Survey the east trail")).toBeVisible();
-  },
-});
-
-export const LinkedInbox = meta.story({
-  beforeEach() {
-    useChats.setState({
-      hosts: sampleHosts(thread.id, thread.workspace),
-      threads: { map: { ...thread, waiting: true } },
-    });
-  },
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Inbox 2" }));
-    const list = within(canvas.getByRole("region", { name: "Needs attention" }));
-    await expect(list.getByRole("button")).toHaveTextContent("Check crossings");
-    await expect(list.getByRole("button")).toHaveTextContent("Desk");
-    await expect(list.getByText("Survey the east trail")).toBeVisible();
-    await expect(list.getByText("Studio").parentElement).toHaveTextContent("View only");
-    await expect(list.getByRole("status")).toHaveTextContent("Offline · Cabin");
-    await expect(list.queryByText("Winter route")).toBeNull();
-    await expect(request).not.toHaveBeenCalled();
   },
 });
 
@@ -223,17 +235,23 @@ export const DeepThreadPath = meta.story({
   },
 });
 
-export const AttentionInbox = meta.story({
+export const ThreadAttention = meta.story({
   beforeEach() {
     useChats.setState({
       threads: {
         map: { ...thread, unread: true },
+        failed: {
+          ...thread,
+          id: "failed",
+          title: "Inspect the bridge",
+          agentFailure: { kind: "other", text: "Try again." },
+        },
         bridge: { ...thread, id: "bridge", title: "Review the crossing", waiting: true },
         coast: {
           ...thread,
           id: "coast",
           title: "Approve route updates",
-          workspace: "D:/projects/coast",
+
           sideChat: true,
           waiting: true,
         },
@@ -242,14 +260,15 @@ export const AttentionInbox = meta.story({
     });
   },
   play: async ({ canvas, userEvent }) => {
-    const inbox = canvas.getByRole("button", { name: "Inbox 2" });
-    await userEvent.click(inbox);
-    await expect(inbox).toHaveAttribute("aria-pressed", "true");
-    const list = within(canvas.getByRole("region", { name: "Needs attention" }));
-    await expect(list.getAllByRole("button")).toHaveLength(2);
-    await expect(list.queryByText(thread.title)).toBeNull();
-    const side = list.getByRole("button", { name: /Approve route updates/ });
-    await expect(side).toHaveTextContent("coast");
+    const list = within(canvas.getByRole("navigation", { name: "Projects" }));
+    await expect(
+      list.getByRole("button", { name: /Turn failed Inspect the bridge/ }),
+    ).toBeVisible();
+    await expect(list.getByText(thread.title)).toBeVisible();
+    const side = list.getByRole("button", {
+      name: /Needs attention Side chat · Approve route updates/,
+    });
+    await expect(side).toBeVisible();
     await userEvent.click(side);
     await expect(request).toHaveBeenCalledExactlyOnceWith({
       type: "thread",
@@ -270,15 +289,15 @@ export const WhiteboardRequest = meta.story({
       ],
     });
   },
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Inbox 1" }));
-    const list = within(canvas.getByRole("region", { name: "Needs attention" }));
+  play: async ({ canvas: list }) => {
     const row = list.getByRole("button", { name: /Whiteboard request/ });
     await expect(row).toHaveTextContent("Check crossings");
     await expect(row).toHaveTextContent("Whiteboard request · Orchard");
     // Answering it elsewhere takes the row away.
     useChats.setState({ pendingBoards: [] });
-    await waitFor(() => expect(list.queryByRole("button")).toBeNull());
+    await waitFor(() =>
+      expect(list.queryByRole("button", { name: /Whiteboard request/ })).toBeNull(),
+    );
     useChats.setState({
       pendingBoards: [
         { id: "next", threadId: "map", title: thread.title, host: "Studio", requested: 2 },
@@ -288,13 +307,8 @@ export const WhiteboardRequest = meta.story({
   },
 });
 
-export const EmptyInbox = meta.story({
-  render: () => (
-    <>
-      <InboxReads />
-      <AttentionList items={[]} />
-    </>
-  ),
+export const BulkRead = meta.story({
+  render: () => <MarkAllRead />,
   play: async ({ canvas, userEvent }) => {
     useChats.setState({
       threads: {
@@ -311,7 +325,8 @@ export const EmptyInbox = meta.story({
     await expect(request).toHaveBeenCalledWith({ type: "markAllRead", revisions: { map: "12" } });
     useChats.setState({ threads: { map: thread } });
     await waitFor(() => expect(canvas.queryByRole("button")).toBeNull());
-    await expect(canvas.getByRole("status")).toHaveTextContent("Nothing needs your attention.");
+    useChats.setState({ threads: { map: { ...thread, unread: true } } });
+    await expect(await canvas.findByRole("button", { name: "Mark all as read" })).toBeEnabled();
   },
 });
 
@@ -348,7 +363,7 @@ export const ApprovalActions = meta.story({
     const projects = canvas.getByRole("navigation", { name: "Projects" });
     await expect(projects).toHaveTextContent("Survey bridge");
     await expect(canvas.queryByRole("button", { name: "Snoozed" })).toBeNull();
-    canvas.getByRole("button", { name: /^Survey bridge/ }).focus();
+    canvas.getByRole("button", { name: /^Needs attention Survey bridge/ }).focus();
     await userEvent.click(canvas.getByRole("button", { name: "Actions for Survey bridge" }));
     const menu = within(await within(document.body).findByRole("menu"));
     for (const name of [

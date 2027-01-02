@@ -204,3 +204,7 @@ button.linked-thread:hover {
 .phone .host-picker span {
   display: none;
 }
+
+.linked-projects details[open] summary .workflow-count {
+  display: none;
+}

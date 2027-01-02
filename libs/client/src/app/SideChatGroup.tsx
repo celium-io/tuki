@@ -5,12 +5,14 @@ import { DisclosureBody } from "./DisclosureBody";
 export function SideChatGroup({
   title,
   count,
+  attention,
   current,
   parent,
   children,
 }: {
   title: string;
   count: number;
+  attention?: boolean;
   current?: string;
   parent: ReactNode;
   children: ReactNode;
@@ -26,10 +28,11 @@ export function SideChatGroup({
           className="icon side-chat-toggle"
           aria-label={`Side chats for ${title} (${count})`}
           aria-expanded={open}
+          aria-description={!open && attention ? "Needs attention" : undefined}
           onClick={() => setOpen(!open)}
         >
           <ChevronDown />
-          {!open && <small>{count}</small>}
+          {!open && <small className={attention ? "needs-review" : undefined}>{count}</small>}
         </button>
         {parent}
       </div>

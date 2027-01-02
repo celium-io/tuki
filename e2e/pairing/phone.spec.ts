@@ -26,7 +26,7 @@ test("browser pairing warns before its fixed deadline and explains expiry", asyn
     try {
       const result = db
         .prepare("UPDATE phones SET expires=? WHERE expires IS NOT NULL")
-        .run(Date.now() + 8000);
+        .run(Date.now() + 12000);
       expect(result.changes).toBe(1);
     } finally {
       db.close();
@@ -35,6 +35,15 @@ test("browser pairing warns before its fixed deadline and explains expiry", asyn
     await expect(
       page.getByRole("status").filter({ hasText: "Browser access expires" }),
     ).toBeVisible();
+    await button(page, "Dismiss browser expiry warning").click();
+    await page.reload();
+    await expect(button(page, "Thread options")).toBeVisible();
+    await expect(page.getByText(/Browser access expires/)).toHaveCount(0);
+    await expect(button(page, "Dismiss browser expiry warning")).toHaveCount(0);
+    await button(page, "Thread options").click();
+    await expect(page.getByText(/Browser access expires/)).toHaveCount(1);
+    await expect(page.getByText(/Get a fresh link from your computer/)).toBeVisible();
+    await expect(button(page, "Settings")).toHaveCount(0);
     await expect(page.getByText("Browser access expired. Pair again to continue.")).toBeVisible({
       timeout: 16000,
     });
@@ -701,7 +710,12 @@ test("starting the agent keeps Send under the user's finger", async ({ workspace
     await prompt(phone).fill(" ");
     const idle = (await send.boundingBox())!;
     await prompt(phone).fill("Review this change");
-    await expect(button(phone, "Stop")).toBeVisible();
+    await button(phone, "Attach").click();
+    const stop = phone.getByRole("menuitem", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible();
+    await phone.keyboard.press("Escape");
+    await expect(stop).toHaveCount(0);
+    await expect(button(phone, "Stop")).toHaveCount(0);
     await expect(phone.getByText(/^Starting Claude Code/)).toHaveCount(0);
     expect(await send.boundingBox()).toEqual(idle);
     await phone.mouse.click(idle.x + idle.width / 2, idle.y + idle.height / 2);
