@@ -76,7 +76,7 @@ function Address({
         placeholder="Search, URL or localhost port"
         role="combobox"
         aria-autocomplete="list"
-        aria-controls={list}
+        aria-controls={matches.length ? list : undefined}
         aria-expanded={!!matches.length}
         aria-activedescendant={matches[selected] ? list + "-" + selected : undefined}
         spellCheck={false}
@@ -136,23 +136,25 @@ function Address({
           }
         }}
       />
-      <div id={list} role="listbox" aria-label="Recent addresses" hidden={!matches.length}>
-        {matches.map(({ url }, index) => (
-          <div
-            key={url}
-            id={list + "-" + index}
-            role="option"
-            aria-selected={index === selected}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              if (field.current) submit(field.current, undefined, url);
-            }}
-            title={url}
-          >
-            {url}
-          </div>
-        ))}
-      </div>
+      {!!matches.length && (
+        <div id={list} role="listbox" aria-label="Recent addresses">
+          {matches.map(({ url }, index) => (
+            <div
+              key={url}
+              id={list + "-" + index}
+              role="option"
+              aria-selected={index === selected}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                if (field.current) submit(field.current, undefined, url);
+              }}
+              title={url}
+            >
+              {url}
+            </div>
+          ))}
+        </div>
+      )}
     </form>
   );
 }
