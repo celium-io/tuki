@@ -173,6 +173,7 @@ test("desktop bookmarks retain a private page, cached icon and session without s
   expect(await visits()).toBe(1);
   await button("Remove News").click();
   await button("Remove bookmark").click();
+  await expect(button("Open Morning")).toBeVisible();
   await expect(button("Open News")).toHaveCount(0);
   await button("Close bookmarks").click();
   await expect(d.prompt()).toHaveValue("Keep my draft");

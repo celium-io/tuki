@@ -288,6 +288,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Browser controls and feedback
 
+- The [bookmark test](../../../apps/desktop/tests/browser/bookmarks.spec.ts) clicked Close while site data was still being cleared. The confirmation hides every row, so the removed row is already absent. Wait for a surviving bookmark to reappear, check the removed row is gone, then close and verify the chat draft.
 - Send truncated headers and consecutive frames across a reconnect with the same tab ID in [transport tests](../../../libs/client/src/transport/transport.test.ts). Check the image bytes in order. Select named tabs in [popup tests](../../../e2e/browser/documents.spec.ts) so a reorder cannot select another site's tab.
 - If a browser viewer reconnects under load, check the 32 slots shared by outstanding commands, unread replies and reserved events in [the socket](../../../apps/server/src/browser/socket.rs). A new request with no space disconnects that viewer. Check pending requests reject without replay and the current watch resumes. Reserve room for popup selection and private prompt dismissal before accepting either.
 - Waiting for a screenshot before acknowledging Watch let Find reply first. Keep one replaceable capture per viewer and acknowledge the subscription immediately. Run `moon run server:test-browser --force` for socket or stream changes. The [Chromium test](../../../apps/server/tests/browser.rs) checks Viewport, Watch and Find reply order and the frame dimensions.
