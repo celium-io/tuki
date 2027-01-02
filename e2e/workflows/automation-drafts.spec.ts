@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });
@@ -39,8 +40,16 @@ test("thread menu creates a one-time reminder and a bounded repeating task in th
   await message.fill("Review the route");
   await message.press("Enter");
   await expect(p.getByText("Received: Review the route")).toBeVisible();
+  await button(p, "Thread menu").click();
+  await expect(p.getByRole("menuitem", { name: /Remind me|Schedule in this thread/ })).toHaveCount(
+    0,
+  );
+  await p.keyboard.press("Escape");
   await enable(p);
   await button(p, "Thread menu").click();
+  await expect(
+    p.getByRole("menuitem", { name: "Schedule in this thread", exact: true }),
+  ).toBeEnabled();
   await p.getByRole("menuitem", { name: "Remind me", exact: true }).click();
   await expect(p.getByLabel("Run at")).toBeVisible();
   await expect(
@@ -51,6 +60,7 @@ test("thread menu creates a one-time reminder and a bounded repeating task in th
   await expect(p.locator(".schedule-summary")).toContainText("Follow up on the route");
   const row = p.locator(".thread-name").filter({ hasText: "Review the route" });
   await row.click({ button: "right" });
+  await expect(p.getByRole("menuitem", { name: "Remind me", exact: true })).toBeEnabled();
   await p.getByRole("menuitem", { name: "Schedule in this thread", exact: true }).click();
   await field(p, "Task name").fill("Route audit");
   await field(p, "Prompt").fill("Check the route");
@@ -66,6 +76,11 @@ test("thread menu creates a one-time reminder and a bounded repeating task in th
   await row.click();
   await expect(p.getByText("Received: Check the route")).toBeVisible();
   await expect(p.getByText("Received: Review the route")).toBeVisible();
+  await runCommand(p, "Remind me");
+  await expect(p.getByLabel("Run at")).toBeVisible();
+  await expect(
+    p.getByRole("combobox", { name: "Conversation" }).locator("option:checked"),
+  ).toContainText("Review the route");
 });
 
 test("a first approval allows a reminder without overwriting an unfinished task", async ({
@@ -83,7 +98,10 @@ test("a first approval allows a reminder without overwriting an unfinished task"
   await button(p, "Back to chat").click();
   const remind = async () => {
     await button(p, "Thread menu").click();
-    await p.getByRole("menuitem", { name: "Remind me", exact: true }).click();
+    const menu = p.getByRole("menu");
+    await expect(menu).toContainText("Answer before you settle, snooze, archive or delete.");
+    await expect(menu.getByRole("menuitem", { name: "Archive", exact: true })).toBeDisabled();
+    await menu.getByRole("menuitem", { name: "Remind me", exact: true }).click();
   };
   await remind();
   await expect(p.getByText(/You have an unfinished task/)).toBeVisible();

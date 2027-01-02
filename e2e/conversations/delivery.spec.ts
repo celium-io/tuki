@@ -1,3 +1,4 @@
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { type Locator, type Page, expect } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
@@ -67,8 +68,7 @@ test("ACP v1 offers web checkpoint forks without rewind", async ({ page: web, wo
   const desktop = await workspace.open("prompt.ts", { TUKI_TEST_RECEIPTS: log });
   await send(web, "checkpoint");
   await expect(desktop.getByText("Later answer", { exact: true })).toBeVisible();
-  await button(web, "Thread menu").click();
-  await web.getByRole("menuitem", { name: "Conversation checkpoints" }).click();
+  await runCommand(web, "Conversation checkpoints");
   const dialog = web.getByRole("dialog", { name: "Conversation checkpoints" });
   await expect(button(dialog, "Fork here")).toHaveCount(2);
   await expect(dialog).not.toContainText(/rewind/i);
@@ -93,8 +93,7 @@ for (const sender of ["Electron", "web"]) {
       const dialog = page.getByRole("dialog", { name: "Conversation checkpoints" });
       const point = dialog.locator("section").filter({ hasText: "After / Saved answer" });
       async function chooseCheckpoint() {
-        await button(page, "Thread menu").click();
-        await page.getByRole("menuitem", { name: "Conversation checkpoints" }).click();
+        await runCommand(page, "Conversation checkpoints");
         await button(point, "Rewind here").click();
         await expect(button(point, "Confirm rewind")).toBeVisible();
       }

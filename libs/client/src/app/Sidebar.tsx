@@ -12,7 +12,6 @@ import { ariaKeys, menuKeys } from "../platform/keys";
 import { useBindings } from "./bindings";
 import type { Action } from "./Palette";
 import { actionList } from "./commands";
-import type { InstalledAgent } from "../platform/session";
 import { chatActions } from "../chat/store";
 import { threadUpdated, hasDraft } from "../model/model";
 import { sidebarThreads } from "./sidebarThreads";
@@ -91,6 +90,8 @@ import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
 
 type WaitingWorkflow = ReturnType<typeof waitingWorkflows>[number];
 
+export type ThreadEdit = Selection | { type: "schedule"; thread: Thread; once: boolean };
+
 interface SidebarProps {
   folds?: readonly [string[], (next: string[]) => void];
   view?: WorkspaceView;
@@ -103,11 +104,10 @@ interface SidebarProps {
   onClose?: () => void;
   onPage: (page: Page | WorkspaceView) => void;
   onSearch: (button: HTMLButtonElement) => void;
-  onEdit: (selection: Selection) => void;
+  onEdit: (selection: ThreadEdit) => void;
   onOpenBeside?: (id: string) => void;
   onSideChat?: (parent: string, chat: string) => void;
   activeSide?: string;
-  onStart?: (start: ThreadStart) => void;
 }
 
 const ThreadItem = memo(function ThreadItem({
@@ -119,7 +119,6 @@ const ThreadItem = memo(function ThreadItem({
   label,
   depth,
   onEdit,
-  onStart,
   onOpenBeside,
   onClose,
 }: {
@@ -131,12 +130,11 @@ const ThreadItem = memo(function ThreadItem({
   label?: string;
   depth: number;
   onEdit: SidebarProps["onEdit"];
-  onStart?: SidebarProps["onStart"];
   onOpenBeside?: SidebarProps["onOpenBeside"];
   onClose?: SidebarProps["onClose"];
 }) {
   const host = useHost();
-  const { selectThread, subthread } = useChatActions();
+  const { selectThread } = useChatActions();
   const [menu, setMenu] = useState(false);
   const t = useChats((s) => (menu ? (s.threads[thread.id] ?? thread) : thread));
   const focus = useMenuFocus();
@@ -240,20 +238,10 @@ const ThreadItem = memo(function ThreadItem({
                 Open in right panel
               </Menu.Item>
             )}
-            {!side && (active || host.platform.capabilities.manageHost) && (
-              <Menu.Item onSelect={() => subthread(t)}>
-                <Plus />
-                New subthread
-              </Menu.Item>
-            )}
             <Menu.Item onSelect={() => onEdit({ type: "rename", thread: t })}>
               <Pencil />
               Rename
             </Menu.Item>
-            {!side && onStart && (active || host.platform.capabilities.manageHost) && (
-              <ThreadStarts thread={t} onStart={onStart} />
-            )}
-            <Menu.Separator />
             <OrganizationItems thread={t} onEdit={onEdit} />
           </Menu.Content>
         </Menu.Portal>
@@ -281,45 +269,6 @@ const ThreadItem = memo(function ThreadItem({
   );
 });
 
-export type ThreadStart = {
-  thread: Thread;
-  action: "worktrees" | "side" | "fork" | "continue" | "schedule" | "remind";
-  provider?: string;
-};
-
-export function ThreadStarts({
-  thread,
-  onStart,
-}: {
-  thread: Thread;
-  onStart: (start: ThreadStart) => void;
-}) {
-  const host = useHost();
-  const scratch = useChats(
-    (s) => s.projectFolders?.find((f) => f.root === thread.workspace)?.kind === "scratch",
-  );
-  const hasMessages = useChats(
-    (s) => !!thread.hasLocalTurn || s.chats[thread.id]?.entries.some((e) => e.type === "user"),
-  );
-  const agents = useAgents((s) => s.all);
-  const schedules = usePreferences((s) => s.labScheduledTasks);
-  return (
-    <>
-      {renderActions(
-        startActions(
-          thread,
-          onStart,
-          !!host.platform.capabilities.manageHost,
-          scratch,
-          !!hasMessages,
-          agents,
-          schedules,
-        ),
-      )}
-    </>
-  );
-}
-
 export function renderActions(actions: Action[]) {
   return actions.map(({ title, icon: Icon, disabled, danger, run }) => (
     <Menu.Item
@@ -334,47 +283,6 @@ export function renderActions(actions: Action[]) {
   ));
 }
 
-export function startActions(
-  thread: Thread,
-  onStart: (start: ThreadStart) => void,
-  manage: boolean,
-  scratch: boolean,
-  hasMessages: boolean,
-  agents: InstalledAgent[],
-  schedules: boolean,
-  sideKey?: string,
-) {
-  const { actions, add } = actionList();
-  if (thread.archived || thread.sideChat) return actions;
-  add("New side chat", MessagesSquare, () => onStart({ thread, action: "side" }), { key: sideKey });
-  if (
-    manage &&
-    schedules &&
-    !scratch &&
-    hasMessages &&
-    !thread.scheduleId &&
-    !thread.workflowRunId
-  ) {
-    add("Schedule in this thread", CalendarClock, () => onStart({ thread, action: "schedule" }));
-    add("Remind me", CalendarClock, () => onStart({ thread, action: "remind" }));
-  }
-  if (manage && !scratch)
-    add("Git worktrees", GitBranch, () => onStart({ thread, action: "worktrees" }));
-  if (manage && thread.canFork)
-    add("Fork agent session", GitFork, () => onStart({ thread, action: "fork" }), {
-      disabled: thread.busy,
-    });
-  if (hasMessages)
-    for (const agent of agents) {
-      if (agent.enabled && agent.id !== thread.provider)
-        add("Continue with " + agent.name, GitFork, () =>
-          onStart({ thread, action: "continue", provider: agent.id }),
-        );
-    }
-  add("Continue in new thread", GitFork, () => onStart({ thread, action: "continue" }));
-  return actions;
-}
-
 export function OrganizationItems({
   thread,
   onEdit,
@@ -384,20 +292,42 @@ export function OrganizationItems({
 }) {
   const host = useHost();
   const disconnected = useChats((s) => s.disconnected);
+  const schedules = usePreferences((s) => s.labScheduledTasks);
+  const [details, timing, removal] = organizationActions(
+    host,
+    thread,
+    onEdit,
+    disconnected,
+    schedules,
+  );
   return (
     <>
-      {organizationHint(thread)}
-      {renderActions(organizationActions(host, thread, onEdit, disconnected))}
+      {renderActions(details)}
+      {timing.length > 0 && (
+        <>
+          <Menu.Separator />
+          {organizationHint(thread, schedules)}
+          {renderActions(timing)}
+        </>
+      )}
+      {removal.length > 0 && (
+        <>
+          <Menu.Separator />
+          {renderActions(removal)}
+        </>
+      )}
     </>
   );
 }
 
-export function organizationHint(t: Thread) {
+function organizationHint(t: Thread, schedules: boolean) {
   if (t.transient || t.sideChat || !(t.waiting || t.busy)) return null;
   return (
     <Menu.Label className="action-hint">
       {t.waiting
-        ? "Answer the pending request first."
+        ? schedules
+          ? "Answer before you settle, snooze, archive or delete."
+          : "Answer the pending request first."
         : "Wait for the turn to finish to settle, archive or delete."}
     </Menu.Label>
   );
@@ -408,48 +338,82 @@ export function organizationActions(
   t: Thread,
   onEdit: SidebarProps["onEdit"],
   disconnected: boolean | undefined,
+  schedules: boolean,
   palette = false,
 ) {
-  const { actions, add } = actionList();
-  if (t.transient) return actions;
+  const details = actionList();
+  const timing = actionList();
+  const removal = actionList();
+  const groups = [details.actions, timing.actions, removal.actions] as const;
+  if (t.transient) return groups;
   const { setUnread, setPinned, setOrganization, setNeverSettle, restoreThread } =
     chatActions(host);
-  add(
+  details.add(
     t.unread ? "Mark as read" : "Mark as unread",
     t.unread ? MailOpen : Mail,
     () => void setUnread(t),
     { disabled: disconnected },
   );
-  if (t.sideChat) return actions;
+  if (t.sideChat) return groups;
   if (
     !t.archived &&
     (host.platform.capabilities.manageHost || host.chats.getState().selected === t.id)
   )
-    add("Labels…", Tags, () => onEdit({ type: "labels", thread: t }), { disabled: disconnected });
+    details.add("Labels…", Tags, () => onEdit({ type: "labels", thread: t }), {
+      disabled: disconnected,
+    });
   const blocked = t.busy || t.waiting;
-  add(t.pinned ? "Unpin" : "Pin", t.pinned ? PinOff : Pin, () => void setPinned(t.id, !t.pinned));
+  details.add(
+    t.pinned ? "Unpin" : "Pin",
+    t.pinned ? PinOff : Pin,
+    () => void setPinned(t.id, !t.pinned),
+  );
   if (!t.archived) {
     if (t.organization)
-      add(
+      timing.add(
         t.organization.type === "settled" ? "Reopen" : "Wake now",
         Inbox,
         () => void setOrganization(t, { type: "active" }).catch(host.report),
       );
     if (t.organization?.type !== "settled")
-      add("Settle", CheckCircle, () => onEdit({ type: "settle", thread: t }), {
+      timing.add("Settle", CheckCircle, () => onEdit({ type: "settle", thread: t }), {
         disabled: blocked,
       });
-    add(
-      t.neverSettle ? "Allow automatic settling" : "Never settle automatically",
-      t.neverSettle ? ShieldCheck : ShieldOff,
-      () => void setNeverSettle(t),
-    );
-    add("Snooze…", CalendarClock, () => onEdit({ type: "snooze", thread: t }), {
+    if (palette)
+      timing.add(
+        t.neverSettle ? "Allow automatic settling" : "Never settle automatically",
+        t.neverSettle ? ShieldCheck : ShieldOff,
+        () => void setNeverSettle(t),
+      );
+    timing.add("Snooze…", CalendarClock, () => onEdit({ type: "snooze", thread: t }), {
       disabled: t.waiting || disconnected,
     });
+    if (schedules && host.platform.capabilities.manageHost && !t.scheduleId && !t.workflowRunId) {
+      const state = host.chats.getState();
+      const scratch = state.projectFolders?.some(
+        (f) => f.root === t.workspace && f.kind === "scratch",
+      );
+      if (
+        !scratch &&
+        (t.hasLocalTurn || state.chats[t.id]?.entries.some((e) => e.type === "user"))
+      ) {
+        timing.add(
+          "Schedule in this thread",
+          CalendarClock,
+          () => onEdit({ type: "schedule", thread: t, once: false }),
+          { disabled: disconnected },
+        );
+        timing.add(
+          "Remind me",
+          CalendarClock,
+          () => onEdit({ type: "schedule", thread: t, once: true }),
+          { disabled: disconnected },
+        );
+      }
+    }
     if (palette)
       for (const option of snoozeOptions)
-        add(
+        timing.add(
           option.command,
           CalendarClock,
           () =>
@@ -457,15 +421,16 @@ export function organizationActions(
           { disabled: t.waiting || disconnected },
         );
     if (t.wokeAt && !t.organization)
-      add(
+      timing.add(
         "Dismiss Woke",
         CalendarClock,
         () => void setOrganization(t, { type: "active" }).catch(host.report),
         { disabled: disconnected },
       );
-    if (hasDraft(t)) add("Discard draft", Trash2, () => onEdit({ type: "discard", thread: t }));
+    if (hasDraft(t))
+      removal.add("Discard draft", Trash2, () => onEdit({ type: "discard", thread: t }));
   }
-  add(
+  removal.add(
     t.archived ? "Restore" : "Archive",
     t.archived ? ArchiveRestore : Archive,
     () => {
@@ -475,11 +440,11 @@ export function organizationActions(
     { disabled: t.busy || (!t.archived && t.waiting) },
   );
   if (host.platform.capabilities.manageHost)
-    add("Delete", Trash2, () => onEdit({ type: "delete", thread: t }), {
+    removal.add("Delete", Trash2, () => onEdit({ type: "delete", thread: t }), {
       disabled: blocked,
       danger: true,
     });
-  return actions;
+  return groups;
 }
 
 // The menu trigger can disappear as soon as the menu closes. Escape
@@ -762,7 +727,6 @@ export const Sidebar = memo(function Sidebar({
   onPage,
   onSearch,
   onEdit,
-  onStart,
   onOpenBeside,
   onSideChat,
   activeSide,
@@ -810,7 +774,6 @@ export const Sidebar = memo(function Sidebar({
         thread={thread}
         onClose={onChat}
         onEdit={onEdit}
-        onStart={onStart}
         onOpenBeside={onOpenBeside}
       />
     );
@@ -947,7 +910,6 @@ export const Sidebar = memo(function Sidebar({
         onSideChat={onSideChat}
         onClose={onChat}
         onEdit={onEdit}
-        onStart={onStart}
         onOpenBeside={onOpenBeside}
       />
     );

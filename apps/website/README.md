@@ -17,7 +17,7 @@ Run these from the repository root.
 | `moon run website:dev` | Preview the site on port 4321 or the port set in `PORT`. |
 | `moon run website:check` | Check the Astro templates and TypeScript. |
 | `moon run website:build` | Generate static files in `apps/website/dist`. |
-| `moon run website:preview-check` | Build the site and run the [browser checks](tests/preview.ts) without Lighthouse. |
+| `moon run website:preview-check` | Build the site and run the [browser and isolated installer checks](tests/preview.ts) without Lighthouse. |
 | `moon run root:capture-apex` | Render a new workspace PNG for review in the printed temporary directory. |
 | `moon run root:capture-website` | Build the website and capture its social card in a temporary directory. |
 
@@ -26,7 +26,7 @@ Run these from the repository root.
 1. Install the workspace dependencies and Playwright Chromium as described in [development](../../DEVELOPMENT.md#site-performance). Run `moon run root:capture-apex --force`. The [capture script](../../.agents/skills/tuki-docs/scripts/capture-apex.ts) builds the actual client with a fictional workspace and fixes the clock, locale, viewport and pixel density. Browser requests stay local. Fonts and emoji may vary across operating systems.
 2. Edit the [sample projects, threads and conversation](../../libs/client/scripts/apex/main.tsx) and the fictional SVGs beside them. Edit [pinned bookmarks](../../libs/client/scripts/apex/bookmarks.ts) to change the four sample sites and their original icons. The fixture saves local PNGs in the disposable browser profile so the real sidebar can render them without contacting a site. Change the [lap layout](src/lap.html) or [simulated speeds](public/lap.js) once for both the screenshot and the interactive example. Inspect the PNG at full size. Check pinned bookmarks, project icons, nested tasks, agent colors, status counts, model name and the result at Turn 7. The capture waits for the formatted lap result because the raw Markdown can briefly appear while the client starts. If the client moved the chart, use the bounds reported by the capture to update its assertion and the iframe in [home.css](src/home.css). Divide x by 1030 and y by 730 for the percentage offsets.
 3. Run `moon run root:capture-apex --force -- --update` to replace [apex.png](src/assets/apex.png) after those checks pass. The homepage and repository README share that file. Check both descriptions against the new image.
-4. Run `moon run root:capture-website --force`. Review the resulting `website-social.png` and copy it to `apps/website/src/assets/social.png`. Run `moon run website:preview-check` and try all corners on the page and in the phone dialog.
+4. Run `moon run root:capture-website --force`. Review the resulting `website-social.png` and copy it to `apps/website/src/assets/social.png`. Run `moon run website:preview-check` and try all three corners in the embedded chart. Check the static image on narrow screens.
 
 The capture launches the [client build script](../../libs/client/scripts/apex/build.ts) as a separate Node process. Importing it directly brought Vite and client modules into the root type check without their cache inputs. After changing the build, run `pnpm exec tsc --project tsconfig.tools.json --listFilesOnly` and check that the client sources stay out of that list.
 
@@ -34,7 +34,11 @@ The capture launches the [client build script](../../libs/client/scripts/apex/bu
 
 [Downloads](src/downloads.ts) look up public nightlies on GitHub only after a click. A stable-only lookup misses those releases. Match the published package name and checksum list on an immutable release. Keep the architecture visible. Browser platform hints cannot reliably distinguish Intel Macs from Apple silicon. Visitors can always open all releases, including when scripts are disabled or the API is unavailable.
 
-Astro renders two WebP sizes from the same PNG. Keep the full-resolution file behind the enlargement link. Check both sides of the 640 px breakpoint. Run `moon run website:performance --force` on an idle machine for browser checks and the three-run Lighthouse CI medians. See [setup, budgets and reports](../../DEVELOPMENT.md#site-performance).
+Keep the filenames in the [shell](public/install.sh) and [PowerShell](public/install.ps1) installers aligned with the [release job](../../.github/quality/nightly.ts). Both must select an immutable nightly, take the checksum for the exact filename and verify the package before unpacking or launching it. A checksum from the same release catches corruption but cannot establish publisher identity. Test with disposable folders and simulated releases. Real Windows setup tests require an isolated account or VM.
+
+Piping a failed download straight into a shell returned success when the response was empty. Check the download before running the script. Reserve new destinations when writing the files, since a second install can finish during the download. The preview check runs the copied commands against fixtures for both failures.
+
+Astro renders two WebP sizes from the same PNG. Check both sides of the 640 px breakpoint. Run `moon run website:performance --force` on an idle machine for browser checks and the three-run Lighthouse CI medians. See [setup, budgets and reports](../../DEVELOPMENT.md#site-performance).
 
 ## Font
 

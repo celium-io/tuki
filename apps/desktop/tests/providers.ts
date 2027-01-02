@@ -5,7 +5,7 @@ import { mkdtemp, rm, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { workspaceWindow } from "../../../e2e/fixtures/desktop-window.ts";
+import { findCommand, runCommand, workspaceWindow } from "../../../e2e/fixtures/desktop-window.ts";
 import { serverEnvironment } from "@tuki/testing/server-environment";
 
 const require = createRequire(import.meta.url);
@@ -64,15 +64,12 @@ try {
   for (const provider of ["Claude Code", "Codex"]) {
     if (live.size && !live.has(provider)) continue;
     if (provider === "Codex") {
-      await page.keyboard.press("Control+k");
-      await page.getByRole("combobox", { name: "Commands and threads" }).fill("New Codex thread");
-      await page.getByRole("option", { name: "New Codex thread", exact: true }).click();
+      await runCommand(page, "New Codex thread");
       await expect(page.getByRole("button", { name: /^Select model,/ })).toHaveAccessibleName(
         /Codex/,
       );
     }
-    await button("Thread menu").click();
-    await page.getByRole("menuitem", { name: "Session setup", exact: true }).click();
+    await runCommand(page, "Session setup");
     const setup = page.getByRole("dialog", { name: "Session setup" });
     await setup.getByRole("button", { name: "Preview agent settings" }).click();
     await expect(setup.getByRole("button", { name: "Preview agent settings" })).toBeEnabled({
@@ -120,8 +117,7 @@ try {
         "Do not use tools. Remember the code " + token + " and reply only READY.",
         "READY",
       );
-      await button("Thread menu").click();
-      await page.getByRole("menuitem", { name: "Disconnect agent" }).click();
+      await runCommand(page, "Disconnect agent");
       await picker.click();
       await expect(page.getByRole("option", { name: /Start session$/ })).toBeVisible();
       await page.keyboard.press("Escape");
@@ -133,8 +129,8 @@ try {
       await expect(replies).toHaveCount(2);
       await expect(page.locator(".message.user")).toHaveCount(2);
       console.log(provider, "answered and recalled the code after disconnect and reload.");
-      await button("Thread menu").click();
-      const fork = page.getByRole("menuitem", { name: "Fork agent session" });
+      const fork = await findCommand(page, "Fork agent session");
+      await expect(fork.or(page.getByText("No matching commands or threads"))).toBeVisible();
       if (await fork.isVisible()) {
         await fork.click();
         await expect(button(/^Open parent thread, .+/)).toBeVisible();
@@ -161,10 +157,9 @@ try {
     await expect(tools).toBeEnabled();
     await expect(tools).toBeChecked({ checked: provider === "Codex" && !live.has(provider) });
     await page.getByRole("button", { name: "Close thread sidebar" }).click();
-    await button("Thread menu").click();
-    for (const name of ["Session setup", "Agent account", "Disconnect agent"])
-      await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
-    await page.getByRole("menuitem", { name: "Agent account", exact: true }).click();
+    for (const name of ["Session setup", "Disconnect agent"])
+      await expect(await findCommand(page, name)).toBeVisible();
+    await runCommand(page, "Agent account");
     // Do not log labels, account IDs or quota. No provider write or login.
     const account = page.getByRole("dialog", { name: /account$/i });
     await expect(account).toBeVisible();

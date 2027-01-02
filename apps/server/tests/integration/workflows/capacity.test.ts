@@ -76,7 +76,17 @@ test("scheduled tasks and workflow agents share four places in due order", async
   const later = await schedule(root, at + 300);
   const group = await timed(root, "Group", at + 200, agents(...hold(3)));
   const tasks = [await schedule(root, at + 100), await schedule(root, at)];
-  await restartAfter(at + 500);
+  await restartAfter(at + 500, { reportSchedulerPasses: true });
+  t.after(() => restartAfter(0));
+  // Count only complete passes that began after the change under test. An
+  // in-flight pass or a delayed log line cannot establish that work stayed queued.
+  const passes = async (count: number) => {
+    const after = Date.now();
+    await t.waitFor(() => {
+      const completed = serverLog().matchAll(/^scheduler pass completed (\d+)\r?\n/gm);
+      assert.ok(Array.from(completed).filter((match) => Number(match[1]) > after).length >= count);
+    }, slow);
+  };
   const settled = () => {
     for (const id of [group, last]) assert.ok(flow(id).runs[0]?.queuedAt);
     for (const id of tasks) assert.ok(task(id).lastThreadId);
@@ -84,7 +94,7 @@ test("scheduled tasks and workflow agents share four places in due order", async
   // A timeout hides the reason, so the checks below come before the same check again.
   await t.waitFor(settled, slow).catch(() => {});
   // Two places are free, but the group needs three and joined the line first.
-  await pause(2500);
+  await passes(3);
   assert.equal(launched(group), 0, "A step must wait until all its agents fit");
   assert.equal(task(later).lastThreadId, null, "A later task must not pass a waiting step");
   assert.equal(launched(last), 0, "A later workflow must not pass a waiting step");
@@ -104,14 +114,14 @@ test("scheduled tasks and workflow agents share four places in due order", async
     }),
     /active run/,
   );
-  await pause(1500);
+  await passes(2);
   assert.equal(flow(group).revision, revision, "Waiting must not save the run every second");
   assert.equal(flow(group).runs[0]!.queuedAt, at + 200);
 
   await stop(tasks[0]!);
   await starts(t, group, 3);
   assert.equal(flow(group).runs[0]!.queuedAt, undefined);
-  await pause(2500);
+  await passes(3);
   assert.equal(task(later).lastThreadId, null, "Workflow agents must hold places too");
   assert.equal(launched(last), 0, "Workflow agents must hold places too");
 
@@ -125,12 +135,19 @@ test("scheduled tasks and workflow agents share four places in due order", async
   await starts(t, manual.id, 1);
 
   // Its agent still uses a place, so stopping one task leaves no room.
+  const stoppedId = task(tasks[1]!).lastThreadId!;
   await stop(tasks[1]!);
-  await pause(2500);
+  // Stop can acknowledge while the scheduled agent still holds its place.
+  await t.waitFor(() => {
+    const stopped = viewer.views.findLast((v) => v.threads?.[stoppedId])?.threads?.[stoppedId];
+    assert.ok(stopped?.scheduleStatus === "stopped" || stopped?.scheduleStatus === "interrupted");
+    assert.equal(stopped.running, false);
+  }, slow);
+  await passes(3);
   assert.equal(task(later).lastThreadId, null, "A run started by hand must hold a place");
   await cancel(manual.id);
   await t.waitFor(() => assert.ok(task(later).lastThreadId), slow);
-  await pause(2500);
+  await passes(3);
   assert.equal(launched(last), 0);
   await cancel(group);
   await starts(t, last, 1);

@@ -181,6 +181,15 @@ async function conversation(t: TestContext) {
   const { act } = thread(viewer, threadId);
   await act({ type: "selectThread" });
   await act({ type: "submit", text: "Check the route" });
+  // A streamed answer can arrive before the final save. Restarting then
+  // correctly leaves an interrupted turn that the scheduler must not resume.
+  using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"), { readOnly: true });
+  const saved = db.prepare(
+    `SELECT json_extract(threads.data, '$.running') AS running
+     FROM threads JOIN entries ON entries.thread = threads.id
+     WHERE threads.id = ? AND json_extract(entries.data, '$.type') = 'agent'
+       AND json_extract(entries.data, '$.text') = ?`,
+  );
   await t.waitFor(
     () => {
       assert.ok(
@@ -191,6 +200,7 @@ async function conversation(t: TestContext) {
         ),
       );
       assert.equal(requiredChat(viewer, threadId).status, "ready");
+      assert.equal(saved.get(threadId, "Received: Check the route")?.running, 0);
     },
     { timeout: 15000 },
   );
