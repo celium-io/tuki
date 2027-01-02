@@ -646,7 +646,7 @@ export function Composer({
     : chat.status === "stopping"
       ? "Disconnect"
       : "Stop";
-  const stopHint = phoneInput ? "Attach → " + stopLabel : stopLabel + " · Esc";
+  const stopHint = host.platform.phone ? "Attach → " + stopLabel : stopLabel + " · Esc";
   const queueHint = images.length
     ? "Attachments can’t steer a turn."
     : "Steering is unavailable for this message.";
@@ -1378,7 +1378,11 @@ export function Composer({
                 key="stop"
                 className="icon stop"
                 aria-label={chat.importing ? "Cancel import" : "Stop"}
-                title={phoneInput || chat.status === "stopping" ? stopLabel : stopLabel + " (Esc)"}
+                title={
+                  host.platform.phone || chat.status === "stopping"
+                    ? stopLabel
+                    : stopLabel + " (Esc)"
+                }
                 onClick={() => stop(id)}
               >
                 {chat.importing ? <X /> : <Square fill="currentColor" />}

@@ -173,6 +173,35 @@ test.describe("paired phone", () => {
   });
 });
 
+test.describe("paired chat with a mouse", () => {
+  test.use({ ignoreHTTPSErrors: true, hasTouch: false });
+
+  test("Stop hints point to the menu even when Enter sends", async ({ workspace, context }) => {
+    const viewer = await context.newPage();
+    const { desktop, close } = await openPhone(
+      { open: (_, options) => workspace.open("steering.ts", options) },
+      viewer,
+    );
+    try {
+      await message(desktop).fill("Check the examples");
+      await message(desktop).press("Enter");
+      await expect(viewer.getByText("Review in progress", { exact: true })).toBeVisible();
+      await expect(button(viewer, "Stop")).toHaveAttribute("title", "Stop");
+      await message(viewer).fill("Check the title first");
+      await expect(button(viewer, "Steer")).toHaveAttribute(
+        "data-tooltip",
+        /Queue · Enter.*\nAttach → Stop$/,
+      );
+      await button(viewer, "Attach").click();
+      await viewer.getByRole("menuitem", { name: "Stop" }).click();
+      await expect(button(desktop, "Send message")).toBeEnabled();
+      await expect(message(desktop)).toHaveValue("Check the title first");
+    } finally {
+      await close();
+    }
+  });
+});
+
 test("losing the Send now reply reconciles a single injection after reconnect", async ({
   workspace,
   page,
