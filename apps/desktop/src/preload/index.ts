@@ -15,6 +15,7 @@ const threadWindow = process.argv.includes("--tuki-thread-window");
 const api: Native = {
   windows: {
     open: (id) => ipcRenderer.invoke("window:open", id),
+    alwaysOnTop: (enabled) => ipcRenderer.invoke("window:always-on-top", enabled),
     showMain: threadWindow ? () => ipcRenderer.invoke("window:main") : undefined,
   },
   threadWindow: threadWindow ? () => ipcRenderer.invoke("window:thread") : undefined,

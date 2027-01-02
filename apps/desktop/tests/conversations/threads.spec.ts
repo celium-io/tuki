@@ -9,9 +9,10 @@ test("header and sidebar share actions by mouse and keyboard", async ({
   await send("Review the route");
   await expect(page.getByText("Received: Review the route")).toBeVisible();
   const row = page.locator(".thread-name").filter({ hasText: "Review the route" });
-  const check = async () => {
+  const check = async (header = false) => {
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem")).toHaveText([
+      "Open in new window",
       /^Rename( thread)?$/,
       "Mark as unread",
       "Labels…",
@@ -21,12 +22,15 @@ test("header and sidebar share actions by mouse and keyboard", async ({
       "Archive",
       "Delete",
     ]);
-    await expect(menu.getByRole("separator")).toHaveCount(2);
+    await expect(menu.getByRole("separator")).toHaveCount(header ? 3 : 2);
+    const pin = menu.getByRole("menuitemcheckbox", { name: "Always on top" });
+    if (header) await expect(pin).toBeEnabled();
+    else await expect(pin).toHaveCount(0);
     for (const item of await menu.getByRole("menuitem").all()) await expect(item).toBeEnabled();
     await page.keyboard.press("Escape");
   };
   await button("Thread menu").click();
-  await check();
+  await check(true);
   await row.click({ button: "right" });
   await check();
   await page.mouse.move(700, 400);

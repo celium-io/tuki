@@ -667,6 +667,15 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
         await list.getByRole("button", { name: /approval/i }).click();
         await expect(client.locator(".approval-host")).toContainText("studio · " + studio.remote);
         await expect(button(client, "Allow once")).toBeVisible();
+        if (client !== phone) {
+          await button(client, "Thread menu").click();
+          await expect(client.getByRole("menu")).toBeVisible();
+          await expect(client.getByRole("menuitem", { name: "Open in new window" })).toHaveCount(0);
+          const pin = client.getByRole("menuitemcheckbox", { name: "Always on top" });
+          if (client === desktop) await expect(pin).toBeEnabled();
+          else await expect(pin).toHaveCount(0);
+          await client.keyboard.press("Escape");
+        }
       }
       await expect.poll(() => watches.at(-1)).toBeNull();
       await button(desktop, "Thread menu").click();
