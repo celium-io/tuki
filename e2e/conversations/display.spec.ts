@@ -55,8 +55,11 @@ test("command, patch and plan approvals retain the action and the result", async
       "Always allow changes in this project",
       "Deny",
       "Deny with a note",
-    ])
-      await expect(card.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    ]) {
+      const action = card.getByRole("button", { name, exact: true });
+      await expect(action).toBeInViewport({ ratio: 1 });
+      await expect(action.locator("kbd")).toBeInViewport({ ratio: 1 });
+    }
   }
   await web.setViewportSize({ width: 390, height: 750 });
   await web.getByRole("button", { name: "Allow once" }).click();

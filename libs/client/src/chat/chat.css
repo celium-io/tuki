@@ -241,6 +241,10 @@
   .composer-panels > .approval:has(> .request-body) > .row {
     margin-top: 0;
   }
+  .approval-actions .soft-btn {
+    padding-inline: 5px;
+    gap: 4px;
+  }
   .composer-panels .request-body {
     min-height: 0;
   }
