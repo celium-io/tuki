@@ -15,7 +15,6 @@ fileGroups:
     - "/rust-toolchain.toml"
 
 tasks:
-  # Regenerates bindings/protocol.ts (ts-rs writes it from its generated tests).
   gen:
     command: "cargo test -p tuki-protocol export_bindings"
     inputs:
