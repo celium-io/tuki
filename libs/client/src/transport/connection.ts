@@ -92,6 +92,7 @@ type Viewer = {
   host: Host;
   endpoint: () => Promise<Endpoint>;
   desktop: boolean;
+  threadWindow?: () => Promise<string>;
   capabilities: Platform["capabilities"];
   phone?: Phone;
   link?: Link;
@@ -105,7 +106,15 @@ type Handlers = {
   disconnectTerminals(err: Error, ended: boolean): void;
 };
 
-export function viewerConnection({ host, endpoint, desktop, capabilities, phone, link }: Viewer) {
+export function viewerConnection({
+  host,
+  endpoint,
+  desktop,
+  threadWindow,
+  capabilities,
+  phone,
+  link,
+}: Viewer) {
   const limited = !!(phone || link);
   const report = (error: unknown) => reportTo(host, error);
   let grant: View["remoteAccess"];
@@ -225,6 +234,12 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
       }
 
       async function connect() {
+        // A fresh launch must hit the requested thread. On reload let the
+        // normal recovery path reconcile a removed selection and other drafts.
+        const target =
+          !started && threadWindow && !savedSelection(host, "sessionStorage")
+            ? await threadWindow()
+            : undefined;
         const { url, token } = await endpoint();
         if (link?.signal.aborted) return;
         const ws = new WebSocket(url);
@@ -252,8 +267,8 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
         ws.onopen = () => {
           if (socket !== ws) return;
           announcedWatch = watch;
-          const saved = desktop ? savedSelection(host, "localStorage") : undefined;
-          const selected = savedSelection(host, "sessionStorage") ?? saved ?? null;
+          const saved = desktop && !threadWindow ? savedSelection(host, "localStorage") : undefined;
+          const selected = target ?? savedSelection(host, "sessionStorage") ?? saved ?? null;
           const lastSaved = saved && saved !== selected ? saved : undefined;
           const selection = {
             watching: announcedWatch.threadId,
@@ -279,6 +294,15 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
           if (packet.view) {
             clearTimeout(deadline);
             const initial = !ready;
+            if (initial && target && packet.view.selected !== target) {
+              detach();
+              window.removeEventListener?.("pagehide", flush);
+              ws.close();
+              reject(
+                new Error("That conversation is no longer available. Reopen it from Projects."),
+              );
+              return;
+            }
             if (initial && !packet.view.outbox) {
               if (link) {
                 disconnected(4406);

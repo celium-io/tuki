@@ -774,6 +774,63 @@ test("desktop reload keeps a moved inline file when the text returns to its orig
   assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
 });
 
+test("a thread window owns its selection through reconnect and never replaces the main one", async (t) => {
+  const client = platform(async () => ({ url: "mock", token: "test" }), {
+    threadWindow: async () => "second",
+  } as Native);
+  const localStorage = storage();
+  localStorage.setItem("tuki.selectedThread", "main");
+  setWindow({ tuki: client, localStorage });
+  const start = client.remote.start();
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  assert.equal(ws.sent[0]!.selected, "second");
+  assert.equal(ws.sent[0]!.lastSaved, undefined);
+  ws.receive({ view: { selected: "second", chat: {}, outbox: { queue: [], images: [] } } });
+  await start;
+  ws.receive({ view: { selected: "third" } });
+  assert.equal(localStorage.getItem("tuki.selectedThread"), "main");
+  assert.equal(client.panelStorage, "session");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  ws.close();
+  t.mock.timers.tick(250);
+  await tick();
+  const next = currentSocket();
+  next.open();
+  assert.equal(next.sent[0]!.selected, "third");
+});
+
+test("a window opened for a deleted thread never presents a fallback composer", async () => {
+  const client = platform(async () => ({ url: "mock", token: "test" }), {
+    threadWindow: async () => "gone",
+  } as Native);
+  setWindow({ tuki: client });
+  const start = client.remote.start();
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  ws.receive({ view: { selected: "unrelated", chat: {}, outbox: { queue: [], images: [] } } });
+  await assert.rejects(start, /no longer available/);
+  assert.equal(ws.sent.length, 1);
+});
+
+test("a thread window reload can recover after its last selection was removed", async () => {
+  sessionStorage.setItem("lastThread", "removed");
+  const client = platform(async () => ({ url: "mock", token: "test" }), {
+    threadWindow: async () => "original",
+  } as Native);
+  setWindow({ tuki: client });
+  const start = client.remote.start();
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  assert.equal(ws.sent[0]!.selected, "removed");
+  ws.receive({ view: { selected: "neighbor", chat: {}, outbox: { queue: [], images: [] } } });
+  await start;
+  assert.equal(sessionStorage.getItem("lastThread"), "neighbor");
+});
+
 test("desktop restores its selection without replacing the legacy import key", async (t) => {
   const client = platform(async () => ({ url: "mock", token: "test" }), {} as Native);
   const localStorage = storage();

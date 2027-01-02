@@ -4,6 +4,7 @@ import { recoverable } from "./host/recovery";
 export { platform } from "./transport/transport";
 export { promptPrefix } from "./chat/promptLink";
 export { localHost, report } from "./host/host";
+export { hasUnsavedEdits } from "./host/editorDrafts";
 export { checkAgentUpdates } from "./agents/agents";
 export type { Native } from "./platform/view";
 
