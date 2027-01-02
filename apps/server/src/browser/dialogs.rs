@@ -72,6 +72,31 @@ impl Browser {
             BrowserHost::Desktop => "Tuki.requestClose",
             BrowserHost::Headless => "Page.close",
         };
+        // A fast close can beat the title refresh for Electron's first page.
+        // Resolve that pending commit before the host destroys the document.
+        let pending = self
+            .tabs()
+            .tabs
+            .get(id)
+            .filter(|tab| !tab.loading && tab.pending_visit())
+            .map(|tab| tab.navigation);
+        if let Some(navigation) = pending {
+            let history = cdp
+                .call(Some(&session), "Page.getNavigationHistory", json!({}))
+                .await?;
+            let mut tabs = self.tabs();
+            let Some(tab) = tabs.tabs.get_mut(id) else {
+                return Ok(());
+            };
+            if tab.navigation != navigation || tab.loading {
+                return Err("The page changed before closing. Try again.".into());
+            }
+            if let Some(index) = history["currentIndex"].as_u64()
+                && let Some(url) = history["entries"][index as usize]["url"].as_str()
+            {
+                tab.confirm_response(url);
+            }
+        }
         {
             let mut tabs = self.tabs();
             if let Some(tab) = tabs.tabs.get_mut(id)
