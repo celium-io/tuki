@@ -1,6 +1,7 @@
 import { expect, fn, spyOn } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { LinkedClients, Phones } from "./Phones";
+import { useChats } from "../chat/store";
 import type { Platform } from "../platform/platform";
 import "./preferences.css";
 
@@ -40,7 +41,17 @@ export const PairAndRevoke = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Refresh devices" }));
     await expect(manage).toHaveBeenLastCalledWith({ action: "list" });
     await expect(canvas.getByText("No paired devices.")).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Pair a phone" }));
+    const message = "Check the private HTTPS address.";
+    useChats.setState({ hostWarning: { kind: "phone", reason: "invalidOrigin", message } });
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(message);
+    await expect(canvas.queryByRole("button", { name: "Pair a phone" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Pair web browser" })).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Pair local browser" })).toBeEnabled();
+    useChats.setState({ hostWarning: { kind: "web", message: "Reconnecting…" } });
+    await expect(await canvas.findByText("Reconnecting…")).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Pair local browser" })).toBeNull();
+    useChats.setState({ hostWarning: undefined });
+    await userEvent.click(await canvas.findByRole("button", { name: "Pair a phone" }));
     const code = await canvas.findByRole("img", { name: "Private phone pairing code" });
     await expect(code).toBeVisible();
     await expect(code.getBoundingClientRect()).toMatchObject({ width: 208, height: 208 });

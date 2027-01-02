@@ -38,7 +38,7 @@ export function Phones({ manage, remote }: { manage: Manage; remote?: string }) 
   const [copyStatus, setCopyStatus] = useState<"copied" | "failed">();
   const copyAttempt = useRef(0);
   const [issued, setIssued] = useState<{ url: string; local: boolean; phone: boolean }>();
-  const link = (!warning || issued?.local) && issued ? issued.url : "";
+  const link = issued && (!warning || (issued.local && warning.kind === "phone")) ? issued.url : "";
   function resetCopy() {
     copyAttempt.current++;
     setCopyStatus(undefined);
@@ -100,12 +100,12 @@ export function Phones({ manage, remote }: { manage: Manage; remote?: string }) 
   return (
     <section className="prefs-section">
       <h2>{remote ? <bdi>{remote}</bdi> : "This computer"}</h2>
-      {warning && <p role="alert">{warning}</p>}
+      {warning && <p role="alert">{warning.message}</p>}
       {info ? (
         <>
           {!warning && <p className="client-origin">{info.origin || "Remote access off"}</p>}
           <div className="phone-pair-actions">
-            {!remote && (
+            {!remote && warning?.kind !== "web" && (
               <button
                 className="soft-btn"
                 disabled={busy}

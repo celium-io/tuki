@@ -19,6 +19,7 @@ import { createServer } from "node:http";
 import { createRequire, stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { PNG } from "pngjs";
 import {
   chromium,
   _electron as electron,
@@ -264,6 +265,23 @@ env.npm_config_registry = "http://127.0.0.1:" + address.port + "/";
 
 const speech = join(resources, "speech");
 if (process.platform === "win32") {
+  // Windows loads the native icon from disk, outside the app archive.
+  const chunks = join(resources, "app.asar.unpacked", "out", "main", "chunks");
+  const icon = readdirSync(chunks).find((name) => /^tuki-.*\.ico$/.test(name));
+  assert.ok(icon, "Missing Windows window and tray icon");
+  const ico = readFileSync(join(chunks, icon));
+  const sizes = new Set<number>();
+  for (let i = 0; i < ico.readUInt16LE(4); i++) {
+    const entry = 6 + i * 16;
+    const size = ico[entry] || 256;
+    const start = ico.readUInt32LE(entry + 12);
+    const frame = PNG.sync.read(ico.subarray(start, start + ico.readUInt32LE(entry + 8)));
+    assert.deepEqual([frame.width, frame.height], [size, size]);
+    sizes.add(size);
+  }
+  for (const size of [16, 20, 24, 28, 32, 40, 48, 64, 256])
+    assert.ok(sizes.has(size), `Missing ${size}px Windows icon`);
+
   // The speech process loads this native module from outside the app archive.
   const { version, OfflineRecognizer } = createRequire(join(speech, "engine.js"))(
     "sherpa-onnx-node",

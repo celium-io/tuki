@@ -154,6 +154,7 @@ async function connect(
   return {
     url,
     endpoint: server.endpoint,
+    warning: server.warning,
     view: viewer.views[0],
     views: viewer.views,
     close,
@@ -669,6 +670,7 @@ test("packaged desktop starts and stops its bundled browser with the server", as
   const host = await connect(t, main);
   const { browserOrigin, url } = await host.endpoint();
   assert.ok(browserOrigin);
+  assert.equal(host.warning(), undefined);
   const address = JSON.parse(readFileSync(join(main.dataDir, "web.json"), "utf8"));
   assert.equal(address.launcherPid, process.pid);
   assert.notEqual(address.pid, process.pid);
@@ -695,6 +697,7 @@ test("packaged desktop starts and stops its bundled browser with the server", as
       assert.notEqual(next.pid, address.pid);
       assert.equal(next.serverPid, address.serverPid);
       assert.equal((await host.endpoint()).browserOrigin, browserOrigin);
+      assert.equal(host.warning(), undefined);
       assert.equal(await (await fetch(browserOrigin)).text(), "<title>Example</title>");
     },
     { timeout: 10000 },
@@ -717,7 +720,8 @@ test("a web child announcing an unverified address leaves the desktop API availa
   const owner = await main.startServer();
   assert.ok(owner?.stop);
   t.after(owner.stop);
-  assert.match(owner.warning() ?? "", /offline/);
+  assert.equal(owner.warning()?.kind, "web");
+  assert.match(owner.warning()?.message ?? "", /offline/);
   const endpoint = await owner.endpoint();
   assert.equal(endpoint.browserOrigin, undefined);
   const health = new URL("/health", endpoint.url.replace("ws:", "http:"));
@@ -796,9 +800,44 @@ for (const [damage, reason] of [
   });
 }
 
-for (const problem of ["bad origin", "busy port", "auto"])
+test("blank phone settings stay off on desktop launch and recovery with saved settings", async (t) => {
+  const main = await desktop("phones-off");
+  t.after(() => clearPhoneHostSettings(process.env));
+  const saved = JSON.stringify({ lan: true, origin: "https://desk.example", port: 39141 });
+  await writeFile(join(main.dataDir, "host.json"), saved);
+  for (const [origin, port] of [
+    [undefined, undefined],
+    ["", undefined],
+    [undefined, ""],
+    ["  ", " "],
+  ] as const) {
+    clearPhoneHostSettings(process.env);
+    if (origin !== undefined) process.env.TUKI_REMOTE_ORIGIN = origin;
+    if (port !== undefined) process.env.TUKI_REMOTE_PORT = port;
+    const server = await main.startServer(origin === undefined ? "launch" : "restart");
+    assert.ok(server?.stop);
+    t.after(server.stop);
+    assert.equal(server.warning(), undefined);
+    assert.equal(
+      JSON.parse(readFileSync(join(main.dataDir, "running.json"), "utf8")).remotePort ?? null,
+      null,
+    );
+    await server.stop();
+  }
+  assert.equal(readFileSync(join(main.dataDir, "host.json"), "utf8"), saved);
+});
+
+for (const [problem, origin, port, reason] of [
+  ["bad origin", "https://desk.example/", "busy", "invalidOrigin"],
+  ["http", "http://desk.example", "busy", "invalidOrigin"],
+  ["spaces", " https://desk.example ", "busy", "invalidOrigin"],
+  ["missing origin", undefined, "busy", "invalidOrigin"],
+  ["missing port", "https://desk.example", undefined, "invalidPort"],
+  ["blank port", "https://desk.example", " ", "invalidPort"],
+  ["busy port", "https://desk.example", "busy", "portBusy"],
+  ["auto", "https://desk.example", "auto", "invalidPort"],
+] as const)
   test("phone settings leave desktop available: " + problem, async (t) => {
-    const slash = problem === "bad origin";
     const main = await desktop("phones-" + problem);
     const folder = main.runtime.web;
     await mkdir(join(folder, "dist"), { recursive: true });
@@ -810,8 +849,9 @@ for (const problem of ["bad origin", "busy port", "auto"])
     await once(busy, "listening");
     const address = busy.address();
     assert.ok(address && typeof address !== "string");
-    process.env.TUKI_REMOTE_ORIGIN = "https://desk.example" + (slash ? "/" : "");
-    process.env.TUKI_REMOTE_PORT = problem === "auto" ? "auto" : String(address.port);
+    if (origin !== undefined) process.env.TUKI_REMOTE_ORIGIN = origin;
+    if (port !== undefined)
+      process.env.TUKI_REMOTE_PORT = port === "busy" ? String(address.port) : port;
     t.after(async () => {
       busy.close();
       clearPhoneHostSettings(process.env);
@@ -821,14 +861,30 @@ for (const problem of ["bad origin", "busy port", "auto"])
     assert.ok(server?.stop);
     t.after(server.stop);
     assert.ok((await server.endpoint()).browserOrigin);
+    const warning = server.warning();
+    assert.ok(warning && warning.kind === "phone");
+    assert.equal(warning.reason, reason);
+    assert.doesNotMatch(warning.message, /TUKI_|desk\.example/);
     assert.match(
-      server.warning() ?? "",
-      slash
-        ? /origin/i
-        : problem === "auto"
-          ? /TUKI_REMOTE_PORT/
-          : new RegExp(String(address.port)),
+      warning.message,
+      reason === "portBusy"
+        ? new RegExp(String(address.port))
+        : reason === "invalidPort"
+          ? /port/i
+          : /HTTPS address/,
     );
+    if (problem === "bad origin") {
+      const descriptor = join(main.dataDir, "web.json");
+      const pid = JSON.parse(readFileSync(descriptor, "utf8")).pid;
+      process.kill(pid, "SIGKILL");
+      await t.waitFor(
+        () => {
+          assert.notEqual(JSON.parse(readFileSync(descriptor, "utf8")).pid, pid);
+          assert.deepEqual(server.warning(), warning);
+        },
+        { timeout: 10000 },
+      );
+    }
   });
 
 test("the launcher receives measured progress while reading saved conversations", async (t) => {

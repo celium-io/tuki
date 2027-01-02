@@ -1,4 +1,4 @@
-import { SettingsText } from "../preferences/SettingsLink";
+import { SettingsLink, SettingsText } from "../preferences/SettingsLink";
 import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useChats, useChatActions } from "../chat/store";
@@ -20,7 +20,7 @@ export function WorkspaceAccess({ children }: { children: ReactNode }) {
         Copy any unsent text below, then open a fresh link from the computer running Tuki. Changes
         in this tab can no longer be saved.
       </p>
-      <div className="shortcuts">
+      <div className="viewer-edits">
         <ViewerEdits />
       </div>
       <RecoveredDrafts />
@@ -57,7 +57,13 @@ export function useWorkspaceAlerts(openSettings: () => void) {
       <ExpiryWarning expires={host.platform.pairedHost?.expires} />
       {warning && (
         <div className="error-strip" role="alert">
-          <SettingsText text={warning} />
+          {warning.kind === "phone" ? (
+            <span>
+              Phone access couldn’t start. <SettingsLink page="devices">Clients</SettingsLink>
+            </span>
+          ) : (
+            warning.message
+          )}
         </div>
       )}
       {backupError && (

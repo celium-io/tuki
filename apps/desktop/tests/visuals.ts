@@ -191,6 +191,15 @@ export async function checkVisual(page: Page, id: string) {
     });
   }
   const screenshot = await capture();
+  if (id === "workspace-client--empty-project") {
+    // The whole mark fits inside the full-page diff tolerance. Sample the diagonal
+    // cutout against the solid wing in the actual 1x raster instead.
+    const mark = PNG.sync.read(await page.locator(".brand img").screenshot({ scale: "css" }));
+    expect([mark.width, mark.height]).toEqual([26, 26]);
+    const red = (x: number, y: number) => mark.data[(y * mark.width + x) * 4]!;
+    const gap = (red(5, 6) + red(7, 7) + red(8, 8) + red(9, 9)) / 4;
+    expect(Math.abs(red(7, 10) - gap), "Keep the wing gap visible").toBeGreaterThan(175);
+  }
   if (
     id === "workspace-browser--screenshot-attached" ||
     (id.startsWith("workspace-browser--") &&

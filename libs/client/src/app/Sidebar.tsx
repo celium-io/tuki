@@ -7,9 +7,8 @@ import {
 import type { waitingWorkflows } from "../model/attention";
 import { InboxReads, AttentionList, openWorkflowApproval, useInbox } from "./AttentionList";
 import { FileItems } from "../workspace/FileActions";
-import { menuKeys } from "../platform/keys";
+import { ariaKeys, menuKeys } from "../platform/keys";
 import { useBindings } from "./bindings";
-import { ShortcutLabel } from "../ShortcutLabel";
 import type { Action } from "./Palette";
 import type { InstalledAgent } from "../platform/session";
 import { chatActions } from "../chat/store";
@@ -63,6 +62,7 @@ import { usePreferences, useProjectLabel } from "../preferences/store";
 import { useEnabledFeatures, type WorkspaceView } from "../preferences/lab";
 import { useChats, useChatActions } from "../chat/store";
 import logo from "../marks/tuki.svg";
+import smallLogo from "../marks/tuki-small.svg";
 import { UpdateButton } from "./DesktopUpdates";
 import { ViewerEdits } from "../host/HostSwitcher";
 import { IconButton } from "./IconButton";
@@ -88,7 +88,7 @@ interface SidebarProps {
   onNewProject?: () => void;
   onClose?: () => void;
   onPage: (page: Page | WorkspaceView) => void;
-  onSearch: () => void;
+  onSearch: (button: HTMLButtonElement) => void;
   onEdit: (selection: Selection) => void;
   onOpenBeside?: (id: string) => void;
   onStart?: (start: ThreadStart) => void;
@@ -601,6 +601,103 @@ function RunHistory({
   );
 }
 
+function SidebarActions({
+  features,
+  view,
+  onPage,
+  onSearch,
+  workflowCount,
+}: Pick<SidebarProps, "view" | "onPage" | "onSearch"> & {
+  features: ReturnType<typeof useEnabledFeatures>;
+  workflowCount: number;
+}) {
+  const { newActiveThread } = useChatActions();
+  const bindings = useBindings();
+  const bar = useRef<HTMLDivElement>(null);
+  const [capacity, setCapacity] = useState(Infinity);
+  useLayoutEffect(() => {
+    const row = bar.current!;
+    const button = row.querySelector("button")!;
+    function measure() {
+      if (button.offsetWidth) setCapacity(Math.floor(row.clientWidth / button.offsetWidth) - 2);
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, []);
+  const visible = features.length > capacity ? Math.max(0, capacity - 1) : features.length;
+  const extra = features.slice(visible);
+  const count = workflowCount > 0 ? <b className="workflow-count">{workflowCount}</b> : null;
+  return (
+    <div className="shortcuts" ref={bar} role="group" aria-label="Workspace shortcuts">
+      <button
+        aria-label="Search"
+        data-tooltip={
+          bindings.search ? "Search · Full search " + menuKeys(bindings.search) : "Search"
+        }
+        onClick={(event) => onSearch(event.currentTarget)}
+      >
+        <Search />
+      </button>
+      {features.slice(0, visible).map(({ id, title, icon: Icon }) => (
+        <button
+          key={id}
+          aria-label={id === "workflows" && count ? title + " " + workflowCount : title}
+          aria-current={view === id ? "page" : undefined}
+          data-tooltip={view === id && id === "contexts" ? "Close contexts" : title}
+          onClick={() => onPage(id)}
+        >
+          <Icon />
+          {id === "workflows" && count}
+        </button>
+      ))}
+      {extra.length > 0 && (
+        <Menu.Root>
+          <Menu.Trigger
+            aria-label={
+              extra.some((f) => f.id === "workflows") && count
+                ? "More workspace actions, Workflows " + workflowCount
+                : "More workspace actions"
+            }
+            data-tooltip="More workspace actions"
+            data-current={extra.some((f) => f.id === view)}
+          >
+            <Ellipsis />
+            {extra.some((f) => f.id === "workflows") && count}
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content className="popup" sideOffset={4} onCloseAutoFocus={preserveNewFocus}>
+              {extra.map(({ id, title, icon: Icon }) => (
+                <Menu.Item
+                  key={id}
+                  aria-current={view === id ? "page" : undefined}
+                  onSelect={() => onPage(id)}
+                >
+                  <Icon />
+                  {title}
+                  {id === "workflows" && count}
+                </Menu.Item>
+              ))}
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu.Root>
+      )}
+      <button
+        aria-label="New thread"
+        data-tooltip={
+          bindings.newThread ? "New thread · " + menuKeys(bindings.newThread) : "New thread"
+        }
+        aria-keyshortcuts={bindings.newThread ? ariaKeys(bindings.newThread) : undefined}
+        onClick={newActiveThread}
+      >
+        <SquarePen />
+      </button>
+    </div>
+  );
+}
+
 export const Sidebar = memo(function Sidebar({
   folds,
   view,
@@ -617,7 +714,7 @@ export const Sidebar = memo(function Sidebar({
   onOpenBeside,
 }: SidebarProps) {
   const host = useHost();
-  const { newScratch, newThread, newActiveThread } = useChatActions();
+  const { newScratch, newThread } = useChatActions();
   const dictations = useStore(dictationReviews(host).store);
   const selectedThread = useChats((s) => s.selected);
   const [resources, setResources] = useState<string>();
@@ -697,7 +794,6 @@ export const Sidebar = memo(function Sidebar({
     ["settled", "Settled", CheckCircle],
     ["archived", "Archived", Archive],
   ] as const;
-  const bindings = useBindings();
   function projectList(group: string, label: string) {
     const grouped = group !== "active";
     return (
@@ -885,42 +981,21 @@ export const Sidebar = memo(function Sidebar({
         />
       )}
       <div className="brand">
-        <img src={logo} alt="" />
+        <picture>
+          <source media="(max-resolution: 1.5dppx)" srcSet={smallLogo} />
+          <img src={logo} alt="" width="26" height="26" />
+        </picture>
         tuki
         {onClose && <IconButton icon={X} title="Close sidebar" run={onClose} />}
       </div>
-      <div className="shortcuts">
-        <button data-tooltip="Start a new thread" onClick={newActiveThread}>
-          <SquarePen />
-          New thread
-          {bindings.newThread && <ShortcutLabel>{menuKeys(bindings.newThread)}</ShortcutLabel>}
-        </button>
-        {features.map(({ id, title, icon: Icon }) => (
-          <button
-            key={id}
-            data-tooltip={
-              id === "home"
-                ? "Open Home"
-                : id === "contexts"
-                  ? view === id
-                    ? "Close contexts"
-                    : "Open contexts"
-                  : "Manage " + title.toLowerCase()
-            }
-            aria-current={view === id ? "page" : undefined}
-            onClick={() => onPage(id)}
-          >
-            <Icon />
-            {title}
-            {id === "workflows" && workflowCount > 0 && (
-              <b className="workflow-count">{workflowCount}</b>
-            )}
-          </button>
-        ))}
-        <button data-tooltip="Search threads and commands" onClick={onSearch}>
-          <Search />
-          Search{bindings.search && <ShortcutLabel>{menuKeys(bindings.search)}</ShortcutLabel>}
-        </button>
+      <SidebarActions
+        features={features}
+        view={view}
+        onPage={onPage}
+        onSearch={onSearch}
+        workflowCount={workflowCount}
+      />
+      <div className="viewer-edits">
         <ViewerEdits />
       </div>
       <div className="projects-head">

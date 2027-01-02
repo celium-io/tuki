@@ -26,7 +26,15 @@ test("Mac labels name keys that work in the app and in a browser", async ({ work
     const keys = viewer.keyboard;
     const heading = viewer.locator(".crumb strong");
     const tab = (name: string) => viewer.getByRole("tab", { name, selected: true });
-    await expect(viewer.locator(".shortcuts kbd")).toHaveText([newThread, "⌘K"]);
+    const actions = viewer.locator(".shortcuts");
+    await expect(actions.getByRole("button", { name: "New thread" })).toHaveAttribute(
+      "data-tooltip",
+      "New thread · " + newThread,
+    );
+    await expect(actions.getByRole("button", { name: "Search" })).toHaveAttribute(
+      "data-tooltip",
+      "Search · Full search ⌘K",
+    );
 
     await expect(heading).toHaveText(title);
     await keys.press(control + "+n");
@@ -57,7 +65,10 @@ test("Mac labels name keys that work in the app and in a browser", async ({ work
     await keys.press("Meta+k");
     const command = (name: string) =>
       viewer.getByRole("option").filter({ hasText: name }).locator("kbd");
+    const search = viewer.getByRole("combobox", { name: "Commands and threads" });
+    await search.fill("New browser tab");
     await expect(command("New browser tab")).toHaveText(newTab);
+    await search.fill("Settings");
     await expect(command("Settings")).toHaveText("⌘,");
     await keys.press("Escape");
 

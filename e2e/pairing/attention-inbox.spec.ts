@@ -70,8 +70,10 @@ test("answer one project from a phone and keep the other request live across rel
       await expect(desktop.getByRole("menuitem", { name: action, exact: true })).toBeDisabled();
     await desktop.keyboard.press("Escape");
     await desktop.keyboard.press("Control+k");
-    for (const action of ["Settle", "Archive", "Delete"])
+    for (const action of ["Settle", "Archive", "Delete"]) {
+      await desktop.getByRole("combobox", { name: "Commands and threads" }).fill(action);
       await expect(desktop.getByRole("option", { name: action, exact: true })).toBeDisabled();
+    }
     await desktop.keyboard.press("Escape");
     await button(desktop, "New project").click();
     await desktop.getByRole("textbox", { name: "Project name" }).fill("Notebook");
@@ -97,6 +99,9 @@ test("answer one project from a phone and keep the other request live across rel
     await desktop.getByRole("button", { name: "Save", exact: true }).click();
     await desktop.keyboard.press("Escape");
     await desktop.keyboard.press("Control+k");
+    await desktop
+      .getByRole("combobox", { name: "Commands and threads" })
+      .fill("Next waiting thread");
     await expect(
       desktop.getByRole("option", { name: /Next waiting thread/ }).locator("kbd"),
     ).toHaveText(/(?:Ctrl Shift |⇧⌘)A/);

@@ -13,6 +13,7 @@ test("a saved swap follows focus from the message box to a shell and a native ta
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
   await page.getByRole("searchbox", { name: "Search settings" }).fill("model");
   await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: "Commands and threads" }).fill("Keyboard shortcuts");
   await page.getByRole("option", { name: /Keyboard shortcuts/ }).click();
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
   const search = page.getByRole("searchbox", { name: "Search keyboard shortcuts" });

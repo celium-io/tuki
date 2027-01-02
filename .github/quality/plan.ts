@@ -613,7 +613,9 @@ export function hostedPlan(env: NodeJS.ProcessEnv) {
       ...all,
       stage: "admission",
       full: false,
-      groups: all.groups.filter((group) => group.name === "verify-static"),
+      groups: all.groups
+        .filter((group) => group.name === "verify-static")
+        .map((group) => ({ ...group, targets: "desktop:test client:test " + group.targets })),
       sites: [],
       coverage: "none",
       mutations: [],

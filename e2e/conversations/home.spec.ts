@@ -712,7 +712,7 @@ test("workflow requests open the exact approval from Inbox, Home and desktop ale
     await buttonIn(row, "Run now").click();
     await expect(row.locator(".workflow-gate")).toBeVisible();
   }
-  await expect(workflowButton(desktop)).toHaveText("Workflows2");
+  await expect(workflowButton(desktop)).toHaveText("2");
   await expect
     .poll(alerts)
     .toEqual(["A workflow needs your attention.", "A workflow needs your attention."]);
@@ -742,7 +742,7 @@ test("workflow requests open the exact approval from Inbox, Home and desktop ale
   await buttonIn(gate(web, "Map"), "Reject").click();
   for (const list of [inbox, requests])
     await expect(list).toHaveText("Nothing needs your attention.");
-  await expect(workflowButton(desktop)).toHaveText("Workflows");
+  await expect(workflowButton(desktop)).toHaveText("");
   await expect(button(desktop, "Inbox")).toBeVisible();
   await expect.poll(alerts).toHaveLength(2);
   // The old alert must not land on a later run of the same step.
