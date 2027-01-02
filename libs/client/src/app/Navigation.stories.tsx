@@ -58,7 +58,7 @@ export const LightShortcuts = meta.story({
     const input = await canvas.findByRole("combobox", { name: "Commands and threads" });
     await expect(input).toHaveFocus();
     await userEvent.type(input, "Settings");
-    await expect(canvas.getByRole("option", { name: /^Settings/ })).toBeVisible();
+    await waitFor(() => expect(canvas.getByRole("option", { name: /^Settings/ })).toBeVisible());
     await expect(page.queryByRole("dialog")).toBeNull();
   },
 });

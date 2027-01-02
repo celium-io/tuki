@@ -65,6 +65,7 @@ try {
     if (live.size && !live.has(provider)) continue;
     if (provider === "Codex") {
       await page.keyboard.press("Control+k");
+      await page.getByRole("combobox", { name: "Commands and threads" }).fill("New Codex thread");
       await page.getByRole("option", { name: "New Codex thread", exact: true }).click();
       await expect(page.getByRole("button", { name: /^Select model,/ })).toHaveAccessibleName(
         /Codex/,

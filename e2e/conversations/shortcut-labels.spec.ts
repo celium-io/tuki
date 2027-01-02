@@ -65,7 +65,10 @@ test("Mac labels name keys that work in the app and in a browser", async ({ work
     await keys.press("Meta+k");
     const command = (name: string) =>
       viewer.getByRole("option").filter({ hasText: name }).locator("kbd");
+    const search = viewer.getByRole("combobox", { name: "Commands and threads" });
+    await search.fill("New browser tab");
     await expect(command("New browser tab")).toHaveText(newTab);
+    await search.fill("Settings");
     await expect(command("Settings")).toHaveText("⌘,");
     await keys.press("Escape");
 
