@@ -209,8 +209,8 @@ jobs:
       - id: rust-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: verify-check
-          save-if: ${{ github.event_name == 'push' && matrix.name == 'verify-backend' }}
+          shared-key: ${{ matrix.name == 'verify-static' && 'verify-protocol' || 'verify-check' }}
+          save-if: ${{ github.event_name == 'push' && (matrix.name == 'verify-backend' || (matrix.name == 'verify-static' && contains(matrix.targets, 'server:typecheck'))) }}
       - name: Report Rust dependency cache
         shell: bash
         env:
@@ -218,6 +218,8 @@ jobs:
         run: echo "Rust cache hit = ${HIT:-unknown}, runner image = $ImageVersion" >> "$GITHUB_STEP_SUMMARY"
       - if: startsWith(matrix.name, 'verify-backend') == false
         uses: ./.github/actions/install-workspace
+        env:
+          PNPM_CONFIG_IGNORE_SCRIPTS: ${{ matrix.name == 'verify-static' }}
       - id: archives
         if: startsWith(matrix.name, 'verify-backend') == false && matrix.name != 'verify-integration'
         shell: bash

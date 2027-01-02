@@ -238,6 +238,7 @@ workspace_replies! {
     SessionOptions: SessionPreview,
     Visual: String,
     CleanAgentFiles: Cleanup,
+    UsageLimits: Vec<LimitSnapshot>,
     AgentAccounts: Vec<AgentAccountStatus>,
     AddAgentAccount: String,
     #[ts(as = "String")]
@@ -289,6 +290,7 @@ workspace_replies! {
     RemoveWorktree: (),
     DiscardUnusedSideChat: (),
     ContinueThread: (),
+    ChangeLabels: (),
     SetProjectSnooze: (),
     RemoveProject: (),
     AddRoot: (),

@@ -1,4 +1,6 @@
-import { ThreadViews, type ThreadView } from "../app/ThreadViews";
+import { ThreadProject, ThreadViews, type ThreadView } from "../app/ThreadViews";
+import { LabelPicker, LabelFilters, LabelDots } from "../app/Labels";
+import { labelQuery } from "../model/labels";
 import { ThreadDialog, ThreadUndo } from "../app/ThreadDialog";
 import { SwipeSettle } from "./SwipeSettle";
 import { projectActivity } from "../model/activity";
@@ -11,7 +13,16 @@ import { sideChatParent, sideChatsByParent } from "../model/sideChats";
 import { primaryRoot } from "../model/projects";
 import { ScheduleRuns } from "../app/ScheduleRuns";
 import { runLabel, scheduleRows } from "../model/automationHistory";
-import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useState, useRef } from "react";
+import {
+  Fragment,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+} from "react";
 import { RelativeTime, WakeTime } from "../app/RelativeTime";
 import { hasWork, hasDraft, threadUpdated, type Thread } from "../model/model";
 import { Timeline, type TranscriptJump } from "../chat/Timeline";
@@ -410,6 +421,7 @@ function PhoneWorkspace({
   const visits = useThreadVisits(screen === "chat", openChat);
   const home = usePreferences((s) => s.labHome);
   if ((!profiler && screen === "timeline") || (!home && screen === "home")) setScreen("chat");
+  const [labeling, setLabeling] = useState<string>();
   const [settling, setSettling] = useState<Thread>();
   const [finding, find] = useState(false);
   const [jump, setJump] = useState<TranscriptJump>();
@@ -554,6 +566,7 @@ function PhoneWorkspace({
           </div>
         )}
       </div>
+      {labeling && <LabelPicker phone threadId={labeling} close={() => setLabeling(undefined)} />}
       {settling && (
         <ThreadDialog
           key={settling.id}
@@ -579,6 +592,11 @@ function PhoneWorkspace({
       )}
       {screen === "menu" && (
         <div className="phone-list">
+          {!thread.transient && !thread.archived && !thread.sideChat && (
+            <button disabled={disconnected} onClick={() => setLabeling(thread.id)}>
+              Labels…
+            </button>
+          )}
           {!thread.transient && (
             <button disabled={disconnected} onClick={() => void setUnread(thread)}>
               {thread.unread ? "Mark as read" : "Mark as unread"}
@@ -727,9 +745,11 @@ const ThreadList = memo(function ThreadList({
   const [messages, setMessages] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const snoozes = useChats((s) => s.projectSnoozes);
-  const sleepByRoot = new Map(
-    projectFolders?.map((f) => [f.root, f.id ? snoozes?.[f.id] : undefined]),
-  );
+  const foldersByRoot = new Map(projectFolders?.map((f) => [f.root, f]));
+  const projectAsleep = (root: string) => {
+    const id = foldersByRoot.get(root)?.id;
+    return !!id && snoozes?.[id]?.type === "snoozed";
+  };
   const current = threads[selected];
   const label = useProjectLabel("compact");
   const icon = useProjectIcon();
@@ -738,10 +758,20 @@ const ThreadList = memo(function ThreadList({
   const title = (t: Thread) => labels.get(t.id) ?? phoneTitle(t);
   const groups = sideChatsByParent(threads);
   const selectedParent = sideChatParent(threads, current)?.id;
+  const catalog = usePreferences((s) => s.threadLabels);
+  const [any, setAny] = useState(false);
+  const filter = labelQuery(search, catalog, any);
   const matches = (t: Thread) =>
-    (title(t) + " " + label(t.workspace) + " " + basename(t.workspace))
+    filter.matches(t.labelIds) &&
+    [
+      title(t),
+      label(t.workspace),
+      basename(t.workspace),
+      ...catalog.filter((l) => t.labelIds?.includes(l.id)).map((l) => l.name),
+    ]
+      .join(" ")
       .toLowerCase()
-      .includes(search.toLowerCase());
+      .includes(filter.text.toLowerCase());
   const attention = (t: Thread) => !!needsAttention(t) || !!groups.get(t.id)?.some(needsAttention);
   const visible = !messages
     ? Object.values(threads)
@@ -753,6 +783,7 @@ const ThreadList = memo(function ThreadList({
             (groups.has(t.id) ||
               needsAttention(t) ||
               hasWork(t) ||
+              t.labelIds?.length ||
               t.pinned ||
               t.organization ||
               t.title !== "New thread" ||
@@ -785,7 +816,7 @@ const ThreadList = memo(function ThreadList({
   );
   let snoozed = 0;
   for (const t of visible) {
-    const inherited = sleepByRoot.get(t.workspace)?.type === "snoozed";
+    const inherited = projectAsleep(t.workspace);
     const group = attention(t)
       ? "active"
       : (t.organization?.type ?? (inherited ? "snoozed" : "active"));
@@ -796,26 +827,35 @@ const ThreadList = memo(function ThreadList({
   const selectedView = search || messages ? undefined : view;
   if (selectedView && !(selectedView === "snoozed" ? count : rowsByView.settled.length))
     setView(undefined);
-  const threadButton = (t: Thread, run = false) => (
+  const threadButton = (t: Thread, mode?: "run" | "flat") => (
     <button
       key={t.id}
       aria-current={t.id === selected}
+      title={mode === "flat" ? label(t.workspace) : undefined}
       onClick={() => {
         if (t.id === selected) onChat();
         revealThread(t.id);
       }}
     >
+      {mode === "flat" && (
+        <ThreadProject
+          icon={icon(primaryRoot(projectFolders, t.workspace))}
+          scratch={foldersByRoot.get(t.workspace)?.kind === "scratch"}
+        />
+      )}
       <span>
         <strong dir="auto">
           {t.sideChat && <MessagesSquare aria-hidden="true" />}
           {title(t)}
+          {!!t.labelIds?.length && <LabelDots ids={t.labelIds} />}
         </strong>
         {t.organization?.type === "settled" && t.settledReason && (
           <small className="thread-info">{t.settledReason}</small>
         )}
-        {run && <small className="thread-info">{runLabel(t)}</small>}
+        {mode === "run" && <small className="thread-info">{runLabel(t)}</small>}
         <small className="thread-info">
-          <bdi>{project(t.workspace)}</bdi> · <bdi>{providerName(t.provider)}</bdi>
+          <bdi>{mode === "flat" ? label(t.workspace) : project(t.workspace)}</bdi> ·{" "}
+          <bdi>{providerName(t.provider)}</bdi>
           {t.waiting
             ? " · Needs attention"
             : failed(t)
@@ -829,7 +869,7 @@ const ThreadList = memo(function ThreadList({
       {t.organization?.type === "snoozed" ? (
         <WakeTime until={t.organization.until} />
       ) : (
-        !run && <RelativeTime timestamp={threadUpdated(t)} />
+        mode !== "run" && <RelativeTime timestamp={threadUpdated(t)} />
       )}
       {t.unread && <i aria-label="Unread" />}
       {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
@@ -839,7 +879,7 @@ const ThreadList = memo(function ThreadList({
   );
   const family = (t: Thread, run = false) => {
     const chats = groups.get(t.id);
-    const button = threadButton(t, run);
+    const button = threadButton(t, run ? "run" : undefined);
     const canSettle =
       !offline &&
       !t.archived &&
@@ -849,7 +889,7 @@ const ThreadList = memo(function ThreadList({
       !attention(t) &&
       !t.organization &&
       !!t.organizationRevision &&
-      sleepByRoot.get(t.workspace)?.type !== "snoozed";
+      !projectAsleep(t.workspace);
     const parent = canSettle ? (
       <SwipeSettle key={t.id} settle={pending ? undefined : () => onSettle(t)}>
         {button}
@@ -937,6 +977,9 @@ const ThreadList = memo(function ThreadList({
           )}
         </Command>
         {!messages && (
+          <LabelFilters query={search} setQuery={setSearch} any={any} setAny={setAny} />
+        )}
+        {!messages && (
           <>
             {!selectedView && projects.length > 0 && (
               <label>
@@ -978,26 +1021,37 @@ const ThreadList = memo(function ThreadList({
               return (
                 <div className="phone-threads" key={group}>
                   {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
-                  {scheduleRows(
-                    rows,
-                    (root) => primaryRoot(projectFolders, root),
-                    (t) =>
-                      selectedParent === t.id ||
-                      (!!search && groups.has(t.id)) ||
-                      !!groups.get(t.id)?.some(needsAttention),
-                  ).map((t) =>
-                    t.scheduleRuns && t.scheduleRuns.length > 1 ? (
-                      <ScheduleRuns
-                        key={t.id}
-                        title={t.title}
-                        runs={t.scheduleRuns}
-                        project={project(t.workspace)}
-                        renderRun={(thread) => family(thread, true)}
-                      />
-                    ) : (
-                      family(t)
-                    ),
-                  )}
+                  {group !== "active"
+                    ? rows.map((t) => (
+                        <Fragment key={t.id}>
+                          {threadButton(t, "flat")}
+                          {groups
+                            .get(t.id)
+                            ?.map(
+                              (chat) => (matches(t) || matches(chat)) && threadButton(chat, "flat"),
+                            )}
+                        </Fragment>
+                      ))
+                    : scheduleRows(
+                        rows,
+                        (root) => primaryRoot(projectFolders, root),
+                        (t) =>
+                          selectedParent === t.id ||
+                          (!!search && groups.has(t.id)) ||
+                          !!groups.get(t.id)?.some(needsAttention),
+                      ).map((t) =>
+                        t.scheduleRuns && t.scheduleRuns.length > 1 ? (
+                          <ScheduleRuns
+                            key={t.id}
+                            title={t.title}
+                            runs={t.scheduleRuns}
+                            project={project(t.workspace)}
+                            renderRun={(thread) => family(thread, true)}
+                          />
+                        ) : (
+                          family(t)
+                        ),
+                      )}
                 </div>
               );
             })}

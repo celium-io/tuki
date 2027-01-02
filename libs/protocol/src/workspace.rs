@@ -460,6 +460,9 @@ pub enum WorkspaceCommand {
         draft: String,
         parent_id: Option<String>,
     },
+    ChangeLabels {
+        change: LabelChange,
+    },
     SetProjectSnooze {
         project_id: String,
         revision: String,
@@ -577,6 +580,7 @@ pub enum WorkspaceCommand {
         revision: String,
     },
     CleanAgentFiles,
+    UsageLimits,
     AgentAccounts,
     AddAgentAccount {
         agent: String,

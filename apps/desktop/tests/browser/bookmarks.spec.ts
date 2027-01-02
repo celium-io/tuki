@@ -233,16 +233,10 @@ test("bookmark tabs appear only for user-opened links and share the site's sessi
     res.setHeader("Content-Type", "text/html");
     res.end(
       req.url === "/"
-        ? `<a href="/spring" style="position:fixed;inset:0 50% 0 0">Spring</a>
+        ? `<title>Garden</title>
+      <a href="/spring" style="position:fixed;inset:0 50% 0 0">Spring</a>
       <a href="/summer" target="_blank" style="position:fixed;inset:0 0 0 50%">Summer</a>
-      <script>
-        localStorage.setItem("season","Spring");
-        new IntersectionObserver(([link], observer) => {
-          if (!link.isIntersecting) return;
-          observer.disconnect();
-          document.title = "Garden";
-        }).observe(document.querySelector("a"));
-      </script>`
+      <script>localStorage.setItem("season","Spring")</script>`
         : req.url === "/spring"
           ? "<script>document.title=localStorage.getItem('season')</script>"
           : "<title>Summer</title>",
@@ -271,17 +265,33 @@ test("bookmark tabs appear only for user-opened links and share the site's sessi
           : [],
       );
     });
-  const click = (button: "middle" | "left") =>
-    d.app.evaluate(({ BrowserWindow, WebContentsView }, button) => {
+  const click = async (button: "middle" | "left") => {
+    const point = await d.app.evaluate(({ BrowserWindow, WebContentsView }, button) => {
       const view = BrowserWindow.getAllWindows()[0]!.contentView.children.find((v) =>
         v.getVisible(),
       );
       if (!(view instanceof WebContentsView)) throw new Error("No page");
       const x = Math.floor(view.getBounds().width * (button === "middle" ? 0.25 : 0.75));
-      view.webContents.focus();
-      for (const type of ["mouseDown", "mouseUp"] as const)
-        view.webContents.sendInputEvent({ type, x, y: 80, button, clickCount: 1 });
+      return { id: view.webContents.id, x, y: 80, button };
     }, button);
+    await expect
+      .poll(() =>
+        d.app.evaluate(
+          ({ webContents }, { id, x, y }) =>
+            webContents
+              .fromId(id)!
+              .executeJavaScript(`document.elementFromPoint(${x}, ${y})?.pathname`),
+          point,
+        ),
+      )
+      .toBe(button === "middle" ? "/spring" : "/summer");
+    await d.app.evaluate(({ webContents }, { id, x, y, button }) => {
+      const page = webContents.fromId(id)!;
+      page.focus();
+      for (const type of ["mouseDown", "mouseUp"] as const)
+        page.sendInputEvent({ type, x, y, button, clickCount: 1 });
+    }, point);
+  };
   const tabs = d.page.getByRole("tablist", { name: "Bookmark tabs" });
   const tab = (name: string) => tabs.getByRole("tab", { name });
   const parent = { title: "Garden", visible: true, muted: false, attached: false, y: 40 };

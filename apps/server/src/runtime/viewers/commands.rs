@@ -845,6 +845,14 @@ impl Hub {
             Cmd::Account { input, operation } => {
                 Reply::Account(terminal::account(self, v, &input, operation).await?)
             }
+            Cmd::UsageLimits => {
+                let start = crate::runtime::now().saturating_sub(90 * 86_400_000);
+                Reply::UsageLimits(serde_json::from_value(
+                    store
+                        .run(crate::storage::Operation::UsageLimits { start })
+                        .await?,
+                )?)
+            }
             Cmd::Usage { start } => Reply::Usage(store.run(Usage { start }).await?),
             Cmd::Browser => Reply::Browser(format!(
                 "{}/browser?token={}",
@@ -1018,6 +1026,13 @@ impl Hub {
                 v.require_owner()?;
                 store.run(MarkImported { source }).await?;
                 Reply::Empty
+            }
+            Cmd::ChangeLabels { change } => {
+                if !matches!(change, tuki_protocol::LabelChange::Assign { .. }) {
+                    v.require_local_review()?;
+                }
+                self.data.lock().await.change_labels(store, change).await?;
+                self.publish_change()
             }
             Cmd::SetProjectSnooze {
                 project_id,

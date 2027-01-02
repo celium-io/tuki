@@ -419,7 +419,6 @@ export function platform(
             }
           },
         }),
-      usage: (start) => request({ type: "usage", start }),
     },
     projects: () => request({ type: "projects" }),
     chooseFolder: native?.chooseFolder,

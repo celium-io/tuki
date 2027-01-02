@@ -178,7 +178,12 @@ pub enum Operation {
         workflows: Vec<Value>,
     },
     Accounts,
+    UsageLimits {
+        start: u64,
+    },
     SaveAccount {
+        changed: bool,
+        meters: Option<Value>,
         provider: String,
         root: String,
         account: Value,
@@ -225,7 +230,7 @@ pub enum Operation {
         outbox: Value,
         consumed_revision: Option<u32>,
     },
-    UpdateThreadFields(Vec<(String, Value)>),
+    UpdateThreadFields(Vec<(String, Value)>, Option<Value>),
     ArchiveThreads {
         ids: Vec<String>,
         boards: BoardVersions,
