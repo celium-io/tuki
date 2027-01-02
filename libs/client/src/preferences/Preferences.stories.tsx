@@ -1,6 +1,7 @@
 import { useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ModelMenu, ModelMenuContent } from "../chat/ModelMenu";
+import { AccountAccessDefaults } from "./AccessDefault";
 import { AgentAccess } from "./AgentAccess";
 import { DefaultModel } from "./DefaultModel";
 import { ThreadOptions } from "./ThreadOptions";
@@ -719,6 +720,25 @@ export const UnavailableDefault = meta.story({
     const checkout = choices.getByRole("combobox", { name: "Checkout" });
     await expect(checkout).toHaveValue("");
     await expect(checkout).toHaveAccessibleDescription("Tuki default");
+    usePreferences.setState({
+      threadDefaults: {
+        "": { approvals: { provider: "codex", value: "plan" } },
+        [atlas]: { approvals: { provider: "claude", value: "default" } },
+      },
+    });
+    const folder = await mount(
+      <ThreadOptions scope="D:/projects/atlas-notes" parent={atlas} agent="codex" options={[]} />,
+    );
+    const approval = folder.getByRole("combobox", { name: "Approval mode" });
+    await expect(approval).toHaveAccessibleDescription("Inherited from server");
+    await expect(approval).toHaveDisplayValue(/Inherit.*plan/);
+    const project = await mount(
+      <ThreadOptions scope={atlas} parent={atlas} agent="codex" options={[]} />,
+    );
+    await expect(
+      project.getByRole("combobox", { name: "Approval mode" }),
+    ).toHaveAccessibleDescription(/Saved for another account.*Inherited mode.*Plan/);
+    usePreferences.setState({ threadDefaults: {} });
     const inherit = fn();
     await mount(
       <Popover.Root defaultOpen>
@@ -864,9 +884,12 @@ export const NoAgents = meta.story({
     const defaults = await mount(
       <>
         <DefaultModel />
+        <AccountAccessDefaults />
         <AgentAccess />
       </>,
     );
+    await expect(defaults.getByText(/Connect a thread and choose Access/)).toBeVisible();
+    await expect(defaults.queryByRole("button", { name: "Set as default" })).toBeNull();
     await expect(defaults.getByLabelText("Default model")).toBeDisabled();
     await expect(defaults.getByLabelText("Workspace tools for new threads")).toBeEnabled();
     await expect(defaults.getByLabelText("Browser control for new threads")).toBeEnabled();

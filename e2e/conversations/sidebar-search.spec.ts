@@ -55,6 +55,24 @@ test("sidebar shortcuts match project icons and only the toggle shows a faster h
   await desktop.clock.resume();
 });
 
+test("the web viewer can reassign the desktop bookmark shortcut with Enter", async ({
+  workspace,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await workspace.open(peer);
+  await expect(page.getByRole("button", { name: "Bookmarks", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Control+Slash");
+  await page.getByRole("button", { name: /Change Search threads/ }).click();
+  const field = page.getByLabel("Record shortcut");
+  await field.press("Control+Shift+KeyO");
+  await field.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+  await page.keyboard.press("Control+Shift+KeyO");
+  await expect(page.getByRole("dialog", { name: "Commands and threads" })).toBeVisible();
+});
+
 test("Open full search follows the configured search shortcut", async ({ workspace }) => {
   const desktop = await workspace.open(peer);
   const search = desktop.getByRole("button", { name: "Search", exact: true });

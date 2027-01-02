@@ -1,5 +1,4 @@
 import * as Popover from "@radix-ui/react-popover";
-import { ChevronDown, TriangleAlert } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -12,7 +11,6 @@ import {
 import { ModelMenu, ModelMenuContent, providerKey, remembered } from "./ModelMenu";
 import { preparing } from "../model/state";
 import { useAgents } from "../agents/agents";
-import { AgentIcon } from "../agents/AgentIcon";
 import { useChats, useFolder } from "./state";
 import type { Thread } from "./history";
 import { busy, type Conversation, useChatActions } from "./store";
@@ -79,15 +77,15 @@ function EffortBars({ level }: { level: string }) {
 }
 
 export function ModelEffort({ level }: { level: string }) {
-  return (
-    <span className="model-effort">
-      <EffortBars level={level} />
-      {" " + level}
-    </span>
-  );
+  return <span className="model-effort">{" " + level}</span>;
 }
 
-function focusOption(menu: HTMLElement, label: "Effort" | "Approvals") {
+function focusOption(menu: HTMLElement, label: "Effort" | "Access") {
+  if (label === "Access") {
+    const access = menu.querySelector<HTMLSelectElement>('select[aria-label="Access"]:enabled');
+    access?.focus();
+    return !!access;
+  }
   const group = menu.querySelector('[role="group"][aria-label="' + label + '"]');
   const selected =
     group?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:enabled') ??
@@ -111,14 +109,14 @@ export function ModelPicker({
   const [open, setOpen] = visibility ?? local;
   const [filter, setFilter] = useState<string>();
   const returnToPrompt = useRef(false);
-  const optionFocus = useRef<"Effort" | "Approvals" | undefined>(undefined);
+  const optionFocus = useRef<"Effort" | "Access" | undefined>(undefined);
   // Radix can replace the anchored trigger after mount. Follow the actual button.
   const trigger = useCallback(
     (button: HTMLButtonElement | null) => {
       if (!button) return;
       const choose = (event: Event) => {
         if (!(event instanceof CustomEvent) || button.disabled) return;
-        const label = event.detail === "effort" ? "Effort" : "Approvals";
+        const label = event.detail === "effort" ? "Effort" : "Access";
         if (open) {
           const menu = document.getElementById(button.getAttribute("aria-controls") ?? "");
           if (menu) focusOption(menu, label);
@@ -245,12 +243,8 @@ export function ModelPicker({
           .join(" / ")}
         disabled={applying || (busy(chat) && !working && !preparing(chat))}
       >
-        {current && activeAgent && <AgentIcon provider={provider} />}
-        {next && <span className="model-next">Next </span>}
         <span className="model-label">{current || "Select model"}</span>
         {current && level && <ModelEffort level={level} />}
-        {warning && <TriangleAlert className="model-access-warning" size={14} aria-hidden />}
-        <ChevronDown className="model-chevron" aria-hidden />
       </Popover.Trigger>
       <ModelMenuContent
         side="top"
@@ -370,7 +364,7 @@ export function ModelPicker({
             {chat.status !== "ready" && (
               <footer className="model-footer">
                 <div className="session-choice">
-                  <span>Approvals</span>
+                  <span>Access</span>
                   {chat.status === "idle" &&
                   activeAgent?.enabled &&
                   !thread.pendingSession &&
@@ -417,7 +411,7 @@ export function ModelPicker({
             )}
             {chat.status === "ready" && (
               <footer className="model-footer">
-                {!mode && <small>Approvals unavailable for this session</small>}
+                {!mode && <small>Access unavailable for this session</small>}
                 {mode && (
                   <SessionOption
                     thread={thread}

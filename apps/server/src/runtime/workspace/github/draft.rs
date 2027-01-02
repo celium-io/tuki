@@ -141,7 +141,10 @@ impl Hub {
                 }),
             )
             .await?;
-        d.apply_new_chat_access(&v.selected)?;
+        // Leave the reviewed draft idle. Only a fresh host draft gets first-connection defaults.
+        if v.role.phone().is_none() {
+            d.apply_new_chat_access(&v.selected)?;
+        }
         d.resource_revision = uuid();
         Ok(())
     }

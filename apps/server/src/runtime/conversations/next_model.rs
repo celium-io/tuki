@@ -1,4 +1,4 @@
-use super::{Result, Thread, ThreadStatus};
+use super::{Result, Thread, ThreadStatus, json, uuid};
 use tuki_protocol::{ConfigOption, NextModel};
 
 pub(super) fn effort(key: &str) -> bool {
@@ -20,9 +20,15 @@ pub(in crate::runtime) fn available<'a>(
 
 impl Thread {
     pub(super) fn has_initial_options(&self) -> bool {
-        ["initialEffort", "initialMode"]
-            .iter()
-            .any(|k| self.meta.fields[*k].is_string())
+        (self.chat.configured && self.chat.auto_access.is_some())
+            || ["initialEffort", "initialMode"]
+                .iter()
+                .any(|k| self.meta.fields[*k].is_string())
+    }
+
+    pub(super) fn awaiting_initial_access(&self) -> bool {
+        self.chat.auto_access.is_some()
+            || (!self.chat.defaults_ready && self.meta.fields["initialMode"].is_string())
     }
 
     pub(in crate::runtime) fn checking_defaults(&self) -> bool {
@@ -33,6 +39,24 @@ impl Thread {
                     || self.chat.default_error.is_some())
     }
 
+    pub(super) fn require_default_review(&mut self, warning: &'static str) {
+        if !self.outbox.queue.is_empty() {
+            self.chat.paused = true;
+        }
+        self.chat.default_error = Some(warning);
+        self.chat.fields["defaultRevision"] = json!(uuid());
+    }
+
+    // A paused model selection gets no new settings event on queue edits or resume.
+    pub(super) fn continue_initial_access(&mut self) {
+        if self.awaiting_initial_access()
+            && self.chat.configured
+            && self.chat.default_error.is_none()
+        {
+            self.apply_initial_options(None);
+        }
+    }
+
     // The model reply replaces the option list. Only then can we discover
     // which effort levels and approval modes this account actually supports.
     pub(super) fn apply_initial_options(&mut self, confirmed: Option<&str>) {
@@ -40,6 +64,14 @@ impl Thread {
             || self.chat.pending_settings != 0
             || self.chat.model_error.is_some()
             || self.requested_model.is_some()
+        {
+            return;
+        }
+        // A reviewed suggestion can already have its first prompt bound to a model.
+        // Choose it before looking up access in the replacement options.
+        if self.awaiting_initial_access()
+            && self.front_needs_model()
+            && (self.chat.paused || !self.prepare_queued_model())
         {
             return;
         }
@@ -66,11 +98,25 @@ impl Thread {
                 "Saved approval mode unavailable. Review approvals before sending.",
             ),
         ] {
-            let Some(wanted) = self.meta.fields[field].as_str() else {
+            let fallback = self.chat.auto_access.filter(|_| field == "initialMode");
+            let Some(wanted) = self.meta.fields[field].as_str().or(fallback) else {
                 continue;
             };
-            let option = available(&self.chat.options, matches, wanted);
+            let option = available(&self.chat.options, matches, wanted).filter(|option| {
+                field != "initialMode"
+                    || crate::runtime::preferences::auto_access(&self.meta.provider) != Some(wanted)
+                    || crate::runtime::preferences::offers_auto(option, wanted)
+            });
             if option.is_some_and(|o| o.value == wanted) {
+                continue;
+            }
+            // Only an unrequested fallback may be absent. A saved choice or
+            // a mode withdrawn after the request still needs review.
+            if fallback.is_some()
+                && option.is_none()
+                && self.chat.initial_change.as_deref() != Some(field)
+                && self.chat.default_error.is_none()
+            {
                 continue;
             }
             if self.chat.defaults_ready
@@ -78,15 +124,17 @@ impl Thread {
                 || self.chat.initial_change.as_deref() == Some("initialMode")
                 || option.is_none()
             {
-                self.chat.default_error = Some(warning);
+                self.require_default_review(warning);
                 return;
             }
             if field == "initialMode"
                 && !crate::agent::is_review_mode(wanted)
+                && fallback != Some(wanted)
                 && self.chat.access_default.is_none()
             {
-                self.chat.default_error =
-                    Some("Confirm the saved approval mode in the model picker before sending.");
+                self.require_default_review(
+                    "Confirm the saved approval mode in the model picker before sending.",
+                );
                 return;
             }
             if self.chat.default_error.is_some() && confirmed.is_none() {
@@ -94,7 +142,7 @@ impl Thread {
             }
             let key = option.unwrap().id.clone();
             if self.apply_option(key, wanted.to_owned()).is_err() {
-                self.chat.default_error = Some(warning);
+                self.require_default_review(warning);
             } else {
                 self.chat.initial_change = Some(field.to_owned());
             }
@@ -102,6 +150,7 @@ impl Thread {
         }
         self.chat.initial_change = None;
         self.chat.access_default = None;
+        self.chat.auto_access = None;
         self.chat.defaults_ready = true;
         self.chat.default_error = None;
     }

@@ -15,20 +15,25 @@ test("session shortcuts focus the current choice without changing access or the 
   for (const viewer of [desktop, web]) {
     const message = viewer.getByRole("textbox", { name: "Message", exact: true });
     await expect(message).toHaveValue("Keep my draft");
-    for (const [code, group, option] of [
-      ["L", "Effort", "Low"],
-      ["Y", "Approvals", "Plan"],
-    ] as const) {
-      await message.press("Control+Shift+Key" + code);
-      const current = viewer
-        .getByRole("group", { name: group })
-        .getByRole("button", { name: option, exact: true });
-      await expect(current).toBeFocused();
-      await expect(current).toHaveAttribute("aria-pressed", "true");
-      await viewer.keyboard.press("Escape");
-      await expect(message).toBeFocused();
-      await expect(message).toHaveValue("Keep my draft");
-    }
+    const picker = viewer.getByRole("dialog", { name: "Select model" });
+    await message.press("Control+Shift+KeyL");
+    const effort = picker
+      .getByRole("group", { name: "Effort" })
+      .getByRole("button", { name: "Low", exact: true });
+    await expect(effort).toBeFocused();
+    await expect(effort).toHaveAttribute("aria-pressed", "true");
+    await viewer.keyboard.press("Escape");
+    await expect(message).toBeFocused();
+    await expect(message).toHaveValue("Keep my draft");
+
+    await message.press("Control+Shift+KeyY");
+    const access = picker.getByRole("combobox", { name: "Access", exact: true });
+    await expect(access).toBeFocused();
+    await expect(access).toHaveValue("plan");
+    await expect(access.getByRole("option", { name: "Plan", selected: true })).toHaveCount(1);
+    await viewer.keyboard.press("Escape");
+    await expect(message).toBeFocused();
+    await expect(message).toHaveValue("Keep my draft");
   }
   await web.keyboard.press("Control+Slash");
   const search = web.getByRole("searchbox", { name: "Search keyboard shortcuts" });

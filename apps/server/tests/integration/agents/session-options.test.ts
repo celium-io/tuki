@@ -1559,6 +1559,192 @@ test("new threads confirm the scoped model, effort and approvals before delivery
   assert.equal(trace().filter((r) => r.method === "session/prompt").length, 1);
 });
 
+test("new host threads confirm Auto review before sending and respect a saved account choice after restart", async (t) => {
+  const { root, trace, options } = await prepare("v1-live-automatic");
+  const open = (parentId: string | null = null) =>
+    request(newThread(root, { provider: "codex", parentId, draft: "Draft" }));
+  const mode = (id: string) => latestChat(primary, id)?.options.find((o) => o.id === "mode")?.value;
+  const changes = () => trace().filter((row) => row.method === "session/set_config_option");
+  const hold = join(root, "hold");
+  writeFileSync(hold, "");
+  const id = await open();
+  try {
+    await t.waitFor(() => assert.equal(changes().length, 1), {
+      timeout: 15000,
+    });
+    assert.equal(changes()[0].params.configId, "mode");
+    assert.equal(changes()[0].params.value, "agent");
+    assert.equal(mode(id), "plan");
+    await assert.rejects(
+      thread(primary, id).act({ type: "submit", text: "Draft" }),
+      /confirm|pending|wait/i,
+    );
+    assert.ok(!trace().some((row) => row.method === "session/prompt"));
+  } finally {
+    unlinkSync(hold);
+  }
+  await t.waitFor(() => assert.equal(mode(id), "agent"));
+  const { act } = thread(primary, id);
+  await act({ type: "submit", text: "Draft", expectedModel: "basic" });
+  await t.waitFor(() =>
+    assert.equal(trace().filter((row) => row.method === "session/prompt").length, 1),
+  );
+  const child = await open(id);
+  await t.waitFor(() => assert.equal(mode(child), "plan"), { timeout: 15000 });
+  assert.equal(changes().length, 1);
+  await thread(primary, child).act({
+    type: "setAccessDefault",
+    provider: "codex",
+    value: "plan",
+    expected: null,
+    revision: requiredChat(primary, child).approvalRevision!,
+  });
+  await restartAfter(0, options);
+  const other = await open();
+  await t.waitFor(() => assert.equal(mode(other), "plan"), { timeout: 15000 });
+  assert.equal(changes().length, 1);
+  const saved = primary.views[0].preferences.accessDefaults.codex!;
+  await request({
+    type: "clearAccessDefault",
+    provider: "codex",
+    revision: saved.revision,
+  });
+  assert.equal(mode(other), "plan");
+  const next = await open();
+  await t.waitFor(() => assert.equal(mode(next), "agent"), { timeout: 15000 });
+  assert.equal(changes().length, 2);
+});
+
+test("a first prompt queued during connection waits for live Auto confirmation", async (t) => {
+  const { root, trace } = await prepare("v2-live-automatic");
+  const starting = join(root, "hold-start"),
+    reply = join(root, "hold");
+  writeFileSync(starting, "");
+  writeFileSync(reply, "");
+  try {
+    const id = await request(newThread(root, { provider: "codex", draft: "Queue first" }));
+    await t.waitFor(() => assert.ok(trace().some((row) => row.method === "session/new")), {
+      timeout: 15000,
+    });
+    await thread(primary, id).act({ type: "submit", text: "Queue first" });
+    unlinkSync(starting);
+    await t.waitFor(() => assert.equal(latestChat(primary, id)?.pendingMode, "agent"));
+    assert.ok(!trace().some((row) => row.method === "session/prompt"));
+    unlinkSync(reply);
+    await t.waitFor(
+      () => assert.equal(trace().filter((row) => row.method === "session/prompt").length, 1),
+      { timeout: 15000 },
+    );
+    assert.deepEqual(
+      trace()
+        .filter((row) => row.method !== "session/options")
+        .map((row) => row.method),
+      ["session/new", "session/set_config_option", "session/prompt"],
+    );
+  } finally {
+    for (const path of [starting, reply]) if (existsSync(path)) unlinkSync(path);
+  }
+});
+
+test("Auto and explicit review stay separate across accounts of the same agent", async (t) => {
+  const { root, options } = await prepare("v1-live-automatic");
+  const second = await request({
+    type: "addAgentAccount",
+    agent: "codex",
+    name: "Work",
+    folder: null,
+  });
+  const open = (provider: string) => request(newThread(root, { provider, draft: "Draft" }));
+  const mode = (id: string) => latestChat(primary, id)?.options.find((o) => o.id === "mode")?.value;
+  const first = await open("codex");
+  await t.waitFor(() => assert.equal(mode(first), "agent"), { timeout: 15000 });
+  const { act } = thread(primary, first);
+  await act({ type: "setOption", configId: "mode", value: "plan" });
+  await t.waitFor(() => assert.equal(mode(first), "plan"));
+  await act({
+    type: "setAccessDefault",
+    provider: "codex",
+    value: "plan",
+    expected: null,
+    revision: requiredChat(primary, first).approvalRevision!,
+  });
+  await request({
+    type: "setThreadDefaults",
+    root: null,
+    expected: {},
+    defaults: { approvals: { provider: "codex", value: "plan" } },
+  });
+  const work = await open(second);
+  await t.waitFor(() => assert.equal(mode(work), "agent"), { timeout: 15000 });
+  await thread(primary, work).act({
+    type: "setAccessDefault",
+    provider: second,
+    value: "agent",
+    expected: null,
+    revision: requiredChat(primary, work).approvalRevision!,
+  });
+  // A project setting for another account must not hide this account's server choice.
+  await request({
+    type: "setThreadDefaults",
+    root: null,
+    expected: { approvals: { provider: "codex", value: "plan" } },
+    defaults: { approvals: { provider: second, value: "plan" } },
+  });
+  await request({
+    type: "setThreadDefaults",
+    root,
+    expected: {},
+    defaults: { approvals: { provider: "codex", value: "plan" } },
+  });
+  const scoped = await open(second);
+  await t.waitFor(
+    () => {
+      const chat = requiredChat(primary, scoped);
+      assert.equal(chat.status, "ready");
+      assert.equal(chat.pendingMode, undefined);
+      assert.equal(mode(scoped), "plan");
+    },
+    { timeout: 15000 },
+  );
+  await request({
+    type: "setThreadDefaults",
+    root: null,
+    expected: { approvals: { provider: second, value: "plan" } },
+    defaults: {},
+  });
+  await restartAfter(0, options);
+  assert.equal(primary.views[0].preferences.accessDefaults[second]?.value, "agent");
+  assert.equal(primary.views[0].preferences.accessDefaults.codex?.value, "plan");
+  for (const [provider, expected] of [
+    ["codex", "plan"],
+    [second, "agent"],
+  ] as const) {
+    const next = await open(provider);
+    await t.waitFor(() => assert.equal(mode(next), expected), {
+      timeout: 15000,
+    });
+  }
+});
+
+test("a refused automatic mode holds the first prompt for review", async (t) => {
+  const { root, trace } = await prepare("v1-rejected-automatic");
+  const id = await request(newThread(root, { provider: "codex", draft: "Keep" }));
+  await t.waitFor(
+    () => {
+      assert.ok(
+        trace().some(
+          (row) => row.method === "session/set_config_option" && row.params.value === "agent",
+        ),
+      );
+      assert.equal(latestChat(primary, id)?.status, "idle");
+    },
+    { timeout: 15000 },
+  );
+  assert.equal((await connect(id)).views[0].threads[id]?.draft, "Keep");
+  assert.ok(!trace().some((row) => row.method === "session/prompt"));
+  assert.deepEqual(latestChat(primary, id)?.options, []);
+});
+
 test("remembered access requires a current confirmed mode and only applies to new local main drafts", async (t) => {
   const { act, root, threadId, command, options, trace } = await prepare("v2-catalog");
   const value = "bypassPermissions";

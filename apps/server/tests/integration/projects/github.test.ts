@@ -1,7 +1,7 @@
 import type { GithubAction, GithubDetail, GithubConversation, GithubWrite } from "@tuki/protocol";
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import {
@@ -1093,6 +1093,57 @@ test("trends split capped searches into adjacent windows without losing boundary
     assert.equal(period.medianSeconds, 83);
     assert.ok(period.runs.some((r) => r.id === String(Date.parse(period.start))));
   }
+});
+
+test("a new issue draft waits for host access before the first send", async (t) => {
+  const log = file("requests.jsonl");
+  const options = {
+    dataDir: mkdtempSync(file("issue-access-")),
+    codexScript: "session-options.ts",
+    codexFlag: "v1-live-automatic",
+  };
+  await restartAfter(0, options);
+  t.after(() => restartAfter(0));
+  await request({ type: "setProjectProvider", root: folder, provider: "codex", model: "plus" });
+  const threadId = primary.views[0].selected;
+  const issue = await github(threadId, { type: "read", kind: "issue", id: "17" });
+  assert.ok(issue.issueRevision);
+  const id = await request({
+    type: "draftIssue",
+    draft: {
+      threadId,
+      root: folder,
+      repo,
+      id: "17",
+      revision: issue.issueRevision,
+      title: "Review search",
+      description: "Handle spaces",
+    },
+  });
+  const opened = (await connect(id)).views[0];
+  assert.equal(opened.chat.status, "idle");
+  assert.equal(opened.threads[id]?.provider, "codex");
+  const text = opened.threads[id]!.draft;
+  if (existsSync(log)) unlinkSync(log);
+  await thread(primary, id).act({ type: "submit", text });
+  const trace = () =>
+    readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((row) => JSON.parse(row))
+      .filter((row) => row.method !== "session/options");
+  await t.waitFor(() => assert.ok(trace().some((row) => row.method === "session/prompt")), {
+    timeout: 15000,
+  });
+  const calls = trace();
+  assert.deepEqual(
+    calls.map((row) => row.method),
+    ["session/new", "session/set_config_option", "session/set_config_option", "session/prompt"],
+  );
+  assert.equal(calls[1].params.configId, "model");
+  assert.equal(calls[1].params.value, "plus");
+  assert.equal(calls[2].params.configId, "mode");
+  assert.equal(calls[2].params.value, "agent");
 });
 
 test("issue drafts keep one linked unsent thread across viewers and restarts", async (t) => {

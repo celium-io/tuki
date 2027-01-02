@@ -11,7 +11,7 @@ import GuideShot from "../../../components/GuideShot.astro";
 2. Type a model, version or provider in **Search models**, or pick a provider to filter the list.
 3. Use the arrow keys and press **Enter** to choose a model and return to your draft. To adjust **Effort**, click the model instead. If the model offers it, choose an effort level, then **Done**.
 
-<GuideShot src="/images/model-effort.png" width={1160} height={976} alt="The picker above the draft shows a checkmark beside Meadow 7.2 and High effort. The message box shows both choices." />
+<GuideShot src="/images/model-effort.png" width={1160} height={960} alt="The picker above the draft shows a checkmark beside Meadow 7.2 and High effort. The message box shows both choices." />
 
 - Keep typing while the model changes. If you press **Enter** too soon, your draft stays put. Send it again once the model is ready.
 - If another window changed the model, check the name before sending again.
@@ -48,21 +48,25 @@ Tuki comes with a copy. While the sort is on, it checks LiveBench for newer resu
 
 When you open the desktop app, Tuki connects the selected conversation to its agent without sending a message. Archived threads, interrupted turns, pending checkouts and paused queues keep their own recovery steps. To connect a disconnected draft, open the model picker and choose **Connect to choose access**.
 
-In the picker, choose **Approvals** between turns. The choices come from the connected agent. Some agents provide no access modes. You can also set **Speed** to **Standard** or **Fast** if the agent offers it.
+Choose the model name in the message box, then open **Access** between turns. The picker shows the mode the agent confirmed. You can also change **Speed** if the agent offers it.
 
-<GuideShot src="/images/approval-mode.png" width={1240} height={840} alt="Default approvals beside Meadow 7.2 in the message box, below a notice that approvals changed when the agent reconnected." />
+<GuideShot src="/images/approval-mode.png" width={1240} height={840} alt="A reconnect notice explains that approvals changed. The message box shows the model name." />
 
-**Full access lets the agent run commands, edit files outside your project and use the network without asking.** It applies to everyone in the session until you change it. A warning triangle beside the model shows when it’s on.
+On this computer, new main threads request **Auto review** for Codex or **Auto** for Claude Code when the connected model offers it. These modes can approve commands and edits without asking you. Codex uses workspace access with your configured network and writable folders. If Auto is unavailable, Tuki keeps the agent’s confirmed review mode. Some agents have no access menu.
 
-To remember **Full access**, choose it, confirm **Allow full access**, then choose **Set as default** and **Save default**. This second confirmation lets the same agent account use Full access automatically in new main threads created on the host, including other projects and No Project. A different explicit approval setting for the thread, folder, project or server takes priority. Other accounts, side chats, paired phone requests and automated runs do not inherit this permission.
+**Full access lets the agent run commands, edit files outside your project and use the network without asking.** Choose **Full access** and confirm **Allow full access** to enable it for everyone in the session.
 
-Choose **Clear default** in the picker to stop applying it to future threads. This leaves the current session unchanged. You can also clear the account default in **Settings → Threads**. If the agent stops offering the saved mode, review the available choices before sending.
+### Remember access for an account
 
-An existing conversation can come back in a safer mode after reconnecting. Saving a default does not restore its previous permissions.
+1. Choose **Access** in a connected thread. Wait for the agent to confirm the change.
+2. Open **Settings → Threads → Account access**. Check the account and the mode shown for the current thread.
+3. Choose **Set as default**, review the scope, then choose **Save default**.
 
-**Using Codex?** It can start in read-only mode, so check **Approvals** after connecting. In a workspace mode, your own Codex settings for network access and extra writable folders still apply.
+The saved mode applies to new main threads on this computer, including other projects and No Project. Thread, folder, project and server choices for the same account take priority, in that order. Side chats, requests from paired phones and automated runs don’t inherit the account setting or automatic access.
 
-If the agent can’t confirm a mode within 20 seconds, Tuki disconnects it. Choose **Start session** in the picker, check **Approvals** and then resume the queue.
+Choose **Clear default** in the same settings to return to Auto where available. Existing threads keep their current permissions. Reconnecting can put a session back in a safer mode.
+
+If a saved mode disappears, review the available choices before sending. If the agent rejects a change or takes longer than 20 seconds to confirm it, Tuki can disconnect. Reconnect in the picker, check **Access** and review any paused messages before resuming.
 
 ## Use more than one account
 
