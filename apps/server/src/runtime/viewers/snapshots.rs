@@ -373,6 +373,7 @@ impl Hub {
         // Explicit host commands last for the connection. Saved installations can change.
         if prev.main.selected.is_empty() {
             view.remote_access = v.role.phone().map(phones::Grant::access);
+            view.attachment_limit_mib = Some(v.role.attachment_limit_mib());
             view.supports_visibility = Some(true);
             view.builtin_providers = Some(d.configured.iter().map(|id| id.to_string()).collect());
         }

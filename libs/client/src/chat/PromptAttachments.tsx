@@ -9,7 +9,7 @@ import { imageUrl, playable, type Thread } from "./history";
 import { attachmentSize } from "./promptText";
 import { type Conversation, useChatActions } from "./store";
 
-import { inlineLimit, maxFileSize, uploadFiles } from "./upload";
+import { attachmentLimit, inlineLimit, uploadFiles } from "./upload";
 
 // Local file reads can outlive the selected composer. Serialize batches per
 // thread, including the server acknowledgement, so a second paste stays second.
@@ -74,8 +74,9 @@ export function useAttachments(thread: Thread, images: Conversation["images"]) {
     const files = Array.from(list);
     if (!files.length) return false;
     const prior = reads.getState().batches.filter((batch) => batch.id === id && !batch.interrupted);
-    if (files.some((file) => file.size > maxFileSize)) {
-      host.report("Choose a file of up to 512 MiB.");
+    const limit = attachmentLimit(host.chats.getState().attachmentLimitMiB);
+    if (files.some((file) => file.size > limit.bytes)) {
+      host.report("Choose a file of up to " + limit.label + ".");
       return false;
     }
     if (prior.reduce((n, batch) => n + batch.files.length, 0) + files.length + images.length > 8) {

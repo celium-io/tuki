@@ -81,6 +81,13 @@ pub(super) enum ViewerRole {
 }
 
 impl ViewerRole {
+    fn attachment_limit_mib(&self) -> u32 {
+        match self {
+            Self::Phone(grant) if !grant.loopback => 512,
+            Self::Owner | Self::Local | Self::Phone(_) => 2048,
+        }
+    }
+
     pub(super) fn phone(&self) -> Option<&phones::Grant> {
         match self {
             Self::Phone(grant) => Some(grant),

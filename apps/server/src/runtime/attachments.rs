@@ -320,11 +320,9 @@ impl Uploads {
         offset: u32,
         data: String,
     ) -> Result<()> {
-        if data.len() > 4 * (MIB as usize).div_ceil(3)
-            || upload.size > 512 * MIB
-            || uuid::Uuid::parse_str(&upload.id).is_err()
+        if data.len() > 4 * (MIB as usize).div_ceil(3) || uuid::Uuid::parse_str(&upload.id).is_err()
         {
-            return Err("Choose a file of up to 512 MiB.".into());
+            return Err(INVALID.into());
         }
         let bytes = BASE64_STANDARD.decode(data).map_err(|_| INVALID)?;
         let end = offset.checked_add(bytes.len() as u32).ok_or(INVALID)?;

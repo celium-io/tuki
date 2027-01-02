@@ -3,6 +3,12 @@ title: "Profiles and startup"
 description: "A profile stores your conversations, projects and settings on this computer."
 ---
 
+## Attachment storage
+
+All threads in a profile share **4 GiB** by default. Uploads in progress count toward that limit. To change it, set `TUKI_ATTACHMENT_QUOTA_MIB` in MiB before starting the host. Increasing storage leaves the [per-file limits](/guides/attachments#attach-a-copy) unchanged.
+
+If the connection drops, keep the window open and see **An upload stopped before I could send** in [Troubleshooting](/troubleshooting#agents-and-messages).
+
 ## Turn snapshots
 
 Tuki keeps [turn changes](/guides/files-and-git#restore-one-agent-edit) on the host for up to 30 days, with a 512 MiB database per profile. Older snapshots can expire sooner. An interrupted restore keeps its recovery record until you resolve it. The files stay out of Git and exported backups.

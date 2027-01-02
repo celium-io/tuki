@@ -13,6 +13,8 @@ Creating a project prepares its own agent even when the desktop launched disconn
 
 ## Paired layouts and transient feedback
 
+Reading repeated file slices as data URLs once let renderer memory grow with the upload. Use a bounded byte buffer for large files. Check native and older WebView encoding in [upload tests](../../../libs/client/src/chat/upload.test.ts). When changing a transfer limit, sample the renderer and host separately, record allocated disk and socket bytes and compare the draft patch at each size. A Node serialization benchmark missed the renderer cost. Check lost requests and replies in [paired recovery](../../../e2e/pairing/phone-reliability.spec.ts) because a receipt missing from the phone view can disable a safe retry.
+
 Clearing a displayed warning alone lets the next daily backup check bring it back. Keep acknowledgement separate from recovery. Replay the same failure, switch threads and reload in [desktop recovery](../../../apps/desktop/tests/startup/recovery.spec.ts). Verify the Settings count and the remaining remedy independently. In [browser pairing](../../../e2e/pairing/phone.spec.ts), check dismissal in chat before opening device options, where the banner is hidden.
 
 Closing Attach once skipped the file destination, and changing threads in the picker left the previous limit error visible. In the [file sharing journey](../../../e2e/conversations/file-destinations.spec.ts), follow focus by keyboard through rejection and cancellation. Hold the reply while typing elsewhere and verify the confirmed destination and file count against a second viewer. A saved queue entry confirms queuing only.

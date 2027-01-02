@@ -72,6 +72,7 @@ impl OneUse {
 
 #[derive(Clone)]
 pub(in crate::runtime) struct Grant {
+    pub(in crate::runtime) loopback: bool,
     id: String,
     pub(in crate::runtime) host: Option<String>,
     expires: Option<i64>,
@@ -92,6 +93,7 @@ impl Grant {
             id,
             _presence: Arc::new(()),
             host: Some(host),
+            loopback: false,
             expires: None,
             workspace_terminal: workspace.then_some(false),
             revoked,
@@ -444,6 +446,7 @@ impl Registry {
             let presence = entry.upgrade().unwrap_or_default();
             *entry = Arc::downgrade(&presence);
             Ok(Grant {
+                loopback: false,
                 _presence: presence,
                 id: device.id,
                 host: None,

@@ -3519,6 +3519,35 @@ test("cancelling a stalled chunk clears its deadline without interrupting later 
   assert.equal(socket.readyState, Socket.OPEN);
 });
 
+test("the attachment limit follows the connected host and resets on a legacy greeting", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  setWindow({
+    tuki: platform(async () => ({ url: "local", token: "a" })),
+    localStorage: storage(),
+  });
+  const host = createHost("orchard", () => api);
+  const api = platform(async () => ({ url: "orchard", token: "b" }), undefined, undefined, host);
+  let socket = await openHost(api.remote, "Orchard");
+  for (const limit of [2048, 512, 2048, undefined]) {
+    socket.onclose?.({ code: 1006 });
+    t.mock.timers.tick(250);
+    await tick();
+    socket = currentSocket();
+    socket.open();
+    socket.receive({
+      view: {
+        attachmentLimitMib: limit,
+        selected: "id",
+        threads: { id: { id: "id" } },
+        outbox: { images: [], queue: [] },
+        chat: { permissions: [], options: [], cursors: [] },
+        entries: { length: 0, changed: [] },
+      },
+    });
+    assert.equal(host.chats.getState().attachmentLimitMiB, limit);
+  }
+});
+
 test("a stalled upload retires the local socket without replaying the chunk", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   setWindow({
