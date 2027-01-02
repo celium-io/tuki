@@ -690,6 +690,7 @@ pub(in crate::runtime) fn filter_thread(summary: &mut Value) {
                 | "checkingDefaults"
                 | "draftGeneration"
                 | "draftRevision"
+                | "lastUpload"
                 | "draftFiles"
                 | "planRevision"
                 | "diffRevision"
