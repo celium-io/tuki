@@ -949,6 +949,7 @@ function ConnectedWorkspace({
           beforePageChange={navigation.beforePageChange}
           page={page}
           project={settingsProject}
+          onOpenProject={openProject}
           onPage={setPage}
           onClose={() => {
             setSettingsProject(undefined);

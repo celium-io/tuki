@@ -36,6 +36,7 @@ import type { Thread, UserPrompt } from "../chat/history";
 import { busy, useChats, type Conversation, useChatActions } from "../chat/store";
 import { progressText, useFolder } from "../chat/state";
 import { ParrotScene } from "../parrot/ParrotScene";
+import { SettingsLink } from "../preferences/SettingsLink";
 import { useProjectIcon, useProjectChoices, useProjectLabel } from "../preferences/store";
 import { useHost } from "../host/host";
 import { useAgents } from "../agents/agents";
@@ -778,6 +779,9 @@ export function Chat({
             <h1 dir="auto" title={thread.workspace}>
               <ProjectHeading thread={thread} chat={chat} secondary={secondary} />
             </h1>
+            {onNewProject && !secondary && host.platform.capabilities.configureAgents && !agent && (
+              <SettingsLink page="start">Get started</SettingsLink>
+            )}
             {onNewProject && (
               <div className="row">
                 {agent && <span>{agent} &middot;</span>}

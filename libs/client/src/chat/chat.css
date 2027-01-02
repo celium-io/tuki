@@ -63,6 +63,11 @@
 .welcome-project {
   grid-row: 2;
 }
+.welcome-project .settings-link-inline {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+}
 .welcome-project .row {
   justify-content: center;
   color: var(--muted);
@@ -98,7 +103,8 @@
 }
 @media (pointer: coarse) {
   .work-result button,
-  .welcome-project button {
+  .welcome-project button,
+  .welcome-project .settings-link-inline {
     min-height: 44px;
   }
 }
