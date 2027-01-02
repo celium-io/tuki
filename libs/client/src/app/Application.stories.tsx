@@ -202,6 +202,15 @@ export const Application = meta.story({
       "#settings/devices",
     );
     await expect(canvas.queryByText("Check the HTTPS address.")).toBeNull();
+    useChats.setState({
+      backupWarning: { kind: "backup", reason: "folder", message: "Check folder permissions." },
+    });
+    await expect(await canvas.findByText("2 warnings")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss both warnings" }));
+    await expect(canvas.queryByText("2 warnings")).toBeNull();
+    await expect(useChats.getState().hostWarning?.acknowledged).toBe(true);
+    await expect(useChats.getState().backupWarning?.acknowledged).toBe(true);
+    useChats.setState({ backupWarning: undefined });
     useChats.setState({ hostWarning: undefined });
     await waitFor(() =>
       expect(canvas.queryByRole("link", { name: "Connected devices" })).toBeNull(),

@@ -1,11 +1,75 @@
 import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect, _electron as electron } from "@playwright/test";
 import { type Native } from "@tuki/client/shared/view";
-import { readFile, writeFile, rm } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { workspaceWindow } from "../../../../e2e/fixtures/desktop-window.ts";
 import { desktopOptions } from "../../../../e2e/fixtures/scripted-workspace.ts";
 import { peer } from "@tuki/testing/paths";
+
+test("a rejected daily backup change shows one warning and clears on retry", async ({
+  desktop: { page, button, root },
+}) => {
+  await button("Settings").click();
+  await button("Backups & reset").click();
+  const daily = page.getByRole("checkbox", { name: /Daily local backup/ });
+  await expect(daily).toBeEnabled();
+  const preference = join(root, ".profile", "daily-backup");
+  await mkdir(preference);
+  await daily.click();
+  await expect(daily).toBeEnabled();
+  await expect(daily).not.toBeChecked();
+  await expect(page.getByRole("alert")).toHaveText(/cannot access the daily backup preference/);
+  await rm(preference, { recursive: true });
+  await daily.click();
+  await expect(daily).toBeChecked();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(button("Settings")).toHaveAccessibleDescription("");
+});
+
+test("a dismissed backup warning stays quiet until the next failure after recovery", async ({
+  desktop: { page, root, button },
+}) => {
+  const folder = join(root, ".profile", "backups");
+  await mkdir(folder, { recursive: true });
+  const path = join(folder, new Date().toISOString().slice(0, 10) + ".tuki");
+  await writeFile(path, "damaged");
+  const settings = button("Settings");
+  const backups = button("Backups & reset");
+  const daily = page.getByRole("checkbox", { name: /Daily local backup/ });
+  const warning = page.getByRole("alert").filter({ hasText: "Daily backup failed" });
+  await settings.click();
+  await backups.click();
+  await daily.click();
+  await expect(warning).toBeVisible();
+  await page.keyboard.press("Escape");
+  await warning.getByRole("button", { name: "Dismiss backup warning" }).press("Enter");
+  await expect(settings).toHaveAccessibleDescription("");
+  await expect(warning).toHaveCount(0);
+  await page.reload();
+  await settings.click();
+  await expect(backups).toHaveAccessibleDescription("Unresolved warning");
+  await backups.click();
+  await expect(daily).toBeChecked();
+  await expect(warning).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(warning).toHaveCount(0);
+  await expect(settings).toHaveAccessibleDescription("");
+  await settings.click();
+  await backups.click();
+  await expect(daily).toBeChecked();
+  await daily.click();
+  await expect(daily).not.toBeChecked();
+  await expect(warning).toHaveCount(0);
+  await daily.click();
+  await expect(daily).toBeChecked();
+  await expect(warning).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveAccessibleDescription("1 unacknowledged warning");
+  await expect(warning).toBeVisible();
+  expect(await readFile(path, "utf8")).toBe("damaged");
+});
 
 test("backup review, daily copies and an isolated restore through native dialogs", async ({
   desktop: { page, app, root, workspace, button, prompt, send },
@@ -60,8 +124,9 @@ test("backup review, daily copies and an isolated restore through native dialogs
   await page.reload();
   const warning = page.getByRole("alert").filter({ hasText: "Daily backup failed" });
   await expect(warning).toBeVisible();
+  await expect(button("Settings")).toHaveAccessibleDescription("1 unacknowledged warning");
   await rm(today);
-  await warning.getByRole("button", { name: "Settings" }).click();
+  await warning.getByRole("link", { name: "Backups & reset" }).click();
   await expect(daily).toBeChecked();
   await expect(page.getByRole("alert")).toHaveCount(0);
   const replacement = await readFile(today, "utf8");
@@ -72,6 +137,7 @@ test("backup review, daily copies and an isolated restore through native dialogs
   await page.keyboard.press("Escape");
   await expect(prompt()).toHaveValue("newer draft");
   await expect(warning).toHaveCount(0);
+  await expect(button("Settings")).toHaveAccessibleDescription("");
   await page.keyboard.press("Control+,");
   await page.getByRole("button", { name: "Backups & reset", exact: true }).click();
   await button("Review backup").click();

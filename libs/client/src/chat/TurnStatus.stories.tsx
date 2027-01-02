@@ -248,12 +248,13 @@ const active = {
   ...chat,
   status: "working" as const,
   steeringTurn: "turn-1",
+  steerableQueue: ["follow-up"],
   queue: [{ id: "follow-up", text: "Write a short summary" }],
 };
 const direction = "Check only the changed tests.";
 function prepareSteering() {
   useChats.setState({
-    threads: { demo: { ...thread, draft: "Keep this draft" } },
+    threads: { demo: { ...thread, draft: direction } },
     chats: { demo: active },
   });
 }
@@ -261,16 +262,12 @@ function prepareSteering() {
 export const SteerCurrentTurn = meta.story({
   beforeEach: prepareSteering,
   render: () => <CurrentConversation />,
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Steer" }));
-    const ui = within(document.body);
-    await expect(await ui.findByRole("button", { name: "Send direction" })).toBeDisabled();
-    await userEvent.type(ui.getByLabelText("Direction"), direction);
-    await userEvent.click(ui.getByRole("button", { name: "Cancel" }));
-    await expect(request).not.toHaveBeenCalled();
-    await userEvent.click(canvas.getByRole("button", { name: "Steer" }));
-    await userEvent.type(await ui.findByLabelText("Direction"), direction);
-    await expect(ui.getByRole("button", { name: "Send direction" })).toBeEnabled();
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole("button", { name: "Steer" });
+    await expect(button).toBeEnabled();
+    await expect(button).toHaveAttribute("data-tooltip", expect.stringContaining("Queue"));
+    await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
+    await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue(direction);
   },
 });
 export const SteeringRejected = meta.story({
@@ -283,19 +280,19 @@ export const SteeringRejected = meta.story({
         reject = fail;
       }),
     );
-    await userEvent.click(canvas.getByRole("button", { name: "Steer" }));
-    const ui = within(document.body);
-    await userEvent.type(await ui.findByLabelText("Direction"), direction);
-    await userEvent.click(ui.getByRole("button", { name: "Send direction" }));
+    const button = canvas.getByRole("button", { name: "Steer" });
+    await userEvent.click(button);
     await expect(request).toHaveBeenCalledExactlyOnceWith(
-      threadCommand({ type: "steer", turnId: "turn-1", text: direction }),
+      expect.objectContaining({
+        threadId: "demo",
+        action: expect.objectContaining({ type: "submit", steerTurn: "turn-1", text: direction }),
+      }),
     );
-    await expect(ui.getByRole("button", { name: "Sending..." })).toBeDisabled();
-    reject(new Error("The agent did not accept this direction."));
-    await expect(await ui.findByRole("alert")).toHaveTextContent(
-      "The agent did not accept this direction.",
-    );
-    await expect(ui.getByLabelText("Direction")).toHaveValue(direction);
+    await expect(button).toBeDisabled();
+    reject(new Error("This turn is no longer available to steer."));
+    await waitFor(() => expect(button).toBeEnabled());
+    await expect(useChats.getState().error).toContain("no longer available");
+    await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue(direction);
   },
 });
 export const SteeringOnPhone = meta.story({
@@ -306,31 +303,24 @@ export const SteeringOnPhone = meta.story({
   },
   render: () => <PhoneConversation />,
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(await canvas.findByRole("button", { name: "Steer" }));
+    await expect(await canvas.findByRole("button", { name: "Steer" })).toBeEnabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Attach" }));
     const ui = within(document.body);
-    await userEvent.type(await ui.findByLabelText("Direction"), direction);
-    await userEvent.click(ui.getByRole("button", { name: "Send direction" }));
-    await expect(request).toHaveBeenCalledExactlyOnceWith(
-      threadCommand({ type: "steer", turnId: "turn-1", text: direction }),
-    );
-    await waitFor(() => expect(ui.queryByRole("dialog")).toBeNull());
-    await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue("Keep this draft");
-    await expect(canvas.getByText("Write a short summary")).toBeVisible();
+    await expect(await ui.findByRole("menuitem", { name: "Queue message" })).toBeEnabled();
+    await expect(ui.getByRole("menuitem", { name: "Stop" })).toBeEnabled();
+    await expect(request).not.toHaveBeenCalled();
   },
 });
 export const SteeringExpired = meta.story({
   beforeEach: prepareSteering,
   render: () => <CurrentConversation />,
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Steer" }));
-    const ui = within(document.body);
-    await userEvent.type(await ui.findByLabelText("Direction"), direction);
-    useChats.setState({ chats: { demo: { ...active, steeringTurn: "turn-2" } } });
-    await expect(await ui.findByRole("alert")).toHaveTextContent(
-      "This turn is no longer available.",
-    );
-    await expect(ui.getByRole("button", { name: "Send direction" })).toBeDisabled();
-    await expect(ui.getByLabelText("Direction")).toHaveValue(direction);
+    const button = canvas.getByRole("button", { name: "Steer" });
+    await userEvent.pointer({ target: button, keys: "[MouseLeft>]" });
+    useChats.setState({ chats: { demo: { ...chat, status: "ready" } } });
+    const send = await canvas.findByRole("button", { name: "Send message" });
+    await userEvent.pointer({ target: send, keys: "[/MouseLeft]" });
+    await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue(direction);
     await expect(request).not.toHaveBeenCalled();
   },
 });

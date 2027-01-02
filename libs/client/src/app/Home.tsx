@@ -27,7 +27,7 @@ import {
 import { hostStore, perHost, useHost } from "../host/host";
 import { useHomePrompt } from "../host/UnsavedEdits";
 import { attentionItems } from "../model/attention";
-import { AttentionList, ThreadList } from "./AttentionList";
+import { ThreadList } from "./AttentionList";
 import "./home.css";
 
 const message = (reason: unknown) => String(reason).replace(/^Error: /, "");
@@ -322,7 +322,7 @@ export function Home({ onChat }: { onChat: () => void }) {
   const folders = useChats((s) => s.projectFolders);
   const lists = useMemo(
     () => ({
-      attention: attentionItems(threads, workflows, boards).items,
+      attention: attentionItems(threads, workflows, boards),
       ...homeThreads(threads, (root) => primaryRoot(folders, root)),
     }),
     [threads, workflows, boards, folders],
@@ -337,7 +337,14 @@ export function Home({ onChat }: { onChat: () => void }) {
   };
   const body: Record<HomeSection, () => ReactNode> = {
     prompt: () => <NewPrompt />,
-    attention: () => <AttentionList items={lists.attention} onOpen={open} />,
+    attention: () => (
+      <ThreadList
+        label="Needs attention"
+        empty="Nothing needs your attention."
+        items={lists.attention}
+        onOpen={open}
+      />
+    ),
     running: () => (
       <ThreadList
         label={homeSections.running}

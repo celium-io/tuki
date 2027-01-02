@@ -92,7 +92,7 @@ test("a reviewed project action opens its loopback preview only after the server
   await expect(page.getByLabel("Browser address")).toHaveCount(0);
   await button("Run Preview").click();
   await expect(page.getByLabel("Browser address")).toHaveValue(preview);
-  await expect(button("Trail maps")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Trail maps", selected: true })).toBeVisible();
   await page.getByRole("tab", { name: "Terminal" }).click();
   await expect(button("Terminal Preview")).toBeVisible();
   await button("Kill terminal 1").click();

@@ -198,8 +198,8 @@ test("dragging and tab actions share one saved order and maximizing is temporary
   await page.mouse.up();
   await expect(bottom.getByRole("tab")).toHaveText("Changes");
   await page.keyboard.press("Control+Shift+b");
-  await tab("Browser").dragTo(tab("Changes"), { targetPosition: { x: 5, y: 12 } });
-  await expect(bottom.getByRole("tab")).toHaveText(["Browser", "Changes"]);
+  await tab("New page").dragTo(tab("Changes"), { targetPosition: { x: 5, y: 12 } });
+  await expect(bottom.getByRole("tab")).toHaveText(["New page", "Changes"]);
   await expect(right.getByRole("tab")).toHaveText("Files");
   await tab("Changes").click();
   await bottom.getByRole("button", { name: "Maximize tab" }).click();
@@ -209,13 +209,13 @@ test("dragging and tab actions share one saved order and maximizing is temporary
   await bottom.getByRole("button", { name: "Restore layout" }).click();
   await expect(right).toBeVisible();
   await page.reload();
-  await expect(bottom.getByRole("tab")).toHaveText(["Browser", "Changes"]);
+  await expect(bottom.getByRole("tab")).toHaveText(["New page", "Changes"]);
   await expect(right.getByRole("tab")).toHaveText("Files");
   await expect(tab("Changes")).toHaveAttribute("aria-selected", "true");
   await bottom.getByRole("button", { name: "Tab actions" }).click();
   await page.getByRole("menuitem", { name: "Move to right" }).click();
   await expect(right.getByRole("tab")).toHaveText(["Files", "Changes"]);
-  await expect(bottom.getByRole("tab")).toHaveText("Browser");
+  await expect(bottom.getByRole("tab")).toHaveText("New page");
 });
 
 test("a long active title fits between neighboring tabs and desktop window controls", async ({

@@ -84,7 +84,7 @@ test("the panel claims its keys again after a native page passes them on", async
   const address = page.getByLabel("Browser address");
   await address.fill(origin);
   await address.press("Enter");
-  await expect(button("Trail map")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Trail map", selected: true })).toBeVisible();
   await button("Page zoom").click();
   const percent = page.locator(".bp-percent");
   const native = (action: "zoom" | "hold" | "menu" | "keys") =>

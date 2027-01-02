@@ -1,3 +1,4 @@
+import { failed } from "../model/attention";
 import { sideChatLabels } from "../model/chatLabels";
 import { RelativeTime } from "../app/RelativeTime";
 import { memo } from "react";
@@ -75,66 +76,78 @@ const HostProjects = memo(function HostProjects({
         <small>Last connected {new Date(host.seen).toLocaleString()}</small>
       )}
       {connected && !groups.length && <small>No shared projects or threads</small>}
-      {groups.map(([key, { title, rows }]) => (
-        <details key={key} open>
-          <summary>
-            <ChevronDown aria-hidden="true" />
-            <Folder aria-hidden="true" />
-            <bdi>{title}</bdi>
-          </summary>
-          {rows.length === 0 && <small>No threads</small>}
-          {rows
-            .sort(([, a], [, b]) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated)
-            .map(([id, t, project]) => {
-              const label = t.archived
-                ? "Archived"
-                : connected && t.waiting
-                  ? "Needs attention"
-                  : connected && t.busy
-                    ? "Working"
-                    : t.organization?.type === "settled"
-                      ? "Settled"
-                      : t.organization?.type === "snoozed"
-                        ? "Snoozed"
-                        : "";
-              const time = t.updated > 0 && Number.isFinite(new Date(t.updated).getTime()) && (
-                <RelativeTime timestamp={t.updated} />
-              );
-              return canOpen ? (
-                <button
-                  className="linked-thread"
-                  aria-description={host.name + " · " + project}
-                  key={id}
-                  onClick={() => switcher.open(hostId, id)}
-                >
-                  <bdi title={t.title}>
-                    {t.sideChat && "Side chat · "}
-                    {t.title || "New thread"}
-                    {project !== title && <small>{project}</small>}
-                  </bdi>
-                  {t.unread && <i aria-label="Unread" />}
-                  <small>
-                    {label && <span>{label}</span>}
-                    {time}
-                  </small>
-                </button>
-              ) : (
-                <div className="linked-thread" key={id}>
-                  <bdi title={t.title}>
-                    {t.sideChat && "Side chat · "}
-                    {t.title || "New thread"}
-                    {project !== title && <small>{project}</small>}
-                  </bdi>
-                  {t.unread && <i aria-label="Unread" />}
-                  <small>
-                    {label && <span>{label}</span>}
-                    {time}
-                  </small>
-                </div>
-              );
-            })}
-        </details>
-      ))}
+      {groups.map(([key, { title, rows }]) => {
+        const count = connected
+          ? rows.filter(([, t]) => !t.archived && (t.waiting || t.failed)).length
+          : 0;
+        return (
+          <details key={key} open>
+            <summary aria-description={count ? count + " need attention" : undefined}>
+              <ChevronDown aria-hidden="true" />
+              <Folder aria-hidden="true" />
+              <bdi>{title}</bdi>
+              {count > 0 && (
+                <b className="workflow-count" aria-hidden="true">
+                  {count}
+                </b>
+              )}
+            </summary>
+            {rows.length === 0 && <small>No threads</small>}
+            {rows
+              .sort(([, a], [, b]) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated)
+              .map(([id, t, project]) => {
+                const label = t.archived
+                  ? "Archived"
+                  : connected && t.waiting
+                    ? "Needs attention"
+                    : connected && t.failed
+                      ? "Turn failed"
+                      : connected && t.busy
+                        ? "Working"
+                        : t.organization?.type === "settled"
+                          ? "Settled"
+                          : t.organization?.type === "snoozed"
+                            ? "Snoozed"
+                            : "";
+                const time = t.updated > 0 && Number.isFinite(new Date(t.updated).getTime()) && (
+                  <RelativeTime timestamp={t.updated} />
+                );
+                return canOpen ? (
+                  <button
+                    className="linked-thread"
+                    aria-description={host.name + " · " + project}
+                    key={id}
+                    onClick={() => switcher.open(hostId, id)}
+                  >
+                    <bdi title={t.title}>
+                      {t.sideChat && "Side chat · "}
+                      {t.title || "New thread"}
+                      {project !== title && <small>{project}</small>}
+                    </bdi>
+                    {t.unread && <i aria-label="Unread" />}
+                    <small>
+                      {label && <span>{label}</span>}
+                      {time}
+                    </small>
+                  </button>
+                ) : (
+                  <div className="linked-thread" key={id}>
+                    <bdi title={t.title}>
+                      {t.sideChat && "Side chat · "}
+                      {t.title || "New thread"}
+                      {project !== title && <small>{project}</small>}
+                    </bdi>
+                    {t.unread && <i aria-label="Unread" />}
+                    <small>
+                      {label && <span>{label}</span>}
+                      {time}
+                    </small>
+                  </div>
+                );
+              })}
+          </details>
+        );
+      })}
     </section>
   );
 });
@@ -167,6 +180,7 @@ function HomeProjects({ home, name, search }: { home: Host; name: string; search
             organization: t.organization,
             busy: !!t.busy,
             waiting: !!t.waiting,
+            failed: !t.organization && failed(t),
             sideChat: !!t.sideChat,
             pinned: !!t.pinned,
             archived: !!t.archived,

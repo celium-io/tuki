@@ -847,6 +847,7 @@ impl Thread {
             fields.remove("resumeId");
             fields.remove("resumeSession");
             fields.remove("quotaPause");
+            fields.remove("turnFailed");
         }
     }
     pub(super) fn mark_interrupted(&mut self) -> bool {
