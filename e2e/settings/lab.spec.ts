@@ -11,7 +11,7 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   const desktop = await workspace.open(peer);
   const shortcuts = async (...features: string[]) => {
     const buttons = desktop.locator(".shortcuts button");
-    const labels = ["Search", ...features, "New thread"];
+    const labels = ["Search", "Bookmarks", ...features, "New thread"];
     await expect(buttons).toHaveCount(labels.length);
     for (const [i, label] of labels.entries())
       await expect(buttons.nth(i)).toHaveAttribute("aria-label", label);

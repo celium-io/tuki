@@ -5,6 +5,9 @@ import preview, { checked } from "../../.storybook/preview";
 import { workspaceCapabilities } from "../platform/platform";
 import { UpdateButton, UpdateSettings } from "./DesktopUpdates";
 import { App } from "./App";
+import { BookmarkPage, BookmarkPicker } from "./Bookmarks";
+import { useBookmarks } from "./useBookmarks";
+import type { BookmarkHost } from "../platform/bookmarks";
 import { WorkspaceAccess } from "./WorkspaceAlerts";
 import { fileSessions } from "../workspace/fileTabs";
 import { useChats, type Conversation } from "../chat/store";
@@ -45,6 +48,35 @@ function SettingsForm() {
   );
 }
 
+const site = { id: "demo", name: "Weather", url: "https://weather.example.com/", pinned: true };
+const bookmarks: BookmarkHost = {
+  layout: async () => {},
+  action: fn(async () => {}),
+  watch(listener) {
+    listener({
+      id: site.id,
+      origin: new URL(site.url).origin,
+      selected: 1,
+      tabs: [
+        { key: 1, title: "Weather" },
+        { key: 2, title: "Next week" },
+      ],
+      loading: false,
+      warning: "Site unavailable",
+    });
+    return () => {};
+  },
+};
+function BookmarkMenu() {
+  const model = useBookmarks(
+    bookmarks,
+    false,
+    () => {},
+    () => {},
+  );
+  return <BookmarkPicker model={{ ...model, menu: { ...model.menu!, items: [site] } }} />;
+}
+
 export const Application = meta.story({
   beforeEach: () => {
     updateRun.mockClear();
@@ -64,6 +96,30 @@ export const Application = meta.story({
   },
   render: () => <App />,
   play: async ({ mount, userEvent }) => {
+    await mount(<BookmarkMenu />);
+    const dialog = within(document.body);
+    await userEvent.click(await dialog.findByRole("button", { name: "Remove Weather" }));
+    await expect(dialog.getByRole("dialog")).toHaveTextContent("clears the saved session");
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect(bookmarks.action).not.toHaveBeenCalled();
+    await userEvent.click(dialog.getByRole("button", { name: "Add bookmark" }));
+    await userEvent.type(dialog.getByLabelText("Website address"), "file:///notes");
+    await userEvent.click(dialog.getByRole("button", { name: "Save and open" }));
+    await expect(dialog.getByRole("alert")).toHaveTextContent("Enter a web address");
+    const controls = await mount(
+      <BookmarkPage
+        host={bookmarks}
+        sidebar={null}
+        onChat={() => {}}
+        item={site}
+        cacheIcon={() => {}}
+      />,
+    );
+    await expect(await controls.findByRole("alert")).toHaveTextContent("Site unavailable");
+    await userEvent.click(controls.getByRole("tab", { name: "Next week" }));
+    await expect(bookmarks.action).toHaveBeenCalledWith(site.id, "select", 2);
+    await userEvent.click(controls.getByRole("button", { name: "Close Next week tab" }));
+    await expect(bookmarks.action).toHaveBeenCalledWith(site.id, "close", 2);
     let attempts = 0;
     const Panel = recoverable(async () => {
       if (++attempts === 1) throw new Error("private detail");

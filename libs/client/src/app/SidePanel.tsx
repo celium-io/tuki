@@ -3,8 +3,7 @@ import { usePageEdits } from "../browser/useBrowserNavigation";
 import { useSwitcher } from "../host/HostSwitcher";
 import { sideChatParent } from "../model/sideChats";
 import { recoverable } from "../host/recovery";
-import { revealTab } from "../revealTab";
-import { middleClickClose } from "../middleClickClose";
+import { useTabStrip } from "./useTabStrip";
 import { AgentIcon } from "../agents/AgentIcon";
 import {
   Suspense,
@@ -1017,8 +1016,37 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
   const { active } = panes[dock];
   const tabs = compact ? panel.tabs : panes[dock].tabs;
   const index = active ? panes[dock].tabs.indexOf(active) : -1;
-  const strip = useRef<HTMLDivElement>(null);
   const closePress = useRef<{ touch: boolean; focus: HTMLElement | null } | null>(null);
+  const { strip, tabProps, focusTab, closeButtons } = useTabStrip(
+    tabs,
+    active,
+    labelFor,
+    selectTab,
+    closeTab,
+    (id) => ({
+      ...tabDrag(id),
+      onPointerDownCapture(event) {
+        // Canceling the press would also cancel a drag from the icon.
+        const owner = document.activeElement;
+        closePress.current = {
+          touch: event.pointerType === "touch",
+          focus: isPage(id) && id !== active && owner instanceof HTMLElement ? owner : null,
+        };
+      },
+      onClickCapture(event) {
+        const press = closePress.current;
+        closePress.current = null;
+        if (!event.detail || !press) return;
+        // Hybrid screens can report a fine mouse even during a touch tap.
+        if (press.touch) {
+          event.stopPropagation();
+          selectTab(id);
+        } else if (event.currentTarget.contains(document.activeElement)) {
+          press.focus?.focus({ preventScroll: true });
+        }
+      },
+    }),
+  );
   const [insertion, setInsertion] = useState<number>();
   function tabDrag(id: string) {
     return {
@@ -1042,9 +1070,6 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
     }
     return buttons.length;
   }
-  function focusTab(index: number) {
-    strip.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
-  }
   function closeTab(id: string, via?: "middle") {
     if (isPage(id)) {
       panel.closePage(id, via);
@@ -1059,14 +1084,6 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
         ?.querySelector<HTMLElement>('[aria-selected="true"]')
         ?.focus({ preventScroll: true });
   }, [active]);
-  // Two conversations can select the same tool at different positions.
-  const tabOrder = JSON.stringify(tabs);
-  useLayoutEffect(() => {
-    const container = strip.current;
-    const tab = container?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!tab || !container) return;
-    return revealTab(container, tab, ".panel-tab");
-  }, [active, tabOrder]);
   return (
     <div className="panel-head row">
       <div
@@ -1110,7 +1127,7 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
             return (
               <button
                 key={id}
-                className="panel-tab"
+                {...tabProps(id, index)}
                 data-page={page ? true : undefined}
                 data-agent={page?.agentOwned}
                 aria-description={page?.agentOwned ? "Agent tab" : undefined}
@@ -1124,26 +1141,6 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
                         : undefined
                     : undefined
                 }
-                style={{ gridColumn: index + 1 }}
-                role="tab"
-                title={label}
-                aria-selected={id === active}
-                tabIndex={id === active ? 0 : -1}
-                {...middleClickClose(() => closeTab(id, "middle"))}
-                onClick={() => selectTab(id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Delete") {
-                    e.preventDefault();
-                    closeTab(id);
-                    return;
-                  }
-                  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-                  e.preventDefault();
-                  const next =
-                    (index + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-                  focusTab(next);
-                  selectTab(tabs[next]!);
-                }}
               >
                 {page?.agentOwned ? (
                   <AgentIcon />
@@ -1159,41 +1156,7 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
             );
           })}
         </div>
-        {tabs.map((id, index) => (
-          <div
-            key={id}
-            className="panel-tab-close"
-            {...tabDrag(id)}
-            onPointerDownCapture={(event) => {
-              // Canceling the press would also cancel a drag from the icon.
-              const owner = document.activeElement;
-              closePress.current = {
-                touch: event.pointerType === "touch",
-                focus: isPage(id) && id !== active && owner instanceof HTMLElement ? owner : null,
-              };
-            }}
-            onClickCapture={(event) => {
-              const press = closePress.current;
-              closePress.current = null;
-              if (!event.detail || !press) return;
-              // Hybrid screens can report a fine mouse even during a touch tap.
-              if (press.touch) {
-                event.stopPropagation();
-                selectTab(id);
-              } else if (event.currentTarget.contains(document.activeElement)) {
-                press.focus?.focus({ preventScroll: true });
-              }
-            }}
-            style={{ gridColumn: index + 1 }}
-            {...middleClickClose(() => closeTab(id, "middle"))}
-          >
-            <IconButton
-              icon={X}
-              title={"Close " + labelFor(id) + " tab"}
-              run={() => closeTab(id)}
-            />
-          </div>
-        ))}
+        {closeButtons}
       </div>
       {active && (
         <Menu.Root modal={false}>

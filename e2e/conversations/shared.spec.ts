@@ -202,6 +202,7 @@ async function checkContexts(desktop: Page, web: Page, dir: string) {
   await expect(desktop.getByRole("group", { name: "Workspace shortcuts" })).toMatchAriaSnapshot(`
     - group "Workspace shortcuts":
       - button "Search"
+      - button "Bookmarks"
       - button "Workflows"
       - button "Scheduled tasks"
       - button "Contexts"

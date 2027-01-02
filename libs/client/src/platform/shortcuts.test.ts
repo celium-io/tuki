@@ -18,6 +18,15 @@ test("the same physical keys resolve in the workspace and a focused page", () =>
   assert.equal(bindingKey("Space", true, false, false), undefined);
 });
 
+test("bookmark switching respects an existing shortcut assignment", () => {
+  assert.equal(shortcutIndex(defaults)("KeyO", true, false, true), "bookmarks");
+  const assigned = assignBinding(defaults, "files", "Ctrl+Shift+O", false);
+  assert.equal(shortcutIndex(assigned)("KeyO", true, false, true), "files");
+  const saved = readBindings({ files: "Ctrl+Shift+O" });
+  assert.equal(saved.bookmarks, "");
+  assert.equal(shortcutIndex(saved)("KeyO", true, false, true), "files");
+});
+
 test("a saved shortcut keeps its key when focus approval becomes available", () => {
   const saved = readBindings({ nextWaiting: "Ctrl+Shift+,", sidebar: "" });
   assert.equal(saved.focusApproval, "");
