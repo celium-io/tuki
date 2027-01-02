@@ -335,6 +335,7 @@ export function platform(
   return {
     capabilities,
     settingsDialog: !!native && !phone,
+    bookmarks: limited ? undefined : native?.bookmarks,
     zoom: native?.zoom,
     panelStorage: limited ? undefined : native ? "local" : "session",
     phone: !!phone,

@@ -126,16 +126,27 @@ test("a preview never opens an occupied port or hides a failed start", async (t)
     }
     const start = run(revision);
     await actions(start);
+    const events = () =>
+      viewer.terminals.filter((f) => f.terminal === start.terminalId).map((f) => f.event);
+    // Check the preview before a slow terminal exit can mask the failure.
+    const decision = await t.waitFor(
+      () => {
+        const result = events().find(
+          (event) => "preview" in event || ("data" in event && event.previewError),
+        );
+        assert.ok(result);
+        return result;
+      },
+      { timeout: 15000 },
+    );
+    assert.ok(
+      "data" in decision && (occupied ? /already in use/ : /exited before/).test(decision.data),
+      occupied ? "Never open an existing listener" : "Report the failed start",
+    );
     const result = await outcome(t, viewer, start.terminalId);
     assert.equal(result.code, 7);
     assert.match(result.text, /could not start/);
-    const events = viewer.terminals
-      .filter((f) => f.terminal === start.terminalId)
-      .map((f) => f.event);
-    assert.ok(!events.some((event) => "preview" in event), "Never open an existing listener");
-    const warning = events.find((event) => "data" in event && event.previewError);
-    assert.ok(warning && "data" in warning);
-    assert.match(warning.data, occupied ? /already in use/ : /exited before/);
+    assert.ok(!events().some((event) => "preview" in event), "No preview after a warning");
   }
 });
 
