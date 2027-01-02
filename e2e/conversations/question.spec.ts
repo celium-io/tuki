@@ -22,7 +22,7 @@ for (const version of ["1", "2"]) {
       await input.fill("Prepare reports");
       await input.press("Enter");
       const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-      await expect(web.getByText("First report")).toBeVisible();
+      await expect(web.locator(".question").getByText("First report")).toBeVisible();
       await web
         .locator(".shortcuts")
         .getByRole("button", { name: /^New thread/ })
@@ -31,6 +31,7 @@ for (const version of ["1", "2"]) {
         .locator(".thread-name")
         .filter({ has: web.getByLabel("Needs attention") });
       await expect(waiting).toBeVisible();
+      await expect(waiting).toContainText("First report");
       const fold = web.locator(".sidebar").getByRole("button", { name: projectName, exact: true });
       await fold.click();
       await web.mouse.move(0, 0);
@@ -49,7 +50,8 @@ for (const version of ["1", "2"]) {
         [desktop, "First report", "9007199254740993", "9223372036854775807"],
         [web, "Second report", "-9223372036854775808", "9007199254740995"],
       ] as const) {
-        for (const viewer of [desktop, web]) await expect(viewer.getByText(title)).toBeVisible();
+        for (const viewer of [desktop, web])
+          await expect(viewer.locator(".question").getByText(title)).toBeVisible();
         const batchField = page.getByLabel(/^batch/);
         const countField = page.getByLabel(/^count/);
         await expect(batchField).toHaveValue("9007199254740993");
@@ -76,7 +78,8 @@ for (const version of ["1", "2"]) {
         [desktop, "Decline link", "Decline"],
         [web, "Accept link", "Accept"],
       ] as const) {
-        for (const viewer of [desktop, web]) await expect(viewer.getByText(title)).toBeVisible();
+        for (const viewer of [desktop, web])
+          await expect(viewer.locator(".question").getByText(title)).toBeVisible();
         if (action !== "Cancel") {
           await expect(page.getByText("example.org", { exact: true })).toBeVisible();
           // Keep the system clipboard untouched in both clients.

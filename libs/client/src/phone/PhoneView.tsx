@@ -849,6 +849,7 @@ const ThreadList = memo(function ThreadList({
           {title(t)}
           {!!t.labelIds?.length && <LabelDots ids={t.labelIds} />}
         </strong>
+        {t.rowPreview && <small dir="auto">{t.rowPreview}</small>}
         {t.organization?.type === "settled" && t.settledReason && (
           <small className="thread-info">{t.settledReason}</small>
         )}

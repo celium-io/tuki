@@ -52,6 +52,7 @@ test("a draft cannot hide a changed project, order, row, badge or membership", (
     { unread: true },
     { busy: true },
     { waiting: true },
+    { rowPreview: "Which color?" },
     { turnFailed: true },
     { agentFailure: { kind: "other", text: "Retry" } },
     { quotaPause: { id: "one", scheduled: true } },
