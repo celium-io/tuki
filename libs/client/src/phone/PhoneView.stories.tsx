@@ -628,6 +628,7 @@ export const SettleControls = meta.story({
 export const OrganizedThreads = meta.story({
   render: () => <Phone origin={origin} forget={forget} />,
   beforeEach() {
+    usePreferences.setState({ projectIcons: { [atlas]: "AT" } });
     useChats.setState({
       threads: {
         maps: thread,
@@ -660,10 +661,13 @@ export const OrganizedThreads = meta.story({
     await expect(canvas.getByLabelText("Pinned")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Snoozed" }));
     await expect(rows.querySelector(".phone-threads time[title^=Wakes]")).toBeVisible();
+    await expect(rows.querySelector(".thread-project")).toHaveTextContent("AT");
+    await expect(rows.querySelector(".thread-info")).not.toHaveTextContent("AT");
     await expect(
       canvas.getByRole("heading", { name: "Snoozed" }).nextElementSibling,
     ).toHaveTextContent("Review landmarks");
     await userEvent.click(canvas.getByRole("button", { name: "Settled" }));
+    await expect(rows.querySelector(".thread-project svg")).toBeVisible();
     await expect(
       canvas.getByRole("heading", { name: "Settled" }).nextElementSibling,
     ).toHaveTextContent("Check paths");
