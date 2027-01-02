@@ -24,7 +24,6 @@ pub fn agent_of(provider: &str) -> &str {
 /// Sent on request, never to a paired phone. The sign-in label can name a person.
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct AgentAccountStatus {
     pub id: String,
     /// Null for the account that uses the agent's own settings folder.
@@ -39,14 +38,12 @@ pub struct AgentAccountStatus {
 }
 
 #[derive(Debug, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct WorkspaceTools {
     pub revision: String,
     pub enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct IdleAgent {
     pub id: String,
     pub title: String,
@@ -54,7 +51,6 @@ pub struct IdleAgent {
 }
 
 #[derive(Debug, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct IdleAgentReview {
     pub revision: String,
     pub threads: Vec<IdleAgent>,
@@ -63,18 +59,15 @@ pub struct IdleAgentReview {
 /// Public metadata only. A credential never appears in a workspace snapshot.
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct SecretRequest {
     pub request_id: String,
     pub label: String,
     pub reason: String,
-    #[ts(type = "number")]
     pub expires_at: u64,
 }
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct AgentMessageRequest {
     pub request_id: String,
     pub target_id: String,
@@ -87,7 +80,6 @@ pub struct AgentMessageRequest {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct SetupTarget {
     pub provider: String,
     pub workspace: String,
@@ -97,7 +89,6 @@ pub struct SetupTarget {
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct SessionPreview {
     pub options: Vec<crate::ConfigOption>,
     pub commands: Vec<crate::SlashCommand>,
@@ -106,7 +97,7 @@ pub struct SessionPreview {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct SessionSetup {
     pub instructions: String,
     pub replace: bool,

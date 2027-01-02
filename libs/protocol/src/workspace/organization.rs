@@ -3,7 +3,6 @@ use ts_rs::TS;
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct ThreadImpact {
     pub tasks: usize,
     pub unfinished: usize,
@@ -24,7 +23,6 @@ pub struct ThreadImpact {
 
 #[derive(Debug, Serialize, TS, Default)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct Settlement {
     pub revision: String,
     pub needs_review: bool,
@@ -39,7 +37,6 @@ pub struct Settlement {
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct SettlementTask {
     pub thread_id: String,
     pub title: String,
@@ -47,7 +44,6 @@ pub struct SettlementTask {
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct SettlementRepository {
     pub thread_id: String,
     pub dirty: Option<bool>,
@@ -56,7 +52,6 @@ pub struct SettlementRepository {
 }
 
 #[derive(Debug, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct SettlementPull {
     pub repo: String,
     pub id: String,
@@ -66,14 +61,12 @@ pub struct SettlementPull {
 }
 
 #[derive(Debug, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct RetainedCheckout {
     pub dirty: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum ThreadStatus {
     #[default]
     Idle,
@@ -86,13 +79,11 @@ pub enum ThreadStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub enum ThreadOrganization {
     Active,
     Settled,
     Snoozed {
         #[serde(deserialize_with = "Deserialize::deserialize")]
-        #[ts(type = "number | null")]
         until: Option<u64>,
     },
 }
@@ -100,27 +91,22 @@ pub enum ThreadOrganization {
 /// Null means manual wake. A missing deadline is a malformed command.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub enum ProjectSnoozeChange {
     Wake,
     Snooze {
         #[serde(deserialize_with = "Deserialize::deserialize")]
-        #[ts(type = "number | null")]
         until: Option<u64>,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub enum ProjectSnooze {
     Snoozed {
         #[serde(deserialize_with = "Deserialize::deserialize")]
-        #[ts(type = "number | null")]
         until: Option<u64>,
     },
     Woke {
-        #[ts(type = "number")]
         at: u64,
     },
 }
