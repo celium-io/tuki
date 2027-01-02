@@ -486,6 +486,19 @@ export const SnoozedAndSettled = meta.story({
     }
     await expect(request).toHaveBeenCalledTimes(2);
     await expect(active).toHaveTextContent(thread.title);
+    const settled = canvas.getByRole("navigation", { name: "Settled" });
+    const { threads } = useChats.getState();
+    useChats.setState({
+      threads: {
+        ...threads,
+        legend: { ...thread, id: "legend", parentId: "guide", sideChat: true, title: "Legend" },
+      },
+    });
+    await waitFor(() => expect(settled.querySelectorAll(":scope > .thread-line")).toHaveLength(4));
+    await expect(settled.querySelector(".side-chat-row .thread-project")).toHaveTextContent("🌱");
+    await expect(settled.querySelector(".side-chat-toggle")).toBeNull();
+    useChats.setState({ threads });
+    await waitFor(() => expect(settled.querySelectorAll(":scope > .thread-line")).toHaveLength(3));
   },
 });
 

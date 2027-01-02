@@ -1,4 +1,4 @@
-import { ThreadViews } from "../app/ThreadViews";
+import { ThreadProject, ThreadViews } from "../app/ThreadViews";
 import { ThreadUndo } from "../app/ThreadDialog";
 import { SwipeSettle } from "./SwipeSettle";
 import { useState } from "react";
@@ -600,7 +600,10 @@ export const SettleControls = meta.story({
         <div className="phone-list">
           <div className="phone-threads">
             <SwipeSettle settle={() => setSelected("settled")}>
-              <button onClick={() => setSelected(undefined)}>Creek repairs</button>
+              <button onClick={() => setSelected(undefined)}>
+                {selected && <ThreadProject icon="AT" scratch={false} />}
+                Creek repairs
+              </button>
             </SwipeSettle>
           </div>
         </div>
@@ -618,7 +621,9 @@ export const SettleControls = meta.story({
     const settled = canvas.getByRole("button", { name: "Settled" });
     await userEvent.click(settled);
     await expect(settled).toHaveAttribute("aria-pressed", "true");
+    await expect(canvas.getByText("AT")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Creek repairs" }));
+    await expect(canvas.queryByText("AT")).toBeNull();
     await expect(settled).toHaveAttribute("aria-pressed", "false");
     await expect(canvas.getByRole("status")).toHaveTextContent(thread.title);
     await expect(canvas.getByRole("button", { name: "Undo" })).toBeEnabled();
