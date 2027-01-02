@@ -607,6 +607,20 @@ function SidebarActions({
   const visible = features.length > capacity ? Math.max(0, capacity - 1) : features.length;
   const extra = features.slice(visible);
   const count = workflowCount > 0 ? <b className="workflow-count">{workflowCount}</b> : null;
+  const shortcuts = features.slice(0, visible).map(({ id, title, icon: Icon }) => (
+    <button
+      key={id}
+      aria-label={id === "workflows" && count ? title + " " + workflowCount : title}
+      aria-current={view === id ? "page" : undefined}
+      data-tooltip={view === id && id === "contexts" ? "Close contexts" : title}
+      onClick={() => onPage(id)}
+    >
+      <Icon />
+      {id === "workflows" && count}
+    </button>
+  ));
+  // Home gets the first available slot but sits next to New thread in tab order.
+  const home = features[0]?.id === "home" ? shortcuts.shift() : null;
   return (
     <div className="shortcuts" ref={bar} role="group" aria-label="Workspace shortcuts">
       <button
@@ -618,18 +632,7 @@ function SidebarActions({
       >
         <Search />
       </button>
-      {features.slice(0, visible).map(({ id, title, icon: Icon }) => (
-        <button
-          key={id}
-          aria-label={id === "workflows" && count ? title + " " + workflowCount : title}
-          aria-current={view === id ? "page" : undefined}
-          data-tooltip={view === id && id === "contexts" ? "Close contexts" : title}
-          onClick={() => onPage(id)}
-        >
-          <Icon />
-          {id === "workflows" && count}
-        </button>
-      ))}
+      {shortcuts}
       {extra.length > 0 && (
         <Menu.Root>
           <Menu.Trigger
@@ -661,6 +664,7 @@ function SidebarActions({
           </Menu.Portal>
         </Menu.Root>
       )}
+      {home}
       <button
         aria-label="New thread"
         data-tooltip={
