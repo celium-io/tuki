@@ -142,8 +142,7 @@ const ThreadItem = memo(function ThreadItem({
   const identified = useAgents(
     (s) => !!t.sessionId || s.all.some((agent) => agent.id === t.provider),
   );
-  const sameProject = useChats((s) => s.threads[s.selected]?.workspace === t.workspace);
-  const canOpen = !side && !active && !t.archived && sameProject && onOpenBeside;
+  const canOpen = !side && !active && !t.archived && !t.transient && onOpenBeside;
   const title = side ? (label ?? thread.title) : thread.title;
   const name = !side && label ? label + " · " + providerName(t.provider) : title;
   const tooltip = identified ? providerName(t.provider) + " · " + title : title;
