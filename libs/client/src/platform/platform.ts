@@ -108,6 +108,7 @@ export interface Platform {
   windows?: {
     open(threadId: string): Promise<void>;
     showMain?: () => Promise<void>;
+    alwaysOnTop(enabled?: boolean): Promise<boolean>;
   };
   bookmarks?: import("./bookmarks").BookmarkHost;
   settingsDialog?: boolean;

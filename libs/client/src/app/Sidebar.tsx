@@ -83,6 +83,7 @@ import { ProjectSnoozeDialog, type ProjectTarget, type Selection } from "./Threa
 import { snoozeOptions } from "./snooze";
 import { ThreadProject, ThreadViews } from "./ThreadViews";
 import { useHost } from "../host/host";
+import { OpenThreadWindow } from "./ThreadWindow";
 import { preserveNewFocus } from "./focusPrompt";
 import { DeviceNotifications } from "../preferences/DeviceNotifications";
 import { RelativeTime, WakeTime } from "./RelativeTime";
@@ -235,6 +236,7 @@ const ThreadItem = memo(function ThreadItem({
                 Open in right panel
               </Menu.Item>
             )}
+            {!side && <OpenThreadWindow thread={t} />}
             <Menu.Item onSelect={() => onEdit({ type: "rename", thread: t })}>
               <Pencil />
               Rename

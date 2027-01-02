@@ -274,6 +274,10 @@ async function main() {
     }
     recoverRenderer(win);
     const handle = mainFrameHandler(host);
+    handle("window:always-on-top", (_event, enabled) => {
+      if (enabled !== undefined) win.setAlwaysOnTop(z.boolean().parse(enabled));
+      return win.isAlwaysOnTop();
+    });
     handle("window:open", (_event, id) => {
       if (quitting) return;
       createWindow(undefined, z.string().min(1).max(256).parse(id));

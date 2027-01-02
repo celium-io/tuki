@@ -42,6 +42,7 @@ import * as Dialog from "../Dialog";
 import { disconnectWarning, useDisconnect } from "../phone/useDisconnect";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { FilePicker } from "../FilePicker";
+import { OpenThreadWindow, WindowActions } from "./ThreadWindow";
 import { AddressCleanup } from "../browser/useBrowserNavigation";
 import { isPage, pageKey } from "./panelLayout";
 import { browser, type BrowserSession } from "../browser/client";
@@ -95,6 +96,7 @@ import { ContextsPanel } from "../contexts/ContextsPanel";
 import { RemoteThread } from "../host/RemoteThread";
 import { HostSwitcher, HostPicker } from "../host/HostSwitcher";
 import { requestThread, useHost } from "../host/host";
+import type { Platform } from "../platform/platform";
 
 const Home = recoverable(async () => ({ default: (await import("./Home")).Home }));
 const ProjectActivity = recoverable(async () => ({
@@ -224,7 +226,11 @@ export function App() {
   const workspace = (
     <HostSwitcher sidePanels>
       <WorkspaceAccess>
-        <ConnectedWorkspace terminalHost={terminalHost} showTerminal={setPanel} />
+        <ConnectedWorkspace
+          windows={home.platform.windows}
+          terminalHost={terminalHost}
+          showTerminal={setPanel}
+        />
       </WorkspaceAccess>
     </HostSwitcher>
   );
@@ -308,9 +314,11 @@ function DisconnectWorkspace({
 type ShellPanel = { workspace: string; action?: ActionTab; close: () => void };
 
 function ConnectedWorkspace({
+  windows,
   terminalHost,
   showTerminal,
 }: {
+  windows: Platform["windows"];
   terminalHost: HTMLElement;
   showTerminal: (panel?: ShellPanel) => void;
 }) {
@@ -485,7 +493,7 @@ function ConnectedWorkspace({
   }, [start, thread, setWorktrees, panel.create, forkThread, continueThread]);
   const [folded, setFolded] = useState<string[]>([]);
   const folds = useMemo(() => [folded, setFolded] as const, [folded]);
-  const [sidebar, setSidebar] = useState(true);
+  const [sidebar, setSidebar] = useState(!windows?.showMain);
   const openBeside = useCallback(
     (id: string) => {
       showChat();
@@ -556,12 +564,12 @@ function ConnectedWorkspace({
   const narrow = size !== "wide";
   const showSidebar = compact ? showProjects && !side : sidebar && !(side && narrow);
   const layout = useDefaultLayout({
-    id: "desk",
+    id: windows?.showMain ? "thread-desk" : "desk",
     panelIds: [...(showSidebar ? ["navigation"] : []), "center", ...(right ? ["tools"] : [])],
     onlySaveAfterUserInteractions: true,
   });
   const column = useDefaultLayout({
-    id: "chat-column",
+    id: windows?.showMain ? "thread-column" : "chat-column",
     panelIds: ["conversation", ...(bottom ? ["bottom-tools"] : [])],
     onlySaveAfterUserInteractions: true,
   });
@@ -1143,6 +1151,13 @@ function ConnectedWorkspace({
                           align="start"
                           onCloseAutoFocus={preserveNewFocus}
                         >
+                          {threadMenuOpen && windows && (
+                            <>
+                              <OpenThreadWindow thread={thread} />
+                              <WindowActions windows={windows} />
+                              <Menu.Separator />
+                            </>
+                          )}
                           {threadMenuOpen && renderActions(threadActions(false))}
                           {threadMenuOpen && !thread.transient && (
                             <OrganizationItems thread={thread} onEdit={setSelection} />
