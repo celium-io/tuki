@@ -1,4 +1,4 @@
-import { expect, fn, spyOn } from "storybook/test";
+import { expect, fn, spyOn, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { LinkedClients, Phones } from "./Phones";
 import { useChats } from "../chat/store";
@@ -46,11 +46,34 @@ export const PairAndRevoke = meta.story({
     await expect(await canvas.findByRole("alert")).toHaveTextContent(message);
     await expect(canvas.queryByRole("button", { name: "Pair a phone" })).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Pair web browser" })).toBeNull();
-    await expect(canvas.getByRole("button", { name: "Pair local browser" })).toBeEnabled();
-    useChats.setState({ hostWarning: { kind: "web", message: "Reconnecting…" } });
-    await expect(await canvas.findByText("Reconnecting…")).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Pair local browser" })).toBeNull();
-    useChats.setState({ hostWarning: undefined });
+    const local = { origin: "http://127.0.0.1:4321", devices: [], pair: "a".repeat(43) };
+    const copy = { name: "Copy private link" };
+    const pairLocal = { name: "Pair local browser" };
+    async function restartWeb() {
+      useChats.setState({ hostWarning: { kind: "web", message: "Reconnecting…" } });
+      await expect(await canvas.findByText("Reconnecting…")).toBeVisible();
+      await expect(canvas.queryByRole("button", pairLocal)).toBeNull();
+      await expect(canvas.queryByRole("button", copy)).toBeNull();
+      useChats.setState({ hostWarning: undefined });
+      await canvas.findByRole("button", pairLocal);
+    }
+    manage.mockResolvedValueOnce(local);
+    await userEvent.click(canvas.getByRole("button", pairLocal));
+    await expect(await canvas.findByRole("button", copy)).toBeEnabled();
+    await restartWeb();
+    await expect(canvas.queryByRole("button", copy)).toBeNull();
+    let finish!: (reply: typeof local) => void;
+    manage.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await userEvent.click(canvas.getByRole("button", pairLocal));
+    await expect(canvas.getByRole("button", pairLocal)).toBeDisabled();
+    await restartWeb();
+    finish(local);
+    await waitFor(() => expect(canvas.getByRole("button", pairLocal)).toBeEnabled());
+    await expect(canvas.queryByRole("button", copy)).toBeNull();
     await userEvent.click(await canvas.findByRole("button", { name: "Pair a phone" }));
     const code = await canvas.findByRole("img", { name: "Private phone pairing code" });
     await expect(code).toBeVisible();

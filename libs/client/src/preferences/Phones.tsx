@@ -37,8 +37,9 @@ export function Phones({ manage, remote }: { manage: Manage; remote?: string }) 
   const [error, setError] = useState("");
   const [copyStatus, setCopyStatus] = useState<"copied" | "failed">();
   const copyAttempt = useRef(0);
-  const [issued, setIssued] = useState<{ url: string; local: boolean; phone: boolean }>();
-  const link = issued && (!warning || (issued.local && warning.kind === "phone")) ? issued.url : "";
+  const [pairing, setPairing] = useState<{ url: string; local: boolean; phone: boolean }>();
+  const link = pairing?.url ?? "";
+  if (pairing && warning && (!pairing.local || warning.kind === "web")) setPairing(undefined);
   function resetCopy() {
     copyAttempt.current++;
     setCopyStatus(undefined);
@@ -73,7 +74,7 @@ export function Phones({ manage, remote }: { manage: Manage; remote?: string }) 
   }, [manage]);
   useEffect(() => {
     if (!link) return;
-    const timer = setTimeout(() => setIssued(undefined), 300000);
+    const timer = setTimeout(() => setPairing(undefined), 300000);
     return () => {
       clearTimeout(timer);
       resetCopy();
@@ -85,13 +86,21 @@ export function Phones({ manage, remote }: { manage: Manage; remote?: string }) 
     setConfirm("");
     resetCopy();
     try {
-      setIssued(undefined);
-      const { pair, origin, ...reply } = await manage(action);
       const local = action.action === "pairLocal";
+      const request =
+        local || action.action === "pair" || action.action === "pairWorkspace"
+          ? { url: "", local, phone: action.action === "pair" }
+          : undefined;
+      setPairing(request);
+      const { pair, origin, ...reply } = await manage(action);
       setInfo({ ...reply, origin: local ? (info?.origin ?? null) : origin });
-      if (pair && origin)
-        setIssued({ url: origin + "/#pair=" + pair, local, phone: action.action === "pair" });
+      // A web restart can replace the listener while the link is being issued.
+      if (request && pair && origin)
+        setPairing((current) =>
+          current === request ? { ...request, url: origin + "/#pair=" + pair } : current,
+        );
     } catch {
+      setPairing(undefined);
       setError("Could not update client access. Refresh and try again.");
     } finally {
       setBusy(false);
@@ -146,19 +155,19 @@ export function Phones({ manage, remote }: { manage: Manage; remote?: string }) 
           {link && (
             <div>
               <p>
-                {issued?.phone
+                {pairing?.phone
                   ? "Companion · Chat and approvals"
                   : "Workspace · Files and Git · No terminal"}{" "}
                 · One use · 5 minutes
               </p>
-              {!issued?.local && (
+              {!pairing?.local && (
                 <QRCodeSVG
                   className="phone-code"
                   value={link}
                   size={208}
                   marginSize={4}
                   title={
-                    issued?.phone ? "Private phone pairing code" : "Private workspace pairing code"
+                    pairing?.phone ? "Private phone pairing code" : "Private workspace pairing code"
                   }
                 />
               )}
