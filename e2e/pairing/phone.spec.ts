@@ -655,7 +655,12 @@ test("starting the agent keeps Send under the user's finger", async ({ workspace
     await prompt(phone).fill(" ");
     const idle = (await send.boundingBox())!;
     await prompt(phone).fill("Review this change");
-    await expect(button(phone, "Stop")).toBeVisible();
+    await button(phone, "Attach").click();
+    const stop = phone.getByRole("menuitem", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible();
+    await phone.keyboard.press("Escape");
+    await expect(stop).toHaveCount(0);
+    await expect(button(phone, "Stop")).toHaveCount(0);
     await expect(phone.getByText(/^Starting Claude Code/)).toHaveCount(0);
     expect(await send.boundingBox()).toEqual(idle);
     await phone.mouse.click(idle.x + idle.width / 2, idle.y + idle.height / 2);
