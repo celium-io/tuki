@@ -1,0 +1,33 @@
+.import-chats select {
+  max-width: 65%;
+}
+.import-chats fieldset {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.import-chats legend,
+.import-chats label {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.import-chats fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+.import-list {
+  max-height: 240px;
+  overflow: auto;
+}
+.import-chats small {
+  display: block;
+}
+@media (pointer: coarse) {
+  .import-chats fieldset label {
+    min-height: 44px;
+  }
+}
