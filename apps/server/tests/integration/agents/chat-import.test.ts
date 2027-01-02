@@ -13,7 +13,11 @@ test(
     const { root } = await primary.request({ type: "projects" });
     const dataDir = join(root, "import-profile");
     mkdirSync(dataDir);
-    const options = { dataDir, codexScript: "chat-import.ts", codexFlag: "--read-only" };
+    const options = {
+      dataDir,
+      codexScript: "chat-import.ts",
+      codexFlag: "--read-only",
+    };
     await restartAfter(0, options);
     const list = { type: "listChatImports", root, provider: "codex" } as const;
     const first = await primary.request(list);
@@ -62,7 +66,11 @@ test("failed replay commits no partial chat and a fresh list invalidates the pre
   const { root } = await primary.request({ type: "projects" });
   const dataDir = join(root, "retry-profile");
   mkdirSync(dataDir);
-  await restartAfter(0, { dataDir, codexScript: "chat-import.ts", codexFlag: "--load" });
+  await restartAfter(0, {
+    dataDir,
+    codexScript: "chat-import.ts",
+    codexFlag: "--load",
+  });
   const list = { type: "listChatImports", root, provider: "codex" } as const;
   const previous = await primary.request(list);
   const current = await primary.request(list);
@@ -84,15 +92,47 @@ test("failed replay commits no partial chat and a fresh list invalidates the pre
   );
   assert.equal(await primary.request(request), true);
   assert.equal(await primary.request(request), false);
+  const saved = Object.values((await connect()).views[0].threads).find(
+    (thread) => thread.sessionId === "chat-0",
+  )!;
+  const owner = await connect(saved.id);
+  assert.deepEqual(
+    owner.views[0].entries.changed.map(([, e]) => "text" in e && e.text),
+    ["Question chat-0", "Answer chat-0 [credential hidden]"],
+  );
+  await owner.request({
+    type: "thread",
+    threadId: saved.id,
+    action: { type: "handoff", from: "codex", provider: "claude" },
+  });
+  assert.equal((await connect()).views[0].threads[saved.id]!.provider, "claude");
+  assert.equal(await primary.request(request), false);
+  const after = await primary.request(list);
+  assert.equal(after.chats.find((item) => item.sessionId === "chat-0")?.saved, true);
 });
 
 test("v2 replaces repeated snapshots and awaits replay completion", async () => {
   const { root } = await primary.request({ type: "projects" });
   const dataDir = join(root, "preview-profile");
   mkdirSync(dataDir);
-  await restartAfter(0, { dataDir, codexScript: "chat-import.ts", codexFlag: "--preview" });
-  const { listingId } = await primary.request({ type: "listChatImports", root, provider: "codex" });
-  assert.equal(await primary.request({ type: "importChat", listingId, sessionId: "chat-1" }), true);
+  await restartAfter(0, {
+    dataDir,
+    codexScript: "chat-import.ts",
+    codexFlag: "--preview",
+  });
+  const { listingId } = await primary.request({
+    type: "listChatImports",
+    root,
+    provider: "codex",
+  });
+  assert.equal(
+    await primary.request({
+      type: "importChat",
+      listingId,
+      sessionId: "chat-1",
+    }),
+    true,
+  );
   const row = Object.values((await connect()).views[0].threads).find(
     (t) => t.sessionId === "chat-1",
   )!;
