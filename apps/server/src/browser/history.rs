@@ -6,6 +6,7 @@ use tuki_protocol::BrowserEvent;
 #[derive(Default)]
 pub(super) struct History {
     pub requested: Option<Viewer>,
+    redirect: Option<String>,
     response: Option<(Viewer, String)>,
     visited: Option<(Viewer, String)>,
     pub closing: Option<Viewer>,
@@ -75,6 +76,7 @@ fn address(input: &str) -> Option<String> {
 impl History {
     pub fn cancel(&mut self) {
         self.requested = None;
+        self.redirect = None;
         self.response = None;
         self.closing = None;
     }
@@ -118,34 +120,46 @@ impl Tab {
         let url = request["url"].as_str().unwrap_or_default();
         if params.get("responseStatusCode").is_none() {
             history.response = None;
-            let requested = self
-                .requested
-                .as_deref()
-                .is_none_or(|expected| expected == url);
-            history.requested = history.requested.take().filter(|_| requested).or(gesture);
+            if let Some(previous) = params["redirectedRequestId"].as_str() {
+                // A rejected hop breaks the chain, including during a fresh click.
+                if history.redirect.take().as_deref() != Some(previous) {
+                    history.requested = None;
+                }
+            } else {
+                let requested = history.redirect.take().is_none()
+                    && self
+                        .requested
+                        .as_deref()
+                        .is_none_or(|expected| expected == url);
+                history.requested = history.requested.take().filter(|_| requested).or(gesture);
+            }
             if request["method"] != "GET" || address(url).is_none() {
                 history.requested = None;
             }
-        } else if let Some(viewer) = history.requested.take()
-            && params["responseStatusCode"]
-                .as_u64()
-                .is_some_and(|code| (200..300).contains(&code))
-            && self
-                .document_request
-                .as_ref()
-                .is_some_and(|doc| params["requestId"] == doc.id)
+        } else if let Some(doc) = &self.document_request
+            && params["requestId"] == doc.id
+            && let Some(viewer) = history.requested.take()
             && let Some(url) = address(url)
         {
-            history.response = Some((viewer, url));
+            match params["responseStatusCode"].as_u64() {
+                Some(200..=299) => history.response = Some((viewer, url)),
+                Some(301 | 302 | 303 | 307 | 308) => {
+                    history.redirect = Some(doc.id.clone());
+                    history.requested = Some(viewer);
+                }
+                _ => {}
+            }
         }
     }
 
-    pub(super) fn confirm_response(&mut self, url: &str) {
-        if self
-            .history
+    pub(super) fn pending_visit(&self) -> bool {
+        self.history
             .as_ref()
             .is_some_and(|history| history.response.is_some())
-        {
+    }
+
+    pub(super) fn confirm_response(&mut self, url: &str) {
+        if self.pending_visit() {
             self.commit_visit(url);
         }
     }
