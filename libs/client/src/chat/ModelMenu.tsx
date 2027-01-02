@@ -50,6 +50,7 @@ type Props = {
     disabled: (agent: string) => boolean;
     connectionDisabled: (agent: string) => boolean;
     onDone: () => void;
+    onReset?: () => void;
     filter: [string | undefined, (agent?: string) => void];
   };
   children?: ReactNode;
@@ -365,6 +366,7 @@ function ModelList({
   }) {
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  const done = useRef<HTMLButtonElement>(null);
   const keyboardChoice = useRef(false);
   const coding = workspace?.coding;
   const providerName = query.trim().toLowerCase();
@@ -535,9 +537,24 @@ function ModelList({
             </Command.List>
           </section>
         </Command>
-        <Popover.Close className="text-action model-done" onClick={session?.onDone ?? onDone}>
-          Done
-        </Popover.Close>
+        <div className="model-actions">
+          {session?.onReset && (
+            <button
+              type="button"
+              className="text-action"
+              disabled={!!session.chat.applyingModel}
+              onClick={() => {
+                done.current?.focus({ preventScroll: true });
+                session.onReset?.();
+              }}
+            >
+              Reset
+            </button>
+          )}
+          <Popover.Close ref={done} className="text-action" onClick={session?.onDone ?? onDone}>
+            Done
+          </Popover.Close>
+        </div>
         {providers.length > 1 && (
           <div role="group" aria-label="Filter by provider" className="model-filters">
             <button type="button" aria-pressed={!filtered} onClick={() => setFilter(undefined)}>

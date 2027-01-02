@@ -17,6 +17,7 @@ const scopes = [
 ] as const;
 
 type Props = {
+  scopeState?: [SearchScope, (scope: SearchScope) => void];
   threadId: string;
   root: string;
   query: string;
@@ -28,7 +29,8 @@ export function MessageSearch(props: Props) {
   const host = useHost();
   const switcher = useSwitcher();
   const [retry, setRetry] = useState(0);
-  const [scope, setScope] = useState<SearchScope>("project");
+  const localScope = useState<SearchScope>("project");
+  const [scope, setScope] = props.scopeState ?? localScope;
   const project = useProjectLabel();
   const needle = props.query.trim();
   const unavailable = useChats((s) => s.disconnected) || switcher?.hidden.has(host.id);
@@ -46,7 +48,7 @@ export function MessageSearch(props: Props) {
         role="radiogroup"
         aria-label="Search in"
         onKeyDown={(event) => {
-          if (event.key.startsWith("Arrow")) event.stopPropagation();
+          if (event.key === "Enter" || event.key.startsWith("Arrow")) event.stopPropagation();
         }}
       >
         {scopes.map(([value, label]) => (

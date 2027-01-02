@@ -1,10 +1,44 @@
 import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { desktopOptions } from "../../../../e2e/fixtures/scripted-workspace.ts";
+import { desktopOptions, test as scripted } from "../../../../e2e/fixtures/scripted-workspace.ts";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+
+scripted(
+  "a failed phone setup links to recovery steps and clears after restart",
+  async ({ workspace, page: web }) => {
+    const page = await workspace.open("agent.ts", {
+      TUKI_REMOTE_ORIGIN: "https://desk.example/",
+      TUKI_REMOTE_PORT: "39141",
+    });
+    const notice = page.getByRole("link", { name: "Connected devices" });
+    await expect(notice).toBeVisible();
+    await expect(page.getByText(/TUKI_REMOTE_|HTTPS address/)).toHaveCount(0);
+    await expect(web.getByText(/Phone access|TUKI_REMOTE_/)).toHaveCount(0);
+    await notice.click();
+    const phones = page
+      .locator(".prefs-section")
+      .filter({ has: page.getByRole("heading", { name: "Phone access" }) });
+    await expect(phones.getByRole("alert")).toContainText("HTTPS address");
+    await expect(phones.getByRole("button", { name: "Pair a phone" })).toHaveCount(0);
+    await workspace.close();
+    const reopened = await workspace.open("agent.ts", {
+      TUKI_REMOTE_ORIGIN: " ",
+      TUKI_REMOTE_PORT: " ",
+    });
+    await expect(
+      reopened.getByRole("alert").filter({ hasText: /Phone access|TUKI_REMOTE_/ }),
+    ).toHaveCount(0);
+    if (process.platform !== "darwin") {
+      await workspace.application.evaluate(({ BrowserWindow }) => {
+        setImmediate(() => BrowserWindow.getAllWindows()[0]!.close());
+      });
+      await expect.poll(() => reopened.isClosed()).toBe(true);
+    }
+  },
+);
 
 test("closing while an agent runs offers a safe default and stops only after confirmation", async ({
   desktop: { page, app, send, root },

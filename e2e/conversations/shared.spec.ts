@@ -197,13 +197,14 @@ async function checkContexts(desktop: Page, web: Page, dir: string) {
   await writeFile(file, "# Local instructions\n<script>throw Error()</script>");
   await prompt(desktop).fill("Draft before viewing contexts");
   await expect(prompt(web)).toHaveValue("Draft before viewing contexts");
-  await expect(desktop.locator(".shortcuts button")).toHaveText([
-    /^New thread/,
-    "Workflows",
-    "Scheduled tasks",
-    "Contexts",
-    /^Search/,
-  ]);
+  await expect(desktop.getByRole("group", { name: "Workspace shortcuts" })).toMatchAriaSnapshot(`
+    - group "Workspace shortcuts":
+      - button "Search"
+      - button "Workflows"
+      - button "Scheduled tasks"
+      - button "Contexts"
+      - button "New thread"
+  `);
   await toggle(desktop);
   await expect(desktop.locator("#center").getByRole("region", { name: "Contexts" })).toBeVisible();
   await expect(desktop.getByRole("navigation", { name: "Projects" })).toBeVisible();
@@ -742,6 +743,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
       "Continue after restart",
     );
     await fresh.keyboard.press("Control+k");
+    await fresh.getByRole("combobox", { name: "Commands and threads" }).fill("Scheduled tasks");
     await fresh.getByRole("option", { name: /Scheduled tasks/ }).click();
     await expect(fresh.getByRole("heading", { name: "Scheduled tasks" })).toBeInViewport({
       ratio: 1,
@@ -752,6 +754,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await fresh.getByRole("button", { name: /Last run|Running/ }).click();
     await expect(fresh.getByText("Received: review scheduled changes")).toBeVisible();
     await fresh.keyboard.press("Control+k");
+    await fresh.getByRole("combobox", { name: "Commands and threads" }).fill("Workflows");
     await fresh.getByRole("option", { name: /Workflows/ }).click();
     await expect(fresh.getByRole("heading", { name: "Workflows" })).toBeInViewport({ ratio: 1 });
     await expect(fresh.getByText("Cross-client review", { exact: true })).toBeVisible();

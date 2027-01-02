@@ -91,6 +91,14 @@ html[data-windows-titlebar] {
     padding-top: var(--bar-height);
     position: relative;
   }
+  /* Extend the sidebar through the caption without moving its controls. */
+  #root > .prefs > .settings-header {
+    margin-top: calc(-1 * var(--bar-height));
+    padding-top: calc(var(--bar-height) + 8px);
+    @container settings (width < 720px) {
+      padding-top: calc(var(--bar-height) + 4px);
+    }
+  }
   #root > .prefs::before {
     content: "";
     position: absolute;

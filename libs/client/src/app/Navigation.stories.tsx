@@ -43,8 +43,23 @@ export const LightShortcuts = meta.story({
     await expect(await page.findByRole("combobox")).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect(page.queryByRole("dialog")).toBeNull();
-    await expect(canvas.getByText(mac ? "⌘N" : "Ctrl N", { selector: "kbd" })).toBeVisible();
-    await expect(canvas.getByText(mac ? "⌘K" : "Ctrl K", { selector: "kbd" })).toBeVisible();
+    const actions = within(canvas.getByRole("group", { name: "Workspace shortcuts" }));
+    await expect(actions.getByRole("button", { name: "New thread" })).toHaveAttribute(
+      "data-tooltip",
+      "New thread · " + (mac ? "⌘N" : "Ctrl N"),
+    );
+    const search = actions.getByRole("button", { name: "Search" });
+    await expect(search).toHaveAttribute(
+      "data-tooltip",
+      "Search · Full search " + (mac ? "⌘K" : "Ctrl K"),
+    );
+    await userEvent.click(search);
+    await userEvent.unhover(search);
+    const input = await canvas.findByRole("combobox", { name: "Commands and threads" });
+    await expect(input).toHaveFocus();
+    await userEvent.type(input, "Settings");
+    await waitFor(() => expect(canvas.getByRole("option", { name: /^Settings/ })).toBeVisible());
+    await expect(page.queryByRole("dialog")).toBeNull();
   },
 });
 export const Navigation = meta.story({
