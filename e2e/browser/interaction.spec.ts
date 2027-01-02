@@ -6,6 +6,9 @@ import { peer } from "@tuki/testing/paths";
 import { resizeWorkspaceWindow, runCommand } from "../fixtures/desktop-window.ts";
 import { test as base } from "../fixtures/scripted-workspace.ts";
 
+const flower =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
 const test = base.extend<{ site: { url: string; events: string[] } }>({
   site: async ({ page }, use) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -14,12 +17,7 @@ const test = base.extend<{ site: { url: string; events: string[] } }>({
       if (req.url === "/flower.png") {
         events.push("picture");
         res.writeHead(200, { "Content-Type": "image/png" });
-        res.end(
-          Buffer.from(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-            "base64",
-          ),
-        );
+        res.end(Buffer.from(flower, "base64"));
         return;
       }
       if (req.url === "/archive") {
@@ -395,6 +393,25 @@ for (const mode of ["desktop", "headless"]) {
       );
       await button(page, "Cancel transfer").click();
       expect((await save(current)).error).toContain("expired");
+      const saved = await page.evaluateHandle(() => {
+        const bytes: number[] = [];
+        Object.defineProperty(window, "showSaveFilePicker", {
+          value: async () => ({
+            name: "flower.png",
+            createWritable: async () =>
+              new WritableStream<Uint8Array>({
+                write(chunk) {
+                  bytes.push(...chunk);
+                },
+              }),
+          }),
+        });
+        return bytes;
+      });
+      expect((await save((await pick()).value!)).error).toBeFalsy();
+      await button(page, "Save as").click();
+      await expect(page.getByText("Download saved.")).toBeVisible();
+      expect(await saved.jsonValue()).toEqual([...Buffer.from(flower, "base64")]);
       expect(site.events.filter((e) => e === "picture")).toHaveLength(1);
     },
   );

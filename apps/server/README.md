@@ -12,6 +12,8 @@ A private transfer offer can resize a streamed page while Chromium holds the res
 
 For picture downloads, request a selection with `browser.pictureAt` and invoke its save callback only after the user chooses to save. The server binds it to the viewer and loaded image. An earlier stream-only check dropped the native tab’s prompt. Route offers to the mounted page and verify both hosts in the [picture download tests](../../e2e/browser/interaction.spec.ts).
 
+Checking a project path before and after creating a file leaves a gap if another process replaces the directory. Pin the directory through cleanup. On Unix, create and unlink relative to its handle. The [replacement test](src/browser/transfers.rs) checks that cancellation leaves the replacement directory untouched.
+
 Resolve managed MCP credentials only for initialization and live agent startup. Keep raw credentials out of thread setup, snapshots, backups, diagnostics and adapter traces. Test both protocol versions with [session options](tests/integration/agents/session-options.test.ts). Check automatic denials with [two viewers](tests/integration/conversations/automatic-review.test.ts). A command can print the same words as an approval failure, so keep command output out of classification.
 
 The Windows terminal library can report a failed stop after the process has exited. Use the original child handle and check the wait result. Removing the terminal early loses its exit frame. In the [project action tests](tests/integration/projects/project-actions.test.ts), verify the exit frame, the closed port, rejection of stale commands and the surviving checkout.

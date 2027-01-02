@@ -69,6 +69,19 @@ fn refuse_downloads_to_a_replaced_directory() {
         moved.unwrap();
         std::os::unix::fs::symlink(&target, &path).unwrap();
         assert!(pinned.check().is_err());
+        // Replace the path between the ownership check and file creation.
+        // Creation and cancellation must both use the original directory.
+        let (file, pending) = PartialDownload::create(pinned).unwrap();
+        let original = root.join("old").join(&pending.name);
+        let replacement = target.join(&pending.name);
+        assert!(original.is_file());
+        assert!(!replacement.exists());
+        std::fs::write(&replacement, b"untouched").unwrap();
+        drop(file);
+        drop(pending);
+        assert!(!original.exists());
+        assert_eq!(std::fs::read(&replacement).unwrap(), b"untouched");
+        std::fs::remove_file(replacement).unwrap();
     }
     assert!(DownloadRoot::pin(&path).is_err());
     assert_eq!(std::fs::read_dir(target).unwrap().count(), 0);
@@ -117,6 +130,71 @@ impl DownloadRoot {
             return Err(std::io::ErrorKind::InvalidInput.into());
         }
         Ok(())
+    }
+}
+
+struct PartialDownload {
+    #[cfg(windows)]
+    temporary: tempfile::TempPath,
+    #[cfg(unix)]
+    name: String,
+    // Keep the Windows directory lock through temporary file cleanup.
+    root: DownloadRoot,
+}
+
+impl PartialDownload {
+    #[cfg(unix)]
+    fn create(root: DownloadRoot) -> std::io::Result<(std::fs::File, Self)> {
+        use rustix::fs::{Mode, OFlags, openat};
+        let name = format!("download-{}.download", uuid::Uuid::new_v4());
+        let file = openat(
+            &root.directory,
+            name.as_str(),
+            OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::from_raw_mode(0o600),
+        )?;
+        Ok((file.into(), Self { root, name }))
+    }
+
+    #[cfg(windows)]
+    fn create(root: DownloadRoot) -> std::io::Result<(std::fs::File, Self)> {
+        let file = tempfile::Builder::new()
+            .prefix("download-")
+            .rand_bytes(24)
+            .suffix(".download")
+            .tempfile_in(&root.path)?;
+        let (file, temporary) = file.into_parts();
+        Ok((file, Self { root, temporary }))
+    }
+
+    #[cfg(windows)]
+    fn finish(self) -> Result<String, String> {
+        self.root.check().map_err(|_| FAILED)?;
+        let path = self.temporary.keep().map_err(|_| FAILED)?;
+        Ok(path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or(FAILED)?
+            .to_owned())
+    }
+
+    #[cfg(unix)]
+    fn finish(mut self) -> Result<String, String> {
+        self.root.check().map_err(|_| FAILED)?;
+        Ok(std::mem::take(&mut self.name))
+    }
+}
+
+#[cfg(unix)]
+impl Drop for PartialDownload {
+    fn drop(&mut self) {
+        if !self.name.is_empty() {
+            let _ = rustix::fs::unlinkat(
+                &self.root.directory,
+                self.name.as_str(),
+                rustix::fs::AtFlags::empty(),
+            );
+        }
     }
 }
 
@@ -315,16 +393,12 @@ impl Browser {
         {
             return Err(FAILED.into());
         }
-        let (root, (file, temporary)) = tokio::task::spawn_blocking(move || {
+        let (file, pending) = tokio::task::spawn_blocking(move || {
             root.check()?;
-            let file = tempfile::Builder::new()
-                .prefix("download-")
-                .rand_bytes(24)
-                .suffix(".download")
-                .tempfile_in(&root.path)?;
-            root.check()?;
-            mark_download(&file, &site)?;
-            Ok::<_, std::io::Error>((root, file.into_parts()))
+            let (file, pending) = PartialDownload::create(root)?;
+            pending.root.check()?;
+            mark_download(&pending, &file, &site)?;
+            Ok::<_, std::io::Error>((file, pending))
         })
         .await
         .map_err(|_| FAILED)?
@@ -351,9 +425,7 @@ impl Browser {
         if !agent.still_allowed(&grant).await || !current() {
             return Err(EXPIRED.into());
         }
-        root.check().map_err(|_| FAILED)?;
-        let path = temporary.keep().map_err(|_| FAILED)?;
-        Ok(json!({"file":path.file_name().and_then(|s|s.to_str()),"bytes":bytes}))
+        Ok(json!({"file":pending.finish()?,"bytes":bytes}))
     }
 
     pub(super) fn offer_download(
@@ -643,11 +715,15 @@ impl Browser {
     }
 }
 
-fn mark_download(file: &tempfile::NamedTempFile, _site: &str) -> std::io::Result<()> {
+fn mark_download(
+    _pending: &PartialDownload,
+    _file: &std::fs::File,
+    _site: &str,
+) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         use std::io::Write;
-        let mut marker = file.path().as_os_str().to_owned();
+        let mut marker = _pending.temporary.as_os_str().to_owned();
         marker.push(":Zone.Identifier");
         std::fs::File::create_new(marker)?.write_all(b"[ZoneTransfer]\r\nZoneId=3\r\n")?;
     }
@@ -658,7 +734,7 @@ fn mark_download(file: &tempfile::NamedTempFile, _site: &str) -> std::io::Result
             .unwrap_or_default()
             .as_secs();
         rustix::fs::fsetxattr(
-            file.as_file(),
+            _file,
             "com.apple.quarantine",
             format!("0083;{timestamp:x};Tuki;").as_bytes(),
             rustix::fs::XattrFlags::CREATE,
@@ -666,7 +742,7 @@ fn mark_download(file: &tempfile::NamedTempFile, _site: &str) -> std::io::Result
     }
     #[cfg(target_os = "linux")]
     rustix::fs::fsetxattr(
-        file.as_file(),
+        _file,
         "user.xdg.origin.url",
         _site.as_bytes(),
         rustix::fs::XattrFlags::CREATE,

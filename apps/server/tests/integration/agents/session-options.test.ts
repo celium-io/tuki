@@ -18,6 +18,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { peersDir } from "@tuki/testing/paths";
 import {
+  backup,
   useServer,
   setupTarget,
   requiredChat,
@@ -1502,7 +1503,14 @@ for (const version of ["v1", "v2"]) {
         assert.ok(disabled.reconnect.includes(threadId));
         assert.equal(disabled.servers[0]!.enabled, true);
         assert.equal(disabled.servers[0]!.overrides[project], false);
+        const archive = join(options.dataDir, "session.tuki");
+        const exported = backup(options.dataDir, "export", archive);
+        assert.deepEqual(backup(options.dataDir, "review", archive), exported);
+        const bytes = readFileSync(archive);
+        assert.ok(!bytes.includes("managedMcp"));
+        assert.ok(!bytes.includes(url));
         if (secret) {
+          assert.ok(!bytes.includes(secret));
           assert.ok(!JSON.stringify([primary.views, disabled, trace()]).includes(secret));
           for (const ext of ["", "-wal"]) {
             const db = join(options.dataDir, "tuki.sqlite3" + ext);
