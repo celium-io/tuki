@@ -137,7 +137,7 @@ test("touch search and overflow keep actions reachable at the available width", 
   const desktop = await workspace.open(peer);
   await desktop.keyboard.press("Control+Comma");
   await desktop.getByRole("button", { name: "Lab", exact: true }).click();
-  for (const name of ["Home", "Apps", "Workflows", "Scheduled tasks", "Contexts"]) {
+  for (const name of ["Home", "Workflows", "Scheduled tasks", "Contexts"]) {
     const feature = desktop.getByRole("switch", { name, exact: true });
     await feature.click();
     await expect(feature).toBeChecked();
@@ -151,6 +151,10 @@ test("touch search and overflow keep actions reachable at the available width", 
   await expect(buttons.first()).toHaveAccessibleName("Search");
   await expect(buttons.last()).toHaveAccessibleName("New thread");
   const more = actions.getByRole("button", { name: "More workspace actions" });
+  await expect(actions.getByRole("button", { name: "Contexts" })).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await page.setViewportSize({ width: 260, height: 700 });
+  await expect(more).toBeVisible();
   await more.tap();
   await expect(page.getByRole("menuitem", { name: "Contexts" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -161,7 +165,7 @@ test("touch search and overflow keep actions reachable at the available width", 
   for (const box of boxes) {
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.top).toBe(boxes[0].top);
-    expect(box.right).toBeLessThanOrEqual(320);
+    expect(box.right).toBeLessThanOrEqual(260);
   }
   await buttons.first().tap();
   const input = nav.getByRole("combobox", { name: "Commands and threads" });

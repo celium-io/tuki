@@ -6,7 +6,7 @@ import { isBuiltin } from "node:module";
 import { join, posix } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { playwrightRuns } from "../../e2e/run.ts";
+import { estimatedSeconds, playwrightRuns } from "../../e2e/run.ts";
 import { isParentMoonSetting } from "./repository/config.ts";
 
 const root = new URL("../../", import.meta.url);
@@ -181,6 +181,11 @@ test("generated tests await fast-check, so a failure belongs to its test", () =>
   );
   assert.ok(generated.length, "Expected generated tests");
   for (const file of generated) assert.ok(!loose.test(read(file)), file + " must await fast-check");
+});
+
+test("Playwright shard estimates name existing specs", () => {
+  for (const path of Object.keys(estimatedSeconds))
+    assert.ok(files.includes(path + ".spec.ts"), "Remove stale timing for " + path);
 });
 
 test("Playwright specs that depend on timing or host load run without a second worker", () => {

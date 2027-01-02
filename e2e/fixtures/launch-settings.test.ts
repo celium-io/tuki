@@ -71,7 +71,7 @@ test("five hosted shards balance heavy files and keep every new spec exactly onc
   const timed = new RegExp(playwrightRuns([], 6, false)[0]!.at(-1)!);
   const files = [
     "whiteboard",
-    "apps",
+    "composer",
     "home",
     "transcript",
     "readability",
@@ -104,7 +104,7 @@ test("five hosted shards balance heavy files and keep every new spec exactly onc
   for (const group of groups) {
     assert.equal(group.filter((path) => timed.test(path)).length, 1);
     assert.equal(
-      group.filter((path) => /\/(whiteboard|apps|home|github-history|phrases)\.spec/.test(path))
+      group.filter((path) => /\/(whiteboard|composer|home|github-history|phrases)\.spec/.test(path))
         .length,
       1,
     );
