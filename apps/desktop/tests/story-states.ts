@@ -94,7 +94,6 @@ const required = new Set([
   "hosts-remote-thread--started",
   "hosts-switcher--active-host",
   "hosts-switcher--view-only",
-  "parrot-scene--thread-scenes",
   "preferences-dictation--download-cancelled",
   "preferences-dictation--download-failed",
   "preferences-dictation--download-progress",
@@ -1173,9 +1172,7 @@ export async function checkStoryResult(page: Page, id: string) {
       if (id === "workspace-client--empty-scratch")
         await expect(page.locator(".welcome h1 button")).toHaveCount(0);
       else await expect(page.locator(".welcome h1 button")).toBeEnabled();
-      await expect(page.locator(".composer-area > .composer ~ *")).toHaveCount(0);
-      await expect(page.locator(".prompt-grass path").first()).toBeVisible();
-      return expect(page.locator(".welcome .parrot-head")).toBeVisible();
+      return expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
     case "workspace-client--project-choice":
       return expect(page.locator(".welcome h1 button")).toHaveAccessibleName("Trails");
     case "workspace-client--project-choice-failed":

@@ -144,7 +144,6 @@ export const EmptySideChat = meta.story({
     await expect(canvas.getByRole("textbox", { name: "Side message" })).toHaveFocus();
     await expect(canvas.getByRole("button", { name: "Send message" })).toBeDisabled();
     await expect(canvasElement.querySelector(".welcome")).toBeNull();
-    await expect(canvasElement.querySelector(".prompt-grass")).toBeNull();
   },
 });
 const editThread = fn();

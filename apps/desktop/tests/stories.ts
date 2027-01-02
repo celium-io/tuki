@@ -201,8 +201,7 @@ async function runStories(first: boolean) {
         // Subpixel text rendering depends on the display and GPU of the host.
         "--disable-lcd-text",
         "--disable-accelerated-2d-canvas",
-        // A GPU places pixel art differently from a hosted runner without one.
-        // On macOS its offscreen compositor can also drop a correctly drawn canvas.
+        // On macOS the GPU compositor can drop a correctly drawn offscreen canvas.
         "--disable-gpu-compositing",
         entry,
       ],

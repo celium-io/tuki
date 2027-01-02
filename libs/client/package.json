@@ -6,7 +6,6 @@
   "type": "module",
   "exports": {
     "./workspace": "./src/workspaceClient.ts",
-    "./parrot": "./src/parrot/parrot.ts",
     "./phone": "./src/phone/phone.ts",
     "./phone-link": "./src/phone/phoneLink.ts",
     "./core/*": "./src/model/*.ts",

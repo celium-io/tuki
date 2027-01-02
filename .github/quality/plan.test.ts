@@ -465,9 +465,7 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   assert.deepEqual(change("apps/website/public/_headers", "apps/website/wrangler.jsonc"), site);
   assert.deepEqual(change("apps/docs/public/images/workspace-review.png"), docs);
   assert.deepEqual(change("apps/website/src/assets/board.png"), site);
-  // The website draws the same birds as the client.
-  assert.deepEqual(change("libs/client/src/parrot/parrot.ts").sites, ["website"]);
-  assert.deepEqual(change("libs/client/src/parrot/parrot-scene.css").sites, []);
+  assert.deepEqual(change("libs/client/src/chat/chat.css").sites, []);
   assert.deepEqual(
     change("apps/docs/sidebar.ts", "apps/docs/src/content/docs/guides/another.mdx"),
     { ...docs, groups: ["verify-static"], coverage: "server" },

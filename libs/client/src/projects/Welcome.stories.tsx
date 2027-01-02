@@ -96,16 +96,13 @@ export const EmptyProject = meta.story({
   render: () => <App />,
   play: async ({ canvas }) => {
     const heading = await canvas.findByRole("heading", { level: 1 });
-    const scene = await expectWelcome(heading, "trails", 168);
+    await expectWelcome(heading, "trails");
     await expect(heading).toHaveAttribute("title", root);
-    const original = scene.cloneNode(true);
     const { projectTitles } = usePreferences.getState();
     try {
       usePreferences.setState({ projectTitles: { [root]: "Trail Guide" } });
       await waitFor(() => expect(heading).toHaveAccessibleName("Trail Guide"));
-      await expect(document.querySelector(".welcome svg.parrot-scene")?.isEqualNode(original)).toBe(
-        true,
-      );
+      await expectWelcome(heading, "Trail Guide");
     } finally {
       usePreferences.setState({ projectTitles });
     }
@@ -118,42 +115,23 @@ export const EmptyProject = meta.story({
   },
 });
 
-async function expectWelcome(heading: HTMLElement, name: string, width: number) {
+async function expectWelcome(heading: HTMLElement, name: string) {
   await expect(heading).toBeVisible();
   await expect(heading).toHaveAccessibleName(name);
   await expect(heading.textContent).toBe(name);
   const chat = heading.closest(".chat")!;
   const composer = chat.querySelector(".composer-area")!;
-  await expect(composer.querySelector(".composer ~ *, .composer-frame ~ *")).toBeNull();
-  const scene = chat.querySelector<SVGSVGElement>(".welcome svg.parrot-scene")!;
-  await expect(scene).toBeVisible();
-  await expect(scene).toHaveAttribute("aria-hidden", "true");
+  await expect(composer.querySelector(".composer ~ *")).toBeNull();
   const pane = chat.getBoundingClientRect();
   const prompt = composer.getBoundingClientRect();
-  const art = scene.getBoundingClientRect();
-  await expect(art.width).toBe(width);
-  await expect(art.left).toBeCloseTo(prompt.left, 0);
   const title = heading.closest(".welcome-project")!.getBoundingClientRect();
-  await expect(art.top - title.bottom).toBeCloseTo(prompt.top - art.bottom, 0);
-  const grass = composer.querySelector(".prompt-grass")!;
-  await expect(grass).toBeVisible();
-  await expect(grass).toHaveAttribute("aria-hidden", "true");
-  await expect(grass.querySelector("path")).toBeVisible();
-  const field = composer.querySelector(".composer")!.getBoundingClientRect();
-  await expect(grass.getBoundingClientRect().bottom).toBeCloseTo(field.top, 0);
-  await expect(grass.getBoundingClientRect().width).toBeCloseTo(field.width - 20, 0);
+  await expect(title.top - pane.top).toBeCloseTo(prompt.top - title.bottom, 0);
+  await expect(composer.querySelector(".composer")).toBeVisible();
   const label = document.createRange();
   label.selectNodeContents(heading);
   const text = label.getBoundingClientRect();
   await expect(text.left + text.width / 2).toBeCloseTo(pane.left + pane.width / 2, 0);
   await expect(prompt.bottom).toBeCloseTo(pane.bottom, 0);
-  await expect(scene.querySelector(".parrot-head")).toBeVisible();
-  const scale = scene.getScreenCTM()!.a;
-  for (const part of [".parrot", ".parrot-tail"]) {
-    const group = scene.querySelector<SVGGElement>(part)!;
-    await expect(group.getScreenCTM()!.a / scale).toBeCloseTo(-1);
-  }
-  return scene;
 }
 const scratchFolder = {
   id: null,
@@ -174,7 +152,7 @@ export const EmptyScratch = meta.story({
   render: () => <App />,
   play: async ({ canvas }) => {
     const heading = await canvas.findByRole("heading", { level: 1 });
-    await expectWelcome(heading, "What’s on your mind?", 168);
+    await expectWelcome(heading, "What’s on your mind?");
     await expect(within(heading).queryByRole("button")).toBeNull();
   },
 });
@@ -186,7 +164,7 @@ export const EmptyPhone = meta.story({
   },
   render: () => <PhoneConversation />,
   play: async ({ canvas }) => {
-    await expectWelcome(await canvas.findByRole("heading", { level: 1 }), "trails", 112);
+    await expectWelcome(await canvas.findByRole("heading", { level: 1 }), "trails");
     await expect(canvas.getByRole("textbox", { name: "Message" })).toBeVisible();
   },
 });

@@ -33,7 +33,6 @@ import type { Step } from "../chat/planComments";
 import type { Thread, UserPrompt } from "../chat/history";
 import { busy, useChats, type Conversation, useChatActions } from "../chat/store";
 import { progressText, useFolder } from "../chat/state";
-import { ParrotScene } from "../parrot/ParrotScene";
 import { useProjectIcon, useProjectChoices, useProjectLabel } from "../preferences/store";
 import { useHost } from "../host/host";
 import { useAgents } from "../agents/agents";
@@ -739,7 +738,6 @@ export function Chat({
         setSent((n) => n + 1);
       }}
       onComment={review.comment}
-      welcome={empty}
       modelPicker={modelPicker}
       visible={visible}
       key={thread.handoffPosition}
@@ -758,7 +756,6 @@ export function Chat({
       {thread.forkOrigin && <ForkOrigin origin={thread.forkOrigin} />}
       {empty ? (
         <div className="welcome">
-          <ParrotScene id={thread.id} />
           <div className="welcome-project">
             <h1 dir="auto" title={thread.workspace}>
               <ProjectHeading thread={thread} chat={chat} secondary={secondary} />

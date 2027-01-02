@@ -669,26 +669,16 @@ test.describe("New thread on a narrow phone", () => {
       await expect(picker).toHaveAccessibleName(alias);
       await expect(header).toHaveText("🚀 " + alias);
       await expect(phone.locator(".welcome h1")).toHaveAttribute("title", workspace.dir);
-      const branch = phone.locator(".welcome .parrot-branch");
-      await expect(branch).toBeVisible();
-      const art = (await branch.boundingBox())!;
+      const title = (await phone.locator(".welcome-project").boundingBox())!;
+      const welcome = (await phone.locator(".welcome").boundingBox())!;
       const composer = (await phone.locator(".composer").boundingBox())!;
-      expect(Math.abs(art.x - composer.x)).toBeLessThanOrEqual(4);
-      expect(art.x + art.width).toBeLessThanOrEqual(composer.x + composer.width / 2);
-      const heading = (await phone.locator(".welcome h1").boundingBox())!;
-      const scene = (await phone.locator(".welcome .parrot-scene").boundingBox())!;
-      const grass = (await phone.locator(".prompt-grass").boundingBox())!;
-      const above = scene.y - (heading.y + heading.height);
-      const below = grass.y - (scene.y + scene.height);
-      expect(above).toBeGreaterThan(0);
-      expect(above).toBeCloseTo(below, 0);
-      expect(grass.y + grass.height).toBeCloseTo(composer.y, 0);
+      expect(title.y + title.height / 2).toBeCloseTo(welcome.y + welcome.height / 2, 0);
+      expect(title.y + title.height).toBeLessThan(composer.y);
 
       await prompt(phone).fill("show checkout");
       await button(phone, "Send message").tap();
       await expect(phone.locator(".message.agent .prose")).toHaveText(shownPath(workspace.dir));
       await expect(picker).toHaveCount(0);
-      await expect(phone.locator(".prompt-grass")).toHaveCount(0);
       await expect(desktop.locator(".welcome h1")).toHaveText(alias);
       await expect(prompt(desktop)).toHaveValue("");
     } finally {

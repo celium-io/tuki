@@ -21,7 +21,6 @@ const icons = [
   ["🎮", "Game controller"],
   ["🏠", "House"],
   ["⭐", "Star"],
-  ["🦜", "Parrot"],
 ] as const;
 
 type Project = ProjectFolder & { id: string };

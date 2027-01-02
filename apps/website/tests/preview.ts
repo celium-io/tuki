@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import type { Browser, Locator } from "@playwright/test";
 import {
   checkDeviceLinks,
@@ -69,13 +68,18 @@ async function checkWebsite(browser: Browser, origin: string) {
     await checkDeviceLinks(page.locator("main"), "https://docs.tuki.run");
     const box = await img.boundingBox();
     assert.ok(box && box.width >= Math.min(width * 0.8, 1000));
+    const pitch = await page.locator(".pitch").boundingBox();
+    assert.ok(
+      pitch && box.y >= pitch.y + pitch.height && box.y < 900,
+      "Show the board below the introduction in the first viewport",
+    );
+    assert.ok(await page.getByRole("link", { name: "Apache-2.0" }).isVisible());
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await page.close();
   const license = await fetch(origin + "/fonts/schibsted-grotesk-OFL.txt");
   assert.match(await license.text(), /SIL OPEN FONT LICENSE/i, "Publish the font’s license");
   await checkShots(browser, origin);
-  await checkParrots(browser, origin);
 }
 
 // Loading every screenshot up front once tripled the phone download.
@@ -101,68 +105,6 @@ async function checkShots(browser: Browser, origin: string) {
       assert.ok(await shot.evaluate((el) => el.checkVisibility()), "Show each loaded screenshot");
     }
     assert.equal(await height(), before, "Reserve the space for each screenshot");
-    await page.close();
-  }
-}
-
-async function checkParrots(browser: Browser, origin: string) {
-  const flying = (el: Locator) => el.evaluate((node) => node.classList.contains("flying"));
-  const open = async (reducedMotion: "reduce" | "no-preference") => {
-    const page = await browser.newPage({
-      reducedMotion,
-      viewport: { width: 1440, height: 900 },
-    });
-    await page.clock.install();
-    await page.goto(origin);
-    const hero = page.locator(".stage [data-bird]");
-    await hero.getByRole("button", { name: "New parrot" }).waitFor();
-    // A short name keeps a failure readable.
-    const bird = async () =>
-      createHash("sha256")
-        .update(await hero.locator("> svg").innerHTML())
-        .digest("hex")
-        .slice(0, 8);
-    return { page, hero, bird };
-  };
-  // Without scripts the page still shows both birds and offers no dead button.
-  const plain = await browser.newPage({ javaScriptEnabled: false });
-  await plain.goto(origin);
-  assert.equal(await plain.locator("[data-bird] > svg path").first().isVisible(), true);
-  assert.equal(await plain.locator("[data-bird]").count(), 2);
-  assert.equal(await plain.locator("[data-bird] button:visible").count(), 0);
-  await plain.close();
-
-  {
-    const { page, hero, bird } = await open("no-preference");
-    const first = await bird();
-    // The page can miss its first turn while it learns that the parrot is on screen.
-    for (let i = 0; i < 80 && !(await flying(hero)); i++) await page.clock.runFor(200);
-    assert.ok(await flying(hero), "Animate the change");
-    assert.equal(await bird(), first, "Keep the old bird until the new one lands");
-    await page.clock.runFor(1500);
-    const second = await bird();
-    assert.notEqual(second, first, "Change the parrot without a click");
-    assert.equal(await flying(hero), false);
-    await hero.getByRole("button").dblclick();
-    await page.clock.runFor(1300);
-    const third = await bird();
-    assert.notEqual(third, second, "Change the parrot from its button");
-    await page.clock.runFor(20000);
-    assert.equal(await bird(), third, "Leave the parrot alone under the pointer");
-    await page.mouse.move(0, 0);
-    await page.clock.runFor(8000);
-    assert.notEqual(await bird(), third, "Resume once the pointer leaves");
-    await page.close();
-  }
-  {
-    const { page, hero, bird } = await open("reduce");
-    const first = await bird();
-    await page.clock.runFor(20000);
-    assert.equal(await bird(), first, "Leave the parrot still with reduced motion");
-    await hero.getByRole("button").press("Enter");
-    assert.notEqual(await bird(), first, "Swap the parrot at once with reduced motion");
-    assert.equal(await flying(hero), false);
-    assert.equal(await hero.locator(".head").evaluate((el) => el.getAnimations().length), 0);
     await page.close();
   }
 }

@@ -398,32 +398,19 @@ test("the native editor highlights accepted commands, skills and paths on both v
   await expect(web.locator(".prompt-decoration")).toHaveCount(0);
 });
 
-test("each empty thread keeps its parrot across viewers and reload until the first message", async ({
+test("the composer stays anchored across reload, shared draft edits and the first message", async ({
   workspace,
   page: web,
 }) => {
   const desktop = await workspace.open(peer);
   const viewers = [desktop, web];
-  const scene = (page: Page) => page.locator(".welcome .parrot-scene");
-  const grass = (page: Page) => page.locator(".composer-frame .prompt-grass");
-  const expectPerch = async (page: Page) => {
-    const { offset, above, below } = await scene(page).evaluate((svg) => {
-      const art = svg.getBoundingClientRect();
-      const title = svg
-        .closest(".welcome")!
-        .querySelector(".welcome-project")!
-        .getBoundingClientRect();
-      const lawn = svg.closest(".chat")!.querySelector(".prompt-grass")!.getBoundingClientRect();
-      return {
-        offset: art.left - lawn.left,
-        above: art.top - title.bottom,
-        below: lawn.top - art.bottom,
-      };
-    });
-    expect(offset).toBeCloseTo(-10, 0);
-    expect(above).toBeGreaterThan(0);
-    expect(above).toBeCloseTo(below, 0);
-    await expect(grass(page)).toHaveCSS("pointer-events", "none");
+  const expectWelcome = async (viewer: Page) => {
+    const heading = viewer.locator(".welcome h1");
+    await expect(heading).toHaveText(basename(workspace.dir));
+    await expect(heading).toHaveCSS("text-align", "center");
+    const pane = (await viewer.locator(".welcome").boundingBox())!;
+    const title = (await viewer.locator(".welcome-project").boundingBox())!;
+    expect(title.y + title.height / 2).toBeCloseTo(pane.y + pane.height / 2, 0);
   };
   const promptPositions = () =>
     Promise.all(
@@ -436,81 +423,32 @@ test("each empty thread keeps its parrot across viewers and reload until the fir
         }),
       ),
     );
-  const artwork = (page: Page) =>
-    scene(page).evaluate((svg) => ({
-      grass: svg.closest(".chat")!.querySelector(".prompt-grass")!.innerHTML,
-      pose: svg.querySelector(".parrot")?.getAttribute("transform"),
-      paths: Array.from(svg.querySelectorAll(".parrot path, .parrot-tail path"), (path) => [
-        path.getAttribute("fill"),
-        path.getAttribute("d"),
-      ]),
-    }));
-  const strips = new Set<string>();
-  // Fixed thread IDs select two different palettes in the same project.
-  for (const [id, title, color, perch] of [
-    ["00000000-0000-4000-8000-000000000001", "Field notes", "#ff7296", -16],
-    ["00000000-0000-4000-8000-000000000002", "Trail guide", "#ff424d", 6],
-  ] as const) {
-    await desktop.evaluate(
-      (thread) =>
-        window.tuki.remote.request({
-          type: "importThread",
-          data: { thread, entries: [], usage: [] },
-        }),
-      { id, title, workspace: workspace.dir, provider: "claude", updated: Date.now() },
-    );
-    for (const viewer of viewers) {
-      await viewer
-        .getByRole("navigation", { name: "Projects" })
-        .getByText(title, { exact: true })
-        .click();
-      await expect(viewer.locator(".center .crumb strong")).toHaveText(title);
-      const heading = viewer.locator(".welcome h1");
-      await expect(heading).toHaveText(basename(workspace.dir));
-      await expect(heading).toHaveCSS("text-align", "center");
-      await expect(viewer.locator(".welcome p")).toHaveCount(0);
-      await expect(scene(viewer)).toHaveAttribute("aria-hidden", "true");
-      await expect(
-        scene(viewer).locator(`.parrot-head path[fill="${color}"]`).first(),
-      ).toBeVisible();
-      const placement = await scene(viewer).evaluate((svg) => {
-        const chat = svg.closest(".chat")!.getBoundingClientRect();
-        const title = svg.closest(".welcome")!.querySelector("h1")!.getBoundingClientRect();
-        const group = (selector: string) => svg.querySelector<SVGGElement>(selector)!;
-        const branch = group(".parrot-branch").getScreenCTM()!;
-        const pose = branch.inverse().multiply(group(".parrot").getScreenCTM()!);
-        return {
-          titleX: (title.left + title.width / 2 - chat.left) / chat.width,
-          x: pose.e,
-          y: pose.f,
-          height: pose.d,
-          rightFacing:
-            group(".parrot-beak").getBoundingClientRect().left >
-            group(".parrot-eye").getBoundingClientRect().right,
-        };
-      });
-      await expectPerch(viewer);
-      expect(placement.titleX).toBeCloseTo(0.5);
-      expect(placement.x).toBeCloseTo(perch);
-      expect(placement.y).toBeCloseTo(0);
-      expect(placement.height).toBeCloseTo(1);
-      expect(placement.rightFacing).toBe(true);
-    }
-    const current = await artwork(desktop);
-    expect(await artwork(web)).toEqual(current);
-    strips.add(current.grass);
+  const title = "Trail guide";
+  await desktop.evaluate(
+    (thread) =>
+      window.tuki.remote.request({
+        type: "importThread",
+        data: { thread, entries: [], usage: [] },
+      }),
+    {
+      id: crypto.randomUUID(),
+      title,
+      workspace: workspace.dir,
+      provider: "claude",
+      updated: Date.now(),
+    },
+  );
+  for (const viewer of viewers) {
+    await viewer
+      .getByRole("navigation", { name: "Projects" })
+      .getByText(title, { exact: true })
+      .click();
+    await expect(viewer.locator(".center .crumb strong")).toHaveText(title);
+    await expectWelcome(viewer);
   }
-  expect(strips.size).toBe(2);
-  const selected = await artwork(desktop);
-  await web.emulateMedia({ reducedMotion: "no-preference" });
-  await expect(scene(web).locator(".parrot-head")).not.toHaveCSS("animation-name", "none");
-  await web.emulateMedia({ reducedMotion: "reduce" });
-  await expect
-    .poll(() => scene(web).evaluate((svg) => svg.getAnimations({ subtree: true }).length))
-    .toBe(0);
   await web.reload();
   await expect(web.locator(".center .crumb strong")).toHaveText("Trail guide");
-  expect(await artwork(web)).toEqual(selected);
+  await expectWelcome(web);
   const idle = await promptPositions();
   for (const position of idle) expect(position.gap).toBeCloseTo(0, 0);
   const initialHeight = await input(web).evaluate((field) => field.clientHeight);
@@ -520,17 +458,15 @@ test("each empty thread keeps its parrot across viewers and reload until the fir
     expect(await input(viewer).evaluate((field) => field.clientHeight)).toBeGreaterThan(
       initialHeight,
     );
-    await expectPerch(viewer);
+    await expectWelcome(viewer);
   }
   await input(web).fill("Start here");
   await expect(input(desktop)).toHaveValue("Start here");
-  for (const viewer of viewers) expect(await artwork(viewer)).toEqual(selected);
   expect(await promptPositions()).toEqual(idle);
   await input(web).press("Enter");
   for (const viewer of viewers) {
     await expect(viewer.locator(".message.user .bubble")).toHaveText("Start here");
-    await expect(scene(viewer)).toHaveCount(0);
-    await expect(grass(viewer)).toHaveCount(0);
+    await expect(viewer.locator(".welcome")).toHaveCount(0);
   }
   expect(await promptPositions()).toEqual(idle);
 });
