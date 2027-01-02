@@ -201,6 +201,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Agent sessions and replies
 
+- In [chat import tests](../../../apps/server/tests/integration/agents/chat-import.test.ts), count agent reads across restart and verify the saved text in a new viewer. A replay can replace earlier text or clear it, and a v2 reply can precede replay completion. Keep listing IDs local to one connection and the original import identity out of viewer summaries. Finish an admitted save independently of the socket so a dropped reply cannot separate the SQLite commit from the live thread.
+
 - Small videos previewed but failed to send because both ACP versions treat them as embedded resources. In the [prompt tests](../../../apps/server/tests/integration/conversations/prompt.test.ts), withhold embedded context and check MP4 and WebM bytes at the adapter path. Keep that path out of the transcript.
 - The [handoff rejection test](../../../apps/server/tests/integration/agents/handoff.test.ts) stopped reaching refusal when images gained a path fallback. Use a legacy inline document with a peer that lacks embedded context. Verify the next prompt includes the earlier history and omits the refused text.
 

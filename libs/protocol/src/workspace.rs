@@ -582,6 +582,14 @@ pub enum WorkspaceCommand {
     CleanAgentFiles,
     UsageLimits,
     AgentAccounts,
+    ListChatImports {
+        root: String,
+        provider: String,
+    },
+    ImportChat {
+        listing_id: String,
+        session_id: String,
+    },
     AddAgentAccount {
         agent: String,
         name: String,

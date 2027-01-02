@@ -497,6 +497,7 @@ impl Hub {
             }
             let mut summary = meta.fields.clone();
             if let Some(fields) = summary.as_object_mut() {
+                fields.remove("chatImport");
                 fields.remove("dismissedPulls");
                 fields.remove("githubWakeTimes");
                 if let Some(serde_json::Value::Object(states)) = fields.remove("githubFollowups") {

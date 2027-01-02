@@ -55,6 +55,7 @@ fn hub(count: usize, rows: usize) -> Arc<Hub> {
         data: Mutex::new(data),
         home_drafts: Mutex::default(),
         context_writes: Mutex::default(),
+        imports: tokio::sync::Semaphore::new(1),
         model_reads: tokio::sync::Semaphore::new(1),
         predictions: tokio::sync::Semaphore::new(1),
         origin: String::new(),

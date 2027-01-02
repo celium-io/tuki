@@ -236,6 +236,8 @@ workspace_replies! {
     NewThread: String,
     Browser: String,
     SessionOptions: SessionPreview,
+    ListChatImports: ChatImportList,
+    ImportChat: bool,
     Visual: String,
     CleanAgentFiles: Cleanup,
     UsageLimits: Vec<LimitSnapshot>,

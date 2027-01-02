@@ -1,6 +1,23 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatImportList {
+    pub listing_id: String,
+    pub read_only: bool,
+    pub truncated: bool,
+    pub chats: Vec<ChatImportChoice>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatImportChoice {
+    pub session_id: String,
+    pub title: String,
+    pub saved: bool,
+}
+
 /// Registry identity shared by setup, installation and backup validation.
 pub fn valid_agent_id(id: &str) -> bool {
     matches!(id, "claude" | "codex")

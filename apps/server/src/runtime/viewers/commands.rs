@@ -1304,6 +1304,37 @@ impl Hub {
                 Reply::CleanAgentFiles(self.clean_agent_files().await?)
             }
             Cmd::AgentAccounts => Reply::AgentAccounts(self.data.lock().await.account_status()),
+            Cmd::ListChatImports { .. } | Cmd::ImportChat { .. } => {
+                v.require_owner()?;
+                if v.remote.is_some() {
+                    return Err("Wait for the current request to finish.".into());
+                }
+                let hub = self.clone();
+                let lists = v.imports.clone();
+                // Poll lock acquisition independently of socket updates. Dropping
+                // the viewer cancels reads, but an admitted save completes.
+                let mut reads = tokio::task::JoinSet::new();
+                reads.spawn(async move {
+                    match command {
+                        Cmd::ListChatImports { root, provider } => {
+                            hub.list_imports(lists, root, provider).await
+                        }
+                        Cmd::ImportChat {
+                            listing_id,
+                            session_id,
+                        } => hub.import_chat(lists, listing_id, session_id).await,
+                        _ => unreachable!(),
+                    }
+                });
+                v.remote = Some(Box::pin(async move {
+                    reads
+                        .join_next()
+                        .await
+                        .expect("one import request")
+                        .map_err(|_| "The chat import stopped unexpectedly.")?
+                }));
+                Reply::Empty
+            }
             Cmd::AddAgentAccount {
                 agent,
                 name,

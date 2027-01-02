@@ -12,6 +12,7 @@ use tuki_protocol::{ConfigOption, ServerMessage, Usage};
 
 use crate::updates::{config_options, wire_name};
 pub(crate) mod failure;
+pub(crate) mod history_import;
 mod isolated;
 mod management;
 pub(crate) mod predict;
