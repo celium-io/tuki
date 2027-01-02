@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import { expect } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
-import { openThreadActions } from "../fixtures/desktop.ts";
+import { runCommand } from "../fixtures/desktop-window.ts";
 
 test("sidebar reopens each parent's side chat and draft after switching, closing and restarting", async ({
   workspace,
@@ -27,8 +27,9 @@ test("sidebar reopens each parent's side chat and draft after switching, closing
     ["Route plan", "Tide times"],
     ["Packing list", "Rain gear"],
   ] as const) {
-    await openThreadActions(page, name);
-    await page.getByRole("menuitem", { name: /New side chat/ }).click();
+    await row(name).click();
+    await expect(parent).toHaveText(name);
+    await runCommand(page, "New side chat");
     await expect(parent).toHaveText(name);
     await expect(side).toHaveValue("");
     await side.fill(question);

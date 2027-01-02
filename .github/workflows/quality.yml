@@ -103,6 +103,7 @@ jobs:
       - run: |
           npm install --global pnpm@${{ env.PNPM_VERSION }}
           pnpm --filter 'tuki>js-yaml' --filter 'tuki>oxlint' install --frozen-lockfile --ignore-scripts --fail-if-no-match
+          node -p 'require("node:path").dirname(require(process.argv[1]).findMoonExe())' "$(npm root -g)/@moonrepo/cli/utils.js" >> "$GITHUB_PATH"
       - run: moon run root:test-repository --force
       - run: moon run root:test-quality --force
       - &cancel-run

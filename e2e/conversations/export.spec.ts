@@ -1,3 +1,4 @@
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -5,8 +6,7 @@ import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 async function exportMarkdown(page: Page) {
-  await page.getByRole("button", { name: "Thread menu", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Export Markdown" }).click();
+  await runCommand(page, "Export Markdown");
 }
 
 test("only a completed Markdown save clears the export warning", async ({

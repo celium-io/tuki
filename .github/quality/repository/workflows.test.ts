@@ -14,6 +14,18 @@ import {
 
 const candidate = "github.event_name == 'pull_request' || github.event_name == 'merge_group'";
 
+test("the repository job resolves npm's native Moon before running the planner cases", async () => {
+  const { steps } = (await readYaml<Workflow>(".github/workflows/quality.yml")).jobs.repository;
+  const setup = steps.findIndex((step) => step.uses === "./.github/actions/setup-quality");
+  const native = steps.findIndex((step) =>
+    step.run?.includes(
+      `node -p 'require("node:path").dirname(require(process.argv[1]).findMoonExe())' "$(npm root -g)/@moonrepo/cli/utils.js" >> "$GITHUB_PATH"`,
+    ),
+  );
+  const tests = steps.findIndex((step) => step.run === "moon run root:test-quality --force");
+  assert.ok(setup >= 0 && setup < native && native < tests);
+});
+
 test("Quality checks the proposed branch's sign-offs before planning", async () => {
   const { plan } = (await readYaml<Workflow>(".github/workflows/quality.yml")).jobs;
   const check = plan.steps.find((step) => step.run === "node .github/quality/signoff.ts");
