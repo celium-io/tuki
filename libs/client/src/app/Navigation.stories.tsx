@@ -127,7 +127,12 @@ export const Navigation = meta.story({
     await expect(canvas.getByText(thread.title)).toBeVisible();
     const archived = { ...thread, id: "prior", title: "Prior discussion", archived: true };
     useChats.setState({ threads: { demo: thread, prior: archived } });
-    await expect(await canvas.findByText("1", { selector: ".archive-toggle span" })).toBeVisible();
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Archived" })).toHaveAttribute(
+        "aria-description",
+        "1",
+      ),
+    );
     const toggle = canvas.getByRole("button", { name: "Archived" });
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(canvas.queryByText(archived.title)).toBeNull();

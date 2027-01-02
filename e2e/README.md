@@ -2,6 +2,16 @@
 
 This workspace runs cross-client journeys and owns Playwright setup. Its Moon layer is `automation` because it drives the applications under test. A phone can send a prompt, a web viewer can see the approval and the same response can reach the desktop. Keep those steps in [one scenario](pairing/phone.spec.ts).
 
+## Keep automation in the background
+
+Use [desktopOptions](fixtures/scripted-workspace.ts) for isolated Electron launches, including restarts and screenshots. Pass an absolute disposable profile and workspace. Standalone runners must set `TUKI_BACKGROUND_WINDOW=1` after merging the environment and pass the same profile to `--user-data-dir`. Keep Chromium headless and set `windowsHide: true` for helper processes. Leave interactive launches and project scripts alone.
+
+An off-screen window can still take focus. In the [workflow alert test](conversations/home.spec.ts), clicking a simulated notification used to show and focus the real window. Target controls with Playwright and check the result inside the page. Supply dialog replies before triggering actions. Capture the page directly. Never bring a test window to the front.
+
+Hidden pages can stop painting even with background throttling disabled. A full-page screenshot can still succeed while hover and element captures stall. Keep frame subscriptions active for the workspace and embedded tabs. Check [a clipped capture after reload](../apps/desktop/tests/startup/renderer.spec.ts) and [a browser attachment](../apps/desktop/tests/browser/navigation.spec.ts).
+
+For a new launch path, check for native show and focus events from creation through teardown, including recovery and secondary windows. Run tests that need real desktop activation or installer registration in an isolated session or VM.
+
 ## Choose the owner
 
 | Behavior | Location | Run from the repository root |
@@ -51,6 +61,7 @@ Playwright distributes whole files between CI shards with the current configurat
 - Use the [workspace fixture](fixtures/scripted-workspace.ts) for an isolated Electron host and a second local renderer. Build the [test entry](renderer/main.ts) with `moon run e2e:build-renderer`. Only Playwright provides this document at the disposable API origin. It exercises shared actions like changing Lab settings that a paired browser cannot perform. For browser authorization use `openBrowserViewer` or the pairing page on the actual web host. Call `useServer()` in Node suites that need the [workspace RPC server](../libs/testing/server.ts). Pass a [shared peer](../libs/testing/peers) name to `workspace.open`. For a script used only by Playwright, pass its absolute path from [fixtures](fixtures) as in the [account journey](agents/account.spec.ts). Keep Rust-only scripts in [server tests](../apps/server/tests).
 - With `localViewer: false`, `openPhone(workspace, phone)` pairs only `phone`. The [side chat test](pairing/phone.spec.ts) timed out typing into a blank second page. Pair that page with `openBrowserViewer` before typing and check that the phone reopens the side draft. Add projects from desktop.
 - For the local renderer, use `route.fallback()` after delaying a chunk. Sending it straight to the API skipped the fixture that serves [the terminal panel](conversations/side-tabs.spec.ts).
+- A focused tab can show a tooltip before Escape reaches the panel. In [Thread details](conversations/side-tabs.spec.ts), wait for the tooltip, dismiss it and verify the tab keeps focus. Then press Escape to close the panel and check focus returns to its opener.
 - A forced reload can discard a pending edit. The [side chat test](conversations/tool-panels.spec.ts) waits for the unsaved draft warning to clear before reloading, then checks both drafts separately.
 - When polling a scripted agent’s newline-delimited log, wait for the newline before parsing a new record. The [quota retry test](conversations/delivery.spec.ts) once read an empty file between creation and the first append. It checks that empty state before selecting a model, then verifies the exact request while the reply is held.
 - A command can be acknowledged before its update reaches the viewer. The [sidebar budget test](conversations/transcript.spec.ts) once counted 299 of 302 rows right after the last import. Wait with `expect.poll` or `toHaveCount`. The [boundary tests](../.github/quality/boundaries.test.ts) reject an inline `expect(await rows.count())` with a minimum.

@@ -10,8 +10,10 @@ test("Playwright clears inherited phone settings and PowerShell module paths", a
     TUKI_PUSH_RELAY_FILE: "host-relay.json",
     Tuki_Remote_Port: "39143",
   };
-  t.mock.property(process, "env", { ...process.env, ...host });
+  t.mock.property(process, "env", { ...process.env, ...host, TUKI_BACKGROUND_WINDOW: "0" });
   const { default: config } = await import("../playwright.config.ts");
+  assert.equal(process.env.TUKI_BACKGROUND_WINDOW, "1");
+  assert.equal(config.use?.headless, true);
   assert.equal(config.testMatch, "**/*.spec.ts");
   assert.deepEqual(
     config.projects?.map(({ name, testDir }) => [name, testDir]),

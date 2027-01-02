@@ -82,7 +82,7 @@ On desktop, leave both the phone address and port blank or unset to keep phone a
 | `TUKI_REMOTE_ORIGIN` | Exact private HTTPS address for [phone access](/guides/phone#set-up-the-connection). Include any non-default port. Omit the path and trailing slash. Set both phone variables or leave both unset. |
 | `TUKI_REMOTE_PORT` | Dedicated local port on `127.0.0.1` for the private HTTPS proxy to forward to. Use this port for both the phone browser and the native apps. Keep the desktop and API ports private. |
 | `TUKI_PUSH_RELAY_FILE` | Absolute path to the private settings file for the native phone notification relay. [Browser notifications](/guides/notifications) work independently. |
-| `TUKI_BACKGROUND_WINDOW` | Set `1` to open desktop off-screen, or `0` to watch desktop tests. |
+| `TUKI_BACKGROUND_WINDOW` | Desktop tests set `1` to keep windows hidden and suppress native prompts and notifications. Leave unset for normal desktop use. |
 | `TUKI_WORKFLOW_KEYS_FILE` | Absolute path to the private JSON file of [workflow signing keys](#sign-a-webhook). |
 | `TUKI_ACP_PROXY_CHAINS` | Path to a private proxy configuration file. |
 

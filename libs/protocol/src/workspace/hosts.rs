@@ -8,7 +8,6 @@ use ts_rs::TS;
 /// invitation carries a one-use code.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "action", rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum HostAction {
     List,
     /// Let another host list this one.
@@ -42,7 +41,7 @@ pub enum HostAction {
 #[serde_with::skip_serializing_none]
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct HostSettings {
     pub name: Option<String>,
     pub origin: Option<String>,
@@ -55,7 +54,6 @@ pub struct HostSettings {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct HostLink {
     pub control: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -72,7 +70,6 @@ pub struct HostLink {
 /// A host that may list this one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct HostGrant {
     pub control: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -80,14 +77,12 @@ pub struct HostGrant {
     pub manage_clients: Option<bool>,
     pub id: String,
     pub name: String,
-    #[ts(type = "number")]
     pub used: u64,
     pub connected: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum HostStatus {
     Connecting,
     Connected,
@@ -103,7 +98,7 @@ pub enum HostStatus {
 /// A named linked computer or "auto". The source resolves its own HEAD.
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct RemoteRun {
     pub host: String,
     pub branch: String,
@@ -123,7 +118,6 @@ pub struct RemoteRun {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[ts(export, export_to = "protocol.ts")]
 pub enum HostOperation {
     Choices {
         repository: String,
@@ -149,7 +143,6 @@ pub enum HostOperation {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct HostCapacity {
     pub project: String,
     pub os: String,
@@ -161,7 +154,6 @@ pub struct HostCapacity {
 /// Advisory defaults from a matching checkout. Never include account or session details.
 #[derive(Default, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct RemoteChoices {
     pub agents: BTreeMap<String, Vec<String>>,
     pub tools: Vec<String>,
@@ -173,7 +165,6 @@ pub struct RemoteChoices {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = "protocol.ts")]
 pub enum ExecutionReply {
     Choices {
         choices: RemoteChoices,
@@ -197,7 +188,6 @@ pub enum ExecutionReply {
 
 /// Sent before any credential, so a host can check whom it reached.
 #[derive(Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct HostHello {
     pub version: u32,
     pub id: String,
@@ -206,7 +196,6 @@ pub struct HostHello {
 /// The first message selects a list, a control session or a link operation. Never derive Debug.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub enum HostRequest {
     Clients {
         id: String,
@@ -243,7 +232,6 @@ pub enum HostRequest {
 /// Never derive Debug. A new link carries its secret.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum HostReply {
     Clients {
         settings: super::PhoneSettings,
@@ -286,12 +274,11 @@ pub enum HostReply {
 #[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct HostThread {
     pub workspace: String,
     pub provider: String,
     pub title: String,
-    #[ts(type = "number")]
     pub updated: u64,
     pub parent_id: Option<String>,
     pub organization: Option<ThreadOrganization>,
@@ -308,7 +295,7 @@ pub struct HostThread {
 /// The ID groups a project with its worktrees. A scratch folder has none.
 #[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct HostProject {
     pub snoozed: Option<bool>,
     pub id: Option<String>,
@@ -324,7 +311,7 @@ pub struct HostProject {
 /// A missing section is unchanged. A null thread was removed.
 #[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct HostListPatch {
     pub name: Option<String>,
     pub projects: Option<Vec<HostProject>>,
@@ -334,12 +321,12 @@ pub struct HostListPatch {
 /// For a lost connection, seen records the last reply until this host exits.
 #[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct LinkedHostPatch {
     pub control: Option<String>,
     pub origin: String,
     pub status: HostStatus,
-    #[ts(optional, type = "number")]
+    #[ts(optional)]
     pub seen: Option<u64>,
     #[serde(flatten)]
     pub list: HostListPatch,
@@ -349,7 +336,7 @@ pub struct LinkedHostPatch {
 /// The name labels this host's own projects beside the others.
 #[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct HostsPatch {
     pub execution: Option<bool>,
     pub name: Option<String>,

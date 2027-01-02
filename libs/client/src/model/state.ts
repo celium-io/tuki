@@ -33,6 +33,7 @@ export interface Conversation {
   preparing?: boolean;
   importing?: boolean;
   startingAt?: number | null;
+  streamingFrom?: number;
   cursors?: Cursor[];
   checkpointRevision?: string;
   toolRevision?: number;

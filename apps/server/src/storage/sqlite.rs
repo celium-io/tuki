@@ -866,15 +866,12 @@ impl Storage for Sqlite {
             UpdateThreadFields(changes) => {
                 let tx = db.transaction()?;
                 for (id, fields) in changes {
-                    // Replace organization as a unit. A merge patch would delete
-                    // the nested null deadline that marks a manual snooze.
+                    // A null organization clears it, but a null deadline means manual wake.
                     if tx.execute(
-                        "UPDATE threads SET data=CASE
-                            WHEN json_type(?1,'$.organization')='object' THEN
-                                json_set(json_patch(data,json_remove(?1,'$.organization')),
-                                         '$.organization',json_extract(?1,'$.organization'))
-                            ELSE json_patch(data,?1)
-                         END WHERE id=?2",
+                        "UPDATE threads SET data=CASE WHEN json_type(?1,'$.organization')='object'
+                             THEN json_set(json_patch(data,json_remove(?1,'$.organization')),
+                                           '$.organization',json_extract(?1,'$.organization'))
+                             ELSE json_patch(data,?1) END WHERE id=?2",
                         params![fields.to_string(), id],
                     )? != 1
                     {
@@ -983,29 +980,30 @@ mod tests {
     use crate::storage::{Operation::*, Store};
 
     #[test]
-    fn manual_snooze_keeps_its_null_deadline_in_thread_updates() -> Result<()> {
+    fn thread_fields_preserve_manual_snooze_until_explicitly_cleared() -> Result<()> {
         let mut db = Sqlite::open(Path::new(":memory:"))?;
-        db.execute(RegisterFolder {
-            preferences: None,
-            folder: external_folder("sample".into()),
-            thread: Some(json!({"workspace":"sample","id":"source","pinned":true})),
-        })?;
-        let update = |fields| UpdateThreadFields(vec![("source".into(), fields)]);
+        put_thread(
+            &db.0,
+            &json!({"id":"t","organization":{"type":"snoozed","until":42}}),
+        )?;
         let manual = json!({"type":"snoozed","until":null});
-        db.execute(update(json!({"organization": manual, "settleAfter": 42})))?;
-        db.execute(update(json!({"pinned": false})))?;
-        let rows = db.execute(Threads)?;
-        assert_eq!(rows[0]["organization"], manual);
-        assert_eq!(rows[0]["settleAfter"], 42);
-        db.execute(update(json!({"organization":{"type":"settled"}})))?;
+        let update = |fields| UpdateThreadFields(vec![("t".into(), fields)]);
+        db.execute(update(json!({"organization":manual,"pinned":true})))?;
+        db.execute(update(json!({"draft":"keep"})))?;
         assert_eq!(
-            db.execute(Threads)?[0]["organization"],
-            json!({"type":"settled"})
+            db.execute(Threads)?,
+            json!([{
+                "id":"t","organization":manual,"pinned":true,"draft":"keep"
+            }])
         );
+        let settled = json!({"type":"settled"});
+        db.execute(update(json!({"organization":settled})))?;
+        assert_eq!(db.execute(Threads)?[0]["organization"], settled);
         db.execute(update(json!({"organization":null})))?;
-        let rows = db.execute(Threads)?;
-        assert!(rows[0].get("organization").is_none());
-        assert_eq!(rows[0]["pinned"], false);
+        assert_eq!(
+            db.execute(Threads)?,
+            json!([{"id":"t","pinned":true,"draft":"keep"}])
+        );
         Ok(())
     }
 

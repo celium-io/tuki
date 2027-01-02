@@ -243,7 +243,26 @@ impl Hub {
             } => {
                 let phone = v.role.phone().is_some();
                 let impact = if settle == Some(true) {
-                    self.settlement(&thread_id, phone).await?.1
+                    let grant = v.role.phone();
+                    let mut impact = self
+                        .settlement(&thread_id, grant.is_some_and(|g| g.workspace()))
+                        .await?
+                        .1;
+                    if grant.is_some_and(|g| !g.workspace()) {
+                        // The host checks the work. A companion gets just the decision
+                        // and its opaque revision, never the underlying evidence.
+                        impact.tasks = 0;
+                        impact.unfinished = 0;
+                        impact.remote_tasks = 0;
+                        if let Some(review) = &mut impact.settlement {
+                            review.tasks.clear();
+                            review.pulls.clear();
+                            review.repositories.clear();
+                            review.unknown = review.needs_review;
+                            review.unavailable = review.needs_review.then(|| "Work is unfinished or could not be verified. Check the details on the host before settling.".into());
+                        }
+                    }
+                    impact
                 } else {
                     self.removal_impact(&thread_id, archive == Some(true), phone)
                         .await?

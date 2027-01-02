@@ -113,7 +113,7 @@ impl Thread {
             self.profile.reject();
             self.dirty.retain(|&i| i < len);
             self.outbox_mut().queue.push_front(queued);
-            self.chat.status = ThreadStatus::Ready;
+            self.chat.finish_work();
             self.chat.paused = true;
             self.notice("Could not save the follow-up. Resume the queue to try again.");
             return;
@@ -190,7 +190,7 @@ impl Thread {
         self.meta.fields["running"] = json!(true);
         self.meta.fields["updated"] = json!(now());
         self.meta.fields["archived"] = json!(false);
-        self.chat.status = ThreadStatus::Working;
+        self.begin_work();
         self.clear_suggestions();
         let automated = self.owns_active_task(&queued.id)
             || self.meta.fields["scheduleStatus"] == "running"
@@ -356,7 +356,7 @@ impl Thread {
             self.profile.reject();
             self.dirty.retain(|i| *i < self.entries.len());
             self.meta.fields = previous;
-            self.chat.status = ThreadStatus::Ready;
+            self.chat.finish_work();
             return Err(error);
         }
         slot.send(Input::Prompt {

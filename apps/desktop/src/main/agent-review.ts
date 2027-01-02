@@ -13,7 +13,7 @@ export function agentReviewer(parent: BrowserWindow, background: boolean) {
     if (active) throw new Error("Finish the open provider review first.");
     const win = new BrowserWindow({
       parent,
-      modal: true,
+      modal: !background,
       title: "Tuki · Review provider",
       frame: false,
       resizable: false,
@@ -21,9 +21,10 @@ export function agentReviewer(parent: BrowserWindow, background: boolean) {
       show: false,
       width: 500,
       height: review.kind === "automatic" ? 330 : 450,
-      ...(background && { x: -20_000, y: -20_000 }),
+      focusable: !background,
       backgroundColor: scheme === "light" ? "#ffffff" : "#101421",
       webPreferences: {
+        backgroundThrottling: !background,
         preload: join(__dirname, "../preload/agent-review.js"),
         sandbox: true,
         contextIsolation: true,
@@ -52,8 +53,7 @@ export function agentReviewer(parent: BrowserWindow, background: boolean) {
             review,
             scheme === "light" || scheme === "dark" ? scheme : "light dark",
           );
-          if (background) win.showInactive();
-          else win.show();
+          if (!background) win.show();
         }, reject);
       });
     } finally {

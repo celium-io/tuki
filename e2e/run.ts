@@ -173,7 +173,10 @@ if (import.meta.main) {
     ? [args]
     : playwrightRuns(args, availableParallelism(), Boolean(process.env.CI));
   for (const group of runs) {
-    const result = spawnSync(process.execPath, [cli, "test", ...group], { stdio: "inherit" });
+    const result = spawnSync(process.execPath, [cli, "test", ...group], {
+      windowsHide: true,
+      stdio: "inherit",
+    });
     if (result.error) throw result.error;
     if (result.signal) throw new Error("Playwright stopped by " + result.signal);
     if (result.status !== 0) process.exitCode = 1;

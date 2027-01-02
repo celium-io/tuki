@@ -99,7 +99,9 @@ impl Hub {
             ..
         } = &action
         {
-            let (data, impact) = self.settlement(&id, v.role.phone().is_some()).await?;
+            let (data, impact) = self
+                .settlement(&id, v.role.phone().is_some_and(|g| g.workspace()))
+                .await?;
             let current = impact.settlement.ok_or("Review this thread first.")?;
             if (current.needs_review || review.is_some())
                 && review.as_ref() != Some(&current.revision)
@@ -701,6 +703,15 @@ impl Hub {
                 undo_id,
                 ..
             } => {
+                if v.role.phone().is_some_and(|g| !g.workspace()) {
+                    use tuki_protocol::ThreadOrganization::{Active, Settled};
+                    let current = &t.meta.fields["organization"];
+                    if !((state == Settled && current.is_null())
+                        || (state == Active && current["type"] == "settled"))
+                    {
+                        return Err("Only active threads can be settled and settled threads reopened on a paired phone.".into());
+                    }
+                }
                 if revision != t.organization_revision {
                     return Err("Thread changed. Review it again.".into());
                 }

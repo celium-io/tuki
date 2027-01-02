@@ -30,9 +30,11 @@ test("keyboard review keeps private notes until the chosen comment is removed", 
   const title = dialog.getByRole("heading", { name: "Review comments" });
   const review = button(page, "Review comments (1)");
   const add = async (text: string) => {
-    await button(page, "Comment on step 1").click();
+    const step = button(page, "Comment on step 1");
+    await step.click();
     await dialog.getByLabel("Comment", { exact: true }).fill(text);
     await button(page, "Add comment").click();
+    await expect(step).toBeFocused();
   };
   await add("Map the ferry.");
   await review.press("Enter");
@@ -103,12 +105,14 @@ test.describe("paired review", () => {
       await expect(phone.getByText("Checklist saved")).toBeVisible();
       await message(desktop).fill("Keep this draft.");
       await expect(message(phone)).toHaveValue("Keep this draft.");
-      await button(phone, "Comment on step 1").tap();
+      const step = button(phone, "Comment on step 1");
+      await step.tap();
       await phone
         .getByRole("dialog")
         .getByLabel("Comment", { exact: true })
         .fill("Check both builds.");
       await button(phone, "Add comment").tap();
+      await expect(step).toBeFocused();
       await button(phone, "Review comments (1)").press("Enter");
       await expect(phone.getByRole("heading", { name: "Review comments" })).toBeFocused();
       await phone.keyboard.press("Enter");
@@ -580,7 +584,8 @@ test("plan feedback keeps the entire paste and corrects the batch before sending
   await button(page, "Comment on step 1").click();
   await field.fill("Include the park.");
   await button(page, "Add comment").click();
-  await button(page, "Comment on step 2").click();
+  const step = button(page, "Comment on step 2");
+  await step.click();
   const paste = "東京駅で集合。".repeat(1550);
   await field.fill(paste);
   await field.press("Control+Enter");
@@ -595,6 +600,7 @@ test("plan feedback keeps the entire paste and corrects the batch before sending
   await expect(dialog.getByRole("alert")).toContainText("1 byte");
   await field.fill(fits);
   await field.press("Control+Enter");
+  await expect(step).toBeFocused();
   await button(page, "Review comments (2)").press("Enter");
   const title = dialog.getByRole("heading", { name: "Review comments" });
   await expect(title).toBeFocused();

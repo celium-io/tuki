@@ -318,7 +318,12 @@ test("Thread details recover from damaged tabs in Electron and narrow web", asyn
     await expect(details.getByText("Status", { exact: true })).toBeVisible();
     await expect(details.getByText("No linked pull requests or issues.")).toBeVisible();
     expect(await details.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const hint = page.getByRole("tooltip");
+    await expect(hint).toHaveText("Thread details");
     await tab.press("Escape");
+    await expect(hint).toHaveCount(0);
+    await expect(tab).toBeFocused();
+    await page.keyboard.press("Escape");
     await expect(open).toBeFocused();
     await open.click();
     const draft = page === desktop ? "Desktop side draft" : "Web side draft";

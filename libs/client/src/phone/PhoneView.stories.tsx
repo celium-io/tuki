@@ -1,3 +1,6 @@
+import { ThreadViews } from "../app/ThreadViews";
+import { ThreadUndo } from "../app/ThreadDialog";
+import { SwipeSettle } from "./SwipeSettle";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { expect, fn, waitFor, within } from "storybook/test";
@@ -408,6 +411,10 @@ export const EmptyThreadOptions = meta.story({
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(reader).toHaveFocus());
     await expect(canvas.getByRole("button", { name: "Disconnect this device" })).toBeEnabled();
+    for (const label of [canvas.getByText(/Show each paragraph/), canvas.getByText(origin)]) {
+      await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+      await expect(label.scrollHeight).toBeLessThanOrEqual(label.clientHeight);
+    }
     await expect(share).not.toHaveBeenCalled();
   },
 });
@@ -580,6 +587,44 @@ export const LinkedComputers = meta.story({
   },
 });
 
+export const SettleControls = meta.story({
+  beforeEach() {
+    useChats.setState({
+      threadUndo: { id: "undo", threadId: thread.id, title: thread.title, message: "Settled" },
+    });
+  },
+  render: () => {
+    const [selected, setSelected] = useState<"snoozed" | "settled">();
+    return (
+      <div className="phone-directory">
+        <div className="phone-list">
+          <div className="phone-threads">
+            <SwipeSettle settle={() => setSelected("settled")}>
+              <button onClick={() => setSelected(undefined)}>Creek repairs</button>
+            </SwipeSettle>
+          </div>
+        </div>
+        <ThreadUndo />
+        <ThreadViews
+          snoozed={2}
+          settled={3}
+          selected={selected}
+          toggle={(v) => setSelected(v === selected ? undefined : v)}
+        />
+      </div>
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const settled = canvas.getByRole("button", { name: "Settled" });
+    await userEvent.click(settled);
+    await expect(settled).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(canvas.getByRole("button", { name: "Creek repairs" }));
+    await expect(settled).toHaveAttribute("aria-pressed", "false");
+    await expect(canvas.getByRole("status")).toHaveTextContent(thread.title);
+    await expect(canvas.getByRole("button", { name: "Undo" })).toBeEnabled();
+  },
+});
+
 export const OrganizedThreads = meta.story({
   render: () => <Phone origin={origin} forget={forget} />,
   beforeEach() {
@@ -612,14 +657,17 @@ export const OrganizedThreads = meta.story({
     await expect(rows.querySelector(".phone-threads button")).toHaveTextContent("Creek repairs");
     await expect(rows.querySelector(".phone-threads time")).toBeVisible();
     await expect(rows.querySelector(".phone-threads [aria-label=Unread]")).toBeVisible();
-    await expect(rows.querySelector(".phone-threads time[title^=Wakes]")).toBeVisible();
     await expect(canvas.getByLabelText("Pinned")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Snoozed" }));
+    await expect(rows.querySelector(".phone-threads time[title^=Wakes]")).toBeVisible();
     await expect(
       canvas.getByRole("heading", { name: "Snoozed" }).nextElementSibling,
     ).toHaveTextContent("Review landmarks");
+    await userEvent.click(canvas.getByRole("button", { name: "Settled" }));
     await expect(
       canvas.getByRole("heading", { name: "Settled" }).nextElementSibling,
     ).toHaveTextContent("Check paths");
+    await userEvent.click(canvas.getByRole("button", { name: "Settled" }));
     await expect(request).not.toHaveBeenCalled();
   },
 });

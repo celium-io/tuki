@@ -37,5 +37,7 @@ export async function workspaceWindow(app: ElectronApplication, timeout = 30_000
       { timeout, message: "Waiting for the Tuki workspace renderer" },
     )
     .toBeDefined();
+  const win = await app.browserWindow(page!);
+  expect(await win.evaluate((win) => win.isVisible() || win.isFocused())).toBe(false);
   return page!;
 }

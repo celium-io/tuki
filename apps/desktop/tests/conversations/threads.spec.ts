@@ -115,9 +115,8 @@ test("rename, pin, archive, restore and delete a thread without losing a second 
   await button("Archived").click();
   await expect(button("Archived")).toHaveAttribute("aria-expanded", "true");
   const body = page
-    .locator(".archive-toggle")
-    .filter({ hasText: "Archived" })
-    .locator("+ .disclosure-body");
+    .locator(".archive-section > .disclosure-body")
+    .filter({ has: page.getByRole("navigation", { name: "Archived" }) });
   await expect(body).toHaveCSS("transition-duration", "0.16s");
   await button("Archived").click();
   await button("Archived").click();

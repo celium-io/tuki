@@ -384,8 +384,12 @@ async function checkPromptTools(desktop: Page, web: Page, paired: Page) {
 test("Electron and web share a Rust session, survive reconnect and keep history after restart", async () => {
   test.slow();
   const dir = await mkdtemp(join(tmpdir(), "tuki-shared-"));
-  execFileSync("git", ["init", "-q", "-b", "main", dir]);
-  execFileSync("git", ["-C", dir, "remote", "add", "origin", "git@github.com:example/project.git"]);
+  execFileSync("git", ["init", "-q", "-b", "main", dir], { windowsHide: true });
+  execFileSync(
+    "git",
+    ["-C", dir, "remote", "add", "origin", "git@github.com:example/project.git"],
+    { windowsHide: true },
+  );
   const data = join(dir, "profile");
   const env: Record<string, string> = {
     ...process.env,

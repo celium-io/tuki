@@ -128,9 +128,9 @@ for (const name of [
 }
 
 test("commit draft survives Files and switching threads", async ({ workspace }) => {
-  execFileSync("git", ["init", "-q", "-b", "main", workspace.dir]);
+  execFileSync("git", ["init", "-q", "-b", "main", workspace.dir], { windowsHide: true });
   writeFileSync(join(workspace.dir, "map.txt"), "Trail");
-  execFileSync("git", ["-C", workspace.dir, "add", "map.txt"]);
+  execFileSync("git", ["-C", workspace.dir, "add", "map.txt"], { windowsHide: true });
   const p = await workspace.open(peer);
   await p.setViewportSize({ width: 1024, height: 768 });
   await field(p, "Message").fill("Trail map");
@@ -162,7 +162,8 @@ test("an unstaged commit message can be recovered after another viewer deletes i
   workspace,
   page,
 }) => {
-  const git = (...args: string[]) => execFileSync("git", ["-C", workspace.dir, ...args]);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", workspace.dir, ...args], { windowsHide: true });
   git("init", "-q", "-b", "main");
   writeFileSync(join(workspace.dir, "map.txt"), "Trail");
   git("add", "map.txt");
@@ -258,15 +259,12 @@ test("HTML source survives preview, Files and a second browser tab", async ({ wo
 
 for (const name of ["Description", "Message", "Line comment"])
   test("GitHub restores " + name, async ({ workspace }) => {
-    execFileSync("git", ["init", "-q", "-b", "main", workspace.dir]);
-    execFileSync("git", [
-      "-C",
-      workspace.dir,
-      "remote",
-      "add",
-      "origin",
-      "git@github.com:example/project.git",
-    ]);
+    execFileSync("git", ["init", "-q", "-b", "main", workspace.dir], { windowsHide: true });
+    execFileSync(
+      "git",
+      ["-C", workspace.dir, "remote", "add", "origin", "git@github.com:example/project.git"],
+      { windowsHide: true },
+    );
     const p = await workspace.open(peer, {
       TUKI_TEST_GH_COMMAND: JSON.stringify([process.execPath, githubPeer, workspace.dir]),
     });

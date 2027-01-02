@@ -11,7 +11,7 @@ let sessionId = "review";
 let active: number | string | undefined;
 let held: number | string | undefined;
 let log: string;
-function say(text: string) {
+function reportProgress(text: string) {
   send({
     method: "session/update",
     params: {
@@ -19,7 +19,7 @@ function say(text: string) {
       update: {
         sessionUpdate: "agent_message_chunk",
         ...(v2 && { messageId: "review-reply" }),
-        content: { type: "text", text },
+        content: { type: "text", text: text + "\n\n" },
       },
     },
   });
@@ -80,10 +80,9 @@ for await (const line of createInterface({ input: process.stdin })) {
           update: { sessionUpdate: "state_update", state: "running" },
         },
       });
-      say("Review in progress");
-      continue;
     }
-    say("Review in progress");
+    reportProgress("Review in progress");
+    if (v2) continue;
     if (mode?.startsWith("--v1-approval") && params.prompt[0].text === "Review tests")
       send({
         id: "review-permission",
@@ -182,7 +181,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           });
         }
       }
-      say("Review now covers " + text);
+      reportProgress("Review now covers " + text);
     }
   } else if (method === "session/cancel") {
     appendFileSync(log!, JSON.stringify({ method, params }) + "\n");

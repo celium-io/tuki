@@ -743,7 +743,7 @@ test("phone reviews a read-only diff, sends the remaining attachment and disconn
   context,
 }) => {
   const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: workspace.dir, encoding: "utf8" });
+    execFileSync("git", args, { windowsHide: true, cwd: workspace.dir, encoding: "utf8" });
   git("init", "-q");
   const file = join(workspace.dir, "notes.md");
   await writeFile(file, "Old route\n");

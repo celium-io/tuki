@@ -123,6 +123,9 @@ const required = new Set([
   "preferences-settings--project-display-pending",
   "preferences-settings--project-display-saved",
   "preferences-settings--saved-palette",
+  "preferences-settings--streaming-tokens",
+  "preferences-settings--streaming-messages",
+  "preferences-settings--streaming-save-failed",
   "preferences-settings--search-settings",
   "preferences-settings--thread-profiler",
   "preferences-usage--missing-reports",
@@ -1101,6 +1104,7 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-phone--watch-pending":
       return expect(page.getByRole("button", { name: /Watch and widgets/ })).toBeDisabled();
     case "workspace-phone--speaking":
+      await expect(button("Paragraphs")).toHaveAttribute("aria-pressed", "true");
       return expect(button("Stop reading")).toBeEnabled();
     case "workspace-phone--watch-failure":
       return expect(alert).toContainText("Could not update watch access");
@@ -1134,6 +1138,13 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(alert).toContainText("Could not update dictation");
     case "preferences-dictation--read-failed":
       return expect(alert).toContainText("Could not read dictation settings");
+    case "preferences-settings--streaming-tokens":
+      return expect(button("Tokens")).toHaveAttribute("aria-pressed", "true");
+    case "preferences-settings--streaming-messages":
+      return expect(button("Messages")).toHaveAttribute("aria-pressed", "true");
+    case "preferences-settings--streaming-save-failed":
+      await expect(button("Paragraphs")).toHaveAttribute("aria-pressed", "true");
+      return expect(alert).toContainText("Could not save streaming mode");
     case "preferences-settings--notifications-pending":
       await expect(button("Off")).toBeDisabled();
       await expect(button("Needs attention")).toBeDisabled();

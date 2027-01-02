@@ -114,7 +114,7 @@ test("separate suggestion launches keep their source and receipt across viewers 
   const repository = realpathSync(repo.path);
   await primary.request({ type: "addRoot", root: repository });
   const git = (...args: string[]) =>
-    execFileSync("git", ["-C", repository, ...args], { encoding: "utf8" });
+    execFileSync("git", ["-C", repository, ...args], { encoding: "utf8", windowsHide: true });
   git("init", "-q");
   git(
     "-c",

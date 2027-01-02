@@ -658,8 +658,48 @@ kbd {
 .sidebar-foot .archive-empty {
   margin-left: auto;
 }
-.archive-toggle span {
+.archive-section {
+  padding-block: 0;
+}
+.thread-views {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  container-type: inline-size;
+}
+.thread-views .archive-toggle {
+  font-size: 12px;
+  white-space: nowrap;
+  gap: 4px;
+  min-height: 26px;
+  min-width: 0;
+  width: auto;
+  padding: 0 5px;
+  justify-content: center;
+}
+.thread-views .archive-toggle:is([aria-pressed="true"], [aria-expanded="true"]) {
+  color: var(--fg);
+  font-weight: 650;
+  background: var(--hover);
+}
+.thread-views .archive-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+.thread-views .archive-button {
   margin-left: auto;
+}
+.archive-toggle [data-count]::after {
+  content: attr(data-count);
+}
+@container (max-width:215px) {
+  .thread-views .archive-toggle:not(.archive-button) span {
+    display: none;
+  }
+}
+.archive-toggle small,
+.archive-button span {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -676,7 +716,6 @@ kbd {
   min-height: 0;
   overflow: clip;
 }
-.archive-toggle svg:last-child,
 .project button svg:first-child,
 .command-group svg:last-child,
 .tool summary > svg {
@@ -702,9 +741,6 @@ kbd {
       transition: none;
     }
   }
-}
-.archive-toggle[aria-expanded="false"] svg:last-child {
-  transform: rotate(-90deg);
 }
 .archive-section .project-list {
   max-height: 30vh;
@@ -980,6 +1016,38 @@ kbd {
 }
 .thread-line[data-active="true"] svg:first-child {
   color: var(--accent);
+}
+.settle-progress {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--raised);
+  padding: 5px 10px;
+  z-index: 10;
+  border-radius: var(--control-radius);
+  pointer-events: none;
+}
+.thread-line .thread-settle {
+  position: absolute;
+  right: 28px;
+  height: 25px;
+  width: 25px;
+  background: var(--hover);
+  color: var(--muted);
+}
+.thread-line .thread-settle svg {
+  width: 15px;
+  height: 15px;
+}
+.thread-line:not(:hover, :focus-within) .thread-settle {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (hover: none), (pointer: coarse) {
+  .thread-line .thread-settle {
+    display: none;
+  }
 }
 .thread-line .thread-more {
   position: absolute;
