@@ -273,13 +273,28 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
       cancel();
     };
   }, [selected, onNavigate, cancel]);
+  // A delayed unwatch can briefly unmount the editor after a fast return.
+  // Restore only the same visible chat and never take focus from another control.
+  const detached = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (detached.current !== watching && detached.current !== other) detached.current = undefined;
+  }, [watching, other]);
   const focusSidePrompt = useCallback((input: HTMLTextAreaElement | null) => {
+    if (!input) return;
+    const id = input.dataset.thread;
     const target = focusing.current;
-    if (!input || !target || target.id !== input.dataset.thread) return;
-    focusing.current = null;
-    if (!target.intent.signal.aborted && !document.activeElement?.matches(".panel-tab"))
+    if (target && target.id === id) {
+      focusing.current = null;
+      if (!target.intent.signal.aborted && !document.activeElement?.matches(".panel-tab"))
+        input.focus();
+      target.intent.abort();
+    } else if (id && detached.current === id && document.activeElement === document.body) {
       input.focus();
-    target.intent.abort();
+    }
+    if (detached.current === id) detached.current = undefined;
+    return () => {
+      if (document.activeElement === input) detached.current = id;
+    };
   }, []);
   const blankSource = edits.sources.has(null);
   const { readBlank } = edits;
