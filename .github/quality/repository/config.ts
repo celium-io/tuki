@@ -56,6 +56,7 @@ export interface Job {
   needs: string | string[];
   strategy: {
     "fail-fast": string | boolean;
+    "max-parallel"?: string;
     matrix: { site?: string; cases: string; include: string; os?: string[] };
   };
 }

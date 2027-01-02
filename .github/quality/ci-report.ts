@@ -46,11 +46,8 @@ export function stepTimes(job: Job) {
   return { slowest: slowest?.name.slice(0, 72), seconds: slowest?.seconds, cache };
 }
 
-type Merge = { createdAt: string; mergedAt: string };
-export function mergeTimes(merges: Merge[]) {
-  const elapsed = merges
-    .map((m) => Date.parse(m.mergedAt) - Date.parse(m.createdAt))
-    .sort((a, b) => a - b);
+function latency(elapsed: number[], budget: number) {
+  elapsed.sort((a, b) => a - b);
   if (elapsed.some((ms) => !Number.isFinite(ms) || ms < 0)) throw Error("Invalid merge timestamps");
   const percentile = (fraction: number) =>
     elapsed.length
@@ -60,8 +57,28 @@ export function mergeTimes(merges: Merge[]) {
     sample: elapsed.length,
     median: percentile(0.5),
     p95: percentile(0.95),
-    under30: elapsed.filter((ms) => ms < 1800000).length,
+    under: elapsed.filter((ms) => ms < budget * 60000).length,
   };
+}
+
+type Merge = { createdAt: string; mergedAt: string };
+export function mergeTimes(merges: Merge[]) {
+  const { under, ...stats } = latency(
+    merges.map((m) => Date.parse(m.mergedAt) - Date.parse(m.createdAt)),
+    30,
+  );
+  return { ...stats, under30: under };
+}
+
+type Run = { event: string; conclusion: string; created_at: string; updated_at: string };
+export function verificationTimes(runs: Run[]) {
+  const groups = runs.filter((run) => run.event === "merge_group");
+  const successful = groups.filter((run) => run.conclusion === "success");
+  const { under, ...stats } = latency(
+    successful.map((run) => Date.parse(run.updated_at) - Date.parse(run.created_at)),
+    15,
+  );
+  return { ...stats, under15: under, unsuccessful: groups.length - successful.length };
 }
 
 const minutes = (ms: number) => Math.round(ms / 6000) / 10;
@@ -123,6 +140,7 @@ if (import.meta.main) {
     mergeTimes(data.repository.pullRequests.nodes),
   );
   const { workflow_runs } = get("workflows/quality.yml/runs?status=completed&per_page=20");
+  console.log("Successful merge group minutes", verificationTimes(workflow_runs));
   const rows = [];
   for (const run of workflow_runs) {
     const jobs: Job[] = [];

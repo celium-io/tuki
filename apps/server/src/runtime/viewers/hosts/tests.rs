@@ -36,6 +36,7 @@ fn thread(title: &str) -> HostThread {
         unread: false,
         busy: false,
         waiting: false,
+        failed: None,
     }
 }
 
@@ -196,6 +197,16 @@ fn applying_changes_always_reproduces_the_other_list() {
             assert_eq!(&copy, next);
         }
     }
+}
+
+#[test]
+fn older_host_rows_omit_the_failure_flag() {
+    let mut row = thread("Map");
+    let old = json!(row);
+    assert!(old.get("failed").is_none());
+    assert_eq!(serde_json::from_value::<HostThread>(old).unwrap(), row);
+    row.failed = Some(true);
+    assert_eq!(json!(row)["failed"], true);
 }
 
 #[test]

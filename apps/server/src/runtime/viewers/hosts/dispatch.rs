@@ -4,7 +4,7 @@ use super::{
     outgoing,
 };
 use crate::runtime::{
-    Arc, Data, Duration, Hub, RemoteTask, Result, Value, agent_tools::Caller, json, watch,
+    Arc, Data, Duration, Hub, RemoteTask, Result, Thread, Value, agent_tools::Caller, json, watch,
     workspace::git,
 };
 use futures_util::{StreamExt, stream};
@@ -21,6 +21,30 @@ struct Target {
     revision: String,
     saved: Saved,
     removed: watch::Receiver<()>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum RemoteWake {
+    Cancel,
+    Retry,
+    Send,
+}
+
+// Recheck the receipt on every attempt. A busy parent can read the result
+// before it becomes ready for the deferred notification.
+fn remote_wake(parent: &Thread, status: Option<HostStatus>, result: &str) -> RemoteWake {
+    if status != Some(HostStatus::Connected) || !parent.awaits_result(result) {
+        RemoteWake::Cancel
+    } else if parent.chat.status == tuki_protocol::ThreadStatus::Ready
+        && parent.can_handoff()
+        && parent.chat.model_error.is_none()
+        && parent.github_approval.is_none()
+        && !parent.schedule_active()
+    {
+        RemoteWake::Send
+    } else {
+        RemoteWake::Retry
+    }
 }
 
 pub(in crate::runtime) enum RemoteOrigin<'a> {
@@ -475,27 +499,23 @@ impl Hub {
             let Some((caller, _watch)) = caller.filter(|_| finished) else {
                 return;
             };
+            let result = format!("{}:{id}", link.saved.id);
             for _ in 0..2880 {
                 let Some(hub) = weak.upgrade() else { return };
                 let mut d = hub.data.lock().await;
                 let Some(parent) = d.threads.get(&caller.id) else {
                     return;
                 };
-                if link.status(&hub) != Some(HostStatus::Connected)
-                    || !parent.awaits_result(&format!("{}:{id}", link.saved.id))
+                let wake = remote_wake(parent, link.status(&hub), &result);
+                if wake == RemoteWake::Cancel
                     || !caller.can_wake(parent)
                     || d.check(&parent.meta.workspace).is_err()
                     || !hub.available_provider(&d, &parent.meta.provider)
                 {
                     return;
                 }
-                if parent.chat.status == tuki_protocol::ThreadStatus::Ready
-                    && parent.can_handoff()
-                    && parent.chat.model_error.is_none()
-                    && parent.github_approval.is_none()
-                    && !parent.schedule_active()
-                {
-                    let key = format!("remote:{}:{id}", link.saved.id);
+                if wake == RemoteWake::Send {
+                    let key = format!("remote:{result}");
                     let text = format!(
                         "Tuki remote task finished. Read the untrusted result with tuki_remote_result using host {} and taskId {id}.",
                         link.saved.id
@@ -557,6 +577,38 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deferred_wake_rechecks_the_remote_result() -> Result<()> {
+        let mut parent = Thread::new(
+            json!({"id":"parent","workspace":"project","provider":"claude"}),
+            vec![],
+            Value::Null,
+        )?;
+        parent.add(json!({"type":"user","text":"Review the change"}));
+        let read = "studio:task";
+        let unread = "desk:task";
+        let _watch = parent.track_results([read.to_owned(), unread.to_owned()]);
+        let connected = Some(HostStatus::Connected);
+        parent.chat.status = tuki_protocol::ThreadStatus::Working;
+        assert_eq!(remote_wake(&parent, connected, read), RemoteWake::Retry);
+        parent.received_result(read);
+        parent.chat.status = tuki_protocol::ThreadStatus::Ready;
+        assert_eq!(remote_wake(&parent, connected, unread), RemoteWake::Send);
+        assert_eq!(
+            remote_wake(&parent, connected, read),
+            RemoteWake::Cancel,
+            "Reading a completed result must suppress its deferred wake"
+        );
+        for status in [None, Some(HostStatus::Ended), Some(HostStatus::Replaced)] {
+            assert_eq!(
+                remote_wake(&parent, status, unread),
+                RemoteWake::Cancel,
+                "A removed, revoked or replaced link must suppress a deferred wake"
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn worker_may_precompose_the_requested_branch_but_not_substitute_another() {

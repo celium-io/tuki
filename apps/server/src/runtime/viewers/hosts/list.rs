@@ -120,6 +120,13 @@ impl Hub {
             .filter(|(_, thread)| thread.composer.is_none())
             .map(|(id, thread)| {
                 let fields = &thread.meta.fields;
+                let busy = thread.busy_including_scheduled_work();
+                let waiting = thread.needs_attention(true);
+                let failed = !busy
+                    && !waiting
+                    && fields["organization"].is_null()
+                    && fields["quotaPause"]["scheduled"] != true
+                    && (fields["turnFailed"] == true || !fields["agentFailure"].is_null());
                 let summary = HostThread {
                     workspace: thread.meta.workspace.clone(),
                     provider: thread.meta.provider.clone(),
@@ -131,8 +138,9 @@ impl Hub {
                     pinned: fields["pinned"] == true,
                     archived: fields["archived"] == true,
                     unread: fields["unread"] == true,
-                    busy: thread.busy_including_scheduled_work(),
-                    waiting: thread.needs_attention(true),
+                    busy,
+                    waiting,
+                    failed: failed.then_some(true),
                 };
                 (id.clone(), summary)
             })

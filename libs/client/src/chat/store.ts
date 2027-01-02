@@ -575,8 +575,6 @@ export const chatActions = perHost((host: Host) => {
     );
   const removeImage = (threadId: string, id: string) =>
     action(threadId, { type: "removeImage", id });
-  const steer = (thread: Thread, turnId: string, text: string) =>
-    requestAction(thread, { type: "steer", turnId, text });
   const rewindThread = (thread: Thread, cursorId: string) =>
     action(thread, { type: "rewindThread", cursorId });
   const listSessions = (threadId: string, cursor: string | null = null, listingId?: string) =>
@@ -772,7 +770,6 @@ export const chatActions = perHost((host: Host) => {
       }),
     attachImages,
     removeImage,
-    steer,
     rewindThread,
     messageCheckpoint: (
       thread: Thread,

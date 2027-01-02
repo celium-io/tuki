@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { plan as qualityPlan } from "../plan.ts";
-import { measure, mergeTimes, runnerTotals, stepTimes } from "../ci-report.ts";
+import { measure, mergeTimes, runnerTotals, stepTimes, verificationTimes } from "../ci-report.ts";
 import {
   isParentMoonSetting,
   root,
@@ -773,6 +773,13 @@ test("ordinary PR workers share slots by shard while queue builds and trusted tr
     assert.ok(!Object.hasOwn(jobs[name], "concurrency"));
 });
 
+test("main push matrices leave slots for the queue without throttling merge groups", async () => {
+  const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
+  for (const job of [jobs.groups, jobs["mutation-cases"]]) {
+    assert.equal(job.strategy["max-parallel"], "${{ github.event_name == 'push' && 2 || 20 }}");
+  }
+});
+
 test("workers stop failed PR and merge group runs while main and publication runs finish", async () => {
   const { jobs, permissions } = await readYaml<Workflow>(".github/workflows/quality.yml");
   assert.deepEqual(permissions, { contents: "read" });
@@ -1018,4 +1025,24 @@ test("merge latency counts drafts, slow outliers and exact deadline misses", () 
   }));
   assert.deepEqual(mergeTimes(merges), { sample: 50, median: 25, p95: 48, under30: 29 });
   assert.throws(() => mergeTimes([{ createdAt: "invalid", mergedAt: "" }]), /timestamps/);
+});
+
+test("only successful merge groups count toward the 15 minute target before rounding", () => {
+  const run = (seconds: number, conclusion = "success", event = "merge_group") => ({
+    event,
+    conclusion,
+    created_at: new Date(0).toISOString(),
+    updated_at: new Date(seconds * 1000).toISOString(),
+  });
+  assert.deepEqual(
+    verificationTimes([
+      run(900),
+      run(899),
+      run(1800),
+      run(2, "failure"),
+      run(1, "cancelled"),
+      run(60, "success", "push"),
+    ]),
+    { sample: 3, median: 15, p95: 30, under15: 1, unsuccessful: 2 },
+  );
 });
