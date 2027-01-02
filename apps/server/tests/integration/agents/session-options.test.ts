@@ -1720,6 +1720,35 @@ test("Auto and explicit review stay separate across accounts of the same agent",
     expected: null,
     revision: requiredChat(primary, work).approvalRevision!,
   });
+  // A project setting for another account must not hide this account's server choice.
+  await request({
+    type: "setThreadDefaults",
+    root: null,
+    expected: { approvals: { provider: "codex", value: "plan" } },
+    defaults: { approvals: { provider: second, value: "plan" } },
+  });
+  await request({
+    type: "setThreadDefaults",
+    root,
+    expected: {},
+    defaults: { approvals: { provider: "codex", value: "plan" } },
+  });
+  const scoped = await open(second);
+  await t.waitFor(
+    () => {
+      const chat = requiredChat(primary, scoped);
+      assert.equal(chat.status, "ready");
+      assert.equal(chat.pendingMode, undefined);
+      assert.equal(mode(scoped), "plan");
+    },
+    { timeout: 15000 },
+  );
+  await request({
+    type: "setThreadDefaults",
+    root: null,
+    expected: { approvals: { provider: second, value: "plan" } },
+    defaults: {},
+  });
   await restartAfter(0, options);
   assert.equal(primary.views[0].preferences.accessDefaults[second]?.value, "agent");
   assert.equal(primary.views[0].preferences.accessDefaults.codex?.value, "plan");

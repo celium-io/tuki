@@ -154,6 +154,7 @@ impl Thread {
             self.chat.paused = paused;
             return Err(error);
         }
+        self.continue_initial_access();
         Ok(())
     }
 }

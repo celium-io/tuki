@@ -363,6 +363,7 @@ impl Data {
     // Only explicit viewer creation applies these defaults. Reopening a saved
     // thread, handing off and starting unattended work never restore a grant.
     pub(super) fn apply_new_chat_access(&mut self, id: &str) -> Result<()> {
+        self.prepare_host_mode(id)?;
         let browser = self.preferences["defaultBrowserAccess"] == true;
         let workspace = self.preferences["defaultWorkspaceTools"] == true;
         let chat = &mut self.thread(id)?.chat;
@@ -683,12 +684,26 @@ impl Data {
     }
 
     pub(super) fn draft_preference(&self, root: &str, key: &str) -> &Value {
+        self.matching_draft_preference(root, key, |_| true)
+    }
+
+    pub(super) fn draft_approval(&self, root: &str, provider: &str) -> &Value {
+        self.matching_draft_preference(root, "approvals", |choice| choice["provider"] == provider)
+    }
+
+    fn matching_draft_preference(
+        &self,
+        root: &str,
+        key: &str,
+        matches: impl Fn(&Value) -> bool,
+    ) -> &Value {
         let settings = &self.preferences["threadDefaults"];
         let primary = self.primary_folder(root).map(|f| f.root.as_str());
         [Some(root), primary, Some("")]
             .into_iter()
             .flatten()
-            .find_map(|scope| settings[scope].get(key))
+            .filter_map(|scope| settings[scope].get(key))
+            .find(|choice| matches(choice))
             .unwrap_or(&Value::Null)
     }
 

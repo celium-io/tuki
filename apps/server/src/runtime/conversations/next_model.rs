@@ -26,12 +26,27 @@ impl Thread {
                 .any(|k| self.meta.fields[*k].is_string())
     }
 
+    pub(super) fn awaiting_initial_access(&self) -> bool {
+        self.chat.auto_access.is_some()
+            || (!self.chat.defaults_ready && self.meta.fields["initialMode"].is_string())
+    }
+
     pub(in crate::runtime) fn checking_defaults(&self) -> bool {
         self.requested_model.is_some() && self.meta.fields["initialModel"].is_string()
             || self.has_initial_options()
                 && (!self.chat.defaults_ready
                     || self.chat.pending_settings != 0
                     || self.chat.default_error.is_some())
+    }
+
+    // A paused model selection gets no new settings event on queue edits or resume.
+    pub(super) fn continue_initial_access(&mut self) {
+        if self.awaiting_initial_access()
+            && self.chat.configured
+            && self.chat.default_error.is_none()
+        {
+            self.apply_initial_options(None);
+        }
     }
 
     // The model reply replaces the option list. Only then can we discover
@@ -41,6 +56,14 @@ impl Thread {
             || self.chat.pending_settings != 0
             || self.chat.model_error.is_some()
             || self.requested_model.is_some()
+        {
+            return;
+        }
+        // A reviewed suggestion can already have its first prompt bound to a model.
+        // Choose it before looking up access in the replacement options.
+        if self.awaiting_initial_access()
+            && self.front_needs_model()
+            && (self.chat.paused || !self.prepare_queued_model())
         {
             return;
         }

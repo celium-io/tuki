@@ -54,7 +54,7 @@ impl Thread {
     ) -> Result<()> {
         if self.chat.status != ThreadStatus::Ready
             || self.workflow_turn_end.is_some()
-            || self.chat.auto_access.is_some()
+            || self.awaiting_initial_access()
         {
             return Ok(());
         }

@@ -418,12 +418,15 @@ impl Thread {
                 {
                     self.chat.pending_mode = None;
                 }
-                let waiting_for_access = self.chat.auto_access.is_some();
+                let waiting_for_access = self.awaiting_initial_access();
                 self.apply_initial_options(confirmed_config.as_deref());
-                if waiting_for_access && self.chat.auto_access.is_none() {
+                if waiting_for_access && !self.awaiting_initial_access() {
                     self.drain_queue(true)?;
                 }
                 if self.chat.default_error.is_some() {
+                    if !self.outbox.queue.is_empty() {
+                        self.chat.paused = true;
+                    }
                     self.chat.fields["defaultRevision"] = json!(uuid());
                 }
             }

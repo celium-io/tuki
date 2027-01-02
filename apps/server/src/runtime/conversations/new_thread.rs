@@ -270,7 +270,6 @@ impl Hub {
     ) -> Result<()> {
         if top_level && v.role.phone().is_none() {
             d.apply_new_chat_access(&v.selected)?;
-            d.prepare_host_mode(&v.selected)?;
         }
         if self.available_provider(d, &d.threads[&v.selected].meta.provider) {
             d.thread(&v.selected)?.prepare_new(self)?;
@@ -283,11 +282,11 @@ impl Data {
     pub(in crate::runtime) fn prepare_host_mode(&mut self, id: &str) -> Result<()> {
         let t = &self.threads[id];
         // Another viewer can start the launch thread before the first owner arrives.
-        if !t.fresh_agent() || !t.meta.fields["setup"].is_null() {
+        if !t.unstarted_agent() || !t.meta.fields["setup"].is_null() {
             return Ok(());
         }
-        let scoped = self.draft_preference(&t.meta.workspace, "approvals");
-        if t.meta.fields["initialMode"].is_null() && scoped["provider"] == t.meta.provider {
+        let scoped = self.draft_approval(&t.meta.workspace, &t.meta.provider);
+        if t.meta.fields["initialMode"].is_null() && !scoped.is_null() {
             let value = scoped["value"].clone();
             self.thread(id)?.meta.fields["initialMode"] = value;
         }

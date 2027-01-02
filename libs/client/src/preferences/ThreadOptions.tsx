@@ -31,11 +31,17 @@ export function ThreadOptions({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [reset, setReset] = useState(0);
+  function inheritedFrom(key: keyof ThreadDefaults) {
+    return [project, server].find((scope) =>
+      key === "approvals" ? scope?.approvals?.provider === agent : scope?.[key] !== undefined,
+    );
+  }
   function source(key: keyof ThreadDefaults) {
     if (own[key] !== undefined)
       return !scope ? "Server default" : scope === parent ? "This project" : "This folder";
-    if (project?.[key] !== undefined) return "Inherited from project";
-    if (server?.[key] !== undefined) return "Inherited from server";
+    const inherited = inheritedFrom(key);
+    if (inherited)
+      return inherited === project ? "Inherited from project" : "Inherited from server";
     return key === "effort" ? "Agent default" : "Tuki default";
   }
   async function save(patch: ThreadDefaults) {
@@ -57,8 +63,9 @@ export function ThreadOptions({
   }
   function picker(key: "effort" | "approvals", label: string, option?: ConfigOption) {
     const saved = own[key];
-    const inherited = project?.[key] ?? server?.[key];
-    const selected = saved ?? inherited;
+    const inherited = inheritedFrom(key)?.[key];
+    const otherAccount = key === "approvals" && saved && saved.provider !== agent;
+    const selected = otherAccount ? inherited : (saved ?? inherited);
     const unavailable =
       selected &&
       (agent !== selected.provider ||
@@ -69,6 +76,16 @@ export function ThreadOptions({
           <label htmlFor={"new-" + key}>{label}</label>
           <div id={"new-" + key + "-description"}>
             <small>{source(key)}</small>
+            {otherAccount && (
+              <small>
+                Saved for another account.{" "}
+                {inherited
+                  ? "Inherited mode · " +
+                    (option?.choices.find((c) => c.id === inherited.value)?.name ??
+                      savedAccessName(inherited.value))
+                  : "This account uses its default."}
+              </small>
+            )}
             {key === "approvals" && access && !selected && (
               <small>
                 Account default ·{" "}
