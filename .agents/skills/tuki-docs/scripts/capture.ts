@@ -793,7 +793,8 @@ const fixtures: Record<string, Fixture> = {
   },
   steering: {
     story: "workspace-client--steer-current-turn",
-    crop: ".dialog.steering",
+    crop: ".composer",
+    margin: 6,
     width: 690,
   },
   checks: {

@@ -391,6 +391,7 @@
   opacity: 1;
 }
 .compose-tools .stop {
+  margin-left: 5px;
   color: var(--accent);
   background: var(--soft-pink);
 }
@@ -2127,10 +2128,6 @@ small + .model-score,
     width: 18px;
     height: 18px;
   }
-  .steering .queue-edit textarea {
-    font-size: 16px;
-  }
-  .steering .soft-btn,
   .compose-tools .text-action,
   .model-search,
   .approval button,
