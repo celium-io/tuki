@@ -81,6 +81,38 @@ for (const scenario of ["reply", "list", "dismiss"] as const) {
   });
 }
 
+test("a saved zoom applies to new pages without changing another tab", async ({
+  desktop: { page, button },
+}) => {
+  await using site = createServer((req, res) =>
+    res.end(req.url === "/first" ? "<title>First garden</title>" : "<title>Next garden</title>"),
+  );
+  site.listen(0, "127.0.0.1");
+  await once(site, "listening");
+  const origin = "http://127.0.0.1:" + (site.address() as import("node:net").AddressInfo).port;
+  const address = page.getByLabel("Browser address");
+  const reset = page.getByTitle("Reset zoom");
+  async function open(path: string) {
+    await page.keyboard.press("Control+t");
+    await expect(address).toHaveValue("");
+    await address.fill(origin + path);
+    await address.press("Enter");
+    await expect(button("Page zoom")).toBeVisible();
+    if ((await button("Page zoom").getAttribute("aria-pressed")) !== "true")
+      await button("Page zoom").click();
+  }
+  await open("/first");
+  await button("Zoom in").click();
+  await button("Make default").click();
+  await expect(button("Default")).toBeDisabled();
+  await reset.click();
+  await expect(reset).toHaveText("100%");
+  await open("/second");
+  await expect(reset).toHaveText("110%");
+  await page.getByRole("tab", { name: "First garden", exact: true }).click();
+  await expect(reset).toHaveText("100%");
+});
+
 test("fit includes the clipped left edge and stays local to a tab", async ({
   desktop: { page, app, button },
 }) => {
