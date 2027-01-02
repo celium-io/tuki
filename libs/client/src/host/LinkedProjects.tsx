@@ -28,8 +28,9 @@ function projectGroups(host: LinkedHost, search: string) {
   const folders = new Map(host.projects.map((p) => [p.root, p.id ?? ""]));
   const groups = new Map<string, { title: string; rows: [string, HostThread, string][] }>();
   for (const project of host.projects)
-    if (project.primary && project.id)
+    if (project.primary && project.id && !project.snoozed)
       groups.set(project.id, { title: label(project.root), rows: [] });
+  const sleeping = new Set(host.projects.filter((p) => p.snoozed).map((p) => p.root));
   const labels = sideChatLabels(host.threads);
   const query = search.trim().toLowerCase();
   const threads: Record<string, HostThread & { id: string }> = Object.fromEntries(
@@ -42,6 +43,14 @@ function projectGroups(host: LinkedHost, search: string) {
   for (const thread of Object.values(threads)) {
     if (sideChatParent(threads, thread)) continue;
     const { id, title } = thread;
+    if (
+      !query &&
+      sleeping.has(thread.workspace) &&
+      !thread.waiting &&
+      !thread.failed &&
+      !children.get(id)?.some((t) => t.waiting || t.failed)
+    )
+      continue;
     const key = folders.get(thread.workspace) ?? thread.workspace;
     const project = key ? label(thread.workspace) : "No Project";
     const group = groups.get(key) ?? { title: project, rows: [] };
@@ -201,6 +210,7 @@ const HostProjects = memo(function HostProjects({
 function HomeProjects({ home, name, search }: { home: Host; name: string; search: string }) {
   const threads = useStore(home.chats, (s) => s.threads);
   const folders = useStore(home.chats, (s) => s.projectFolders);
+  const snoozes = useStore(home.chats, (s) => s.projectSnoozes);
   const titles = useStore(home.preferences, (s) => s.projectTitles);
   const host: LinkedHost = {
     name,
@@ -212,6 +222,7 @@ function HomeProjects({ home, name, search }: { home: Host; name: string; search
       name,
       primary,
       title: titles[root],
+      snoozed: id ? snoozes?.[id]?.type === "snoozed" : false,
     })),
     threads: new Map(
       Object.entries(threads)

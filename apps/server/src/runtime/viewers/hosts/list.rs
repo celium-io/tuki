@@ -106,6 +106,11 @@ impl Hub {
             .1
             .into_iter()
             .map(|folder| HostProject {
+                snoozed: folder
+                    .id
+                    .as_ref()
+                    .is_some_and(|id| data.preferences["projectSnoozes"][id]["type"] == "snoozed")
+                    .then_some(true),
                 id: folder.id.clone(),
                 name: folder.name.clone(),
                 root: folder.root.clone(),

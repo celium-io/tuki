@@ -53,6 +53,7 @@ export function threadAlert(
   if (next.waiting) return previous?.waiting ? undefined : "attention";
   if (
     mode === "all" &&
+    !next.quietCompletion &&
     next.completedTurn &&
     next.completedTurn !== previous?.completedTurn &&
     next.organization?.type !== "snoozed"

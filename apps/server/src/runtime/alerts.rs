@@ -62,7 +62,7 @@ impl Thread {
         })
     }
 
-    pub(super) fn accepts_alert(&self, event: &ThreadAlert) -> bool {
+    fn accepts_alert(&self, event: &ThreadAlert) -> bool {
         if self.composer.is_some() || self.meta.fields["archived"] == true {
             return false;
         }
@@ -78,6 +78,13 @@ impl Thread {
 }
 
 impl Data {
+    pub(super) fn accepts_alert(&self, event: &ThreadAlert) -> bool {
+        self.threads.get(&event.thread_id).is_some_and(|t| {
+            t.accepts_alert(event)
+                && (event.kind != AlertKind::Completed || !self.project_snoozed(&t.meta.workspace))
+        })
+    }
+
     // Owner-only reviews, usage limits and generic requests have no agent
     // permission ID. Give each uninterrupted wait one local delivery ID.
     pub(super) fn other_alert(&mut self, id: &str) -> Option<ThreadAlert> {
@@ -137,10 +144,9 @@ impl Data {
             return false;
         }
         row.claimed = true;
-        let thread = &row.event.thread_id;
-        self.threads
-            .get(thread)
-            .is_some_and(|t| t.accepts_alert(&row.event))
+        let event = row.event.clone();
+        let thread = &event.thread_id;
+        self.accepts_alert(&event)
             && !self.visible.iter().any(|(viewer, threads, local)| {
                 *local && viewer.strong_count() > 0 && threads.contains(thread)
             })

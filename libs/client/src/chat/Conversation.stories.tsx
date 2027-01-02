@@ -164,9 +164,10 @@ export const BackgroundApproval = meta.story({
       "aria-disabled",
       "true",
     );
-    await expect(
-      within(document.body).getByRole("menuitem", { name: "Snooze for 1 hour" }),
-    ).toHaveAttribute("aria-disabled", "true");
+    await expect(within(document.body).getByRole("menuitem", { name: "Snooze…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await userEvent.keyboard("{Escape}");
     useChats.setState({
       threads: { demo: thread, other: { ...other, waiting: false, busy: false } },

@@ -75,7 +75,8 @@ import { IconButton } from "./IconButton";
 import { RemoveProject, type ProjectRemoval } from "../projects/RemoveProject";
 import { ProjectResources } from "../projects/ProjectResources";
 import type { Page } from "./Navigation";
-import type { Selection } from "./ThreadDialog";
+import { ProjectSnoozeDialog, type ProjectTarget, type Selection } from "./ThreadDialog";
+import { snoozeOptions } from "./snooze";
 import { useHost } from "../host/host";
 import { preserveNewFocus } from "./focusPrompt";
 import { DeviceNotifications } from "../preferences/DeviceNotifications";
@@ -204,6 +205,7 @@ const ThreadItem = memo(function ThreadItem({
             </small>
           )}
         </span>
+        {t.wokeAt && !t.organization && <small className="wake-label">Woke</small>}
         {t.unread && <i aria-label="Unread" />}
         {t.organization?.type === "snoozed" ? (
           <WakeTime until={t.organization.until} />
@@ -358,6 +360,7 @@ export function organizationActions(
   t: Thread,
   onEdit: SidebarProps["onEdit"],
   disconnected: boolean | undefined,
+  palette = false,
 ) {
   const { actions, add } = actionList();
   if (t.transient) return actions;
@@ -388,29 +391,25 @@ export function organizationActions(
       t.neverSettle ? ShieldCheck : ShieldOff,
       () => void setNeverSettle(t),
     );
-    function snooze(title: string, until: () => number) {
-      add(
-        title,
-        CalendarClock,
-        () => void setOrganization(t, { type: "snoozed", until: until() }).catch(host.report),
-        { disabled: t.waiting },
-      );
-    }
-    for (const hours of [1, 24])
-      snooze(
-        "Snooze for " + (hours === 1 ? "1 hour" : "24 hours"),
-        () => Date.now() + hours * 3600000,
-      );
-    for (const day of ["tomorrow", "next Monday"])
-      snooze("Snooze until " + day + " at 9 AM", () => {
-        const wake = new Date();
-        wake.setDate(wake.getDate() + (day === "tomorrow" ? 1 : 7 - ((wake.getDay() + 6) % 7)));
-        wake.setHours(9, 0, 0, 0);
-        return wake.getTime();
-      });
-    add("Snooze until…", CalendarClock, () => onEdit({ type: "snooze", thread: t }), {
-      disabled: t.waiting,
+    add("Snooze…", CalendarClock, () => onEdit({ type: "snooze", thread: t }), {
+      disabled: t.waiting || disconnected,
     });
+    if (palette)
+      for (const option of snoozeOptions)
+        add(
+          option.command,
+          CalendarClock,
+          () =>
+            void setOrganization(t, { type: "snoozed", until: option.until() }).catch(host.report),
+          { disabled: t.waiting || disconnected },
+        );
+    if (t.wokeAt && !t.organization)
+      add(
+        "Dismiss Woke",
+        CalendarClock,
+        () => void setOrganization(t, { type: "active" }).catch(host.report),
+        { disabled: disconnected },
+      );
     if (hasDraft(t)) add("Discard draft", Trash2, () => onEdit({ type: "discard", thread: t }));
   }
   add(
@@ -707,6 +706,8 @@ export const Sidebar = memo(function Sidebar({
   const projectFocus = useMenuFocus();
   const [removal, setRemoval] = useState<ProjectRemoval>();
   const revision = useChats((s) => s.resourceRevision);
+  const snoozes = useChats((s) => s.projectSnoozes);
+  const [snoozing, setSnoozing] = useState<ProjectTarget>();
   const projects = useChats((s) => s.projects);
   const features = useEnabledFeatures();
   const projectLabel = useProjectLabel("distinct");
@@ -805,12 +806,13 @@ export const Sidebar = memo(function Sidebar({
     }
   }
   const emptyArchive = !list.some((t) => t.archived);
+  const asleep = (id: string) => snoozes?.[id]?.type === "snoozed";
   const section = (t: Thread) =>
     t.archived
       ? "archived"
-      : t.waiting || children.get(t.id)?.some(needsAttention)
+      : needsAttention(t) || children.get(t.id)?.some(needsAttention)
         ? "active"
-        : (t.organization?.type ?? "active");
+        : (t.organization?.type ?? (asleep(owners.get(t.workspace) ?? "") ? "snoozed" : "active"));
   const owner = current && sideChatParent(threads, threads[current]);
   const ownerSection = owner && section(owner);
   const project = owner ? (owners.get(owner.workspace) ?? owner.workspace) : "";
@@ -852,7 +854,21 @@ export const Sidebar = memo(function Sidebar({
         )}
         {Array.from(groups, ([id, { root, title, items }]) => {
           const rows = items.filter((t) => section(t) === group);
-          if (grouped && !rows.length) return null;
+          const sleep = snoozes?.[id];
+          const sleeping = sleep?.type === "snoozed";
+          const showSleep = sleeping && group === "snoozed";
+          const gatesWaiting =
+            sleeping && !grouped && waitingWorkflows(projectFlows.get(id) ?? []).length;
+          if (!rows.length && (grouped ? !showSleep : sleeping && !gatesWaiting)) return null;
+          const wakeProject = () =>
+            void host.platform.remote
+              .request({
+                type: "setProjectSnooze",
+                projectId: id,
+                revision: revision!,
+                change: { type: "wake" },
+              })
+              .catch(host.report);
           const key = grouped ? group + ":" + id : id;
           const closed = folded.includes(key);
           const attention =
@@ -902,6 +918,9 @@ export const Sidebar = memo(function Sidebar({
                       <FolderOpen />
                     )}
                     <span dir="auto">{title}</span>
+                    {!grouped && sleep?.type === "woke" && (
+                      <small className="wake-label">Woke</small>
+                    )}
                     {attention > 0 && (
                       <b className="workflow-count" aria-hidden="true">
                         {attention}
@@ -932,6 +951,23 @@ export const Sidebar = memo(function Sidebar({
                           <Plus />
                           New thread
                         </Menu.Item>
+                        {revision && folders && (
+                          <>
+                            {sleep && (
+                              <Menu.Item disabled={disconnected} onSelect={wakeProject}>
+                                <Inbox />
+                                {sleeping ? "Wake now" : "Dismiss Woke"}
+                              </Menu.Item>
+                            )}
+                            <Menu.Item
+                              disabled={disconnected}
+                              onSelect={() => setSnoozing({ id, title, revision })}
+                            >
+                              <CalendarClock />
+                              Snooze project…
+                            </Menu.Item>
+                          </>
+                        )}
                         <FileItems root={root} path="" folder />
                         {folders && active && onActivity && (
                           <Menu.Item onSelect={() => onActivity(active.id)}>
@@ -985,6 +1021,16 @@ export const Sidebar = memo(function Sidebar({
                   <IconButton icon={Plus} title={"New thread in " + title} run={startThread} />
                 )}
               </div>
+              {showSleep && (
+                <div className="project-wake">
+                  <WakeTime until={sleep.until} />
+                  {revision && host.platform.capabilities.manageHost && (
+                    <button disabled={disconnected} onClick={wakeProject}>
+                      Wake now
+                    </button>
+                  )}
+                </div>
+              )}
               {root && unavailable?.has(root) && (
                 <small className="folder-warning" title={root}>
                   <FolderX aria-hidden="true" />
@@ -1041,6 +1087,7 @@ export const Sidebar = memo(function Sidebar({
         else onClose?.();
       }}
     >
+      {snoozing && <ProjectSnoozeDialog project={snoozing} close={() => setSnoozing(undefined)} />}
       {removal && <RemoveProject project={removal} close={() => setRemoval(undefined)} />}
       {resources && groups.has(resources) && (
         <ProjectResources
@@ -1080,7 +1127,14 @@ export const Sidebar = memo(function Sidebar({
       <div className="archive-section">
         {emptyArchive && expanded === "archived" && projectList("archived", "Archived")}
         {sections.map(([group, label, Icon]) => {
-          const count = list.filter((t) => section(t) === group).length;
+          const count =
+            group === "snoozed"
+              ? Array.from(groups).reduce(
+                  (n, [id, { items }]) =>
+                    n + (asleep(id) ? 1 : items.filter((t) => section(t) === "snoozed").length),
+                  0,
+                )
+              : list.filter((t) => section(t) === group).length;
           if (!count) return null;
           return (
             <div key={group}>

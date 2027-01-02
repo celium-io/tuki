@@ -42,6 +42,8 @@ struct Summary {
     never_settle: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     settle_after: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    woke_at: Option<u64>,
     #[serde(default)]
     has_local_turn: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -212,6 +214,8 @@ struct Settings {
     provider: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     removed_projects: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    project_snoozes: BTreeMap<String, tuki_protocol::ProjectSnooze>,
     project_titles: BTreeMap<String, String>,
     project_icons: BTreeMap<String, String>,
     overrides: BTreeMap<String, String>,
@@ -479,7 +483,8 @@ impl Conversation {
         )?;
         let mut summary: Summary = serde_json::from_value(json!(thread.meta))?;
         uuid::Uuid::parse_str(&summary.id)?;
-        if let Some(tuki_protocol::ThreadOrganization::Snoozed { until }) = summary.organization
+        if let Some(tuki_protocol::ThreadOrganization::Snoozed { until: Some(until) }) =
+            summary.organization
             && until > super::history::MAX_WAKE_TIME
         {
             return Err("Invalid thread wake time".into());
@@ -696,6 +701,21 @@ impl Backup {
             return Err("Incomplete workspace".into());
         }
         let mut settings: Settings = serde_json::from_value(self.preferences.take())?;
+        for (id, state) in &settings.project_snoozes {
+            use tuki_protocol::ProjectSnooze::*;
+            let time = match state {
+                Snoozed { until } => *until,
+                Woke { at } => Some(*at),
+            };
+            if time.is_some_and(|at| at > super::history::MAX_WAKE_TIME)
+                || !self
+                    .folders
+                    .iter()
+                    .any(|f| f.primary && f.id.as_ref() == Some(id))
+            {
+                return Err("Invalid project snooze.".into());
+            }
+        }
         if !settings.removed_projects.is_empty() {
             let mut removed: HashSet<_> = settings.removed_projects.iter().collect();
             if removed.len() != settings.removed_projects.len() {

@@ -366,13 +366,7 @@ export const ApprovalActions = meta.story({
     canvas.getByRole("button", { name: /^Needs attention Survey bridge/ }).focus();
     await userEvent.click(canvas.getByRole("button", { name: "Actions for Survey bridge" }));
     const menu = within(await within(document.body).findByRole("menu"));
-    for (const name of [
-      "Settle",
-      "Snooze for 1 hour",
-      "Snooze for 24 hours",
-      "Archive",
-      "Delete",
-    ]) {
+    for (const name of ["Settle", "Snooze…", "Archive", "Delete"]) {
       await expect(menu.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
     }
     await expect(menu.getByRole("menuitem", { name: "Open in right panel" })).not.toHaveAttribute(

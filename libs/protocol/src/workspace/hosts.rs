@@ -309,6 +309,7 @@ pub struct HostThread {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct HostProject {
+    pub snoozed: Option<bool>,
     pub id: Option<String>,
     pub name: String,
     pub root: String,

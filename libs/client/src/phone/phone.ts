@@ -1,3 +1,4 @@
+import { projectActivity } from "../model/activity";
 import { promptPrefix } from "../chat/promptLink";
 import { protect } from "../host/recovery";
 import { codePattern, endpoint, pairingLink, loopback } from "./phoneLink";
@@ -96,7 +97,8 @@ let active = false;
 let navigation: ReturnType<typeof phoneNavigation> | undefined;
 let pendingThread: string | undefined;
 export function phoneThreads() {
-  return localHost.chats.getState().threads;
+  const { threads, projectFolders, projectSnoozes } = localHost.chats.getState();
+  return projectActivity(threads, projectFolders, projectSnoozes);
 }
 export function isPhoneConnected() {
   return active && !localHost.chats.getState().disconnected;

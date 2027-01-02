@@ -800,7 +800,8 @@ function ConnectedWorkspace({
       });
     return actions;
   };
-  const organize = () => organizationActions(host, thread, setSelection, disconnected);
+  const organize = (palette = false) =>
+    organizationActions(host, thread, setSelection, disconnected, palette);
   const canRunActions = manageHost && canCreate && !scratch && !thread.worktreeProposal;
   const onRunProject =
     canRunActions && !host.id && host.platform.capabilities.openLinks
@@ -1306,7 +1307,7 @@ function ConnectedWorkspace({
           actions={workspaceCommands({
             bindings,
             host,
-            threadActions: [...threadActions(), ...organize()],
+            threadActions: [...threadActions(), ...organize(true)],
             agents,
             navigation,
             panel,

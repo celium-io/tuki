@@ -400,6 +400,9 @@ impl Hub {
                     let mut data = hub.data.lock().await;
                     let now = now();
                     hub.resume_due_quotas(&mut data, now).await;
+                    if data.wake_projects(&hub.store, now).await.unwrap_or(false) {
+                        hub.notify();
+                    }
                     if data.wake_threads(&hub.store, now).await.unwrap_or(false) {
                         hub.notify();
                     }
