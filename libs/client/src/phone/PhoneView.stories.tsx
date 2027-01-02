@@ -601,7 +601,7 @@ export const SettleControls = meta.story({
           <div className="phone-threads">
             <SwipeSettle settle={() => setSelected("settled")}>
               <button onClick={() => setSelected(undefined)}>
-                {selected && <ThreadProject icon="TRLS" scratch={false} />}
+                {selected && <ThreadProject icon="TRLS" />}
                 Creek repairs
               </button>
             </SwipeSettle>

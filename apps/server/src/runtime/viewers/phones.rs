@@ -661,6 +661,7 @@ pub(in crate::runtime) fn filter_preferences(preferences: &mut Value) {
                 | "threadLabels"
                 | "projectTitles"
                 | "projectIcons"
+                | "projectAppearances"
                 | "labThreadProfiler"
                 | "fontSize"
                 | "sendKey"

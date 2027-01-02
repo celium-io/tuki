@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { basename } from "node:path";
 import { openThreadActions } from "../fixtures/desktop.ts";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
 import { test } from "../fixtures/scripted-workspace.ts";
@@ -267,6 +268,12 @@ test("a project snooze keeps individual wake choices and exposes only the approv
     await button(phone, "Threads").click();
     await button(phone, "Snoozed").tap();
     await expect(phone.getByText(/Project snoozed/)).toBeVisible();
+    const search = phone.getByRole("searchbox", { name: "Search threads" });
+    await search.fill("No matching project");
+    await expect(phone.getByText(/Project snoozed/)).toHaveCount(0);
+    await search.fill(basename(workspace.dir).toUpperCase());
+    await expect(phone.locator(".project-wake .app-icon")).toBeVisible();
+    await search.clear();
     await expect(button(phone, "Wake now")).toHaveCount(0);
     await snoozed.locator(".project").hover();
     await snoozed.locator(".project-more").click();
@@ -278,6 +285,11 @@ test("a project snooze keeps individual wake choices and exposes only the approv
     await expect(snoozed.locator(".thread-name .thread-project")).toHaveCount(2);
     await expect(snoozed.locator("section .thread-name")).toHaveCount(0);
     await expect(phone.locator(".phone-threads .thread-project")).toHaveCount(2);
+    const color = await snoozed.locator(".project-wake .app-icon").getAttribute("data-color");
+    expect(color).toBeTruthy();
+    const icon = `.thread-project .app-icon[data-color="${color}"]`;
+    await expect(snoozed.locator(".thread-name " + icon)).toHaveCount(2);
+    await expect(phone.locator(".phone-threads " + icon)).toHaveCount(2);
     await expect(projects.getByText("Check signs")).toHaveCount(0);
     const prompt = desktop.getByRole("textbox", { name: "Message", exact: true });
     await prompt.fill("approval");
