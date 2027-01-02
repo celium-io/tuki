@@ -931,6 +931,8 @@ export const NextModel = meta.story({
     await expect(canvas.getByText("Full access")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: /Select model/ })).toBeNull();
     await expect(canvas.getByRole("button", { name: "Queue message" })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Steer" })).toBeNull();
     await expect(await canvas.findByText("river trail", { selector: "strong" })).toBeVisible();
     const tools = canvasElement.querySelector(".compose-tools")!;
     await expect(tools.scrollWidth).toBeLessThanOrEqual(tools.clientWidth);
