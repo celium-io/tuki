@@ -63,7 +63,6 @@ export interface Job {
 export interface Workflow {
   on: {
     release: { types: string[] };
-    schedule: unknown[];
     push: { branches: string[]; paths: string[] };
     pull_request: { branches: string[] };
     merge_group: { branches: string[]; types: string[] };

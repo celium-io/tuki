@@ -35,13 +35,12 @@ test("only a new Quality commit can publish and a fresh attempt gets a new versi
   assert.equal(plan("0.1.0", "15", "1", "20260115"), version);
   assert.equal(plan("0.1.0", "15", "2", "20260115"), version + ".2");
   assert.throws(() => plan("0.1.0\npublish=true", "15", "1", "20260115"));
-  assert.equal(shouldPublish(false, sha, assert.fail), false);
   assert.equal(
-    shouldPublish(true, sha, () => pages),
+    shouldPublish(sha, () => pages),
     false,
   );
   assert.equal(
-    shouldPublish(true, sha, () => JSON.stringify([others])),
+    shouldPublish(sha, () => JSON.stringify([others])),
     true,
   );
 });

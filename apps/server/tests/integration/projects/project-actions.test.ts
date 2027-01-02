@@ -106,17 +106,16 @@ async function outcome(t: TestContext, viewer: RpcClient, id: string) {
 }
 test("a preview never opens an occupied port or hides a failed start", async (t) => {
   const { root } = project(t);
-  const other = createServer((socket) => socket.end());
+  await using other = createServer((socket) => socket.end());
   other.listen(0, "127.0.0.1");
   await once(other, "listening");
-  t.after(() => other.close());
   const address = other.address();
   assert.ok(address && typeof address !== "string");
   const preview = "http://127.0.0.1:" + address.port + "/map";
-  writeFileSync(join(root, "fail.cjs"), "console.log('could not start');process.exitCode=7");
+  const command = "echo 'could not start'; exit 7";
   writeFileSync(
     join(root, "tuki.json"),
-    JSON.stringify({ actions: [{ ...action, preview, command: "node fail.cjs" }] }),
+    JSON.stringify({ actions: [{ ...action, preview, command }] }),
   );
   const { viewer, actions } = await open(root);
   const { revision } = await actions(trust((await actions(inspect)).revision));
@@ -142,7 +141,7 @@ test("a preview never opens an occupied port or hides a failed start", async (t)
 
 test("a preview opens after restarting a server on its recently closed port", async (t) => {
   // The server closes first, leaving a connection in TIME_WAIT on Unix.
-  const previous = createServer((socket) => socket.end("done"));
+  await using previous = createServer((socket) => socket.end("done"));
   previous.listen(0, "127.0.0.1");
   await once(previous, "listening");
   const address = previous.address();

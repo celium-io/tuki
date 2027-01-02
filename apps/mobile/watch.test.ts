@@ -520,17 +520,29 @@ test("a conversation created too late stays empty", async (t) => {
 test("a computer that rejects or predates a request says why", async (t) => {
   const h = harness(t);
   await h.connected();
-  for (const [error, note] of [
-    ["The agent changed. Review this thread and try again.", undefined],
-    ["Invalid phone command.", "Update Tuki on your computer."],
-  ] as const) {
-    const sending = h.ask("send", { text: "Hello" });
-    await tick();
-    h.last().receive({ id: h.last().sent.at(-1)!.id, error });
-    await sending;
-    assert.equal(h.views.at(-1)?.result, "failed");
-    assert.equal(h.views.at(-1)?.note, note ?? error);
-  }
+  const first = h.ask("send", { text: "Peas" });
+  const second = h.ask("send", { text: "Beans" });
+  await tick();
+  assert.deepEqual(
+    h.actions().map((action) => action.text),
+    ["Peas"],
+  );
+  const id = h.last().sent.at(-1)!.id;
+  const error = "The agent changed. Review this thread and try again.";
+  h.last().receive({ id, error });
+  await first;
+  assert.equal(h.views.at(-1)?.result, "failed");
+  assert.equal(h.views.at(-1)?.note, error);
+  await tick();
+  assert.deepEqual(
+    h.actions().map((action) => action.text),
+    ["Peas", "Beans"],
+  );
+  h.last().receive({ id, error: "Late duplicate" });
+  h.last().receive({ id: h.last().sent.at(-1)!.id, error: "Invalid phone command." });
+  await second;
+  assert.equal(h.views.at(-1)?.result, "failed");
+  assert.equal(h.views.at(-1)?.note, "Update Tuki on your computer.");
 });
 
 test("a coded rejection never acknowledges or replays a watch message", async (t) => {

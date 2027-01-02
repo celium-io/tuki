@@ -39,21 +39,17 @@ pub enum HostAction {
 /// Only an invite returns a private one-use invitation. Never derive Debug.
 /// A name comes from the owner or a private address. Sharing requires that
 /// address. If unlinking reports an unreachable host, its grant remains there.
+#[serde_with::skip_serializing_none]
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct HostSettings {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
     pub links: Vec<HostLink>,
     pub grants: Vec<HostGrant>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub invitation: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub unreachable: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub revoked: Option<bool>,
 }
 
@@ -287,6 +283,7 @@ pub enum HostReply {
 /// A thread as another host may see it. Name every field here, so a new thread
 /// field stays on its own host until someone decides to share it. An unnamed
 /// thread uses the first words of its first prompt.
+#[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
@@ -296,9 +293,7 @@ pub struct HostThread {
     pub title: String,
     #[ts(type = "number")]
     pub updated: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization: Option<ThreadOrganization>,
     pub side_chat: bool,
     pub pinned: bool,
@@ -306,46 +301,40 @@ pub struct HostThread {
     pub unread: bool,
     pub busy: bool,
     pub waiting: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<bool>,
 }
 
 /// The ID groups a project with its worktrees. A scratch folder has none.
+#[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct HostProject {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     pub name: String,
     pub root: String,
     pub primary: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
 }
 
 /// A missing section is unchanged. A null thread was removed.
+#[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct HostListPatch {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projects: Option<Vec<HostProject>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threads: Option<BTreeMap<String, Option<HostThread>>>,
 }
 
 /// For a lost connection, seen records the last reply until this host exits.
+#[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct LinkedHostPatch {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<String>,
     pub origin: String,
     pub status: HostStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub seen: Option<u64>,
     #[serde(flatten)]
@@ -354,12 +343,11 @@ pub struct LinkedHostPatch {
 
 /// The first update names every linked host. A null host was unlinked.
 /// The name labels this host's own projects beside the others.
+#[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct HostsPatch {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub execution: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub linked: BTreeMap<String, Option<LinkedHostPatch>>,
 }

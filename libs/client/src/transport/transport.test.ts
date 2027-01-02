@@ -1492,8 +1492,14 @@ test("a late open reply cannot reveal a page that already closed", async () => {
   await next;
   assert.deepEqual(shown, ["third"]);
   assert.equal(client.pendingPage, "third");
+  assert.equal(client.mountedPage, undefined);
+  const unmount = client.onChange(() => {});
+  assert.equal(client.mountedPage, "first");
   publish("first", "third");
   assert.equal(client.state?.activeId, "third");
+  assert.equal(client.mountedPage, "third");
+  unmount();
+  assert.equal(client.mountedPage, undefined);
   stop();
 });
 

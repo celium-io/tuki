@@ -1,10 +1,15 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { zoom } from "./zoom";
-import { browserApi } from "./browser";
-import type { HostWarning, Native } from "@tuki/client/shared/view";
-import type { SpeechActivity } from "@tuki/client/shared/platform";
+import type { HostWarning, InstallProgress, Native } from "@tuki/client/shared/view";
 
 const colorScheme = () => getComputedStyle(document.documentElement).colorScheme;
+
+// Keep the privileged Electron event inside the preload. Each subscription owns its listener.
+function subscribe<Args extends unknown[]>(channel: string, handler: (...args: Args) => void) {
+  const receive = (_event: Electron.IpcRendererEvent, ...args: Args) => handler(...args);
+  ipcRenderer.on(channel, receive);
+  return () => void ipcRenderer.off(channel, receive);
+}
 
 const api: Native = {
   zoom,
@@ -12,13 +17,9 @@ const api: Native = {
   updates: process.argv.includes("--tuki-nightly")
     ? {
         watch(listener) {
-          const receive = (
-            _event: Electron.IpcRendererEvent,
-            value: import("@tuki/client/shared/platform").DesktopUpdate,
-          ) => listener(value);
-          ipcRenderer.on("update:state", receive);
+          const stop = subscribe("update:state", listener);
           void ipcRenderer.invoke("update:watch");
-          return () => void ipcRenderer.removeListener("update:state", receive);
+          return stop;
         },
         run: (action, version) => ipcRenderer.invoke("update:run", action, version),
       }
@@ -28,24 +29,13 @@ const api: Native = {
     badge: (count) => ipcRenderer.send("notifications:badge", count),
     show: (id, kind, context, silent) =>
       ipcRenderer.invoke("notifications:show", id, kind, context, silent),
-    onOpen(handler) {
-      const open = (_event: Electron.IpcRendererEvent, id: Parameters<typeof handler>[0]) =>
-        handler(id);
-      ipcRenderer.on("notifications:open", open);
-      return () => {
-        ipcRenderer.removeListener("notifications:open", open);
-      };
-    },
+    onOpen: (handler) => subscribe("notifications:open", handler),
   },
   backups: {
     onDailyError(handler) {
-      const update = (
-        _event: Electron.IpcRendererEvent,
-        warning?: import("@tuki/client/shared/platform").BackupWarning,
-      ) => handler(warning);
-      ipcRenderer.on("backup:warning", update);
+      const stop = subscribe("backup:warning", handler);
       void ipcRenderer.invoke("backup:watch");
-      return () => void ipcRenderer.removeListener("backup:warning", update);
+      return stop;
     },
     daily: (enabled) => ipcRenderer.invoke("backup:daily", enabled),
     export: () => ipcRenderer.invoke("backup:export"),
@@ -61,13 +51,11 @@ const api: Native = {
           settings: (action) => ipcRenderer.invoke("dictation:settings", action),
           finish: () => ipcRenderer.send("dictation:finish"),
           async start(onActivity, words) {
-            const update = (_event: Electron.IpcRendererEvent, activity: SpeechActivity) =>
-              onActivity?.(activity);
-            ipcRenderer.on("dictation:activity", update);
+            const stop = onActivity && subscribe("dictation:activity", onActivity);
             try {
               return await ipcRenderer.invoke("dictation:start", words);
             } finally {
-              ipcRenderer.removeListener("dictation:activity", update);
+              stop?.();
             }
           },
           cancel: () => ipcRenderer.send("dictation:cancel"),
@@ -75,17 +63,16 @@ const api: Native = {
       : undefined,
   onHostWarning(handler) {
     let initial = true;
-    const update = (_event: Electron.IpcRendererEvent, message?: HostWarning) => {
+    const stop = subscribe("host:warning", (message?: HostWarning) => {
       initial = false;
       handler(message);
-    };
-    ipcRenderer.on("host:warning", update);
+    });
     void ipcRenderer.invoke("host:warning").then((message) => {
       if (initial) handler(message);
     });
     return () => {
       initial = false;
-      ipcRenderer.off("host:warning", update);
+      stop();
     };
   },
   endpoint: () => ipcRenderer.invoke("host:endpoint"),
@@ -95,23 +82,24 @@ const api: Native = {
   detect: () => ipcRenderer.invoke("agents:detect"),
   async install(selection, report) {
     const ticket = crypto.randomUUID();
-    const update = (
-      _: Electron.IpcRendererEvent,
-      id: string,
-      progress: import("@tuki/client/shared/view").InstallProgress,
-    ) => {
+    const stop = subscribe("agents:progress", (id: string, progress: InstallProgress) => {
       if (id === ticket) report?.(progress);
-    };
-    ipcRenderer.on("agents:progress", update);
+    });
     try {
       return await ipcRenderer.invoke("agents:install", selection, colorScheme(), ticket);
     } finally {
-      ipcRenderer.removeListener("agents:progress", update);
+      stop();
     }
   },
   automatic: (installId, enabled) =>
     ipcRenderer.invoke("agents:automatic", installId, enabled, enabled ? colorScheme() : undefined),
-  browser: browserApi,
+  browser: {
+    setBindings: (bindings) => ipcRenderer.send("tuki:bindings", bindings),
+    onWorkspaceShortcut: (handler) => subscribe("tuki:workspace:shortcut", handler),
+    nativeKey: () => ipcRenderer.invoke("browser:native"),
+    layout: (id, bounds) => ipcRenderer.invoke("browser:layout", id, bounds),
+    onShortcut: (handler) => subscribe("tuki:browser:shortcut", handler),
+  },
   exportThread: (content) => ipcRenderer.invoke("thread:export", content),
   localFiles: {
     editors: () => ipcRenderer.invoke("files:editors"),
