@@ -41,7 +41,7 @@ function featureSuites(path: string) {
 
 // Only fixed task names and shard arguments can reach the workflow command.
 type HasTask = (task: string) => boolean;
-function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
+function select(has: HasTask, paths?: string[], reuse = paths !== undefined, journeys: 5 | 7 = 5) {
   const groups = [];
   if (has("root:verify-backend"))
     groups.push({ name: "verify-backend", targets: "root:verify-backend" });
@@ -93,10 +93,10 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
       : paths?.every((path) => path.endsWith(".spec.ts") && path.startsWith("apps/desktop/tests/"))
         ? " --project=desktop"
         : "";
-    for (const shard of [1, 2, 3, 4, 5])
+    for (let shard = 1; shard <= journeys; shard++)
       groups.push({
         name: "verify-e2e-" + shard,
-        targets: "e2e:run -- --shard=" + shard + "/5" + project,
+        targets: "e2e:run -- --shard=" + shard + "/" + journeys + project,
       });
   }
   const server = has("root:coverage-server");
@@ -483,10 +483,10 @@ export function packageAffected(base: string, head: string, cwd: string) {
   }
 }
 
-export function plan(base?: string, head?: string, cwd = process.cwd()) {
+export function plan(base?: string, head?: string, cwd = process.cwd(), journeys: 5 | 7 = 5) {
   function full(reason: string, reuse = false) {
     if (import.meta.main) console.log("Full suite:", reason);
-    return select(() => true, undefined, reuse);
+    return select(() => true, undefined, reuse, journeys);
   }
   if (!base || !head || ![base, head].every((sha) => /^[0-9a-f]{40}$/.test(sha)))
     return full("no verified comparison");
@@ -575,7 +575,7 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
       if (!covered(path, has)) return full("missing required task for " + JSON.stringify(path));
     }
     if (import.meta.main) console.log("Moon affected tasks", tasks);
-    return select(has, paths);
+    return select(has, paths, true, journeys);
   } catch {
     return full("Git or Moon comparison failed");
   }
@@ -610,13 +610,25 @@ export function hostedPlan(env: NodeJS.ProcessEnv) {
       ...all,
       stage: "admission",
       full: false,
-      groups: all.groups.filter((group) => group.name === "verify-static"),
+      groups: all.groups
+        .filter((group) => group.name === "verify-static")
+        .map((group) => ({
+          ...group,
+          targets:
+            "desktop:test client:test web:test mobile:test push-relay:test testing:test e2e:test " +
+            group.targets,
+        })),
       sites: [],
       coverage: "none",
       mutations: [],
     };
   }
-  const selected = plan(env.BASE_SHA, env.GITHUB_SHA);
+  const selected = plan(
+    env.BASE_SHA,
+    env.GITHUB_SHA,
+    process.cwd(),
+    env.GITHUB_EVENT_NAME === "merge_group" ? 7 : 5,
+  );
   const groups = selected.groups.flatMap((group) =>
     group.name === "verify-backend"
       ? [

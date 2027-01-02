@@ -151,12 +151,13 @@ export const TurnedOff = meta.story({
   render: () => <App />,
   decorators: [(Story) => <Story />],
   beforeEach: () => usePreferences.setState({ labHome: false }),
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas }) => {
     await expect(canvas.queryByRole("button", { name: "Home" })).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: /^Inbox/ }));
-    const inbox = within(canvas.getByRole("region", { name: "Needs attention" }));
-    await expect(inbox.getAllByRole("button")).toHaveLength(2);
-    await expect(inbox.getByRole("button", { name: /Approve the river crossing/ })).toBeVisible();
+    const list = within(canvas.getByRole("navigation", { name: "Projects" }));
+    await expect(list.getAllByLabelText("Needs attention")).toHaveLength(2);
+    await expect(
+      list.getByRole("button", { name: /Needs attention Approve the river crossing/ }),
+    ).toBeVisible();
   },
 });
 

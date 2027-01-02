@@ -15,6 +15,7 @@ import type {
   PhoneFailure,
 } from "@tuki/protocol";
 import { PROTOCOL_VERSION } from "@tuki/protocol/constants";
+import type { HostWarning } from "@tuki/client/shared/view";
 
 export function sourceRuntime(repo: string) {
   const binary = process.platform === "win32" ? "tuki-server.exe" : "tuki-server";
@@ -83,7 +84,7 @@ export async function launchServer(
     workspace?: string;
     userDataDir?: string;
     onProgress?: (completed: number, total: number) => void;
-    onWarning?: (message?: string) => void;
+    onWarning?: (warning?: HostWarning) => void;
   } = {
     workspace: process.env.TUKI_WORKSPACE,
   },
@@ -101,7 +102,10 @@ export async function launchServer(
   const token = randomBytes(32).toString("hex");
   const service = join(runtime.web, "host.ts");
   const hasWeb = existsSync(service) && existsSync(join(runtime.web, "dist/index.html"));
+  const address = process.env.TUKI_REMOTE_ORIGIN;
   const configuredPort = process.env.TUKI_REMOTE_PORT;
+  // Only test for intent here. Rust must validate the exact, untrimmed address.
+  const phoneRequested = Boolean(address?.trim() || configuredPort?.trim());
   const external = Number(configuredPort);
   // "auto" is reserved for the private listener behind a numeric public port.
   const validPort = /^\d+$/.test(configuredPort ?? "") && external > 0 && external <= 65535;
@@ -122,8 +126,9 @@ export async function launchServer(
       TUKI_CLIENT_TOKEN: randomBytes(32).toString("hex"),
       TUKI_DATA_DIR: dataDir,
       TUKI_LAUNCHER_PID: hasWeb ? String(process.pid) : undefined,
+      TUKI_REMOTE_ORIGIN: phoneRequested ? address : undefined,
       TUKI_REMOTE_PORT:
-        configuredPort === undefined
+        !phoneRequested || configuredPort === undefined
           ? undefined
           : validPort
             ? hasWeb
@@ -138,21 +143,22 @@ export async function launchServer(
   });
   const phoneErrors: Record<PhoneFailure, string> = {
     invalidOrigin:
-      "Phone access is off. Set TUKI_REMOTE_ORIGIN to an HTTPS origin without a path or trailing slash, then restart Tuki.",
-    invalidPort:
-      "Phone access is off. Set TUKI_REMOTE_PORT to an available port from 1 to 65535 and restart Tuki.",
+      "Use your private HTTPS address without a path or trailing slash, then restart Tuki.",
+    invalidPort: "Choose an available phone port from 1 to 65535, then restart Tuki.",
     portBusy:
       "Phone access is off. Port " +
       external +
       " is unavailable. Free the port or choose another one and restart Tuki.",
     unavailable: "Phone access is off. Check the saved devices and phone port, then restart Tuki.",
   };
-  let phoneError: string | undefined;
-  let warning: string | undefined;
-  const warn = (message?: string) => {
-    warning = message;
-    onWarning?.(message);
+  let phoneError: PhoneFailure | undefined;
+  let warning: HostWarning | undefined;
+  const warn = (next?: HostWarning) => {
+    warning = next;
+    onWarning?.(next);
   };
+  const reportPhone = (reason?: PhoneFailure) =>
+    warn(reason && { kind: "phone", reason, message: phoneErrors[reason] });
   let stopWeb: (() => Promise<void>) | undefined;
   const exited = new Promise<void>((done) => child.once("exit", () => done())).then(() =>
     stopWeb?.(),
@@ -198,7 +204,7 @@ export async function launchServer(
         if (event.event === "startupFailed" && Object.hasOwn(failures, event.reason))
           failure = event.reason;
         if (event.event === "phoneUnavailable" && Object.hasOwn(phoneErrors, event.reason))
-          phoneError = phoneErrors[event.reason];
+          phoneError = event.reason;
         if (
           event.event === "restoring" &&
           Number.isSafeInteger(event.completed) &&
@@ -245,10 +251,17 @@ export async function launchServer(
     const restart = () => {
       if (closing || stopping) return;
       if (++attempts > 3) {
-        warn("Web and phone access are offline. Restart Tuki to try again.");
+        warn({
+          kind: "web",
+          message: "Web and phone access are offline. Restart Tuki to try again.",
+        });
         return;
       }
-      warn("Web and phone access are offline. Reconnecting…");
+      warn({
+        kind: "web",
+        retrying: true,
+        message: "Web and phone access are offline. Reconnecting…",
+      });
       timer = setTimeout(() => void launch(), 500 * 2 ** (attempts - 1));
     };
     const launch = async () => {
@@ -257,7 +270,7 @@ export async function launchServer(
       try {
         const host = await active;
         if (closing || stopping) return;
-        warn(host.phoneUnavailable ? phoneErrors.portBusy : phoneError);
+        reportPhone(host.phoneUnavailable ? "portBusy" : phoneError);
         const since = Date.now();
         void host.closed.then(() => {
           if (Date.now() - since >= 30000) attempts = 0;
@@ -272,7 +285,7 @@ export async function launchServer(
       await exited;
       throw new ProfileError(dataDir, "The server stopped while opening this profile. Try again.");
     }
-  } else warn(phoneError);
+  } else reportPhone(phoneError);
   return {
     ...connectionInfo(dataDir, api, token),
     stop,

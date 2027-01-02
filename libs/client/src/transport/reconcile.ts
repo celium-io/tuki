@@ -169,7 +169,11 @@ export function reconcileViews(
     for (const part of [view, view.side, view.otherSide]) {
       if (!part) continue;
       const previous = !initial ? state.chats[part.selected] : undefined;
-      const chat = patchChat(previous, part);
+      const chat = patchChat(
+        previous,
+        part,
+        (changes.threads ?? state.threads)[part.selected]?.sessionId,
+      );
       if (chat) {
         if (
           previous &&

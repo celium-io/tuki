@@ -12,6 +12,7 @@ import { PatchExcerpt } from "../workspace/PatchExcerpt";
 import { canOpenWebLinks, linkedText, WebLink } from "../WebLink";
 import { webLink } from "../platform/webLink";
 import { revealMatch, type SearchHit } from "./revealMatch";
+import { commandOutcome } from "../model/transcript";
 import {
   ArrowUpRight,
   GitBranch,
@@ -246,23 +247,23 @@ function ToolOutput({ text, label }: { text: string; label?: string }) {
   );
 }
 
-function ToolStatus({ status }: { status: string }) {
+export function ToolStatus({ status }: { status: string }) {
   switch (status) {
     case "completed":
-    case "Exit code 0":
       return <CheckCircle2 className="tool-done" />;
     case "failed":
       return <XCircle className="danger" />;
     case "pending":
       return <Clock />;
     case "cancelled":
+    case "interrupted":
     case "exited":
       return <CircleSlash />;
     case "in_progress":
     case "running":
       return <LoaderCircle className="spin" />;
     default:
-      return status.startsWith("Exit code ") ? <XCircle className="danger" /> : <Wrench />;
+      return <Wrench />;
   }
 }
 
@@ -330,6 +331,7 @@ export function ToolCall({
     entry.type === "tool" ? "hosted" : entry.kind === "terminal" ? "terminal" : "tool",
   );
   const toolStatus = linked && linked.status !== "completed" ? linked.status : undefined;
+  const outcome = commandOutcome(entry.status, entry.type === "work" && entry.kind === "terminal");
   const status =
     entry.status.replaceAll("_", " ") +
     (toolStatus ? " · Tool " + toolStatus.replaceAll("_", " ") : "");
@@ -349,15 +351,13 @@ export function ToolCall({
       <summary>
         <span role="img" aria-label={status} title={status}>
           <ToolStatus
-            status={toolStatus && entry.status === "Exit code 0" ? toolStatus : entry.status}
+            status={toolStatus && outcome === "completed" ? toolStatus : (outcome ?? entry.status)}
           />
         </span>
         <span dir="auto" className="tool-title" title={entry.title}>
           {title}
         </span>
-        {(entry.status === "failed" ||
-          toolStatus === "failed" ||
-          (entry.status.startsWith("Exit code ") && entry.status !== "Exit code 0")) && (
+        {(outcome === "failed" || toolStatus === "failed") && (
           <strong className="danger" aria-hidden="true">
             Failed
           </strong>

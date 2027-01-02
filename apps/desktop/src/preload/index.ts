@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { zoom } from "./zoom";
 import { browserApi } from "./browser";
-import type { Native } from "@tuki/client/shared/view";
+import type { HostWarning, Native } from "@tuki/client/shared/view";
 import type { SpeechActivity } from "@tuki/client/shared/platform";
 
 const colorScheme = () => getComputedStyle(document.documentElement).colorScheme;
@@ -39,7 +39,10 @@ const api: Native = {
   },
   backups: {
     onDailyError(handler) {
-      const update = (_event: Electron.IpcRendererEvent, message?: string) => handler(message);
+      const update = (
+        _event: Electron.IpcRendererEvent,
+        warning?: import("@tuki/client/shared/platform").BackupWarning,
+      ) => handler(warning);
       ipcRenderer.on("backup:warning", update);
       void ipcRenderer.invoke("backup:watch");
       return () => void ipcRenderer.removeListener("backup:warning", update);
@@ -72,7 +75,7 @@ const api: Native = {
       : undefined,
   onHostWarning(handler) {
     let initial = true;
-    const update = (_event: Electron.IpcRendererEvent, message?: string) => {
+    const update = (_event: Electron.IpcRendererEvent, message?: HostWarning) => {
       initial = false;
       handler(message);
     };

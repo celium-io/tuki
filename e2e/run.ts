@@ -61,8 +61,8 @@ export const estimatedSeconds: Readonly<Record<string, number>> = {
   "e2e/workflows/workflow-editor": 53,
 };
 
-export function partitions(files: string[], timed: RegExp) {
-  const bins = Array.from({ length: 5 }, (): string[] => []);
+export function partitions(files: string[], timed: RegExp, count = 5) {
+  const bins = Array.from({ length: count }, (): string[] => []);
   const weight = (path: string) => estimatedSeconds[path.slice(0, -8)] ?? 14;
   for (const serial of [true, false]) {
     const loads = bins.map(() => 0);
@@ -92,8 +92,8 @@ function discover(args: string[]) {
     .map((file) => file.replaceAll("\\", "/"))
     .sort();
 }
-function fileFilter(index: number, files: string[], timed: string) {
-  const selected = partitions(files, new RegExp(timed))[index]!;
+function fileFilter(index: number, count: number, files: string[], timed: string) {
+  const selected = partitions(files, new RegExp(timed), count)[index]!;
   if (!selected.length) throw Error("Empty Playwright shard");
   return (
     String.raw`[/\\](?:` +
@@ -127,9 +127,14 @@ export function playwrightRuns(args: string[], cpus: number, ci: boolean, invent
     "phone-reliability",
     "workflow-editor",
   ].join("|")})\.spec\.ts`;
-  const shard = args.find((arg) => /^--shard=[1-5]\/5$/.test(arg));
+  const shard = args.find((arg) => /^--shard=(?:[1-5]\/5|[1-7]\/7)$/.test(arg));
   if (shard) {
-    const filter = fileFilter(Number(shard.at(-3)) - 1, inventory(args), timed);
+    const filter = fileFilter(
+      Number(shard.at(-3)) - 1,
+      Number(shard.at(-1)),
+      inventory(args),
+      timed,
+    );
     args = [...args.filter((arg) => arg !== shard), filter];
   }
   if (serial) return [args];

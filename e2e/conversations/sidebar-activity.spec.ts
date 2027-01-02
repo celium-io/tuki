@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 
-test("Escape leaves Inbox without stopping the turn and still stops from Message", async ({
+test("Escape in the sidebar without stopping the turn and still stops from Message", async ({
   workspace,
   page: web,
 }) => {
@@ -15,13 +15,8 @@ test("Escape leaves Inbox without stopping the turn and still stops from Message
     await message.press("Enter");
     const allow = page.getByRole("button", { name: "Allow once" });
     await expect(allow).toBeVisible();
-    const inbox = page.locator(".inbox-toggle");
-    await inbox.click();
-    await expect(inbox).toHaveAttribute("aria-pressed", "true");
-    await page.keyboard.press("Escape");
-    await expect(inbox).toHaveAttribute("aria-pressed", "false");
-    await expect(allow).toBeVisible();
-    await inbox.press("Escape");
+    const row = page.locator(".thread-name").filter({ has: page.getByLabel("Needs attention") });
+    await row.press("Escape");
     await expect(allow).toBeVisible();
     await message.press("Escape");
     await expect(allow).toHaveCount(0);
@@ -82,12 +77,14 @@ test("the current sidebar row stays marked independently of keyboard focus", asy
   await input.press("Enter");
   await expect(page.getByText("Received: Prepare release notes", { exact: true })).toBeVisible();
   // A single-row disclosure clips any focus outline painted outside the button.
-  await page.emulateMedia({ colorScheme: "dark", forcedColors: "active" });
   await page.keyboard.press("Tab");
   const only = page.locator(".thread-name");
   await only.focus();
-  await expect(only).toHaveCSS("outline-offset", "-2px");
-  await expect(only).toHaveCSS("outline-width", "2px");
+  for (const forcedColors of ["none", "active"] as const) {
+    await page.emulateMedia({ colorScheme: "dark", forcedColors });
+    await expect(only).toHaveCSS("outline-offset", "-2px");
+    await expect(only).toHaveCSS("outline-width", "2px");
+  }
   await page
     .getByRole("button", { name: /^New thread in (?!No Project)/ })
     .first()

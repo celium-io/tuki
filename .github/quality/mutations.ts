@@ -33,12 +33,13 @@ const shards: MutationSuite[][] = [
     contextUnifier,
     projectContext,
   ],
-  [sessions, accounts, phonesWorkspace],
+  [sessions],
+  [accounts, phonesWorkspace, projectActions],
   [browserSecurity, steering, phones],
   [prompt, checkpoints, merge, predictions],
   [delegation, worktrees, sessionOptions],
   [hosts, boards, failures, sessionActions, phrases],
-  [workflows, home, projectActions, replySuggestions],
+  [workflows, home, replySuggestions],
   [queue, projects, diffComments, github],
 ];
 export const mutationSuites = shards.flat();
@@ -111,7 +112,7 @@ export function mutationShards(paths?: string[]) {
     .filter(Boolean);
 }
 
-// Half of the shards hold only client cases and can build independently while the
+// The final shards hold only client cases and can build independently while the
 // other worker runs the Rust controls and the remaining cases. Leave CI shards alone.
 export function mutationWorkers(selected: string[], jobs: number, cpus: number, gib: number) {
   const serial = { primary: selected, secondary: [], jobs, otherJobs: 0 };
@@ -119,7 +120,7 @@ export function mutationWorkers(selected: string[], jobs: number, cpus: number, 
   if (!clients.every((name) => selected.includes(name))) return serial;
   const separate = new Set(
     shards
-      .slice(shards.length / 2)
+      .slice(Math.ceil(shards.length / 2))
       .flat()
       .map((s) => s.name),
   );

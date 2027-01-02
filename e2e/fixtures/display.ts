@@ -129,7 +129,16 @@ for await (const line of createInterface({ input: process.stdin })) {
       outcome: "selected",
       optionId: index === 2 ? "no" : "once",
     });
-    if (index === 0)
+    if (index === 0) {
+      for (const name of ["river", "forest"]) {
+        update({
+          sessionUpdate: "tool_call_update",
+          toolCallId: name,
+          kind: "execute",
+          title: "echo " + name,
+          status: "completed",
+        });
+      }
       update({
         sessionUpdate: "terminal_update",
         terminalId: "term",
@@ -137,11 +146,18 @@ for await (const line of createInterface({ input: process.stdin })) {
         output: { data: "SGVsbG8K" },
         exitStatus: { exitCode: 0 },
       });
+    }
     if (index < 2)
       update({
         sessionUpdate: "tool_call_update",
         ...tools[index],
         status: index === 0 ? "in_progress" : "completed",
+      });
+    if (index === 0)
+      update({
+        sessionUpdate: "agent_message_chunk",
+        messageId: "progress",
+        content: { type: "text", text: "I’ll review the results before updating the guide." },
       });
     if (index === 1)
       update({

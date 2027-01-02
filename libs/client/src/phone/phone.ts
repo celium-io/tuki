@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { clearSelection, platform } from "../transport/transport";
 import { Phone, PairPhone, type PhoneCompanion } from "./PhoneView";
 import { phoneNavigation } from "./navigation";
+import { expiryAcknowledgement } from "./Expiry";
 import { localHost, pairPhoneHost, report, reportTo } from "../host/host";
 import { fileSessions } from "../workspace/fileTabs";
 import { forgetSketches } from "../whiteboard/sketches";
@@ -221,8 +222,10 @@ export async function startPhone(options: Options) {
                 const saved = Number(localStorage.getItem("tuki.browserExpiry"));
                 const until = deadline ?? saved;
                 if (until > 0 && until <= Date.now()) expired = true;
-                if (saved === deadline || (!deadline && expired))
+                if (saved === deadline || (!deadline && expired)) {
                   localStorage.removeItem("tuki.browserExpiry");
+                  localStorage.removeItem(expiryAcknowledgement);
+                }
               } catch {
                 /* The server still ends the grant. */
               }
