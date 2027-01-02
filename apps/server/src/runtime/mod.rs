@@ -155,6 +155,7 @@ impl Data {
         provider: String,
         root: String,
         mut patch: Value,
+        source: Option<&str>,
     ) -> Result<()> {
         if self.provider_revision(&provider) == "removed" {
             return Ok(());
@@ -165,6 +166,7 @@ impl Data {
             .as_object_mut()
             .and_then(|map| map.remove("limitOwner"))
             .filter(Value::is_string);
+        let mut checked = time;
         let changed = owner.as_ref().is_some_and(|id| {
             let last = self
                 .accounts
@@ -172,6 +174,9 @@ impl Data {
                 .filter(|((key, _), a)| key == &provider && a["limitOwner"].is_string())
                 .map(|(_, a)| a)
                 .max_by_key(|a| a["ownerChecked"].as_u64());
+            if let Some(prior) = last.and_then(|a| a["ownerChecked"].as_u64()) {
+                checked = checked.max(prior.saturating_add(1));
+            }
             id == "signed-out" || last.is_some_and(|a| a["limitOwner"] != *id)
         });
         let meters = patch.as_object_mut().and_then(|map| map.remove("meters"));
@@ -180,7 +185,7 @@ impl Data {
         merge(&mut account, &patch);
         if let Some(id) = owner {
             account["limitOwner"] = id;
-            account["ownerChecked"] = json!(time);
+            account["ownerChecked"] = json!(checked);
         }
         account["checked"] = json!(time);
         store
@@ -193,6 +198,18 @@ impl Data {
             })
             .await?;
         let provider = key.0.clone();
+        if changed {
+            // Quota notifications carry no account identity. Other live sessions
+            // may still report for the previous sign-in until they reconnect.
+            for (id, thread) in &mut self.threads {
+                if thread.meta.provider == provider
+                    && thread.live.is_some()
+                    && (source != Some(id.as_str()) || account["limitOwner"] == "signed-out")
+                {
+                    thread.previous_account_generation = Some(thread.generation);
+                }
+            }
+        }
         self.accounts.insert(key, account);
         // A usage report keeps the last known state without confirming it.
         match patch["state"].as_str() {
@@ -413,9 +430,13 @@ impl Hub {
             _ => None,
         };
         if let Some(patch) = account {
+            if t.previous_account_generation == Some(generation) {
+                return Ok(());
+            }
             let provider = t.meta.provider.clone();
             let root = t.meta.workspace.clone();
-            d.update_account(&self.store, provider, root, patch).await?;
+            d.update_account(&self.store, provider, root, patch, Some(id))
+                .await?;
         } else if let Some(child) = t.receive(&self.store, event).await? {
             let root = t.meta.workspace.clone();
             let provider = child["provider"]

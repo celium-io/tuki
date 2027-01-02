@@ -438,7 +438,7 @@ pub(super) fn quota_report(
                 .as_ref()
                 .or(meter.window.as_ref())
                 .unwrap_or(&id);
-            let status = status.clone().or_else(|| match meter.status.as_ref() {
+            let status = status.clone().or(match meter.status.as_ref() {
                 Some(acp::QuotaMeterStatus::Exceeded) => Some(LimitStatus::Exhausted),
                 Some(acp::QuotaMeterStatus::Warning) => Some(LimitStatus::Warning),
                 _ => None,

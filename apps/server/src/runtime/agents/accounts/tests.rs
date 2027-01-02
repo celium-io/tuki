@@ -12,10 +12,17 @@ async fn limits_follow_sign_in_across_roots_without_exposing_account_data() -> R
         "agent".into(),
         "one".into(),
         json!({"limitOwner":"first","meters":[{"percent":34,"label":marker}]}),
+        None,
     )
     .await?;
-    data.update_account(&store, "agent".into(), "two".into(), json!({"meters":[]}))
-        .await?;
+    data.update_account(
+        &store,
+        "agent".into(),
+        "two".into(),
+        json!({"meters":[]}),
+        None,
+    )
+    .await?;
     let saved = history().await?;
     assert_eq!(saved[0]["meters"][0]["percent"], 34);
     assert_eq!(saved[0]["meters"][0]["label"], "[credential hidden]");
@@ -25,6 +32,7 @@ async fn limits_follow_sign_in_across_roots_without_exposing_account_data() -> R
         "agent".into(),
         "two".into(),
         json!({"state":"unknown","limitOwner":null}),
+        None,
     )
     .await?;
     assert_eq!(history().await?, saved);
@@ -33,6 +41,7 @@ async fn limits_follow_sign_in_across_roots_without_exposing_account_data() -> R
         "agent".into(),
         "three".into(),
         json!({"limitOwner":"second","meters":[{"percent":0}]}),
+        None,
     )
     .await?;
     let after = history().await?;
@@ -43,6 +52,7 @@ async fn limits_follow_sign_in_across_roots_without_exposing_account_data() -> R
         "agent".into(),
         "one".into(),
         json!({"limitOwner":"signed-out"}),
+        None,
     )
     .await?;
     assert_eq!(history().await?, json!([]));
