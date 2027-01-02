@@ -800,7 +800,8 @@ async function checkOrganization(desktop: Page, web: Page, dir: string) {
   await web.getByRole("button", { name: "Settled", exact: true }).click();
   await choose(web, "Settled", "Reopen");
   await expect(desktop.getByRole("button", { name: "Settled", exact: true })).toHaveCount(0);
-  await choose(web, "Projects", "Snooze for 1 hour");
+  await choose(web, "Projects", "Snooze…");
+  await web.getByRole("button", { name: "In 1 hour", exact: true }).click();
   await desktop.getByRole("button", { name: "Snoozed", exact: true }).click();
   await choose(desktop, "Snoozed", "Wake now");
   await expect(web.getByRole("button", { name: "Snoozed", exact: true })).toHaveCount(0);

@@ -714,6 +714,7 @@ impl Hub {
                             &[
                                 "organization",
                                 "organizedWith",
+                                "wokeAt",
                                 "settledReason",
                                 "settleAfter",
                             ],

@@ -46,6 +46,7 @@ pub(in crate::runtime) struct Previous {
     hosts: Option<super::hosts::Sent>,
     projects: Option<Vec<String>>,
     folders: Option<Vec<ProjectFolder>>,
+    project_snoozes: Option<HashMap<String, tuki_protocol::ProjectSnooze>>,
     unavailable_folders: Option<Vec<String>>,
     automated_worktrees: Option<Vec<String>>,
     hidden_thread_ids: Option<Vec<String>>,
@@ -276,6 +277,19 @@ impl Hub {
             ),
             automated_worktrees: changed(&mut prev.automated_worktrees, automated),
             projects: changed(&mut prev.projects, projects.into_iter().cloned().collect()),
+            project_snoozes: changed(
+                &mut prev.project_snoozes,
+                folders
+                    .iter()
+                    .filter(|f| f.primary)
+                    .filter_map(|f| {
+                        let id = f.id.as_ref()?;
+                        let row = d.preferences["projectSnoozes"].get(id)?;
+                        row.get("type")?;
+                        Some((id.clone(), serde_json::from_value(row.clone()).ok()?))
+                    })
+                    .collect(),
+            ),
             project_folders: changed(&mut prev.folders, folders.into_iter().cloned().collect()),
             agents: changed(&mut prev.agents, d.installed()),
             hosts: if v.role.phone().is_some_and(|grant| grant.host.is_some()) {
@@ -364,6 +378,7 @@ impl Hub {
             phones::filter_preferences(&mut preferences);
         } else {
             let fields = preferences.as_object_mut().unwrap();
+            fields.remove("projectSnoozes");
             fields.remove("projectActions");
             fields.remove("unattendedActions");
             fields.remove("worktreeIncludes");
@@ -618,6 +633,9 @@ impl Hub {
             }
             if !workspace && let Some(marker) = &thread.completed_turn {
                 summary["completedTurn"] = json!(marker);
+                if thread.quiet_completion {
+                    summary["quietCompletion"] = json!(true);
+                }
             }
             if let Some(sent) = previous
                 && sent.value == summary
@@ -657,10 +675,7 @@ impl Hub {
         let first = prev.alert_cursor.is_none();
         if let Some(mut events) = d.alerts.since(&mut prev.alert_cursor) {
             events.retain(|event| {
-                prev.threads.contains_key(&event.thread_id)
-                    && d.threads
-                        .get(&event.thread_id)
-                        .is_some_and(|t| t.accepts_alert(event))
+                prev.threads.contains_key(&event.thread_id) && d.accepts_alert(event)
             });
             if !events.is_empty() {
                 view.alerts = Some(events);

@@ -91,7 +91,36 @@ pub enum ThreadOrganization {
     Active,
     Settled,
     Snoozed {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        #[ts(type = "number | null")]
+        until: Option<u64>,
+    },
+}
+
+/// Null means manual wake. A missing deadline is a malformed command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ProjectSnoozeChange {
+    Wake,
+    Snooze {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        #[ts(type = "number | null")]
+        until: Option<u64>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ProjectSnooze {
+    Snoozed {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        #[ts(type = "number | null")]
+        until: Option<u64>,
+    },
+    Woke {
         #[ts(type = "number")]
-        until: u64,
+        at: u64,
     },
 }

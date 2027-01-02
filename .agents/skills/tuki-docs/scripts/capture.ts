@@ -271,7 +271,7 @@ const fixtures: Record<string, Fixture> = {
     prepare: async (page) => {
       await page.keyboard.press("Escape");
       await page.keyboard.press("Control+k");
-      await page.locator(".palette input").fill("Snooze");
+      await page.locator(".palette input").fill("Snooze for 1 hour");
       await page.getByRole("option", { name: "Snooze for 1 hour" }).waitFor();
     },
     crop: ".palette",

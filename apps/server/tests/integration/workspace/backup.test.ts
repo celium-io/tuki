@@ -162,6 +162,14 @@ test("a live workspace exports a reviewed, isolated copy for desktop and web", a
     edit: { action: "create", title: localTask },
   });
   assert.ok((await web.request(board)).tasks.some((item) => item.title === localTask));
+  const current = (await connect(id)).views[0];
+  const projectId = current.projectFolders.find((f) => f.root === root)!.id!;
+  await request({
+    type: "setProjectSnooze",
+    projectId,
+    revision: current.resourceRevision,
+    change: { type: "snooze", until: null },
+  });
   const path = join(root, "saved.tuki");
   const exported = backup("export", path);
   const review = backup("review", path);
@@ -207,6 +215,11 @@ test("a live workspace exports a reviewed, isolated copy for desktop and web", a
   assert.deepEqual(readdirSync(profile), ["tuki.sqlite3"]);
   assert.equal((await connect(id, true)).views[0].threads[id]?.draft, "newer original");
   await restartAfter(0, { dataDir: profile });
+  const restoredId = primary.views[0].projectFolders.find((f) => f.root === root)!.id!;
+  assert.notEqual(restoredId, projectId);
+  assert.deepEqual(primary.views[0].projectSnoozes, {
+    [restoredId]: { type: "snoozed", until: null },
+  });
   assert.equal(primary.views[0].preferences.labScheduledTasks, false);
   assert.equal(primary.views[0].preferences.labThreadProfiler, false);
   assert.equal(primary.views[0].preferences.labPinnedPhrases, false);

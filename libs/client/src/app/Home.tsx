@@ -1,3 +1,4 @@
+import { projectActivity } from "../model/activity";
 import {
   useEffect,
   useId,
@@ -320,12 +321,15 @@ export function Home({ onChat }: { onChat: () => void }) {
   const workflows = useChats((s) => s.workflows);
   const boards = useChats((s) => s.pendingBoards);
   const folders = useChats((s) => s.projectFolders);
+  const snoozes = useChats((s) => s.projectSnoozes);
   const lists = useMemo(
     () => ({
       attention: attentionItems(threads, workflows, boards),
-      ...homeThreads(threads, (root) => primaryRoot(folders, root)),
+      ...homeThreads(projectActivity(threads, folders, snoozes), (root) =>
+        primaryRoot(folders, root),
+      ),
     }),
-    [threads, workflows, boards, folders],
+    [threads, workflows, boards, folders, snoozes],
   );
   const customize = useRef<HTMLButtonElement>(null);
   const [arranging, setArranging] = useState(false);
