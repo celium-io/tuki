@@ -105,7 +105,11 @@ const illustratedSections: Record<string, string[]> = {
     "follow-a-running-command",
     "resolve-uncertain-delivery",
   ],
-  "guides/organize-threads": ["read-reminders-and-open-requests", "run-a-thread-action"],
+  "guides/organize-threads": [
+    "read-reminders-and-open-requests",
+    "run-a-thread-action",
+    "snooze-a-thread-or-project",
+  ],
   "guides/threads": [
     "review-requests-across-projects",
     "see-every-project-in-home",
