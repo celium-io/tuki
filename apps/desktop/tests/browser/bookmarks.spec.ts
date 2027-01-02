@@ -122,6 +122,13 @@ test("desktop bookmarks retain a private page, cached icon and session without s
   await button("Pin Second").click();
   await button("Move Second up").click();
   await button("Edit Second").click();
+  const address = d.page.getByLabel("Website address");
+  await address.fill(saved + "/" + "é".repeat(3000));
+  await button("Save changes").click();
+  await expect(d.page.getByRole("alert")).toContainText("Enter a web address");
+  await button("Cancel").click();
+  await button("Edit Second").click();
+  await expect(address).toHaveValue(saved + "/");
   await d.page.getByRole("textbox", { name: "Name", exact: true }).fill("Morning");
   await button("Save changes").click();
   await button("Close bookmarks").click();

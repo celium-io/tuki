@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import * as Dialog from "../Dialog";
-import { addressUrl } from "../platform/browser";
+import { addressUrl, maxWebUrlLength } from "../platform/browser";
 import type { Bookmark, BookmarkHost, BookmarkPageState } from "../platform/bookmarks";
 import { Modal } from "./Modal";
 import { IconButton } from "./IconButton";
@@ -123,7 +123,7 @@ export function BookmarkPicker({ model }: { model: Model }) {
             <input
               autoFocus
               required
-              maxLength={16384}
+              maxLength={maxWebUrlLength}
               placeholder="https://example.com"
               value={edit.url}
               onChange={(event) => {
@@ -132,7 +132,12 @@ export function BookmarkPicker({ model }: { model: Model }) {
               }}
             />
           </label>
-          {invalid && <p role="alert">Enter a web address without a username or password.</p>}
+          {invalid && (
+            <p role="alert">
+              Enter a web address without a username or password. If the link is long, try a shorter
+              one.
+            </p>
+          )}
           <label>
             Name
             <input
