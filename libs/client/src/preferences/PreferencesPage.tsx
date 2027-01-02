@@ -25,6 +25,7 @@ import { labFeatures } from "./lab";
 import { AgentIcon } from "../agents/AgentIcon";
 import { AgentAccess, IdleAgents } from "./AgentAccess";
 import { Agents } from "./Agents";
+import { ImportChats } from "./ImportChats";
 import type { Page } from "../app/Navigation";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { LimitSnapshot } from "@tuki/protocol";
@@ -115,7 +116,12 @@ function setting(page: SettingsPage, target: string | undefined, label: string, 
 }
 
 const settingsIndex = [
-  setting("start", undefined, "Get started", "set up agents recent folders pair phone"),
+  setting(
+    "start",
+    undefined,
+    "Get started",
+    "set up agents recent folders import chats pair phone",
+  ),
   setting(
     "shortcuts",
     undefined,
@@ -310,6 +316,7 @@ function GetStarted({
           </button>
         )}
       </section>
+      {platform.agents.canInstall !== false && <ImportChats />}
       {platform.managePhones && (
         <section className="prefs-section">
           <h2>Continue on your phone</h2>
