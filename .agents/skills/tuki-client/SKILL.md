@@ -173,7 +173,7 @@ Switching threads once discarded answers held only in form controls. Keep unsent
 
 Switching agents from another viewer once remounted the composer and erased a queued edit. Restoring text alone left focus in the main draft. Keep the item ID, revision and file positions with the private text. In the [queue journey](../../../e2e/conversations/queue-edits.spec.ts), switch agents remotely and type without clicking. Check the selection in the active editor, the unchanged main draft and the neighboring message. Change or remove the item and verify that each viewer can copy its own edit but cannot save it.
 
-In [keyboard plan review](../../../e2e/conversations/plan-comments.spec.ts), closing **Unsaved edits** restores focus asynchronously. Wait for its trigger to regain focus before pressing Enter on **Review comments**, then check the review heading has focus before adding to the draft.
+In [keyboard plan review](../../../e2e/conversations/plan-comments.spec.ts), closing **Unsaved edits** or saving a comment restores focus asynchronously. Enter once reopened the comment editor when that restoration landed between focusing **Review comments** and pressing the key. Wait for the original trigger to regain focus, then press Enter on **Review comments** and check that the review heading has focus.
 
 The plan editor once clipped pasted text and accepted comments that blocked the whole review. Measure the formatted UTF-8 feedback, including the quoted lines and separators. In [plan review](../../../e2e/conversations/plan-comments.spec.ts), check the pasted suffix, correct a note and compare the final prompt. Drop a reply near the draft limit and retry with the same receipts. Only the server knows which notes already count toward the draft.
 
@@ -331,6 +331,12 @@ The approval card and the shared live region once repeated “Waiting for approv
 A queued prompt can start in the same patch that finishes the previous reply. Reading backward from the newest row can then announce half a message. Use the server’s final row position and a live event, keep the polite region outside virtualized rows and skip the initial snapshot. The [announcement tests](../../../libs/client/src/model/announcements.test.ts) include partial text after the completed turn. Check with a screen reader while typing and after reconnect.
 
 ## Keep React updates local
+
+An agent can append to the same reply after a tool starts. Use the server's `streamingFrom` position, including when the prompt is outside the phone's page or work resumes without a prompt. In the [streaming journey](../../../e2e/conversations/streaming.spec.ts), hold the last chunk across a tool call and reload, then check the final text once. Use **Tokens** for tests that need to see an unfinished code block.
+
+When changing **Thread options**, run all [phone stories](../../../libs/client/src/phone/PhoneView.stories.tsx) on Windows and macOS. Checking only the menu and watch stories missed the same menu in **Speaking**. Verify that the explanation wraps at 320 pixels and **Stop reading** stays available alongside the selected streaming mode.
+
+The [approval](../../../e2e/conversations/display.spec.ts), [browser stop](../../../e2e/browser/agent-pages.spec.ts) and [steering](../../../e2e/conversations/steering.spec.ts) tests once waited for progress text that the scripted agent never finished. When a test waits for a paragraph before acting, send the blank line that ends it. In the approval test, split the blank line across the decision. Check that the approval works while text is buffered, the completed paragraph appears before the turn ends and the remaining text appears once after stopping and reloading.
 
 Moving Terminal between panels must keep its portal attached to the same connection. Replacing the portal target recreates the terminal and can interrupt a running command. In the [tool panel journey](../../../e2e/conversations/tool-panels.spec.ts), hold a test open while reading a diff, resize to phone width and back, and check the original terminal input and a single run on disk. Reload separately and require an explicit action to start another shell.
 

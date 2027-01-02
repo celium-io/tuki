@@ -19,6 +19,8 @@ import { groupCommands } from "../model/transcript";
 import { TerminalPanel } from "../workspace";
 import type { ActionTab } from "../projects/ProjectActions";
 import { useThreadSearch } from "../chat/FindInThread";
+import { isStreaming, replyView } from "../chat/streaming";
+import { useStreamingMode } from "../preferences/StreamingMode";
 import type { TranscriptJump } from "../chat/Timeline";
 import { Composer } from "../chat/Composer";
 import { ArchivedConversation } from "../chat/AgentFailure";
@@ -288,7 +290,14 @@ const Transcript = memo(function Transcript({
   const pinned = useRef(true);
   const lastTop = useRef(0);
   const priorEnd = useRef<number | null>(null);
-  const { controls, match: active, needle } = useThreadSearch(entries, closeSearch);
+  const mode = useStreamingMode();
+  const from = chat.streamingFrom;
+  const display = useMemo(() => replyView(from, mode), [from, mode]);
+  const searchEntries = useMemo(
+    () => (closeSearch && from !== undefined && mode !== "tokens" ? entries.map(display) : entries),
+    [entries, closeSearch, from, mode, display],
+  );
+  const { controls, match: active, needle } = useThreadSearch(searchEntries, closeSearch);
   const [highlight, setHighlight] = useState<{ position: number; index: number }>();
   const loading = useChats((s) => s.loadingHistory?.has(id));
   const searching = active !== undefined;
@@ -521,7 +530,7 @@ const Transcript = memo(function Transcript({
                       <Message
                         onSuggestions={onSuggestions}
                         onComment={onComment}
-                        entry={entry}
+                        entry={display(entry)}
                         route={groups.routes.get(index)}
                         linked={linked?.type === "work" ? linked : undefined}
                         onFile={onFile}
@@ -533,11 +542,7 @@ const Transcript = memo(function Transcript({
                         }
                         reviewCheckpoint={setReview}
                         match={active === index ? needle : undefined}
-                        streaming={
-                          !chat.historyLater &&
-                          chat.status === "working" &&
-                          index === entries.length - 1
-                        }
+                        streaming={isStreaming(entry, from)}
                       />
                     </FileOrigin>
                   )

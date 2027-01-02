@@ -110,6 +110,12 @@ const fixtures: Record<string, Fixture> = {
     width: 860,
     height: 620,
   },
+  "streaming-mode": {
+    story: "preferences-settings--device-defaults",
+    crop: '[data-setting="streaming"]',
+    width: 680,
+    height: 650,
+  },
   "settings-search": {
     story: "preferences-settings--search-settings",
     crop: ".settings-header, .settings-shell nav, .settings-detail",

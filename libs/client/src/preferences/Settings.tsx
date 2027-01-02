@@ -13,6 +13,7 @@ import { alertKey, alertMode, previewKey, previewMode } from "../transport/notif
 import { zoomSteps } from "../platform/zoom";
 import { useState, useEffect, useSyncExternalStore } from "react";
 import { usePreferences } from "./store";
+import { StreamingMode } from "./StreamingMode";
 import { ProjectSettings } from "./ProjectSettings";
 import { AccountAccessDefaults } from "./AccessDefault";
 import { DefaultModel } from "./DefaultModel";
@@ -299,6 +300,7 @@ export function Settings({
               </span>
             </div>
           </section>
+          <StreamingMode />
           {(!host.platform || host.platform.capabilities.openLinks) && (
             <section className="prefs-section" data-setting="links">
               <h2>

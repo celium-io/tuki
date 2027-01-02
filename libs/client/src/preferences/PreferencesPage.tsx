@@ -129,6 +129,12 @@ const settingsIndex = [
   setting("general", "theme", "Theme", "appearance tuki dark light system"),
   setting("general", "zoom", "App zoom", "appearance scale size actual reset this device"),
   setting("general", "size", "Chat font size", "appearance preview"),
+  setting(
+    "general",
+    "streaming",
+    "Streaming mode",
+    "chat agent responses tokens paragraphs messages this device",
+  ),
   setting("general", "links", "Open web links in", "external sidebar browser"),
   setting(
     "general",

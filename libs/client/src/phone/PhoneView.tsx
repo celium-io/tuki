@@ -1,5 +1,6 @@
 import { projectActivity } from "../model/activity";
 import { DeviceNotifications } from "../preferences/DeviceNotifications";
+import { StreamingMode } from "../preferences/StreamingMode";
 import { conversationTitle, sideChatLabels } from "../model/chatLabels";
 import { recoverable } from "../host/recovery";
 import { SideChatGroup } from "../app/SideChatGroup";
@@ -570,6 +571,7 @@ function PhoneWorkspace({
             {loadingHistory && "Loading earlier messages…"}
           </div>
           {!host.id && companion && <PhoneTools companion={companion} />}
+          <StreamingMode />
           {!host.id && <DeviceNotifications text screenReaderOnly={!browser} />}
           <small>{origin}</small>
           {expires && (

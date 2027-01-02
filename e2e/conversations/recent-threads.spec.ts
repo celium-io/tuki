@@ -12,6 +12,12 @@ test("preview visits without following activity, reading or replacing drafts", a
   page,
 }) => {
   const desktop = await workspace.open(peer);
+  await page.keyboard.press("Control+,");
+  await page
+    .getByRole("group", { name: "Streaming mode" })
+    .getByRole("button", { name: "Tokens" })
+    .click();
+  await page.keyboard.press("Escape");
   const draft = message(desktop);
   const keys = desktop.keyboard;
   const preview = desktop.getByRole("status", { name: "Recent threads" });

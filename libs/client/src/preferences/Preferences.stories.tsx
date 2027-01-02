@@ -12,6 +12,7 @@ import type { Page } from "../app/Navigation";
 import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Settings } from "./Settings";
+import { StreamingMode } from "./StreamingMode";
 import { chat, thread } from "../../.storybook/workspace";
 import { TurnAnnouncements } from "../app/TurnAnnouncements";
 import { AnnouncementSettings } from "./AnnouncementSettings";
@@ -41,6 +42,8 @@ const meta = preview.meta({
   args: { page: "general" },
   beforeEach() {
     const previous = localStorage.getItem(alertKey);
+    const streaming = localStorage.getItem("tuki.streamingMode");
+    localStorage.removeItem("tuki.streamingMode");
     const preview = localStorage.getItem(previewKey);
     const options = localStorage.getItem("tuki.notificationOptions");
     localStorage.removeItem("tuki.notificationOptions");
@@ -49,6 +52,8 @@ const meta = preview.meta({
     localStorage.removeItem(alertKey);
     usePreferences.setState(schema.parse({}));
     return () => {
+      if (streaming === null) localStorage.removeItem("tuki.streamingMode");
+      else localStorage.setItem("tuki.streamingMode", streaming);
       if (previous === null) localStorage.removeItem(alertKey);
       else localStorage.setItem(alertKey, previous);
       if (preview === null) localStorage.removeItem(previewKey);
@@ -89,6 +94,42 @@ function permission(result: "pending" | "granted" | "denied" | "error") {
     return () => request.mockRestore();
   };
 }
+
+export const StreamingTokens = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    const modes = within(canvas.getByRole("group", { name: "Streaming mode" }));
+    await expect(modes.getByRole("button", { name: "Paragraphs", pressed: true })).toBeVisible();
+    await userEvent.click(modes.getByRole("button", { name: "Tokens" }));
+    await expect(canvas.getByText("Show text as it arrives.")).toBeVisible();
+    await expect(localStorage.getItem("tuki.streamingMode")).toBe("tokens");
+  },
+});
+
+export const StreamingMessages = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    const modes = within(canvas.getByRole("group", { name: "Streaming mode" }));
+    await userEvent.click(modes.getByRole("button", { name: "Messages" }));
+    await expect(modes.getByRole("button", { name: "Messages", pressed: true })).toBeVisible();
+    await expect(canvas.getByText("Show replies when the agent finishes its turn.")).toBeVisible();
+  },
+});
+
+export const StreamingSaveFailed = meta.story({
+  render: () => <StreamingMode />,
+  play: async ({ canvas, userEvent }) => {
+    const modes = within(canvas.getByRole("group", { name: "Streaming mode" }));
+    const save = spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    try {
+      await userEvent.click(modes.getByRole("button", { name: "Messages" }));
+      await expect(canvas.getByText(/Could not save streaming mode/)).toBeVisible();
+      await expect(modes.getByRole("button", { name: "Paragraphs", pressed: true })).toBeVisible();
+    } finally {
+      save.mockRestore();
+    }
+  },
+});
 
 export const NotificationsPending = meta.story({
   beforeEach: permission("pending"),
@@ -287,6 +328,7 @@ export const SearchSettings = meta.story({
       // Selecting the same destination again should still transfer focus.
       ["lock screen privacy", "Notifications"],
       ["announcements", "Screen reader"],
+      ["paragraphs", "Streaming mode"],
       ["Font size", "Chat font size"],
     ] as const) {
       await userEvent.clear(input);

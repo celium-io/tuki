@@ -9,7 +9,19 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 Use **Search settings** in the sidebar, or at the top on narrow screens. Choose a result to jump to it. On narrow screens, choose **All settings** to return to the list. A settings link in chat opens the page without changing anything.
 
-<GuideShot src="/images/settings-search.png" width={1920} height={1154} alt="The selected search result highlights Chat font size under General." />
+<GuideShot src="/images/settings-search.png" width={1920} height={1160} alt="The selected search result highlights Chat font size under General." />
+
+## Choose when replies appear
+
+Open **Settings → General → Streaming mode** or **Thread options → Streaming mode** on a phone. Each device remembers its choice.
+
+<GuideShot src="/images/streaming-mode.png" width={1352} height={212} alt="Streaming mode with Paragraphs selected between Tokens and Messages." />
+
+- **Tokens** shows text as it arrives.
+- **Paragraphs** waits for each complete paragraph or code block, regardless of length. This is the default.
+- **Messages** waits until the agent finishes its turn.
+
+Switch to **Tokens** during a reply to see what has arrived so far. Progress, tools and approval requests stay visible in every mode. If you stop the agent or it fails, you can still read the partial reply.
 
 ## Get notified about other threads
 

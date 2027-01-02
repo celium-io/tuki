@@ -112,6 +112,12 @@
   flex-direction: column;
   gap: 4px;
 }
+.phone-list > small,
+.phone-list [data-setting="streaming"] > small {
+  flex-shrink: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .phone-list button,
 .pair-phone button {
   display: flex;

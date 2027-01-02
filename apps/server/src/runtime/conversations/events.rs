@@ -449,7 +449,7 @@ impl Thread {
             }
             Event::WorkState { ref state, .. } => {
                 if state != "idle" && self.chat.status == ThreadStatus::Ready {
-                    self.chat.status = ThreadStatus::Working;
+                    self.begin_work();
                     self.meta.fields["running"] = json!(true);
                     self.withdraw_prediction();
                 }
@@ -536,7 +536,7 @@ impl Thread {
                 if working || self.chat.status == ThreadStatus::Stopping {
                     self.meta.fields["hasLocalTurn"] = json!(true);
                 }
-                self.chat.status = ThreadStatus::Ready;
+                self.chat.finish_work();
                 self.meta.fields["running"] = json!(false);
                 self.meta.fields["updated"] = json!(now());
                 if self.meta.fields["scheduleStatus"] == "running" {
