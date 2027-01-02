@@ -71,6 +71,45 @@ test("pinning publishes a private empty composer", async () => {
   assert.equal((await connect()).views[0].threads[id]?.pinned, true);
 });
 
+test("project groups are exclusive and dissolve without changing the project order", async (t) => {
+  const { phone, stop } = await startPhoneHost();
+  t.after(stop);
+  const layout = async () => (await connect()).views[0].sidebar;
+  const save = async (change: import("@tuki/protocol").SidebarChange) =>
+    primary.request({ type: "changeSidebar", revision: (await layout()).revision, change });
+  const before = await layout();
+  const projectId = before.projects[0]!;
+  await save({ type: "createGroup", name: "Garden" });
+  await assert.rejects(save({ type: "createGroup", name: " garden " }), /unique/);
+  await save({ type: "createGroup", name: "Forest" });
+  const [a, b] = (await layout()).groups;
+  assert.ok(a && b);
+  await assert.rejects(
+    phone.request({
+      type: "changeSidebar",
+      revision: (await layout()).revision,
+      change: { type: "dissolveGroup", id: b.id },
+    }),
+    /unavailable/,
+  );
+  await save({ type: "groupProject", groupId: a.id, projectId });
+  await save({ type: "groupProject", groupId: b.id, projectId });
+  await save({ type: "orderGroups", ids: [b.id, a.id] });
+  await save({ type: "renameGroup", id: b.id, name: "Orchard" });
+  await restartAfter(Date.now());
+  const after = await layout();
+  assert.deepEqual(
+    after.groups.map((g) => [g.name, g.projects]),
+    [
+      ["Orchard", [projectId]],
+      ["Garden", []],
+    ],
+  );
+  await save({ type: "dissolveGroup", id: b.id });
+  assert.deepEqual((await layout()).projects, before.projects);
+  await assert.rejects(save({ type: "groupProject", groupId: b.id, projectId }), /changed/);
+});
+
 test("project order changes no registrations and rejects a stale membership", async () => {
   using folder = createRpcProfile();
   const root = folder.path;

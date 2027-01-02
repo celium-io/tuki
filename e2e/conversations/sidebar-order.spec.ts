@@ -3,6 +3,31 @@ import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 test.use({ hasTouch: true });
+test("group collapse is local and dissolving preserves the project", async ({
+  workspace,
+  page: web,
+}) => {
+  const page = await workspace.open(peer);
+  const arrange = page.getByRole("button", { name: "Arrange sidebar" });
+  await arrange.click();
+  const dialog = page.getByRole("dialog", { name: "Arrange sidebar" });
+  await dialog.getByRole("textbox", { name: "Group name" }).fill("Garden");
+  await dialog.getByRole("button", { name: "Create group" }).click();
+  const group = dialog.getByRole("combobox", { name: /Group for/ }).first();
+  await group.selectOption({ label: "Garden" });
+  await dialog.getByText("Project moved").waitFor();
+  await dialog.getByText("Done").click();
+  const project = web.locator(".project-list .project-label").nth(1);
+  const toggle = web.getByRole("button", { name: "Garden", exact: true });
+  await toggle.click();
+  await expect(project).toBeHidden();
+  await expect(page.locator(".project-list .project-label").nth(1)).toBeVisible();
+  await arrange.click();
+  await dialog.getByRole("button", { name: "Dissolve Garden" }).click();
+  await expect(toggle).toHaveCount(0);
+  await expect(project).toBeVisible();
+});
+
 test("a project moves without changing the selected folder", async ({ workspace, page: web }) => {
   const page = await workspace.open(peer);
   await page.getByRole("button", { name: "New project", exact: true }).click();
@@ -11,7 +36,10 @@ test("a project moves without changing the selected folder", async ({ workspace,
   await expect(web.getByRole("button", { name: "Project actions for Orchard" })).toBeVisible();
   await page.getByRole("button", { name: "Arrange sidebar" }).click();
   const up = page.getByRole("button", { name: "Move up: Orchard" });
+  await expect(up).toHaveAttribute("aria-disabled", "false");
   await up.click();
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("Moved to position 1 of 2");
+  await expect(page.locator(".project-list .project-label").nth(1)).toContainText("Orchard");
   await expect(web.locator(".project-list .project-label").nth(1)).toContainText("Orchard");
   await expect(up).toHaveAttribute("aria-disabled", "true");
   await page.getByRole("button", { name: "Done", exact: true }).click();

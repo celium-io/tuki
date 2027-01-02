@@ -356,6 +356,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 Pinning an empty composer once failed because a metadata update could only change existing rows. Keep the first save on the thread persistence path. In the [sidebar tests](../../../apps/server/tests/integration/conversations/sidebar.test.ts), check a second viewer sees the new pin and that an old reorder fails after an unpin and repin. Restore can bring back an occupied position. Break ties by stable identity in [pin ordering](../../../libs/client/src/model/sidebarOrder.test.ts) so activity cannot move restored rows. Check focus, drag and tap in the [shared journey](../../../e2e/conversations/sidebar-order.spec.ts).
 
+The second window in [sidebar ordering](../../../e2e/conversations/sidebar-order.spec.ts) uses the [trusted test renderer](../../../e2e/fixtures/scripted-workspace.ts). Building only desktop and web left it showing the previous order and missing the new controls. Run `moon run e2e:run -- sidebar-order.spec.ts` so all three rebuild. Check the moved item in both windows and collapse a group in only one.
+
 ### Sidebar project actions
 
 - Expand only the idle label to avoid overlapping actions. Check positions across focus in the [navigation story](../../../libs/client/src/app/Navigation.stories.tsx), first click from outside in the [resources journey](../../../e2e/conversations/resources.spec.ts), and folding and context menus in the [desktop thread tests](../../../apps/desktop/tests/conversations/threads.spec.ts).

@@ -15,6 +15,29 @@ pub(super) fn validate(layout: &SidebarLayout) -> Result<()> {
     if !distinct(&layout.projects) || layout.revision.len() > 64 {
         return Err("Invalid sidebar layout.".into());
     }
+    let mut names = HashSet::new();
+    let mut ids = HashSet::new();
+    let mut members = HashSet::new();
+    if layout.groups.len() > 64 {
+        return Err("Use up to 64 project groups.".into());
+    }
+    for group in &layout.groups {
+        uuid::Uuid::parse_str(&group.id)?;
+        if !ids.insert(&group.id)
+            || !distinct(&group.projects)
+            || !group.projects.iter().all(|p| members.insert(p))
+        {
+            return Err("Invalid project group.".into());
+        }
+        if group.name.trim() != group.name
+            || group.name.is_empty()
+            || group.name.chars().any(char::is_control)
+            || group.name.encode_utf16().count() > 64
+            || !names.insert(group.name.to_lowercase())
+        {
+            return Err("Use a unique group name of 1 to 64 characters.".into());
+        }
+    }
     Ok(())
 }
 
@@ -44,7 +67,7 @@ impl Data {
         Ok(layout)
     }
 
-    pub(super) fn sidebar_for(&self, folders: &[&ProjectFolder], _phone: bool) -> SidebarLayout {
+    pub(super) fn sidebar_for(&self, folders: &[&ProjectFolder], phone: bool) -> SidebarLayout {
         let mut layout = self.saved_sidebar().unwrap_or_default();
         let ranks: HashMap<_, _> = layout
             .projects
@@ -61,6 +84,11 @@ impl Data {
             projects.sort_by_key(|id| ranks.get(id).copied().unwrap_or(usize::MAX));
         }
         layout.revision.clone_from(&self.sidebar_revision);
+        let visible: HashSet<_> = projects.iter().collect();
+        layout.groups.retain_mut(|group| {
+            group.projects.retain(|id| visible.contains(id));
+            !phone || !group.projects.is_empty()
+        });
         layout.projects = projects;
         layout
     }
@@ -126,6 +154,57 @@ impl Data {
         }
         let mut fields = Vec::new();
         match change {
+            SidebarChange::CreateGroup { name } => {
+                layout.groups.push(tuki_protocol::SidebarGroup {
+                    id: uuid(),
+                    name: name.trim().to_owned(),
+                    projects: vec![],
+                });
+            }
+            SidebarChange::RenameGroup { id, name } => {
+                layout
+                    .groups
+                    .iter_mut()
+                    .find(|g| g.id == id)
+                    .ok_or(STALE)?
+                    .name = name.trim().to_owned();
+            }
+            SidebarChange::DissolveGroup { id } => {
+                let index = layout.groups.iter().position(|g| g.id == id).ok_or(STALE)?;
+                layout.groups.remove(index);
+            }
+            SidebarChange::OrderGroups { ids } => {
+                check_order(&ids, layout.groups.iter().map(|g| g.id.clone()))?;
+                layout
+                    .groups
+                    .sort_by_key(|g| ids.iter().position(|id| id == &g.id));
+            }
+            SidebarChange::GroupProject {
+                project_id,
+                group_id,
+            } => {
+                if !self
+                    .visible_projects(|_| false)
+                    .1
+                    .iter()
+                    .any(|f| f.primary && f.id.as_ref() == Some(&project_id))
+                {
+                    return Err(STALE.into());
+                }
+                for group in &mut layout.groups {
+                    group.projects.retain(|p| p != &project_id);
+                }
+                if let Some(id) = group_id {
+                    layout
+                        .groups
+                        .iter_mut()
+                        .find(|g| g.id == id)
+                        .ok_or(STALE)?
+                        .projects
+                        .push(project_id);
+                }
+            }
+
             SidebarChange::OrderProjects { ids } => {
                 let (_, folders) = self.visible_projects(|_| false);
                 check_order(

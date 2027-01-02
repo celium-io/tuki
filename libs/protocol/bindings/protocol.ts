@@ -757,9 +757,11 @@ export type SettlementTask = { threadId: string, title: string, };
 
 export type SetupTarget = { provider: string, workspace: string, revision?: string, };
 
-export type SidebarChange = { "type": "orderProjects", ids: Array<string>, } | { "type": "orderPins", ids: Array<string>, };
+export type SidebarChange = { "type": "createGroup", name: string, } | { "type": "renameGroup", id: string, name: string, } | { "type": "dissolveGroup", id: string, } | { "type": "orderGroups", ids: Array<string>, } | { "type": "groupProject", projectId: string, groupId: string | null, } | { "type": "orderProjects", ids: Array<string>, } | { "type": "orderPins", ids: Array<string>, };
 
-export type SidebarLayout = { revision: string, projects: Array<string>, };
+export type SidebarGroup = { id: string, name: string, projects: Array<string>, };
+
+export type SidebarLayout = { revision: string, groups: Array<SidebarGroup>, projects: Array<string>, };
 
 /**
  * A provider command, shown by the composer after a slash.
