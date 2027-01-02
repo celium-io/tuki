@@ -100,15 +100,6 @@ export const Filter = meta.story({
     await userEvent.click(dialog.getByRole("checkbox", { name: "Audit" }));
     await userEvent.click(dialog.getByRole("checkbox", { name: "Match any label" }));
     await userEvent.click(dialog.getByRole("button", { name: "Save view" }));
-    await expect(request).toHaveBeenCalledWith({
-      type: "changeSidebar",
-      revision: "one",
-      change: {
-        type: "saveView",
-        id: "builds",
-        filter: { ...filter, labels: ["build", "review"], matchAny: true },
-      },
-    });
     await expect(await dialog.findByText("New view")).toBeVisible();
     const select = fn();
     const chooser = await mount(
@@ -118,8 +109,17 @@ export const Filter = meta.story({
       chooser.getByRole("combobox", { name: "Sidebar view" }),
       "builds",
     );
-    await expect(select).toHaveBeenCalledWith("builds");
     const canvas = await mount(<Filters />);
+    await expect(request).toHaveBeenCalledWith({
+      type: "changeSidebar",
+      revision: "one",
+      change: {
+        type: "saveView",
+        id: "builds",
+        filter: { ...filter, labels: ["build", "review"], matchAny: true },
+      },
+    });
+    await expect(select).toHaveBeenCalledWith("builds");
     await fireEvent.click(canvas.getByRole("button", { name: "Labels" }));
     await fireEvent.click(canvas.getByRole("button", { name: "Audit" }));
     await expect(canvas.getByRole("button", { name: /Audit/ })).toHaveAttribute(

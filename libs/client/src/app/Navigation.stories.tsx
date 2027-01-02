@@ -371,23 +371,23 @@ export const ProjectGroups = meta.story({
     await userEvent.click(up);
     await expect(await dialog.findByRole("alert")).toHaveTextContent("Sidebar changed");
     await userEvent.click(up);
-    await expect(request).toHaveBeenCalledWith({
-      type: "changeSidebar",
-      revision: "one",
-      change: { type: "orderProjects", ids: ["garden", "atlas"] },
-    });
     await expect(await dialog.findByText("Moved to position 1 of 2")).toBeVisible();
     const create = dialog.getByRole("button", { name: "Create group" });
     await expect(create).toBeDisabled();
     await userEvent.type(dialog.getByRole("textbox", { name: "Group name" }), "Summer");
     await userEvent.click(create);
+    await expect(await dialog.findByText("Group created")).toBeVisible();
+    const canvas = await mount(<App />);
+    await expect(request).toHaveBeenCalledWith({
+      type: "changeSidebar",
+      revision: "one",
+      change: { type: "orderProjects", ids: ["garden", "atlas"] },
+    });
     await expect(request).toHaveBeenCalledWith({
       type: "changeSidebar",
       revision: "one",
       change: { type: "createGroup", name: "Summer" },
     });
-    await expect(await dialog.findByText("Group created")).toBeVisible();
-    const canvas = await mount(<App />);
     if (!canvas.queryByRole("navigation", { name: "Projects" }))
       await userEvent.click(canvas.getByRole("button", { name: "Toggle sidebar" }));
     const nav = within(canvas.getByRole("navigation", { name: "Projects" }));
