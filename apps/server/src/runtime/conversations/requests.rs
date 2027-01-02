@@ -2,7 +2,82 @@ use super::{Arc, ClientMessage, Hub, Input, Prompt, QueuedPrompt, Result, Thread
 use crate::agent::steering::{Confirmation, Input as Direction};
 use tokio::sync::oneshot;
 
+pub(in crate::runtime) struct RowQuestion {
+    pub field: String,
+    pub hint: String,
+    pub request_id: String,
+}
+
 impl Thread {
+    // A displayed question cannot turn into a new prompt, even after withdrawal
+    // or a reconnect that reuses the provider's request ID.
+    pub(in crate::runtime) fn row_target(&self) -> Option<(String, Option<RowQuestion>)> {
+        if self.meta.fields["archived"] == true || self.composer.is_some() {
+            return None;
+        }
+        if !self.needs_attention(false) {
+            if self.meta.fields["turnFailed"] == true
+                || self.meta.fields["agentFailure"].is_object()
+                || self.meta.fields["quotaPause"].is_object()
+                || self.meta.fields["resumeId"].is_string()
+                || self.chat.paused
+                || self.entries.is_empty()
+                || self.meta.fields["organization"].is_object()
+            {
+                return None;
+            }
+            return Some((
+                format!(
+                    "{}-{}-{}-{}",
+                    self.archive_revision, self.generation, self.turn, self.outbox_revision
+                ),
+                None,
+            ));
+        }
+        let [p] = self.chat.permissions.as_slice() else {
+            return None;
+        };
+        if p.fields["type"] != "question"
+            || !p.fields["url"].is_null()
+            || p.owner.is_some()
+            || p.fields["message"].as_str()?.chars().take(101).count() > 100
+            || p.fields["message"].as_str()?.trim().is_empty()
+        {
+            return None;
+        }
+        let raw = p.fields["schema"].as_str()?;
+        if raw.len() > 2048 {
+            return None;
+        }
+        let schema: serde_json::Value = serde_json::from_str(raw).ok()?;
+        let fields = schema["properties"].as_object()?;
+        let (key, field) = fields.iter().next()?;
+        if fields.len() != 1
+            || field["type"] != "string"
+            || field.as_object()?.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "type" | "title" | "description" | "minLength" | "maxLength"
+                )
+            })
+        {
+            return None;
+        }
+        let hint = [
+            field["title"].as_str().unwrap_or(key),
+            field["description"].as_str().unwrap_or_default(),
+        ]
+        .join(" ");
+        Some((
+            p.alert_id.clone(),
+            Some(RowQuestion {
+                field: key.clone(),
+                hint: hint.trim().into(),
+                request_id: p.request_id.clone(),
+            }),
+        ))
+    }
+
     fn request_index(&self, id: &str, kind: &str) -> Result<usize> {
         self.chat
             .permissions

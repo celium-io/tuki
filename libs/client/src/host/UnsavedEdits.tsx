@@ -87,6 +87,9 @@ export const usePublishDraft = editorDrafts<
 export const useCommitDraft = editorDrafts<LocalEdit & { message: string }>();
 export const useUnfinishedComment = editorDrafts<LocalEdit & { text: string }>();
 export const useTaskTitleDraft = editorDrafts<LocalEdit & { text: string }>();
+export const useRowDraft = editorDrafts<
+  LocalEdit & { text: string; pending?: boolean; uncertain?: boolean; error?: string }
+>();
 export const useHomePrompt = editorDrafts<{
   text: string;
   root: string;
@@ -208,11 +211,21 @@ function Edits({ label }: { label: string }) {
   const unfinished = useUnfinishedComment.useAll();
   const phrases = usePhraseDraft.useAll();
   const prompts = useHomePrompt.useAll();
+  const replies = useRowDraft.useAll();
   const project = useProjectLabel("distinct");
   const tasks = useTaskTitleDraft.useAll();
   const queued = useQueueEdit.useAll();
   const shares = useShareNote.useAll();
   const edits = [
+    ...replies.map(({ key, value, discard }) => ({
+      key: "reply" + key,
+      label: value.uncertain
+        ? "Quick reply · Delivery unconfirmed. Check the conversation."
+        : "Quick reply",
+      source: value.source,
+      text: value.text,
+      discard: value.pending ? undefined : discard,
+    })),
     ...tasks.map(({ key, value: { source, text }, discard }) => ({
       key: "task" + key,
       label: source.threadId === null ? "New task" : "Task title",
@@ -308,6 +321,7 @@ export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
   const count =
     useTaskTitleDraft.useCount() +
     useHomePrompt.useCount() +
+    useRowDraft.useCount() +
     usePublishDraft.useCount() +
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +

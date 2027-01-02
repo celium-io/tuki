@@ -2,6 +2,7 @@ import { ThreadProject, ThreadViews, type ThreadView } from "../app/ThreadViews"
 import { LabelPicker, LabelFilters, LabelDots } from "../app/Labels";
 import { labelQuery } from "../model/labels";
 import { ThreadDialog, ThreadUndo } from "../app/ThreadDialog";
+import { ReplyRow } from "../app/ReplyRow";
 import { SwipeSettle } from "./SwipeSettle";
 import { projectActivity } from "../model/activity";
 import { DeviceNotifications } from "../preferences/DeviceNotifications";
@@ -891,12 +892,16 @@ const ThreadList = memo(function ThreadList({
       !t.organization &&
       !!t.organizationRevision &&
       !projectAsleep(t.workspace);
-    const parent = canSettle ? (
-      <SwipeSettle key={t.id} settle={pending ? undefined : () => onSettle(t)}>
-        {button}
-      </SwipeSettle>
-    ) : (
-      button
+    const parent = (
+      <ReplyRow thread={t} key={t.id}>
+        {canSettle ? (
+          <SwipeSettle key={t.id} settle={pending ? undefined : () => onSettle(t)}>
+            {button}
+          </SwipeSettle>
+        ) : (
+          button
+        )}
+      </ReplyRow>
     );
     if (!chats) return parent;
     const shown = matches(t) ? chats : chats.filter(matches);
@@ -909,7 +914,11 @@ const ThreadList = memo(function ThreadList({
         attention={shown.some(needsAttention)}
         current={search || chats.find((chat) => chat.id === selected)?.id}
       >
-        {shown.map((chat) => threadButton(chat))}
+        {shown.map((chat) => (
+          <ReplyRow key={chat.id} thread={chat}>
+            {threadButton(chat)}
+          </ReplyRow>
+        ))}
       </SideChatGroup>
     );
   };

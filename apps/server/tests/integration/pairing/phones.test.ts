@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { test } from "node:test";
@@ -371,6 +373,94 @@ test("a delayed phone reply cannot reach a different first-turn provider", async
   assert.equal(state.threads[threadId]?.draft, draft);
   assert.deepEqual(state.outbox.queue, []);
   assert.ok(!state.entries.changed.some(([, entry]) => entry.type === "user"));
+});
+
+test("a busy thread consumes a row reply target once", async (t) => {
+  const { desktop, phone, stop } = await startPhoneHost();
+  t.after(stop);
+  const draft = "Leave this draft intact";
+  const threadId = await createThread(t, desktop, draft);
+  const gate = join((await desktop.request({ type: "projects" })).root, ".hold-map");
+  await writeFile(gate, "");
+  t.after(() => rm(gate, { force: true }));
+  const target = { type: "thread", threadId } as const;
+  await desktop.request({
+    ...target,
+    action: { type: "sendIndependent", expectedProvider: "claude", text: "Check the path" },
+  });
+  const row = () => phoneThreads(phone)[threadId];
+  await t.waitFor(() => assert.equal(row()?.rowPreview, "Looking at the map"), { timeout: 15000 });
+  const token = row()?.replyTarget;
+  assert.ok(token);
+  const command = {
+    ...target,
+    action: { type: "quickReply", target: token, expectedProvider: "claude", text: "Add a bridge" },
+  } as const;
+  await phone.request(command);
+  await assert.rejects(phone.requestRaw(command), /changed/);
+  const observer = await connect(threadId);
+  t.after(() => observer.close());
+  assert.equal(observer.views[0].outbox.queue.length, 1);
+  await rm(gate);
+  await t.waitFor(() => assert.equal(row()?.rowPreview, "Received: Add a bridge"), {
+    timeout: 15000,
+  });
+  const after = await connect(threadId);
+  t.after(() => after.close());
+  assert.equal(
+    after.views[0].entries.changed.filter(([, e]) => e.type === "user" && e.text === "Add a bridge")
+      .length,
+    1,
+  );
+  assert.equal(row()?.draft, draft);
+});
+
+test("a phone can answer only the live background question and never an approval", async (t) => {
+  const { desktop, phone, stop } = await startPhoneHost();
+  t.after(stop);
+  const draft = "Keep my notes";
+  const threadId = await createThread(t, desktop, draft);
+  const target = { type: "thread", threadId } as const;
+  const send = (text: string) =>
+    desktop.request({
+      ...target,
+      action: { type: "sendIndependent", expectedProvider: "claude", text },
+    });
+  await send("Choose a trail");
+  const row = () => phoneThreads(phone)[threadId];
+  await t.waitFor(() => assert.equal(row()?.rowPreview, "Which trail?"), {
+    timeout: 15000,
+  });
+  const token = row()?.replyTarget;
+  assert.ok(token);
+  const action = {
+    type: "quickReply",
+    expectedProvider: "claude",
+    target: token,
+    text: "North",
+  } as const;
+  await assert.rejects(
+    phone.requestRaw({ ...target, action: { ...action, target: null } }),
+    /Invalid phone command/,
+  );
+  await assert.rejects(
+    phone.request({
+      ...target,
+      action: { ...action, expectedProvider: "codex" },
+    }),
+    /changed/,
+  );
+  await assert.rejects(phone.request({ ...target, action: { ...action, text: "x" } }), /schema/);
+  await phone.request({ ...target, action });
+  await t.waitFor(() => assert.equal(row()?.rowPreview, "Route recorded"));
+  await assert.rejects(phone.request({ ...target, action }), /changed|review/i);
+  await send("approval");
+  await t.waitFor(() => assert.equal(row()?.rowPreview, "Needs approval"));
+  assert.equal(row()?.replyTarget, undefined);
+  await assert.rejects(phone.request({ ...target, action }), /review/i);
+  assert.equal(row()?.draft, draft);
+  assert.equal(row()?.waiting, true);
+  assert.ok(phone.views.every((view) => view.selected !== threadId));
 });
 
 test("a phone sends beside the shared draft and sees which conversations are done or settled", async (t) => {
