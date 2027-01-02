@@ -24,6 +24,15 @@ const meta = preview.meta({
   decorators: [workspaceFrame],
 });
 
+export const GettingStarted = meta.story({
+  render: () => <PreferencesPage page="start" onClose={noop} onPage={noop} onOpenProject={noop} />,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("heading", { name: "Get started" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Skip for now" })).toBeEnabled();
+    await expect(canvas.getByRole("heading", { name: "Recent projects" })).toBeVisible();
+  },
+});
+
 export const Preferences = meta.story({
   render: function PreferencesStory() {
     const [page, setPage] = useState<Page>("settings");

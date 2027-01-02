@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Compass,
   Keyboard,
   SlidersHorizontal,
   MessagesSquare,
@@ -18,7 +19,8 @@ import {
 import * as Dialog from "../Dialog";
 import { useDiscard } from "../host/editorDrafts";
 import { settingsPages, type SettingsPage } from "./settingsPages";
-import { usePreferences } from "./store";
+import { usePreferences, useProjectChoices, useProjectLabel } from "./store";
+import { threadUpdated } from "../model/model";
 import { labFeatures } from "./lab";
 import { AgentIcon } from "../agents/AgentIcon";
 import { AgentAccess, IdleAgents } from "./AgentAccess";
@@ -36,6 +38,7 @@ import { useHost } from "../host/host";
 type Props = {
   page: Page;
   project?: string;
+  onOpenProject?: () => void;
   onPage: (page: Page) => void;
   beforePageChange?: Ref<(proceed: () => void) => void>;
   onClose: () => void;
@@ -97,10 +100,11 @@ import { Tags } from "lucide-react";
 import { LabelSettings } from "./LabelSettings";
 const groups = [
   ["Preferences", ["general", "threads", "labels", "chat", "shortcuts", "projects"]],
-  ["Agents", ["providers", "permissions", "sharing"]],
+  ["Agents", ["start", "providers", "permissions", "sharing"]],
   ["System", ["devices", "backups", "updates", "lab"]],
 ] as const;
 const icons = {
+  start: Compass,
   general: SlidersHorizontal,
   shortcuts: Keyboard,
   threads: MessagesSquare,
@@ -123,6 +127,7 @@ function setting(page: SettingsPage, target: string | undefined, label: string, 
 }
 
 const settingsIndex = [
+  setting("start", undefined, "Get started", "set up agents recent folders pair phone"),
   setting(
     "shortcuts",
     undefined,
@@ -239,7 +244,103 @@ const settingsIndex = [
   ),
 ];
 
+function GetStarted({
+  onClose,
+  onOpenProject,
+  onChat,
+  onPage,
+}: Pick<Props, "onClose" | "onOpenProject" | "onChat" | "onPage">) {
+  const { platform } = useHost();
+  const projects = useProjectChoices();
+  const label = useProjectLabel("name");
+  const threads = useChats((s) => s.threads);
+  const unavailable = useChats((s) => s.unavailableFolders);
+  const offline = useChats((s) => s.disconnected);
+  const { selectThread } = useChatActions();
+  const recent = new Map<string, (typeof threads)[string]>();
+  for (const thread of Object.values(threads)) {
+    if (thread.archived || thread.transient || thread.parentId) continue;
+    const previous = recent.get(thread.workspace);
+    if (!previous || threadUpdated(previous) < threadUpdated(thread))
+      recent.set(thread.workspace, thread);
+  }
+  const folders = projects
+    .filter((root) => recent.has(root))
+    .sort((a, b) => threadUpdated(recent.get(b)!) - threadUpdated(recent.get(a)!))
+    .slice(0, 5);
+  function back() {
+    onClose();
+    onChat?.();
+  }
+  return (
+    <>
+      <section className="prefs-section">
+        <div className="prefs-field">
+          <span>Choose any step. Return here from Settings whenever you like.</span>
+          <button className="soft-btn" onClick={onClose}>
+            Skip for now
+          </button>
+        </div>
+        <p>
+          {platform.agents.canInstall === false
+            ? "Use the Tuki desktop app to install an agent. You can chat here once it’s ready."
+            : "Review the installer and sign in with the agent if asked. Back in chat, choose your agent under Select model. You can send a message without a project."}
+        </p>
+      </section>
+      <Agents />
+      <section className="prefs-section">
+        <h2>Recent projects</h2>
+        {folders.map((root) => (
+          <div className="prefs-field setup-project" key={root}>
+            <span>
+              <bdi>{label(root)}</bdi>
+              <small dir="ltr">{root}</small>
+            </span>
+            <button
+              className="soft-btn"
+              aria-label={`Continue in ${label(root)} · ${root}`}
+              disabled={offline || unavailable?.has(root)}
+              onClick={() => {
+                back();
+                void selectThread(recent.get(root)!.id);
+              }}
+            >
+              Continue
+            </button>
+          </div>
+        ))}
+        {onOpenProject && (
+          <button
+            className="soft-btn"
+            disabled={offline}
+            onClick={() => {
+              back();
+              onOpenProject();
+            }}
+          >
+            Open a folder
+          </button>
+        )}
+      </section>
+      {platform.managePhones && (
+        <section className="prefs-section">
+          <h2>Continue on your phone</h2>
+          <button className="soft-btn" onClick={() => onPage("devices")}>
+            Open Clients to pair a phone
+          </button>
+        </section>
+      )}
+      <section className="prefs-section">
+        <button className="soft-btn" onClick={back}>
+          Back to chat
+        </button>
+      </section>
+    </>
+  );
+}
+
 export function PreferencesPage({
+  onOpenProject,
   page,
   onPage,
   onClose,
@@ -272,6 +373,7 @@ export function PreferencesPage({
   const phones = !!platform?.managePhones;
   const hosts = linking && !!platform?.manageHosts;
   function available(id: SettingsPage) {
+    if (id === "start") return !!platform?.capabilities.configureAgents;
     if (id === "devices") return phones || hosts;
     if (id === "updates") return !!platform?.updates;
     return true;
@@ -432,6 +534,13 @@ export function PreferencesPage({
           </h1>
           {!available(active) ? (
             <p>This page is unavailable here.</p>
+          ) : active === "start" ? (
+            <GetStarted
+              onClose={onClose}
+              onOpenProject={onOpenProject}
+              onPage={onPage}
+              onChat={onChat}
+            />
           ) : active === "labels" ? (
             <LabelSettings
               onClose={() => {
