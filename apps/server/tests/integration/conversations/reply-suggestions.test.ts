@@ -125,6 +125,42 @@ test("a reviewed suggestion confirms its chosen model and Auto before dispatch",
     expected: {},
     defaults: { approvals: { provider: "codex", value: "bypassPermissions" } },
   });
+  const owner = await connect(id);
+  const save = thread(owner, id).act;
+  const value = "bypassPermissions";
+  await save({ type: "confirmApproval", value, revision: owner.views[0].chat.approvalRevision! });
+  await t.waitFor(() =>
+    assert.equal(latestChat(owner, id)?.options.find((o) => o.id === "mode")?.value, value),
+  );
+  await save({
+    type: "setAccessDefault",
+    provider: "codex",
+    value,
+    expected: null,
+    revision: latestChat(owner, id)!.approvalRevision!,
+  });
+  // The second failure surfaces on removal, without a new provider event.
+  const both = await primary.request(command({ provider: "codex", line: 5, model: "removed" }));
+  const recovery = await connect(both);
+  const recover = thread(recovery, both).act;
+  await t.waitFor(() => assert.equal(latestChat(recovery, both)?.paused, true), {
+    timeout: 15000,
+  });
+  const failed = (await connect(both)).views[0].outbox.queue[0]!;
+  const other = await connect(id);
+  await other.request({
+    type: "clearAccessDefault",
+    provider: "codex",
+    revision: other.views[0].preferences.accessDefaults.codex!.revision,
+  });
+  await recover({ type: "removeQueued", id: failed.id });
+  const revision = (await connect(both)).views[0].chat.defaultRevision;
+  assert.ok(revision);
+  await recover({ type: "useAgentSettings", revision });
+  assert.ok(!(await connect(both)).views[0].chat.defaultRevision);
+  assert.equal(calls().filter((r) => r.params?.value === value).length, 1);
+  assert.equal(prompts(), 1);
+
   const review = await primary.request(command({ provider: "codex", line: 7 }));
   const waiting = await connect(review);
   await t.waitFor(() => assert.ok(latestChat(waiting, review)?.defaultRevision), {

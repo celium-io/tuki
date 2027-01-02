@@ -1,4 +1,4 @@
-use super::{Result, Thread, ThreadStatus};
+use super::{Result, Thread, ThreadStatus, json, uuid};
 use tuki_protocol::{ConfigOption, NextModel};
 
 pub(super) fn effort(key: &str) -> bool {
@@ -37,6 +37,14 @@ impl Thread {
                 && (!self.chat.defaults_ready
                     || self.chat.pending_settings != 0
                     || self.chat.default_error.is_some())
+    }
+
+    pub(super) fn require_default_review(&mut self, warning: &'static str) {
+        if !self.outbox.queue.is_empty() {
+            self.chat.paused = true;
+        }
+        self.chat.default_error = Some(warning);
+        self.chat.fields["defaultRevision"] = json!(uuid());
     }
 
     // A paused model selection gets no new settings event on queue edits or resume.
@@ -116,7 +124,7 @@ impl Thread {
                 || self.chat.initial_change.as_deref() == Some("initialMode")
                 || option.is_none()
             {
-                self.chat.default_error = Some(warning);
+                self.require_default_review(warning);
                 return;
             }
             if field == "initialMode"
@@ -124,8 +132,9 @@ impl Thread {
                 && fallback != Some(wanted)
                 && self.chat.access_default.is_none()
             {
-                self.chat.default_error =
-                    Some("Confirm the saved approval mode in the model picker before sending.");
+                self.require_default_review(
+                    "Confirm the saved approval mode in the model picker before sending.",
+                );
                 return;
             }
             if self.chat.default_error.is_some() && confirmed.is_none() {
@@ -133,7 +142,7 @@ impl Thread {
             }
             let key = option.unwrap().id.clone();
             if self.apply_option(key, wanted.to_owned()).is_err() {
-                self.chat.default_error = Some(warning);
+                self.require_default_review(warning);
             } else {
                 self.chat.initial_change = Some(field.to_owned());
             }

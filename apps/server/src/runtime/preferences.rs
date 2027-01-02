@@ -822,6 +822,17 @@ impl Data {
                 t.clear_message_request();
             }
         }
+        // Removing a queued model can resume setup without another settings event.
+        // Revoke unused consent in every waiting thread as soon as its default changes.
+        if self.preferences["accessDefaults"] != value["accessDefaults"] {
+            for t in self.threads.values_mut() {
+                let provider = &t.meta.provider;
+                if self.preferences["accessDefaults"][provider] != value["accessDefaults"][provider]
+                {
+                    t.chat.access_default = None;
+                }
+            }
+        }
         self.preferences = value;
         if suggestions {
             self.reset_suggestions();
