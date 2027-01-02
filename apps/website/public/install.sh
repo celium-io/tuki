@@ -28,7 +28,13 @@ install_tuki() {
   done
 
   command -v python3 >/dev/null || fail "Install Python 3 or use https://tuki.run/#downloads"
-  work=$(mktemp -d "$HOME/.tuki-install.XXXXXXXX")
+  staging="$HOME"
+  if [ "$kind:$platform" = desktop:linux-x64 ]; then
+    # Publish the verified AppImage with a hard link on the destination filesystem.
+    mkdir -p "$bin"
+    staging="$bin"
+  fi
+  work=$(mktemp -d "$staging/.tuki-install.XXXXXXXX")
   trap 'rm -rf "$work"' EXIT
   trap 'exit 1' HUP INT TERM
   fetch() {
@@ -75,7 +81,6 @@ else:
       ln -s "$target/tuki" "$command"
       ;;
     desktop:linux-x64)
-      mkdir -p "$bin"
       chmod +x "$work/$name"
       python3 -I -c 'import os, sys; os.link(sys.argv[1], sys.argv[2])' "$work/$name" "$target"
       ;;
