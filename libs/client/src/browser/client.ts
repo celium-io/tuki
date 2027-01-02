@@ -357,8 +357,15 @@ export class BrowserClient {
     });
   }
 
+  linkAt(id: string, x: number, y: number) {
+    return this.inspect({ type: "linkAt", id, x, y }, (event) => {
+      if (event.type !== "linkTarget") throw new Error("Could not inspect the link.");
+      return event;
+    });
+  }
+
   private async inspect<T>(
-    command: Extract<BrowserCommand, { type: "captureComparison" | "inspectElement" }>,
+    command: Extract<BrowserCommand, { type: "captureComparison" | "inspectElement" | "linkAt" }>,
     read: (event: BrowserEvent) => T,
   ): Promise<T> {
     const socket = this.socket;

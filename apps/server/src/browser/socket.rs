@@ -161,6 +161,7 @@ async fn handle(
         | Key { id: ref tab, .. }
         | InsertText { id: ref tab, .. }
         | Selection { id: ref tab }
+        | LinkAt { id: ref tab, .. }
         | Choose { id: ref tab, .. }
             if watching.tab.as_ref() != Some(tab) =>
         {
@@ -172,6 +173,30 @@ async fn handle(
             }
         }
         Source { id: tab } => done(slot, browser.source(&tab).map(Some)),
+        LinkAt { id: tab, x, y } => {
+            if !(0.0..3840.0).contains(&x)
+                || !(0.0..2160.0).contains(&y)
+                || !browser.tabs().tabs.get(&tab).is_some_and(|page| {
+                    page.kind == super::TabKind::Web
+                        && page.owner.is_none()
+                        && !page.loading
+                        && page.challenge.is_none()
+                })
+            {
+                return done(slot, Err("Choose a point on a visible web page.".into()));
+            }
+            let browser = browser.clone();
+            tokio::spawn(async move {
+                let query = serde_json::json!({"type":"linkAt","x":x,"y":y});
+                let target = browser.run_current(&tab, &query).await.unwrap_or_default();
+                let address = |field: &str| target[field].as_str().and_then(super::web_url);
+                slot.send(BrowserEvent::LinkTarget {
+                    id,
+                    link: address("link"),
+                    image: address("image"),
+                });
+            });
+        }
         InspectElement {
             id: tab,
             x,
@@ -308,6 +333,7 @@ async fn run(
         Viewport { .. }
         | Watch { .. }
         | InspectElement { .. }
+        | LinkAt { .. }
         | CaptureComparison { .. }
         | Mouse { .. }
         | Key { .. }

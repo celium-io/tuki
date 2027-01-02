@@ -10,6 +10,7 @@ type PageAction =
       key: string;
     }
   | { type: "pageWidth" }
+  | { type: "linkAt"; x: number; y: number }
   | { type: "selection" }
   | { type: "picker"; picker: string; x?: number; y?: number }
   | { type: "choose"; picker: string; value: string }
@@ -154,7 +155,10 @@ type PageAction =
               const x = dx + box.left + iframe.clientLeft;
               const y = dy + box.top + iframe.clientTop;
               if (
-                node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+                node.checkVisibility({
+                  opacityProperty: true,
+                  visibilityProperty: true,
+                }) &&
                 child &&
                 child.designMode !== "on" &&
                 child.defaultView &&
@@ -373,7 +377,13 @@ type PageAction =
           )
         )
           continue;
-        if (!parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+        if (
+          !parent.checkVisibility({
+            opacityProperty: true,
+            visibilityProperty: true,
+          })
+        )
+          continue;
         const style = getComputedStyle(parent);
         // Text with layout boxes can still be transparent or password-masked.
         // Only accept an opaque computed color in Chromium's canonical RGB form.
@@ -425,6 +435,16 @@ type PageAction =
       surface,
       detail,
       element: { key, kind, width, height, left, top, right, bottom },
+    };
+  }
+  if (action.type === "linkAt") {
+    const target = document.elementFromPoint(action.x, action.y);
+    if (!target || target.closest("input,textarea,[contenteditable]")) return null;
+    const link = target.closest<HTMLAnchorElement>("a[href]")?.href;
+    const image = target instanceof HTMLImageElement ? target.currentSrc : undefined;
+    return {
+      link: typeof link === "string" && link.length <= 16384 ? link : null,
+      image: image && image.length <= 16384 ? image : null,
     };
   }
   if (action.type === "pageWidth") {

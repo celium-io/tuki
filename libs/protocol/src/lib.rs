@@ -1051,6 +1051,11 @@ pub enum BrowserCommand {
     Selection {
         id: String,
     },
+    LinkAt {
+        id: String,
+        x: f64,
+        y: f64,
+    },
     Choose {
         id: String,
         picker: String,
@@ -1212,6 +1217,11 @@ pub struct BrowserElement {
 )]
 #[ts(optional_fields)]
 pub enum BrowserEvent {
+    LinkTarget {
+        id: u32,
+        link: Option<String>,
+        image: Option<String>,
+    },
     /// Only delivered to the viewer that navigated or explicitly closed the page.
     History {
         tab: String,
