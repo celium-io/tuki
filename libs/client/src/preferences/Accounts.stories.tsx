@@ -25,6 +25,9 @@ const meta = preview.meta({
 });
 
 export const GettingStarted = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce([]);
+  },
   render: () => <PreferencesPage page="start" onClose={noop} onPage={noop} onOpenProject={noop} />,
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("heading", { name: "Get started" })).toBeVisible();
@@ -94,9 +97,12 @@ export const Preferences = meta.story({
   },
 });
 export const UsageHistory = meta.story({
+  beforeEach() {
+    Object.assign(window.tuki.remote, { request: fn(async () => []) });
+  },
   render: () => <PreferencesPage page="usage" onClose={noop} onPage={noop} />,
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText("No usage reports yet")).toBeVisible();
+    await expect(await canvas.findByText("Limits unavailable")).toBeVisible();
   },
 });
 export const AgentRegistry = meta.story({
