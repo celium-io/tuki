@@ -24,6 +24,7 @@ const fields = [
   "settledReason",
   "busy",
   "waiting",
+  "turnFailed",
   "scheduleId",
   "scheduleStartedAt",
   "scheduleStatus",
@@ -37,6 +38,8 @@ const fields = [
 
 function sameRow(a: Thread, b: Thread) {
   if (a === b) return true;
+  if (!!a.agentFailure !== !!b.agentFailure || a.quotaPause?.scheduled !== b.quotaPause?.scheduled)
+    return false;
   if (!!a.forkOrigin !== !!b.forkOrigin || a.organization?.type !== b.organization?.type)
     return false;
   if (
@@ -58,7 +61,7 @@ function sameList(previous: Threads, next: Threads) {
   );
 }
 
-// The list and Inbox don't display draft text or file positions. Row actions
+// The sidebar doesn't display draft text or file positions. Row actions
 // need the live thread, including the draft reviewed by Archive and Delete.
 export function sidebarThreads() {
   let source: Threads;

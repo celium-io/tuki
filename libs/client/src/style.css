@@ -475,14 +475,7 @@ kbd {
   text-align: center;
 }
 .sidebar:has(> .sidebar-search)
-  > :is(
-    .shortcuts,
-    .projects-head,
-    .project-list,
-    .attention-list,
-    .archive-section,
-    .sidebar-foot
-  ) {
+  > :is(.shortcuts, .projects-head, .project-list, .archive-section, .sidebar-foot) {
   display: none;
 }
 .sidebar .sidebar-search {
@@ -860,10 +853,10 @@ kbd {
 .thread-line[data-active="true"] {
   background: var(--hover);
 }
+.thread-line button:focus-visible {
+  outline-offset: -2px;
+}
 @media (forced-colors: active) {
-  .thread-line button:focus-visible {
-    outline-offset: -2px;
-  }
   .thread-line[data-active="true"]::before {
     content: "";
     position: absolute;
@@ -1380,4 +1373,22 @@ svg.agent-icon {
   clip-path: inset(50%);
   overflow: hidden;
   white-space: nowrap;
+}
+
+.thread-count {
+  position: relative;
+}
+.thread-count b {
+  position: absolute;
+  inset: 0 0 auto auto;
+  min-width: 16px;
+  line-height: 16px;
+  border-radius: 10px;
+  font-size: 11px;
+  color: var(--surface);
+  background: var(--accent);
+}
+.thread-line .turn-failed,
+.automation-history .turn-failed {
+  color: var(--accent);
 }

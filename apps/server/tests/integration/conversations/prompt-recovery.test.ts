@@ -127,7 +127,7 @@ test("quota rejection waits for consent and resumes once after restart", async (
   const schedule = { type: "scheduleQuotaResume", ticket: pause.id } as const;
   await other.request(schedule);
   await w.wait(() => w.pause()?.scheduled);
-  assert.equal(w.waiting(), false, "A scheduled retry no longer needs an inbox decision");
+  assert.equal(w.waiting(), false, "A scheduled retry no longer needs a decision");
   other.close();
   await w.open();
   assert.equal(w.pause()?.scheduled, true);
@@ -198,7 +198,7 @@ test("v1 quota without a valid reset can be dismissed but never scheduled", asyn
   await w.request({ type: "dismissQuota", ticket });
   await w.open();
   assert.ok(!w.pause());
-  assert.equal(w.waiting(), false, "A dismissed limit stays out of the inbox after restart");
+  assert.equal(w.waiting(), false, "A dismissed limit does not ask again after restart");
   assert.equal(w.requests().length, 1);
 });
 
