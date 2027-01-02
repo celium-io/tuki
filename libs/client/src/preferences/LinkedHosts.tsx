@@ -1,3 +1,4 @@
+import { LinkedClients } from "./Phones";
 import { useEffect, useState } from "react";
 import type { HostAction, HostSettings } from "@tuki/protocol";
 import type { Platform } from "../platform/platform";
@@ -7,13 +8,22 @@ import { hostStatus } from "../host/LinkedProjects";
 type Manage = NonNullable<Platform["manageHosts"]>;
 type Removal = Extract<HostAction, { action: "unlink" | "revoke" }>;
 
-export function LinkedHosts({ manage }: { manage: Manage }) {
+export function LinkedHosts({
+  manage,
+  clients,
+}: {
+  manage: Manage;
+  clients?: Platform["managePhones"];
+}) {
   const [info, setInfo] = useState<HostSettings>();
   const [name, setName] = useState("");
   const [invitation, setInvitation] = useState("");
   const [confirm, setConfirm] = useState<Removal>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [expanded, setExpanded] = useState<string>();
+  const [manager, setManager] = useState(false);
+  const [issuedManager, setIssuedManager] = useState(false);
   const [control, setControl] = useState(false);
   const [issuedControl, setIssuedControl] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -57,7 +67,8 @@ export function LinkedHosts({ manage }: { manage: Manage }) {
     try {
       const data = await manage(action);
       setInfo(data);
-      setIssuedControl(action.action === "inviteControl");
+      setIssuedControl(control);
+      setIssuedManager(manager);
       setName(data.name ?? "");
     } catch (cause) {
       setError(
@@ -95,12 +106,6 @@ export function LinkedHosts({ manage }: { manage: Manage }) {
       <h2>Linked hosts</h2>
       {info && (
         <>
-          <p>
-            Link another computer to see its projects, folder paths, thread titles and activity here
-            and on paired devices. Titles can include the first words of a prompt. View-only links
-            share lists. Control links also allow conversations, approvals and workspace edits until
-            either side removes access.
-          </p>
           <div className="host-actions">
             <input
               aria-label="This host’s name"
@@ -118,7 +123,7 @@ export function LinkedHosts({ manage }: { manage: Manage }) {
               Save name
             </button>
           </div>
-          <h3>View another host here</h3>
+
           <div className="host-actions">
             <input
               aria-label="Private host link"
@@ -138,15 +143,30 @@ export function LinkedHosts({ manage }: { manage: Manage }) {
             </button>
           </div>
           {!info.name && <p>Save a name for this host before linking.</p>}
-          {info.links.map(({ id, revision, name, origin, status, control }) => (
-            <div className="prefs-field" key={revision}>
-              <span>
-                <bdi>{name}</bdi>
-                <small>
-                  {hostStatus[status]} · {control ? "Control" : "View only"} · <bdi>{origin}</bdi>
-                </small>
-              </span>
-              {remove({ action: "unlink", id, revision })}
+          {info.links.map(({ id, revision, name, origin, status, control, manageClients }) => (
+            <div key={revision}>
+              <div className="prefs-field">
+                <span>
+                  <bdi>{name}</bdi>
+                  <small>
+                    {hostStatus[status]} · {control ? "Control" : "View only"} · <bdi>{origin}</bdi>
+                  </small>
+                </span>
+                {manageClients && clients && (
+                  <button
+                    className="soft-btn"
+                    disabled={busy}
+                    aria-expanded={expanded === revision}
+                    onClick={() => setExpanded(expanded === revision ? undefined : revision)}
+                  >
+                    Manage clients
+                  </button>
+                )}
+                {remove({ action: "unlink", id, revision })}
+              </div>
+              {manageClients && clients && expanded === revision && (
+                <LinkedClients manage={clients} host={id} revision={revision} name={name} />
+              )}
             </div>
           ))}
           {info.unreachable && (
@@ -155,13 +175,10 @@ export function LinkedHosts({ manage }: { manage: Manage }) {
           <h3>Share this host</h3>
           {info.origin ? (
             <>
-              <p>
-                Only share with a computer you trust. Anyone with the link and their paired devices
-                can see all projects, full folder paths, thread titles and activity.
-              </p>
               <label className="host-control">
                 <input
                   type="checkbox"
+                  aria-label="Allow control on the other computer and its paired devices"
                   checked={control}
                   disabled={busy}
                   onChange={(e) => {
@@ -169,27 +186,49 @@ export function LinkedHosts({ manage }: { manage: Manage }) {
                     setCopied(false);
                   }}
                 />
-                Allow control on the other computer and its paired devices
+                Allow control
               </label>
+              <label className="host-control">
+                <input
+                  type="checkbox"
+                  checked={manager}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setManager(e.target.checked);
+                    setCopied(false);
+                  }}
+                />
+                Manage clients
+              </label>
+              {manager && (
+                <p role="status">The other desktop can pair and revoke any client on this host.</p>
+              )}
               {control && (
                 <p role="status">
-                  They can send prompts and approve agent actions. Workspace viewers can also edit
-                  files and commit changes. Terminal access stays off.
+                  Includes paired devices, approvals, files and Git. Terminal access stays off.
                 </p>
               )}
               <div className="host-actions">
                 <button
                   className="soft-btn"
                   disabled={busy || changed}
-                  onClick={() => void run({ action: control ? "inviteControl" : "invite" })}
+                  onClick={() =>
+                    void run(
+                      manager
+                        ? { action: "inviteManager", control }
+                        : { action: control ? "inviteControl" : "invite" },
+                    )
+                  }
                 >
                   {link
                     ? "Replace private link"
-                    : control
-                      ? "Create control link"
-                      : "Create private link"}
+                    : manager
+                      ? "Create management link"
+                      : control
+                        ? "Create control link"
+                        : "Create private link"}
                 </button>
-                {link && issuedControl === control && (
+                {link && issuedControl === control && issuedManager === manager && (
                   <button
                     className="soft-btn"
                     disabled={busy}
@@ -204,16 +243,12 @@ export function LinkedHosts({ manage }: { manage: Manage }) {
                   </button>
                 )}
               </div>
-              {link && issuedControl !== control ? (
-                <p role="status">
-                  The previous {issuedControl ? "control" : "view-only"} link still works until you
-                  replace it or it expires.
-                </p>
+              {link && (issuedControl !== control || issuedManager !== manager) ? (
+                <p role="status">Previous link still active. Replace it to change access.</p>
               ) : (
                 link && (
                   <p role="status">
-                    Paste this link in Linked hosts on the other computer. It works once for five
-                    minutes. Refresh after linking.
+                    Shares project paths, thread titles and activity. Works once for five minutes.
                   </p>
                 )
               )}
@@ -224,13 +259,14 @@ export function LinkedHosts({ manage }: { manage: Manage }) {
           {info.revoked === false && (
             <p role="status">That grant was already removed. Check for other grants.</p>
           )}
-          {info.grants.map(({ id, name, connected, used, control }) => (
+          {info.grants.map(({ id, name, connected, used, control, manageClients }) => (
             <div className="prefs-field" key={id}>
               <span>
                 <bdi>{name}</bdi>
                 <small>
                   {connected ? "Connected" : "Last used " + new Date(used).toLocaleString()} ·{" "}
-                  {control ? "Control" : "View only"} · {id.slice(0, 8)}
+                  {control ? "Control" : "View only"} {manageClients ? " · Manage clients" : ""} ·{" "}
+                  {id.slice(0, 8)}
                 </small>
               </span>
               {remove({ action: "revoke", id })}

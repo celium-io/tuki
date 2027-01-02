@@ -116,19 +116,30 @@
 .prefs-section {
   margin-top: 18px;
 }
-.lab-warning {
-  display: flex;
-  gap: 10px;
-  margin-block: 6px;
-  color: var(--fg);
-}
-.lab-warning svg {
-  margin-top: 2px;
-  color: var(--orange);
-}
 .prefs-lab .prefs-field {
   flex-wrap: nowrap;
-  cursor: pointer;
+}
+.setting-help.icon {
+  display: inline-flex;
+  vertical-align: middle;
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+}
+.setting-help.icon .setting-warning {
+  color: light-dark(#896400, #ffd447);
+  width: 16px;
+  height: 16px;
+}
+.setting-help.icon svg {
+  width: 14px;
+  height: 14px;
+}
+@media (pointer: coarse) {
+  .setting-help.icon {
+    width: 36px;
+    height: 36px;
+  }
 }
 :is(.prefs, .phone-alerts) input[role="switch"] {
   appearance: none;
@@ -165,7 +176,6 @@
   color: var(--orange);
 }
 .agent-access {
-  container-type: inline-size;
   overflow-wrap: anywhere;
 }
 .agent-access section + section {
@@ -173,47 +183,9 @@
   padding-top: 16px;
   margin-top: 18px;
 }
-.agent-access label {
-  display: grid;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  font-weight: 600;
-  min-height: 40px;
-  cursor: pointer;
-}
-.agent-access label[data-setting] {
-  grid-template-columns: 1fr auto;
-  margin-top: 6px;
-}
+.agent-access label,
 .agent-access input {
-  margin: 0;
   cursor: pointer;
-}
-.agent-access [role="radiogroup"] {
-  margin-block: 8px;
-}
-.agent-access [role="radiogroup"] label {
-  grid-template-columns: auto 90px 1fr;
-}
-.agent-access span {
-  color: var(--muted);
-  font-weight: 400;
-}
-.agent-access summary {
-  font-size: 13px;
-  cursor: pointer;
-  padding-block: 8px;
-}
-@container (width < 470px) {
-  .agent-access [role="radiogroup"] label {
-    grid-template-columns: auto 1fr;
-    row-gap: 2px;
-    padding-block: 6px;
-  }
-  .agent-access span {
-    grid-column: 2;
-  }
 }
 .idle-agents {
   margin-top: 8px;

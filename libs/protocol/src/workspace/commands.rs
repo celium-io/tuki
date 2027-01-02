@@ -152,6 +152,7 @@ pub enum FileRevision {
     Untracked,
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
@@ -162,21 +163,18 @@ pub enum WorkspaceQuery {
     Part {
         path: String,
         offset: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         version: Option<String>,
     },
     Archive {
         path: String,
     },
     Paths {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         search: Option<String>,
     },
     Files {
         path: String,
     },
     Changes {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         staging: Option<bool>,
     },
     DiffVersion {
@@ -186,13 +184,8 @@ pub enum WorkspaceQuery {
     Document {
         path: String,
         // A link can point to a directory. File-only reads still reject one.
-        #[serde(
-            default,
-            rename = "allowFolder",
-            skip_serializing_if = "Option::is_none"
-        )]
+        #[serde(rename = "allowFolder")]
         allow_folder: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         revision: Option<FileRevision>,
     },
 }
@@ -323,14 +316,13 @@ pub struct FileChange {
     pub revision: FileRevision,
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct WorkspaceChanges {
     pub branch: String,
     pub changes: Vec<FileChange>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub snapshot: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked: Option<String>,
 }
 
@@ -342,9 +334,10 @@ pub struct FileComparison {
     pub after: Option<String>,
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum WorkspacePage {
     Location {
         path: String,
@@ -380,33 +373,27 @@ pub enum WorkspacePage {
     Document {
         path: String,
         text: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         version: Option<String>,
-        #[ts(optional)]
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         warning: Option<String>,
-        #[ts(optional)]
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         comparison: Option<FileComparison>,
-        #[ts(optional, rename = "stageVersion")]
-        #[serde(rename = "stageVersion", skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "stageVersion")]
         stage_version: Option<String>,
     },
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(untagged, deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum TerminalEvent {
     Queued {
         queued: bool,
-        #[serde(rename = "jobId", skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "jobId")]
         job_id: Option<String>,
     },
     Data {
         data: String,
-        #[serde(rename = "previewError", skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "previewError")]
         preview_error: Option<bool>,
     },
     Preview {
@@ -416,7 +403,6 @@ pub enum TerminalEvent {
         #[serde(rename = "exitCode")]
         #[ts(type = "number")]
         exit_code: i64,
-        #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
 }

@@ -52,6 +52,7 @@ const phoneControls = new Set([
   "workspace-client--narrow-coding-scores",
   "workspace-agent-management--accounts-phone",
   "workspace-client--phone-mixed-directions",
+  "preferences-setting-help--warning-on-touch",
   "preferences-settings--project-display-rejected",
   "workspace-files-and-changes--edit-file",
   "workspace-client--empty-phone",
@@ -106,9 +107,12 @@ const required = new Set([
   "preferences-linked-hosts--control-invitation",
   "preferences-linked-hosts--disabled",
   "preferences-linked-hosts--link",
+  "preferences-linked-hosts--management-invitation",
   "preferences-linked-hosts--remove-access",
   "preferences-phones--already-revoked",
+  "preferences-phones--linked-workspace",
   "preferences-phones--revoke-offline",
+  "preferences-settings--lab",
   "preferences-settings--notifications-denied",
   "preferences-settings--notifications-enabled",
   "preferences-settings--notifications-error",
@@ -927,6 +931,23 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-client--project-file-switch":
       await expect(button("Edit file")).toHaveCount(0);
       return expect(alert).toContainText("File no longer exists.");
+    case "preferences-setting-help--warning-on-touch":
+      return expect(page.getByRole("tooltip")).toContainText("Current runs finish");
+    case "preferences-phones--linked-workspace":
+      await expect(button("Pair local browser")).toHaveCount(0);
+      return expect(button("Pair web browser")).toBeEnabled();
+    case "preferences-settings--lab":
+      for (const feature of ["Workflows", "Scheduled tasks"]) {
+        await expect(button(feature + " warning")).toHaveAccessibleDescription(
+          /edit files and use agent credits unattended/,
+        );
+      }
+      return expect(page.getByRole("region", { name: "Lab" })).not.toContainText(
+        "These features are experimental.",
+      );
+    case "preferences-linked-hosts--management-invitation":
+      await expect(button("Copy host link")).toHaveCount(0);
+      return expect(page.getByRole("status")).toContainText("Previous link still active");
     case "preferences-phones--already-revoked":
     case "preferences-linked-hosts--already-revoked":
       await expect(button("Revoke")).toBeEnabled();

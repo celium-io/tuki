@@ -105,17 +105,16 @@ pub struct Cleanup {
     pub retained: usize,
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Serialize, Deserialize, TS, Debug, PartialEq)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct PairedDevice {
+    pub online: Option<bool>,
     pub id: String,
     pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub expires: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal: Option<bool>,
 }
 

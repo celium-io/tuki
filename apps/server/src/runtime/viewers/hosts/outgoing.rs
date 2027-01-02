@@ -181,6 +181,54 @@ where
 }
 
 impl Hub {
+    pub(in crate::runtime) async fn linked_clients(
+        &self,
+        host: String,
+        revision: String,
+        operation: tuki_protocol::ClientOperation,
+    ) -> Result<tuki_protocol::PhoneSettings> {
+        const DENIED: &str = "Client management is unavailable. Refresh the linked hosts.";
+        let hosts = self.hosts.as_ref().ok_or(DENIED)?;
+        let (saved, mut lifetime) = {
+            let live = hosts.live();
+            let link = live
+                .links
+                .get(&host)
+                .filter(|l| l.saved.manage_clients && l.revision == revision)
+                .ok_or(DENIED)?;
+            (link.saved.clone(), link.lifetime.subscribe())
+        };
+        let call = async {
+            let (mut ws, hello) = dial(&saved.origin, 1 << 20).await.map_err(|_| DENIED)?;
+            if hello.id != host {
+                return Err(DENIED.into());
+            }
+            let message = HostRequest::Clients {
+                id: host,
+                secret: saved.secret,
+                operation,
+            };
+            match request(&mut ws, &message).await {
+                Ok(HostReply::Clients { settings })
+                    if settings.origin.as_deref().is_some_and(|origin| {
+                        // A loopback host link may use a local tunnel to its public HTTPS address.
+                        valid_origin(origin)
+                            && (origin == saved.origin
+                                || Url::parse(&saved.origin).is_ok_and(|u| loopback(&u)))
+                    }) =>
+                {
+                    Ok(settings)
+                }
+                _ => Err(DENIED.into()),
+            }
+        };
+        tokio::select! {
+            biased;
+            _=lifetime.changed()=>Err(DENIED.into()),
+            response=call=>response,
+        }
+    }
+
     pub(in crate::runtime) async fn remote_board(
         &self,
         host: &str,
@@ -316,8 +364,10 @@ pub(super) async fn redeem(hosts: &Hosts, invitation: &str, name: String) -> Res
             secret,
             name,
             control,
+            manage_clients,
         } if valid_name(&name) => Saved {
             id: hello.id,
+            manage_clients: manage_clients.unwrap_or_default(),
             control,
             name,
             origin,

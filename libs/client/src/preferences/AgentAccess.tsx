@@ -1,3 +1,4 @@
+import { SettingHelp } from "./SettingHelp";
 import { useState } from "react";
 import type { IdleAgentReview } from "@tuki/protocol";
 import { useHost } from "../host/host";
@@ -77,56 +78,67 @@ export function IdleAgents() {
   );
 }
 
+const browserHelp =
+  "Agents can open websites and local services, fill forms and upload project files. They can preview pages they create in Tuki even when this is off.";
+const toolsHelp =
+  "Agents can read chats in the same folder, change shared settings and start tasks. GitHub changes and credential requests still need approval.";
+const messagesHelp =
+  "Agents with access can start work in another idle thread with an empty queue, no extra permissions and no custom setup. Changing this cancels pending requests. Delegations, results and notices still work.";
+
 export function AgentAccess() {
   const { agentMessages, defaultBrowserAccess, defaultWorkspaceTools, update } = usePreferences();
   return (
     <div className="agent-access">
       <section>
-        <h2>Defaults for new threads</h2>
-        <p>
-          Applies to new main threads you create in any project. Existing threads stay unchanged.
-        </p>
-        <label data-setting="browser-default">
-          Browser control
+        <h2>
+          Defaults for new threads
+          <SettingHelp
+            label="new thread permissions"
+            text="Applies to main threads in all projects. Handoffs, delegated tasks and automated runs start with both off. For existing threads, open Thread details → Agent access."
+          />
+        </h2>
+        <div className="prefs-field" data-setting="browser-default">
+          <span>
+            <label htmlFor="browser-default">Browser control</label>
+            <SettingHelp label="browser control" text={browserHelp} />
+          </span>
           <input
+            id="browser-default"
             type="checkbox"
             role="switch"
             aria-label="Browser control for new threads"
-            aria-describedby="browser-default-help"
+            aria-description={browserHelp}
             checked={defaultBrowserAccess}
             onChange={(e) => update({ defaultBrowserAccess: e.target.checked })}
           />
-        </label>
-        <p id="browser-default-help">
-          Let agents open websites and local services in separate tabs, fill forms and upload
-          project files. When off, agents can still preview pages they create in Tuki.
-        </p>
-        <label data-setting="tools-default">
-          Workspace tools
+        </div>
+        <div className="prefs-field" data-setting="tools-default">
+          <span>
+            <label htmlFor="tools-default">Workspace tools</label>
+            <SettingHelp label="workspace tools" text={toolsHelp} />
+          </span>
           <input
+            id="tools-default"
             type="checkbox"
             role="switch"
             aria-label="Workspace tools for new threads"
-            aria-describedby="tools-default-help"
+            aria-description={toolsHelp}
             checked={defaultWorkspaceTools}
             onChange={(e) => update({ defaultWorkspaceTools: e.target.checked })}
           />
-        </label>
-        <p id="tools-default-help">
-          Let agents read other chats in the same folder, change shared settings and start tasks.
-          GitHub changes and credential requests still need approval.
-        </p>
-        <p>Handoffs, delegated tasks and automated runs start with both off.</p>
+        </div>
       </section>
       <section data-setting="messages">
         <h2>
           Agent messages <small>All agents on this host</small>
+          <SettingHelp label="agent messages" text={messagesHelp} />
         </h2>
-        <p id="messages-help">
-          When can an agent with workspace access send a message like “Review this fix” to start
-          work in another existing thread?
-        </p>
-        <div role="radiogroup" aria-label="Agent messages" aria-describedby="messages-help">
+        <div
+          className="access-choices"
+          role="radiogroup"
+          aria-label="Agent messages"
+          aria-description={messagesHelp}
+        >
           {(
             [
               ["off", "Off", "Block these messages, including follow-ups to delegated tasks."],
@@ -139,33 +151,15 @@ export function AgentAccess() {
                 type="radio"
                 name="agent-messages"
                 aria-label={label}
-                aria-describedby={"message-" + mode}
+                aria-description={help}
                 checked={agentMessages === mode}
                 onChange={() => update({ agentMessages: mode })}
               />
               {label}
-              <span id={"message-" + mode}>{help}</span>
             </label>
           ))}
         </div>
-        <p>New delegations, task results and notices still work in every mode.</p>
-        <details>
-          <summary>Which threads can receive messages?</summary>
-          <p>
-            The agent must already have access. The thread must be idle, with an empty queue, no
-            extra permissions and no custom setup. Changing this setting cancels pending requests.
-            Work already started can finish.
-          </p>
-        </details>
       </section>
-      <details>
-        <summary>Where do I change access for an existing thread?</summary>
-        <p>
-          Use <strong>Thread details → Agent access</strong> for browser and workspace access. For
-          command and file approvals, open the model picker beside Send and choose{" "}
-          <strong>Approvals</strong> if available.
-        </p>
-      </details>
     </div>
   );
 }

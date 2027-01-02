@@ -125,19 +125,22 @@ On the disposable GitHub-hosted Windows runner, `TUKI_TEST_INSTALLER=1` installs
 
 For the packaged smoke test, install Playwright's test browser once with `pnpm --dir apps/desktop exec playwright install chromium --only-shell`. Run `moon run desktop:test-package` to build and launch the packaged app with a disposable profile. On Linux, run it under a display such as `xvfb-run -a`. Windows also checks the installer's Context Unifier opt-in. Check installation, upgrades and removal separately in a disposable account or VM.
 
-The smoke test once waited for **Select model** before any agent was installed. On an empty profile, check that **Choose an agent** is available and pressing Enter preserves the draft. If Tuki detects a local CLI, the button reads **Choose another agent**. After installing the local scripted agent, select it in the model picker and verify the reply in both desktop and web. On restart, check the saved project’s named sidebar menu separately from the current thread’s **Project actions** button. A partial name match once mistook the sidebar menu for an action in **No Project**.
+The smoke test once waited for **Select model** before any agent was installed. On an empty profile, check that **Choose an agent** is available and pressing Enter preserves the draft. If Tuki detects a local CLI, the button reads **Choose another agent**.
 
-Quality calls [Package previews](../../.github/workflows/nightly.yml) after successful verification, coverage and mutations on main. Quality is scheduled for 02:17 UTC daily. You can also start it manually. Pushes and release events never trigger publication.
+After installing the scripted agent, select it on desktop. The [package test](packaging/smoke.ts) once waited for the desktop picker in a paired browser. Paired browsers cannot configure agents, even on localhost. Check that the agent name is visible, the **Select model** button is absent and both viewers receive the reply.
 
-When a scheduled or manual Quality run succeeds on main, Nightly compares that commit with the last published nightly. Failed builds and drafts never advance the comparison.
+On restart, check the saved project’s named sidebar menu separately from the current thread’s **Project actions** button. A partial name match once mistook the sidebar menu for an action in **No Project**.
+
+[Nightly](../../.github/workflows/nightly.yml) runs daily at 02:17 UTC or manually on main. It calls Quality for verification, coverage and mutations before planning a release. Running Quality on its own never builds release packages.
+
+When those checks pass, Nightly compares that commit with the last published nightly. Failed builds and drafts never advance the comparison.
 
 Nightly skips packaging if the changes cancel out or only affect guides, the website, the mobile shell, the standalone notification relay or tests outside the app. Changes to the shared client or phone host still require installers. It checks Moon’s `desktop:package` and `cli:package` inputs so a guide bundled in the app would still trigger a build. It builds all three platforms on the first run, for unrecognized changes or if the comparison fails.
 
 When a build is needed, all three platforms package and smoke-test the same commit. The workflow publishes a pre-release tagged `v<version>-nightly.<YYYYMMDD>.<run>` with every installer, the three [CLI archives](../cli/README.md), the matching `FFmpeg-source.tar.gz`, a signed `nightly.json`, the Windows block map and a `SHA256SUMS` file. It skips commits that already have a nightly and keeps the newest 14.
 
-- To check for a new nightly now, run Quality manually on main. The same comparison applies.
+- To check for a new nightly now, run Nightly manually on main. The same comparison applies.
 - Set `PAUSE_NIGHTLY` to `true` to pause scheduled and manual publication while keeping Quality active.
-- Pull requests that change packaging, Cargo manifests or `Cargo.lock` and manual runs of Package previews build and smoke-test only. Download the results and the matching `nightly-source` from the run's artifacts.
 - GitHub CLI uploads all files to a draft before publishing. If an upload fails, re-run all jobs to get a new tag with the attempt number appended. A partial draft is never counted as published.
 - With repository-wide immutable releases enabled, published assets and tags are locked. Publish a new build to replace a download. A deleted immutable release's tag can never be reused.
 

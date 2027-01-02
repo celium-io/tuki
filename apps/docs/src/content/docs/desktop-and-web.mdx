@@ -10,12 +10,12 @@ import GuideFlow from "../../components/GuideFlow.astro";
 **Start web first if you want agents to keep working after you quit desktop.** You need a source build. Follow the [setup steps for Windows, macOS and Linux](/nightly#run-from-source).
 
 1. With Tuki closed, run `moon run web:start` in the Tuki folder. On Windows, run `Set-ExecutionPolicy -Scope Process RemoteSigned -Force` first in each new terminal.
-2. Open the **Private Tuki link**. **Never share it.** It gives access to Tuki on this computer.
+2. Open the local address. On desktop, choose **Settings → Clients → Pair local browser** or run `tuki pair --local`. Paste the private link into the browser and choose **Pair device**.
 3. Open the desktop app, or run `moon run desktop:start` in another terminal. Leave the first one open.
 
 If desktop is already open, `moon run web:start` prints a link to the same threads. With the [CLI](/guides/headless), run `tuki` instead.
 
-Tuki gives you a new private link each time the server starts. To connect from another device, [pair a phone](/guides/phone) or [a browser](/guides/headless#pair-a-device).
+Each browser pairs separately, even on this computer. A link works once for five minutes. Browser access lasts 30 days unless revoked. To connect from another device, [pair a phone](/guides/phone) or [a browser](/guides/headless#pair-a-device).
 
 When you reopen the desktop app, it remembers the window size, position and whether you maximized it. If you unplug a monitor, Tuki fits the window on an available screen. On Linux with Wayland, your window manager controls placement.
 
@@ -27,9 +27,9 @@ When you reopen the desktop app, it remembers the window size, position and whet
   ["Browser", "Open the same thread to continue typing."],
 ]} />
 
-Both windows share messages, drafts, attachments, approvals, queues and most [settings](/guides/settings). If you edit the same draft in both, the last edit wins. [Project context](/agents/context-unifier#save-project-context) doesn't update on its own. Copy unsaved edits, then choose **Refresh project context**.
+Both windows share messages, drafts, attachments, approvals and queues. If you edit the same draft in both, the last edit wins.
 
-Each window keeps its own selected thread, panels, terminals and [notification settings](/guides/settings#get-notified-about-other-threads). Reloading a window ends its terminals.
+Each window keeps its own selected thread and panels. Use desktop to change [settings](/guides/settings), manage agents and edit [project context](/agents/context-unifier#save-project-context). Local browser workspaces include files and Git. Terminal access requires a separate [CLI grant](/guides/headless#pair-a-device).
 
 ## Keep the server running
 
@@ -48,7 +48,7 @@ With phone access on, closing the window leaves Tuki in the tray. If there's no 
 
 ## After a restart
 
-**Copy unsent text before you close the tab.** The old link stops working when the server does. Run `moon run web:start` for a new one, or choose **Retry** on desktop.
+**Copy unsent text before you close the tab.** Run `moon run web:start` again for the current address, or choose **Retry** on desktop.
 
 Tuki tries to [resume interrupted work](/guides/threads#resume-interrupted-work), but [queued messages](/guides/queue) stay paused. Check the conversation and [Changes](/guides/files-and-git) before you send anything again.
 

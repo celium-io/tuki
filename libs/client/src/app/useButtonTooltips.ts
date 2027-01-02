@@ -27,7 +27,7 @@ export function useButtonTooltips() {
       owner = undefined;
       title = "";
     }
-    function show(button: HTMLElement) {
+    function show(button: HTMLElement, quick = false) {
       if (!button.getClientRects().length) return hide();
       const label = button.getAttribute("aria-label") || button.innerText;
       title = button.title;
@@ -35,10 +35,15 @@ export function useButtonTooltips() {
       if (!text) return hide();
       // Suppress the native tooltip only while ours is showing.
       if (title) button.title = "";
-      if (text !== label && !button.hasAttribute("aria-describedby")) {
+      if (
+        text !== label &&
+        !button.hasAttribute("aria-describedby") &&
+        !button.hasAttribute("aria-description")
+      ) {
         button.setAttribute("aria-describedby", tooltip.id);
       }
       content.textContent = text;
+      tooltip.classList.toggle("quick", quick);
       // Everything outside a modal dialog is inert, including a hint in the body.
       (button.closest("dialog[open]") ?? document.body).append(tooltip);
       // A column sets this so a hint does not cover the next button.
@@ -55,6 +60,15 @@ export function useButtonTooltips() {
       tooltip.style.left = Math.max(6, Math.min(left, innerWidth - width - 6)) + "px";
       tooltip.style.top = top + "px";
       size.observe(button);
+    }
+    // A tap has no hover. Activation also lets keyboard users reopen a dismissed hint.
+    function activate(event: MouseEvent) {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest<HTMLElement>("button[data-help]");
+      if (!button) return;
+      hide();
+      owner = button;
+      show(button);
     }
     function enter(event: PointerEvent | FocusEvent) {
       if ("pointerType" in event && (event.pointerType === "touch" || event.buttons)) return;
@@ -76,7 +90,8 @@ export function useButtonTooltips() {
       }
       hide();
       owner = button;
-      timer = window.setTimeout(() => show(button), 400);
+      const quick = button.hasAttribute("data-quick-tooltip");
+      timer = window.setTimeout(() => show(button, quick), quick ? 150 : 400);
     }
     function leave(event: PointerEvent | FocusEvent) {
       const target = event.target;
@@ -102,6 +117,7 @@ export function useButtonTooltips() {
     document.addEventListener("focusin", enter, options);
     document.addEventListener("focusout", leave, options);
     document.addEventListener("pointerdown", hide, options);
+    document.addEventListener("click", activate, options);
     document.addEventListener("scroll", hide, options);
     window.addEventListener("keydown", key, options);
     window.addEventListener("blur", hide, options);

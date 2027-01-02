@@ -111,6 +111,10 @@ export class BrowserClient {
     return () => void this.lists.delete(notify);
   };
   closedOpener?: string;
+  get mountedPage() {
+    return this.states.size ? this.state?.activeId : undefined;
+  }
+
   // A successful open can be acknowledged before the next tab list arrives.
   get pendingPage() {
     return this.selected && !this.state?.tabs.some((tab) => tab.id === this.selected)
@@ -166,7 +170,7 @@ export class BrowserClient {
       if (this.socket !== socket) return;
       this.retry = 0;
       this.nativeReady = true;
-      if (this.state) this.publish(this.state);
+      if (this.state) this.publishView(this.state);
     } catch {
       if (this.socket === socket) socket.close();
     }
@@ -177,7 +181,7 @@ export class BrowserClient {
     this.nativeReady = false;
     this.challenges.clear();
     if (this.state?.host === "desktop" || this.state?.startup)
-      this.publish({ ...this.state, startup: undefined });
+      this.publishView({ ...this.state, startup: undefined });
     for (const notify of this.challengeListeners) notify();
     for (const { reject } of this.pending.values()) reject(error);
     this.pending.clear();
@@ -207,7 +211,7 @@ export class BrowserClient {
       return;
     }
     if (event.type === "state") {
-      this.publish(event.state);
+      this.receiveList(event.state);
       return;
     }
     const pending = this.pending.get(event.id);
@@ -217,7 +221,7 @@ export class BrowserClient {
     else pending.resolve(event);
   }
 
-  private publish(state: BrowserState) {
+  private receiveList(state: BrowserState) {
     this.closedOpener =
       this.selected && !state.tabs.some((t) => t.id === this.selected)
         ? this.openers.get(this.selected)
@@ -254,19 +258,25 @@ export class BrowserClient {
       if (!state.tabs.some((t) => t.id === id)) this.openers.delete(id);
     const next = activeId ?? (editingBlank ? null : state.activeId);
     this.selected = next ?? undefined;
+    this.publishView(state, next);
+    for (const listener of this.lists) listener();
+  }
+
+  // Local selection and native registration reuse the current list. They cannot
+  // tell us whether a page acknowledged by an open reply has since closed.
+  private publishView(state: BrowserState, activeId = state.activeId) {
     const changed = this.state?.startup !== state.startup;
     const awaitingNative =
       state.host === "desktop" && !!localHost.platform.browser.nativeKey && !this.nativeReady;
-    this.state = { ...state, activeId: next, awaitingNative };
+    this.state = { ...state, activeId, awaitingNative };
     if (changed) for (const notify of this.startupListeners) notify();
     for (const listener of this.states) listener(this.state);
-    for (const listener of this.lists) listener();
   }
 
   select(id: string) {
     if (this.selected === id && this.state?.activeId === id) return;
     this.selected = id;
-    if (this.state?.tabs.some((t) => t.id === id)) this.publish(this.state);
+    if (this.state?.tabs.some((t) => t.id === id)) this.publishView(this.state, id);
   }
 
   onPicker(listener: (event: Picker) => void) {

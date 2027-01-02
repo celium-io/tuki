@@ -59,12 +59,7 @@ try {
   );
   if (stopped) await host.close?.();
   else {
-    console.log(
-      "Private Tuki link (grants access to this computer)\nhttp://127.0.0.1:" +
-        host.port +
-        "/#" +
-        host.clientToken,
-    );
+    console.log("Tuki browser · pair with tuki pair --local\nhttp://127.0.0.1:" + host.port + "/");
     if (attached && host.close) {
       // A separately started API keeps its lifetime. Stop serving after it leaves.
       const { checkOwner } = host;

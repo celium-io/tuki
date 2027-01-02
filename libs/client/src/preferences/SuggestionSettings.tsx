@@ -1,3 +1,4 @@
+import { SettingHelp } from "./SettingHelp";
 import { useState } from "react";
 import type { PromptSuggestions } from "@tuki/protocol";
 import { localAgent } from "../platform/agentRegistry";
@@ -79,22 +80,20 @@ function SuggestionChoice({
   }
   return (
     <div className="prefs-field" data-setting={git ? "gitSuggestions" : "suggest"}>
-      <label htmlFor={setting}>
-        {git ? "Suggest commit and pull request text" : "Suggest next prompt"}
-        {git ? (
-          <small>
-            Review staged changes and project guidance before sending them to a separate session
-            with tools off.
-          </small>
-        ) : (
-          <small>
-            Press Tab in an empty message box to use a suggestion. If you pick a model, Tuki sends
-            it your last three messages and the end of the reply. Suggestions use your agent plan or
-            API key.
-          </small>
-        )}
+      <span>
+        <label htmlFor={setting}>
+          {git ? "Suggest commit and pull request text" : "Suggest next prompt"}
+        </label>
+        <SettingHelp
+          label={git ? "Git suggestions" : "prompt suggestions"}
+          text={
+            git
+              ? "Review staged changes and project guidance before sending them to a separate session with tools off."
+              : "Press Tab in an empty message box to accept. A selected model receives your last three messages and the end of the reply, using your plan or API key."
+          }
+        />
         {error && <small role="alert">{error}</small>}
-      </label>
+      </span>
       <select id={setting} value={selected} onChange={(event) => change(event.target.value)}>
         <option value="off">Off</option>
         <option value="agent">{git ? "Thread agent and model" : "Agent’s own"}</option>

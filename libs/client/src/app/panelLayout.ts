@@ -48,13 +48,20 @@ function pack(
   return next;
 }
 
-export function filterLayout(layout: Layout, keep: (id: string) => boolean) {
+export function filterLayout(
+  layout: Layout,
+  keep: (id: string) => boolean,
+  opening?: { pending: string; previous: string },
+) {
   function filter(group: TabGroup, bottom = false) {
     const tabs = group.tabs.filter((id) => keep(id) && !(bottom && layout.tabs.includes(id)));
-    const active = group.active && tabs.includes(group.active) ? group.active : undefined;
+    // Keep the panel mounted while the acknowledged tab is missing from the list.
+    // Only the displayed selection changes. The saved layout still targets the new tab.
+    let active = group.active;
+    if (opening && active === opening.pending && !tabs.includes(active)) active = opening.previous;
     return {
       tabs,
-      active,
+      active: active && tabs.includes(active) ? active : undefined,
       ...(group.previousTool &&
         tabs.includes(group.previousTool) && { previousTool: group.previousTool }),
     };

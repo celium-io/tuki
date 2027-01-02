@@ -191,14 +191,20 @@ impl Hub {
         let mut revoked = None;
         match action {
             HostAction::List => (),
-            HostAction::Invite | HostAction::InviteControl => {
+            HostAction::Invite | HostAction::InviteControl | HostAction::InviteManager { .. } => {
                 let origin = origin.as_ref().ok_or(
                     "Set up a private HTTPS address on this host first. Other hosts link through it.",
                 )?;
                 self.host_name().ok_or(NAME)?;
                 let code = hosts
                     .registry
-                    .invite(matches!(action, HostAction::InviteControl))
+                    .invite(
+                        matches!(
+                            action,
+                            HostAction::InviteControl | HostAction::InviteManager { control: true }
+                        ),
+                        matches!(action, HostAction::InviteManager { .. }),
+                    )
                     .await?;
                 invitation = Some(format!("{origin}/#host-link={}.{code}", hosts.id));
             }
@@ -257,6 +263,7 @@ impl Hub {
             .iter()
             .map(|(id, link)| HostLink {
                 control: link.saved.control,
+                manage_clients: link.saved.manage_clients.then_some(true),
                 id: id.clone(),
                 revision: link.revision.clone(),
                 name: link.view.list.name.clone(),

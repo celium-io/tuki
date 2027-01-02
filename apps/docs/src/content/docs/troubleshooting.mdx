@@ -74,7 +74,7 @@ If the warning keeps appearing, check that the drive or network share containing
 <details>
 <summary>The web link says Access denied</summary>
 
-Run `moon run web:start` again with the same [profile](/reference/configuration) and open the full **Private Tuki link**. A bookmark may be missing the sign-in key or point to an old port. [Keep the host running](/desktop-and-web#keep-the-server-running).
+Run `moon run web:start` again with the same [profile](/reference/configuration) and open the printed address. If prompted, pair from **Settings → Clients** on desktop or run `tuki pair --local`. A bookmark may point to an old port. [Keep the host running](/desktop-and-web#keep-the-server-running).
 
 </details>
 <details>
@@ -92,7 +92,7 @@ If a laptop shows the phone layout, disconnect the device and [pair again](/guid
 
 Check that the computer is awake, [Tuki is running](/desktop-and-web#keep-the-server-running) and both devices are on your private network. Check the proxy address and ports against the [setup instructions](/guides/phone#set-up-the-connection).
 
-For a phone browser, open the HTTPS address shown in desktop **Settings → Connected devices → Phone access**. Stop if you see a certificate warning. If the native app connects but the page is missing on a source build, finish active work and stop Tuki. Run `moon run web:build` and restart desktop with the same phone settings.
+For a phone browser, open the HTTPS address shown in desktop **Settings → Clients**. Stop if you see a certificate warning. If the native app connects but the page is missing on a source build, finish active work and stop Tuki. Run `moon run web:build` and restart desktop with the same phone settings.
 
 If pairing is temporarily unavailable, wait a moment and choose **Pair device** again with the same link. If Tuki asks for a fresh link, [pair again](/guides/phone#pair-your-phone) with a new code.
 
@@ -263,7 +263,7 @@ Open the repository root. Resolve conflicts, [review staged files](/guides/files
 <details>
 <summary>I can’t find a Lab feature</summary>
 
-On desktop or web, open [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) and turn on the feature. Everyone on the same server shares this setting.
+On desktop, open [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) and turn on the feature. Everyone on the same server shares this setting.
 
 - Look in the sidebar or press **Ctrl+K** and type **Home**, **Workflows**, **Scheduled tasks** or **Toggle contexts**.
 - On a paired phone, open [Home](/guides/threads#see-every-project-in-home) from **Threads → Home**.

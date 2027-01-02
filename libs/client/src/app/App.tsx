@@ -72,10 +72,10 @@ import {
   renderActions,
   type ThreadStart,
 } from "./Sidebar";
-import { workspaceCommands } from "./commands";
+import { actionList, workspaceCommands } from "./commands";
 import { useAttentionCount } from "./AttentionList";
 import { nextWaiting } from "../model/attention";
-import { Palette, type Action } from "./Palette";
+import { Palette } from "./Palette";
 import { SessionDialogs } from "./SessionDialogs";
 import { ThreadDialog, type Selection } from "./ThreadDialog";
 import { IconButton } from "./IconButton";
@@ -169,7 +169,7 @@ function SidebarToggle({ visible, toggle }: { visible: boolean; toggle: () => vo
   return (
     <button
       className="icon thread-count"
-      title="Toggle sidebar"
+      data-quick-tooltip=""
       aria-label="Toggle sidebar"
       aria-description={!visible && count ? count + " need attention" : undefined}
       onClick={toggle}
@@ -749,43 +749,17 @@ function ConnectedWorkspace({
   }
   const providerEnabled = agents.some((a) => a.id === thread.provider);
   const threadActions = () => {
-    const actions: Action[] = [];
+    const { actions, add } = actionList();
     if (visits.previous)
-      actions.push({
-        title: "Previous thread",
-        icon: ArrowLeft,
-        key: previousThreadKey,
-        run: visits.previous,
-      });
-    actions.push({
-      title: "Next waiting thread",
-      icon: ShieldQuestion,
-      key: bindings.nextWaiting,
-      run: nextRequest,
-    });
-    if (chat.entries.length)
-      actions.push({
-        title: "Find in thread",
-        icon: Search,
-        run: () => find(),
-        key: bindings.find,
-      });
-    actions.push(
-      { title: "Rename thread", icon: Pencil, run: () => setSelection({ type: "rename", thread }) },
-      { title: "New subthread", icon: Plus, run: () => subthread(thread) },
-    );
-    if (canDispatch)
-      actions.push({
-        title: "New remote thread",
-        icon: Monitor,
-        run: () => setRemoteThread(selected),
-      });
+      add("Previous thread", ArrowLeft, visits.previous, { key: previousThreadKey });
+    add("Next waiting thread", ShieldQuestion, nextRequest, { key: bindings.nextWaiting });
+    if (chat.entries.length) add("Find in thread", Search, () => find(), { key: bindings.find });
+    add("Rename thread", Pencil, () => setSelection({ type: "rename", thread }));
+    add("New subthread", Plus, () => subthread(thread));
+    if (canDispatch) add("New remote thread", Monitor, () => setRemoteThread(selected));
     if (manageHost && scratch && canCreate)
-      actions.push({
-        title: "Turn into project",
-        icon: FolderPlus,
+      add("Turn into project", FolderPlus, () => setProjectDialog({ threadId: selected }), {
         disabled: busy(chat),
-        run: () => setProjectDialog({ threadId: selected }),
       });
     actions.push(
       ...startActions(
@@ -799,48 +773,30 @@ function ConnectedWorkspace({
       ),
     );
     if (parent)
-      actions.push({
-        title: "Copy last answer to parent draft",
-        icon: GitFork,
+      add("Copy last answer to parent draft", GitFork, () => void returnToParent(parent, thread), {
         disabled: busy(chat) || !thread.answerRevision,
-        run: () => void returnToParent(parent, thread),
       });
     if (manageHost && chat.cursors?.some((c) => c.fork || c.rewind))
-      actions.push({
-        title: "Conversation checkpoints",
-        icon: GitFork,
+      add("Conversation checkpoints", GitFork, () => setDialog({ kind: "checkpoints", thread }), {
         disabled: busy(chat),
-        run: () => setDialog({ kind: "checkpoints", thread }),
       });
     if (manageHost && thread.canList)
-      actions.push({
-        title: "Browse agent sessions",
-        icon: Files,
+      add("Browse agent sessions", Files, () => listSessions(selected), {
         disabled: chat.status !== "ready",
-        run: () => listSessions(selected),
       });
     if (manageHost && (!thread.pendingSession || (thread.setup && chat.status === "idle")))
-      actions.push({
-        title: "Session setup",
-        icon: Settings2,
+      add("Session setup", Settings2, () => setDialog({ kind: "setup", thread }), {
         disabled:
           (!providerEnabled && !thread.setup) || (chat.status !== "idle" && !preparing(chat)),
-        run: () => setDialog({ kind: "setup", thread }),
       });
     if (manageHost)
-      actions.push({
-        title: "Agent account",
-        icon: Settings2,
+      add("Agent account", Settings2, () => setDialog({ kind: "account", thread }), {
         disabled: !providerEnabled,
-        run: () => setDialog({ kind: "account", thread }),
       });
-    actions.push({ title: "Export Markdown", icon: toolIcons.export, run: exportChat });
+    add("Export Markdown", toolIcons.export, exportChat);
     if (manageHost)
-      actions.push({
-        title: "Disconnect agent",
-        icon: Settings2,
+      add("Disconnect agent", Settings2, () => disconnect(selected), {
         disabled: busy(chat) || !thread.sessionId,
-        run: () => disconnect(selected),
       });
     return actions;
   };
@@ -1329,7 +1285,8 @@ function ConnectedWorkspace({
       {(palette === "commands" || (inlineTarget && !palette)) && (
         <Palette
           inline={palette ? null : inlineTarget}
-          onExpand={() => setPalette("commands")}
+          onExpand={showCommands}
+          expandKey={bindings.search}
           onDismiss={() => {
             if (inlineTarget && palette) {
               setPalette(undefined);

@@ -58,15 +58,10 @@ export function DictationSettings() {
   const locked = busy || downloading;
   return (
     <section className="prefs-section">
-      <h2>Dictation</h2>
+      <h2>Dictation {settings && <small>On device</small>}</h2>
       {localHost.platform?.dictation && (
         <label className="prefs-field">
-          <span>
-            Dictation on this device
-            <small>
-              Turn off to hide the microphone{settings && " and unload the speech model"}.
-            </small>
-          </span>
+          <span>Dictation on this device</span>
           <input
             type="checkbox"
             role="switch"
@@ -83,12 +78,10 @@ export function DictationSettings() {
         <p>
           {localHost.platform?.dictation
             ? "Your browser may send audio to its speech service."
-            : "Speech recognition is unavailable here."}{" "}
-          Install local speech models in the Windows desktop app.
+            : "Speech recognition is unavailable here."}
         </p>
       ) : (
         <>
-          <p>Audio stays on this computer.</p>
           {state && (
             <>
               <span className="row speech-recognizer">
@@ -164,15 +157,10 @@ export function DictationSettings() {
               </div>
               {state.selected !== "windows" && state.selected !== "parakeet" && (
                 <label className="prefs-field">
-                  <span>
-                    Spoken language
-                    <small id="spoken-language-hint">
-                      Leave on automatic if you mix languages.
-                    </small>
-                  </span>
+                  <span>Spoken language</span>
                   <select
                     aria-label="Spoken language"
-                    aria-describedby="spoken-language-hint"
+                    aria-description="Leave on automatic if you mix languages."
                     value={state.language}
                     disabled={locked}
                     onChange={(e) => void change({ type: "language", language: e.target.value })}
@@ -209,10 +197,7 @@ export function DictationSettings() {
       {localHost.platform?.dictation && (
         <>
           <label className="prefs-field">
-            <span>
-              Tidy up speech
-              <small>Leave out “um” and repeated words. You can bring back the original.</small>
-            </span>
+            <span>Tidy up speech</span>
             <input
               type="checkbox"
               role="switch"
@@ -222,16 +207,13 @@ export function DictationSettings() {
             />
           </label>
           <label className="prefs-field speech-words">
-            <span>
-              Your words
-              <small>Names and terms to spell your way, one per line.</small>
-            </span>
+            <span>Your words</span>
             <textarea
               rows={4}
               dir="auto"
               spellCheck={false}
               maxLength={2000}
-              placeholder={"Zustand\nNoa"}
+              placeholder="One name or term per line"
               value={words}
               onChange={(event) => setWords(event.target.value)}
             />

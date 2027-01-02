@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { useChats } from "../chat/store";
 import { QRCodeSVG } from "qrcode.react";
 import type { Platform } from "../platform/platform";
@@ -6,15 +6,41 @@ import { WarningDetail } from "./WarningDetail";
 
 type Manage = NonNullable<Platform["managePhones"]>;
 
-export function Phones({ manage }: { manage: Manage }) {
-  const warning = useChats((s) => s.hostWarning);
+export function LinkedClients({
+  manage,
+  host,
+  revision,
+  name,
+}: {
+  manage: Manage;
+  host: string;
+  revision: string;
+  name: string;
+}) {
+  const dispatch = useCallback<Manage>(
+    (action) => {
+      if (action.action === "linked" || action.action === "pairLocal")
+        throw new Error("Unavailable");
+      const operation =
+        action.action === "pairWorkspace" ? { action: "pairWorkspace" as const } : action;
+      return manage({ action: "linked", host, revision, operation });
+    },
+    [manage, host, revision],
+  );
+  return <Phones manage={dispatch} remote={name} />;
+}
+
+export function Phones({ manage, remote }: { manage: Manage; remote?: string }) {
+  const warning = useChats((s) => (remote ? undefined : s.hostWarning));
   const [info, setInfo] = useState<Awaited<ReturnType<Manage>>>();
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [copyStatus, setCopyStatus] = useState<"copied" | "failed">();
   const copyAttempt = useRef(0);
-  const link = !warning && info?.pair && info.origin ? info.origin + "/#pair=" + info.pair : "";
+  const [pairing, setPairing] = useState<{ url: string; local: boolean; phone: boolean }>();
+  const link = pairing?.url ?? "";
+  if (pairing && warning && (!pairing.local || warning.kind === "web")) setPairing(undefined);
   function resetCopy() {
     copyAttempt.current++;
     setCopyStatus(undefined);
@@ -49,10 +75,7 @@ export function Phones({ manage }: { manage: Manage }) {
   }, [manage]);
   useEffect(() => {
     if (!link) return;
-    const timer = setTimeout(
-      () => setInfo((previous) => previous && { ...previous, pair: undefined }),
-      300000,
-    );
+    const timer = setTimeout(() => setPairing(undefined), 300000);
     return () => {
       clearTimeout(timer);
       resetCopy();
@@ -64,43 +87,63 @@ export function Phones({ manage }: { manage: Manage }) {
     setConfirm("");
     resetCopy();
     try {
-      setInfo(await manage(action));
+      const local = action.action === "pairLocal";
+      const request =
+        local || action.action === "pair" || action.action === "pairWorkspace"
+          ? { url: "", local, phone: action.action === "pair" }
+          : undefined;
+      setPairing(request);
+      const { pair, origin, ...reply } = await manage(action);
+      setInfo({ ...reply, origin: local ? (info?.origin ?? null) : origin });
+      // A web restart can replace the listener while the link is being issued.
+      if (request && pair && origin)
+        setPairing((current) =>
+          current === request ? { ...request, url: origin + "/#pair=" + pair } : current,
+        );
     } catch {
-      setError("Could not update phone access. Refresh the device list and try again.");
+      setPairing(undefined);
+      setError("Could not update client access. Refresh and try again.");
     } finally {
       setBusy(false);
     }
   }
   return (
     <section className="prefs-section">
-      <h2>Phone access</h2>
+      <h2>{remote ? <bdi>{remote}</bdi> : "This computer"}</h2>
       {warning && <WarningDetail warning={warning} />}
       {info ? (
         <>
-          {warning ? null : info.origin ? (
-            <>
-              <p>
-                Only pair devices you trust. They can read chats and diffs, send prompts and approve
-                actions that run on this computer. Keep this host awake and connected to your
-                private network.
-              </p>
-              <p>{info.origin}</p>
-            </>
-          ) : (
-            <p>
-              Off. Start a host with a private HTTPS address and a dedicated phone port to pair a
-              device.
-            </p>
-          )}
+          {!warning && <p className="client-origin">{info.origin || "Remote access off"}</p>}
           <div className="phone-pair-actions">
-            {!warning && info.origin && (
+            {!remote && warning?.kind !== "web" && (
               <button
                 className="soft-btn"
                 disabled={busy}
-                onClick={() => void run({ action: "pair" })}
+                data-tooltip="Workspace in a browser on this computer. CLI: tuki pair --local"
+                onClick={() => void run({ action: "pairLocal" })}
               >
-                Pair a phone
+                Pair local browser
               </button>
+            )}
+            {!warning && info.origin && (
+              <>
+                <button
+                  className="soft-btn"
+                  disabled={busy}
+                  data-tooltip="Workspace with files and Git, without terminal access. CLI: tuki pair --workspace"
+                  onClick={() => void run({ action: "pairWorkspace", terminal: false })}
+                >
+                  Pair web browser
+                </button>
+                <button
+                  className="soft-btn"
+                  disabled={busy}
+                  data-tooltip="Chat, approvals and diffs. CLI: tuki pair"
+                  onClick={() => void run({ action: "pair" })}
+                >
+                  Pair a phone
+                </button>
+              </>
             )}
             <button
               className="soft-btn"
@@ -113,16 +156,22 @@ export function Phones({ manage }: { manage: Manage }) {
           {link && (
             <div>
               <p>
-                Scan with Tuki or your phone camera. This private code works once for five minutes.
-                Refresh devices after pairing.
+                {pairing?.phone
+                  ? "Companion · Chat and approvals"
+                  : "Workspace · Files and Git · No terminal"}{" "}
+                · One use · 5 minutes
               </p>
-              <QRCodeSVG
-                className="phone-code"
-                value={link}
-                size={208}
-                marginSize={4}
-                title="Private phone pairing code"
-              />
+              {!pairing?.local && (
+                <QRCodeSVG
+                  className="phone-code"
+                  value={link}
+                  size={208}
+                  marginSize={4}
+                  title={
+                    pairing?.phone ? "Private phone pairing code" : "Private workspace pairing code"
+                  }
+                />
+              )}
               <div aria-live="polite">
                 <button className="soft-btn" disabled={busy} onClick={() => void copyLink()}>
                   {copyStatus === "copied" ? "Link copied" : "Copy private link"}
@@ -134,10 +183,14 @@ export function Phones({ manage }: { manage: Manage }) {
             <p role="status">That pairing was already removed. Check for other pairings.</p>
           )}
           {info.devices.length === 0 && <p>No paired devices.</p>}
-          {info.devices.map(({ name, id, expires }) => (
+          {info.devices.map(({ name, id, expires, online, workspace, terminal }) => (
             <div className="prefs-field" key={id}>
               <span>
-                <bdi>{name}</bdi> <small>Device {id.slice(0, 8)}</small>
+                <bdi>{name}</bdi>{" "}
+                <small>
+                  {online ? "Online" : "Offline"} · {workspace ? "Workspace" : "Companion"}
+                  {terminal ? " + Terminal" : ""} · {id.slice(0, 8)}
+                </small>
                 {expires && (
                   <small> · Browser access expires {new Date(expires).toLocaleString()}</small>
                 )}
@@ -166,9 +219,7 @@ export function Phones({ manage }: { manage: Manage }) {
       ) : (
         !error && <p>Checking devices…</p>
       )}
-      {link && copyStatus === "failed" && (
-        <p role="alert">Could not copy. Scan the code instead.</p>
-      )}
+      {link && copyStatus === "failed" && <p role="alert">Could not copy. Try again.</p>}
       {error && <p role="alert">{error}</p>}
     </section>
   );

@@ -209,7 +209,7 @@ test("paired Home warns on touch reload and drops private text on revocation", a
       text,
     );
     await button(desktop, "Settings").click();
-    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+    await desktop.getByRole("button", { name: "Clients", exact: true }).click();
     await button(desktop, "Revoke").click();
     await button(desktop, "Confirm revoke").click();
     await expect(phone.getByText("Access was revoked. Pair again to continue.")).toBeVisible();

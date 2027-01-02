@@ -34,6 +34,8 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- Use `#[serde_with::skip_serializing_none]` when every absent option in a message should be omitted. Keep individual field rules when a missing key and a JSON null have different effects. Check [sparse changes](src/lib.rs) with false and empty values and [viewer patches](src/workspace/viewer.rs) with an explicit clear. Run `moon run protocol:test protocol:check-bindings` to check the wire format and generated types together.
+
 - Keep the `WorkspaceCommand` enum in [workspace.rs](src/workspace.rs). Define payloads and nested actions in the [domain modules](src/workspace/) and re-export them through the same facade. A check limited to the facade missed untyped payloads after a move. The [boundary tests](../../.github/quality/boundaries.test.ts) check both locations. For a move, run `moon run protocol:check-bindings` and expect no generated diff.
 
 - A change in wording could hide a Whiteboard conflict or replace a draft warning. Give recoverable [viewer failures](src/workspace/viewer.rs) a stable code at the Rust source and keep the display message for older clients. Only match text when the host omits the code. Check a reworded failure and an unknown code with familiar text in the [transport tests](../client/src/transport/transport.test.ts).

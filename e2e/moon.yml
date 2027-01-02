@@ -52,9 +52,29 @@ tasks:
     extends: test
     options:
       cache: true
+  build-renderer:
+    command: vite build renderer
+    deps: [protocol:gen]
+    inputs:
+      - "renderer/*.{ts,html}"
+      - "tsconfig.json"
+      - "package.json"
+      - "/package.json"
+      - "/pnpm-workspace.yaml"
+      - "/pnpm-lock.yaml"
+      - "/libs/client/src/**/*"
+      - "!/libs/client/**/*.test.ts"
+      - "/libs/client/scripts/build.ts"
+      - "/libs/client/package.json"
+      - "/libs/client/tsconfig.json"
+      - "/libs/protocol/package.json"
+      - "/libs/protocol/bindings/**/*"
+      - "/tsconfig.base.json"
+      - "$NODE_ENV"
+    outputs: ["renderer/dist"]
   run:
     command: node run.ts
-    deps: [desktop:install-chromium, desktop:build, web:build, server:build]
+    deps: [desktop:install-chromium, desktop:build, web:build, server:build, "~:build-renderer"]
     inputs:
       - "@group(harness)"
       - "**/*.spec.ts"
