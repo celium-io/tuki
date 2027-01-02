@@ -37,15 +37,16 @@ function Address({
   const field = useRef<HTMLInputElement>(null);
   const list = useId();
   const [suggesting, setSuggesting] = useState(false);
-  const [selected, setSelected] = useState(-1);
+  const [selection, setSelected] = useState<string>();
   const query = draft?.value.trim().toLowerCase();
   const history = useHistory(suggesting && !!query && !tab?.agentOwned);
   const matches =
     history?.visits.filter((item) => item.url.toLowerCase().includes(query!)).slice(0, 5) ?? [];
+  const selected = matches.findIndex((entry) => entry.url === selection);
   useLayoutEffect(() => {
     field.current?.setCustomValidity("");
     setSuggesting(false);
-    setSelected(-1);
+    setSelected(undefined);
   }, [id]);
   function submit(input: HTMLInputElement, completion?: "com", suggestion?: string) {
     const url = suggestion ?? addressTarget(input.value, completion);
@@ -96,7 +97,7 @@ function Address({
         onChange={(event) => {
           event.currentTarget.setCustomValidity("");
           setSuggesting(true);
-          setSelected(-1);
+          setSelected(undefined);
           setDraft({ value: event.currentTarget.value });
         }}
         onKeyDown={(event) => {
@@ -105,14 +106,15 @@ function Address({
             event.preventDefault();
             event.stopPropagation();
             if (event.key === "Escape") setSuggesting(false);
-            else
-              setSelected((current) =>
+            else {
+              const index =
                 event.key === "ArrowDown"
-                  ? (current + 1) % matches.length
-                  : current <= 0
+                  ? (selected + 1) % matches.length
+                  : selected <= 0
                     ? matches.length - 1
-                    : current - 1,
-              );
+                    : selected - 1;
+              setSelected(matches[index]?.url);
+            }
             return;
           }
           if (
