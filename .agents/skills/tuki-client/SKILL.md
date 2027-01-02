@@ -370,7 +370,7 @@ After a synced replacement, find **Message** again. The [Application story](../.
 
 Selection and visibility differ. A hidden window or an inactive host can keep its connection open. Report only the visible main and side conversations, clear the report on host switches and check the unread dot from a second viewer in [turn state](../../../e2e/conversations/turn-state.spec.ts).
 
-When an agent supplied only a tool call ID and description, the approval showed raw JSON. Show the supplied description and flag missing arguments. Never infer a tool name from prose. An approved action can still fail when the thread has Workspace tools turned off. In the [display journey](../../../e2e/conversations/display.spec.ts), expand the original request by keyboard, check the rejection in the same thread and change the grant from another viewer while a named request is pending. Approval must never enable access or retry the action.
+When an agent supplied only a tool call ID and description, the approval showed raw JSON. Show the supplied description and flag missing arguments. Never infer a tool name from prose. An approved action can still fail when the thread has Workspace tools turned off. In the [display journey](../../../e2e/conversations/display.spec.ts), expand the original request by keyboard, check the rejection in the same thread and change the grant from another viewer while a named request is pending. Approval must never enable access or retry the action. At 1024 px, Thread details hides the project list. Close it before checking that only the original thread remains.
 
 ## Evaluate performance
 

@@ -10,6 +10,7 @@ test("Allow answers only the requesting agent and never enables workspace tools"
   const desktop = await workspace.open(`${import.meta.dirname}/../fixtures/display.ts`, {
     TUKI_TEST_DELEGATION: "1",
   });
+  await desktop.setViewportSize({ width: 1024, height: 768 });
   const input = desktop.getByRole("textbox", { name: "Message", exact: true });
   await input.fill("Ask a helper to review the first wave.");
   await input.press("Enter");
@@ -59,7 +60,8 @@ test("Allow answers only the requesting agent and never enables workspace tools"
   }
   await expect(card).toHaveCount(0);
   await expect(grant).not.toBeChecked();
-  await expect(desktop.locator(".thread-name")).toHaveCount(1);
+  await desktop.getByRole("button", { name: "Close thread sidebar" }).click();
+  await expect(desktop.locator(".thread-name")).toHaveText([/Ask a helper to review/]);
   await desktop.keyboard.press("Control+n");
   await expect(desktop.getByText(notice)).toHaveCount(0);
   await web.reload();
