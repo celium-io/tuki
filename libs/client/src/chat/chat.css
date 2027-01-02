@@ -366,7 +366,7 @@
   color: var(--fg);
 }
 .compose-tools .send,
-.compose-tools .stop,
+.compose-tools .icon.stop,
 .jump {
   display: grid;
   place-items: center;
@@ -391,6 +391,7 @@
   opacity: 1;
 }
 .compose-tools .stop {
+  margin-left: 5px;
   color: var(--accent);
   background: var(--soft-pink);
 }
@@ -2101,6 +2102,7 @@ small + .model-score,
   .message-meta .icon,
   .code-header .icon,
   .compose-tools .icon,
+  .compose-tools .icon.stop,
   .compose-tools .send,
   .jump,
   .thread-find .icon {
@@ -2115,10 +2117,6 @@ small + .model-score,
     width: 18px;
     height: 18px;
   }
-  .steering .queue-edit textarea {
-    font-size: 16px;
-  }
-  .steering .soft-btn,
   .compose-tools .text-action,
   .model-search,
   .approval button,

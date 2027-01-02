@@ -130,6 +130,7 @@ button {
   padding-block: 6px;
 }
 #button-tooltip span {
+  white-space: pre-line;
   display: block;
   padding: 5px 9px;
   border: 1px solid var(--panel-line);
