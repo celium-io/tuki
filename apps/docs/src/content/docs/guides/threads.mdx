@@ -5,7 +5,7 @@ description: "Run several conversations at once and see which one needs you."
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Choose **New thread** (the sidebar’s rightmost icon) or **+** beside a project. Threads keep separate drafts and histories. Spinners show work.
+Choose **New thread** or **+** beside a project. Each keeps its own draft and history.
 
 Choose **… → Rename**. If the title changes, **Cancel** and confirm **Discard changes** if prompted. To replace it, choose **Keep editing → Save**.
 
@@ -13,9 +13,9 @@ Choose **… → Rename**. If the title changes, **Cancel** and confirm **Discar
 
 ## Review requests across projects
 
-Shields mark questions, approvals and [usage limits](/guides/usage#resume-after-a-usage-limit), including in side chats. Triangles mark failures. Folded projects and the closed sidebar show counts.
+Shields mark requests and [usage limits](/guides/usage#resume-after-a-usage-limit), triangles mark failures. Collapsed lists show counts.
 
-Read the waiting question, failure or start of the latest reply under the title in the thread list and **Home**. Open approvals to review the full command.
+Thread lists and **Home** preview questions, failures and replies. Open approvals to review commands.
 
 <GuideShot src="/images/thread-attention.png" width={600} height={1040} alt="A project lists a failed turn, a pending request and a side chat." />
 
@@ -43,7 +43,7 @@ Expand schedules in **Home**, **Ctrl+K** or phone threads. Pick a run by time.
 
 ## Find the right thread
 
-[Filter by label](/guides/labels) in **Search**. Hover over **Open full search** for its shortcut. Expanding preserves your query and scope. **Esc** returns.
+**Search** [filters by label](/guides/labels). **Open full search** keeps your query and scope. **Esc** returns.
 
 <GuideShot src="/images/sidebar-search.png" width={249} height={220} alt="The sidebar shows a thread matching release, with Clear search and Open full search beside the query." />
 
@@ -112,6 +112,6 @@ Check tool output and images (PNG, JPEG, GIF, WebP) from both sides before shari
 
 ## Resume interrupted work
 
-After a restart, Tuki asks each interrupted agent to check the workspace and carry on. This can use tokens and run tools. Queued messages stay paused.
+After restarting, interrupted agents check the workspace and resume, potentially spending tokens and running tools. Queues stay paused.
 
 Disable **Settings → Threads → Automatically resume interrupted threads**. Choose **Resume interrupted turn** manually.
