@@ -60,6 +60,28 @@ export const recognizers = [
 export const modelSize = ({ models }: SpeechSettings, id: SpeechModel) =>
   Math.ceil((models.find((m) => m.id === id)?.size ?? 0) / 1048576) + " MiB";
 
+// Schedule the next progress read only after the current one settles.
+export function watchSpeechSettings(
+  read: () => Promise<SpeechSettings>,
+  receive: (settings: SpeechSettings | undefined) => number | undefined,
+  delay = 0,
+) {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout>;
+  async function refresh() {
+    const value = await read().catch(() => undefined);
+    if (stopped) return;
+    const next = receive(value);
+    if (next !== undefined) timer = setTimeout(refresh, next);
+  }
+  if (delay) timer = setTimeout(refresh, delay);
+  else void refresh();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
 type Spoken = ArrayLike<{ transcript: string }> & { isFinal: boolean };
 interface Recognition {
   lang: string;

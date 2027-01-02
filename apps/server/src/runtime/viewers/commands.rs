@@ -3,9 +3,26 @@ use crate::runtime::{
     project_actions, projects, schedules, terminal, tracked, unifier, uuid, workflows, workspace,
     worktrees,
 };
-use tuki_protocol::{ProjectList, WorkspaceCommand as Cmd, WorkspaceReply as Reply};
+use tuki_protocol::{
+    ProjectList, ScheduledTask, Workflow, WorkflowTarget, WorkspaceCommand as Cmd,
+    WorkspaceReply as Reply,
+};
 
 impl Viewer {
+    fn worktree_source<'a>(
+        &'a self,
+        id: &'a str,
+        root: &'a str,
+        tracked_id: Option<&'a str>,
+    ) -> worktrees::Source<'a> {
+        worktrees::Source {
+            selected: &self.selected,
+            id,
+            root,
+            tracked_id,
+        }
+    }
+
     fn require_local_review(&self) -> Result<()> {
         if !matches!(self.role, ViewerRole::Owner | ViewerRole::Local) {
             return Err("Review changes on the host.".into());
@@ -37,6 +54,27 @@ impl Viewer {
 }
 
 impl Hub {
+    async fn changed_workflow(
+        self: &Arc<Self>,
+        target: WorkflowTarget,
+        change: workflows::Change,
+    ) -> Result<Box<Workflow>> {
+        self.workflow(target, change)
+            .await?
+            .map(Box::new)
+            .ok_or_else(|| "Missing workflow.".into())
+    }
+
+    async fn changed_schedule(
+        self: &Arc<Self>,
+        change: schedules::Change,
+    ) -> Result<Box<ScheduledTask>> {
+        self.schedule(None, change)
+            .await?
+            .map(Box::new)
+            .ok_or_else(|| "Missing scheduled task.".into())
+    }
+
     // A connected viewer needs its scratch root to reopen No Project. The CLI
     // lists registered projects without selecting a conversation.
     pub(super) async fn project_list(&self, selected: Option<&str>) -> ProjectList {
@@ -732,17 +770,15 @@ impl Hub {
             }
             Cmd::RunWorkflow { target } => {
                 return self
-                    .workflow(target, workflows::Change::Run)
-                    .await?
-                    .ok_or_else(|| "Missing workflow.".into())
-                    .map(|flow| Reply::RunWorkflow(Box::new(flow)));
+                    .changed_workflow(target, workflows::Change::Run)
+                    .await
+                    .map(Reply::RunWorkflow);
             }
             Cmd::SetWorkflowEnabled { target, enabled } => {
                 return self
-                    .workflow(target, workflows::Change::Enable(enabled))
-                    .await?
-                    .ok_or_else(|| "Missing workflow.".into())
-                    .map(|flow| Reply::SetWorkflowEnabled(Box::new(flow)));
+                    .changed_workflow(target, workflows::Change::Enable(enabled))
+                    .await
+                    .map(Reply::SetWorkflowEnabled);
             }
             Cmd::AnswerWorkflow {
                 target,
@@ -751,7 +787,7 @@ impl Hub {
                 approve,
             } => {
                 return self
-                    .workflow(
+                    .changed_workflow(
                         target,
                         workflows::Change::Answer {
                             run_id,
@@ -759,16 +795,14 @@ impl Hub {
                             approve,
                         },
                     )
-                    .await?
-                    .ok_or_else(|| "Missing workflow.".into())
-                    .map(|flow| Reply::AnswerWorkflow(Box::new(flow)));
+                    .await
+                    .map(Reply::AnswerWorkflow);
             }
             Cmd::CancelWorkflow { target, run_id } => {
                 return self
-                    .workflow(target, workflows::Change::Cancel(run_id))
-                    .await?
-                    .ok_or_else(|| "Missing workflow.".into())
-                    .map(|flow| Reply::CancelWorkflow(Box::new(flow)));
+                    .changed_workflow(target, workflows::Change::Cancel(run_id))
+                    .await
+                    .map(Reply::CancelWorkflow);
             }
             Cmd::DeleteWorkflow {
                 target,
@@ -781,24 +815,21 @@ impl Hub {
             }
             Cmd::AcknowledgeSchedule { id, revision } => {
                 return self
-                    .schedule(None, schedules::Change::Acknowledge(id, revision))
-                    .await?
-                    .ok_or_else(|| "Missing scheduled task.".into())
-                    .map(|task| Reply::AcknowledgeSchedule(Box::new(task)));
+                    .changed_schedule(schedules::Change::Acknowledge(id, revision))
+                    .await
+                    .map(Reply::AcknowledgeSchedule);
             }
             Cmd::CreateSchedule { spec } => {
                 return self
-                    .schedule(None, schedules::Change::Create(spec))
-                    .await?
-                    .ok_or_else(|| "Missing scheduled task.".into())
-                    .map(|task| Reply::CreateSchedule(Box::new(task)));
+                    .changed_schedule(schedules::Change::Create(spec))
+                    .await
+                    .map(Reply::CreateSchedule);
             }
             Cmd::UpdateSchedule { id, revision, spec } => {
                 return self
-                    .schedule(None, schedules::Change::Update(id, revision, spec))
-                    .await?
-                    .ok_or_else(|| "Missing scheduled task.".into())
-                    .map(|task| Reply::UpdateSchedule(Box::new(task)));
+                    .changed_schedule(schedules::Change::Update(id, revision, spec))
+                    .await
+                    .map(Reply::UpdateSchedule);
             }
             Cmd::SetScheduleEnabled {
                 id,
@@ -806,17 +837,15 @@ impl Hub {
                 enabled,
             } => {
                 return self
-                    .schedule(None, schedules::Change::Enable(id, revision, enabled))
-                    .await?
-                    .ok_or_else(|| "Missing scheduled task.".into())
-                    .map(|task| Reply::SetScheduleEnabled(Box::new(task)));
+                    .changed_schedule(schedules::Change::Enable(id, revision, enabled))
+                    .await
+                    .map(Reply::SetScheduleEnabled);
             }
             Cmd::RunSchedule { id, revision } => {
                 return self
-                    .schedule(None, schedules::Change::Run(id, revision))
-                    .await?
-                    .ok_or_else(|| "Missing scheduled task.".into())
-                    .map(|task| Reply::RunSchedule(Box::new(task)));
+                    .changed_schedule(schedules::Change::Run(id, revision))
+                    .await
+                    .map(Reply::RunSchedule);
             }
             Cmd::DeleteSchedule { id, revision } => {
                 return self
@@ -909,12 +938,7 @@ impl Hub {
                 tracked_id,
             } => {
                 return self
-                    .list_worktrees(worktrees::Source {
-                        selected: &v.selected,
-                        id: &thread_id,
-                        root: &root,
-                        tracked_id: tracked_id.as_deref(),
-                    })
+                    .list_worktrees(v.worktree_source(&thread_id, &root, tracked_id.as_deref()))
                     .await
                     .map(Reply::Worktrees);
             }
@@ -926,12 +950,7 @@ impl Hub {
                 base,
                 mode,
             } => {
-                let source = worktrees::Source {
-                    selected: &v.selected,
-                    id: &thread_id,
-                    root: &root,
-                    tracked_id: tracked_id.as_deref(),
-                };
+                let source = v.worktree_source(&thread_id, &root, tracked_id.as_deref());
                 v.selected = self.create_worktree(source, &branch, base, mode).await?;
                 self.notify();
                 return Ok(Reply::CreateWorktree(v.selected.clone()));
@@ -942,12 +961,7 @@ impl Hub {
                 tracked_id,
                 target,
             } => {
-                let source = worktrees::Source {
-                    selected: &v.selected,
-                    id: &thread_id,
-                    root: &root,
-                    tracked_id: tracked_id.as_deref(),
-                };
+                let source = v.worktree_source(&thread_id, &root, tracked_id.as_deref());
                 v.selected = self.open_worktree(source, target).await?;
             }
             Cmd::RemoveWorktree {
@@ -956,12 +970,7 @@ impl Hub {
                 tracked_id,
                 target,
             } => {
-                let source = worktrees::Source {
-                    selected: &v.selected,
-                    id: &thread_id,
-                    root: &root,
-                    tracked_id: tracked_id.as_deref(),
-                };
+                let source = v.worktree_source(&thread_id, &root, tracked_id.as_deref());
                 self.remove_worktree(source, target).await?;
             }
             Cmd::CodeCheckpoints {

@@ -156,6 +156,10 @@ Complete the [project context review](../../../AGENTS.md#project-context-review)
 
 ## Regression checks by area
 
+- Load [history batches](../../../apps/server/src/storage/sqlite.rs) with empty conversations, out-of-order inserts and a malformed last row. Keep setup metadata-only and validate every conversation before recovery writes. Keep the [schedule revision check](../../../apps/server/src/runtime/automation/schedules.rs) and its save together until storage can reject a stale revision itself.
+- Reject an older [widget update](../../../apps/mobile/watch.test.ts) after a newer one succeeds. Check retries for the current counts. Hold a [dictation read](../../../libs/client/src/chat/dictation.test.ts) open across another poll and unmount. Require one read at a time and no late update.
+- In [workflow steps](../../../libs/client/src/automation/workflows/Workflows.stories.tsx), remove the row before a focused editor. Check focus stays with the same item. For [dialogs without triggers](../../../libs/client/src/app/ThreadMenu.stories.tsx), check Escape returns focus to the opener. Wait for the saved revision or the completed export in [whiteboard tests](../../../e2e/conversations/whiteboard.spec.ts).
+
 - For [desktop invocations](../../../apps/desktop/tests/backup-ipc.test.ts), replace the main frame after registration. The old frame must fail before opening a dialog. Check that the new frame can still use it. Keep extra focus checks on actions that require them.
 - A rejected [push listener](../../../apps/mobile/tests/mobile.test.ts) once blocked every retry. Fail the second registration and reconnect. Require one copy of each listener and ignore events after unpairing. [Widget counts](../../../apps/mobile/watch.test.ts) should work without reading timestamps to sort discarded rows.
 - [Reset standalone settings](../../../libs/client/src/host/preferences.test.ts) with a custom theme and project override. Derive the reset from the settings schema and keep saved palettes, phrases and project names.
@@ -265,6 +269,9 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 - The [packaged restart test](../../../apps/desktop/packaging/smoke.ts) once used Ctrl+N to leave a project and opened a draft in the same folder. Choose **New thread in No Project** explicitly. Check Ctrl+N from both locations and verify the saved scratch folder and draft after restart.
 
 ### Browser controls and feedback
+
+- Send truncated headers and consecutive frames across a reconnect with the same tab ID in [transport tests](../../../libs/client/src/transport/transport.test.ts). Check the image bytes in order. Select named tabs in [popup tests](../../../e2e/browser/documents.spec.ts) so a reorder cannot select another site's tab.
+- If a browser viewer reconnects under load, check the 32 slots shared by outstanding commands, unread replies and reserved events in [the socket](../../../apps/server/src/browser/socket.rs). A new request with no space disconnects that viewer. Check pending requests reject without replay and the current watch resumes. Reserve room for popup selection and private prompt dismissal before accepting either.
 
 - Native `maxLength` cut off task titles before validation and counted supplementary characters twice. In the [task journey](../../../e2e/conversations/delegated-tasks.spec.ts), insert text through the keyboard, check both editors against the server’s character limit and compare the corrected unsent draft on another viewer. Exercise paste and correction in the [activity story](../../../libs/client/src/app/DelegatedTasks.stories.tsx).
 

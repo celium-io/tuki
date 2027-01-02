@@ -624,15 +624,20 @@ export const AttachSnapshot = meta.story({
 });
 
 function holdPicture() {
-  const pending: (() => void)[] = [];
+  const pending: (() => Promise<void>)[] = [];
   const draw = HTMLCanvasElement.prototype.toBlob;
   const held = spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (
     this: HTMLCanvasElement,
+    done,
     ...args
   ) {
-    pending.push(() => draw.apply(this, args));
+    pending.push(async () => {
+      const blob = await new Promise<Blob | null>((resolve) => draw.call(this, resolve, ...args));
+      done(blob);
+      if (!blob) throw new Error("Whiteboard did not produce a picture");
+    });
   });
-  return { held, release: () => pending.splice(0).forEach((finish) => finish()) };
+  return { held, release: () => Promise.all(pending.splice(0).map((finish) => finish())) };
 }
 export const Attaching = meta.story({
   beforeEach() {
@@ -660,8 +665,15 @@ export const CancelAttaching = meta.story({
       );
       await context.userEvent.click(board.getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(page().queryByRole("dialog")).toBeNull());
-      release();
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      const read = spyOn(FileReader.prototype, "readAsDataURL");
+      try {
+        await release();
+        // The composer starts reading a handed-off file before sending it to the server.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        await expect(read).not.toHaveBeenCalled();
+      } finally {
+        read.mockRestore();
+      }
     } finally {
       held.mockRestore();
     }
@@ -710,7 +722,7 @@ export const SwitchHostWhileAttaching = meta.story({
         ),
       );
       await expect(page().queryByRole("dialog")).toBeNull();
-      release();
+      await release();
       await waitFor(() => expect(attached()).toHaveLength(1));
     } finally {
       held.mockRestore();

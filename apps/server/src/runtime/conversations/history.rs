@@ -164,6 +164,13 @@ pub(in crate::runtime) enum Change {
     Delete,
 }
 
+#[derive(Clone, Copy)]
+enum Descendants {
+    Finished,
+    ArchivedWithParent,
+    OrganizedWithParent,
+}
+
 impl super::Entry {
     fn fork_excerpt(&self) -> Option<String> {
         if self.is_delegation_notice() {
@@ -327,8 +334,7 @@ impl Data {
     fn descendants(
         &self,
         id: &str,
-        archive: bool,
-        undo: bool,
+        include: Descendants,
         local: bool,
         jobs: &HashSet<String>,
     ) -> Vec<String> {
@@ -355,7 +361,7 @@ impl Data {
             if t.meta.fields["sideChat"] == true {
                 if t.active_or_waiting()
                     || jobs.contains(&t.meta.id)
-                    || (!undo && t.has_pending_work())
+                    || (matches!(include, Descendants::Finished) && t.has_pending_work())
                 {
                     busy_sides.insert(parent);
                 }
@@ -372,31 +378,29 @@ impl Data {
         while let Some(parent) = pending.pop() {
             for child in children.remove(parent).unwrap_or_default() {
                 let fields = &child.meta.fields;
-                let linked = fields[if archive {
-                    "archivedWith"
-                } else {
-                    "organizedWith"
-                }] == parent;
                 if child.meta.id == id || busy_sides.contains(child.meta.id.as_str()) {
                     continue;
                 }
-                if undo {
-                    if !linked
-                        || (archive && fields["archived"] != true)
-                        || (!archive && fields["archived"] == true)
-                    {
-                        continue;
+                let eligible = match include {
+                    Descendants::ArchivedWithParent => {
+                        fields["archived"] == true && fields["archivedWith"] == parent
                     }
-                } else if fields["archived"] == true
-                    || !child.finished_child()
-                    || jobs.contains(&child.meta.id)
-                    || delegating.contains(&child.meta.id)
-                    || (!fields["organization"].is_null() && fields["organizedWith"] != parent)
-                {
-                    continue;
+                    Descendants::OrganizedWithParent => {
+                        fields["archived"] != true && fields["organizedWith"] == parent
+                    }
+                    Descendants::Finished => {
+                        fields["archived"] != true
+                            && child.finished_child()
+                            && !jobs.contains(&child.meta.id)
+                            && !delegating.contains(&child.meta.id)
+                            && (fields["organization"].is_null()
+                                || fields["organizedWith"] == parent)
+                    }
+                };
+                if eligible {
+                    pending.push(&child.meta.id);
+                    result.push(child.id());
                 }
-                pending.push(&child.meta.id);
-                result.push(child.id());
             }
         }
         result
@@ -427,8 +431,12 @@ impl Data {
             }
             _ => (),
         }
-        let active = *state == Active;
-        let mut ids = self.descendants(id, false, active, false, &jobs);
+        let include = if *state == Active {
+            Descendants::OrganizedWithParent
+        } else {
+            Descendants::Finished
+        };
+        let mut ids = self.descendants(id, include, false, &jobs);
         ids.push(id.to_owned());
         Ok(ids)
     }
@@ -531,7 +539,12 @@ impl Data {
         let jobs = self.jobs.thread_ids();
         let mut ids = HashSet::from([id.to_owned()]);
         if let Change::Archive(archived) = change {
-            ids.extend(self.descendants(id, true, !archived, local, &jobs));
+            let include = if *archived {
+                Descendants::Finished
+            } else {
+                Descendants::ArchivedWithParent
+            };
+            ids.extend(self.descendants(id, include, local, &jobs));
         }
         for side in self
             .threads
@@ -573,7 +586,7 @@ impl Data {
         let mut ids = HashSet::from([id.to_owned()]);
         if matches!(change, Change::Archive(true)) {
             // A job can finish before the archive commits. Allow for its child moving too.
-            ids.extend(self.descendants(id, true, false, false, &HashSet::new()));
+            ids.extend(self.descendants(id, Descendants::Finished, false, &HashSet::new()));
         }
         !self.visible_threads().any(|t| !ids.contains(&t.meta.id))
     }

@@ -1,4 +1,6 @@
-use super::super::{Prompt, Result, Store, Thread, ThreadStatus, uuid};
+use super::super::{
+    Prompt, Result, Store, Thread, ThreadStatus, submission::DirectionOutcome, uuid,
+};
 use crate::agent::steering::Confirmation;
 use tuki_protocol::SteeringDecision;
 
@@ -92,33 +94,34 @@ impl Thread {
         if self.awaiting_direction() {
             return Err("Wait for the current turn to finish.".into());
         }
-        self.finish_direction(
-            store,
-            ticket,
-            matches!(decision, SteeringDecision::Discard),
-            true,
-        )
-        .await
+        let outcome = match decision {
+            SteeringDecision::Discard => DirectionOutcome::Discard,
+            SteeringDecision::KeepPaused => DirectionOutcome::KeepPaused,
+        };
+        self.finish_direction(store, ticket, outcome).await
     }
 
     pub(in crate::runtime::conversations) async fn finish_direction(
         &mut self,
         store: &Store,
         ticket: &str,
-        remove: bool,
-        pause: bool,
+        outcome: DirectionOutcome,
     ) -> Result<()> {
         let (index, _) = self
             .steering_ticket()
             .filter(|(_, current)| *current == ticket)
             .ok_or("This direction is no longer awaiting a decision.")?;
         let id = self.outbox_mut().steering_id.take();
-        let item = if remove {
-            self.outbox.queue.remove(index)
-        } else {
-            self.outbox.queue[index].revision = Some(uuid());
-            None
+        let item = match outcome {
+            DirectionOutcome::KeepPaused => {
+                self.outbox.queue[index].revision = Some(uuid());
+                None
+            }
+            DirectionOutcome::Delivered | DirectionOutcome::Discard => {
+                self.outbox.queue.remove(index)
+            }
         };
+        let pause = !matches!(outcome, DirectionOutcome::Delivered);
         self.chat.paused = (pause || self.chat.paused) && !self.outbox.queue.is_empty();
         if let Err(error) = self.save(store).await {
             if let Some(item) = item {

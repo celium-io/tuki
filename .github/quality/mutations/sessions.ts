@@ -112,7 +112,7 @@ export const delegation: MutationSuite = {
     {
       spec: "apps/server/tests/integration/conversations/thread-actions.test.ts",
       file: "runtime/conversations/history.rs",
-      from: "self.descendants(id, false, active, false, &jobs)",
+      from: "self.descendants(id, include, false, &jobs)",
       to: "Vec::<String>::new()",
       pattern: "^finished descendants follow",
       messages: ["Settle the finished child with its parent"],
