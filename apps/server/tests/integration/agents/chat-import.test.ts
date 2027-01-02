@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
 import { useServer, connect, primary, restartAfter } from "@tuki/testing/workspace-rpc";
 
 useServer();
@@ -143,3 +145,49 @@ test("v2 replaces repeated snapshots and awaits replay completion", async () => 
     ["Recovered"],
   );
 });
+
+test(
+  "disconnect while SQLite is saving publishes one chat and retry skips it",
+  { timeout: 60_000 },
+  async (t) => {
+    const { root } = await primary.request({ type: "projects" });
+    const dataDir = join(root, "disconnect-profile");
+    mkdirSync(dataDir);
+    const options = { dataDir, codexScript: "chat-import.ts", codexFlag: "--read-only" };
+    await restartAfter(0, options);
+    const client = await connect();
+    const list = { type: "listChatImports", root, provider: "codex" } as const;
+    const { listingId } = await client.request(list);
+    const command = { type: "importChat", listingId, sessionId: "chat-5" } as const;
+    using db = new DatabaseSync(join(dataDir, "tuki.sqlite3"));
+    const reads = join(root, "reads.txt");
+    writeFileSync(reads, "");
+    db.exec("BEGIN IMMEDIATE");
+    const pending = client.request(command).catch((error: Error) => error.message);
+    try {
+      // Agent reads leave the hub free. Wait until the save holds the hub lock.
+      await t.waitFor(
+        async () => {
+          assert.equal(readFileSync(reads, "utf8").trim(), command.sessionId);
+          const probe = primary.request({ type: "agents" });
+          assert.ok(await Promise.race([probe.then(() => false), delay(250, true)]));
+        },
+        { timeout: 10_000 },
+      );
+      const dropped = client.close();
+      await Promise.race([dropped, delay(500)]);
+    } finally {
+      db.exec("ROLLBACK");
+    }
+    assert.match(String(await pending), /Viewer closed/);
+    const check = async () => {
+      const saved = Object.values((await connect()).views[0].threads);
+      assert.equal(saved.filter((thread) => thread.sessionId === "chat-5").length, 1);
+      const refreshed = await primary.request(list);
+      assert.equal(await primary.request({ ...command, listingId: refreshed.listingId }), false);
+    };
+    await check();
+    await restartAfter(0, options);
+    await check();
+  },
+);
