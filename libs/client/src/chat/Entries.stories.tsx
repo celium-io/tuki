@@ -79,12 +79,13 @@ export const CommandGroup = meta.story({
     );
   },
   play: async ({ canvas, userEvent }) => {
-    const group = await canvas.findByRole("button", { name: "Ran 2 commands" });
+    const group = await canvas.findByRole("button", { name: "Ran 3 commands · 1 failed" });
     await expect(canvas.queryByText("Check formatting")).toBeNull();
-    await expect(canvas.getByText("Compile failed")).toBeVisible();
+    await expect(canvas.queryByText("Compile failed")).toBeNull();
     await expect(canvas.getByText("Watch changes")).toBeVisible();
     await userEvent.click(group);
     await expect(canvas.getByText("Check formatting")).toBeVisible();
+    await expect(canvas.getByText("Compile failed")).toBeVisible();
     await expect(canvas.queryByText("Build")).toBeNull();
     await userEvent.click(canvas.getByText("Run tests"));
     await expect(await canvas.findByText(/20 passed/)).toBeVisible();

@@ -1244,7 +1244,8 @@ details.queued pre {
 .tool summary span[role="img"] {
   display: flex;
 }
-.tool .tool-done {
+.tool .tool-done,
+.command-group .tool-done {
   color: var(--lime);
 }
 .tool .tool-title {
@@ -2202,9 +2203,6 @@ small + .model-score,
 .command-group svg {
   width: 13px;
   height: 13px;
-}
-.command-group svg:first-child {
-  color: var(--lime);
 }
 .command-group[aria-expanded="true"] svg:last-child {
   transform: rotate(90deg);

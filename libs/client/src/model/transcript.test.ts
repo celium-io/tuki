@@ -84,18 +84,74 @@ test("successful terminal and tool pairs count once in either order", () => {
   assert.equal(groups.get(0)?.end, 4);
 });
 
-test("both halves must succeed before a linked command can collapse", () => {
-  for (const status of ["in_progress", "Exit code 1", "exited", "cancelled"]) {
+test("both halves must finish before a linked command can collapse", () => {
+  for (const status of ["in_progress", "running", "pending", "paused"]) {
     const entries = [linked, { ...terminal, status }, read];
     assert.equal(groupCommands(entries).size, 0);
     const done = patchEntries({ entries }, { length: 3, changed: [[1, terminal]] });
     assert.equal(done.regroup, true);
     assert.equal(groupCommands(done.entries).size, 1);
   }
-  for (const status of ["pending", "failed", "cancelled"]) {
+  for (const status of ["pending", "in_progress", "paused"]) {
     const entries = [terminal, { ...linked, status }, read];
     assert.equal(groupCommands(entries).size, 0);
     assert.equal(patchEntries({ entries }, { length: 3, changed: [[1, linked]] }).regroup, true);
+  }
+});
+
+test("late outcomes count a linked command once and preserve the progress boundary", () => {
+  const progress = {
+    type: "agent" as const,
+    threadId: "river",
+    position: 4,
+    time: 1,
+    text: "Ready",
+  };
+  for (const [toolStatus, exit, outcome] of [
+    ["completed", "Exit code 0", ""],
+    ["failed", "Exit code 0", " · 1 failed"],
+    ["completed", "Exit code 2", " · 1 failed"],
+    ["failed", "Exit code 1", " · 1 failed"],
+    ["completed", "exited", " · 1 exited"],
+    ["cancelled", "exited", " · 1 cancelled"],
+    ["completed", "SIGINT", " · 1 interrupted"],
+    ["completed", "CTRL_C_EVENT", " · 1 interrupted"],
+    ["completed", "SIGRTMIN+1", " · 1 interrupted"],
+    ["completed", "cancelled", " · 1 cancelled"],
+    ["interrupted", "Exit code 0", " · 1 interrupted"],
+  ] as const) {
+    for (const order of [
+      [2, 4],
+      [4, 2],
+    ]) {
+      const rows = [
+        { ...command, id: "first" },
+        { ...command, id: "second", position: 2 },
+        { ...linked, position: 3, status: "pending" },
+        progress,
+        { ...terminal, position: 5, status: "in_progress" },
+        { ...command, position: 6, id: "next" },
+      ];
+      let entries: Entry[] = rows;
+      for (const index of order) {
+        const done =
+          index === 2
+            ? { ...linked, position: 3, status: toolStatus }
+            : { ...terminal, position: 5, status: exit };
+        const patch = patchEntries({ entries }, { length: rows.length, changed: [[index, done]] });
+        assert.equal(patch.regroup, true);
+        entries = patch.entries;
+        const groups = groupCommands(entries);
+        assert.equal(groups.size, 1);
+        assert.equal(groups.visibleIndex(4), 2);
+        const finished = index === order[1];
+        assert.equal(groups.get(0)?.end, finished ? 3 : 2);
+        assert.equal(
+          groups.get(0)?.label,
+          finished ? "Ran 3 commands" + outcome : "Ran 2 commands",
+        );
+      }
+    }
   }
 });
 
@@ -119,7 +175,7 @@ test("a late terminal belongs to its original group, even after a reply", () => 
   );
 });
 
-test("consecutive searches in saved tool history stop at a failed call", () => {
+test("saved tools count each outcome and refresh the summary after a correction", () => {
   const tool = (position: number, status = "completed") => ({
     type: "tool" as const,
     threadId: "river",
@@ -131,8 +187,17 @@ test("consecutive searches in saved tool history stop at a failed call", () => {
     kind: "search",
     status,
   });
-  const groups = groupCommands([tool(1), tool(2), tool(3, "failed"), tool(4)]);
-  assert.deepEqual([...groups], [[0, { position: 1, end: 2, label: "2 searches" }]]);
+  const entries = [tool(1), tool(2, "cancelled"), tool(3, "failed"), tool(4)];
+  assert.equal(groupCommands(entries).get(0)?.label, "4 searches · 1 failed · 1 cancelled");
+  const changed = patchEntries({ entries }, { length: 4, changed: [[1, tool(2, "failed")]] });
+  assert.equal(changed.regroup, true);
+  assert.equal(groupCommands(changed.entries).get(0)?.label, "4 searches · 2 failed");
+  assert.equal(groupCommands([command, tool(2)], "river").size, 0);
+  assert.equal(groupCommands([command, tool(2)], "root").get(0)?.label, "1 search · 1 command");
+  assert.equal(
+    groupCommands([tool(1), command, { ...command, owner: "child" }], "root").get(0)?.end,
+    2,
+  );
 });
 
 test("completed work counts edits without hiding live terminals or another agent's work", () => {
@@ -143,6 +208,7 @@ test("completed work counts edits without hiding live terminals or another agent
   assert.equal(group({ toolKind: "other", hasDiff: true })?.label, "1 command · 1 file edit");
   for (const change of [
     { status: "in_progress" },
+    { status: "CTRL_C_EVENT" },
     { cancellable: true },
     { owner: "child" },
     { terminalId: "term" },

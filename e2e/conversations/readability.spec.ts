@@ -39,6 +39,43 @@ async function seed(page: Page, dir: string, rows: object[]) {
   await expect(page.locator(".transcript-row").first()).toBeAttached();
   return id;
 }
+test("a cancelled last command stays in its group after reload", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  const work = {
+    type: "work",
+    owner: "root",
+    kind: "tool",
+    toolKind: "execute",
+    status: "completed",
+    attachments: [],
+    cancellable: false,
+    text: "",
+  };
+  await seed(page, workspace.dir, [
+    { ...work, id: "one", title: "echo river", text: "river" },
+    { ...work, id: "two", title: "echo forest", text: "forest" },
+    { ...work, id: "three", title: "echo meadow", status: "cancelled", text: "Partial output" },
+    { type: "agent", text: "I’ll check the results before updating the guide." },
+  ]);
+  const group = button(page, "Ran 3 commands · 1 cancelled");
+  await expect(group).toBeVisible();
+  await page.reload();
+  await expect(group).toHaveAttribute("aria-expanded", "false");
+  await expect(group.locator("svg.lucide-circle-slash")).toBeVisible();
+  await expect(page.locator(".command-group")).toHaveCount(1);
+  await expect(page.locator(".tool-title")).toHaveCount(0);
+  await expect(page.getByText("I’ll check the results before updating the guide.")).toBeVisible();
+  await group.press("Enter");
+  await expect(page.locator(".tool-title")).toHaveText([
+    "echo river",
+    "echo forest",
+    "echo meadow",
+  ]);
+  await page.getByText("echo meadow", { exact: true }).click();
+  await expect(page.getByText("cancelled", { exact: true })).toBeVisible();
+  await expect(page.getByText("Partial output", { exact: true })).toBeVisible();
+});
+
 test("settings links open only the requested page and keep the chat draft", async ({
   workspace,
 }) => {
@@ -386,7 +423,11 @@ test.describe("reading on a paired phone", () => {
       const group = (page: Page) => button(page, "1 read · 1 search · 1 command · 1 file edit");
       for (const viewer of [desktop, phone]) {
         await expect(group(viewer)).toHaveAttribute("aria-expanded", "false");
-        await expect(viewer.locator(".tool-title")).toHaveText(["Verify labels", "Build map"]);
+        await expect(button(viewer, "Ran 2 commands · 1 failed")).toHaveAttribute(
+          "aria-expanded",
+          "false",
+        );
+        await expect(viewer.locator(".tool-title")).toHaveCount(0);
         await expect(viewer.getByText("The map is ready.")).toBeVisible();
         const lines = await group(viewer).evaluate((button) => {
           const label = Array.from(button.childNodes).find(
@@ -406,6 +447,7 @@ test.describe("reading on a paired phone", () => {
       await expect(group(phone)).toHaveAttribute("aria-expanded", "false");
       await group(phone).tap();
       for (const viewer of [desktop, phone]) {
+        await button(viewer, "Ran 2 commands · 1 failed").click();
         await expect(viewer.locator(".tool-title")).toHaveText([
           "Read survey",
           "test map",
