@@ -77,6 +77,8 @@ export const ApplyingModel = meta.story({
       await within(document.body).findByRole("dialog", { name: "Select model" }),
     );
     await expect(picker.getByRole("button", { name: "Low" })).toBeEnabled();
+    await expect(picker.queryByText(/Next message|Already queued messages/)).toBeNull();
+    await expect(picker.getByRole("button", { name: "Reset" })).toBeEnabled();
     const before = useChats.getState().chats.demo!;
     useChats.setState({ chats: { demo: { ...before, applyingModel: true } } });
     await waitFor(() => expect(trigger).toBeDisabled());
@@ -316,6 +318,8 @@ export const SessionControls = meta.story({
   ),
   play: async ({ canvas, userEvent }) => {
     const trigger = canvas.getByRole("button", { name: "Select model, Codex, Meadow 7.2 High" });
+    await expect(canvas.queryByText("Manual")).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Approvals: Manual" })).toBeNull();
     await expect(trigger).toHaveTextContent(/^Meadow 7\.2 High$/);
     await expect(trigger.querySelector(".effort-bars")).toBeVisible();
     await userEvent.click(trigger);
