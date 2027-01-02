@@ -236,6 +236,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Delegation and linked hosts
 
+- A worktree receipt can also allow follow-up messages. For a task approved in another project, test status, cancellation and final delivery separately from sending. In the [delegation suite](../../../apps/server/tests/integration/agents/delegation.test.ts), race two owners and replace the destination with a copy at the same commit. Check both repositories for new branches and worktrees. A path and commit alone cannot identify the reviewed repository.
+
 - A remote task test missed a removed result check because sleeping past the retry interval could not prove that a retry ran. Exercise the [wake decision](../../../apps/server/src/runtime/viewers/hosts/dispatch.rs) with a busy parent, then read one result and make the parent ready. Only the unread result on a connected host should wake it. Run `moon run root:mutations --force -- hosts` to check the exact failure. Keep real receipts, messages and revocation in the [linked host tests](../../../apps/server/tests/integration/pairing/hosts.test.ts).
 
 - An untouched Home editor once replaced another viewer’s arrangement. In [Home](../../../e2e/conversations/home.spec.ts), count writes after undoing edits and delay incoming updates through **Done**. The [Home mutation](../../../.github/quality/mutations/pairing.ts) removes the server comparison. Check that the [workspace test](../../../apps/server/tests/integration/workspace/home.test.ts) rejects the whole stale patch, including unrelated settings.

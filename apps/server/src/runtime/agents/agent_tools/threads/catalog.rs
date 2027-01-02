@@ -18,6 +18,12 @@ pub(in crate::runtime::agents::agent_tools) fn definitions() -> Vec<Value> {
     let timeout = json!({"type":"integer","minimum":1,"maximum":45000,"default":15000});
     let mut definitions = vec![
         tool(
+            "request_project_task",
+            "Ask the desktop owner to choose another local Git project and approve one new worktree task. Waits for review. Use task_status, task_wait or task_cancel for the returned task only. No follow-ups or destination access.",
+            json!({"title":title,"task":message,"provider":id,"model":model}),
+            &["title", "task"],
+        ),
+        tool(
             "orchestrator_capabilities",
             "Discover enabled provider IDs and models and capabilities observed in live sessions of this project. Missing details are unknown. Sessions start with independent permissions.",
             json!({}),

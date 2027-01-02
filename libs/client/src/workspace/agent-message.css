@@ -26,6 +26,24 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.project-task-review select {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  margin-top: 6px;
+}
+.project-task-review dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 0;
+  gap: 6px 12px;
+}
+.project-task-review dd {
+  margin: 0;
+}
+.project-task-review dt {
+  color: var(--muted);
+}
 @media (pointer: coarse) {
   .message-review-actions button {
     min-height: 44px;

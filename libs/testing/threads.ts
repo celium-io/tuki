@@ -36,7 +36,7 @@ export function thread<
     }
     return client.request({ type: "thread", threadId, action });
   }
-  async function call(t: TestContext, name?: string, args: object = {}) {
+  async function call(t: TestContext, name?: string, args: object = {}, timeout = 15000) {
     const before = client.views.length;
     const text = "tuki:" + JSON.stringify({ name, arguments: args });
     await act({ type: "submit", text });
@@ -56,7 +56,7 @@ export function thread<
         assert.ok(answer, "scripted adapter did not return an MCP result");
         assert.equal(latestChat(client, threadId)?.status, "ready");
       },
-      { timeout: 15000 },
+      { timeout },
     );
     assert.ok(answer);
     return JSON.parse(answer);
