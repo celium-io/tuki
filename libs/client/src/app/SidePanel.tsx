@@ -171,8 +171,8 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
   const pages = useSyncExternalStore(browser.onList, () =>
     hasPages ? (reviewTabs ?? browser.state?.tabs) : undefined,
   );
-  const layout =
-    pages && !browser.pendingPage ? syncPages(saved, pages, browser.closedOpener) : saved;
+  const pending = browser.pendingPage;
+  const layout = pages && !pending ? syncPages(saved, pages, browser.closedOpener) : saved;
   if (layout !== saved) setLayouts({ ...layouts, [selected]: layout });
   const pageMap = new Map(pages?.map((t) => [pageKey(t.id), t]));
   const edits = usePageEdits(host.report);
@@ -187,7 +187,14 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
           threads[id]?.workspace === threads[selected]?.workspace);
   const [drag, setDrag] = useState<{ thread: string; id: string }>();
   const [zoom, setZoom] = useState<{ thread: string; id: string }>();
-  const current = filterLayout(layout, visible);
+  const previousPage = browser.mountedPage;
+  const current = filterLayout(
+    layout,
+    visible,
+    pending && previousPage
+      ? { pending: pageKey(pending), previous: pageKey(previousPage) }
+      : undefined,
+  );
   const panes = groups(current);
   const tabs = [...panes.right.tabs, ...panes.bottom.tabs];
   const front: Dock =

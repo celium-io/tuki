@@ -3,6 +3,73 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { test } from "../../../../e2e/fixtures/desktop.ts";
 
+for (const first of ["reply", "list"] as const) {
+  test(`zoom controls survive a new tab with the ${first} first`, async ({
+    desktop: { page, button },
+  }) => {
+    let opening = false;
+    let request: number | undefined;
+    let next: string | undefined;
+    const held: (() => void)[] = [];
+    await page.routeWebSocket(/\/browser\?/, (viewer) => {
+      const server = viewer.connectToServer();
+      viewer.onMessage((message) => {
+        const { id, command } = JSON.parse(message.toString());
+        if (opening && command.type === "open") request = id;
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        if (opening && request !== undefined && typeof message === "string") {
+          const event = JSON.parse(message);
+          const reply = event.type === "reply" && event.id === request;
+          if (reply) next = event.value;
+          const list = event.type === "state" && event.state.tabs.length === 2;
+          if (first === "reply" ? list : reply) {
+            held.push(() => viewer.send(message));
+            return;
+          }
+        }
+        viewer.send(message);
+      });
+    });
+    await page.reload();
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+    await using site = createServer((_, res) => res.end("<title>Bulletin</title>"));
+    site.listen(0, "127.0.0.1");
+    await once(site, "listening");
+    await page.keyboard.press("Control+t");
+    const address = page.getByLabel("Browser address");
+    await address.fill(
+      "http://127.0.0.1:" + (site.address() as import("node:net").AddressInfo).port,
+    );
+    await address.press("Enter");
+    const original = page.getByRole("tab", { name: "Bulletin", exact: true });
+    await expect(original).toHaveAttribute("aria-selected", "true");
+    await button("Page zoom").click();
+    const reset = page.getByTitle("Reset zoom");
+    await expect(reset).toBeVisible();
+    opening = true;
+    await page.keyboard.press("Control+t");
+    await expect.poll(() => !!next && held.length > 0).toBe(true);
+    const blank = page.getByRole("tab", { name: "New page", exact: true });
+    if (first === "reply") {
+      await page.waitForFunction(
+        (id) => sessionStorage.getItem("panelTabs")?.includes("page:" + id),
+        next,
+      );
+    } else {
+      await expect(blank).toHaveAttribute("aria-selected", "false");
+    }
+    await expect(original).toHaveAttribute("aria-selected", "true");
+    await expect(reset).toBeVisible();
+    opening = false;
+    for (const send of held) send();
+    await expect(blank).toHaveAttribute("aria-selected", "true");
+    await original.click();
+    await expect(reset).toBeVisible();
+  });
+}
+
 test("fit includes the clipped left edge and stays local to a tab", async ({
   desktop: { page, app, button },
 }) => {
