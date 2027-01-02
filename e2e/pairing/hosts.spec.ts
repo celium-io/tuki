@@ -18,7 +18,12 @@ test("create remote threads from desktop and web in separate checkouts", async (
   const worker = join(root, "studio");
   const repo = join(root, "git-origin");
   const git = (cwd: string, ...args: string[]) =>
-    execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    execFileSync("git", args, {
+      windowsHide: true,
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
   git(root, "init", "--bare", "-b", "main", repo);
   git(root, "init", "-b", "main");
   git(root, "remote", "add", "origin", repo);

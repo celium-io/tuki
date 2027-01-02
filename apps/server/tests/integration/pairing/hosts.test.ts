@@ -1254,7 +1254,12 @@ async function remotePair(t: TestContext) {
   const studio = await folder(t);
   const origin = await folder(t);
   const git = (cwd: string, ...args: string[]) =>
-    execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    execFileSync("git", args, {
+      cwd,
+      windowsHide: true,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
   git(tmpdir(), "init", "--bare", "-b", "main", origin);
   git(tmpdir(), "clone", origin, desk);
   const commit = async (text: string) => {

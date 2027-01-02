@@ -29,6 +29,10 @@ import type { RunningWebHost } from "@tuki/protocol";
 async function reviewAfter(app: ElectronApplication, button: Locator) {
   const [review] = await Promise.all([app.waitForEvent("window"), button.click()]);
   await expect(review.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  const child = await app.browserWindow(review);
+  expect(await child.evaluate((win) => win.isVisible() || win.isFocused() || win.isModal())).toBe(
+    false,
+  );
   await expect(review.getByText(/file, environment and network access/)).toBeVisible();
   expect(await review.evaluate(() => "desktop" in window || "tuki" in window)).toBe(false);
   return review;

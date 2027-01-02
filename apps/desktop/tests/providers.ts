@@ -13,8 +13,8 @@ const root = await mkdtemp(join(tmpdir(), "tuki-providers-"));
 const workspace = join(root, "workspace");
 await mkdir(workspace);
 const env: Record<string, string> = {
-  TUKI_BACKGROUND_WINDOW: "1",
   ...serverEnvironment(),
+  TUKI_BACKGROUND_WINDOW: "1",
   TUKI_WORKSPACE: workspace,
   TUKI_DATA_DIR: join(root, "profile"),
 };

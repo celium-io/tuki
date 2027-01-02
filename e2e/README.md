@@ -2,6 +2,14 @@
 
 This workspace runs cross-client journeys and owns Playwright setup. Its Moon layer is `automation` because it drives the applications under test. A phone can send a prompt, a web viewer can see the approval and the same response can reach the desktop. Keep those steps in [one scenario](pairing/phone.spec.ts).
 
+## Keep automation in the background
+
+Use [desktopOptions](fixtures/scripted-workspace.ts) for isolated Electron launches, including restarts and screenshots. Pass an absolute disposable profile and workspace. Standalone runners must set `TUKI_BACKGROUND_WINDOW=1` after merging the environment and pass the same profile to `--user-data-dir`. Keep Chromium headless and set `windowsHide: true` for helper processes. Leave interactive launches and project scripts alone.
+
+An off-screen window can still take focus. In the [workflow alert test](conversations/home.spec.ts), clicking a simulated notification used to show and focus the real window. Target controls with Playwright and check the result inside the page. Supply dialog replies before triggering actions. Capture the page directly. Never bring a test window to the front.
+
+For a new launch path, check for native show and focus events from creation through teardown, including recovery and secondary windows. Check that the hidden page still renders and accepts input. Run tests that need real desktop activation or installer registration in an isolated session or VM.
+
 ## Choose the owner
 
 | Behavior | Location | Run from the repository root |

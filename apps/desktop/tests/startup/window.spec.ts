@@ -17,9 +17,10 @@ test("desktop startup follows the workspace past a closing progress window", asy
     entry,
     `
     const { app, BrowserWindow } = require("electron");
+    if (process.platform === "darwin") app.setActivationPolicy("accessory");
     app.on("window-all-closed", () => {});
     app.whenReady().then(() => {
-      const progress = new BrowserWindow({ show: false });
+      const progress = new BrowserWindow({ show: false, focusable: false });
       progress.loadURL("data:text/html,Opening your conversations<progress></progress>");
     });
     `,
@@ -38,7 +39,9 @@ test("desktop startup follows the workspace past a closing progress window", asy
     const created = app.waitForEvent("window");
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]!.destroy();
-      return new BrowserWindow({ show: false }).loadURL("data:text/html,<title>Tuki</title>");
+      return new BrowserWindow({ show: false, focusable: false }).loadURL(
+        "data:text/html,<title>Tuki</title>",
+      );
     });
     const workspace = await created;
     await workspace.goto(pathToFileURL(renderer).href + "#review");

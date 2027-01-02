@@ -185,7 +185,12 @@ try {
 
 async function runStories(first: boolean) {
   const root = await mkdtemp(join(tmpdir(), "tuki-stories-"));
-  const env: Record<string, string> = { ...process.env, TUKI_DATA_DIR: root, TUKI_WORKSPACE: root };
+  const env: Record<string, string> = {
+    ...process.env,
+    TUKI_BACKGROUND_WINDOW: "1",
+    TUKI_DATA_DIR: root,
+    TUKI_WORKSPACE: root,
+  };
   delete env.ELECTRON_RUN_AS_NODE;
   let app;
   try {

@@ -19,7 +19,7 @@ export async function proxyTo(port: number) {
     const openssl =
       process.platform === "win32"
         ? join(
-            execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(),
+            execFileSync("git", ["--exec-path"], { windowsHide: true, encoding: "utf8" }).trim(),
             "../../../usr/bin/openssl.exe",
           )
         : "openssl";

@@ -14,7 +14,6 @@ import {
   screen,
   session,
   shell,
-  Tray,
   utilityProcess,
 } from "electron";
 import { z } from "zod";
@@ -26,6 +25,7 @@ import windowsIcon from "./tuki.ico?asset&asarUnpack";
 
 import { waitingIcon } from "./waitingIcon";
 import { installTextMenu } from "./text-menu";
+import { installPhoneTray, revealWindow } from "./phone-tray";
 import { windowPlacement } from "./window-state";
 import { desktopUpdates } from "./updates";
 import { agents } from "./agents";
@@ -47,59 +47,39 @@ import { mainFrameHandler } from "./main-frame";
 
 const icon = process.platform === "win32" ? windowsIcon : pngIcon;
 const trayIcon = process.platform === "win32" ? windowsIcon : smallIcon;
+const background = process.env.TUKI_BACKGROUND_WINDOW === "1";
+
+// Install before profile selection and recovery. Tests that exercise a native
+// interaction supply their own reply. Never wait for input on a hidden window.
+if (background) {
+  // Accessory apps can create hidden windows without a Dock icon.
+  if (process.platform === "darwin") app.setActivationPolicy("accessory");
+  dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+  dialog.showSaveDialog = async () => ({ canceled: true, filePath: "" });
+  dialog.showMessageBox = async (...args: unknown[]) => {
+    console.error("Unexpected native prompt during background execution.");
+    app.quit();
+    const options = args.at(-1) as Electron.MessageBoxOptions;
+    return { response: options.cancelId ?? -1, checkboxChecked: false };
+  };
+  dialog.showErrorBox = (title) => console.error(title);
+  app.setBadgeCount = () => false;
+  if (process.platform === "win32") BrowserWindow.prototype.setOverlayIcon = () => {};
+  Notification.isSupported = () => false;
+  Notification.prototype.show = () => {};
+  Menu.prototype.popup = () => {};
+  shell.openExternal = async () => {
+    throw new Error("External links are disabled in background mode.");
+  };
+  shell.showItemInFolder = () => {
+    throw new Error("File reveal is disabled in background mode.");
+  };
+}
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "tuki-visual", privileges: { standard: true, secure: true } },
   recorderScheme,
 ]);
-
-function installPhoneTray(win: BrowserWindow, showWindow: () => void) {
-  let tray: Tray | undefined;
-  function show() {
-    if (win.isMinimized()) win.restore();
-    showWindow();
-  }
-  function hide(event: Electron.Event) {
-    if (!tray) {
-      try {
-        tray = new Tray(trayIcon);
-        tray.setToolTip("Tuki");
-        tray.setContextMenu(
-          Menu.buildFromTemplate([
-            { label: "Open", click: show },
-            { label: "Quit", click: () => app.quit() },
-          ]),
-        );
-        tray.on("click", show);
-      } catch {
-        console.warn("Tuki could not create a tray menu. Closing the window normally.");
-        tray?.destroy();
-        tray = undefined;
-        return;
-      }
-    }
-    event.preventDefault();
-    win.hide();
-  }
-  const allowClose = () => win.off("close", hide);
-  win.on("close", hide);
-  // Windows logoff and shutdown can skip Electron's before-quit event.
-  win.once("query-session-end", allowClose);
-  win.once("session-end", allowClose);
-  powerMonitor.once("shutdown", allowClose);
-  app.once("before-quit", allowClose);
-  app.on("activate", show);
-  return () => {
-    allowClose();
-    win.off("query-session-end", allowClose);
-    win.off("session-end", allowClose);
-    powerMonitor.off("shutdown", allowClose);
-    app.off("before-quit", allowClose);
-    app.off("activate", show);
-    tray?.destroy();
-    if (!win.isDestroyed() && !win.isVisible()) show();
-  };
-}
 
 async function main() {
   if (app.isPackaged) {
@@ -125,11 +105,10 @@ async function main() {
   );
   let currentWindow: BrowserWindow | undefined;
   const warn = (warning?: HostWarning) => currentWindow?.webContents.send("host:warning", warning);
-  const background = process.env.TUKI_BACKGROUND_WINDOW === "1";
   let progress: BrowserWindow | undefined;
   let nextProgress = Date.now() + 2000;
   function restoring(completed: number, total: number) {
-    if (Date.now() < nextProgress) return;
+    if (background || Date.now() < nextProgress) return;
     nextProgress = Date.now() + 200;
     if (!progress) {
       // Keep the launcher independent of the workspace and its credentials.
@@ -139,7 +118,6 @@ async function main() {
         resizable: false,
         closable: false,
         minimizable: false,
-        ...(background && { x: -20000, y: -20000, skipTaskbar: true }),
         show: false,
         icon,
         webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
@@ -216,6 +194,7 @@ async function main() {
       backgroundColor: "#080b16",
       show: false,
       webPreferences: {
+        backgroundThrottling: !background,
         preload: join(__dirname, "../preload/index.js"),
         additionalArguments: updates ? ["--tuki-nightly"] : [],
         sandbox: true,
@@ -224,6 +203,7 @@ async function main() {
       },
     });
     currentWindow = win;
+    const show = () => revealWindow(win, background);
     installTextMenu(win);
     win.on("close", () => placement.remember?.(win));
     const host = win.webContents;
@@ -316,9 +296,7 @@ async function main() {
       });
       alert.once("click", () => {
         if (win.isDestroyed()) return;
-        if (win.isMinimized()) win.restore();
-        win.show();
-        win.focus();
+        show();
         host.send("notifications:open", id);
       });
       alert.show();
@@ -445,13 +423,12 @@ async function main() {
         return "failed";
       }
     });
-    const show = () => (background ? win.showInactive() : win.show());
     if (
       server.stop &&
       process.env.TUKI_REMOTE_ORIGIN?.trim() &&
       process.env.TUKI_REMOTE_PORT?.trim()
     )
-      removeTray = installPhoneTray(win, show);
+      removeTray = installPhoneTray(win, trayIcon, background);
     // The phone tray runs first. Only a window close that stops our server
     // needs confirmation. Programmatic quit (including installers) bypasses it.
     let running = false;
@@ -504,13 +481,9 @@ async function main() {
     });
     win.once("ready-to-show", () => {
       if (placement.maximized) win.maximize();
-      reveal = () => {
-        if (win.isMinimized()) win.restore();
-        show();
-        if (!background) win.focus();
-      };
+      reveal = show;
       if (requested) reveal();
-      else show();
+      else if (!background) win.show();
       requested = false;
     });
     const load = () => {
@@ -587,6 +560,13 @@ async function main() {
 }
 
 void main().catch(async (error: unknown) => {
+  if (background) {
+    console.error(
+      "Tuki could not start in background mode.",
+      error instanceof Error ? error.name : "Unknown error",
+    );
+    return app.quit();
+  }
   if (error instanceof ProfileError) {
     await app.whenReady();
     const { response } = await dialog.showMessageBox({
