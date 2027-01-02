@@ -33,15 +33,16 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
   const trigger = useRef<HTMLButtonElement | null>(null);
   const filter = useRef<HTMLInputElement>(null);
   const send = usePreferences((s) => s.sendKey);
-  const web = !useHost().platform?.browser?.setBindings;
+  const platform = useHost().platform;
+  const web = !platform?.browser?.setBindings;
   const query = normalize(search);
   const matches = (name: string, key: string) =>
     normalize(name).includes(query) || normalize(key).includes(query);
-  const results = commandIds.filter((id) => matches(commands[id][0], bindings[id]));
+  const available = commandIds.filter((id) => id !== "bookmarks" || platform?.bookmarks);
+  const results = available.filter((id) => matches(commands[id][0], bindings[id]));
   const sendKey = sendShortcut(send === "mod-enter");
   const phrases = phraseKeys.some((key) => matches("Pinned phrases", key));
-  const conflict =
-    edit?.key && commandIds.find((id) => id !== edit.id && bindings[id] === edit.key);
+  const conflict = edit?.key && available.find((id) => id !== edit.id && bindings[id] === edit.key);
   function cancel() {
     setEdit(undefined);
     setReset(false);
@@ -85,7 +86,7 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
         </label>
         <button
           className="text-action"
-          disabled={!commandIds.some((id) => bindings[id] !== defaults[id])}
+          disabled={!available.some((id) => bindings[id] !== defaults[id])}
           onClick={(e) => {
             trigger.current = e.currentTarget;
             setEdit(undefined);
@@ -161,7 +162,7 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
                 disabled={key === defaults[id]}
                 onClick={(e) => {
                   const original = defaults[id];
-                  if (commandIds.some((other) => bindings[other] === original)) {
+                  if (available.some((other) => bindings[other] === original)) {
                     trigger.current = e.currentTarget;
                     setReset(false);
                     setEdit({ id, key: original });
@@ -201,7 +202,7 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
                     e.stopPropagation();
                     if (e.repeat || ["Control", "Meta", "Shift", "Alt"].includes(e.key)) return;
                     if (e.key === "Enter" && edit.key && !conflict) {
-                      save({ ...bindings, [id]: edit.key });
+                      save(assignBinding(bindings, id, edit.key, false));
                       return;
                     }
                     const next = bindingKey(e.code, e.ctrlKey || e.metaKey, e.altKey, e.shiftKey);
