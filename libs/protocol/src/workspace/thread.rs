@@ -264,11 +264,10 @@ pub enum ThreadAction {
         content: String,
         files: Vec<AnswerFile>,
     },
+    #[ts(optional_fields)]
     SetOrganization {
-        #[ts(optional)]
         undo_id: Option<String>,
         revision: String,
-        #[ts(optional)]
         review: Option<String>,
         state: ThreadOrganization,
     },
@@ -298,11 +297,10 @@ pub enum ThreadAction {
     ForgetThreadAction {
         undo_id: String,
     },
+    #[ts(optional_fields)]
     SetArchived {
-        #[ts(optional)]
         undo_id: Option<String>,
         archived: bool,
-        #[ts(optional)]
         review: Option<String>,
     },
     DeleteThread {
@@ -372,20 +370,17 @@ pub enum ThreadAction {
         draft_files: Vec<DraftFile>,
         text: String,
     },
+    #[ts(optional_fields)]
     SetDraft {
         draft: String,
         // Required for typing. Reviewed replacements carry a complete precondition instead.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         draft_revision: Option<u32>,
-        #[ts(optional)]
         reviewed: Option<ReviewedDraft>,
         // A reconnect may race a submit still being handled on the previous socket.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         draft_generation: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         draft_files: Option<Vec<DraftFile>>,
     },
     Pin {
@@ -447,13 +442,12 @@ pub enum ThreadAction {
         feedback: String,
         images: Vec<PromptImage>,
     },
+    #[ts(optional_fields)]
     AttachImages {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         expected_provider: Option<String>,
         images: Vec<PromptImage>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         insertion: Option<DraftInsertion>,
     },
     Submit {
@@ -541,15 +535,14 @@ pub enum ThreadAction {
     ResumeQueue {
         revision: String,
     },
+    #[ts(optional_fields)]
     EditQueued {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         revision: Option<String>,
         text: String,
         links: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         file_offsets: Option<Vec<u32>>,
     },
     MoveQueued {

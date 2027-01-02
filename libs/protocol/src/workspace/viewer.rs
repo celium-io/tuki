@@ -100,13 +100,12 @@ pub struct PhonePairing {
 }
 
 /// First snapshot only. A browser can change its device cookie in another tab.
+#[serde_with::skip_serializing_none]
 #[derive(Clone, Serialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct RemoteAccess {
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub expires: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub host: Option<String>,
     pub id: String,
@@ -141,19 +140,19 @@ pub enum ViewerHandshake {
 }
 
 /// Changed indices are relative to the new window. Local viewers omit start.
+#[serde_with::skip_serializing_none]
 #[derive(Serialize, TS)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct EntryPatch<Row> {
     // This viewer is reading a bounded window around an older search result.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub later: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<usize>,
     pub length: usize,
     pub changed: Vec<(usize, Row)>,
 }
 
 /// Read-only projection of a parent link and its child receipt. No grants or reply IDs.
+#[serde_with::skip_serializing_none]
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
@@ -161,12 +160,9 @@ pub struct DelegatedTaskSummary {
     pub task_id: String,
     pub child_id: String,
     pub title: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub group_id: Option<String>,
     pub status: DelegatedTaskStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
 }
 
@@ -255,6 +251,7 @@ pub struct HostResources {
 }
 
 /// Stable identities belong to individual runs or work items, never list offsets.
+#[serde_with::skip_serializing_none]
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
@@ -265,19 +262,14 @@ pub struct ProjectTask {
     pub title: String,
     #[ts(type = "number")]
     pub time: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub created: Option<u64>,
     pub status: DelegatedTaskStatus,
     pub blockers: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<TaskSource>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub stage: Option<WorkStatus>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub finished: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub waited_ms: Option<u64>,
 }
@@ -333,19 +325,16 @@ pub enum LiveKind {
 }
 
 /// A missing section retains the viewer's previous value.
+#[serde_with::skip_serializing_none]
 #[derive(Default, Serialize, TS)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct ChatPatch<Row> {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub activity: Option<Vec<LiveJob>>,
     pub selected: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "unknown")]
     pub chat: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "unknown")]
     pub outbox: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub entries: Option<EntryPatch<Row>>,
 }
 
@@ -358,67 +347,44 @@ pub struct EditResult {
     pub partial: bool,
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Default, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct WorkspacePatch<Row> {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub alerts: Option<Vec<super::ThreadAlert>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_projects: Option<String>,
     #[serde(flatten)]
     pub main: ChatPatch<Row>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub remote_access: Option<RemoteAccess>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub hosts: Option<HostsPatch>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub side: Option<ChatPatch<Row>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub other_side: Option<ChatPatch<Row>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub projects: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub project_folders: Option<Vec<ProjectFolder>>,
     // Visible folders that could not be opened. Never persisted in project metadata.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable_folders: Option<Vec<String>>,
     // Visible checkout roots still in use even when automation details are unavailable.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub automated_worktrees: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub resource_revision: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub git_revisions: Option<std::collections::HashMap<String, String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub jobs: Option<Vec<super::ManagedJob>>,
     // Host-only invalidation. The graph itself is read on demand.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub task_graph_revision: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub workflows: Option<Vec<Workflow>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub schedules: Option<Vec<ScheduledTask>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_boards: Option<Vec<super::PendingBoard>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub builtin_providers: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub supports_visibility: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "unknown")]
     pub model_previews: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "unknown")]
     pub preferences: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "unknown")]
     pub agents: Option<Value>,
     // A hidden project keeps its threads. Viewers retain local edits for these IDs.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden_thread_ids: Option<Vec<String>>,
     // A null summary removes the thread from the visible set.
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "Record<string, unknown>")]
     pub threads: Option<std::collections::BTreeMap<String, Option<Value>>>,
 }

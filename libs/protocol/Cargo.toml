@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 serde.workspace = true
+serde_with.workspace = true
 ts-rs.workspace = true
 serde_json.workspace = true
 
