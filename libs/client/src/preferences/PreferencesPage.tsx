@@ -28,7 +28,7 @@ import { Agents } from "./Agents";
 import type { Page } from "../app/Navigation";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { LimitSnapshot } from "@tuki/protocol";
-import { useChats } from "../chat/store";
+import { useChats, useChatActions } from "../chat/store";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
 import { Settings } from "./Settings";
 import { Usage } from "./Usage";

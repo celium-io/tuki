@@ -23,7 +23,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({
       protocolVersion: 1,
       authMethods: [],
-      agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } },
+      agentCapabilities: {
+        loadSession: true,
+        sessionCapabilities: { list: {} },
+      },
       ...(readOnly && { _meta: { sessionRead: { supported: true } } }),
     });
     continue;
@@ -66,7 +69,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     ]) {
       send({
         method: "session/update",
-        params: { sessionId, update: { sessionUpdate: "agent_message", ...patch } },
+        params: {
+          sessionId,
+          update: { sessionUpdate: "agent_message", ...patch },
+        },
       });
     }
     reply({ configOptions: [], availableCommands: [] });
@@ -82,7 +88,10 @@ for await (const line of createInterface({ input: process.stdin })) {
   const update = (sessionUpdate: string, text: string, target = sessionId) =>
     send({
       method: "session/update",
-      params: { sessionId: target, update: { sessionUpdate, content: { type: "text", text } } },
+      params: {
+        sessionId: target,
+        update: { sessionUpdate, content: { type: "text", text } },
+      },
     });
   update("user_message_chunk", "Question " + sessionId);
   update("agent_thought_chunk", "Private thought");
@@ -95,5 +104,9 @@ for await (const line of createInterface({ input: process.stdin })) {
   const deadline = Date.now() + 30_000;
   while (existsSync(join(cwd, "hold-import")) && Date.now() < deadline) await delay(20);
   update("agent_message_chunk", sessionId);
+  if (sessionId === "chat-0") {
+    update("agent_message_chunk", " tuki_sec");
+    update("agent_message_chunk", "ret_00000000-0000-0000-0000-000000000000");
+  }
   reply({});
 }
