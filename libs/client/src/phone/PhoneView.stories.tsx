@@ -408,6 +408,10 @@ export const EmptyThreadOptions = meta.story({
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(reader).toHaveFocus());
     await expect(canvas.getByRole("button", { name: "Disconnect this device" })).toBeEnabled();
+    for (const label of [canvas.getByText(/Show each paragraph/), canvas.getByText(origin)]) {
+      await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+      await expect(label.scrollHeight).toBeLessThanOrEqual(label.clientHeight);
+    }
     await expect(share).not.toHaveBeenCalled();
   },
 });

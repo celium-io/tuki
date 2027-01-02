@@ -216,11 +216,18 @@ for await (const line of createInterface({ input: process.stdin })) {
         ...tools[index],
         status: index === 0 ? "in_progress" : "completed",
       });
-    if (index === 0)
+    // Split the paragraph break across the patch approval on the same message.
+    if (index < 2)
       update({
         sessionUpdate: "agent_message_chunk",
         messageId: "progress",
-        content: { type: "text", text: "I’ll review the results before updating the guide." },
+        content: {
+          type: "text",
+          text:
+            index === 0
+              ? "I’ll review the results before updating the guide.\n"
+              : "\nThe next step is",
+        },
       });
     if (index === 1)
       update({

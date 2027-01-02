@@ -387,7 +387,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply(id, { stopReason: "end_turn" });
       continue;
     }
-    if (text === "hold command" || text === "crash command") {
+    if (text === "hold command" || text === "crash command" || text === "stop mid-answer") {
+      if (text === "stop mid-answer") say("Partial reply before stopping");
       update({
         sessionUpdate: "tool_call",
         toolCallId: "busy",
@@ -437,15 +438,57 @@ for await (const line of createInterface({ input: process.stdin })) {
       while (existsSync(join(cwd, ".hold-disconnect"))) await delay(10);
       process.exit(0);
     }
-    if (text === "Stream a sample function") {
-      say("~~~ts\nfunction example() {\n");
+    if (text === "Summarize the trail report") {
+      const chunk = (text: string) =>
+        update({
+          sessionUpdate: "agent_message_chunk",
+          messageId: "report-" + id,
+          content: { type: "text", text },
+        });
+      chunk("The **north trail** is open. The bridge repairs are complete.\n");
+      while (existsSync(join(cwd, ".hold-line"))) await delay(10);
+      chunk("\nThe best time to start is");
+      while (existsSync(join(cwd, ".hold-paragraph"))) await delay(10);
+      update({
+        sessionUpdate: "tool_call",
+        toolCallId: "trail",
+        title: "Check sunrise",
+        status: "in_progress",
+      });
+      chunk(" just before sunrise.");
+      while (existsSync(join(cwd, ".hold-report"))) await delay(10);
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "trail",
+        status: "completed",
+      });
+      reply(id, { stopReason: "end_turn" });
+      continue;
+    }
+    if (
+      text === "Stream a sample function" ||
+      text === "Stream after many tools" ||
+      text === "Stream paragraphs"
+    ) {
+      const paragraphs = text === "Stream paragraphs";
+      if (text === "Stream after many tools") {
+        for (let i = 0; i < 105; i++)
+          update({
+            sessionUpdate: "tool_call",
+            toolCallId: "read-" + i,
+            title: "Read example " + i,
+            kind: "read",
+            status: "completed",
+          });
+      }
+      say(paragraphs ? "**Report** begins.\n\n" : "~~~ts\nfunction example() {\n");
       while (existsSync(join(cwd, ".hold-body"))) await delay(10);
       for (let i = 0; i < 32; i++) {
         await delay(16);
-        say("  const part" + i + " = " + i + ";\n");
+        say(paragraphs ? "Section **" + i + "**.\n\n" : "  const part" + i + " = " + i + ";\n");
       }
       while (existsSync(join(cwd, ".hold-code"))) await delay(10);
-      say("}\n~~~\n\nFinished streaming.");
+      say(paragraphs ? "Finished streaming." : "}\n~~~\n\nFinished streaming.");
       reply(id, { stopReason: "end_turn" });
       continue;
     }
@@ -940,6 +983,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     } else if (
       (sideTrace && text.endsWith("approval")) ||
       text === "approval" ||
+      text === "approval mid-answer" ||
       text === "approval choices" ||
       text === "approval scopes" ||
       text === "read project file" ||
@@ -948,6 +992,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       text === "manage queue" ||
       text === "approval without input"
     ) {
+      if (text === "approval mid-answer") say("Checking the trail. ");
       pending = id;
       send({
         id:
@@ -1036,7 +1081,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       // This adapter reads session/cancel only after its browser request returns.
       await delay(300);
-      say("Waiting for the page");
+      say("Waiting for the page\n\n");
       const result = await waiting;
       if (result.isError && toolText(result).includes("stopped")) interruptedTab = tabId;
       pending = id;

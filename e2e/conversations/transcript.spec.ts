@@ -164,18 +164,37 @@ test("10,000 messages stay navigable and searchable from desktop and touch", asy
   await expect(desktop.getByText("Received: Read again")).toBeInViewport();
 });
 
-async function typeWhileStreaming(page: Page, dir: string, device: "Desktop" | "Paired touch") {
+async function typeWhileStreaming(
+  page: Page,
+  dir: string,
+  device: "Desktop" | "Paired touch",
+  paragraphs = false,
+) {
+  // Exercise the highest update rate, including each line of an open code fence.
+  if (!paragraphs) {
+    if (device === "Desktop") await page.keyboard.press("Control+,");
+    else await button(page, "Thread options").tap();
+    await page
+      .getByRole("group", { name: "Streaming mode" })
+      .getByRole("button", { name: "Tokens" })
+      .click();
+    if (device === "Desktop") await page.keyboard.press("Escape");
+    else await button(page, "Back to chat").tap();
+  }
   const gate = join(dir, ".hold-code");
   const body = join(dir, ".hold-body");
   await writeFile(gate, "");
   await writeFile(body, "");
   const input = page.getByRole("textbox", { name: "Message", exact: true });
-  const code = page.locator(".message.agent pre code").last();
+  const output = page
+    .locator(paragraphs ? ".message.agent .prose" : ".message.agent pre code")
+    .last();
+  const first = paragraphs ? "Section 0." : "const part0 = 0;";
   try {
-    await input.fill("Stream a sample function");
+    await input.fill(paragraphs ? "Stream paragraphs" : "Stream a sample function");
     if (device === "Paired touch") await button(page, "Send message").tap();
     else await input.press("Enter");
-    await expect(code).toContainText("function example()");
+    await expect(output).toContainText(paragraphs ? "Report begins." : "function example()");
     if (device === "Desktop") {
       await expect(page.locator('.thread-name[aria-current="page"] .spin')).toBeVisible();
       await input.pressSequentially("warm");
@@ -187,14 +206,14 @@ async function typeWhileStreaming(page: Page, dir: string, device: "Desktop" | "
       });
     });
     await input.pressSequentially("Keep ");
-    await expect(code).not.toContainText("const part0");
+    await expect(output).not.toContainText(first);
     await rm(body);
-    await expect(code).toContainText("const part0 = 0;");
+    await expect(output).toContainText(first);
     await expect(input).toHaveValue("Keep ");
     await input.pressSequentially("this draft");
-    await expect(code).toContainText("const part31 = 31;");
+    await expect(output).toContainText(paragraphs ? "Section 31." : "const part31 = 31;");
     expect(await page.locator(".message").count()).toBeLessThan(80);
-    await expect(code.locator(".hljs-keyword")).toHaveCount(0);
+    await expect(output.locator(".hljs-keyword")).toHaveCount(0);
     await expect(input).toHaveValue("Keep this draft");
     const samples = await page.evaluate(async () => {
       await new Promise(requestAnimationFrame);
@@ -203,13 +222,19 @@ async function typeWhileStreaming(page: Page, dir: string, device: "Desktop" | "
     expect(samples).toHaveLength("Keep this draft".length);
     expect(samples.every((ms) => Number.isFinite(ms) && ms >= 0)).toBe(true);
     const worst = Math.max(...samples);
-    console.log(device, "longest input to next frame", worst.toFixed(1), "ms");
+    console.log(
+      device,
+      paragraphs ? "Paragraphs" : "Tokens",
+      "longest input to next frame",
+      worst.toFixed(1),
+      "ms",
+    );
     expect(worst).toBeLessThanOrEqual(100);
   } finally {
     await rm(body, { force: true });
     await rm(gate, { force: true });
   }
-  await expect(code.locator(".hljs-keyword").first()).toHaveText("function");
+  if (!paragraphs) await expect(output.locator(".hljs-keyword").first()).toHaveText("function");
   await expect(page.getByText("Finished streaming.")).toBeInViewport();
   await expect(input).toHaveValue("Keep this draft");
 }
@@ -1012,16 +1037,18 @@ test("Adding a line to 10,000 messages stays fast with 300 sidebar threads", asy
   expect(large).toBeLessThan(4 + 3 * small);
 });
 
-test("Typing during streaming with 10,000 messages and 300 sidebar threads", async ({
-  workspace,
-}) => {
-  test.setTimeout(120000);
-  const page = await workspace.open(peer);
-  await openFieldLogs(page, workspace.dir);
-  await populateSidebar(page, workspace.dir);
-  await expect(page.locator('.thread-name[aria-current="page"]')).toContainText("Field logs");
-  await typeWhileStreaming(page, workspace.dir, "Desktop");
-  await expect(page.locator('.thread-name[aria-current="page"] .spin')).toHaveCount(0);
-  await page.getByRole("textbox", { name: "Message", exact: true }).press("Enter");
-  await expect(page.getByText("Received: Keep this draft")).toBeInViewport();
-});
+for (const mode of ["Tokens", "Paragraphs"])
+  test(
+    "Typing during streaming with 10,000 messages and 300 sidebar threads in " + mode,
+    async ({ workspace }) => {
+      test.setTimeout(120000);
+      const page = await workspace.open(peer);
+      await openFieldLogs(page, workspace.dir);
+      await populateSidebar(page, workspace.dir);
+      await expect(page.locator('.thread-name[aria-current="page"]')).toContainText("Field logs");
+      await typeWhileStreaming(page, workspace.dir, "Desktop", mode === "Paragraphs");
+      await expect(page.locator('.thread-name[aria-current="page"] .spin')).toHaveCount(0);
+      await page.getByRole("textbox", { name: "Message", exact: true }).press("Enter");
+      await expect(page.getByText("Received: Keep this draft")).toBeInViewport();
+    },
+  );
