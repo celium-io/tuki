@@ -80,7 +80,7 @@ test("a second account signs in, runs in its own folder and is removed without t
   await expect(card(desktop).getByRole("button", { name: /^New thread/ })).toHaveCount(0);
   await desktop.keyboard.press("Escape");
   await desktop.keyboard.press("Control+k");
-  await desktop.getByRole("combobox").fill("Work");
+  await desktop.getByRole("combobox").fill("New Claude Code · Work thread");
   await desktop.getByRole("option", { name: /New Claude Code · Work thread/ }).click();
   await expect(headerAccount(desktop)).toHaveText("Work");
   if (process.platform === "win32" || process.platform === "darwin") {

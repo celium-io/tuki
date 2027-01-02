@@ -41,7 +41,7 @@ export const LiveSettings = meta.story({
               value: "plan",
               choices: [
                 { id: "plan", name: "Plan" },
-                { id: "default", name: "Default" },
+                { id: "default", name: "Manual" },
                 { id: "custom-review", name: "Project review" },
                 { id: "bypassPermissions", name: "Bypass review" },
               ],
@@ -93,7 +93,7 @@ export const LiveSettings = meta.story({
     await expect(request).toHaveBeenLastCalledWith(
       threadCommand({ type: "confirmApproval", value: "custom-review", revision: "live-revision" }),
     );
-    await userEvent.click(mode.getByRole("button", { name: "Default" }));
+    await userEvent.click(mode.getByRole("button", { name: "Manual" }));
     await expect(request).toHaveBeenLastCalledWith(
       threadCommand({ type: "setOption", configId: "mode", value: "default" }),
     );

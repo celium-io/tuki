@@ -247,6 +247,8 @@ Exercise address input in Chromium as well as Node. Their URL parsers disagreed 
 
 The web type check rejected constructor parameter properties that passed the shared client check. Use explicit fields and assignments in shared classes. Run `moon run client:typecheck web:typecheck desktop:typecheck mobile:typecheck` to check the consuming shells.
 
+Fuzzy action matches once pushed threads down and took Enter in search. In [sidebar and full search](../../../e2e/conversations/sidebar-search.spec.ts), check the selected row after shortening an exact command. Keep actions out of empty searches and preserve thread keyword ranking.
+
 In the command palette, Enter on a mode button also selected the highlighted command because the key reached the list handler. Stop Enter on the button and test keyboard activation with a selectable command present. Keep loading, empty and error announcements outside the listbox. A status inside the listbox failed the accessibility check. Run the [navigation stories](../../../libs/client/src/app/Shell.stories.tsx) through the built Storybook tests.
 
 Keep non-React state in `src/model` and shell contracts in `src/platform`. Separate source roots once required every consumer to repeat three sets of globs. Use `libs/client/src` as the source root and keep existing package exports stable. Run the boundary tests and check the resolved Moon inputs and client test discovery after a move.

@@ -187,13 +187,25 @@ export const Application = meta.story({
     await expect(updateRun).toHaveBeenCalledWith("dismiss", "0.1.0-nightly.20261002.2");
     delete window.tuki.updates;
     const status = spyOn(browser, "startup").mockReturnValue("Downloading browser… 5 of 126 MiB");
-    useChats.setState({ hostWarning: "Preparing workspace" });
+    useChats.setState({ hostWarning: { kind: "web", message: "Preparing workspace" } });
+    await expect(await canvas.findByText("Preparing workspace")).toBeVisible();
     await expect(await canvas.findByText("Downloading browser… 5 of 126 MiB")).toHaveAttribute(
       "role",
       "status",
     );
     status.mockRestore();
+    useChats.setState({
+      hostWarning: { kind: "phone", reason: "invalidOrigin", message: "Check the HTTPS address." },
+    });
+    await expect(await canvas.findByRole("link", { name: "Connected devices" })).toHaveAttribute(
+      "href",
+      "#settings/devices",
+    );
+    await expect(canvas.queryByText("Check the HTTPS address.")).toBeNull();
     useChats.setState({ hostWarning: undefined });
+    await waitFor(() =>
+      expect(canvas.queryByRole("link", { name: "Connected devices" })).toBeNull(),
+    );
     await waitFor(() => expect(canvas.queryByText(/Downloading browser/)).toBeNull());
     setInstalled(localHost, [], []);
     window.tuki.agents.detect = async () => [

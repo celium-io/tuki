@@ -1,4 +1,4 @@
-import type { ChatPatch, WorkspaceUpdate } from "@tuki/protocol";
+import type { ChatPatch, PhoneFailure, WorkspaceUpdate } from "@tuki/protocol";
 import type { Thread, Entry } from "../model/model";
 import type { Conversation } from "../model/state";
 import type { Preferences } from "./preferences";
@@ -36,6 +36,9 @@ export interface InstallProgress {
 
 export type MarkdownSave = "saved" | "canceled" | "failed";
 
+export type HostWarning =
+  { kind: "phone"; reason: PhoneFailure; message: string } | { kind: "web"; message: string };
+
 export interface Native {
   zoom?: import("./platform").Platform["zoom"];
   runningWork?(running: boolean): void;
@@ -43,7 +46,7 @@ export interface Native {
   notifications?: import("./platform").Platform["notifications"];
   backups?: import("./platform").Platform["backups"];
   dictation?: import("./platform").Platform["dictation"];
-  onHostWarning?(handler: (message?: string) => void): () => void;
+  onHostWarning?(handler: (warning?: HostWarning) => void): () => void;
   endpoint(): Promise<Endpoint>;
   openExternal(url: string): Promise<void>;
   chooseFolder(): Promise<string | undefined>;

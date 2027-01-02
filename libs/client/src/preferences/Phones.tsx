@@ -73,7 +73,7 @@ export function Phones({ manage }: { manage: Manage }) {
   return (
     <section className="prefs-section">
       <h2>Phone access</h2>
-      {warning && <p role="alert">{warning}</p>}
+      {warning && <p role="alert">{warning.message}</p>}
       {info ? (
         <>
           {warning ? null : info.origin ? (
