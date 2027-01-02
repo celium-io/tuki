@@ -4,6 +4,57 @@ import { test } from "../fixtures/scripted-workspace.ts";
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 700 } });
 
+test("sidebar shortcuts match project icons and only the toggle shows a faster hint", async ({
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  const shortcuts = desktop.getByRole("group", { name: "Workspace shortcuts" });
+  const buttons = shortcuts.getByRole("button");
+  const project = desktop.getByRole("button", { name: "Open project", exact: true });
+  for (const button of [project, buttons.first(), buttons.last()]) {
+    await expect(button.locator("svg")).toHaveCSS("width", "16px");
+    await expect(button.locator("svg")).toHaveCSS("height", "16px");
+  }
+  for (const button of [buttons.first(), buttons.last()]) {
+    await expect(button).toHaveCSS("width", "32px");
+    await expect(button).toHaveCSS("height", "34px");
+  }
+
+  const toggle = desktop.getByRole("button", { name: "Toggle sidebar" });
+  const hint = desktop.getByRole("tooltip");
+  await desktop.emulateMedia({ reducedMotion: "no-preference" });
+  await desktop.clock.install();
+  await desktop.clock.pauseAt(new Date(Date.now() + 1000));
+  await toggle.hover();
+  await desktop.clock.runFor(149);
+  await expect(hint).toHaveCount(0);
+  await desktop.clock.runFor(1);
+  await expect(hint).toHaveText("Toggle sidebar");
+  await expect(hint).toHaveCSS("animation-duration", "0.1s");
+  await desktop.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await expect(toggle).not.toHaveAttribute("title");
+
+  await buttons.first().hover();
+  await desktop.clock.runFor(399);
+  await expect(hint).toHaveCount(0);
+  await desktop.clock.runFor(1);
+  await expect(hint).toContainText("Search");
+  await expect(hint).toHaveCSS("animation-name", "none");
+  await desktop.emulateMedia({ reducedMotion: "reduce" });
+  await toggle.focus();
+  await desktop.keyboard.press("Shift+Tab");
+  await desktop.keyboard.press("Tab");
+  await expect(toggle).toBeFocused();
+  await desktop.clock.runFor(150);
+  await expect(hint).toHaveText("Toggle sidebar");
+  await expect(hint).toHaveCSS("animation-name", "none");
+  await desktop.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await desktop.clock.resume();
+});
+
 test("only a full action name can take keyboard selection from matching threads", async ({
   workspace,
 }) => {
@@ -150,6 +201,12 @@ test("touch search and overflow keep actions reachable at the available width", 
   const buttons = actions.getByRole("button");
   await expect(buttons.first()).toHaveAccessibleName("Search");
   await expect(buttons.last()).toHaveAccessibleName("New thread");
+  await expect(buttons.first().locator("svg")).toHaveCSS("width", "16px");
+  await expect(buttons.last().locator("svg")).toHaveCSS("width", "16px");
+  await expect(actions.getByRole("button", { name: "Contexts" }).locator("svg")).toHaveCSS(
+    "width",
+    "18px",
+  );
   const more = actions.getByRole("button", { name: "More workspace actions" });
   await expect(actions.getByRole("button", { name: "Contexts" })).toBeVisible();
   await expect(more).toHaveCount(0);

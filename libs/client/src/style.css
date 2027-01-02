@@ -129,6 +129,14 @@ button {
   max-width: min(320px, 100vw - 12px);
   padding-block: 6px;
 }
+#button-tooltip.quick {
+  animation: fade-tooltip 100ms ease-out;
+}
+@keyframes fade-tooltip {
+  from {
+    opacity: 0;
+  }
+}
 #button-tooltip span {
   white-space: pre-line;
   display: block;
@@ -491,7 +499,7 @@ kbd {
   background: var(--hover);
   color: var(--fg);
 }
-.shortcuts svg {
+.shortcuts button:not(:first-child, :last-child) svg {
   width: 18px;
   height: 18px;
 }

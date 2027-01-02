@@ -169,7 +169,7 @@ function SidebarToggle({ visible, toggle }: { visible: boolean; toggle: () => vo
   return (
     <button
       className="icon thread-count"
-      title="Toggle sidebar"
+      data-quick-tooltip=""
       aria-label="Toggle sidebar"
       aria-description={!visible && count ? count + " need attention" : undefined}
       onClick={toggle}
