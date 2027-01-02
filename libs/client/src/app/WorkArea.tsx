@@ -262,6 +262,23 @@ const Transcript = memo(function Transcript({
     [chat.cursors, revision, canFork],
   );
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
+  const mode = useStreamingMode();
+  const from = chat.streamingFrom;
+  const display = useMemo(() => replyView(from, mode), [from, mode]);
+  const searchEntries = useMemo(
+    () => (closeSearch && from !== undefined && mode !== "tokens" ? entries.map(display) : entries),
+    [entries, closeSearch, from, mode, display],
+  );
+  const { controls, match, needle } = useThreadSearch(searchEntries, closeSearch);
+  const active = match === undefined ? undefined : groups.visibleIndex(match);
+  // Find temporarily opens just the containing run. Manual choices survive Escape.
+  const reveal = useMemo(() => {
+    if (active === undefined) return;
+    for (const [start, group] of groups) {
+      if (start > active) break;
+      if (active < group.end) return group.position;
+    }
+  }, [active, groups]);
   // Ungrouped rows already use entry indices. Text edits preserve this mapping.
   const { indices, nested } = useMemo(() => {
     if (!groups.size && !groups.linked.size) return {};
@@ -275,7 +292,7 @@ const Transcript = memo(function Transcript({
       }
       rows.push(i);
       const group = groups.get(i);
-      if (group && !expanded.has(group.position)) {
+      if (group && group.position !== reveal && !expanded.has(group.position)) {
         i = group.end;
         continue;
       }
@@ -285,19 +302,11 @@ const Transcript = memo(function Transcript({
     }
     rows.push(entries.length); // Turn progress
     return { indices: rows, nested };
-  }, [entries.length, expanded, groups]);
+  }, [entries.length, expanded, groups, reveal]);
   const scroll = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const lastTop = useRef(0);
   const priorEnd = useRef<number | null>(null);
-  const mode = useStreamingMode();
-  const from = chat.streamingFrom;
-  const display = useMemo(() => replyView(from, mode), [from, mode]);
-  const searchEntries = useMemo(
-    () => (closeSearch && from !== undefined && mode !== "tokens" ? entries.map(display) : entries),
-    [entries, closeSearch, from, mode, display],
-  );
-  const { controls, match: active, needle } = useThreadSearch(searchEntries, closeSearch);
   const [highlight, setHighlight] = useState<{ position: number; index: number }>();
   const loading = useChats((s) => s.loadingHistory?.has(id));
   const searching = active !== undefined;
@@ -399,7 +408,7 @@ const Transcript = memo(function Transcript({
   const matchRow = active === undefined ? -1 : (indices?.indexOf(active) ?? active);
   useLayoutEffect(() => {
     if (matchRow >= 0) list.scrollToIndex(matchRow, { align: "center" });
-  }, [list, matchRow]);
+  }, [list, matchRow, match]);
   // A tool's position may belong to a collapsed run. Expose that row before
   // scrolling and keep the rest of the transcript virtualized.
   useLayoutEffect(() => {
@@ -477,7 +486,7 @@ const Transcript = memo(function Transcript({
             const paired = groups.linked.get(index);
             const linked = paired === undefined ? undefined : entries[paired];
             const group = groups.get(index);
-            const open = entry && expanded.has(entry.position);
+            const open = entry && (entry.position === reveal || expanded.has(entry.position));
             const highlighted =
               highlight &&
               (entry?.position === highlight.position || linked?.position === highlight.position);
@@ -509,6 +518,7 @@ const Transcript = memo(function Transcript({
                     className="command-group row"
                     aria-label={group.label}
                     aria-expanded={open}
+                    disabled={group.position === reveal}
                     onClick={() => {
                       setExpanded((previous) => {
                         const next = new Set(previous);

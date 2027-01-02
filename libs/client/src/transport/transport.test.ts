@@ -132,6 +132,98 @@ test.beforeEach(() => {
   Object.assign(globalThis, { sessionStorage: storage() });
 });
 
+test("chat dismissals follow the reporting account, without saving messages or hiding new events", async () => {
+  const { warningId, reportChatWarning, setChatAcknowledged, currentChatWarnings } =
+    await import("../host/chatWarnings.ts");
+  const localStorage = storage();
+  setWindow({ tuki: {}, localStorage });
+  const viewer = (name = "workshop") =>
+    createHost(name, () => {
+      throw new Error("Acknowledgement must not contact the server");
+    });
+  const thread = {
+    id: "first",
+    provider: "orchard",
+    workspace: "Garden",
+    title: "Logs",
+    updated: 1,
+    draft: "",
+  };
+  const entry = {
+    type: "notice",
+    threadId: thread.id,
+    time: 1,
+    position: 1,
+    noticeProvider: "orchard",
+    text: "[warning] Ignored setting in example folder",
+  } as const;
+  const source = { kind: "notice", entry } as const;
+  const id = await warningId(thread, source);
+  const first = viewer();
+  const second = viewer();
+  const alternate = { ...source, entry: { ...entry, text: "[warning] Another setting" } };
+  const another = await warningId(thread, alternate);
+  reportChatWarning(second, thread, alternate, another);
+  reportChatWarning(first, thread, source, id);
+  const original = first.chats.getState().chatWarnings![0]!;
+  setChatAcknowledged(first, original, true);
+  setChatAcknowledged(first, original, false);
+  assert.equal(first.chats.getState().chatWarnings![0]!.acknowledged, true);
+  assert.match(localStorage.getItem(hostKey(first, "tuki.warning.chat"))!, /^\["[a-f0-9]{64}"\]$/);
+  const reopened = viewer();
+  setChatAcknowledged(second, second.chats.getState().chatWarnings![0]!, true);
+  assert.deepEqual(JSON.parse(localStorage.getItem(hostKey(first, "tuki.warning.chat"))!), [
+    id,
+    another,
+  ]);
+  const next = { ...thread, id: "second" };
+  const repeat = { ...source, entry: { ...entry, threadId: next.id, position: 99, time: 12 } };
+  assert.equal(await warningId(next, repeat), id);
+  reportChatWarning(reopened, next, repeat, id);
+  reportChatWarning(reopened, next, repeat, id);
+  const saved = reopened.chats.getState().chatWarnings!;
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0]!.acknowledged, true);
+  assert.equal(currentChatWarnings(reopened, { second: next }, {}), saved);
+  assert.deepEqual(currentChatWarnings(reopened, {}, {}), []);
+  const other = viewer("elsewhere");
+  reportChatWarning(other, next, repeat, id);
+  assert.equal(other.chats.getState().chatWarnings![0]!.acknowledged, false);
+  assert.notEqual(
+    await warningId(next, {
+      ...repeat,
+      entry: { ...repeat.entry, noticeProvider: "second-account" },
+    }),
+    id,
+  );
+  assert.notEqual(
+    await warningId(next, { ...repeat, entry: { ...repeat.entry, text: "Another setting" } }),
+    id,
+  );
+  const mode = {
+    ...entry,
+    noticeProvider: undefined,
+    text: "Approvals changed from Full access to Read-only when the agent reconnected.",
+  };
+  assert.notEqual(
+    await warningId(thread, { kind: "notice", entry: mode }),
+    await warningId(thread, { kind: "notice", entry: { ...mode, time: 2 } }),
+  );
+  const failure = { kind: "failure", message: "Sign in again" } as const;
+  assert.notEqual(
+    await warningId(thread, { ...failure, id: "before" }),
+    await warningId(thread, { ...failure, id: "after" }),
+  );
+  const key = await warningId(thread, failure);
+  reportChatWarning(first, thread, failure, key);
+  setChatAcknowledged(first, first.chats.getState().chatWarnings!.at(-1)!, true);
+  assert.equal(currentChatWarnings(first, { first: thread }, {})?.length, 1);
+  const recovered = viewer();
+  reportChatWarning(recovered, thread, failure, key);
+  assert.equal(recovered.chats.getState().chatWarnings![0]!.acknowledged, false);
+  setWindow({ tuki: {} });
+});
+
 test("desktop warnings survive repeats and outages until recovery or a new cause", async () => {
   const { acknowledge, reportBackupWarning } = await import("../host/warnings.ts");
   setWindow({ tuki: {}, localStorage: storage() });

@@ -2,6 +2,7 @@ import { Elapsed, StopJob, useLiveJob } from "./LiveWork";
 import { DocumentAttachment } from "../media/DocumentAttachment";
 import { Media } from "../media/Media";
 import { SettingsText } from "../preferences/SettingsLink";
+import { ChatWarning } from "./ChatWarning";
 import { recoverable } from "../host/recovery";
 import stripAnsi from "strip-ansi";
 import type { ReplyList } from "./ReplySuggestions";
@@ -40,6 +41,7 @@ import type { Visual } from "../platform/session";
 import {
   delegationNotice,
   wakeLabel,
+  workText,
   childMessages,
   imageUrl,
   playable,
@@ -314,14 +316,45 @@ function AgentReport({ text, onFile }: { text: string; onFile?: (path: string) =
   );
 }
 
+function MatchedDetail({ match }: { match: SearchHit }) {
+  return (
+    <pre
+      className="matched-detail"
+      data-search-match="true"
+      ref={(node) => {
+        if (!node) return;
+        const restore = revealDetail(node.closest("details"));
+        const clear = revealMatch(match)(node);
+        return () => {
+          clear?.();
+          restore?.();
+        };
+      }}
+    >
+      {match.detail}
+    </pre>
+  );
+}
+
+// Restore the reader's disclosure when Find moves to another entry.
+function revealDetail(node: HTMLDetailsElement | null) {
+  if (!node || node.open) return;
+  node.open = true;
+  return () => {
+    node.open = false;
+  };
+}
+
 export function ToolCall({
   entry,
   linked,
   onFile,
+  match,
 }: {
   entry: Extract<Entry, { type: "tool" | "work" }>;
   linked?: Work;
   onFile?: (path: string) => void;
+  match?: SearchHit;
 }) {
   const workspace = useChats((state) => state.threads[entry.threadId]?.workspace);
   const [expanded, setExpanded] = useState(false);
@@ -337,11 +370,8 @@ export function ToolCall({
     (toolStatus ? " · Tool " + toolStatus.replaceAll("_", " ") : "");
   const tool = linked ?? (entry.type === "work" ? entry : undefined);
   const text = tool?.text ?? (entry.type === "tool" ? entry.detail : "");
-  const split = tool?.hasInput ? text.indexOf("\n") : -1;
-  const input = tool?.hasInput ? text.slice(0, split < 0 ? undefined : split) : "";
-  const output = tool?.hasInput ? (split < 0 ? "" : text.slice(split + 1)) : text;
-  const detail =
-    linked && output === "Terminal " + entry.id ? "" : job && !linked ? job.output : output;
+  const { input, output } = tool ? workText(tool) : { input: "", output: text };
+  const detail = job && !linked ? job.output : output;
   const title = toolTitle(entry.title, workspace);
   const patch = tool?.hasDiff || /^@@ -\d+/m.test(detail);
   const report = /^agentId:.*SendMessage/im.test(detail);
@@ -365,40 +395,44 @@ export function ToolCall({
         {running && <Elapsed start={entry.time} />}
         <ChevronRight />
       </summary>
-      {expanded && (
-        <>
-          {entry.type === "work" && <small>{status}</small>}
-          {entry.type === "work" && entry.kind === "terminal" && (
-            <ToolOutput text={entry.title} label="Command" />
-          )}
-          {job?.truncated && <small>Showing latest output</small>}
-          {linked && entry.type === "work" && (
-            <ToolOutput text={job?.output ?? entry.text} label="Output" />
-          )}
-          {detail &&
-            (patch ? (
-              <PatchExcerpt label="Changes" text={patchHeaders(detail, workspace)} />
-            ) : report ? (
-              <AgentReport text={detail} onFile={onFile} />
-            ) : (
-              <ToolOutput text={detail} />
+      {match ? (
+        <MatchedDetail match={match} />
+      ) : (
+        expanded && (
+          <>
+            {entry.type === "work" && <small>{status}</small>}
+            {entry.type === "work" && entry.kind === "terminal" && (
+              <ToolOutput text={entry.title} label="Command" />
+            )}
+            {job?.truncated && <small>Showing latest output</small>}
+            {linked && entry.type === "work" && (
+              <ToolOutput text={job?.output ?? entry.text} label="Output" />
+            )}
+            {detail &&
+              (patch ? (
+                <PatchExcerpt label="Changes" text={patchHeaders(detail, workspace)} />
+              ) : report ? (
+                <AgentReport text={detail} onFile={onFile} />
+              ) : (
+                <ToolOutput text={detail} />
+              ))}
+            {input && (
+              <details>
+                <summary>Input</summary>
+                <ToolOutput text={input} label="Input" />
+              </details>
+            )}
+            {!text && !job?.output && !entry.attachments?.length && !linked && (
+              <small>No additional output.</small>
+            )}
+            {linked?.attachments.map((file, i) => (
+              <Attachment key={"tool" + i} file={file} group={linked?.attachments} />
             ))}
-          {input && (
-            <details>
-              <summary>Input</summary>
-              <ToolOutput text={input} label="Input" />
-            </details>
-          )}
-          {!text && !job?.output && !entry.attachments?.length && !linked && (
-            <small>No additional output.</small>
-          )}
-          {linked?.attachments.map((file, i) => (
-            <Attachment key={"tool" + i} file={file} group={linked?.attachments} />
-          ))}
-          {entry.attachments?.map((file, i) => (
-            <Attachment key={i} file={file} group={entry.attachments} />
-          ))}
-        </>
+            {entry.attachments?.map((file, i) => (
+              <Attachment key={i} file={file} group={entry.attachments} />
+            ))}
+          </>
+        )
       )}
     </details>
   );
@@ -550,9 +584,11 @@ function StopWork({ entry }: { entry: Work }) {
 function ChildActivity({
   entry,
   onFile,
+  match,
 }: {
   entry: Extract<Entry, { type: "subagent" }>;
   onFile?: (path: string) => void;
+  match?: SearchHit;
 }) {
   const job = useLiveJob(entry.threadId, entry.position, "subagent");
   return (
@@ -561,36 +597,42 @@ function ChildActivity({
         Subagent · <bdi>{entry.title || entry.description || "Untitled task"}</bdi>
         {entry.state && " · " + entry.state}
       </summary>
-      {entry.title && entry.description && <p dir="auto">{entry.description}</p>}
-      {!!entry.background?.length && <p>Background work / {entry.background.join(", ")}</p>}
-      {entry.options?.map((option) => (
-        <div key={option.id}>
-          {option.name} /{" "}
-          {option.choices.find((choice) => choice.id === option.value)?.name ?? option.value}
-        </div>
-      ))}
-      {!!entry.commands?.length && (
-        <p>
-          Commands include{" "}
-          {entry.commands
-            .map(({ name, hint }) => "/" + name + (hint ? " (" + hint + ")" : ""))
-            .join(", ")}
-        </p>
-      )}
-      {entry.transcript && <AgentReport text={entry.transcript} onFile={onFile} />}
-      {entry.attachments?.map((file, i) => (
-        <Attachment key={i} file={file} group={entry.attachments} />
-      ))}
-      {childMessages(entry).map(({ key, label, text, attachments }) => (
-        <div key={key}>
-          {label && <strong>{label}</strong>}
-          {label && !text && !!attachments.length && " "}
-          {text && <AgentReport text={text} onFile={onFile} />}
-          {attachments.map((file, i) => (
-            <Attachment key={i} file={file} group={attachments} />
+      {match ? (
+        <MatchedDetail match={match} />
+      ) : (
+        <>
+          {entry.title && entry.description && <p dir="auto">{entry.description}</p>}
+          {!!entry.background?.length && <p>Background work / {entry.background.join(", ")}</p>}
+          {entry.options?.map((option) => (
+            <div key={option.id}>
+              {option.name} /{" "}
+              {option.choices.find((choice) => choice.id === option.value)?.name ?? option.value}
+            </div>
           ))}
-        </div>
-      ))}
+          {!!entry.commands?.length && (
+            <p>
+              Commands include{" "}
+              {entry.commands
+                .map(({ name, hint }) => "/" + name + (hint ? " (" + hint + ")" : ""))
+                .join(", ")}
+            </p>
+          )}
+          {entry.transcript && <AgentReport text={entry.transcript} onFile={onFile} />}
+          {entry.attachments?.map((file, i) => (
+            <Attachment key={i} file={file} group={entry.attachments} />
+          ))}
+          {childMessages(entry).map(({ key, label, text, attachments }) => (
+            <div key={key}>
+              {label && <strong>{label}</strong>}
+              {label && !text && !!attachments.length && " "}
+              {text && <AgentReport text={text} onFile={onFile} />}
+              {attachments.map((file, i) => (
+                <Attachment key={i} file={file} group={attachments} />
+              ))}
+            </div>
+          ))}
+        </>
+      )}
       {job && !job.background && (
         <StopJob key={job.run} job={job} threadId={entry.threadId} inline />
       )}
@@ -713,7 +755,7 @@ export const Message = memo(function Message({
     const items = steps(entry);
     if (!items.length) return null;
     return (
-      <ol className="plan" aria-label="Agent plan">
+      <ol className="plan" aria-label="Agent plan" ref={match && revealMatch(match)}>
         {items.map((step, index) => (
           <li key={index + ":" + step.content} data-status={step.status}>
             {step.status === "completed" ? (
@@ -728,7 +770,7 @@ export const Message = memo(function Message({
             <div>
               <bdi>{step.content}</bdi>
               {entry.type === "activity" && (
-                <small>
+                <small data-search-boundary>
                   {step.priority} / {step.status.replaceAll("_", " ")}
                 </small>
               )}
@@ -753,6 +795,7 @@ export const Message = memo(function Message({
       if (entry.declinedPlan)
         return (
           <section className="declined-plan">
+            {match && <MatchedDetail match={match} />}
             <strong>{entry.childPlan ? "Subagent plan declined" : "Plan declined"}</strong>
             <Suspense fallback={<pre>{entry.declinedPlan}</pre>}>
               <Answer
@@ -776,7 +819,7 @@ export const Message = memo(function Message({
       const tool = terminal === entry ? linked : entry;
       return (
         <div className="tool-row">
-          <ToolCall entry={terminal} linked={tool} onFile={onFile} />
+          <ToolCall entry={terminal} linked={tool} onFile={onFile} match={match} />
           <StopWork entry={terminal} />
           {tool && <StopWork entry={tool} />}
         </div>
@@ -797,7 +840,9 @@ export const Message = memo(function Message({
             entry.attachments?.map((file, i) => (
               <Attachment key={i} file={file} group={entry.attachments} />
             ))}
-          {route && entry.type === "activity" ? (
+          {match ? (
+            <MatchedDetail match={match} />
+          ) : route && entry.type === "activity" ? (
             <>
               <AgentReport text={entry.text} onFile={onFile} />
               <details>
@@ -826,7 +871,7 @@ export const Message = memo(function Message({
     case "media":
       return <Attachment file={entry} />;
     case "subagent":
-      return <ChildActivity entry={entry} onFile={onFile} />;
+      return <ChildActivity entry={entry} onFile={onFile} match={match} />;
     case "handoff":
       return (
         <div className="message-meta handoff">
@@ -834,9 +879,10 @@ export const Message = memo(function Message({
           {providerName(entry.from)} → {providerName(entry.to)}
         </div>
       );
-    case "notice":
+    case "notice": {
       // Directions contain user text, even when it matches an older system notice.
       if (!entry.steered) {
+        if (entry.quotaDecision) return null;
         if (entry.linkedTask || entry.text === "Task from a linked computer")
           return <div className="task-origin">Delegated from a linked computer</div>;
         if (entry.taskParent || entry.text.startsWith("Task from thread "))
@@ -853,8 +899,8 @@ export const Message = memo(function Message({
         if (entry.text === "Stopped" && !entry.resumeId)
           return <small className="stopped">Stopped</small>;
       }
-      return (
-        <div className="notice">
+      const content = (
+        <>
           {entry.steered ? <CheckCircle2 /> : <TriangleAlert />}
           <div className="plain-text" dir="auto">
             {entry.steered ? (
@@ -870,10 +916,22 @@ export const Message = memo(function Message({
           {host.platform.capabilities.controlSessions && entry.resumeId && (
             <ResumeButton threadId={entry.threadId} resumeId={entry.resumeId} />
           )}
-        </div>
+        </>
       );
+      if (entry.steered || entry.newThread || entry.resumeId)
+        return <div className="notice">{content}</div>;
+      return (
+        <ChatWarning
+          key={entry.time + ":" + entry.position}
+          threadId={entry.threadId}
+          source={{ kind: "notice", entry }}
+        >
+          {content}
+        </ChatWarning>
+      );
+    }
     case "tool":
-      return <ToolCall entry={entry} onFile={onFile} />;
+      return <ToolCall entry={entry} onFile={onFile} match={match} />;
     case "visual":
       return <InlineVisual {...entry} />;
     default:

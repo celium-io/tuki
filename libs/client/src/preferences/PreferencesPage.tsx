@@ -82,6 +82,7 @@ function UsageHistory({ onClose }: Pick<Props, "onClose">) {
 }
 
 import { Tags } from "lucide-react";
+import { ChatWarningDetails } from "./WarningDetail";
 import { LabelSettings } from "./LabelSettings";
 const groups = [
   ["Preferences", ["general", "threads", "labels", "chat", "shortcuts", "projects"]],
@@ -245,6 +246,7 @@ export function PreferencesPage({
   const platform = host.platform;
   const linking = useChats((s) => !!s.hosts);
   const devicesWarning = useChats((s) => !!s.hostWarning);
+  const chatWarning = useChats((s) => !!s.chatWarnings?.length);
   const backupWarning = useChats((s) => !!s.backupWarning);
   const themes = usePreferences((s) => s.customThemes);
   const [query, setQuery] = useState("");
@@ -379,7 +381,9 @@ export function PreferencesPage({
               if (!available(id)) return null;
               const Icon = icons[id];
               const warning =
-                (id === "devices" && devicesWarning) || (id === "backups" && backupWarning);
+                (id === "devices" && devicesWarning) ||
+                (id === "backups" && backupWarning) ||
+                (id === "providers" && chatWarning);
               return (
                 <button
                   key={id}
@@ -444,6 +448,7 @@ export function PreferencesPage({
             <AgentAccess />
           ) : (
             <>
+              {active === "providers" && <ChatWarningDetails />}
               <Settings
                 page={active}
                 project={project}

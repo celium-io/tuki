@@ -96,6 +96,12 @@ export const UsageLimit = meta.story({
   ),
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByRole("alert")).toHaveTextContent("Usage limit reached");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Dismiss usage limit details" }),
+    );
+    await expect(request).not.toHaveBeenCalled();
+    await expect(canvas.getByRole("button", { name: "Resume at reset" })).toBeEnabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Show usage limit details" }));
     await userEvent.click(canvas.getByRole("button", { name: "Resume at reset" }));
     await expect(request).toHaveBeenCalledWith(
       threadCommand({ type: "scheduleQuotaResume", ticket: "limit" }),

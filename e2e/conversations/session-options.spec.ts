@@ -699,6 +699,7 @@ for (const version of ["v1", "v2"]) {
         });
         const rows = db.prepare("SELECT data FROM entries").all();
         expect(rows).toHaveLength(1);
+        expect(JSON.parse(String(rows[0]!.data))).toMatchObject({ noticeProvider: "claude" });
         expect(JSON.stringify(rows)).not.toMatch(/Remote Control connected|private-session/);
       }
       const reopened = await open();

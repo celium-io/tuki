@@ -701,6 +701,7 @@ export const Sidebar = memo(function Sidebar({
   const warningCount = useChats(
     (s) =>
       Number(!!s.hostWarning && !s.hostWarning.acknowledged) +
+      (s.chatWarnings?.filter((w) => !w.acknowledged).length ?? 0) +
       Number(!!s.backupWarning && !s.backupWarning.acknowledged),
   );
   const { newScratch, newThread } = useChatActions();
