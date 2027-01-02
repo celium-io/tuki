@@ -784,7 +784,14 @@ impl Storage for Sqlite {
             UpdateThreadFields(changes) => {
                 let tx = db.transaction()?;
                 for (id, fields) in changes {
-                    if tx.execute("UPDATE threads SET data=json_patch(CASE WHEN json_type(?1,'$.organization') IS NOT NULL THEN json_remove(data,'$.organization') ELSE data END, ?1) WHERE id=?2",params![fields.to_string(),id])? != 1 {
+                    // A null organization clears it, but a null deadline means manual wake.
+                    if tx.execute(
+                        "UPDATE threads SET data=CASE WHEN json_type(?1,'$.organization')='object'
+                             THEN json_set(json_patch(data,json_remove(?1,'$.organization')),
+                                           '$.organization',json_extract(?1,'$.organization'))
+                             ELSE json_patch(data,?1) END WHERE id=?2",
+                        params![fields.to_string(), id],
+                    )? != 1 {
                         return Err("Thread no longer exists.".into());
                     }
                 }
@@ -877,6 +884,31 @@ impl Storage for Sqlite {
 mod tests {
     use super::*;
     use crate::storage::{Operation::*, Store};
+
+    #[test]
+    fn thread_fields_preserve_manual_snooze_until_explicitly_cleared() -> Result<()> {
+        let mut db = Sqlite::open(Path::new(":memory:"))?;
+        put_thread(
+            &db.0,
+            &json!({"id":"t","organization":{"type":"snoozed","until":42}}),
+        )?;
+        let manual = json!({"type":"snoozed","until":null});
+        let update = |fields| UpdateThreadFields(vec![("t".into(), fields)]);
+        db.execute(update(json!({"organization":manual,"pinned":true})))?;
+        db.execute(update(json!({"draft":"keep"})))?;
+        assert_eq!(
+            db.execute(Threads)?,
+            json!([{
+                "id":"t","organization":manual,"pinned":true,"draft":"keep"
+            }])
+        );
+        db.execute(update(json!({"organization":null})))?;
+        assert_eq!(
+            db.execute(Threads)?,
+            json!([{"id":"t","pinned":true,"draft":"keep"}])
+        );
+        Ok(())
+    }
 
     #[test]
     fn pull_limit_survives_thread_deletion_and_restart_and_rolls_back_with_prompt() -> Result<()> {
