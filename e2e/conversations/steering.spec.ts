@@ -131,7 +131,9 @@ test.describe("paired phone", () => {
       await box.press("ControlOrMeta+Enter");
       await expect(phone.getByText("Review in progress", { exact: true })).toBeVisible();
       await expect(box).toHaveValue("");
+      const stop = await button(phone, "Stop").boundingBox();
       await box.fill("Wait for the review");
+      expect(await button(phone, "Steer").boundingBox()).toEqual(stop);
       await box.press("ControlOrMeta+Enter");
       const queue = desktop.locator(".queue-summary");
       await expect(queue).toHaveText(["Wait for the review"]);
@@ -187,7 +189,9 @@ test.describe("paired chat with a mouse", () => {
       await message(desktop).press("Enter");
       await expect(viewer.getByText("Review in progress", { exact: true })).toBeVisible();
       await expect(button(viewer, "Stop")).toHaveAttribute("title", "Stop");
+      const stop = await button(viewer, "Stop").boundingBox();
       await message(viewer).fill("Check the title first");
+      expect(await button(viewer, "Steer").boundingBox()).toEqual(stop);
       await expect(button(viewer, "Steer")).toHaveAttribute(
         "data-tooltip",
         /Queue · Enter.*\nAttach → Stop$/,

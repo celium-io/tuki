@@ -366,7 +366,7 @@
   color: var(--fg);
 }
 .compose-tools .send,
-.compose-tools .stop,
+.compose-tools .icon.stop,
 .jump {
   display: grid;
   place-items: center;
@@ -2102,6 +2102,7 @@ small + .model-score,
   .message-meta .icon,
   .code-header .icon,
   .compose-tools .icon,
+  .compose-tools .icon.stop,
   .compose-tools .send,
   .jump,
   .thread-find .icon {

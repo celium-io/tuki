@@ -1094,6 +1094,7 @@ export const PendingQueue = meta.story({
   play: async ({ canvas, canvasElement }) => {
     const queue = await canvas.findByRole("button", { name: "Queue message" });
     await expect(queue).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
     await expect(await canvas.findByText("river trail", { selector: "strong" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Allow once" })).toBeVisible();
     await expect(canvasElement.querySelector(".transcript-scroll")!.clientHeight).toBeGreaterThan(
