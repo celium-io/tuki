@@ -49,6 +49,26 @@ export const ConnectionLost = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Find chats" }));
     await userEvent.click(await canvas.findByRole("checkbox", { name: /Select all/ }));
+    const folder = canvas.getByRole<HTMLSelectElement>("combobox", { name: "Project folder" });
+    const original = folder.value;
+    const projects = Array.from({ length: 16 }, (_, i) => `D:/projects/plot-${i}`);
+    useChats.setState({ projects: [original, ...projects] });
+    await canvas.findByRole("option", { name: /plot-15/ });
+    for (const root of projects.slice(0, 15)) {
+      request.mockResolvedValueOnce({
+        listingId: root,
+        chats: [],
+        readOnly: true,
+        truncated: false,
+      });
+      await userEvent.selectOptions(folder, root);
+      await userEvent.click(canvas.getByRole("button", { name: "Find chats" }));
+    }
+    await userEvent.selectOptions(folder, projects[15]!);
+    await expect(canvas.getByRole("button", { name: "Find chats" })).toBeDisabled();
+    await expect(canvas.getByRole("status")).toHaveTextContent("close and reopen");
+    await userEvent.selectOptions(folder, original);
+    await expect(canvas.getByRole("button", { name: "Refresh chats" })).toBeEnabled();
     request.mockImplementationOnce(async () => {
       useChats.setState({ disconnected: true });
       throw new Error("Connection lost");

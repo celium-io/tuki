@@ -43,6 +43,7 @@ export function ImportChats() {
   const root = project || projects[0];
   const agent = agents.find((a) => a.id === (provider || agents[0]?.id));
   const active = sources.find((source) => source.root === root && source.provider === agent?.id);
+  const atListLimit = !active && sources.length >= 16;
   const choices = sources.flatMap((source) =>
     source.chats
       .filter((row) => !row.saved && selected.has(key(source, row.sessionId)))
@@ -194,12 +195,18 @@ export function ImportChats() {
               !root ||
               !projects.includes(root) ||
               unavailable?.has(root) ||
-              (!active && sources.length >= 16)
+              atListLimit
             }
             onClick={load}
           >
             {busy === "listing" ? "Finding chats…" : active ? "Refresh chats" : "Find chats"}
           </button>
+          {atListLimit && (
+            <p role="status">
+              You can open 16 chat lists at once. Import your selections, then close and reopen Get
+              started to find more chats.
+            </p>
+          )}
           {sources.map((source) => {
             const available = source.chats.filter((row) => !row.saved);
             const all =
