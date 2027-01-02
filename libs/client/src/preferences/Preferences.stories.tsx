@@ -931,6 +931,10 @@ export const BackupFailed = meta.story({
     <Backups
       api={{
         ...backups,
+        onDailyError: () => () => {},
+        daily: async () => {
+          throw new Error("Unable to reach the backup service.");
+        },
         review: async () => {
           throw new Error("This backup is incomplete.");
         },
@@ -938,6 +942,9 @@ export const BackupFailed = meta.story({
     />
   ),
   play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Could not check daily backups.",
+    );
     const review = canvas.getByRole("button", { name: "Review backup" });
     await waitFor(() => expect(review).toBeEnabled());
     await userEvent.click(review);

@@ -3,6 +3,7 @@ import { badgeKey, preferenceChange, readOption } from "../preferences/notificat
 import { OpenSettings } from "../preferences/SettingsLink";
 import { recoverable } from "../host/recovery";
 import { WorkspaceAccess, useWorkspaceAlerts } from "./WorkspaceAlerts";
+import { renewal } from "../phone/Expiry";
 import {
   Suspense,
   type ReactNode,
@@ -249,7 +250,8 @@ function DisconnectWorkspace({
           <Dialog.Title>Disconnect this device?</Dialog.Title>
           <Dialog.Description>
             {disconnectWarning} You’ll need a new pairing link to reconnect to {origin}.
-            {expires && " Browser access expires " + new Date(expires).toLocaleString() + "."}
+            {expires &&
+              " Browser access expires " + new Date(expires).toLocaleString() + ". " + renewal}
           </Dialog.Description>
           {(disconnect.pending || disconnect.error) && (
             <p
@@ -354,7 +356,7 @@ function ConnectedWorkspace({
     },
     [navigate],
   );
-  const { error, errorStrip } = useWorkspaceAlerts(() => setPage("backups"));
+  const { error, errorStrip } = useWorkspaceAlerts();
   const size = useSyncExternalStore(subscribeLayout, layoutSize);
   const compact = size === "compact";
   const panel = useSidePanel(selected, compact && !!host.id, compact);

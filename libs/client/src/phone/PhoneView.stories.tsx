@@ -269,6 +269,8 @@ export const Disconnected = meta.story({
     await expect(early.queryByText(/Browser access expires/)).toBeNull();
     const phone = await mount(<PairedPhone expires={Date.now() + 6 * day} />);
     await expect(phone.getByText(/Browser access expires/)).toBeVisible();
+    await userEvent.click(phone.getByRole("button", { name: "Dismiss browser expiry warning" }));
+    await expect(phone.queryByText(/Browser access expires/)).toBeNull();
     await userEvent.click(await reviewDisconnect(userEvent.click));
     await expectUnpaired();
     await expect(phone.queryByText(/Browser access expires/)).toBeNull();
