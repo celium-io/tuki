@@ -339,8 +339,8 @@ impl Data {
             }
         }
         // A missing preferences row is the desktop legacy import signal.
-        let assigned = assigned && !saved.is_null();
-        if legacy_workflows || legacy_tasks || assigned {
+        let assigned = assigned && saved.is_object();
+        if legacy_workflows || legacy_tasks {
             if legacy_workflows {
                 self.preferences["labWorkflows"] = json!(true);
             }
@@ -348,6 +348,8 @@ impl Data {
                 self.preferences["labScheduledTasks"] = json!(true);
             }
             saved = self.preferences.clone();
+        } else if assigned {
+            saved["projectAppearances"] = self.preferences["projectAppearances"].clone();
         }
         if legacy_workflows || legacy_tasks || assigned || theme_changed {
             store.run(SavePreferences { value: saved }).await?;
@@ -854,6 +856,35 @@ mod tests {
             data.preferences_without(|_| false)["agentChanges"],
             data.preferences["agentChanges"]
         );
+    }
+
+    #[tokio::test]
+    async fn assigning_project_appearance_preserves_unrelated_saved_preferences() -> Result<()> {
+        let store = Store::in_memory();
+        let mut data = Data::default();
+        data.folders.push(tuki_protocol::ProjectFolder {
+            id: Some("garden".into()),
+            root: "garden".into(),
+            name: "Garden".into(),
+            primary: true,
+            kind: tuki_protocol::ProjectFolderKind::External,
+        });
+        data.load_preferences(&store, &[]).await?;
+        assert!(store.run(Preferences).await?.is_null());
+
+        // The runtime substitutes the default for a missing palette. Keep the saved choice.
+        data.preferences = json!({"theme":"fog","fontSize":20});
+        data.load_preferences(&store, &[]).await?;
+        assert_eq!(data.preferences["theme"], "tuki");
+        let mut saved = store.run(Preferences).await?;
+        let appearances = saved
+            .as_object_mut()
+            .unwrap()
+            .remove("projectAppearances")
+            .unwrap();
+        assert_eq!(appearances["garden"]["suggestedIcon"], "sprout");
+        assert_eq!(saved, json!({"theme":"fog","fontSize":20}));
+        Ok(())
     }
 
     #[tokio::test]
