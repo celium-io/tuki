@@ -1,3 +1,4 @@
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { expect, type Page } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { button, test } from "../fixtures/phone-browser.ts";
@@ -51,8 +52,7 @@ test("a remounted queue saves by item and waits for its own acknowledgement", as
   await expect(messages(web)).toHaveText(["First revised", "Leave alone"]);
   await edit(web, "New version");
   const revisit = async () => {
-    await button(web, "Thread menu").click();
-    await web.getByRole("menuitem", { name: "Continue in new thread" }).click();
+    await runCommand(web, "Continue in new thread");
     await web.getByRole("button", { name: /^Open parent thread,/ }).click();
     await expect(editor(web)).toHaveValue("New version");
   };
@@ -163,8 +163,7 @@ test("queued edits stay private across thread changes and a remote agent switch"
   await web.addStyleTag({ content: ".center .chat { width: 360px; }" });
   await edit(web, "Web only");
   await expect(button(web, "Save edit")).toBeInViewport();
-  await button(web, "Thread menu").click();
-  await web.getByRole("menuitem", { name: "Continue in new thread" }).click();
+  await runCommand(web, "Continue in new thread");
   await web.getByRole("button", { name: /^Open parent thread,/ }).click();
   await expect(prompt(web)).toHaveValue("Main scratchpad");
   await expect(editor(web)).toHaveValue("Web only");

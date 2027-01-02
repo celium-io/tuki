@@ -35,6 +35,8 @@ When a task extends another and replaces its command, inspect the resolved argum
 
 ## Check the graph and the result
 
+The repository job runs hundreds of real `moon query affected` calls. The npm launcher starts Node and locates the native executable for every call. Resolve it once with the pinned launcher's `findMoonExe()` and put its directory first on the job's path. When updating Moon, check that the launcher still resolves the same binary, then run both planner tests and compare their Git diffs and query inputs. Combining queries can hide missing edges for individual paths.
+
 Moon 2.6.10 and proto look for plugins under the former `moonrepo` registry namespace. A warm cache hid an authorization error on fresh runners. Keep both [registry settings](../../../DEVELOPMENT.md#set-up) in [CI setup](../../../.github/actions/setup-quality/action.yml) and pass them through to nested Moon tests. Before removing the overrides, point `MOON_HOME` and `PROTO_HOME` at empty temporary folders and run `moon run root:test-repository root:test-quality root:typecheck --force` without the overrides. The type check exercises proto. Check plugin downloads and the fixture workspaces on Linux and Windows.
 
 Run targets that share `protocol:gen` in one Moon invocation so Moon schedules generation once before its consumers. Per-type exports once left partial declarations when builds overlapped. The [binding generator](../../../libs/protocol/src/bindings.rs) now replaces each changed module in one rename. After an unchanged protocol build, check `git diff --exit-code -- libs/protocol/bindings`.

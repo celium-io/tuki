@@ -10,6 +10,14 @@ use tuki_protocol::{Prompt, ScheduleSpec, ScheduledTask, Timing};
 // Scheduled tasks and the agents of workflows share these places.
 const CONCURRENT: usize = 4;
 
+fn scheduler_period(fast: bool) -> Duration {
+    if cfg!(debug_assertions) && fast {
+        Duration::from_millis(100)
+    } else {
+        Duration::from_secs(1)
+    }
+}
+
 pub(in crate::runtime) enum Change {
     Create(ScheduleSpec),
     Update(String, String, ScheduleSpec),
@@ -388,13 +396,17 @@ impl Hub {
     pub(in crate::runtime) fn start_scheduler(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         let mut shutdown = self.app.shutdown.clone();
+        let report_passes = cfg!(debug_assertions)
+            && std::env::var("TUKI_TEST_SCHEDULER_PASSES").as_deref() == Ok("1");
+        let period = scheduler_period(report_passes);
         tokio::spawn(async move {
             loop {
                 tokio::select! {
                     _ = shutdown.wait_for(|stop| *stop) => break,
-                    _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                    _ = tokio::time::sleep(period) => {}
                 }
                 let Some(hub) = weak.upgrade() else { break };
+                let started = report_passes.then(now);
                 hub.advance_workflows().await;
                 let due = {
                     let mut data = hub.data.lock().await;
@@ -416,6 +428,9 @@ impl Hub {
                         tracing::warn!(%error,"could not start scheduled task");
                     }
                 }
+                if let Some(started) = started {
+                    eprintln!("scheduler pass completed {started}");
+                }
             }
         });
     }
@@ -424,6 +439,14 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scheduler_keeps_its_normal_delay_without_debug_opt_in() {
+        assert_eq!(scheduler_period(false), Duration::from_secs(1));
+        if !cfg!(debug_assertions) {
+            assert_eq!(scheduler_period(true), Duration::from_secs(1));
+        }
+    }
+
     #[test]
     fn weekdays_stay_at_local_time_across_clock_changes() -> Result<()> {
         let stamp = |s: &str| s.parse::<Timestamp>().unwrap().as_millisecond() as u64;

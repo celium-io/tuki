@@ -1,3 +1,4 @@
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { expect, type Page } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -59,15 +60,11 @@ test("Markdown keeps the original prompt and both reply images across reload and
   await workspace.application.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath });
   }, path);
-  async function exportMenu(page: Page) {
-    await button(page, "Thread menu").click();
-    await page.getByRole("menuitem", { name: "Export Markdown" }).click();
-  }
-  await exportMenu(desktop);
+  await runCommand(desktop, "Export Markdown");
   await expect.poll(() => readFile(path, "utf8").catch(() => "")).toContain("Swatch finished");
   const saved = await readFile(path, "utf8");
   await expect(web.getByRole("img", { name: "Agent attachment" })).toHaveCount(2);
-  const downloaded = await download(web, () => exportMenu(web));
+  const downloaded = await download(web, () => runCommand(web, "Export Markdown"));
   await expect(phone.getByRole("img", { name: "Agent attachment" })).toHaveCount(2);
   await button(phone, "Thread options").tap();
   const shared = await download(phone, () => button(phone, "Share conversation").tap());

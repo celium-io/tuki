@@ -1,3 +1,4 @@
+import { findCommand, runCommand } from "../fixtures/desktop-window.ts";
 import { type Page, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -24,9 +25,8 @@ for (const version of ["v1", "v2"]) {
       _meta: { "test/revision": 3 },
     });
     async function openProviders(page: Page) {
-      await page.getByRole("button", { name: "Thread menu" }).click();
-      await expect(page.getByRole("menuitem", { name: "Disconnect agent" })).toBeEnabled();
-      await page.getByRole("menuitem", { name: "Agent account" }).click();
+      await expect(await findCommand(page, "Disconnect agent")).toBeEnabled();
+      await runCommand(page, "Agent account");
       await page.getByText("Model providers", { exact: true }).click();
       await expect(page.locator(".provider-settings pre")).toContainText(
         `"test/version": "${version}"`,

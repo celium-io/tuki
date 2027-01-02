@@ -116,8 +116,10 @@ test("10,000 messages stay navigable and searchable from desktop and touch", asy
       expect(await page.locator(".chat").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
         true,
       );
-      await page.getByRole("button", { name: "Thread menu" }).tap();
-      await page.getByRole("menuitem", { name: "Find in thread" }).tap();
+      await page.getByRole("button", { name: "Toggle sidebar" }).tap();
+      await page.getByRole("button", { name: "Search", exact: true }).tap();
+      await page.getByRole("combobox").fill("Find in thread");
+      await page.getByRole("option", { name: /Find in thread/ }).tap();
     } else await page.keyboard.press("Control+f");
     const search = page.getByRole("searchbox", { name: "Find in thread" });
     await search.fill("Sample: Field log 5001");

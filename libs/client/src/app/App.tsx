@@ -24,6 +24,8 @@ import {
   Files,
   FolderPlus,
   GitFork,
+  GitBranch,
+  MessagesSquare,
   Globe,
   Monitor,
   PanelRightClose,
@@ -60,19 +62,12 @@ import { usePreloadModels } from "../chat/modelPreviews";
 import { useAgents } from "../agents/agents";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { preview } from "../chat/MessageActions";
-import { basename } from "../chat/history";
+import { basename, type Thread } from "../chat/history";
 import { primaryRoot, useFolder } from "../chat/state";
 import { FolderDialog } from "../projects/FolderDialog";
 import { ProjectDialog } from "../projects/ProjectDialog";
 import { busy, useChats, useChatActions } from "../chat/store";
-import {
-  Sidebar,
-  startActions,
-  organizationActions,
-  organizationHint,
-  renderActions,
-  type ThreadStart,
-} from "./Sidebar";
+import { Sidebar, organizationActions, OrganizationItems, renderActions } from "./Sidebar";
 import { actionList, workspaceCommands } from "./commands";
 import { useAttentionCount } from "./AttentionList";
 import { nextWaiting } from "../model/attention";
@@ -186,6 +181,12 @@ function SidebarToggle({ visible, toggle }: { visible: boolean; toggle: () => vo
     </button>
   );
 }
+
+type ThreadStart = {
+  thread: Thread;
+  action: "worktrees" | "side" | "fork" | "continue";
+  provider?: string;
+};
 
 export function App() {
   // The portal stays mounted on the signed-in host even when its pane is detached.
@@ -447,13 +448,12 @@ function ConnectedWorkspace({
 
   const [finding, setFinding] = useState<string>();
   const [start, setStart] = useState<ThreadStart>();
-  const startFromMenu = useCallback(
+  const startFromPalette = useCallback(
     (next: ThreadStart) => {
-      showChat();
-      // Even the highlighted row can be stale after creating a conversation.
+      // Recheck the selection before starting work after a thread switch.
       void selectThread(next.thread.id, () => setStart(next));
     },
-    [selectThread, showChat],
+    [selectThread],
   );
   useEffect(() => {
     if (!start) return;
@@ -749,30 +749,43 @@ function ConnectedWorkspace({
       });
   }
   const providerEnabled = agents.some((a) => a.id === thread.provider);
-  const threadActions = () => {
+  const threadActions = (palette: boolean) => {
     const { actions, add } = actionList();
     if (visits.previous)
       add("Previous thread", ArrowLeft, visits.previous, { key: previousThreadKey });
-    add("Next waiting thread", ShieldQuestion, nextRequest, { key: bindings.nextWaiting });
-    if (chat.entries.length) add("Find in thread", Search, () => find(), { key: bindings.find });
+    if (palette)
+      add("Next waiting thread", ShieldQuestion, nextRequest, { key: bindings.nextWaiting });
+    if (palette && chat.entries.length)
+      add("Find in thread", Search, () => find(), { key: bindings.find });
     add("Rename thread", Pencil, () => setSelection({ type: "rename", thread }));
-    add("New subthread", Plus, () => subthread(thread));
+    if (palette) add("New subthread", Plus, () => subthread(thread));
     if (canDispatch) add("New remote thread", Monitor, () => setRemoteThread(selected));
     if (manageHost && scratch && canCreate)
       add("Turn into project", FolderPlus, () => setProjectDialog({ threadId: selected }), {
         disabled: busy(chat),
       });
-    actions.push(
-      ...startActions(
-        thread,
-        startFromMenu,
-        !!manageHost,
-        scratch,
-        !!thread.hasLocalTurn || chat.entries.some((e) => e.type === "user"),
-        agents,
-        bindings.sideChat,
-      ),
-    );
+    if (!palette) return actions;
+    if (!thread.archived && !thread.sideChat) {
+      add("New side chat", MessagesSquare, () => startFromPalette({ thread, action: "side" }), {
+        key: bindings.sideChat,
+      });
+      if (manageHost && !scratch)
+        add("Git worktrees", GitBranch, () => startFromPalette({ thread, action: "worktrees" }));
+      if (manageHost && thread.canFork)
+        add("Fork agent session", GitFork, () => startFromPalette({ thread, action: "fork" }), {
+          disabled: thread.busy,
+        });
+      if (thread.hasLocalTurn || chat.entries.some((e) => e.type === "user"))
+        for (const agent of agents) {
+          if (agent.enabled && agent.id !== thread.provider)
+            add("Continue with " + agent.name, GitFork, () =>
+              startFromPalette({ thread, action: "continue", provider: agent.id }),
+            );
+        }
+      add("Continue in new thread", GitFork, () =>
+        startFromPalette({ thread, action: "continue" }),
+      );
+    }
     if (parent)
       add("Copy last answer to parent draft", GitFork, () => void returnToParent(parent, thread), {
         disabled: busy(chat) || !thread.answerRevision,
@@ -801,8 +814,6 @@ function ConnectedWorkspace({
       });
     return actions;
   };
-  const organize = (palette = false) =>
-    organizationActions(host, thread, setSelection, disconnected, palette);
   const canRunActions = manageHost && canCreate && !scratch && !thread.worktreeProposal;
   const onRunProject =
     canRunActions && !host.id && host.platform.capabilities.openLinks
@@ -980,7 +991,6 @@ function ConnectedWorkspace({
                 onProjectSettings={manageHost ? openProjectSettings : undefined}
                 onPage={navigate}
                 onEdit={setSelection}
-                onStart={startFromMenu}
               />
             </Panel>
           )}
@@ -1099,13 +1109,9 @@ function ConnectedWorkspace({
                           align="start"
                           onCloseAutoFocus={preserveNewFocus}
                         >
-                          {threadMenuOpen && renderActions(threadActions())}
+                          {threadMenuOpen && renderActions(threadActions(false))}
                           {threadMenuOpen && !thread.transient && (
-                            <>
-                              <Menu.Separator />
-                              {organizationHint(thread)}
-                              {renderActions(organize())}
-                            </>
+                            <OrganizationItems thread={thread} onEdit={setSelection} />
                           )}
                         </Menu.Content>
                       </Menu.Portal>
@@ -1339,7 +1345,10 @@ function ConnectedWorkspace({
           actions={workspaceCommands({
             bindings,
             host,
-            threadActions: [...threadActions(), ...organize(true)],
+            threadActions: [
+              ...threadActions(true),
+              ...organizationActions(host, thread, setSelection, disconnected, true).flat(),
+            ],
             agents,
             navigation,
             panel,

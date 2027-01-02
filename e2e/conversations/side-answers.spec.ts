@@ -1,3 +1,4 @@
+import { findCommand, runCommand } from "../fixtures/desktop-window.ts";
 import { expect, type Page } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { button, test } from "../fixtures/phone-browser.ts";
@@ -146,8 +147,8 @@ test("returning a side answer requires the displayed answer and parent draft", a
 
   await button(web, "Open in main view").click();
   await expect(web.locator(".center .message.agent").last()).toContainText("Plan C via Forest");
-  await button(web, "Thread menu").click();
-  const copy = web.getByRole("menuitem", { name: "Copy last answer to parent draft" });
+  const name = "Copy last answer to parent draft";
+  const copy = await findCommand(web, name);
   await expect(copy).toBeEnabled();
   paused = true;
   await message(phone).fill("Fresh notes");
@@ -160,8 +161,7 @@ test("returning a side answer requires the displayed answer and parent draft", a
   await expect(web.getByText(/Review the main draft and try again/)).toBeVisible();
   await expect(web.locator(".center .message.agent").last()).toContainText("Plan C via Forest");
   await expect(message(desktop)).toHaveValue("Fresh notes");
-  await button(web, "Thread menu").click();
-  await copy.click();
+  await runCommand(web, name);
   await shared("Fresh notes\n\nFrom Route options\nReceived: Plan C via Forest");
   await expect(web.getByText(/Review the main draft and try again/)).toBeHidden();
   await expect(web.locator(".center .message.user")).toHaveCount(1);

@@ -1,3 +1,4 @@
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { expect } from "@playwright/test";
 import { readFile, writeFile, rm } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
@@ -750,8 +751,7 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
     await workspace.application.evaluate(({ dialog }, path) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
     }, exported);
-    await button(desktop, "Thread menu").click();
-    await desktop.getByRole("menuitem", { name: "Export Markdown" }).click();
+    await runCommand(desktop, "Export Markdown");
     await expect
       .poll(() => readFile(exported, "utf8").catch(() => ""))
       .toContain("Permission: once");
