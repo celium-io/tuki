@@ -111,6 +111,10 @@ export class BrowserClient {
     return () => void this.lists.delete(notify);
   };
   closedOpener?: string;
+  get mountedPage() {
+    return this.states.size ? this.state?.activeId : undefined;
+  }
+
   // A successful open can be acknowledged before the next tab list arrives.
   get pendingPage() {
     return this.selected && !this.state?.tabs.some((tab) => tab.id === this.selected)
