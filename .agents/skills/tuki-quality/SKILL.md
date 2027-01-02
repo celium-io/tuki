@@ -324,6 +324,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 Shared tab lists include other viewers and agents. A close reply can arrive before a website asks whether to stay. In the [history journey](../../../e2e/browser/history.spec.ts), check the other viewer's empty history and restart before reopening. Electron can omit the first frame commit event. Match the successful response against the current navigation entry and check the actual reopened request on both hosts. Verify a canceled close never adds a recovery entry in the [website dialogs journey](../../../e2e/browser/page-dialogs.spec.ts).
 
+An empty address list with a hidden listbox role kept the native page collapsed because the overlay selector matches mounted listboxes. Unmount dismissed suggestions. In the [address bar journey](../../../e2e/browser/address-search.spec.ts), check the visible Electron page URL after navigation, Escape and selection. A tab title alone can pass while the page stays hidden.
+
 ### Terminal and viewer readiness
 
 - Scope [project preview listeners](../../../apps/server/tests/integration/projects/project-actions.test.ts) with `await using`. On Windows a late command can lock the project directory. If its cleanup hook throws, Node skips later hooks and an open listener can keep the worker alive. Delay the command past its deadline and verify the worker reports the timeout, exits and releases the port.
