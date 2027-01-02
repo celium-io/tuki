@@ -281,7 +281,7 @@ export const Loading = meta.story({
     await expect(await canvas.findByRole("button", { name: "Cancel" })).toHaveFocus();
     await expect(canvas.getByRole("dialog")).toHaveTextContent("https://localhost");
     await expect(canvas.queryByRole("button", { name: "Page zoom" })).toBeNull();
-    await expect(canvas.getByRole("textbox", { name: "Browser address" })).toBeVisible();
+    await expect(canvas.getByRole("combobox", { name: "Browser address" })).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Attach screenshot to draft" })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Allow connection" }));
     await expect(request).toHaveBeenCalledWith({
@@ -322,7 +322,7 @@ export const Blank = meta.story({
       }),
     );
     try {
-      const initial = await canvas.findByRole<HTMLInputElement>("textbox", {
+      const initial = await canvas.findByRole<HTMLInputElement>("combobox", {
         name: "Browser address",
       });
       await userEvent.type(initial, "https://example.org/first{Enter}");
@@ -344,7 +344,7 @@ export const Blank = meta.story({
       updateTabs(state);
       await expect(await canvas.findByLabelText("Page")).toBeVisible();
       await waitFor(() =>
-        expect(canvas.getByRole("textbox", { name: "Browser address" })).toHaveValue(
+        expect(canvas.getByRole("combobox", { name: "Browser address" })).toHaveValue(
           "https://example.org/next",
         ),
       );
@@ -361,7 +361,7 @@ export const Blank = meta.story({
     }
 
     await expect(await canvas.findByText("Open a website or a local app")).toBeVisible();
-    const address = canvas.getByRole("textbox", { name: "Browser address" });
+    const address = canvas.getByRole("combobox", { name: "Browser address" });
     await expect(address).not.toHaveFocus();
     address.focus();
     await expect(address).toHaveFocus();
@@ -430,7 +430,7 @@ export const OfflinePreview = meta.story({
     await expect(await canvas.findByText("Offline preview")).toBeVisible();
     await expect(await canvas.findByRole("status")).toHaveTextContent("storage is blocked");
     await expect(canvas.queryByRole("button", { name: "Run project" })).toBeNull();
-    await expect(canvas.queryByRole("textbox", { name: "Browser address" })).toBeNull();
+    await expect(canvas.queryByRole("combobox", { name: "Browser address" })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "HTML source" }));
     const source = await canvas.findByRole("textbox", { name: "HTML source" });
     const render = canvas.getByRole("button", { name: "Render in new tab" });
@@ -791,7 +791,7 @@ export const ScreenshotAttached = meta.story({
 
 export const InvalidAddress = meta.story({
   play: async ({ canvas, userEvent }) => {
-    const address = await canvas.findByRole<HTMLInputElement>("textbox", {
+    const address = await canvas.findByRole<HTMLInputElement>("combobox", {
       name: "Browser address",
     });
     await checkFrame(canvas.getByLabelText("Page"));

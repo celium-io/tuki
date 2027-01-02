@@ -89,6 +89,21 @@ export function projectUrl(input: string): string | null {
     : null;
 }
 
+/** Only deliberate searches leave the device. Never turn a rejected URL into a query. */
+export function addressTarget(input: string, completion?: "com") {
+  const text = input.trim();
+  const explicit = text.startsWith("?");
+  if (!explicit) {
+    const url = addressUrl(input, completion);
+    if (url || completion || !text.includes(" ") || /[:@/\\#?=]/.test(text)) return url;
+  }
+  const query = explicit ? text.slice(1).trim() : text;
+  if (!query || query.length > 1024 || /[\r\n\t]/.test(input)) return null;
+  const search = new URL("https://duckduckgo.com/");
+  search.searchParams.set("q", query);
+  return search.href;
+}
+
 /** Only the user's address bar accepts shorthand, including bare localhost ports. */
 export function addressUrl(input: string, completion?: "com"): string | null {
   const value = input.trim();

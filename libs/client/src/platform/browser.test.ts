@@ -1,7 +1,31 @@
 import * as fc from "fast-check";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressUrl, projectUrl, browserShortcut, macMenuKey, webUrl } from "./browser.ts";
+import {
+  addressTarget,
+  addressUrl,
+  projectUrl,
+  browserShortcut,
+  macMenuKey,
+  webUrl,
+} from "./browser.ts";
+
+test("only submit deliberate phrases and explicit searches to the search provider", () => {
+  assert.equal(addressTarget("rose & fern"), "https://duckduckgo.com/?q=rose+%26+fern");
+  assert.equal(addressTarget("?garden"), "https://duckduckgo.com/?q=garden");
+  for (const input of ["garden", "localhost:8080", "example.org/a b", "3000"])
+    assert.equal(addressTarget(input), addressUrl(input));
+  for (const input of [
+    "https://bad host",
+    "file:///sample file",
+    "https://user:demo@example.org",
+    "data:text/plain,hello world",
+    "localhost:99999",
+    "private\nphrase",
+    "",
+  ])
+    assert.equal(addressTarget(input), null);
+});
 
 test("web navigation accepts only explicit HTTP(S) without user credentials", () => {
   assert.equal(

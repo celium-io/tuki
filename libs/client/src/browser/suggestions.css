@@ -1,0 +1,28 @@
+.bp-toolbar:has([role="option"]) {
+  align-items: flex-start;
+}
+
+form.bp-address {
+  flex-direction: column;
+}
+
+.bp-address [role="option"] {
+  cursor: pointer;
+  padding: 6px 9px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-radius: 5px;
+}
+
+.bp-address [role="option"]:is(:hover, [aria-selected="true"]) {
+  color: var(--accent);
+  background: var(--hover);
+}
+
+@media (forced-colors: active) {
+  .bp-address [aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
