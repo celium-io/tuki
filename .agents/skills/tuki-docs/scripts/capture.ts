@@ -850,6 +850,10 @@ const fixtures: Record<string, Fixture> = {
         phone.parentElement!.style.width = "100%";
       });
       await page.locator('.phone[data-split="true"]').waitFor();
+      await page
+        .locator(".phone strong")
+        .filter({ hasText: /^river trail$/ })
+        .waitFor();
     },
     hasTouch: true,
     margin: 0,

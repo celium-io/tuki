@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { WebSocket } from "ws";
 import { useServer, connect, connectViewer, thread } from "@tuki/testing/workspace-rpc";
@@ -160,11 +163,24 @@ test("a companion can settle reviewed work, undo its own action and reopen witho
 });
 
 test("settlement checks unfinished work without exposing host evidence to phones", async (t) => {
-  const { desktop, phone, stop } = await startPhoneHost();
+  const { desktop, phone, stop, dir } = await startPhoneHost();
   t.after(stop);
-  const threadId = desktop.views[0].selected;
-  const scope = { threadId, root: desktop.views[0].threads[threadId]!.workspace };
-  await thread(desktop, threadId).act({ type: "setDraft", draft: "Review changes" });
+  const root = join(dir, "checkout");
+  mkdirSync(root);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { windowsHide: true });
+  git("init", "-q", "-b", "topic", "--template=");
+  git("remote", "add", "origin", "git@github.com:example/project.git");
+  writeFileSync(join(root, "notes.txt"), "Unfinished");
+  await desktop.request({ type: "addRoot", root });
+  const threadId = await desktop.request({
+    type: "newThread",
+    root,
+    provider: null,
+    parentId: null,
+    draft: "Review changes",
+  });
+  const scope = { threadId, root };
   const create = async (title: string) =>
     desktop.request({
       type: "editWork",
@@ -176,7 +192,10 @@ test("settlement checks unfinished work without exposing host evidence to phones
   await create("Private work item");
   const cmd = { type: "threadImpact", threadId, settle: true } as const;
   const local = await desktop.request(cmd);
-  assert.ok(local.settlement?.tasks.some((task) => task.title === "Private work item"));
+  assert.ok(local.settlement);
+  assert.ok(local.settlement.tasks.some((task) => task.title === "Private work item"));
+  assert.ok(local.settlement.repositories.some((repo) => repo.threadId === threadId));
+  assert.ok(local.settlement.pulls.some((pull) => pull.title === "Fix search"));
   const impact = await phone.request(cmd);
   assert.equal(impact.tasks + impact.unfinished + impact.remoteTasks, 0);
   const review = impact.settlement!;
@@ -184,7 +203,7 @@ test("settlement checks unfinished work without exposing host evidence to phones
   assert.deepEqual(review.tasks, []);
   assert.deepEqual(review.repositories, []);
   assert.deepEqual(review.pulls, []);
-  assert.doesNotMatch(JSON.stringify(impact), /Private work item/);
+  assert.doesNotMatch(JSON.stringify(impact), /Private work item|Fix search|example\/project/);
   const act = thread(phone, threadId).act;
   const action = {
     type: "setOrganization",
