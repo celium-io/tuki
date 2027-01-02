@@ -33,6 +33,7 @@ import { agentReviewer } from "./agent-review";
 import { installed, setAutomatic } from "./registry";
 
 import { recoverRenderer } from "./renderer-recovery";
+import { installBookmarks } from "./bookmarks";
 import { installBrowserHost } from "./browser-host";
 import { configureProfile, devUrl, runtime, startServer, takeContextReview } from "./server";
 import { ProfileError } from "./launcher";
@@ -214,6 +215,7 @@ async function main() {
     const host = win.webContents;
     host.setWindowOpenHandler(() => ({ action: "deny" }));
     const tabs = installBrowserHost(win);
+    installBookmarks(win);
     browser = tabs;
     if (server.native) tabs.connect(server.hostUrl);
     win.once("closed", () => {

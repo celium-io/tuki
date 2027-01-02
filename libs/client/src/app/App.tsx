@@ -1,3 +1,4 @@
+import { useBookmarks } from "./useBookmarks";
 import { withReference } from "../workspace/FileActions";
 import { badgeKey, preferenceChange, readOption } from "../preferences/notificationOptions";
 import { OpenSettings } from "../preferences/SettingsLink";
@@ -103,6 +104,12 @@ import { requestThread, useHost } from "../host/host";
 const Home = recoverable(async () => ({ default: (await import("./Home")).Home }));
 const ProjectActivity = recoverable(async () => ({
   default: (await import("./ProjectActivity")).ProjectActivity,
+}));
+const BookmarkPicker = recoverable(async () => ({
+  default: (await import("./Bookmarks")).BookmarkPicker,
+}));
+const BookmarkPage = recoverable(async () => ({
+  default: (await import("./Bookmarks")).BookmarkPage,
 }));
 const BrowserPanel = recoverable(async () => ({
   default: (await import("../browser/BrowserPanel")).BrowserPanel,
@@ -365,6 +372,12 @@ function ConnectedWorkspace({
   const navigation = useNavigation(selected, !!manageHost);
   const { page, setPage, view, heading, showProjects, setShowProjects, showChat, navigate } =
     navigation;
+  const bookmarks = useBookmarks(
+    host.platform.bookmarks,
+    view?.id === "bookmarks",
+    navigate,
+    returnToChat,
+  );
   const openProjectSettings = useCallback(
     (id: string) => {
       setSettingsProject(id);
@@ -411,8 +424,9 @@ function ConnectedWorkspace({
     return saved?.tabs.findLast((file) => /\.html?$/i.test(file.path))?.path;
   }, [host, reviewRoot]);
   function returnToChat() {
-    // A panel saved at full width can cover the conversation when Home closes.
-    if (view?.id === "home" && compact && panel.active) setSide(undefined);
+    // A panel saved at full width can cover the conversation on return.
+    if ((view?.id === "home" || view?.id === "bookmarks") && compact && panel.active)
+      setSide(undefined);
     showChat();
   }
   const sidebarLabel = side ? "Close thread sidebar" : "Open thread sidebar";
@@ -650,7 +664,15 @@ function ConnectedWorkspace({
     void selectThread(next.id);
   };
   const { markMain, markSide, bindings } = useWorkspaceShortcuts(
-    !!(selection || remoteThread || projectDialog || palette || worktrees || projectActions),
+    !!(
+      bookmarks.open ||
+      selection ||
+      remoteThread ||
+      projectDialog ||
+      palette ||
+      worktrees ||
+      projectActions
+    ),
     (action, lastChat, code, event) => {
       const target = event?.target instanceof Element ? event.target : undefined;
       const escape = event?.key === "Escape";
@@ -670,6 +692,7 @@ function ConnectedWorkspace({
         showCommands();
       else if (page) return;
       else if (escape && compact && showProjects) setShowProjects(false);
+      else if (action === "bookmarks" && bookmarks.menu) bookmarks.toggle();
       else if (action === "sidebar") toggleSidebar();
       else if (action === "newThread") newActiveThread();
       else if (view && escape) returnToChat();
@@ -923,6 +946,11 @@ function ConnectedWorkspace({
   return (
     <OpenSettings.Provider value={manageHost ? setPage : undefined}>
       {visits.preview}
+      {bookmarks.open && bookmarks.menu && (
+        <Suspense fallback={null}>
+          <BookmarkPicker model={bookmarks} />
+        </Suspense>
+      )}
       {page && (
         <PreferencesPage
           key={navigation.shortcutVisit}
@@ -957,7 +985,8 @@ function ConnectedWorkspace({
             >
               <Sidebar
                 folds={folds}
-                view={view?.id === "activity" ? undefined : view?.id}
+                bookmarks={bookmarks.menu}
+                view={view?.id === "activity" || view?.id === "bookmarks" ? undefined : view?.id}
                 onActivity={manageHost ? navigation.openActivity : undefined}
                 onChat={showChat}
                 onClose={compact ? closeProjects : undefined}
@@ -989,14 +1018,26 @@ function ConnectedWorkspace({
                     <header className="topbar">
                       <SidebarToggle visible={showSidebar} toggle={toggleSidebar} />
                       <h1 tabIndex={-1} ref={heading}>
-                        {view.title}
+                        {view.id === "bookmarks" ? bookmarks.active?.name : view.title}
                       </h1>
                       {view.id === "home" && <HostPicker />}
                       <button className="text-action" onClick={returnToChat}>
                         <ArrowLeft /> Back to chat
                       </button>
                     </header>
-                    {view.id === "home" ? (
+                    {view.id === "bookmarks" ? (
+                      host.platform.bookmarks &&
+                      bookmarks.active && (
+                        <Suspense fallback={<p className="empty-hint">Opening bookmark...</p>}>
+                          <BookmarkPage
+                            key={bookmarks.active.id + bookmarks.active.url}
+                            item={bookmarks.active}
+                            host={host.platform.bookmarks}
+                            cacheIcon={bookmarks.cacheIcon}
+                          />
+                        </Suspense>
+                      )
+                    ) : view.id === "home" ? (
                       <>
                         {errorStrip}
                         <Suspense fallback={<p className="empty-hint">Opening Home…</p>}>

@@ -93,6 +93,11 @@ const api: Native = {
   },
   automatic: (installId, enabled) =>
     ipcRenderer.invoke("agents:automatic", installId, enabled, enabled ? colorScheme() : undefined),
+  bookmarks: {
+    layout: (id, url, bounds) => ipcRenderer.invoke("bookmarks:layout", id, url, bounds),
+    action: (id, command) => ipcRenderer.invoke("bookmarks:action", id, command),
+    watch: (handler) => subscribe("bookmarks:state", handler),
+  },
   browser: {
     setBindings: (bindings) => ipcRenderer.send("tuki:bindings", bindings),
     onWorkspaceShortcut: (handler) => subscribe("tuki:workspace:shortcut", handler),
