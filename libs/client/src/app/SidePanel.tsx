@@ -8,6 +8,7 @@ import { middleClickClose } from "../middleClickClose";
 import { AgentIcon } from "../agents/AgentIcon";
 import {
   Suspense,
+  type DragEvent,
   memo,
   useCallback,
   useEffect,
@@ -1017,7 +1018,22 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
   const tabs = compact ? panel.tabs : panes[dock].tabs;
   const index = active ? panes[dock].tabs.indexOf(active) : -1;
   const strip = useRef<HTMLDivElement>(null);
+  const closePress = useRef<{ touch: boolean; focus: HTMLElement | null } | null>(null);
   const [insertion, setInsertion] = useState<number>();
+  function tabDrag(id: string) {
+    return {
+      draggable: !compact && !panel.maximized,
+      onDragStart(event: DragEvent) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("application/x-tuki-panel", "tab");
+        panel.dragTab(id);
+      },
+      onDragEnd() {
+        setInsertion(undefined);
+        panel.dragTab();
+      },
+    };
+  }
   function dropIndex(x: number) {
     const buttons = strip.current!.querySelectorAll<HTMLElement>(".panel-tab");
     for (const [position, tab] of buttons.entries()) {
@@ -1055,6 +1071,7 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
     <div className="panel-head row">
       <div
         className="panel-tabs"
+        data-moving={panel.moving ? true : undefined}
         ref={strip}
         onDragOver={(event) => {
           if (!panel.moving) return;
@@ -1097,7 +1114,7 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
                 data-page={page ? true : undefined}
                 data-agent={page?.agentOwned}
                 aria-description={page?.agentOwned ? "Agent tab" : undefined}
-                draggable={!compact && !panel.maximized}
+                {...tabDrag(id)}
                 data-insertion={
                   panel.moving && insertion !== undefined
                     ? insertion === index
@@ -1107,15 +1124,6 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
                         : undefined
                     : undefined
                 }
-                onDragStart={(event) => {
-                  event.dataTransfer.effectAllowed = "move";
-                  event.dataTransfer.setData("application/x-tuki-panel", "tab");
-                  panel.dragTab(id);
-                }}
-                onDragEnd={() => {
-                  setInsertion(undefined);
-                  panel.dragTab();
-                }}
                 style={{ gridColumn: index + 1 }}
                 role="tab"
                 title={label}
@@ -1144,6 +1152,7 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
                 ) : (
                   <ChatIcon thread={threads[id]!} />
                 )}
+                <X className="tab-close-hint" aria-hidden="true" />
                 <span dir="auto">{label}</span>
                 {page && id !== active && <PageNotice id={page.id} dialog={!!page.dialog} />}
               </button>
@@ -1154,8 +1163,26 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
           <div
             key={id}
             className="panel-tab-close"
-            onMouseDownCapture={(event) => {
-              if (isPage(id) && event.button === 0) event.preventDefault();
+            {...tabDrag(id)}
+            onPointerDownCapture={(event) => {
+              // Canceling the press would also cancel a drag from the icon.
+              const owner = document.activeElement;
+              closePress.current = {
+                touch: event.pointerType === "touch",
+                focus: isPage(id) && id !== active && owner instanceof HTMLElement ? owner : null,
+              };
+            }}
+            onClickCapture={(event) => {
+              const press = closePress.current;
+              closePress.current = null;
+              if (!event.detail || !press) return;
+              // Hybrid screens can report a fine mouse even during a touch tap.
+              if (press.touch) {
+                event.stopPropagation();
+                selectTab(id);
+              } else if (event.currentTarget.contains(document.activeElement)) {
+                press.focus?.focus({ preventScroll: true });
+              }
             }}
             style={{ gridColumn: index + 1 }}
             {...middleClickClose(() => closeTab(id, "middle"))}
@@ -1206,6 +1233,8 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
               <Menu.Item onSelect={() => panel.move(active, dock === "right" ? "bottom" : "right")}>
                 {dock === "right" ? "Move to bottom" : "Move to right"}
               </Menu.Item>
+              <Menu.Separator />
+              <Menu.Item onSelect={() => closeTab(active)}>Close tab</Menu.Item>
             </Menu.Content>
           </Menu.Portal>
         </Menu.Root>

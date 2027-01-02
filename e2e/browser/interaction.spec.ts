@@ -444,11 +444,39 @@ for (const viewer of ["desktop", "web"]) {
       await expect(address).toHaveValue("localhost:3000/unfinished");
       const close = button(p, "Close Child tab");
       const transparent = "rgba(0, 0, 0, 0)";
+      await address.hover();
+      // Compare the settled selection color, not an intermediate transition frame.
+      await garden.evaluate(async (tab) => {
+        await Promise.all(tab.getAnimations().map((animation) => animation.finished));
+      });
+      await expect(garden).not.toHaveCSS("background-color", transparent);
+      const selected = await garden.evaluate((tab) => getComputedStyle(tab).backgroundColor);
+      const label = child.getByText("Child", { exact: true });
+      const icon = child.locator("svg").first();
+      const hint = child.locator(".tab-close-hint");
+      const before = await label.boundingBox();
+      const mark = (await icon.boundingBox())!;
+      await expect(hint).toBeHidden();
+      await expect(close).toHaveCSS("opacity", "0");
       await child.hover();
       await expect(child).toHaveCSS("background-color", transparent);
+      await expect(icon).toHaveCSS("opacity", "0");
+      await expect(hint).toBeVisible();
+      expect(await hint.boundingBox()).toEqual(mark);
+      await expect(garden.locator(".tab-close-hint")).toBeHidden();
+      await expect(button(p, "Close Garden tab")).toHaveCSS("opacity", "0");
+      await expect(garden).toHaveCSS("background-color", selected);
+      expect(await label.boundingBox()).toEqual(before);
       await close.hover();
+      const hit = (await close.boundingBox())!;
+      expect(hit.x + hit.width / 2).toBeCloseTo(mark.x + mark.width / 2, 0);
+      await expect(close).toHaveCSS("opacity", "1");
       await expect(close).not.toHaveCSS("background-color", transparent);
       await expect(child).toHaveCSS("background-color", transparent);
+      await garden.hover();
+      await expect(garden).toHaveCSS("background-color", selected);
+      await expect(icon).toHaveCSS("opacity", "1");
+      expect(await label.boundingBox()).toEqual(before);
       await button(p, "Tab actions").click();
       await p.getByRole("menuitem", { name: "Move to bottom" }).click();
       await expect(
