@@ -44,6 +44,29 @@ test("apply a label from the paired phone and keep search words together", async
     await button(phone, "Clear filters").click();
     await expect(search).toHaveValue("release checks");
     await expect(row).toBeVisible();
+
+    await search.fill("release label:CI checks");
+    for (const view of ["Snoozed", "Settled"]) {
+      await button(desktop, "Thread menu").click();
+      if (view === "Snoozed") {
+        await desktop.getByRole("menuitem", { name: "Snooze…", exact: true }).click();
+        await button(desktop, "Until I wake it").click();
+      } else {
+        await desktop.getByRole("menuitem", { name: "Settle", exact: true }).click();
+      }
+      await button(desktop, view).click();
+      const list = desktop.getByRole("navigation", { name: view, exact: true });
+      await expect(list.locator(".thread-name .thread-project")).toBeVisible();
+      await expect(list.getByRole("img", { name: "Labels: CI" })).toBeVisible();
+      await expect(phone.getByRole("heading", { name: view })).toBeVisible();
+      await expect(row.locator(".thread-project")).toBeVisible();
+      await expect(row.getByRole("img", { name: "Labels: CI" })).toBeVisible();
+      if (view === "Snoozed") {
+        await button(desktop, "Thread menu").click();
+        await desktop.getByRole("menuitem", { name: "Wake now", exact: true }).click();
+        await expect(button(desktop, "Snoozed")).toHaveCount(0);
+      }
+    }
   } finally {
     await close();
   }

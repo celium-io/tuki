@@ -11,6 +11,8 @@ Start with the [project rules](../../../AGENTS.md) and [coverage floors](../../.
 
 For [thread labels](../../../apps/server/tests/integration/conversations/labels.test.ts), check the catalog and the thread IDs separately on a paired connection. Allowing the catalog alone once left every thread apparently unlabeled. Merge or delete a label while its project is closed, then reopen and restart. Closed threads live outside the active map and stale references can invalidate a backup. Compare label IDs by value in the [sidebar selector](../../../libs/client/src/app/sidebarThreads.test.ts). Omitting them kept a background row stale, while comparing arrays by reference would rebuild the list on unchanged draft echoes. In the [search journey](../../../e2e/conversations/labels.spec.ts), select two filters in succession. Treating a completed token and its trailing space as a partial name hid the second choice. In [phone search](../../../e2e/pairing/labels.spec.ts), put a label between two words and clear it. Leaving two spaces once broke literal matching.
 
+Removing thread links from Usage also removed the callback that Labels needed to leave Home. In the [label settings journey](../../../e2e/conversations/labels.spec.ts), open settings over Home, choose a labeled thread and check that its conversation becomes visible.
+
 ## 1. Choose the evidence before writing code
 
 1. Name the observable effect and the state owner, as in [keep changes simple](../../../AGENTS.md#keep-changes-simple).
@@ -56,6 +58,8 @@ When simplifying callbacks, check who owns each subscription and reply. In the [
 | --- | --- | --- |
 | `plan` job ran the full suite | `Full suite:` line in its log | Deletion, move, shared config, protocol change or an input Moon cannot place |
 | `verify` group failed | The Moon task name in the log | Rerun that task alone with `--force` |
+| The composer stays hidden after removing a bookmark | [Desktop bookmarks](../../../apps/desktop/tests/browser/bookmarks.spec.ts) | Confirmation hides the entire list while site data clears. Checking only for the removed item let the test click Close while the dialog was busy. Wait for a surviving bookmark to reappear, check the removed item is absent, then close and verify the draft. |
+| A bookmark link opens no tab | [Bookmark tabs](../../../apps/desktop/tests/browser/bookmarks.spec.ts) | The page title can appear before the link accepts clicks. Check the link at the intended coordinates in the guest before sending one click. Verify the selected tab and the guest session. |
 | Escape leaves the discard prompt open or a checklist never appears after switching threads | [Settings dismissal](../../../apps/desktop/tests/window/controls.spec.ts) and [offline host recovery](../../../e2e/pairing/hosts.spec.ts) | A visible dialog can precede keyboard focus. Wait for **Keep editing** to receive focus before Escape. After a thread click, the previous composer can still be visible. Check the intended row is current before typing and that **Send message** is enabled before Enter. |
 | `coverage` failed | `coverage/rust.json`, `coverage/node.lcov`, `coverage/ui/` | New code without a test, or a protected module below its floor |
 | On Windows, the scoped library baseline in `context-unifier.test.ts` always fails with “Contexts changed” | A long temporary folder path. The same build failed at 109 characters and passed at 42 | Point `TEMP`, `TMP` and `TMPDIR` at a short, task-owned folder and run the test alone before looking for a product change |
@@ -162,6 +166,7 @@ Complete the [project context review](../../../AGENTS.md#project-context-review)
 
 ## Regression checks by area
 
+- The adapter can log a prompt before the viewer receives the new thread revision. In the [manual wake test](../../../apps/server/tests/integration/conversations/prompt.test.ts), hold the answer, wait for the viewer's revision to change and verify the old revision is rejected before snoozing with the current one.
 - Replace a thread's organization as a whole. SQLite merge patches dropped the nested `until: null` that means manual wake. Check replacement, unrelated edits and explicit removal in the [storage tests](../../../apps/server/src/storage/sqlite.rs), then verify the [project snooze after restart](../../../apps/server/tests/integration/projects/projects.test.ts).
 - In the [browser socket test](../../../apps/server/src/browser/socket.rs), locate the mouse event by method before checking the tab, payload and popup owner. Tab setup can still send other commands after the first click. Check that an unwatched tab rejects input in the [browser suite](../../../apps/server/tests/browser.rs).
 - Rebuild conversation state from the outbox on load and disconnect. Check the queue pause state, empty commands and cleared browser access in the [reset test](../../../apps/server/src/runtime/conversations/mod.rs). In [transport tests](../../../libs/client/src/transport/transport.test.ts), change agents between rendering and acting. A delayed submission retains the displayed handoff position while a fresh Stop uses the current position.
