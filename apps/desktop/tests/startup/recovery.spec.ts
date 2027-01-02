@@ -7,6 +7,32 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 scripted(
+  "startup opens an accessible context review over Settings only once",
+  async ({ workspace }) => {
+    const home = join(workspace.dir, "Sample home");
+    await mkdir(home);
+    const page = await workspace.open("capabilities.ts", {
+      HOME: home,
+      USERPROFILE: home,
+      CLAUDE_CONFIG_DIR: join(home, ".claude"),
+      CODEX_HOME: join(home, ".codex"),
+    });
+    await page.evaluate(() => history.replaceState(history.state, "", "#review-contexts"));
+    await page.reload();
+    const review = page.getByRole("dialog", { name: "Context Unifier" });
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await expect(review.getByText("Off", { exact: true })).toBeVisible();
+    await expect(settings).toHaveCount(0);
+    await review.getByRole("button", { name: "Close review" }).click();
+    await expect(settings.getByRole("button", { name: "Review contexts" })).toBeFocused();
+    await settings.getByRole("button", { name: "Close settings" }).click();
+    await page.reload();
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+    await expect(review).toHaveCount(0);
+  },
+);
+
+scripted(
   "acknowledging one warning preserves the other and both recovery paths",
   async ({ workspace, page: web }) => {
     const profile = join(workspace.dir, "profile");

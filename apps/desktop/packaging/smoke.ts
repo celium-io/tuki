@@ -377,7 +377,7 @@ async function launch<T>(
       await expect(review.getByText("Off", { exact: true })).toBeVisible();
       assert.equal(existsSync(shared), false, "Stopping should detach the imported skill");
       await review.getByRole("button", { name: "Close review" }).click();
-      await page.getByRole("button", { name: /Back to chat/ }).click();
+      await page.getByRole("button", { name: "Close settings" }).click();
       await page.reload();
       expectReview = false;
     }

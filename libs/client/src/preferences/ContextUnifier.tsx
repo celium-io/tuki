@@ -307,10 +307,12 @@ function ReviewContexts() {
 
 export function ContextUnifier() {
   const disconnected = useChats((s) => s.disconnected);
-  const [open, setOpen] = useState(() => location.hash === "#review-contexts");
+  const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (location.hash === "#review-contexts")
-      history.replaceState(history.state, "", location.href.split("#")[0]);
+    if (location.hash !== "#review-contexts") return;
+    history.replaceState(history.state, "", location.href.split("#")[0]);
+    // Mount Settings first so the two modal dialogs don't hide each other from screen readers.
+    setOpen(true);
   }, []);
   return (
     <section className="prefs-section">
