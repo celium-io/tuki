@@ -92,12 +92,31 @@ test("Find temporarily opens grouped terminal output and reasoning without movin
   workspace,
 }) => {
   const page = await workspace.open(peer);
-  await seed(page, workspace.dir, survey);
+  await seed(page, workspace.dir, [
+    ...survey,
+    {
+      type: "plan",
+      entries: ["Check trail", "head count", "Find trailhead"].map((content) => ({
+        content,
+        status: "pending",
+        priority: "medium",
+      })),
+    },
+  ]);
   await expect(button(page, "Ran 2 commands")).toBeVisible();
   await page.keyboard.press("Control+f");
   await findSurvey(page);
   await expect(button(page, "Ran 2 commands")).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeFocused();
+  await page.keyboard.press("Control+f");
+  await page.getByRole("searchbox").fill("trailhead");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => [...(CSS.highlights.get("thread-match") ?? [])][0]?.startContainer.textContent,
+      ),
+    )
+    .toBe("Find trailhead");
 });
 
 test.describe("paired Find", () => {

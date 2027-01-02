@@ -25,7 +25,9 @@ export type SearchHit = { text: string; occurrence: number; source?: boolean; de
 function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: { node: Text; start: number }[] = [];
-  const hasNotes = !!root.querySelector("details");
+  const sections = root.matches("ol.plan")
+    ? "li"
+    : root.querySelector("details") && "summary,details";
   let section: Element | null = null;
   const gaps = new Set<number>();
   let text = "";
@@ -40,8 +42,8 @@ function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) 
       gaps.add(nodes.length);
       continue;
     }
-    if (hasNotes) {
-      const next = node.parentElement?.closest("summary,details") ?? null;
+    if (sections) {
+      const next = node.parentElement?.closest(sections) ?? null;
       if (next !== section) text += "\n";
       section = next;
     }
