@@ -521,6 +521,11 @@ impl Thread {
                     self.wake_epoch += 1;
                 }
                 let working = self.chat.status == ThreadStatus::Working;
+                let blocked = normal && working && self.last_action_denied;
+                if blocked {
+                    self.meta.fields["reviewBlocked"] = json!(true);
+                    self.chat.paused = !self.outbox.queue.is_empty();
+                }
                 self.chat.prediction.finish_turn(normal);
                 self.retrying = false;
                 if !normal
@@ -614,7 +619,7 @@ impl Thread {
                     }
                     self.dirty.push(index);
                 }
-                if normal && working {
+                if normal && working && !blocked {
                     self.drain_queue(true)?
                 }
             }

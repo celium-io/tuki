@@ -11,6 +11,27 @@ const test = base.extend<{ site: { url: string; events: string[] } }>({
     await page.setViewportSize({ width: 1280, height: 800 });
     const events: string[] = [];
     const server = createServer((req, res) => {
+      if (req.url === "/flower.png") {
+        events.push("picture");
+        res.writeHead(200, { "Content-Type": "image/png" });
+        res.end(
+          Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            "base64",
+          ),
+        );
+        return;
+      }
+      if (req.url === "/archive") {
+        const size = 2 * 1024 * 1024 + 31;
+        res.writeHead(200, {
+          "Content-Disposition": "attachment; filename=trails.bin",
+          "Content-Type": "application/octet-stream",
+          "Content-Length": size,
+        });
+        res.end(Buffer.alloc(size, 37));
+        return;
+      }
       if (req.url === "/download") {
         res.writeHead(200, { "Content-Disposition": "attachment; filename=example.txt" });
         res.end("sample");
@@ -31,11 +52,14 @@ const test = base.extend<{ site: { url: string; events: string[] } }>({
  <input type="date"><input type="color"><input type="file">
  <a target="_blank" href="/child">More</a><a download href="/download">Download</a><p>Garden catalogue</p>
  <button onclick="document.getElementById('hidden').click()">Browse</button>
+ <a href="/archive">Get archive</a>
+ ${req.url === "/picture" ? '<img src="/flower.png" style="position:fixed;inset:0;width:100vw;height:100vh">' : ""}
  <input type="file" id="hidden" style="display:none">
  ${req.url === "/slow" ? '<img src="/pending">' : ""}
  <script>
  const send=value=>fetch('/event/'+encodeURIComponent(value));
- addEventListener('copy',e=>e.preventDefault());addEventListener('change',e=>send(e.target.type+'='+e.target.value));
+ if(location.hash==="#automatic")setTimeout(()=>document.querySelector("a[download]").click(),200);
+ addEventListener('copy',e=>e.preventDefault());addEventListener('change',e=>send(e.target.type+'='+(e.target.type==="file"?e.target.files[0]?.size:e.target.value)));
  document.querySelector("select").addEventListener("focus",()=>{
  if(location.hash==="#replace")queueMicrotask(()=>document.querySelector("select").options[1].label="Winter");
  if(location.hash==="#value")queueMicrotask(()=>document.querySelector("select").options[1].value="winter")
@@ -192,7 +216,7 @@ for (const mode of ["desktop", "headless"]) {
   });
   test(mode + " explains a blocked download", async ({ workspace, site }) => {
     const d = await workspace.open(peer, { TUKI_BROWSER_HOST: mode });
-    await visit(d, site.url);
+    await visit(d, site.url + (mode === "headless" ? "#automatic" : ""));
     if (mode === "desktop")
       await workspace.application.evaluate(({ BrowserWindow, WebContentsView }) => {
         const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) =>
@@ -204,7 +228,6 @@ for (const mode of ["desktop", "headless"]) {
           );
         throw Error("Missing view");
       });
-    else await click(d, 240);
     await expect(d.getByText(/Downloads are blocked/)).toBeVisible();
     await expect(button(d, "Open in external browser")).toBeVisible();
   });
@@ -260,6 +283,123 @@ test("the local page explains why uploads are paused while watched remotely", as
   await expect(desktop.getByText(/Stop streaming this tab/)).toBeVisible();
 });
 
+test("stream a download only to the initiating window and cancel without replay", async ({
+  workspace,
+  page,
+  site,
+}) => {
+  const desktop = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
+  await visit(page, site.url);
+  await page.evaluate(() => {
+    let fail = true;
+    Object.defineProperty(window, "showSaveFilePicker", {
+      value: async () => {
+        if (fail) {
+          fail = false;
+          return {
+            createWritable: async () => {
+              throw new DOMException("private-disk-location", "NotAllowedError");
+            },
+          };
+        }
+        const root = await navigator.storage.getDirectory();
+        return root.getFileHandle("trails.bin", { create: true });
+      },
+    });
+  });
+  await click(page, 336);
+  await expect(button(page, "Save as")).toBeVisible();
+  await expect(button(desktop, "Save as")).toHaveCount(0);
+  await button(page, "Cancel transfer").click();
+  await expect(page.getByText("Transfer cancelled.")).toBeVisible();
+  await button(page, "Dismiss").click();
+  await click(page, 336);
+  await button(page, "Save as").click();
+  await expect(page.getByText(/Transfer failed\. Check the file permissions/)).toBeVisible();
+  await expect(page.getByText(/private-disk-location/)).toHaveCount(0);
+  await button(page, "Dismiss").click();
+  await click(page, 336);
+  await button(page, "Save as").click();
+  await expect(page.getByText("Download saved.")).toBeVisible();
+  await button(page, "Dismiss").click();
+  await page.locator(".bp-downloads summary").click();
+  await expect(page.locator(".bp-downloads")).toContainText("trails.bin");
+  expect(
+    await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      const file = await (await root.getFileHandle("trails.bin")).getFile();
+      const reader = file.stream().getReader();
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) return [file.size, true];
+        if (!chunk.value.every((value) => value === 37)) return [file.size, false];
+      }
+    }),
+  ).toEqual([2 * 1024 * 1024 + 31, true]);
+});
+
+for (const mode of ["desktop", "headless"]) {
+  test(
+    mode + " binds picture downloads to the current image without refetching",
+    async ({ workspace, site }) => {
+      const page = await workspace.open(
+        peer,
+        mode === "headless" ? { TUKI_BROWSER_HOST: "headless" } : {},
+      );
+      const client = await page.evaluateHandle(() => {
+        let socket: WebSocket, tab: string;
+        let sequence = 900000;
+        const send = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+          if (this.url.includes("/browser?") && typeof data === "string") {
+            const msg = JSON.parse(data);
+            if (msg.command.type === "open") {
+              WebSocket.prototype.send = send;
+              this.addEventListener("message", (e) => {
+                const reply = typeof e.data === "string" && JSON.parse(e.data);
+                if (reply.id === msg.id) {
+                  socket = e.currentTarget as WebSocket;
+                  tab = reply.value;
+                }
+              });
+            }
+          }
+          send.call(this, data);
+        };
+        return (command: object) =>
+          new Promise<{ value?: string; error?: string }>((resolve) => {
+            const id = sequence++;
+            const receive = (e: MessageEvent) => {
+              const reply = typeof e.data === "string" && JSON.parse(e.data);
+              if (reply.id === id) {
+                socket.removeEventListener("message", receive);
+                resolve(reply);
+              }
+            };
+            socket.addEventListener("message", receive);
+            socket.send(JSON.stringify({ id, command: { id: tab, ...command } }));
+          });
+      });
+      await visit(page, site.url + "picture");
+      await expect.poll(() => site.events).toContain("picture");
+      const pick = () => client.evaluate((call) => call({ type: "pictureAt", x: 0.5, y: 0.5 }));
+      const save = (picture: string) =>
+        client.evaluate((call, picture) => call({ type: "savePicture", picture }), picture);
+      await expect.poll(async () => !!(await pick()).value).toBe(true);
+      const old = (await pick()).value!;
+      const current = (await pick()).value!;
+      expect((await save(old)).error).toContain("expired");
+      expect((await save(current)).error).toBeFalsy();
+      await expect(page.getByRole("region", { name: "File transfer" })).toContainText(
+        "picture.png",
+      );
+      await button(page, "Cancel transfer").click();
+      expect((await save(current)).error).toContain("expired");
+      expect(site.events.filter((e) => e === "picture")).toHaveLength(1);
+    },
+  );
+}
+
 test("streamed select works while an image is still loading", async ({ workspace, site }) => {
   const d = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
   await d.keyboard.press("Control+t");
@@ -294,11 +434,20 @@ for (const kind of [
       await d.getByRole("tab", { name: "Child", exact: true }).click();
       await expect(d.getByLabel("Browser address")).toHaveValue(site.url + "child");
       await click(d, 240);
-      await expect(d.getByText(/Downloads are blocked/)).toBeVisible();
+      await expect(button(d, "Save as")).toBeVisible();
+      await button(d, "Cancel transfer").click();
     } else if (kind === "file" || kind === "hidden file") {
       await click(d, kind === "file" ? 176 : 304);
-      await expect(d.getByText(/File uploads/)).toBeVisible();
-      await expect(button(d, "Open in external browser")).toBeVisible();
+      const upload = d.getByRole("region", { name: "File transfer" });
+      await expect(upload).toContainText(new URL(site.url).origin);
+      await upload.locator('input[type="file"]').setInputFiles({
+        name: "sample.png",
+        mimeType: "image/png",
+        buffer: Buffer.from([137, 80, 78, 71]),
+      });
+      expect(site.events.some((e) => e.startsWith("file="))).toBe(false);
+      await button(d, "Upload file").click();
+      await expect.poll(() => site.events).toContain("file=4");
     } else if (kind === "copy") {
       const writes = await d.evaluateHandle(() => {
         const values: string[] = [];

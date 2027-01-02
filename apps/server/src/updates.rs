@@ -324,7 +324,14 @@ impl Updates {
                 }
             })
             .collect();
-        let mut detail = bounded_detail(tool_detail(call, true)).0;
+        let review_denial = (call.status == acp::ToolCallStatus::Failed)
+            .then(|| call.raw_output.as_ref().and_then(review_reason))
+            .flatten();
+        let mut detail = if review_denial.is_some() {
+            String::new()
+        } else {
+            bounded_detail(tool_detail(call, true)).0
+        };
         for item in &call.content {
             if let acp::ToolCallContent::Terminal(t) = item
                 && let Some(text) = self.terminals.get(&t.terminal_id.to_string())
@@ -334,6 +341,7 @@ impl Updates {
             }
         }
         ServerMessage::Tool {
+            review_denial,
             changed_paths: call
                 .content
                 .iter()
@@ -818,6 +826,40 @@ fn detail(call: &acp::ToolCall) -> String {
 
 const MAX_DETAIL_BYTES: usize = 32 * 1024;
 
+// ACP does not standardize denials. Only classify explicit adapter evidence,
+// never a match in command output, a prompt, a tool title or an exit status.
+pub(crate) fn review_reason(output: &serde_json::Value) -> Option<String> {
+    let reason = if (output["hook_event_name"] == "PermissionDenied"
+        && output["permission_mode"] == "auto")
+        || (output["source"] == "guardian" && output["decision"] == "denied")
+    {
+        &output["reason"]
+    } else if output["error"] == "automatic approval review denied the action" {
+        &serde_json::Value::Null
+    } else {
+        return None;
+    };
+    // Reasons can quote arguments, paths and credentials. Publish only
+    // recognized explanations. The adapter's original object stays private.
+    let text = match reason
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .trim_end_matches('.')
+    {
+        "Outside the project" | "Outside the workspace" => {
+            "The action reaches outside the project."
+        }
+        "Destructive action" | "May delete files" => "The action may delete files.",
+        "Network access" | "Network access denied" => "The action requires network access.",
+        s if s.starts_with("Auto mode could not evaluate this action") => {
+            "Automatic review could not evaluate the action."
+        }
+        _ => "The agent declined this action during automatic review.",
+    };
+    Some(text.into())
+}
+
 fn tool_detail(call: &acp::ToolCall, display: bool) -> String {
     let mut patches = Vec::new();
     let mut parts = Vec::new();
@@ -871,6 +913,7 @@ fn tool_detail(call: &acp::ToolCall, display: bool) -> String {
     }
     if call.content.is_empty()
         && let Some(output) = &call.raw_output
+        && review_reason(output).is_none()
     {
         parts.push(output.to_string());
     }
@@ -1014,6 +1057,34 @@ pub(super) fn config_options(options: Vec<acp::SessionConfigOption>) -> Vec<Conf
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn review_payload_is_private_even_before_the_final_status() {
+        let mut updates = Updates::default();
+        let start=serde_json::from_value(json!({"sessionUpdate":"tool_call","toolCallId":"one","title":"Update","kind":"execute","status":"in_progress","rawOutput":{"source":"guardian","decision":"denied","reason":"private"}})).unwrap();
+        let Some(ServerMessage::Tool {
+            review_denial,
+            detail,
+            ..
+        }) = updates.message(start)
+        else {
+            panic!()
+        };
+        assert_eq!(review_denial, None);
+        assert!(!detail.contains("private"));
+        let end = serde_json::from_value(
+            json!({"sessionUpdate":"tool_call_update","toolCallId":"one","status":"failed"}),
+        )
+        .unwrap();
+        let Some(ServerMessage::Tool {
+            review_denial: Some(reason),
+            detail,
+            ..
+        }) = updates.message(end)
+        else {
+            panic!()
+        };
+        assert!(!reason.contains("private") && detail.is_empty());
+    }
     #[test]
     fn a_small_patch_does_not_hide_oversized_permission_input() {
         let call: acp::ToolCall = serde_json::from_value(json!({

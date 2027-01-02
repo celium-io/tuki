@@ -295,6 +295,9 @@ pub enum WorkspaceCommand {
     RevokeProjectGrant {
         id: String,
     },
+    ManageMcp {
+        action: McpAction,
+    },
     AnswerSite {
         thread_id: String,
         request_id: String,

@@ -336,22 +336,42 @@ impl Browser {
                 .and_then(|v| v["value"].as_str())
                 .unwrap_or("")
                 .trim()
-                .to_ascii_lowercase()
+                .to_owned()
         };
         let request = params["requestId"].clone();
         let url = params["request"]["url"]
             .as_str()
             .unwrap_or_default()
             .to_owned();
+        let attachment = header("content-disposition")
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .eq_ignore_ascii_case("attachment");
+        if main
+            && params["responseStatusCode"] == 200
+            && attachment
+            && self.offer_download(
+                cdp,
+                session,
+                params,
+                &url,
+                &header("content-disposition"),
+                &header("content-length"),
+            )
+        {
+            return;
+        }
         if !main
             || params["responseStatusCode"] != 200
-            || header("content-type")
+            || !header("content-type")
                 .split(';')
                 .next()
                 .unwrap_or_default()
                 .trim()
-                != "application/pdf"
-            || header("content-disposition").starts_with("attachment")
+                .eq_ignore_ascii_case("application/pdf")
+            || attachment
             || web_url(&url).is_none()
         {
             cdp.send(

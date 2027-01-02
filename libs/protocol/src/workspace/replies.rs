@@ -250,6 +250,7 @@ workspace_replies! {
     Repository: RepositoryReply,
     Terminal: Option<String>,
     DevelopmentServers: Vec<DevelopmentServer>,
+    ManageMcp: McpInventory,
     Imported: bool,
     ;
     // These handlers project or redact existing JSON records.

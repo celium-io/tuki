@@ -119,6 +119,7 @@ async fn handle(
                 loop {
                     if browser.tabs().tabs.get(&tab).is_none_or(|item| {
                         item.pending_dialog.is_some()
+                            || item.transfer.is_some()
                             || item.challenge.is_some()
                             || item.popup_loading
                             || (browser.kind() == super::BrowserHost::Desktop
@@ -238,6 +239,11 @@ async fn run(
     use BrowserCommand::*;
     let none = |result: Result<(), String>| result.map(|()| None);
     match command {
+        PictureAt { id, x, y } => browser.picture_at(&id, x, y, viewer_id).await,
+        SavePicture { id, picture } => {
+            none(browser.save_picture(&id, &picture, viewer, viewer_id).await)
+        }
+        Transfer { id, ticket, action } => browser.transfer(&id, &ticket, viewer, action).await,
         NativeViewer { key } => {
             if browser.kind() != super::BrowserHost::Desktop || key.len() != 36 {
                 return Err("Native browser unavailable.".into());

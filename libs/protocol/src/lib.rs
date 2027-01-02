@@ -405,6 +405,8 @@ pub enum ServerMessage {
     RewindComplete,
     #[ts(optional_fields)]
     Work {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review_denial: Option<String>,
         // Used only while aggregating this turn. Never add raw paths to viewer data.
         #[serde(skip)]
         #[ts(skip)]
@@ -644,6 +646,8 @@ pub enum ServerMessage {
     /// Replace any previous progress for this tool call.
     #[ts(optional_fields)]
     Tool {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review_denial: Option<String>,
         // Used only while aggregating this turn. Never add raw paths to viewer data.
         #[serde(skip)]
         #[ts(skip)]
@@ -709,7 +713,7 @@ pub enum ServerMessage {
         message: String,
         #[serde(default)]
         kind: FailureKind,
-        /// The agent's error code. Its own wording can hold private data.
+        // The agent's error code. Its own wording can hold private data.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         code: Option<i32>,
@@ -924,6 +928,43 @@ pub enum BlockedTransfer {
     Upload { id: String },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum DownloadStatus {
+    Saving,
+    Saved,
+    Cancelled,
+    Failed,
+    Unmarked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserDownload {
+    pub id: String,
+    pub name: String,
+    pub status: DownloadStatus,
+    #[ts(type = "number")]
+    pub received: u64,
+    #[ts(type = "number")]
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum TransferAction {
+    Read { offset: u32 },
+    Upload { name: String, data: String },
+    Cancel,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum TransferOffer {
+    Download { name: String, total: u32 },
+    Upload,
+}
+
 /// One browser tab as clients display it.
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1019,6 +1060,21 @@ pub enum KeyAction {
 )]
 #[ts(optional_fields)]
 pub enum BrowserCommand {
+    /// Returns a short-lived, viewer-bound reference to a visible image.
+    PictureAt {
+        id: String,
+        x: f64,
+        y: f64,
+    },
+    SavePicture {
+        id: String,
+        picture: String,
+    },
+    Transfer {
+        id: String,
+        ticket: String,
+        action: TransferAction,
+    },
     SetDiagnostics {
         id: String,
         enabled: bool,
@@ -1231,6 +1287,12 @@ pub struct BrowserElement {
 )]
 #[ts(optional_fields)]
 pub enum BrowserEvent {
+    Transfer {
+        tab: String,
+        ticket: String,
+        origin: String,
+        offer: TransferOffer,
+    },
     Popup {
         opener: String,
         tab: String,

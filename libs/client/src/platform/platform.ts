@@ -194,6 +194,9 @@ export interface Platform {
     ): () => void;
     endpoint(): Promise<string>;
     nativeKey?(): Promise<string>;
+    downloads?(): Promise<import("@tuki/protocol").BrowserDownload[]>;
+    onDownloads?(update: (rows: import("@tuki/protocol").BrowserDownload[]) => void): () => void;
+    download?(id: string, action: "cancel" | "reveal"): Promise<void>;
     layout?(id: string, bounds: BrowserBounds | null): Promise<void>;
     onShortcut?(callback: (action: BrowserShortcut) => void): () => void;
   };

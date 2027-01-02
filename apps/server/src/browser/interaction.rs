@@ -136,7 +136,7 @@ impl Browser {
         }
     }
 
-    async fn world(&self, cdp: &Cdp, session: &str, id: &str) -> Result<i64, String> {
+    pub(super) async fn world(&self, cdp: &Cdp, session: &str, id: &str) -> Result<i64, String> {
         let (world, frame) = {
             let tabs = self.tabs();
             let tab = tabs.tabs.get(id).ok_or("This tab has been closed.")?;

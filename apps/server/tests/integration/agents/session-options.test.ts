@@ -1,5 +1,9 @@
 import type { WorkspaceCommand, SessionPreview, ThreadAction } from "@tuki/protocol";
 import { test } from "node:test";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import {
   existsSync,
@@ -1429,6 +1433,107 @@ test("MCP errors identify the entry without exposing its values or saving a part
 });
 
 for (const version of ["v1", "v2"]) {
+  test(
+    version + " connects managed MCP and isolates credentials and project overrides",
+    async (t) => {
+      const { threadId, act, trace, root, options, command } = await prepare(version + "-mcplists");
+      await act({
+        type: "setSetup",
+        target: command.target,
+        setup: { instructions: "", replace: false, directories: [] },
+      });
+      const project = primary.views[0].projectFolders.find((f) => f.root === root)?.id;
+      assert.ok(project);
+      const secret = process.platform === "win32" ? randomUUID() : null;
+      let authenticated = false;
+      let redirect = false;
+      const endpoint = createServer((req, res) => {
+        authenticated = req.headers.authorization === (secret ? "Bearer " + secret : undefined);
+        req.resume();
+        if (redirect) {
+          res.writeHead(302, { Location: "/redirect" });
+          res.end();
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              protocolVersion: "2025-11-25",
+              capabilities: {},
+              serverInfo: { name: "example", version: "1" },
+            },
+          }),
+        );
+      });
+      endpoint.listen(0, "127.0.0.1");
+      await once(endpoint, "listening");
+      t.after(() => {
+        endpoint.close();
+        endpoint.closeAllConnections();
+      });
+      const url = "http://127.0.0.1:" + (endpoint.address() as AddressInfo).port + "/mcp";
+      const manage = (action: Extract<WorkspaceCommand, { type: "manageMcp" }>["action"]) =>
+        request({ type: "manageMcp", action });
+      await assert.rejects(
+        manage({ type: "add", name: "trail", url: url + "?private=1", project: null, secret }),
+        /without credentials/,
+      );
+      const { servers } = await manage({ type: "add", name: "trails", url, project: null, secret });
+      const id = servers[0]!.id;
+      try {
+        assert.equal(servers[0]!.credential, !!secret);
+        assert.equal((await manage({ type: "test", id })).tested, true);
+        assert.ok(authenticated);
+        redirect = true;
+        await assert.rejects(manage({ type: "test", id }), /initialization/);
+        await act({ type: "connect" });
+        await t.waitFor(() => assert.equal(requiredChat(primary, threadId).status, "ready"), {
+          timeout: 15000,
+        });
+        const sent = trace()
+          .find((c) => c.method === "session/new")
+          .servers.find((s: { name: string }) => s.name === "trails");
+        assert.equal(sent.type, "http");
+        if (secret) assert.equal(sent.headerCount, 1);
+        const disabled = await manage({ type: "setEnabled", id, project, enabled: false });
+        assert.ok(disabled.reconnect.includes(threadId));
+        assert.equal(disabled.servers[0]!.enabled, true);
+        assert.equal(disabled.servers[0]!.overrides[project], false);
+        if (secret) {
+          assert.ok(!JSON.stringify([primary.views, disabled, trace()]).includes(secret));
+          for (const ext of ["", "-wal"]) {
+            const db = join(options.dataDir, "tuki.sqlite3" + ext);
+            if (existsSync(db)) assert.ok(!readFileSync(db).includes(secret));
+          }
+          // Fail the second write after credential deletion, then prove
+          // the disabled reference survives and Remove can finish safely.
+          const db = new DatabaseSync(join(options.dataDir, "tuki.sqlite3"));
+          try {
+            db.exec(`CREATE TRIGGER reject_removal BEFORE INSERT ON preferences
+              WHEN json_array_length(NEW.data, '$.managedMcp')=0
+              BEGIN SELECT RAISE(ABORT,'test removal failure'); END;`);
+            await assert.rejects(manage({ type: "remove", id }));
+            const pending = (await manage({ type: "list" })).servers[0]!;
+            assert.equal(pending.removing, true);
+            assert.equal(pending.enabled, false);
+            await assert.rejects(
+              manage({ type: "setEnabled", id, project, enabled: true }),
+              /changed/,
+            );
+          } finally {
+            db.exec("DROP TRIGGER IF EXISTS reject_removal");
+            db.close();
+          }
+        }
+      } finally {
+        await manage({ type: "remove", id });
+      }
+      await assert.rejects(manage({ type: "remove", id }), /changed/);
+    },
+  );
   test(version + " accepts the HTTP placeholder and omitted stdio lists", async (t) => {
     const { threadId, command, act, root, trace } = await prepare(version + "-mcplists");
     const docs = {

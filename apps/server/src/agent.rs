@@ -180,6 +180,7 @@ pub(super) struct Launch {
     pub idle_settings: Option<Vec<tuki_protocol::ConfigOption>>,
     pub resume: Option<String>,
     pub mcp: Option<(String, String)>,
+    pub managed_mcp: Vec<acp::McpServerHttp>,
 }
 
 impl Setup {
@@ -676,6 +677,7 @@ mod tests {
             session_settings(
                 Some(r#"[{"name":"x","type":"http","url":"https://example.org"}]"#),
                 None,
+                vec![],
                 &caps
             )
             .is_err()
@@ -684,6 +686,7 @@ mod tests {
             session_settings(
                 Some(r#"[{"name":"tuki","command":"example"}]"#),
                 None,
+                vec![],
                 &caps
             )
             .is_err()
@@ -693,6 +696,7 @@ mod tests {
             session_settings(
                 None,
                 Some(r#"[{"configId":"mode","value":"bypassPermissions"}]"#),
+                vec![],
                 &caps
             )
             .is_err()

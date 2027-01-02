@@ -51,6 +51,10 @@ Check the count. **Skip 1 and send** omits an optional answer. **Decline** skips
 
 **Allow once** doesn’t enable [workspace tools](/agents/tools). Changing access won’t retry a blocked request.
 
+If a turn ends at **Blocked by automatic review**, the thread needs attention. Expand for the reason. **Ask again** drafts a follow-up. Review it before sending. This never approves or reruns the action.
+
+<GuideShot src="/images/review-denial.png" width={800} height={123} alt="Automatic review blocked removing old garden notes because the action may delete files. Ask again is available." caption="Ask again leaves the message in your draft." />
+
 Grant access only to trusted agents. They can read other chats in the folder, start tasks, change shared settings and [schedule work](/guides/scheduled-tasks) when enabled.
 
 Check the thread name. In its sidebar, choose **Thread details → Agent access → Workspace tools** for everyone viewing it.

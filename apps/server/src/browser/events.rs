@@ -99,6 +99,7 @@ impl Browser {
                     }
                     tab.frame = frame["id"].as_str().map(str::to_owned);
                     tab.blocked_transfer = None;
+                    tab.transfer = None;
                     tab.world = None;
                     tab.dialog = None;
                     tab.pending_dialog = None;
@@ -283,6 +284,12 @@ impl Browser {
                 });
             }
             "Tuki.download" | "Browser.downloadWillBegin" | "Page.fileChooserOpened" => {
+                if event.method == "Page.fileChooserOpened"
+                    && let Some(session) = session
+                    && self.offer_upload(cdp, session, params)
+                {
+                    return;
+                }
                 let mut tabs = self.tabs();
                 if let Some(tab) = tabs.tabs.values_mut().find(|tab| match session {
                     Some(id) => tab.session == id,

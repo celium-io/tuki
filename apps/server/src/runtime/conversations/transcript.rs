@@ -243,6 +243,9 @@ impl Thread {
                 });
                 if let Some(i) = matched {
                     if !importing && m["contentChanged"] != false {
+                        if role == "agent" && self.chat.status == ThreadStatus::Working {
+                            self.last_action_denied = false;
+                        }
                         self.profile.observe(&m, self.entries[i].position);
                     }
                     let side_prompt =
@@ -384,6 +387,20 @@ impl Thread {
             return;
         }
         if !importing && (kind != "snapshot" || m["contentChanged"] != false) {
+            // A status update replaces a row in place, possibly before newer
+            // progress text. The final action follows event order.
+            if self.chat.status == ThreadStatus::Working
+                && (m["owner"].is_null() || m["owner"] == self.meta.fields["sessionId"])
+            {
+                match m["type"].as_str() {
+                    Some("tool" | "work") => {
+                        self.last_action_denied =
+                            m["status"] == "failed" && m["reviewDenial"].is_string()
+                    }
+                    Some("agent" | "plan" | "visual") => self.last_action_denied = false,
+                    _ => {}
+                }
+            }
             let position = index.map_or_else(|| self.next_position(), |i| self.entries[i].position);
             if let Some(event) = event {
                 self.profile
@@ -439,14 +456,19 @@ impl Thread {
                     }
                 }
                 "work" => {
-                    for field in ["terminalId", "toolKind"] {
+                    for field in ["terminalId", "toolKind", "reviewDenial"] {
                         if m.get(field).is_none() {
                             e.as_object_mut().unwrap().remove(field);
                         }
                     }
                     merge(e, &m)
                 }
-                "tool" | "plan" | "subagent" => merge(e, &m),
+                "tool" | "plan" | "subagent" => {
+                    if kind == "tool" && m.get("reviewDenial").is_none() {
+                        e.as_object_mut().unwrap().remove("reviewDenial");
+                    }
+                    merge(e, &m)
+                }
                 _ => append_text(&mut e["text"], &m["text"], masked_remaining),
             }
             self.dirty.push(i)

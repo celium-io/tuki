@@ -4359,6 +4359,7 @@ dependencies = [
  "socket2",
  "strip-ansi-escapes",
  "sysinfo",
+ "tempfile",
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tracing",

@@ -426,7 +426,7 @@ pub(super) async fn session(
                     _ => break,
                 };
                 let Ok(mut req) = serde_json::from_str::<Value>(&text) else { break };
-                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "generateWorkflowKey" | "registerPush" | "webPush" | "hosts"))
+                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "manageMcp" | "generateWorkflowKey" | "registerPush" | "webPush" | "hosts"))
                     || (req["command"]["type"] == "terminal" && req["command"]["command"]["type"] == "resume");
                 let private_edit = req["command"]["type"] == "saveProjectContext";
                 let private_review = req["command"]["type"] == "reviewDiff";

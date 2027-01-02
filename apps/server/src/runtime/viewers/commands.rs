@@ -707,6 +707,10 @@ impl Hub {
                 }
                 self.publish_change()
             }
+            Cmd::ManageMcp { action } => {
+                v.require_local_review()?;
+                Reply::ManageMcp(self.manage_mcp(action).await?)
+            }
             Cmd::RevokeProjectGrant { id } => {
                 v.require_local_review()?;
                 let mut d = self.data.lock().await;

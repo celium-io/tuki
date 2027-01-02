@@ -10,7 +10,8 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { websiteDialogs } from "./browser-dialogs";
 import { mainFrameHandler } from "./main-frame";
-import { session, type WebContentsView, type BrowserWindow } from "electron";
+import { session, shell, type WebContentsView, type BrowserWindow } from "electron";
+import { browserDownloads } from "./browser-downloads";
 import { z } from "zod";
 import { webUrl } from "@tuki/client/shared/browser";
 
@@ -65,6 +66,7 @@ const bounds = pageSlot.extend({ zoom: z.number().min(0.25).max(2) }).nullable()
 
 interface Tab {
   view: WebContentsView;
+  downloadGesture?: number;
   html?: string;
   dialogs?: ReturnType<typeof websiteDialogs>;
   popupReady?: boolean;
@@ -72,9 +74,9 @@ interface Tab {
   popupLogin?: { id: string; start: () => void; reply: (user?: string, secret?: string) => void };
 }
 
-function privateSession(blocked?: (source: Electron.WebContents) => void) {
+function privateSession(offer?: Parameters<typeof restrictSession>[1]) {
   const partition = session.fromPartition(randomUUID(), { cache: false });
-  restrictSession(partition, blocked);
+  restrictSession(partition, offer);
   return partition;
 }
 
@@ -83,6 +85,16 @@ export function installBrowserHost(win: BrowserWindow, shortcuts: PageShortcuts)
   const nativeKey = randomUUID();
   const handle = mainFrameHandler(host);
   handle("browser:native", () => nativeKey);
+  const downloads = browserDownloads(
+    (rows) => {
+      if (!host.isDestroyed()) host.send("tuki:browser:downloads", rows);
+    },
+    (path) => shell.showItemInFolder(path),
+  );
+  handle("browser:downloads", () => downloads.list());
+  handle("browser:download", (_event, id: unknown, action: unknown) =>
+    downloads.action(z.uuid().parse(id), z.enum(["cancel", "reveal"]).parse(action)),
+  );
   const tabs = new Map<string, Tab>();
   const contexts = new Map<string, Electron.Session>();
   const offline = privateSession();
@@ -108,9 +120,23 @@ export function installBrowserHost(win: BrowserWindow, shortcuts: PageShortcuts)
   function webSession(context: string) {
     let partition = contexts.get(context);
     if (!partition) {
-      partition = privateSession((source) => {
-        for (const [id, tab] of tabs)
-          if (tab.view.webContents === source) emit("Tuki.download", {}, id);
+      partition = privateSession((source, item) => {
+        for (const [id, tab] of tabs) {
+          if (tab.view.webContents !== source) continue;
+          const gesture = tab.downloadGesture;
+          tab.downloadGesture = undefined;
+          if (
+            context === "personal" &&
+            shown === id &&
+            gesture &&
+            Date.now() - gesture <= 1500 &&
+            downloads.accept(item)
+          )
+            return true;
+          emit("Tuki.download", {}, id);
+          break;
+        }
+        return false;
       });
       contexts.set(context, partition);
     }
@@ -128,7 +154,10 @@ export function installBrowserHost(win: BrowserWindow, shortcuts: PageShortcuts)
       child,
       preload: preview ? undefined : join(__dirname, "../preload/browser-dialogs.js"),
       gesture() {
-        if (shown === id) emit("Tuki.gesture", {}, id);
+        if (shown === id) {
+          tab.downloadGesture = Date.now();
+          emit("Tuki.gesture", {}, id);
+        }
       },
       // A native popup can issue its first request before the debugger attaches.
       canOpen: () => !preview && !context.startsWith("agent:") && tabs.size < 24,
@@ -192,6 +221,9 @@ export function installBrowserHost(win: BrowserWindow, shortcuts: PageShortcuts)
     if (!preview)
       tab.dialogs = websiteDialogs(contents, (params) => emit("Tuki.dialog", params, id));
     tabs.set(id, tab);
+    contents.on("did-navigate", () => {
+      tab.downloadGesture = undefined;
+    });
     if (preview) contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
 
     contents.on("will-frame-navigate", (event) => {
@@ -414,12 +446,15 @@ export function installBrowserHost(win: BrowserWindow, shortcuts: PageShortcuts)
       };
     },
     dispose() {
+      downloads.dispose();
       socket?.close();
       socket = undefined;
       closeAll();
       if (!host.isDestroyed()) {
         host.ipc.removeHandler("browser:layout");
         host.ipc.removeHandler("browser:native");
+        host.ipc.removeHandler("browser:downloads");
+        host.ipc.removeHandler("browser:download");
       }
       offline.protocol.unhandle(PREVIEW_SCHEME);
     },

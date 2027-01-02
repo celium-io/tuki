@@ -806,8 +806,12 @@ async fn drive(
       "mcpCapabilities":{"http":mcp.is_some_and(|m|m.http.is_some())},
       "sessionCapabilities":{"options":caps.options.as_ref().map(|_|serde_json::json!({}))}
     }))?;
-    let (servers, settings) =
-        super::session_settings(setup.servers.as_deref(), setup.initial.as_deref(), &gates)?;
+    let (servers, settings) = super::session_settings(
+        setup.servers.as_deref(),
+        setup.initial.as_deref(),
+        launch.managed_mcp,
+        &gates,
+    )?;
     let mut servers = servers
         .into_iter()
         .enumerate()

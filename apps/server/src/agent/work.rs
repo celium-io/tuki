@@ -9,6 +9,7 @@ use tuki_protocol::{PromptImage, ServerMessage as Msg};
 const LIMIT: usize = 2 * 1024 * 1024;
 #[derive(Default)]
 struct Item {
+    review_denial: Option<String>,
     last_metadata: Option<tuki_protocol::MetadataPatch>,
     granted: Option<std::time::Instant>,
     terminal_id: Option<String>,
@@ -58,6 +59,14 @@ pub(super) fn diff_text(d: &v::Diff) -> String {
 impl Item {
     fn update_raw_output(&mut self, update: &v::ToolCallUpdate) {
         if !update.raw_output.is_undefined() {
+            self.review_denial = update
+                .raw_output
+                .value()
+                .and_then(crate::updates::review_reason);
+            if self.review_denial.is_some() {
+                self.detail.clear();
+                return;
+            }
             self.detail = update
                 .raw_output
                 .value()
@@ -425,7 +434,12 @@ impl Work {
         if status == "exited" && !item.detail.is_empty() {
             status.clone_from(&item.detail);
         }
+        let review_denial = item.review_denial.clone().filter(|_| status == "failed");
+        if review_denial.is_some() {
+            text.clear();
+        }
         Ok(Msg::Work {
+            review_denial,
             changed_paths: item.changed_paths.clone(),
             terminal_id: if item.multiple_terminals {
                 None
@@ -473,6 +487,37 @@ mod tests {
         fields["sessionUpdate"] = json!("tool_call_update");
         fields["toolCallId"] = json!("one");
         serde_json::from_value(fields).unwrap()
+    }
+
+    #[test]
+    fn failed_automatic_review_publishes_only_the_explanation() {
+        let mut work = Work::default();
+        let failed = tool_patch(
+            json!({"status":"failed","rawOutput":{"source":"guardian","decision":"denied","reason":"May delete files","body":"private"}}),
+        );
+        let Msg::Work {
+            review_denial,
+            text,
+            ..
+        } = work.update("root".into(), failed, true).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(
+            review_denial.as_deref(),
+            Some("The action may delete files.")
+        );
+        assert!(text.is_empty());
+        let error = tool_patch(
+            json!({"status":"failed","rawOutput":{"stderr":"automatic approval review denied the action"}}),
+        );
+        assert!(matches!(
+            work.update("root".into(), error, true).unwrap(),
+            Msg::Work {
+                review_denial: None,
+                ..
+            }
+        ));
     }
 
     #[test]

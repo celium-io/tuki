@@ -51,7 +51,8 @@ import {
 import { useChats, useChatActions } from "./store";
 import { useFolder } from "./state";
 import { useSwitcher } from "../host/HostSwitcher";
-import { useHost } from "../host/host";
+import { requestThread, useHost } from "../host/host";
+import { useReply } from "./useReply";
 import { useProviderName } from "../agents/agents";
 import { steps, type Step } from "./planComments";
 
@@ -314,6 +315,52 @@ function AgentReport({ text, onFile }: { text: string; onFile?: (path: string) =
   );
 }
 
+function DeniedAction({ entry }: { entry: Extract<Entry, { type: "tool" | "work" }> }) {
+  const host = useHost();
+  const { send, notice, disabled } = useReply();
+  const available = useChats(
+    (s) =>
+      !!s.threads[entry.threadId] &&
+      !s.threads[entry.threadId]?.archived &&
+      s.threads[entry.threadId]?.draftGeneration !== undefined,
+  );
+  const [added, setAdded] = useState(false);
+  async function prepare() {
+    await host.platform.remote.syncDraft(entry.threadId);
+    const thread = host.chats.getState().threads[entry.threadId];
+    if (!thread || thread.archived || thread.draftGeneration === undefined)
+      throw new Error("Return to the original thread.");
+    await requestThread(host, thread, {
+      type: "insertDraftText",
+      insertion: { draft: thread.draft, at: thread.draft.length },
+      draftGeneration: thread.draftGeneration,
+      draftFiles: thread.draftFiles ?? [],
+      text:
+        (thread.draft ? "\n" : "") +
+        "Please review the blocked action " +
+        JSON.stringify(entry.title) +
+        " and ask me before trying it again.",
+    });
+    setAdded(true);
+  }
+  return (
+    <>
+      <p>{entry.reviewDenial}</p>
+      {available && !added && (
+        <button className="soft-btn" disabled={disabled} onClick={() => void send(prepare)}>
+          Ask again
+        </button>
+      )}
+      {available && (
+        <small role="status">
+          {notice ||
+            (added ? "Added to draft." : "Review the follow-up in your draft before sending.")}
+        </small>
+      )}
+    </>
+  );
+}
+
 export function ToolCall({
   entry,
   linked,
@@ -331,6 +378,7 @@ export function ToolCall({
     entry.type === "tool" ? "hosted" : entry.kind === "terminal" ? "terminal" : "tool",
   );
   const toolStatus = linked && linked.status !== "completed" ? linked.status : undefined;
+  const denied = linked?.reviewDenial ? linked : entry.reviewDenial ? entry : undefined;
   const outcome = commandOutcome(entry.status, entry.type === "work" && entry.kind === "terminal");
   const status =
     entry.status.replaceAll("_", " ") +
@@ -357,17 +405,22 @@ export function ToolCall({
         <span dir="auto" className="tool-title" title={entry.title}>
           {title}
         </span>
-        {(outcome === "failed" || toolStatus === "failed") && (
-          <strong className="danger" aria-hidden="true">
-            Failed
-          </strong>
+        {denied ? (
+          <strong className="danger">Blocked by automatic review</strong>
+        ) : (
+          (outcome === "failed" || toolStatus === "failed") && (
+            <strong className="danger" aria-hidden="true">
+              Failed
+            </strong>
+          )
         )}
         {running && <Elapsed start={entry.time} />}
         <ChevronRight />
       </summary>
       {expanded && (
         <>
-          {entry.type === "work" && <small>{status}</small>}
+          {denied && <DeniedAction entry={denied} />}
+          {!denied && entry.type === "work" && <small>{status}</small>}
           {entry.type === "work" && entry.kind === "terminal" && (
             <ToolOutput text={entry.title} label="Command" />
           )}
@@ -389,7 +442,7 @@ export function ToolCall({
               <ToolOutput text={input} label="Input" />
             </details>
           )}
-          {!text && !job?.output && !entry.attachments?.length && !linked && (
+          {!denied && !text && !job?.output && !entry.attachments?.length && !linked && (
             <small>No additional output.</small>
           )}
           {linked?.attachments.map((file, i) => (

@@ -369,6 +369,45 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
+    if (
+      ["guardian denial", "classifier denial", "command error", "continued after denial"].includes(
+        text,
+      )
+    ) {
+      const toolCallId = "review-" + id;
+      update({
+        sessionUpdate: "tool_call",
+        toolCallId,
+        kind: "execute",
+        title: "Remove old garden notes",
+        status: "in_progress",
+      });
+      if (text === "classifier denial") say("Checking the project boundary.");
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId,
+        status: "failed",
+        rawOutput:
+          text === "command error"
+            ? { stderr: "automatic approval review denied the action" }
+            : text === "classifier denial"
+              ? {
+                  hook_event_name: "PermissionDenied",
+                  permission_mode: "auto",
+                  reason: "Outside the project",
+                  tool_input: { private: "private-review-input" },
+                }
+              : {
+                  source: "guardian",
+                  decision: "denied",
+                  reason: "May delete files",
+                  private: "private-review-input",
+                },
+      });
+      if (text === "continued after denial") say("Kept the originals.");
+      reply(id, { stopReason: "end_turn" });
+      continue;
+    }
     if (text.startsWith("Update garden notes ")) {
       update({
         sessionUpdate: "tool_call",
@@ -1187,6 +1226,25 @@ for await (const line of createInterface({ input: process.stdin })) {
       const marker = await read(2);
       if (original.isError || !current.isError || !marker.isError) throw new Error("Bad scope");
       say("Historical text: " + JSON.parse(toolText(original)).text);
+    } else if (text === "download trail") {
+      const snapshot = await tools.callTool({
+        name: "preview_snapshot",
+        arguments: { tabId: reviewedTab },
+      });
+      const ref = JSON.parse(toolText(snapshot)).controls[0].ref;
+      const save = (path?: string) =>
+        tools.callTool({
+          name: "preview_action",
+          arguments: { tabId: reviewedTab, action: "download", ref, path },
+        });
+      const outside = await save("../outside");
+      assert.ok(outside.isError);
+      const result = await save();
+      say(
+        result.isError
+          ? toolText(result)
+          : "Saved trail " + JSON.parse(toolText(result)).result.file,
+      );
     } else if (text === "read reviewed site") {
       const result = await tools.callTool({
         name: "preview_snapshot",
