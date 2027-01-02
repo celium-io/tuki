@@ -9,11 +9,17 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   workspace,
 }) => {
   const desktop = await workspace.open(peer);
-  const shortcuts = desktop.locator(".shortcuts button");
+  const shortcuts = async (...features: string[]) => {
+    const buttons = desktop.locator(".shortcuts button");
+    const labels = ["Search", ...features, "New thread"];
+    await expect(buttons).toHaveCount(labels.length);
+    for (const [i, label] of labels.entries())
+      await expect(buttons.nth(i)).toHaveAttribute("aria-label", label);
+  };
   const prompt = desktop.getByRole("textbox", { name: "Message", exact: true });
   const command = (name: string) => desktop.getByRole("option", { name, exact: true });
   const feature = (name: string) => web.getByRole("switch", { name, exact: true });
-  await expect(shortcuts).toHaveText([/^New thread/, /^Search/]);
+  await shortcuts();
   await prompt.fill("Keep this draft");
   await desktop.keyboard.press("Control+k");
   await expect(desktop.getByRole("option", { name: /^Settings/ })).toBeAttached();
@@ -77,7 +83,7 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await feature("Contexts").tap();
   await expect(feature("Contexts")).toBeChecked();
   await expect(feature("Contexts")).toBeInViewport({ ratio: 1 });
-  await expect(shortcuts).toHaveText([/^New thread/, "Contexts", /^Search/]);
+  await shortcuts("Contexts");
   await expect(command("Thread profiler")).toHaveCount(0);
   await expect(command("Scheduled tasks")).toHaveCount(0);
   await expect(command("Workflows")).toHaveCount(0);
@@ -105,7 +111,7 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await desktop.keyboard.press("Escape");
   await expect(prompt).toHaveValue("Keep this draft");
   await desktop.reload();
-  await expect(shortcuts).toHaveText([/^New thread/, "Scheduled tasks", /^Search/]);
+  await shortcuts("Scheduled tasks");
   await desktop.getByRole("button", { name: "Scheduled tasks" }).click();
   await expect(desktop.getByText("Check links", { exact: true })).toBeVisible();
   await expect(desktop.getByText("Paused", { exact: true })).toBeVisible();
@@ -117,7 +123,7 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await web.getByRole("button", { name: "All settings" }).tap();
   await web.getByRole("button", { name: "Lab", exact: true }).click();
   await expectLabOff();
-  await expect(shortcuts).toHaveText([/^New thread/, /^Search/]);
+  await shortcuts();
   await expect(prompt).toHaveValue("Keep this draft");
 
   await desktop.keyboard.press("Control+k");
@@ -125,7 +131,7 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await expect(command("Apps")).toHaveCount(0);
   await feature("Apps").tap();
   await expect(feature("Apps")).toBeChecked();
-  await expect(shortcuts).toHaveText([/^New thread/, "Apps", /^Search/]);
+  await shortcuts("Apps");
   await command("Apps").click();
   const library = desktop.getByRole("heading", { name: "My apps" });
   await expect(library).toBeVisible();
@@ -137,7 +143,7 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await web.getByRole("button", { name: "Lab", exact: true }).click();
   await expectLabOff();
   await expect(library).toHaveCount(0);
-  await expect(shortcuts).toHaveText([/^New thread/, /^Search/]);
+  await shortcuts();
   await expect(prompt).toHaveValue("Keep this draft");
 });
 

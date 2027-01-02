@@ -285,23 +285,6 @@ export function ModelPicker({
                 {chat.modelError}
               </div>
             )}
-            {defer && (
-              <section className="next-model" aria-live="polite">
-                <strong>Next message</strong>
-                {chat.queue.length > 0
-                  ? "Already queued messages stay unchanged."
-                  : working && "The current turn stays unchanged."}
-                {next && model && (
-                  <button
-                    className="text-action"
-                    disabled={applying}
-                    onClick={() => stage(model.value)}
-                  >
-                    Reset
-                  </button>
-                )}
-              </section>
-            )}
             <ModelMenu
               providers={providers}
               provider={provider}
@@ -328,6 +311,7 @@ export function ModelPicker({
                   changing ||
                   (agent === provider ? chat.status !== "idle" : !canSwitch),
                 filter: [filter, setFilter],
+                onReset: next && model ? () => stage(model.value) : undefined,
                 onDone: () => {
                   returnToPrompt.current = true;
                   if (promptId) document.getElementById(promptId)?.focus({ preventScroll: true });

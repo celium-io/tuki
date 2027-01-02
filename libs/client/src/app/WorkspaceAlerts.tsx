@@ -20,7 +20,7 @@ export function WorkspaceAccess({ children }: { children: ReactNode }) {
         Copy any unsent text below, then open a fresh link from the computer running Tuki. Changes
         in this tab can no longer be saved.
       </p>
-      <div className="shortcuts">
+      <div className="viewer-edits">
         <ViewerEdits />
       </div>
       <RecoveredDrafts />

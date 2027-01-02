@@ -539,7 +539,21 @@ export const NextMessageModel = meta.story({
     const picker = within(
       await within(document.body).findByRole("dialog", { name: "Select model" }),
     );
-    await expect(picker.getByText("Next message")).toBeVisible();
+    await expect(picker.queryByText("Next message")).toBeNull();
+    await expect(picker.queryByText(/current turn stays unchanged/)).toBeNull();
+    const resetButton = picker.getByRole("button", { name: "Reset" });
+    const done = picker.getByRole("button", { name: "Done" });
+    const dialog = within(document.body).getByRole("dialog", { name: "Select model" });
+    dialog.style.maxWidth = "296px";
+    await expect(resetButton.getBoundingClientRect().top).toBe(done.getBoundingClientRect().top);
+    await expect(resetButton.getBoundingClientRect().right).toBeLessThanOrEqual(
+      done.getBoundingClientRect().left,
+    );
+    const sort = picker.getByRole("button", { name: "Sort by coding score" });
+    await expect(sort.getBoundingClientRect().right).toBeLessThanOrEqual(
+      picker.getByText("Effort").getBoundingClientRect().left,
+    );
+    dialog.style.removeProperty("max-width");
     await expect(picker.getByRole("option", { name: "Fern 2.1" })).toHaveAttribute(
       "aria-current",
       "true",
@@ -563,7 +577,7 @@ export const NextMessageModel = meta.story({
     });
     request.mockImplementationOnce(() => reset);
     try {
-      await userEvent.click(picker.getByRole("button", { name: "Reset" }));
+      await userEvent.click(resetButton);
       await expect(request).toHaveBeenLastCalledWith(
         threadCommand({
           type: "setNextModel",
@@ -618,8 +632,20 @@ export const NextMessageModel = meta.story({
     }));
     const publish = (nextModel?: Conversation["nextModel"]) =>
       useChats.setState({ chats: { demo: { ...chat, options, nextModel } } });
+    resetButton.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(request).toHaveBeenLastCalledWith(
+      threadCommand({
+        type: "setNextModel",
+        provider: "codex",
+        sessionId: "root",
+        selection: { model: "meadow" },
+      }),
+    );
     publish();
     await waitFor(() => expect(meadow).toHaveAttribute("aria-current", "true"));
+    await expect(picker.queryByRole("button", { name: "Reset" })).toBeNull();
+    await expect(done).toHaveFocus();
     const fern = picker.getByRole("option", { name: "Fern 2.1" });
     const river = picker.getByRole("option", { name: "River 3.0" });
     // Both choices are acknowledged. Only Fern's patch has arrived when
