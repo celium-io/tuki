@@ -84,6 +84,7 @@ test("signing out in a second viewer expires a pending login and its quota", asy
     input: { ...input, id: crypto.randomUUID() },
     operation: { type: "account", method: null, logout: true },
   });
+  assert.equal(logout.type, "account");
   assert.equal(logout.state, "unauthenticated");
   await assert.rejects(
     request({

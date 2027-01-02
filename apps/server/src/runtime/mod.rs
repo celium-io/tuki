@@ -180,10 +180,11 @@ impl Data {
             .as_object_mut()
             .and_then(|map| map.remove("limitOwner"))
             .filter(Value::is_string);
+        let signed_out = owner.as_ref().is_some_and(|id| id == "signed-out");
         let mut since = time;
         let changed = owner.as_ref().is_some_and(|id| {
             let last = self.last_owner(&provider);
-            let changed = id == "signed-out" || last.is_some_and(|a| a["limitOwner"] != *id);
+            let changed = signed_out || last.is_some_and(|a| a["limitOwner"] != *id);
             // Preserve parallel requests for the same owner. A switch, even within
             // the same millisecond, invalidates replies from the prior sign-in.
             if let Some(prior) = last.and_then(|a| a["ownerSince"].as_u64()) {
@@ -209,7 +210,7 @@ impl Data {
                 provider: key.0.clone(),
                 root: key.1.clone(),
                 account: account.clone(),
-                meters,
+                meters: meters.filter(|_| !signed_out),
                 changed,
             })
             .await?;
@@ -220,7 +221,7 @@ impl Data {
             for (id, thread) in &mut self.threads {
                 if thread.meta.provider == provider
                     && thread.live.is_some()
-                    && (source != Some(id.as_str()) || account["limitOwner"] == "signed-out")
+                    && (source != Some(id.as_str()) || signed_out)
                 {
                     thread.previous_account_generation = Some(thread.generation);
                 }

@@ -51,7 +51,7 @@ async fn limits_follow_sign_in_across_roots_without_exposing_account_data() -> R
         &store,
         "agent".into(),
         "one".into(),
-        json!({"limitOwner":"signed-out"}),
+        json!({"limitOwner":"signed-out","meters":[{"percent":77}]}),
         None,
     )
     .await?;
