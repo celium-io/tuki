@@ -490,12 +490,18 @@ function ConnectedWorkspace({
   const [recent, setRecent] = useState<string[]>([]);
   const [threadMenuOpen, setThreadMenuOpen] = useState(false);
   const [palette, setPalette] = useState<"commands" | "open" | "attach">();
+  const [inlineTarget, setInlineTarget] = useState<HTMLElement | null>(null);
   const searchCaller = useRef<HTMLElement | null>(null);
-  const showCommands = useCallback(() => {
-    searchCaller.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setPalette("commands");
+  const openSidebarSearch = useCallback((button: HTMLButtonElement) => {
+    searchCaller.current = button;
+    setInlineTarget(button.closest("aside"));
   }, []);
+  const showCommands = () => {
+    if (!inlineTarget)
+      searchCaller.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPalette("commands");
+  };
   const [selection, setSelection] = useState<Selection>();
   const [remoteThread, setRemoteThread] = useState<string>();
   const execution = useChats(
@@ -542,6 +548,7 @@ function ConnectedWorkspace({
   }, [selected, watching, other, disconnected]);
   useEffect(() => setRemoteThread(undefined), [selected, disconnected, canDispatch]);
   useEffect(() => {
+    setInlineTarget(null);
     setShowProjects(false);
   }, [selected, thread?.workspace, setShowProjects]);
   function find(id = selected) {
@@ -598,6 +605,9 @@ function ConnectedWorkspace({
     else setSide(which);
   };
   const openTab = () => void browser.open().catch(host.report);
+  useEffect(() => {
+    if (!showSidebar || page || (palette && palette !== "commands")) setInlineTarget(null);
+  }, [showSidebar, page, palette]);
   const mainVisible = !page && !view && !panel.only && !(compact && showSidebar);
   const visits = useThreadVisits(
     mainVisible,
@@ -961,7 +971,7 @@ function ConnectedWorkspace({
                 onOpenProject={openProject}
                 onNewProject={manageHost ? createProject : undefined}
                 onOpenBeside={openBeside}
-                onSearch={showCommands}
+                onSearch={openSidebarSearch}
                 onProjectSettings={manageHost ? openProjectSettings : undefined}
                 onPage={navigate}
                 onEdit={setSelection}
@@ -1282,10 +1292,17 @@ function ConnectedWorkspace({
           />
         )
       )}
-      {palette === "commands" && (
+      {(palette === "commands" || (inlineTarget && !palette)) && (
         <Palette
+          inline={palette ? null : inlineTarget}
+          onExpand={() => setPalette("commands")}
           onDismiss={() => {
+            if (inlineTarget && palette) {
+              setPalette(undefined);
+              return;
+            }
             const caller = searchCaller.current;
+            setInlineTarget(null);
             setPalette(undefined);
             requestAnimationFrame(() => {
               if (document.activeElement !== document.body) return;
@@ -1323,7 +1340,10 @@ function ConnectedWorkspace({
           onAction={(title) =>
             setRecent((previous) => [...previous.filter((item) => item !== title).slice(-4), title])
           }
-          close={() => setPalette(undefined)}
+          close={() => {
+            setPalette(undefined);
+            setInlineTarget(null);
+          }}
         />
       )}
       {palette && palette !== "commands" && (

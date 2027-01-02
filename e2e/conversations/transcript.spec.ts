@@ -757,8 +757,17 @@ test("project messages open the precise result in another thread", async ({
   }, target);
   await web.reload();
   await expect(web.getByRole("button", { name: "Open thread sidebar" })).toBeVisible();
-  for (const page of [desktop, web]) {
-    await page.keyboard.press("Control+k");
+  for (const [page, inline] of [
+    [desktop, false],
+    [web, false],
+    [desktop, true],
+  ] as const) {
+    if (inline) {
+      await page.keyboard.press("Control+n");
+      await expect(page.locator(".crumb strong")).toHaveText("New thread");
+      await page.locator(".shortcuts").getByRole("button", { name: "Search" }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    } else await page.keyboard.press("Control+k");
     await page.getByRole("button", { name: "Messages", exact: true }).click();
     const input = page.getByRole("combobox");
     await input.fill("Sample: Field log 10");

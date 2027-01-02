@@ -57,7 +57,35 @@ test("Windows header reserves native controls on the right as panels change", as
   await clearOfControls("Open thread sidebar");
   await expect(page.locator(".crumb strong")).toBeVisible();
   await button("Settings").click();
-  expect((await button(/^Back to chat/).boundingBox())!.y).toBeGreaterThanOrEqual(40);
+  const header = page.locator(".settings-header");
+  const nav = page.getByRole("navigation", { name: "Preferences" });
+  await expect(header).toBeVisible();
+  const sidebar = await nav.evaluate((el) => {
+    const { backgroundColor, borderRight } = getComputedStyle(el);
+    return { width: el.getBoundingClientRect().width, backgroundColor, borderRight };
+  });
+  expect(await header.boundingBox()).toMatchObject({ x: 0, y: 0, width: sidebar.width });
+  await expect(header).toHaveCSS("background-color", sidebar.backgroundColor);
+  await expect(header).toHaveCSS("border-right", sidebar.borderRight);
+  const caption = await page.locator(".settings-shell").evaluate((el) => {
+    const style = getComputedStyle(el, "::before");
+    return [style.getPropertyValue("app-region"), style.height];
+  });
+  expect(caption).toEqual(["drag", "40px"]);
+  const back = button(/^Back to chat/);
+  expect((await back.boundingBox())!.y).toBe(48);
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  await page.keyboard.press("Control+Equal");
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(720);
+  expect(await header.boundingBox()).toMatchObject({ x: 0, y: 0 });
+  expect((await search.boundingBox())!.y).toBeCloseTo(44, 0);
+  expect((await back.boundingBox())!.y).toBeGreaterThanOrEqual(40);
+  await search.click();
+  await page.keyboard.type("model");
+  await expect(page.getByRole("heading", { name: "Search results" })).toBeVisible();
+  await search.press("Escape");
+  await back.click();
+  await expect(button("Toggle sidebar")).toBeVisible();
 });
 
 test("macOS title bar leaves room for window controls across navigation changes", async ({
