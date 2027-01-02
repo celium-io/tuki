@@ -614,7 +614,12 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     // The first draft in checkContexts already prepared this session.
     const model = desktop.getByRole("button", { name: "Select model, Claude Code, Demo" });
     await expect(model).toBeVisible();
-    await expect(model).toHaveAttribute("title", /Account authenticated$/);
+    await expect(model).not.toHaveAttribute("title");
+    await model.click();
+    await expect(desktop.getByRole("dialog", { name: "Select model" })).toContainText(
+      "Account authenticated",
+    );
+    await desktop.keyboard.press("Escape");
     await web.route("https://models.dev/**", (route) => route.abort());
     await web.getByRole("button", { name: "Select model, Claude Code, Demo" }).click();
     await web.getByPlaceholder("Search models").fill("other");
@@ -743,7 +748,12 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await expect(fresh.locator(".center .message.user")).toHaveCount(3);
     const sideAgent = fresh.locator(".side-view").getByRole("button", { name: "Select model" });
     await expect(sideAgent).toHaveAccessibleName(/Claude Code/);
-    await expect(sideAgent).toHaveAttribute("title", /Account authenticated$/);
+    await expect(sideAgent).not.toHaveAttribute("title");
+    await sideAgent.click();
+    await expect(fresh.getByRole("dialog", { name: "Select model" })).toContainText(
+      "Account authenticated",
+    );
+    await fresh.keyboard.press("Escape");
     await fresh.setViewportSize({ width: 390, height: 780 });
     await expect(fresh.getByRole("textbox", { name: "Side message" })).toBeInViewport({
       ratio: 0.9,
