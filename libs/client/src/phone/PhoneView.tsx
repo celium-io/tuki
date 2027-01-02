@@ -819,7 +819,7 @@ const ThreadList = memo(function ThreadList({
     >
       {mode === "flat" && (
         <ThreadProject
-          icon={icon(t.workspace)}
+          icon={icon(primaryRoot(projectFolders, t.workspace))}
           scratch={foldersByRoot.get(t.workspace)?.kind === "scratch"}
         />
       )}

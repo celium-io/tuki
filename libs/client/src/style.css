@@ -923,9 +923,10 @@ kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 17px;
+  flex: none;
+  min-inline-size: 17px;
+  white-space: nowrap;
   font-size: 12px;
-  overflow: hidden;
 }
 .thread-name span {
   flex: 1;
