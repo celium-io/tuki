@@ -213,7 +213,7 @@ export function App() {
     };
   }, [home, notifications]);
   const workspace = (
-    <HostSwitcher>
+    <HostSwitcher sidePanels>
       <WorkspaceAccess>
         <ConnectedWorkspace terminalHost={terminalHost} showTerminal={setPanel} />
       </WorkspaceAccess>
@@ -996,6 +996,8 @@ function ConnectedWorkspace({
                 onOpenProject={openProject}
                 onNewProject={manageHost ? createProject : undefined}
                 onOpenBeside={openBeside}
+                onSideChat={panel.reopen}
+                activeSide={side}
                 onSearch={openSidebarSearch}
                 onProjectSettings={manageHost ? openProjectSettings : undefined}
                 onPage={navigate}

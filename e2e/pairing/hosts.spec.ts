@@ -642,6 +642,7 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await button(page, "Side chats").click();
       await page.getByRole("menuitem", { name: "New side chat" }).click();
       await expect.poll(() => watches.at(-1)).toEqual(expect.any(String));
+      await page.getByRole("textbox", { name: "Side message" }).fill("Check the return route");
       await button(phone, "Threads").click();
       await expect(phone.getByRole("region", { name: "studio · Control" })).toContainText(
         "Needs attention",
@@ -657,7 +658,12 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await expect(desktop.getByRole("menuitem", { name: "Rename thread" })).toBeVisible();
       await expect(desktop.getByRole("menuitem", { name: "Previous thread" })).toHaveCount(0);
       await desktop.keyboard.press("Escape");
-      await desktop.getByLabel("Active host").selectOption({ index: 0 });
+      const localChats = desktop.getByRole("group", { name: "Side chats for Local trail" });
+      await localChats.getByRole("button", { name: /Side chat/ }).click();
+      await expect(desktop.locator(".center .crumb strong")).toHaveText("Local trail");
+      await expect(desktop.getByRole("textbox", { name: "Side message" })).toHaveValue(
+        "Check the return route",
+      );
       await expect(local).toHaveValue("Stay on Desk");
       await desktop.keyboard.press("Control+Tab");
       await expect(desktop.locator(".crumb strong")).toHaveText("Local bridge");

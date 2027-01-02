@@ -43,11 +43,12 @@ export type ScheduleRow = Thread & { scheduleRuns?: Thread[] };
 export function scheduleRows(
   threads: Thread[],
   project: (root: string) => string = (root) => root,
+  separate?: (thread: Thread) => boolean,
 ) {
   const rows: ScheduleRow[] = [];
   const groups = new Map<string, Thread[]>();
   for (const t of threads) {
-    if (!t.scheduleId || needsAttention(t)) {
+    if (!t.scheduleId || needsAttention(t) || separate?.(t)) {
       rows.push(t);
       continue;
     }
