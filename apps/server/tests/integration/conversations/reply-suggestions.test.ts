@@ -1,4 +1,4 @@
-import { mkdtempDisposableSync, realpathSync } from "node:fs";
+import { mkdtempDisposableSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -68,6 +68,115 @@ async function sample(t: TestContext) {
     }) as const;
   return { id, act, command, row };
 }
+
+test("a reviewed suggestion confirms its chosen model and Auto before dispatch", async (t) => {
+  await restartAfter(0, {
+    dataDir: mkdtempSync(join(profileDir(), "suggestion-mode-")),
+    codexScript: "session-options.ts",
+    codexFlag: "v1-live-automatic",
+  });
+  t.after(() => restartAfter(0));
+  const { command } = await sample(t);
+  const launch = command({ provider: "codex", model: "plus" });
+  const log = join(launch.suggestion.root, "requests.jsonl");
+  const calls = () =>
+    readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((s) => JSON.parse(s))
+      .filter((r) => r.method !== "session/options");
+  const id = await primary.request(launch);
+  await t.waitFor(() => assert.ok(calls().some((r) => r.method === "session/prompt")), {
+    timeout: 15000,
+  });
+  assert.deepEqual(
+    calls().map((r) => [r.method, r.params?.configId, r.params?.value]),
+    [
+      ["session/new", undefined, undefined],
+      ["session/set_config_option", "model", "plus"],
+      ["session/set_config_option", "mode", "agent"],
+      ["session/prompt", undefined, undefined],
+    ],
+  );
+  await assert.rejects(primary.request(launch), /already created/i);
+  assert.equal(calls().length, 4);
+  assert.equal(
+    (await connect(id)).views[0].chat.options.find((o) => o.id === "mode")?.value,
+    "agent",
+  );
+  const prompts = () => calls().filter((r) => r.method === "session/prompt").length;
+  const missing = await primary.request(command({ provider: "codex", line: 4, model: "removed" }));
+  const viewer = await connect(missing);
+  const blocked = thread(viewer, missing);
+  await t.waitFor(() => assert.equal(latestChat(viewer, missing)?.paused, true), {
+    timeout: 15000,
+  });
+  const queue = (await connect(missing)).views[0].outbox;
+  await blocked.act({ type: "resumeQueue", revision: queue.queueRevision! });
+  assert.equal((await connect(missing)).views[0].chat.paused, true);
+  await blocked.act({ type: "removeQueued", id: queue.queue[0]!.id });
+  await t.waitFor(() =>
+    assert.equal(latestChat(viewer, missing)?.options.find((o) => o.id === "mode")?.value, "agent"),
+  );
+  assert.equal(prompts(), 1);
+  await primary.request({
+    type: "setThreadDefaults",
+    root: launch.suggestion.root,
+    expected: {},
+    defaults: { approvals: { provider: "codex", value: "bypassPermissions" } },
+  });
+  const owner = await connect(id);
+  const save = thread(owner, id).act;
+  const value = "bypassPermissions";
+  await save({ type: "confirmApproval", value, revision: owner.views[0].chat.approvalRevision! });
+  await t.waitFor(() =>
+    assert.equal(latestChat(owner, id)?.options.find((o) => o.id === "mode")?.value, value),
+  );
+  await save({
+    type: "setAccessDefault",
+    provider: "codex",
+    value,
+    expected: null,
+    revision: latestChat(owner, id)!.approvalRevision!,
+  });
+  // The second failure surfaces on removal, without a new provider event.
+  const both = await primary.request(command({ provider: "codex", line: 5, model: "removed" }));
+  const recovery = await connect(both);
+  const recover = thread(recovery, both).act;
+  await t.waitFor(() => assert.equal(latestChat(recovery, both)?.paused, true), {
+    timeout: 15000,
+  });
+  const failed = (await connect(both)).views[0].outbox.queue[0]!;
+  const other = await connect(id);
+  await other.request({
+    type: "clearAccessDefault",
+    provider: "codex",
+    revision: other.views[0].preferences.accessDefaults.codex!.revision,
+  });
+  await recover({ type: "removeQueued", id: failed.id });
+  const revision = (await connect(both)).views[0].chat.defaultRevision;
+  assert.ok(revision);
+  await recover({ type: "useAgentSettings", revision });
+  assert.ok(!(await connect(both)).views[0].chat.defaultRevision);
+  assert.equal(calls().filter((r) => r.params?.value === value).length, 1);
+  assert.equal(prompts(), 1);
+
+  const review = await primary.request(command({ provider: "codex", line: 7 }));
+  const waiting = await connect(review);
+  await t.waitFor(() => assert.ok(latestChat(waiting, review)?.defaultRevision), {
+    timeout: 15000,
+  });
+  const held = (await connect(review)).views[0];
+  assert.equal(held.chat.paused, true);
+  const { act } = thread(waiting, review);
+  const resume = { type: "resumeQueue", revision: held.outbox.queueRevision! } as const;
+  await assert.rejects(act(resume), /confirm/i);
+  await act({ type: "useAgentSettings", revision: held.chat.defaultRevision! });
+  assert.equal((await connect(review)).views[0].chat.paused, true);
+  assert.equal(prompts(), 1);
+  await act(resume);
+  await t.waitFor(() => assert.equal(prompts(), 2), { timeout: 15000 });
+});
 
 test("separate suggestion launches keep their source and receipt across viewers and restart", async (t) => {
   const { id, act, command, row } = await sample(t);

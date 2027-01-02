@@ -1171,13 +1171,19 @@ impl Hub {
                 {
                     return Err("Settings changed. Review approvals again.".into());
                 }
-                if !(crate::agent::is_review_mode(&value) || crate::updates::full_access(&value))
-                    || !t.chat.options.iter().any(|o| {
-                        o.id == "mode"
-                            && o.value == value
-                            && o.choices.iter().any(|choice| choice.id == value)
-                    })
-                {
+                let confirmed = crate::runtime::conversations::next_model::available(
+                    &t.chat.options,
+                    |key| key == "mode",
+                    &value,
+                );
+                if !confirmed.is_some_and(|mode| {
+                    mode.value == value
+                        && (crate::agent::is_review_mode(&value)
+                            || crate::updates::full_access(&value)
+                            || (crate::runtime::preferences::auto_access(&provider)
+                                == Some(value.as_str())
+                                && crate::runtime::preferences::offers_auto(mode, &value)))
+                }) {
                     return Err("Choose a confirmed approval mode first.".into());
                 }
                 agent_tools::validate_provider(&d, &provider)?;
@@ -1222,6 +1228,7 @@ impl Hub {
                     t.meta = before;
                     return Err(error);
                 }
+                t.chat.auto_access = None;
                 t.chat.default_error = None;
                 t.chat.fields["defaultRevision"] = serde_json::Value::Null;
                 return Ok(());

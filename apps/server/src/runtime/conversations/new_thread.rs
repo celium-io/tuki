@@ -270,18 +270,39 @@ impl Hub {
     ) -> Result<()> {
         if top_level && v.role.phone().is_none() {
             d.apply_new_chat_access(&v.selected)?;
-            let t = &d.threads[&v.selected];
-            if let Some(saved) = d.access_default(&t.meta.provider).cloned()
-                && (t.meta.fields["initialMode"].is_null()
-                    || t.meta.fields["initialMode"] == saved["value"])
-            {
-                let t = d.thread(&v.selected)?;
-                t.meta.fields["initialMode"] = saved["value"].clone();
-                t.chat.access_default = saved["revision"].as_str().map(str::to_owned);
-            }
         }
         if self.available_provider(d, &d.threads[&v.selected].meta.provider) {
             d.thread(&v.selected)?.prepare_new(self)?;
+        }
+        Ok(())
+    }
+}
+
+impl Data {
+    pub(in crate::runtime) fn prepare_host_mode(&mut self, id: &str) -> Result<()> {
+        let t = &self.threads[id];
+        // Another viewer can start the launch thread before the first owner arrives.
+        if !t.unstarted_agent() || !t.meta.fields["setup"].is_null() {
+            return Ok(());
+        }
+        let scoped = self.draft_approval(&t.meta.workspace, &t.meta.provider);
+        if t.meta.fields["initialMode"].is_null() && !scoped.is_null() {
+            let value = scoped["value"].clone();
+            self.thread(id)?.meta.fields["initialMode"] = value;
+        }
+        let t = &self.threads[id];
+        if let Some(saved) = self.access_default(&t.meta.provider).cloned()
+            && (t.meta.fields["initialMode"].is_null()
+                || t.meta.fields["initialMode"] == saved["value"])
+        {
+            let t = self.thread(id)?;
+            t.meta.fields["initialMode"] = saved["value"].clone();
+            t.chat.access_default = saved["revision"].as_str().map(str::to_owned);
+        } else if t.meta.fields["initialMode"].is_null()
+            && self.preferences["accessDefaults"][&t.meta.provider].is_null()
+        {
+            let mode = crate::runtime::preferences::auto_access(&t.meta.provider);
+            self.thread(id)?.chat.auto_access = mode;
         }
         Ok(())
     }

@@ -52,7 +52,10 @@ impl Thread {
         &mut self,
         save_first: bool,
     ) -> Result<()> {
-        if self.chat.status != ThreadStatus::Ready || self.workflow_turn_end.is_some() {
+        if self.chat.status != ThreadStatus::Ready
+            || self.workflow_turn_end.is_some()
+            || self.awaiting_initial_access()
+        {
             return Ok(());
         }
         if self.retrying {

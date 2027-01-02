@@ -939,7 +939,7 @@ export const NextModel = meta.story({
         boolean: false,
         choices: [
           { id: "meadow", name: "GPT-7.2 Meadow" },
-          { id: "fern", name: "Fern 2.1 Long Context Research Preview" },
+          { id: "fern", name: "Fern 2.1 Long Context Research Preview Extended" },
         ],
       },
       {
@@ -977,7 +977,7 @@ export const NextModel = meta.story({
       },
     });
     await userEvent.type(canvas.getByLabelText("Message"), "Add a legend");
-    const label = await canvas.findByText("Next Fern 2.1 Long Context Research Preview");
+    const label = await canvas.findByText("Fern 2.1 Long Context Research Preview Extended");
     await expect(label).toBeVisible();
     await expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
     const level = canvas.getByText("High");
@@ -986,9 +986,16 @@ export const NextModel = meta.story({
     await expect(level.getBoundingClientRect().right).toBeLessThanOrEqual(
       canvasElement.querySelector(".compose-tools")!.getBoundingClientRect().right,
     );
-    await expect(canvas.getByText("Full access")).toBeVisible();
+    await expect(canvas.queryByText("Full access")).toBeNull();
     await expect(canvas.queryByRole("button", { name: /Select model/ })).toBeNull();
-    await expect(canvas.getByRole("button", { name: "Queue message" })).toBeEnabled();
+    const queue = canvas.getByRole("button", { name: "Queue message" });
+    await expect(queue).toBeEnabled();
+    await expect(queue.getBoundingClientRect().top).toBeLessThan(
+      level.getBoundingClientRect().bottom,
+    );
+    await expect(queue.getBoundingClientRect().bottom).toBeGreaterThan(
+      level.getBoundingClientRect().top,
+    );
     await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Steer" })).toBeNull();
     await expect(await canvas.findByText("river trail", { selector: "strong" })).toBeVisible();

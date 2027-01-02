@@ -1,8 +1,8 @@
 //! Authenticate one viewer, route requests and publish changes.
 use crate::runtime::{
     Arc, CloseFrame, Duration, HeaderMap, Hub, IntoResponse, Message, PHONE_PROTOCOL_VERSION, Path,
-    Response, StartupThread, State, StatusCode, Value, Viewer, ViewerHandshake, ViewerRole,
-    WebSocket, WebSocketUpgrade, WorkspaceUpdate, available, json, mpsc, phones,
+    Response, State, StatusCode, Value, Viewer, ViewerHandshake, ViewerRole, WebSocket,
+    WebSocketUpgrade, WorkspaceUpdate, available, json, mpsc, phones,
 };
 use tuki_protocol::{
     GitAction, GitOperation, RepositoryAction, WorkspaceCommand as Cmd, WorkspaceReply,
@@ -237,27 +237,28 @@ pub(super) async fn session(
             })
         };
         if let Some((startup, workspace)) = initial {
-            match startup {
-                StartupThread::Open(id) => {
-                    // The override chooses a folder. Keep the viewer's chat within it.
-                    if workspace != h.app.workspace.to_string_lossy() {
-                        selected = id;
-                    }
-                }
-                StartupThread::Fallback(id) => {
-                    if !available(&workspace).await {
-                        selected = id;
-                    }
-                }
+            // An explicit folder overrides a selection outside it.
+            let select_startup = if startup.open_project {
+                workspace != h.app.workspace.to_string_lossy()
+            } else {
+                !available(&workspace).await
+            };
+            if select_startup {
+                selected.clone_from(&startup.id);
             }
             let mut data = h.data.lock().await;
             if let Some(t) = data.threads.get(&selected)
                 && h.available_provider(&data, &t.meta.provider)
                 && t.can_prepare_at_launch()
-                && let Some(t) = data.threads.get_mut(&selected)
             {
-                // Only the first desktop window consumes startup_thread.
-                if let Err(error) = t.connect(&h) {
+                // Only the first owner opening a newly created thread may apply a mode.
+                let mode = if startup.created && selected == startup.id {
+                    data.prepare_host_mode(&selected)
+                } else {
+                    Ok(())
+                };
+                let t = data.threads.get_mut(&selected).unwrap();
+                if let Err(error) = mode.and_then(|()| t.connect(&h)) {
                     t.notice(&error.to_string());
                 }
                 h.notify();

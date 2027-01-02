@@ -1472,8 +1472,9 @@ svg.agent-icon {
 
 .phone-model-name select {
   max-width: min(34vw, 12rem);
+  appearance: none;
   color: inherit;
-  background: var(--surface);
+  background: transparent;
   border: 0;
   font: inherit;
 }

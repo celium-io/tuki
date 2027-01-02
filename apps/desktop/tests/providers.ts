@@ -97,17 +97,14 @@ try {
     await picker.click();
     if (provider === "Claude Code")
       await page.getByRole("option", { name: /Start session$/ }).click();
-    const settings = page.getByRole("group", { name: "Approvals", exact: true });
+    const settings = page.getByRole("combobox", { name: "Access", exact: true });
     await settings.or(page.locator(".notice")).first().waitFor({ timeout: 100000 });
     if (!(await settings.isVisible()))
       throw new Error(provider + ": " + (await page.locator(".notice").first().innerText()));
     const controls = await page.locator(".model-footer select, .model-footer [role=group]").count();
     expect(controls).toBeGreaterThan(0);
-    await expect(settings.getByRole("button", { pressed: true })).toHaveAttribute(
-      "value",
-      /^(default|read-only|plan)$/,
-    );
-    console.log(provider, "connected with a review mode and", controls, "controls.");
+    await expect(settings).toHaveValue(/^(default|read-only|plan|agent|auto)$/);
+    console.log(provider, "connected with a supported mode and", controls, "controls.");
     await page.keyboard.press("Escape");
     const prompt = page.getByRole("textbox", { name: "Message", exact: true });
     if (live.has(provider)) {
