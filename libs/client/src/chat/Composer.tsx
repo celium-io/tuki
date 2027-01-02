@@ -13,6 +13,7 @@ import {
   FilePlus2,
   Forward,
   ImagePlus,
+  ListPlus,
   PencilRuler,
   MonitorPlay,
   Paperclip,
@@ -30,11 +31,11 @@ import { FilePicker } from "../FilePicker";
 import { insertText } from "./insertText";
 import { PinnedPhrases } from "./PinnedPhrases";
 import { PromptGrass } from "../parrot/ParrotScene";
-import * as Dialog from "@radix-ui/react-dialog";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { ariaKeys, keyLabel } from "../platform/keys";
 import { modelName } from "./modelChoices";
 import { preparing } from "../model/state";
+import { deliveryKeys } from "./deliveryKeys";
 import { PromptInput, SendButton, useSendKeys } from "./PromptInput";
 import { type Thread, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
@@ -78,6 +79,11 @@ function WhiteboardItem({ id, open }: { id: string; open: () => void }) {
   );
 }
 
+function composerApproval(mode: Conversation["options"][number]) {
+  const name = approvalName(mode);
+  return name.trim().toLowerCase() === "manual" ? undefined : name;
+}
+
 function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
   const providerName = useProviderName();
   const host = useHost();
@@ -87,7 +93,7 @@ function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
     chat,
     thread,
   );
-  const approvals = mode && approvalName(mode);
+  const approvals = mode && composerApproval(mode);
   const name = providerName(thread.provider);
   return (
     <small className="phone-model" title={[name, summary, approvals].filter(Boolean).join(" / ")}>
@@ -138,8 +144,9 @@ function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
 /** The agent's confirmed approval mode, where people look before they send. */
 function ApprovalMode({ chat, open }: { chat: Conversation; open: () => void }) {
   const mode = chat.options.find((o) => o.id === "mode");
-  if (!mode) return null;
-  const title = "Approvals: " + approvalName(mode);
+  const name = mode && composerApproval(mode);
+  if (!mode || !name) return null;
+  const title = "Approvals: " + name;
   return (
     <button
       type="button"
@@ -153,7 +160,7 @@ function ApprovalMode({ chat, open }: { chat: Conversation; open: () => void }) 
       onClick={open}
     >
       <ShieldCheck size={13} aria-hidden />
-      <span>{approvalName(mode)}</span>
+      <span>{name}</span>
     </button>
   );
 }
@@ -248,85 +255,6 @@ function UsageLimit({
       </div>
       {!switchModel && !scheduled && <small>Switch models on your computer.</small>}
     </section>
-  );
-}
-
-function Steering({ thread, turn }: { thread: Thread; turn?: string }) {
-  const { steer } = useChatActions();
-  const [target, setTarget] = useState<string>();
-  const [text, setText] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const current = !!target && target === turn;
-  if (!turn && !target) return null;
-  async function sendDirection() {
-    if (!target || !current || pending || !text.trim()) return;
-    setPending(true);
-    setError("");
-    try {
-      await steer(thread, target, text.trim());
-      setTarget(undefined);
-      setText("");
-    } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "Check the conversation before trying again.",
-      );
-    } finally {
-      setPending(false);
-    }
-  }
-  return (
-    <Dialog.Root
-      open={!!target}
-      onOpenChange={(open) => {
-        if (pending) return;
-        setError("");
-        setText("");
-        setTarget(open ? turn : undefined);
-      }}
-    >
-      {turn && <Dialog.Trigger className="text-action">Steer</Dialog.Trigger>}
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade approval-shade" />
-        <Dialog.Content className="dialog approval-review steering">
-          <Dialog.Title>Steer this turn</Dialog.Title>
-          <Dialog.Description>
-            Give the agent a direction while it works. Your draft and queue stay as they are.
-          </Dialog.Description>
-          <label className="queue-edit">
-            Direction
-            <textarea
-              dir="auto"
-              rows={3}
-              value={text}
-              maxLength={32000}
-              readOnly={pending}
-              onChange={(event) => setText(event.target.value)}
-            />
-          </label>
-          {error ? (
-            <p role="alert">{error}</p>
-          ) : !pending && !current ? (
-            <p role="alert">
-              This turn is no longer available. Copy your direction before closing.
-            </p>
-          ) : null}
-          <div className="row">
-            <Dialog.Close className="soft-btn" disabled={pending}>
-              Cancel
-            </Dialog.Close>
-            <button
-              type="button"
-              className="primary-btn"
-              disabled={!current || pending || !text.trim()}
-              onClick={() => void sendDirection()}
-            >
-              {pending ? "Sending..." : "Send direction"}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
   );
 }
 
@@ -667,8 +595,19 @@ export function Composer({
   const delivery = useQueueDelivery(thread, chat, !!side);
   const steerTurn = stoppable && !preparing(chat) ? delivery.steerTurn : undefined;
   const { steerWhileBusy } = delivery;
-  const steering = canSubmit && !!steerTurn && steerWhileBusy;
-  const canSend = canSubmit && !steering;
+  const steering = canSubmit && !!steerTurn;
+  const keys = deliveryKeys(!!phoneInput, sendKey, steerWhileBusy);
+  const showStop = stoppable && (!hasDraft || chat.importing);
+  const stopLabel = chat.importing
+    ? "Cancel import"
+    : chat.status === "stopping"
+      ? "Disconnect"
+      : "Stop";
+  const stopHint = host.platform.phone ? "Attach → " + stopLabel : stopLabel + " · Esc";
+  const queueHint = images.length
+    ? "Attachments can’t steer a turn."
+    : "Steering is unavailable for this message.";
+
   const canSuggest = ready && !draft && !images.length && !queueing && !chat.queue.length;
   const [dismissed, setDismissed] = useState<string>();
   const prediction =
@@ -689,16 +628,13 @@ export function Composer({
   const question = request?.type === "question" ? questionDrafts(host).get(id) : undefined;
   const [sending, setSending] = useState(false);
   const [blocked, setBlocked] = useState<string>();
-  function send() {
-    sendDraft(false);
-  }
-  function sendDraft(opposite: boolean, confirmCopy = false) {
+  function sendDraft(intent: "submit" | "steer", confirmCopy = false) {
     if (checkout.review && !confirmCopy) return;
     if (!hasProvider && (draft.trim() || images.length)) setBlocked(id);
     if (pending && hasDraft && !sending)
       setSendNotice({ thread: id, generation: thread.draftGeneration, model: pending });
     if (!canSubmit || sending) return;
-    if (opposite && !steerTurn && !steerWhileBusy) {
+    if (intent === "steer" && !steerTurn) {
       modelBlocked(
         "This message can't steer the current turn. Choose Queue message to send it later.",
       );
@@ -712,7 +648,7 @@ export function Composer({
     async function sendTo(destination: typeof thread | undefined) {
       if (!destination) return;
       const accepted = await submit(destination, thread.draftFiles?.length ? draft : draft.trim(), {
-        steerTurn: (opposite ? !steerWhileBusy : steerWhileBusy) ? steerTurn : undefined,
+        steerTurn: intent === "steer" ? steerTurn : undefined,
         attachmentIds: images.map((image) => image.id),
         suggestedDraftId: chat.suggestedDraftId,
         shown: destination === thread ? chat : host.chats.getState().chats[id],
@@ -969,7 +905,7 @@ export function Composer({
               close={() => setTools(undefined)}
             />
           )}
-          {checkout.controls(() => sendDraft(false, true), !canSend || sending)}
+          {checkout.controls(() => sendDraft("submit", true), !canSubmit || sending)}
           {chat.defaultError && (
             <div role="alert" className="model-notice model-error">
               {chat.defaultError}
@@ -1000,7 +936,7 @@ export function Composer({
             <PromptInput
               phoneInput={phoneInput}
               sendKey={sendKey}
-              onSend={send}
+              onSend={() => sendDraft(steerWhileBusy && steerTurn ? "steer" : "submit")}
               key={editor.history.key}
               id={inputId}
               data-thread={id}
@@ -1035,11 +971,11 @@ export function Composer({
                   event.key === "Enter" &&
                   queueing &&
                   (event.ctrlKey || event.metaKey) &&
-                  (phoneInput || sendKey === "mod-enter" ? event.shiftKey : !event.shiftKey)
+                  event.shiftKey === keys.modifiedEnter
                 ) {
                   event.preventDefault();
                   event.stopPropagation();
-                  if (!event.repeat) sendDraft(true);
+                  if (!event.repeat) sendDraft(steerWhileBusy ? "submit" : "steer");
                   return;
                 }
                 if (!suggestions.popup && !reading.length && !sending) recall.key(event);
@@ -1220,8 +1156,13 @@ export function Composer({
                 event.currentTarget.value = "";
               }}
             />
-            <Menu.Root>
-              <Menu.Trigger ref={attachMenu} className="icon" aria-label="Attach" title="Attach">
+            <Menu.Root modal={false}>
+              <Menu.Trigger
+                ref={attachMenu}
+                className="icon"
+                aria-label="Attach"
+                title={stoppable && !showStop ? "Attach and message actions" : "Attach"}
+              >
                 <Paperclip />
               </Menu.Trigger>
               <Menu.Portal>
@@ -1231,6 +1172,19 @@ export function Composer({
                   sideOffset={8}
                   onCloseAutoFocus={preserveNewFocus}
                 >
+                  {stoppable && !showStop && (
+                    <>
+                      {steering && (
+                        <Menu.Item disabled={sending} onSelect={() => sendDraft("submit")}>
+                          <ListPlus /> Queue message
+                        </Menu.Item>
+                      )}
+                      <Menu.Item onSelect={() => stop(id)}>
+                        <Square /> {stopLabel}
+                      </Menu.Item>
+                      <Menu.Separator />
+                    </>
+                  )}
                   <Menu.Label>Prompt shortcuts</Menu.Label>
                   <div className="prompt-hints">
                     / commands · $ skills{capabilities.browseProject && " · @ files and chats"}
@@ -1333,55 +1287,35 @@ export function Composer({
                 disabled={!!speech}
               />
             )}
-            <Steering
-              key={JSON.stringify([id, thread.provider, thread.handoffPosition])}
-              thread={thread}
-              turn={
-                !offline && hasProvider && chat.status === "working" && !request
-                  ? chat.steeringTurn
-                  : undefined
-              }
-            />
-            {stoppable && (
+            {showStop ? (
               <button
+                key="stop"
                 className="icon stop"
                 aria-label={chat.importing ? "Cancel import" : "Stop"}
                 title={
-                  chat.importing
-                    ? "Cancel import (Esc)"
-                    : chat.status === "stopping"
-                      ? "Disconnect"
-                      : "Stop (Esc)"
+                  host.platform.phone || chat.status === "stopping"
+                    ? stopLabel
+                    : stopLabel + " (Esc)"
                 }
                 onClick={() => stop(id)}
               >
                 {chat.importing ? <X /> : <Square fill="currentColor" />}
               </button>
-            )}
-            {touch && canSubmit && steerTurn && (
+            ) : steering ? (
               <button
-                type="button"
-                className="text-action"
-                disabled={sending}
-                onClick={() => sendDraft(true)}
-              >
-                {steering ? "Queue" : "Send now"}
-              </button>
-            )}
-            {steering && (
-              <button
+                key={"steer:" + steerTurn}
                 className="send"
-                aria-label="Steer with message"
-                title="Steer with message"
+                aria-label="Steer"
+                data-tooltip={`Steer · ${keys.steer} — Guide the current turn.\nQueue · ${keys.queue} — Send after this turn.\n${stopHint}`}
                 aria-busy={sending}
-                disabled={sending}
-                onClick={send}
+                disabled={sending || checkout.review}
+                onClick={() => sendDraft("steer")}
               >
                 <Forward />
               </button>
-            )}
-            {(!stoppable || canSend || preparing(chat)) && (
+            ) : (
               <SendButton
+                key={queueing ? "queue" : "send"}
                 queueing={queueing}
                 sending={sending}
                 title={
@@ -1399,8 +1333,13 @@ export function Composer({
                           ? "Queue message"
                           : "Send message"
                 }
-                disabled={!canSend || sending || checkout.review}
-                onClick={() => send()}
+                data-tooltip={
+                  stoppable && queueing && canSubmit && !side
+                    ? `Queue · ${keys.primary} — Send after this turn.\n${queueHint}\n${stopHint}`
+                    : undefined
+                }
+                disabled={!canSubmit || sending || checkout.review}
+                onClick={() => sendDraft("submit")}
               />
             )}
           </div>

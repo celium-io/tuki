@@ -130,6 +130,7 @@ button {
   padding-block: 6px;
 }
 #button-tooltip span {
+  white-space: pre-line;
   display: block;
   padding: 5px 9px;
   border: 1px solid var(--panel-line);
@@ -388,11 +389,7 @@ kbd {
   overflow-y: auto;
   user-select: none;
 }
-@container (max-width: 235px) {
-  .shortcuts kbd {
-    display: none;
-  }
-}
+
 .brand {
   height: var(--bar-height);
   flex: none;
@@ -409,11 +406,12 @@ kbd {
 .brand .icon {
   margin-left: auto;
 }
-.shortcuts,
+.viewer-edits:not(:empty),
 .sidebar-foot,
 .archive-section {
   padding: 4px 8px;
 }
+.viewer-edits button,
 .shortcuts button,
 .archive-toggle,
 .thread-name,
@@ -429,21 +427,175 @@ kbd {
   border-radius: var(--control-radius);
   text-align: left;
 }
+.viewer-edits button,
 .shortcuts button,
 .archive-toggle {
   min-height: 30px;
   color: var(--muted);
   font-weight: 480;
 }
+.shortcuts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 8px;
+  flex: none;
+}
+.shortcuts button {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+}
 .shortcuts button:first-child {
   color: var(--fg);
 }
-.shortcuts button:first-child svg {
+.shortcuts button:last-child svg {
   color: var(--accent);
+}
+.shortcuts button[data-current="true"] {
+  background: var(--hover);
+  color: var(--fg);
+}
+.shortcuts svg {
+  width: 18px;
+  height: 18px;
+}
+.shortcuts .workflow-count {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 14px;
+  font-size: 10px;
+  line-height: 14px;
+  border-radius: 7px;
+  background: var(--raised);
+  text-align: center;
+}
+.sidebar:has(> .sidebar-search)
+  > :is(
+    .shortcuts,
+    .projects-head,
+    .project-list,
+    .attention-list,
+    .archive-section,
+    .sidebar-foot
+  ) {
+  display: none;
+}
+.sidebar .sidebar-search {
+  width: auto;
+  padding: 4px 8px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  user-select: text;
+}
+.sidebar-field {
+  display: flex;
+  align-items: center;
+  background: var(--raised);
+  border-radius: 9px;
+  padding: 0 2px;
+  min-height: 34px;
+  flex: none;
+}
+.sidebar-field:focus-within {
+  outline: 1.5px solid var(--accent);
+}
+.sidebar-field input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  color: var(--fg);
+  padding: 0 3px;
+}
+.sidebar-field .icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+.sidebar-modes {
+  display: flex;
+  gap: 4px;
+  margin-top: 9px;
+}
+.sidebar-modes .message-filter[aria-pressed="true"] {
+  background: var(--hover);
+}
+.sidebar-search .search-scopes {
+  padding: 4px 0;
+}
+.sidebar-search .search-scopes label {
+  padding: 3px 6px;
+}
+.sidebar .sidebar-search [cmdk-list] {
+  max-height: none;
+  min-height: 0;
+}
+.sidebar-search [cmdk-item] {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  min-height: 34px;
+}
+.sidebar-search [cmdk-item] > span,
+.sidebar-search .palette-thread {
+  flex: 1;
+}
+.sidebar .sidebar-search [cmdk-item] > small {
+  max-width: 100%;
+  flex-basis: 100%;
+  padding-left: 24px;
+}
+.sidebar-search [cmdk-item].message-hit small {
+  padding: 0;
+}
+.sidebar-search [cmdk-item] kbd {
+  display: none;
+}
+.sidebar .sidebar-search mark {
+  color: color-mix(in srgb, var(--accent) 62%, var(--fg));
+}
+@media (pointer: coarse) {
+  .sidebar-field {
+    min-height: 44px;
+  }
+  .sidebar .sidebar-field input {
+    font-size: 16px;
+  }
+  .sidebar-search [cmdk-item] {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-field {
+    animation: reveal-search 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .sidebar-search > :is(.sidebar-modes, [cmdk-list]) {
+    animation: arrive-search 155ms ease-out;
+  }
+}
+@keyframes reveal-search {
+  from {
+    clip-path: inset(-3px calc(100% - 34px) -3px -3px round 12px);
+  }
+  to {
+    clip-path: inset(-3px round 12px);
+  }
+}
+@keyframes arrive-search {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 .unsaved-edits bdi {
   overflow-wrap: anywhere;
 }
+.viewer-edits button:hover,
 .shortcuts button:hover,
 .archive-toggle:hover,
 .project:hover,
@@ -767,7 +919,15 @@ kbd {
     --bar-height: 48px;
     --row-height: var(--touch);
   }
-  .sidebar :is(.icon, .settings-link, .archive-toggle, .shortcuts button, .project > button) {
+  .sidebar
+    :is(
+      .icon,
+      .settings-link,
+      .archive-toggle,
+      .viewer-edits button,
+      .shortcuts button,
+      .project > button
+    ) {
     min-width: var(--touch);
     min-height: var(--touch);
   }

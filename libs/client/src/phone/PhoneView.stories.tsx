@@ -931,6 +931,8 @@ export const NextModel = meta.story({
     await expect(canvas.getByText("Full access")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: /Select model/ })).toBeNull();
     await expect(canvas.getByRole("button", { name: "Queue message" })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Steer" })).toBeNull();
     await expect(await canvas.findByText("river trail", { selector: "strong" })).toBeVisible();
     const tools = canvasElement.querySelector(".compose-tools")!;
     await expect(tools.scrollWidth).toBeLessThanOrEqual(tools.clientWidth);
@@ -1092,6 +1094,7 @@ export const PendingQueue = meta.story({
   play: async ({ canvas, canvasElement }) => {
     const queue = await canvas.findByRole("button", { name: "Queue message" });
     await expect(queue).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
     await expect(await canvas.findByText("river trail", { selector: "strong" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Allow once" })).toBeVisible();
     await expect(canvasElement.querySelector(".transcript-scroll")!.clientHeight).toBeGreaterThan(

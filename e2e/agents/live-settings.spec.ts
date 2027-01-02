@@ -249,7 +249,8 @@ for (const version of ["v1", "v2"]) {
         await expect.poll(writes).toHaveLength(throughPrompt.length);
         expect(await writes()).toEqual(throughPrompt);
         await expect(picker(page)).toBeEnabled();
-        await expect(page.getByText("Next message", { exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+        await expect(page.getByText("Next message", { exact: true })).toHaveCount(0);
         await expect(picker(page)).toHaveAttribute("aria-expanded", "true");
         await expect(mode(page)).toHaveCount(0);
         await expect(fast(page)).toHaveCount(0);

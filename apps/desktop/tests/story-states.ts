@@ -8,7 +8,6 @@ const confirmations = new Map([
   ["workspace-client--full-access-confirmation", "Allow full access"],
   ["workspace-client--review-session-deletion", "Permanently delete from agent"],
   ["workspace-client--review-rewind", "Confirm rewind"],
-  ["workspace-client--steer-current-turn", "Send direction"],
   ["workspace-github--issue-draft", "Open draft"],
   ["workspace-github--merge-confirmation", "Merge pull request"],
   ["workspace-github--confirm-reply", "Post reply"],
@@ -198,6 +197,7 @@ const required = new Set([
   "workspace-client--saved-sessions",
   "workspace-client--scheduled-resume",
   "workspace-client--session-controls",
+  "workspace-client--steer-current-turn",
   "workspace-client--steering-rejected",
   "workspace-client--stopping",
   "workspace-client--streamed-browser",
@@ -798,9 +798,11 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-github--resolved-discussion":
       await expect(page.getByText(/Resolved/)).toBeVisible();
       return expect(button("Review resolution")).toHaveCount(0);
+    case "workspace-client--steer-current-turn":
     case "workspace-client--steering-rejected":
-      await expect(alert).toHaveText("The agent did not accept this direction.");
-      return expect(page.getByRole("textbox", { name: "Direction", exact: true })).toHaveValue(
+      await expect(button("Steer")).toBeEnabled();
+      await expect(button("Stop")).toHaveCount(0);
+      return expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
         "Check only the changed tests.",
       );
     case "workspace-client--manual-task":

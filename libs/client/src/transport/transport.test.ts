@@ -3236,15 +3236,26 @@ test("two connected hosts keep identical threads, folders, drafts and failures a
     provider: "orchard",
     handoffPosition: "Orchard".length,
   });
-  const steering = actions.steer(other.chats.getState().threads.id!, "turn-1", "Keep going");
+  const steering = actions.submit(other.chats.getState().threads.id!, "Keep going", {
+    steerTurn: "turn-1",
+  });
   assert.deepEqual(otherSocket.last.command, {
     type: "thread",
     threadId: "id",
     handoffPosition: "Orchard".length,
-    action: { type: "steer", turnId: "turn-1", text: "Keep going" },
+    action: {
+      type: "submit",
+      steerTurn: "turn-1",
+      text: "Keep going",
+      links: [],
+      expectedProvider: "orchard",
+      afterDraft: 0,
+      attachmentIds: [],
+    },
   });
   otherSocket.receive({ id: otherSocket.last.id, error: "Turn ended" });
-  await assert.rejects(steering, /Turn ended/);
+  assert.equal(await steering, false);
+  assert.match(other.chats.getState().error ?? "", /Turn ended/);
   const stopping = actions.stop("id");
   assert.equal(otherSocket.last.command?.action?.type, "stop");
   assert.equal(otherSocket.last.command?.handoffPosition, "Orchard".length);

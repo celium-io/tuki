@@ -276,7 +276,7 @@ for (const viewer of ["web", "desktop"]) {
     await button(page, "Edit One").click();
     const localText = "Review the garden plan";
     await text(page).fill(localText);
-    await page.getByLabel("Shortcut").selectOption("4");
+    await shortcut(page).selectOption("4");
     await text(page).press("Escape");
     await button(page, "Keep editing").click();
     await expect(text(page)).toHaveValue(localText);
