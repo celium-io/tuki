@@ -113,6 +113,12 @@ const fixtures: Record<string, Fixture> = {
     height: 480,
     keepFocus: true,
   },
+  "conversation-visibility": {
+    story: "preferences-settings--replies-only",
+    crop: '[data-setting="visibility"]',
+    width: 680,
+    height: 650,
+  },
   "streaming-mode": {
     story: "preferences-settings--device-defaults",
     crop: '[data-setting="streaming"]',

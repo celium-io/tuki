@@ -82,6 +82,7 @@ export const commands = {
   nextWaiting: ["Next waiting thread", "Ctrl+Shift+."],
   focusApproval: ["Focus approval request", "Ctrl+Shift+,"],
   bookmarks: ["Switch between chat and bookmark", "Ctrl+Shift+O"],
+  visibility: ["Cycle conversation visibility", "Ctrl+Shift+;"],
 } as const;
 export type CommandId = keyof typeof commands;
 export const commandIds = Object.keys(commands) as CommandId[];
@@ -153,7 +154,10 @@ export function readBindings(value: unknown): Bindings {
   for (const id of commandIds) {
     // Existing profiles could already assign this new default to another command.
     if (
-      (id === "nextWaiting" || id === "focusApproval" || id === "bookmarks") &&
+      (id === "nextWaiting" ||
+        id === "focusApproval" ||
+        id === "bookmarks" ||
+        id === "visibility") &&
       !Object.hasOwn(value, id) &&
       seen.has(defaults[id])
     ) {

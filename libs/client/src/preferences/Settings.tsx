@@ -14,6 +14,7 @@ import { zoomSteps } from "../platform/zoom";
 import { useState, useEffect, useSyncExternalStore } from "react";
 import { usePreferences } from "./store";
 import { StreamingMode } from "./StreamingMode";
+import { ConversationVisibility } from "./ConversationVisibility";
 import { ProjectSettings } from "./ProjectSettings";
 import { AccountAccessDefaults } from "./AccessDefault";
 import { DefaultModel } from "./DefaultModel";
@@ -301,6 +302,7 @@ export function Settings({
             </div>
           </section>
           <StreamingMode />
+          <ConversationVisibility />
           {(!host.platform || host.platform.capabilities.openLinks) && (
             <section className="prefs-section" data-setting="links">
               <h2>

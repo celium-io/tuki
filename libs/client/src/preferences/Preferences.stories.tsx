@@ -13,6 +13,7 @@ import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Settings } from "./Settings";
 import { StreamingMode } from "./StreamingMode";
+import { ConversationVisibility } from "./ConversationVisibility";
 import { chat, thread } from "../../.storybook/workspace";
 import { TurnAnnouncements } from "../app/TurnAnnouncements";
 import { AnnouncementSettings } from "./AnnouncementSettings";
@@ -43,6 +44,8 @@ const meta = preview.meta({
   beforeEach() {
     const previous = localStorage.getItem(alertKey);
     const streaming = localStorage.getItem("tuki.streamingMode");
+    const visibility = localStorage.getItem("tuki.conversationVisibility");
+    localStorage.removeItem("tuki.conversationVisibility");
     localStorage.removeItem("tuki.streamingMode");
     const preview = localStorage.getItem(previewKey);
     const options = localStorage.getItem("tuki.notificationOptions");
@@ -54,6 +57,8 @@ const meta = preview.meta({
     return () => {
       if (streaming === null) localStorage.removeItem("tuki.streamingMode");
       else localStorage.setItem("tuki.streamingMode", streaming);
+      if (visibility === null) localStorage.removeItem("tuki.conversationVisibility");
+      else localStorage.setItem("tuki.conversationVisibility", visibility);
       if (previous === null) localStorage.removeItem(alertKey);
       else localStorage.setItem(alertKey, previous);
       if (preview === null) localStorage.removeItem(previewKey);
@@ -94,6 +99,45 @@ function permission(result: "pending" | "granted" | "denied" | "error") {
     return () => request.mockRestore();
   };
 }
+
+export const RepliesOnly = meta.story({
+  render: () => (
+    <>
+      <StreamingMode />
+      <ConversationVisibility />
+    </>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const visibility = within(canvas.getByRole("group", { name: "Conversation visibility" }));
+    const modes = within(canvas.getByRole("group", { name: "Streaming mode" }));
+    for (const mode of ["Tokens", "Messages", "Paragraphs"]) {
+      await userEvent.click(modes.getByRole("button", { name: mode }));
+      for (const option of ["Everything", "Failures only", "Replies only"]) {
+        await userEvent.click(visibility.getByRole("button", { name: option }));
+        await expect(visibility.getByRole("button", { name: option, pressed: true })).toBeVisible();
+        await expect(modes.getByRole("button", { name: mode, pressed: true })).toBeVisible();
+      }
+    }
+  },
+});
+
+export const VisibilitySaveFailed = meta.story({
+  render: () => <ConversationVisibility />,
+  play: async ({ canvas, userEvent }) => {
+    const save = spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Unavailable");
+    });
+    try {
+      await userEvent.click(canvas.getByRole("button", { name: "Replies only" }));
+      await expect(canvas.getByRole("alert")).toHaveTextContent(
+        "Could not save conversation visibility",
+      );
+      await expect(canvas.getByRole("button", { name: "Everything", pressed: true })).toBeVisible();
+    } finally {
+      save.mockRestore();
+    }
+  },
+});
 
 export const StreamingTokens = meta.story({
   play: async ({ canvas, userEvent }) => {

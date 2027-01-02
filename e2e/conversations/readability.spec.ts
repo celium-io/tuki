@@ -72,7 +72,7 @@ const survey = [
   { type: "agent", text: "The water is shallow." },
 ];
 
-async function findSurvey(page: Page) {
+async function findSurvey(page: Page, tools = 2) {
   const search = page.getByRole("searchbox", { name: "Find in thread" });
   await search.fill("river");
   await expect(page.locator(".thread-find output")).toHaveText("1 of 2");
@@ -80,7 +80,7 @@ async function findSurvey(page: Page) {
   await expect
     .poll(() => page.evaluate(() => [...(CSS.highlights.get("thread-match") ?? [])][0]?.toString()))
     .toBe("River");
-  await expect(page.locator(".tool-row")).toHaveCount(2);
+  await expect(page.locator(".tool-row")).toHaveCount(tools);
   await expect(search).toBeFocused();
   await search.press("Enter");
   await expect(page.getByText("Check the river depth")).toBeInViewport();
@@ -129,6 +129,91 @@ test("Find temporarily opens grouped terminal output and reasoning without movin
     .toBe("Find trailhead");
 });
 
+async function chooseRepliesOnly(page: Page) {
+  await button(page, "Thread options").tap();
+  const choice = page
+    .getByRole("group", { name: "Conversation visibility" })
+    .getByRole("button", { name: "Replies only" });
+  await choice.click();
+  await expect(choice).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Back to chat").tap();
+}
+
+test("hiding the focused command group keeps keyboard focus in the transcript", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  await seed(page, workspace.dir, survey);
+  await button(page, "Ran 2 commands").focus();
+  await page.keyboard.press("Control+Shift+Semicolon");
+  await expect(page.locator(".command-group")).toHaveCount(0);
+  await expect(page.locator(".transcript-scroll")).toBeFocused();
+});
+
+test("visibility preserves the reader and pinned end across 10,000 entries", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  await seed(
+    page,
+    workspace.dir,
+    Array.from({ length: 10000 }, (_, i) => ({
+      type: i % 2 === 0 ? "thought" : "agent",
+      text: "Observation " + i,
+    })),
+  );
+  const latest = page.getByText("Observation 9999");
+  await expect(latest).toBeInViewport();
+  const cycle = () => page.keyboard.press("Control+Shift+Semicolon");
+  await cycle();
+  await cycle();
+  await expect(page.locator(".agent-detail")).toHaveCount(0);
+  await expect(latest).toBeInViewport();
+  const scroll = page.locator(".transcript-scroll");
+  await scroll.evaluate((el) => el.scrollTo(0, el.scrollHeight / 2));
+  await expect(latest).not.toBeAttached();
+  const place = () =>
+    scroll.evaluate((el) => {
+      const top = el.getBoundingClientRect().top;
+      const row = [...el.querySelectorAll("[data-position]")].find(
+        (row) => row.getBoundingClientRect().bottom > top,
+      );
+      return {
+        position: row?.getAttribute("data-position"),
+        offset: (row?.getBoundingClientRect().top ?? 0) - top,
+      };
+    });
+  await expect.poll(async () => Number((await place()).position)).toBeGreaterThan(1000);
+  const anchor = await place();
+  await cycle();
+  await expect(page.locator(".agent-detail").first()).toBeAttached();
+  const kept = async () => {
+    const row = page.locator('[data-position="' + anchor.position + '"]');
+    await expect(row).toBeInViewport();
+    await expect
+      .poll(() =>
+        row.evaluate(
+          (el) =>
+            el.getBoundingClientRect().top -
+            el.closest(".transcript-scroll")!.getBoundingClientRect().top,
+        ),
+      )
+      .toBeCloseTo(anchor.offset, 0);
+    expect(await page.locator(".transcript-row").count()).toBeLessThan(80);
+  };
+  await kept();
+  await page.keyboard.press("Control+f");
+  const search = page.getByRole("searchbox", { name: "Find in thread" });
+  await search.fill("Observation 101");
+  await expect(page.getByText("Observation 101", { exact: true })).toBeInViewport();
+  await cycle();
+  await cycle();
+  await expect(page.locator(".agent-detail")).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await search.press("Escape");
+  await kept();
+});
+
 test.describe("paired Find", () => {
   test.use({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 320, height: 720 } });
   test("Find reveals a grouped result before the first phone page", async ({
@@ -145,16 +230,48 @@ test.describe("paired Find", () => {
       await button(phone, "Threads").tap();
       await phone.getByRole("button", { name: /Wetland survey/ }).tap();
       await expect(phone.getByText("Observation 109")).toBeInViewport();
-      await button(phone, "Thread options").tap();
-      await button(phone, "Find in thread").tap();
-      await findSurvey(phone);
+      await chooseRepliesOnly(phone);
+      await phone.reload();
       await expect(phone.getByText("Observation 109")).toBeInViewport();
+      await button(phone, "Thread options").tap();
+      await expect(
+        phone.getByRole("button", { name: "Replies only", pressed: true }),
+      ).toBeVisible();
+      await button(phone, "Find in thread").tap();
+      await findSurvey(phone, 1);
+      await expect(phone.getByText("Observation 109")).toBeInViewport();
+      await expect(phone.locator(".tool-row")).toHaveCount(0);
     } finally {
       await close();
     }
   });
 });
 
+test.describe("paged visibility", () => {
+  test.use({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 320, height: 720 } });
+  test("an all-hidden page keeps Load earlier messages available", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      await seed(desktop, workspace.dir, [
+        ...survey,
+        ...Array.from({ length: 100 }, (_, i) => ({ type: "thought", text: "Checking " + i })),
+      ]);
+      await button(phone, "Threads").tap();
+      await phone.getByRole("button", { name: /Wetland survey/ }).tap();
+      await chooseRepliesOnly(phone);
+      await expect(phone.locator(".agent-detail")).toHaveCount(0);
+      await button(phone, "Load earlier messages").tap();
+      await expect(phone.getByText("The water is shallow.")).toBeInViewport();
+      await expect(desktop.locator(".agent-detail").last()).toBeVisible();
+    } finally {
+      await close();
+    }
+  });
+});
 test("a cancelled last command stays in its group after reload", async ({ workspace }) => {
   const page = await workspace.open(peer);
   const work = {

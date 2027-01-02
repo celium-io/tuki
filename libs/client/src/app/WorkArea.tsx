@@ -15,7 +15,8 @@ import {
 } from "lucide-react";
 import { observeElementOffset, useVirtualizer } from "@tanstack/react-virtual";
 import { preparing, startingFirstSend } from "../model/state";
-import { groupCommands } from "../model/transcript";
+import { groupCommands, transcriptRows } from "../model/transcript";
+import { useVisibility } from "../preferences/ConversationVisibility";
 import { TerminalPanel } from "../workspace";
 import type { ActionTab } from "../projects/ProjectActions";
 import { useThreadSearch } from "../chat/FindInThread";
@@ -279,35 +280,29 @@ const Transcript = memo(function Transcript({
       if (active < group.end) return group.position;
     }
   }, [active, groups]);
-  // Ungrouped rows already use entry indices. Text edits preserve this mapping.
-  const { indices, nested } = useMemo(() => {
-    if (!groups.size && !groups.linked.size) return {};
-    const rows: number[] = [];
-    const nested = new Set<number>();
-    let end = 0;
-    for (let i = 0; i < entries.length;) {
-      if (groups.visibleIndex(i) !== i) {
-        i++;
-        continue;
-      }
-      rows.push(i);
-      const group = groups.get(i);
-      if (group && group.position !== reveal && !expanded.has(group.position)) {
-        i = group.end;
-        continue;
-      }
-      if (group) end = group.end;
-      if (i < end) nested.add(i);
-      i++;
-    }
-    rows.push(entries.length); // Turn progress
-    return { indices: rows, nested };
-  }, [entries.length, expanded, groups, reveal]);
+  const visibility = useVisibility();
+  const [highlight, setHighlight] = useState<{ position: number; index: number }>();
+  const target =
+    visibility === "everything"
+      ? undefined
+      : (active ?? (highlight && groups.visibleIndex(highlight.index - (historyStart ?? 0))));
+  const { indices, nested } = useMemo(
+    () => transcriptRows(entries.length, groups, expanded, visibility, reveal, target),
+    [entries.length, groups, expanded, visibility, reveal, target],
+  );
   const scroll = useRef<HTMLDivElement>(null);
+  const focusedControl = useRef<EventTarget | null>(null);
+  useLayoutEffect(() => {
+    const control = focusedControl.current;
+    if (control instanceof Element && !control.isConnected) {
+      focusedControl.current = null;
+      if (visible && document.activeElement === document.body)
+        scroll.current?.focus({ preventScroll: true });
+    }
+  }, [indices, visible]);
   const pinned = useRef(true);
   const lastTop = useRef(0);
   const priorEnd = useRef<number | null>(null);
-  const [highlight, setHighlight] = useState<{ position: number; index: number }>();
   const loading = useChats((s) => s.loadingHistory?.has(id));
   const searching = active !== undefined;
   // Virtual rows keep the same absolute offset across prepends and streaming
@@ -344,6 +339,7 @@ const Transcript = memo(function Transcript({
     pinned,
     visible,
     loading,
+    searching,
   );
   const readerInput = () => {
     cancel();
@@ -396,15 +392,6 @@ const Transcript = memo(function Transcript({
       resize.disconnect();
     };
   }, [searching, highlight]);
-  useLayoutEffect(() => {
-    if (!searching) return;
-    const latest = list.isAtEnd();
-    const offset = list.scrollOffset ?? 0;
-    return () => {
-      if (latest) list.scrollToEnd();
-      else list.scrollToOffset(offset);
-    };
-  }, [searching, list]);
   const matchRow = active === undefined ? -1 : (indices?.indexOf(active) ?? active);
   useLayoutEffect(() => {
     if (matchRow >= 0) list.scrollToIndex(matchRow, { align: "center" });
@@ -419,15 +406,17 @@ const Transcript = memo(function Transcript({
     const index = entries.findIndex((entry) => entry.position === jump.position);
     if (index < 0) return;
     const target = groups.visibleIndex(index);
-    for (const [start, group] of groups) {
-      if (start <= target && target < group.end) {
-        setExpanded((old) => new Set(old).add(group.position));
-        break;
+    if (visibility === "everything") {
+      for (const [start, group] of groups) {
+        if (start <= target && target < group.end) {
+          setExpanded((old) => new Set(old).add(group.position));
+          break;
+        }
       }
     }
     pinned.current = false;
     setHighlight({ position: jump.position, index: index + (historyStart ?? 0) });
-  }, [jump, onJumped, id, entries, groups, historyStart, cancel]);
+  }, [jump, onJumped, id, entries, groups, historyStart, cancel, visibility]);
   const highlightedRow = useMemo(() => {
     if (!highlight) return;
     const index = highlight.index - (historyStart ?? 0);
@@ -465,6 +454,10 @@ const Transcript = memo(function Transcript({
       <div
         className="transcript-scroll"
         ref={scroll}
+        tabIndex={-1}
+        onFocusCapture={(event) => {
+          focusedControl.current = event.target;
+        }}
         onWheel={readerInput}
         onPointerDown={readerInput}
         onKeyDown={readerInput}
@@ -485,7 +478,7 @@ const Transcript = memo(function Transcript({
             const entry = entries[index];
             const paired = groups.linked.get(index);
             const linked = paired === undefined ? undefined : entries[paired];
-            const group = groups.get(index);
+            const group = visibility === "everything" ? groups.get(index) : undefined;
             const open = entry && (entry.position === reveal || expanded.has(entry.position));
             const highlighted =
               highlight &&
@@ -500,7 +493,7 @@ const Transcript = memo(function Transcript({
                 className={nested?.has(index) ? "transcript-row group-member" : "transcript-row"}
                 style={{ transform: "translateY(" + start + "px)" }}
               >
-                {index === 0 && !!historyStart && (
+                {row === 0 && !!historyStart && (
                   <button
                     className="soft-btn earlier"
                     ref={measureEarlier}
@@ -510,7 +503,7 @@ const Transcript = memo(function Transcript({
                     Load earlier messages
                   </button>
                 )}
-                {index === 0 && !historyStart && sideParent !== undefined && (
+                {row === 0 && !historyStart && sideParent !== undefined && (
                   <SideOrigin parentId={sideParent} />
                 )}
                 {entry && group && (

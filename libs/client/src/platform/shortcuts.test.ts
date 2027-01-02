@@ -3,6 +3,13 @@ import { assignBinding, browserTakes, normalizeShortcut } from "./keys.ts";
 import { test } from "node:test";
 import { defaults, readBindings, shortcutIndex, reservedFor, bindingKey } from "./keys.ts";
 
+test("conversation visibility does not replace a custom shortcut on upgrade", () => {
+  const keys = readBindings({ find: defaults.visibility });
+  assert.equal(keys.find, "Ctrl+Shift+;");
+  assert.equal(keys.visibility, "");
+  assert.equal(shortcutIndex(defaults)("Semicolon", true, false, true), "visibility");
+});
+
 test("the same physical keys resolve in the workspace and a focused page", () => {
   const resolve = shortcutIndex(defaults);
   assert.equal(resolve("KeyB", true, false, false), "sidebar");
