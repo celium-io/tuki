@@ -11,6 +11,14 @@ for (const version of ["1", "2"]) {
         TUKI_TEST_QUESTIONS: version,
       });
       const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+      const projectName = "Trail reports for the northern nature reserve";
+      await desktop.getByRole("button", { name: "Settings", exact: true }).click();
+      await desktop.getByRole("button", { name: "Projects", exact: true }).click();
+      const projects = desktop.getByRole("region", { name: "Projects" });
+      await projects.getByLabel("Display name").fill(projectName);
+      await projects.getByRole("button", { name: "Save changes" }).click();
+      await expect(projects.locator("option:checked")).toContainText(projectName);
+      await desktop.keyboard.press("Escape");
       await input.fill("Prepare reports");
       await input.press("Enter");
       const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -23,9 +31,15 @@ for (const version of ["1", "2"]) {
         .locator(".thread-name")
         .filter({ has: web.getByLabel("Needs attention") });
       await expect(waiting).toBeVisible();
-      const fold = web.locator(".project-list .project button:has(.project-label)").last();
+      const fold = web.locator(".sidebar").getByRole("button", { name: projectName, exact: true });
       await fold.click();
-      await expect(fold).toContainText("1");
+      await web.mouse.move(0, 0);
+      await button(web, "Toggle sidebar").focus();
+      const count = fold.locator(".workflow-count");
+      await expect(count).toHaveText("1");
+      const titleBox = await fold.getByText(projectName, { exact: true }).boundingBox();
+      const countBox = await count.boundingBox();
+      expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(countBox!.x);
       await button(web, "Toggle sidebar").click();
       await expect(button(web, "Toggle sidebar")).toContainText("1");
       await button(web, "Toggle sidebar").click();

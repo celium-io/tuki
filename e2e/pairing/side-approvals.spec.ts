@@ -64,6 +64,12 @@ test("the same side chat code identifies each approval and each answer", async (
         await expect(row).toHaveAccessibleName(/Needs attention/);
       }
     }
+    const actions = button(web, "Actions for " + labels[0]!);
+    await actions.click();
+    await expect(web.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+    await expect(actions).toBeVisible();
+    await expect(rows(web).filter({ hasText: labels[0]! })).toBeVisible();
+    await web.keyboard.press("Escape");
     const pending = "Needs attention " + labels[1]!;
     await button(desktop, "Side chats").click();
     await desktop.getByRole("menuitem", { name: pending, exact: true }).click();

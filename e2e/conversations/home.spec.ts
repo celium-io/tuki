@@ -835,6 +835,9 @@ test("a late selection and invalid template cannot hide a workflow decision or i
   await name.fill("Keep my changes");
   await expect(web.getByText("Review the updated run.")).toBeVisible();
   await expect(name).toHaveValue("Keep my changes");
-  await web.locator(".sidebar").getByRole("button", { name: /Needs attention approval/ }).click();
+  await web
+    .locator(".sidebar")
+    .getByRole("button", { name: /Needs attention approval/ })
+    .click();
   await expect(button(web, "Allow once")).toBeVisible();
 });

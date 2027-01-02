@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Workflow, WorkflowStatus } from "@tuki/protocol";
 import {
   attentionItems,
-  linkedWaiting,
+  linkedAttention,
   needsAttention,
   isWaiting,
   nextWaiting,
@@ -33,6 +33,7 @@ const studio = {
   threads: {
     one: { ...request, title: "Shared", updated: 2 },
     archived: { ...request, archived: true },
+    broken: { ...request, waiting: false, busy: false, failed: true },
   },
 };
 const directory = patchHosts(undefined, { name: "Desk", linked: { studio } });
@@ -57,12 +58,12 @@ test("only active failures and requests draw attention", () => {
 });
 
 test("linked counts skip the active computer, hidden links and cached offline requests", () => {
-  assert.equal(linkedWaiting(directory, ""), 1);
-  assert.equal(linkedWaiting(directory, "studio"), 0);
-  assert.equal(linkedWaiting(directory, "", new Set(["studio"])), 0);
+  assert.equal(linkedAttention(directory, ""), 2);
+  assert.equal(linkedAttention(directory, "studio"), 0);
+  assert.equal(linkedAttention(directory, "", new Set(["studio"])), 0);
   for (const status of ["offline", "connecting", "ended", "replaced", "update"] as const) {
     const stale = patchHosts(directory, { linked: { studio: { origin: studio.origin, status } } });
-    assert.equal(linkedWaiting(stale, ""), 0);
+    assert.equal(linkedAttention(stale, ""), 0);
   }
 });
 

@@ -48,8 +48,6 @@
 }
 .workflow-count {
   margin-inline-start: auto;
-}
-.workflow-count {
   font-variant-numeric: tabular-nums;
   color: var(--orange);
 }

@@ -77,12 +77,14 @@ test("the current sidebar row stays marked independently of keyboard focus", asy
   await input.press("Enter");
   await expect(page.getByText("Received: Prepare release notes", { exact: true })).toBeVisible();
   // A single-row disclosure clips any focus outline painted outside the button.
-  await page.emulateMedia({ colorScheme: "dark", forcedColors: "active" });
   await page.keyboard.press("Tab");
   const only = page.locator(".thread-name");
   await only.focus();
-  await expect(only).toHaveCSS("outline-offset", "-2px");
-  await expect(only).toHaveCSS("outline-width", "2px");
+  for (const forcedColors of ["none", "active"] as const) {
+    await page.emulateMedia({ colorScheme: "dark", forcedColors });
+    await expect(only).toHaveCSS("outline-offset", "-2px");
+    await expect(only).toHaveCSS("outline-width", "2px");
+  }
   await page
     .getByRole("button", { name: /^New thread in (?!No Project)/ })
     .first()

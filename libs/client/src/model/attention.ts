@@ -23,7 +23,7 @@ export function expired({ enabled, definition: { trigger } }: Workflow) {
 export const isQueued = (run: WorkflowRun) => run.status === "running" && run.queuedAt != null;
 
 /** The step that needs a decision, or the one that made Tuki pause the trigger. */
-function waitingGate(workflow: Workflow): WorkflowGate | undefined {
+export function waitingGate(workflow: Workflow): WorkflowGate | undefined {
   const run = workflow.runs[0];
   if (!run) return;
   const step = run.steps.at(-1);
@@ -104,7 +104,7 @@ export function needsAttention(t: Thread) {
   return !t.archived && !t.transient && (t.waiting || (!t.organization && failed(t)));
 }
 
-export function linkedWaiting(
+export function linkedAttention(
   directory: HostDirectory | undefined,
   active: string,
   hidden?: ReadonlySet<string>,
@@ -112,7 +112,7 @@ export function linkedWaiting(
   let count = 0;
   for (const [id, host] of directory?.linked ?? []) {
     if (id === active || hidden?.has(id) || host.status !== "connected") continue;
-    for (const t of host.threads.values()) if (t.waiting && !t.archived) count++;
+    for (const t of host.threads.values()) if ((t.waiting || t.failed) && !t.archived) count++;
   }
   return count;
 }

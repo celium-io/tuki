@@ -483,6 +483,17 @@ test("The thread list follows a linked request across access changes and reconne
       await expect(studioRows(desktop)).toContainText("Needs attention");
       await button(phone, "Allow once").click();
       await expect(studioRows(desktop)).not.toContainText("Needs attention");
+      await expect(phone.locator(".message.agent").last()).toContainText("Permission: once");
+      await studio.owner.request({
+        type: "thread",
+        threadId,
+        action: { type: "submit", text: "disconnect mid-answer" },
+      });
+      const failed = studioRows(desktop).getByRole("button", { name: /Turn failed/ });
+      await expect(failed).toBeVisible();
+      await failed.click();
+      await expect(desktop.getByText("Partial reply before disconnect")).toBeVisible();
+      await desktop.getByLabel("Active host").selectOption({ index: 0 });
       await studio.stop();
       await expect(studioRows(desktop)).toContainText("Offline");
       await studio.start();

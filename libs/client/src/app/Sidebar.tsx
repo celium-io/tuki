@@ -127,7 +127,7 @@ const ThreadItem = memo(function ThreadItem({
   );
   const sameProject = useChats((s) => s.threads[s.selected]?.workspace === t.workspace);
   const canOpen = !active && !t.archived && sameProject && onOpenBeside;
-  const name = label ? label + " · " + providerName(t.provider) : t.title;
+  const name = label ? label + " · " + providerName(t.provider) : thread.title;
   const disconnected = useChats((s) => s.disconnected);
   const waiting = !disconnected && t.waiting;
   const working = t.busy;
@@ -151,7 +151,7 @@ const ThreadItem = memo(function ThreadItem({
       <button
         className="thread-name"
         aria-current={active ? "page" : undefined}
-        title={identified ? providerName(t.provider) + " · " + t.title : t.title}
+        title={identified ? providerName(t.provider) + " · " + thread.title : thread.title}
         onClick={(event) => {
           onClose?.();
           if (canOpen && (event.ctrlKey || event.metaKey)) onOpenBeside(t.id);
@@ -887,12 +887,12 @@ export const Sidebar = memo(function Sidebar({
                       <FolderOpen />
                     )}
                     <span dir="auto">{title}</span>
+                    {attention > 0 && (
+                      <b className="workflow-count" aria-hidden="true">
+                        {attention}
+                      </b>
+                    )}
                   </span>
-                  {attention > 0 && (
-                    <b className="workflow-count" aria-hidden="true">
-                      {attention}
-                    </b>
-                  )}
                 </button>
                 {root && host.platform.capabilities.manageHost && (
                   <Menu.Root

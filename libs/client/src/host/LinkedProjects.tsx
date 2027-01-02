@@ -47,12 +47,10 @@ const HostProjects = memo(function HostProjects({
   host,
   hostId,
   search,
-  failures,
 }: {
   host: LinkedHost;
   hostId: string;
   search: string;
-  failures?: ReadonlySet<string>;
 }) {
   const switcher = useSwitcher();
   const groups = projectGroups(host, search);
@@ -80,7 +78,7 @@ const HostProjects = memo(function HostProjects({
       {connected && !groups.length && <small>No shared projects or threads</small>}
       {groups.map(([key, { title, rows }]) => {
         const count = connected
-          ? rows.filter(([id, t]) => !t.archived && (t.waiting || failures?.has(id))).length
+          ? rows.filter(([, t]) => !t.archived && (t.waiting || t.failed)).length
           : 0;
         return (
           <details key={key} open>
@@ -102,7 +100,7 @@ const HostProjects = memo(function HostProjects({
                   ? "Archived"
                   : connected && t.waiting
                     ? "Needs attention"
-                    : failures?.has(id)
+                    : connected && t.failed
                       ? "Turn failed"
                       : connected && t.busy
                         ? "Working"
@@ -182,6 +180,7 @@ function HomeProjects({ home, name, search }: { home: Host; name: string; search
             organization: t.organization,
             busy: !!t.busy,
             waiting: !!t.waiting,
+            failed: !t.organization && failed(t),
             sideChat: !!t.sideChat,
             pinned: !!t.pinned,
             archived: !!t.archived,
@@ -190,12 +189,7 @@ function HomeProjects({ home, name, search }: { home: Host; name: string; search
         ]),
     ),
   };
-  const failures = new Set(
-    Object.values(threads)
-      .filter((t) => !t.organization && failed(t))
-      .map((t) => t.id),
-  );
-  return <HostProjects hostId="" host={host} search={search} failures={failures} />;
+  return <HostProjects hostId="" host={host} search={search} />;
 }
 
 export function LinkedProjects({

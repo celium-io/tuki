@@ -278,13 +278,20 @@ const fixtures: Record<string, Fixture> = {
     margin: 6,
     width: 1080,
   },
+  "thread-attention": {
+    story: "workspace-navigation--thread-attention",
+    crop: ".sidebar",
+    width: 320,
+    height: 520,
+    margin: 0,
+  },
   "phone-unread": {
-    story: "workspace-phone--attention-inbox",
+    story: "workspace-phone--thread-attention",
     crop: ".phone-list",
     width: 390,
     height: 740,
     hasTouch: true,
-    keep: 320,
+    keep: 394,
   },
   "settle-review": {
     story: "workspace-client--thread-menu",
@@ -812,6 +819,36 @@ const fixtures: Record<string, Fixture> = {
     crop: ".workflow-editor",
     width: 680,
     height: 1700,
+  },
+  "switch-host": {
+    story: "workspace-phone--linked-computers",
+    crop: ".phone",
+    width: 320,
+    height: 800,
+    hasTouch: true,
+    margin: 0,
+  },
+  "tablet-threads": {
+    story: "workspace-phone--organized-threads",
+    crop: ".phone",
+    width: 1080,
+    height: 810,
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "Back to chat" }).click();
+      await page.locator(".phone").evaluate((phone) => {
+        phone.parentElement!.style.width = "100%";
+      });
+      await page.locator('.phone[data-split="true"]').waitFor();
+    },
+    hasTouch: true,
+    margin: 0,
+  },
+  "thread-actions": {
+    story: "workspace-client--thread-menu",
+    crop: ".sidebar, .popup",
+    width: 1080,
+    height: 800,
+    margin: 0,
   },
   "phone-threads": {
     story: "workspace-phone--organized-threads",

@@ -7,7 +7,7 @@ import { useChats, useChatActions } from "../chat/store";
 import { useSwitcher } from "../host/HostSwitcher";
 import {
   waitingWorkflows,
-  linkedWaiting,
+  linkedAttention,
   needsAttention,
   isWaiting,
   type AttentionItem,
@@ -31,7 +31,7 @@ export function useAttentionCount(enabled: boolean, selected?: string) {
   const home = switcher?.home ?? host;
   const other = useStore(home.chats, (s) => {
     if (!enabled || s.disconnected) return 0;
-    let count = linkedWaiting(s.hosts, host.id, switcher?.hidden);
+    let count = linkedAttention(s.hosts, host.id, switcher?.hidden);
     if (host.id) for (const t of Object.values(s.threads)) if (needsAttention(t)) count++;
     return count;
   });

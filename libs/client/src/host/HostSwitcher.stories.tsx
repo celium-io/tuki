@@ -209,7 +209,7 @@ export const ActiveHost = meta.story({
     const resolved = studio.chats.getState().threads;
     studio.chats.setState({
       projects: [thread.workspace],
-      threads: { ...resolved, survey: { ...resolved.survey!, waiting: true } },
+      threads: { ...resolved, survey: { ...resolved.survey!, title: "Survey", waiting: true } },
     });
     await expect(
       await canvas.findByRole("button", { name: /Needs attention Survey/ }),

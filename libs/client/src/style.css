@@ -474,14 +474,7 @@ kbd {
   text-align: center;
 }
 .sidebar:has(> .sidebar-search)
-  > :is(
-    .shortcuts,
-    .projects-head,
-    .project-list,
-    .attention-list,
-    .archive-section,
-    .sidebar-foot
-  ) {
+  > :is(.shortcuts, .projects-head, .project-list, .archive-section, .sidebar-foot) {
   display: none;
 }
 .sidebar .sidebar-search {
@@ -859,10 +852,10 @@ kbd {
 .thread-line[data-active="true"] {
   background: var(--hover);
 }
+.thread-line button:focus-visible {
+  outline-offset: -2px;
+}
 @media (forced-colors: active) {
-  .thread-line button:focus-visible {
-    outline-offset: -2px;
-  }
   .thread-line[data-active="true"]::before {
     content: "";
     position: absolute;
