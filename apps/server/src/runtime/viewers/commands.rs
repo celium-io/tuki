@@ -683,15 +683,51 @@ impl Hub {
                 thread_id,
                 request_id,
                 approve,
+                remember,
             } => {
+                let remember = remember.unwrap_or_default();
+                if remember {
+                    v.require_local_review()?;
+                }
                 if thread_id != v.selected {
                     return Err("Select the requesting thread first.".into());
                 }
                 let mut d = self.data.lock().await;
                 v.check_connected()?;
-                d.thread(&thread_id)?
-                    .answer_agent_message(&request_id, approve)?;
+                let saved =
+                    d.thread(&thread_id)?
+                        .answer_agent_message(&request_id, approve, remember)?;
                 drop(d);
+                if let Some(saved) = saved
+                    && !saved
+                        .await
+                        .map_err(|_| "The message review expired or the send failed.")?
+                {
+                    return Err("Message accepted once. The project approval was not saved.".into());
+                }
+                self.publish_change()
+            }
+            Cmd::RevokeProjectGrant { id } => {
+                v.require_local_review()?;
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                d.revoke_grant(store, &id).await?;
+                drop(d);
+                self.publish_change()
+            }
+            Cmd::AnswerSite {
+                thread_id,
+                request_id,
+                decision,
+            } => {
+                v.require_local_review()?;
+                v.require_selected(&thread_id)?;
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                let ack = d.thread(&thread_id)?.answer_site(&request_id, decision)?;
+                drop(d);
+                ack.await
+                    .map_err(|_| "The site request expired or the decision could not be saved.")?;
                 self.publish_change()
             }
             Cmd::AnswerGithub {
@@ -818,6 +854,11 @@ impl Hub {
                 Reply::Empty
             }
             Cmd::Terminal { command } => Reply::Terminal(v.terminal(self, command).await?),
+            Cmd::DevelopmentServers { thread_id, action } => {
+                v.require_selected(&thread_id)?;
+                v.require_local_review()?;
+                Reply::DevelopmentServers(v.development_servers(&thread_id, action).await?)
+            }
             Cmd::PreloadModels {
                 thread_id,
                 provider,

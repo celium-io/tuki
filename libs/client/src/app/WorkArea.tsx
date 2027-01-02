@@ -21,6 +21,7 @@ import type { ActionTab } from "../projects/ProjectActions";
 import { useThreadSearch } from "../chat/FindInThread";
 import { isStreaming, replyView } from "../chat/streaming";
 import { useStreamingMode } from "../preferences/StreamingMode";
+import { usePreferences } from "../preferences/store";
 import type { TranscriptJump } from "../chat/Timeline";
 import { Composer } from "../chat/Composer";
 import { ArchivedConversation } from "../chat/AgentFailure";
@@ -48,7 +49,7 @@ import { useReadingPosition } from "./useReadingPosition";
 interface ResultActions {
   onReview?: (turn?: string) => void;
   onOpenFiles?: () => void;
-  onRunProject?: () => void;
+  onRunProject?: (mode?: "browser") => void;
 }
 
 function GitReview({ root, open }: { root: string; open: () => void }) {
@@ -94,6 +95,8 @@ function WorkResult({
   turn?: import("@tuki/protocol").TurnSummary;
   root: string;
 }) {
+  const offer = usePreferences((state) => state.offerBrowserCheck);
+  const check = offer && Boolean(turn?.files || result?.files);
   return (
     <section className="work-result" aria-label="Work summary">
       <strong>{result?.partial ? "Partial work" : turn ? "Last turn" : "Agent edits"}</strong>{" "}
@@ -121,8 +124,12 @@ function WorkResult({
           </button>
         )}
         {onRunProject && (
-          <button type="button" className="text-action" onClick={onRunProject}>
-            Run project
+          <button
+            type="button"
+            className="text-action"
+            onClick={() => onRunProject(check ? "browser" : undefined)}
+          >
+            {check ? "Check changes in the browser" : "Run project"}
           </button>
         )}
       </div>

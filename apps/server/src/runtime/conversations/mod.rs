@@ -319,6 +319,7 @@ pub(super) struct Thread {
     pub uploads: Vec<Attachment>,
     pub secret: Option<agent_tools::secrets::Secret>,
     pub message_approval: Option<agent_tools::MessageApproval>,
+    pub site_request: Option<agent_tools::sites::Pending>,
     pub github_approval: Option<github::Approval>,
     pub turn: u64,
     steering: Option<crate::agent::steering::Offer>,
@@ -424,6 +425,7 @@ impl Thread {
             uploads: Vec::new(),
             secret: None,
             message_approval: None,
+            site_request: None,
             github_approval: None,
             turn: 0,
             steering: None,
@@ -584,6 +586,7 @@ impl Thread {
         }
         self.wake_epoch += 1;
         self.clear_message_request();
+        self.clear_site_request();
         self.secret = None;
         if self.workflow_turn_end.is_some() {
             self.finish_task(Err("cancelled"));
@@ -755,6 +758,7 @@ impl Thread {
     }
 
     pub fn disconnect(&mut self) {
+        self.clear_site_request();
         self.settle_repeats();
         self.retain_interrupted_output();
         self.cancel_open_tools(true);

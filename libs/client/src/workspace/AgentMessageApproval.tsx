@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { AgentMessageRequest } from "@tuki/protocol";
 import { useReply } from "../chat/useReply";
 import { useHost } from "../host/host";
+import { useProviderName } from "../agents/agents";
 import "./agent-message.css";
 
 export function AgentMessageApproval({
@@ -13,10 +14,11 @@ export function AgentMessageApproval({
   request: AgentMessageRequest;
 }) {
   const host = useHost();
+  const providerName = useProviderName();
   const [answered, setAnswered] = useState(false);
   const [error, setError] = useState("");
   const { send, disabled, notice } = useReply((cause) => setError(String(cause)));
-  function answer(approve: boolean) {
+  function answer(approve: boolean, remember = false) {
     if (answered) return;
     void send(async () => {
       setError("");
@@ -25,6 +27,7 @@ export function AgentMessageApproval({
         threadId,
         requestId: request.requestId,
         approve,
+        ...(remember && { remember }),
       });
       setAnswered(true);
     });
@@ -67,6 +70,16 @@ export function AgentMessageApproval({
           </div>
           {notice ? <div role="status">{notice}</div> : error && <div role="alert">{error}</div>}
           <div className="message-review-actions">
+            {request.rememberFor && host.platform.capabilities.manageHost && (
+              <button
+                className="soft-btn"
+                disabled={disabled || answered}
+                onClick={() => answer(true, true)}
+              >
+                Always allow {providerName(request.rememberFor)} to message this thread in this
+                project
+              </button>
+            )}
             <button
               className="soft-btn"
               disabled={disabled || answered}

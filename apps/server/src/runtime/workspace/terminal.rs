@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 use tokio::{sync::watch, time::Instant};
 use tuki_protocol::{TerminalCommand, TerminalEvent};
+mod servers;
 
 #[derive(serde::Serialize)]
 pub(in crate::runtime) struct Frame {
@@ -17,6 +18,8 @@ pub(in crate::runtime) struct Frame {
 }
 
 pub(in crate::runtime) struct Terminal {
+    root: String,
+    run: String,
     pid: Option<u32>,
     pub(in crate::runtime) verification_interrupted: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub(in crate::runtime) thread: Option<String>,
@@ -268,6 +271,7 @@ fn start(
     let pid = child.process_id();
     let killer = child.clone_killer();
     let master = Arc::new(std::sync::Mutex::new(Some(pair.master)));
+    let directory = root.to_string_lossy().into_owned();
     let (done, exit) = tokio::sync::oneshot::channel();
     let owner = master.clone();
     // ConPTY keeps the output pipe open until its master closes. Wait for
@@ -305,6 +309,8 @@ fn start(
     Ok(Run {
         preview: None,
         terminal: Terminal {
+            root: directory,
+            run: uuid(),
             pid,
             verification_interrupted: None,
             thread: None,
@@ -354,8 +360,26 @@ pub(in crate::runtime) fn action(
     };
     // Check at dispatch, after queue admission and renewed approval, without
     // making a request to an existing service or changing the reviewed command.
-    let preview = preview.map(Preview::check);
-    let mut run = start(root, program, HashMap::new(), PtySize::default(), ticket)?;
+    let mut env = HashMap::new();
+    let mut allocated = None;
+    if let Some(raw) = preview
+        && let Ok(mut url) = reqwest::Url::parse(raw)
+        && url.port() == Some(0)
+    {
+        let host = if url.host_str() == Some("[::1]") {
+            "[::1]:0"
+        } else {
+            "127.0.0.1:0"
+        };
+        let listener = std::net::TcpListener::bind(host)?;
+        let port = listener.local_addr()?.port();
+        url.set_port(Some(port))
+            .map_err(|_| "Cannot assign a preview port.")?;
+        env.insert("PORT".into(), port.to_string());
+        allocated = Some(url.to_string());
+    }
+    let preview = allocated.as_deref().or(preview).map(Preview::check);
+    let mut run = start(root, program, env, PtySize::default(), ticket)?;
     run.preview = preview;
     // ConPTY asks for the initial cursor position. A workflow has no xterm
     // attached to answer that query, so start each action at the top left.
@@ -456,7 +480,7 @@ impl Preview {
         }
     }
 
-    async fn ready(self) -> TerminalEvent {
+    async fn ready(self, pid: Option<u32>) -> TerminalEvent {
         let (url, addresses) = match self {
             Self::Blocked(message) => return preview_error(&message),
             Self::Waiting { url, addresses } => (url, addresses),
@@ -476,7 +500,13 @@ impl Preview {
             .await
             .is_ok()
         {
-            TerminalEvent::Preview { preview: url }
+            if servers::owns(pid, addresses).await {
+                TerminalEvent::Preview { preview: url }
+            } else {
+                preview_error(
+                    "Preview skipped. Tuki could not verify that this command owns the listener.",
+                )
+            }
         } else {
             preview_error(
                 "Preview timed out after 60 seconds. Check the port in the terminal and open it manually.",
@@ -557,6 +587,7 @@ impl Viewer {
     }
     pub(in crate::runtime) fn attach_terminal(&mut self, id: String, mut run: Run) {
         let master = run.terminal.master.clone();
+        let pid = run.terminal.pid;
         let generation = run.terminal.generation.clone();
         let mut route = run.terminal.shell.as_ref().map(|s| s.output.subscribe());
         self.terminals.insert(id.clone(), run.terminal);
@@ -570,7 +601,7 @@ impl Viewer {
             let mut waiting = run.preview.is_some();
             let ready = async {
                 match run.preview {
-                    Some(preview) => preview.ready().await,
+                    Some(preview) => preview.ready(pid).await,
                     None => std::future::pending().await,
                 }
             };

@@ -31,6 +31,17 @@ impl Browser {
                     return;
                 };
                 if tab.kind != TabKind::Html {
+                    let timestamp = if event.method == "Runtime.exceptionThrown" {
+                        &params["timestamp"]
+                    } else {
+                        &params["entry"]["timestamp"]
+                    };
+                    if let Some(rows) = &mut tab.diagnostics
+                        && timestamp.as_f64().unwrap_or_default() >= tab.diagnostics_since
+                        && diagnostics::record(rows, &event.method, params)
+                    {
+                        self.publish(&tabs);
+                    }
                     return;
                 }
                 // Never send guest-provided console text, stack traces or URLs to viewers.
@@ -67,6 +78,9 @@ impl Browser {
                 let url = frame["url"].as_str().unwrap_or_default().to_owned();
                 let id = self.on_session(session, |tab| {
                     tab.clear_activation();
+                    if let Some(rows) = &mut tab.diagnostics {
+                        rows.clear();
+                    }
                     tab.requested = None;
                     tab.popup_loading = false;
                     tab.document_request = None;
@@ -177,6 +191,11 @@ impl Browser {
                 }
             }
             "Fetch.requestPaused" => {
+                if let Some(session) = session
+                    && self.intercept_visit(cdp, session, params)
+                {
+                    return;
+                }
                 if let Some(session) = session
                     && self
                         .tabs()
@@ -340,12 +359,13 @@ impl Browser {
             Some((
                 tab.id.clone(),
                 tab.owner.clone(),
+                tab.sites.agent.clone(),
                 context,
                 viewer,
                 tab.popup_url.take()?,
             ))
         });
-        let Some((opener, owner, context, viewer, url)) = source else {
+        let Some((opener, owner, agent, context, viewer, url)) = source else {
             Self::deny_popup(cdp, id, session);
             return;
         };
@@ -371,6 +391,7 @@ impl Browser {
                 )
                 .await
             {
+                browser.bind_agent(&id, agent);
                 browser.popup_ready(opener, id.clone(), viewer);
                 let mut tabs = browser.tabs();
                 if let Some(target) = tabs.tabs.get_mut(&id).and_then(|tab| tab.target.as_mut()) {
@@ -566,11 +587,17 @@ mod tests {
             ("Page.enable", json!({})),
             ("Inspector.enable", json!({})),
             ("Emulation.setDeviceMetricsOverride", json!({})),
+            ("Fetch.enable", json!({})),
         ] {
             let cmd = command(out.recv().await.unwrap(), method);
+            if method == "Fetch.enable" {
+                assert!(browser.list().tabs.is_empty());
+            }
             cdp.receive(&json!({"id":cmd["id"],"result":result}).to_string());
         }
         let tab = opening.await.unwrap().unwrap();
+        command(out.recv().await.unwrap(), "Runtime.enable");
+        command(out.recv().await.unwrap(), "Log.enable");
         (browser, cdp, out, tab)
     }
 
@@ -632,12 +659,21 @@ mod tests {
         browser.update(&tab, |t| t.popup_url = Some("https://example.org/".into()));
         browser.adopt_popup(&cdp, "page", "child", "paused");
         let mut resumed = false;
+        let mut intercepted = false;
         while !resumed {
             let raw = tokio::time::timeout(Duration::from_secs(2), out.recv()).await;
             let cmd: Value = serde_json::from_str(&raw.unwrap().unwrap()).unwrap();
-            assert_ne!(cmd["method"], "Fetch.enable", "refused an accepted popup");
+            if cmd["method"] == "Fetch.enable" {
+                assert_eq!(
+                    cmd["params"]["patterns"],
+                    json!([{"resourceType":"Document","requestStage":"Request"}])
+                );
+                intercepted = true;
+                cdp.receive(&json!({"id":cmd["id"],"result":{}}).to_string());
+            }
             resumed = cmd["method"] == "Runtime.runIfWaitingForDebugger";
         }
+        assert!(intercepted, "popup resumed before site interception");
         let popup = browser.list().tabs[1].id.clone();
         while out.try_recv().is_ok() {}
         (browser, cdp, out, popup)

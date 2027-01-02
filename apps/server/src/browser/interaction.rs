@@ -37,8 +37,26 @@ impl Browser {
     /// Input applies to the document the viewer can already see, even while
     /// resources load. Never retry a copy or a choice on the next page.
     pub(super) async fn run_current(&self, id: &str, action: &Value) -> Result<Value, String> {
+        self.run_authorized(id, action, None).await
+    }
+
+    pub(super) async fn run_authorized(
+        &self,
+        id: &str,
+        action: &Value,
+        upload: Option<(
+            crate::runtime::agent_tools::Session,
+            crate::runtime::agent_tools::sites::Permit,
+        )>,
+    ) -> Result<Value, String> {
         let (cdp, session) = self.session(id).await?;
         let world = self.world(&cdp, &session, id).await?;
+        if let Some((agent, permit)) = upload {
+            self.check_visits(id).await?;
+            if !agent.still_allowed(&permit).await {
+                return Err("The upload approval expired.".into());
+            }
+        }
         let result = cdp
             .call(
                 Some(&session),

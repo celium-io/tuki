@@ -8,6 +8,53 @@ import { test } from "../fixtures/scripted-workspace.ts";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const composer = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 
+test("collect only new browser errors and append a reviewed location once", async ({
+  workspace,
+  page,
+}) => {
+  const site = createServer((request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html" });
+    response.end(
+      request.url?.startsWith("/failure.html")
+        ? '<title>Issue</title>\n<script>throw new TypeError("private-error")</script>'
+        : "<title>Ready</title>",
+    );
+  });
+  site.listen(0, "127.0.0.1");
+  await once(site, "listening");
+  try {
+    const desktop = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
+    await composer(page).fill("Reproduce this.");
+    await expect(composer(desktop)).toHaveValue("Reproduce this.");
+    await page.keyboard.press("Control+t");
+    const navigate = async (path: string) => {
+      const address = page.getByLabel("Browser address");
+      await address.fill("http://127.0.0.1:" + (site.address() as AddressInfo).port + path);
+      await address.press("Enter");
+    };
+    await navigate("/");
+    await expect(page.getByRole("tab", { name: "Ready", exact: true })).toBeVisible();
+    await button(page, "Browser errors").click();
+    await button(page, "Collect errors").click();
+    await expect(button(page, "Stop and clear")).toBeVisible();
+    await navigate("/failure.html?token=private-query");
+    const errors = page.getByRole("region", { name: "Browser errors" });
+    await expect(errors).toContainText("Uncaught TypeError in failure.html:2");
+    await expect(errors).not.toContainText("private-");
+    await expect(composer(desktop)).toHaveValue("Reproduce this.");
+    await errors.getByRole("button", { name: "Add to draft" }).click();
+    await expect(composer(desktop)).toHaveValue(
+      "Reproduce this.\nBrowser error — Uncaught TypeError in failure.html:2",
+    );
+    await button(page, "Stop and clear").click();
+    await button(page, "Collect errors").click();
+    await expect(errors).toContainText("No errors collected.");
+  } finally {
+    site.close();
+    site.closeAllConnections();
+  }
+});
+
 for (const client of ["desktop", "web"]) {
   test(
     client + " reviews scrolled frame targets with masked fields at phone width",
@@ -98,6 +145,18 @@ for (const client of ["desktop", "web"]) {
         }
         await button(page, "1. Button").click();
         await expect(note).toHaveValue(notes[0]!);
+        await button(page, "Adjust").click();
+        const size = page.getByRole("dialog").getByLabel("Font size (px)");
+        const initial = await size.inputValue();
+        await size.fill("31");
+        await expect(page.getByText(/Font size from .* to 31px/)).toBeVisible();
+        await button(page, "Undo").click();
+        await expect(size).toHaveValue(initial);
+        await size.fill("26");
+        await button(page, "Reset").click();
+        await expect(size).toHaveValue(initial);
+        await size.fill("28");
+        await expect(composer(other)).toHaveValue("Review colors.");
         await button(page, "Remove element text").click();
         await expect(button(page, "Include element text")).toBeVisible();
         await note.fill("Brighten the green.");
@@ -110,6 +169,8 @@ for (const client of ["desktop", "web"]) {
         await expect(other.locator(".attachment")).toHaveCount(3);
         const draft = await composer(other).inputValue();
         expect(draft).not.toContain("private-");
+        expect(draft).toContain("Font size from " + initial + "px to 28px");
+        expect(draft).not.toMatch(/to (26|31)px/);
         expect(draft).not.toContain("Forest");
         expect(draft.split("\n").filter((line) => line.startsWith("Selector: "))).toEqual(
           selectors.map((value) => "Selector: " + value),
@@ -169,6 +230,7 @@ for (const client of ["desktop", "web"]) {
           "selector",
           "text",
           "selector",
+          "style",
         ]);
         await button(page, "Mark area").click();
         await expect(area).toBeFocused();

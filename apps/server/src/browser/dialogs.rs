@@ -26,11 +26,9 @@ impl Browser {
         params: Value,
     ) -> Result<Value, String> {
         cdp.call_with_grace(Some(session), method, params, || {
-            if self
-                .tabs()
-                .by_session(session)
-                .is_some_and(|tab| tab.pending_dialog.is_some() || tab.challenge.is_some())
-            {
+            if self.tabs().by_session(session).is_some_and(|tab| {
+                tab.pending_dialog.is_some() || tab.challenge.is_some() || tab.sites.pending > 0
+            }) {
                 DIALOG_TIMEOUT + Duration::from_secs(5)
             } else {
                 Duration::ZERO

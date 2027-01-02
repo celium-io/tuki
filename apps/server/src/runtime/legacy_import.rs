@@ -21,6 +21,7 @@ impl Hub {
             map.remove("labHome");
             map.remove("homeLayout");
             map.remove("agentMessages");
+            map.remove("projectGrants");
             map.remove("agentChanges");
         }
         let mut d = self.data.lock().await;

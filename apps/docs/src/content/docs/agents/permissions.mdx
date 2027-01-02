@@ -67,10 +67,12 @@ Clear **Workspace tools** in **Thread details** to stop new requests. Disconnect
 Update the sending server first. **Settings → Permissions → Agent messages** controls messages to existing threads for every agent there.
 
 - **Off** blocks them, including follow-ups to a delegated task.
-- **On request** asks you before each one. This is the default.
+- **On request** asks unless you saved an approval. This is the default.
 - **Automatic** sends them without asking, but only where the agent already has workspace access. The other thread has to be idle, with an empty queue, no extra permissions and no custom setup.
 
 On desktop or web, choose **Review message** in the sending thread. Check destination, text and files. **Send once** starts a turn there. **Decline** cancels. Requests expire after 45 seconds or on settings changes. Started turns can finish.
+
+On desktop, **Always allow** lets that agent account send future text messages to this destination in the project. Files still need review. Choose **Settings → Permissions → Saved approvals → Revoke** to ask again on the next message.
 
 <GuideShot src="/images/agent-message.png" width={1032} height={576} alt="A request to send a message and a text file to the Search report thread, with Decline and Send once buttons." />
 

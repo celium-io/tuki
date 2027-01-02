@@ -4,7 +4,11 @@ type PageAction =
   | {
       type: "inspect";
       prepare: boolean;
-      detail?: { key: string; revision: string; kind: "text" | "selector" };
+      detail?: {
+        key: string;
+        revision: string;
+        kind: "text" | "selector" | "style";
+      };
       x: number;
       y: number;
       key: string;
@@ -20,7 +24,7 @@ type PageAction =
   | { type: "focus"; ref: string }
   | { type: "click"; ref: string }
   | { type: "pointer"; ref: string; toRef: string | null }
-  | { type: "upload"; ref: string; data: string; name: string }
+  | { type: "upload"; ref: string; data: string; name: string; origin: string }
   | { type: "fill"; ref: string; value: string };
 
 // Chromium calls this expression after build.rs strips the types.
@@ -154,7 +158,10 @@ type PageAction =
               const x = dx + box.left + iframe.clientLeft;
               const y = dy + box.top + iframe.clientTop;
               if (
-                node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+                node.checkVisibility({
+                  opacityProperty: true,
+                  visibilityProperty: true,
+                }) &&
                 child &&
                 child.designMode !== "on" &&
                 child.defaultView &&
@@ -373,7 +380,13 @@ type PageAction =
           )
         )
           continue;
-        if (!parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+        if (
+          !parent.checkVisibility({
+            opacityProperty: true,
+            visibilityProperty: true,
+          })
+        )
+          continue;
         const style = getComputedStyle(parent);
         // Text with layout boxes can still be transparent or password-masked.
         // Only accept an opaque computed color in Chromium's canonical RGB form.
@@ -409,7 +422,33 @@ type PageAction =
     const request = action.detail;
     let detail: string | undefined;
     if (request && request.revision === revision && request.key === key) {
-      detail = request.kind === "selector" ? selectorFor(node) : visibleText(node);
+      if (request.kind === "style") {
+        // Only numeric lengths and solid colors leave the isolated world.
+        // Never serialize the style declaration, URLs, generated content or attributes.
+        const style = node.ownerDocument.defaultView!.getComputedStyle(node);
+        const pixels = (value: string) =>
+          /^\d+(\.\d+)?px$/.test(value) ? parseFloat(value) : undefined;
+        const color = (value: string) => {
+          const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(value);
+          return channels
+            ? "#" +
+                channels
+                  .slice(1)
+                  .map((channel) => Number(channel).toString(16).padStart(2, "0"))
+                  .join("")
+            : undefined;
+        };
+        detail = JSON.stringify({
+          fontSize: pixels(style.fontSize),
+          paddingTop: pixels(style.paddingTop),
+          paddingRight: pixels(style.paddingRight),
+          paddingBottom: pixels(style.paddingBottom),
+          paddingLeft: pixels(style.paddingLeft),
+          borderRadius: pixels(style.borderRadius),
+          color: color(style.color),
+          backgroundColor: color(style.backgroundColor),
+        });
+      } else detail = request.kind === "selector" ? selectorFor(node) : visibleText(node);
     }
     const kind = node.matches("button, [role=button]")
       ? "Button"
@@ -687,6 +726,7 @@ type PageAction =
   element.scrollIntoView({ block: "nearest", behavior: "instant" });
   if (action.type === "upload") {
     if (
+      location.origin !== action.origin ||
       !(element instanceof HTMLInputElement) ||
       element.type !== "file" ||
       element.webkitdirectory

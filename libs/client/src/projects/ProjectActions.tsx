@@ -15,6 +15,7 @@ import type { TerminalEvent } from "../platform/workspace";
 import { useChats } from "../chat/state";
 import { usePreferences } from "../preferences/store";
 import { ManagedJobs } from "./ManagedJobs";
+import { DevelopmentServers } from "./DevelopmentServers";
 import "./worktrees.css";
 import "./project-actions.css";
 import { browser } from "../browser/client";
@@ -29,6 +30,7 @@ export type ActionContext = {
   trackedId?: string;
   hook?: WorktreeHook;
   launch?: boolean;
+  checkBrowser?: boolean;
 };
 
 export function ProjectActions({
@@ -180,7 +182,13 @@ export function ProjectActions({
           <div className="row">
             <Play />
             <Dialog.Title>
-              {context.launch ? "Run project" : hook ? "Worktree " + hook : "Project actions"}
+              {context.checkBrowser
+                ? "Check changes in the browser"
+                : context.launch
+                  ? "Run project"
+                  : hook
+                    ? "Worktree " + hook
+                    : "Project actions"}
             </Dialog.Title>
             <span className="spacer" />
             <button
@@ -246,6 +254,14 @@ export function ProjectActions({
                 ready. If it fails, check the terminal.
               </p>
             </>
+          )}
+          {!hook && !edit && (
+            <DevelopmentServers
+              key={threadId}
+              threadId={threadId}
+              close={close}
+              inspect={context.checkBrowser}
+            />
           )}
           <ManagedJobs />
           {error && (
@@ -574,6 +590,7 @@ export function ProjectActions({
                           defaultValue={edit.preview ?? ""}
                           placeholder="http://localhost:3000"
                         />
+                        Use http://127.0.0.1:0 to assign a free port to a command that reads PORT.
                       </label>
                       <p>Keep secrets out of actions. Saving clears trust for this project.</p>
                       <div className="row">

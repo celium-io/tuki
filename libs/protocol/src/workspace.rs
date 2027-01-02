@@ -288,6 +288,17 @@ pub enum WorkspaceCommand {
         thread_id: String,
         request_id: String,
         approve: bool,
+        #[serde(default)]
+        #[ts(optional)]
+        remember: Option<bool>,
+    },
+    RevokeProjectGrant {
+        id: String,
+    },
+    AnswerSite {
+        thread_id: String,
+        request_id: String,
+        decision: SiteDecision,
     },
     AnswerGithub {
         thread_id: String,
@@ -633,6 +644,10 @@ pub enum WorkspaceCommand {
         target: Option<RepositoryTarget>,
         root: String,
         action: RepositoryAction,
+    },
+    DevelopmentServers {
+        thread_id: String,
+        action: ServerAction,
     },
     Terminal {
         command: TerminalCommand,

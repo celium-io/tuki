@@ -94,6 +94,42 @@ export const GlobalPermissions = meta.story({
     );
   },
 });
+export const SavedApprovals = meta.story({
+  beforeEach() {
+    usePreferences.setState({
+      projectGrants: ["trails", "forests"].map((project, index) => ({
+        id: project + "-rule",
+        allowed: index === 0,
+        scope: {
+          project,
+          provider: "claude",
+          operation: { kind: "site", origin: "https://docs.example.org", action: "visit" },
+        },
+      })),
+    });
+    return () => usePreferences.setState({ projectGrants: [] });
+  },
+  render: () => (
+    <div className="prefs" style={{ display: "block" }}>
+      <div className="prefs-body" style={{ width: 340 }}>
+        <AgentAccess />
+      </div>
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const filter = canvas.getByRole("combobox", { name: "Filter approvals by project" });
+    await userEvent.selectOptions(filter, "forests");
+    await expect(canvas.queryByRole("button", { name: /Revoke .*trails/ })).toBeNull();
+    const row = canvas.getByRole("button", { name: /Revoke .*cannot visit .*forests/ });
+    const section = row.closest("section")!;
+    await expect(section.scrollWidth).toBeLessThanOrEqual(section.clientWidth);
+    await userEvent.click(row);
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "revokeProjectGrant",
+      id: "forests-rule",
+    });
+  },
+});
 export const WorkspaceTools = meta.story({
   render: () => <LiveAccess />,
   play: async ({ canvas, userEvent }) => {
@@ -176,6 +212,7 @@ export const ReviewIdleAgents = meta.story({
   },
 });
 const review = {
+  rememberFor: null,
   requestId: "review",
   targetId: "report",
   title: "Search report",

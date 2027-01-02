@@ -130,7 +130,8 @@ export function installBrowserHost(win: BrowserWindow, shortcuts: PageShortcuts)
       gesture() {
         if (shown === id) emit("Tuki.gesture", {}, id);
       },
-      canOpen: () => !preview && tabs.size < 24,
+      // A native popup can issue its first request before the debugger attaches.
+      canOpen: () => !preview && !context.startsWith("agent:") && tabs.size < 24,
       open(webContents, url) {
         const childId = randomUUID();
         const guest = create({ tabId: childId, context, kind: "web" }, webContents);
@@ -274,6 +275,16 @@ export function installBrowserHost(win: BrowserWindow, shortcuts: PageShortcuts)
       const contents = create(spec);
       if (spec.kind === "html")
         await contents.loadURL(PREVIEW_SCHEME + "://" + spec.tabId + "/").catch(() => {});
+      else if (spec.context.startsWith("agent:")) {
+        // Chromium holds debugger replies on an uninitialized WebContents.
+        // Bootstrap without network access so interception can be acknowledged.
+        try {
+          await contents.loadURL("about:blank");
+        } catch {
+          close(spec.tabId);
+          throw new Error("Could not initialize the agent tab.");
+        }
+      }
       return {};
     }
     if (method === "Tuki.closeTab") return (close(z.uuid().parse(params.tabId)), {});

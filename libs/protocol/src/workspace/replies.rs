@@ -249,6 +249,7 @@ workspace_replies! {
     #[ts(as = "RepositoryReplies")]
     Repository: RepositoryReply,
     Terminal: Option<String>,
+    DevelopmentServers: Vec<DevelopmentServer>,
     Imported: bool,
     ;
     // These handlers project or redact existing JSON records.
@@ -275,6 +276,8 @@ workspace_replies! {
     SyncContexts: ContextUnifier,
     DisableContextSync: ContextUnifier,
     AnswerAgentMessage: (),
+    RevokeProjectGrant: (),
+    AnswerSite: (),
     AnswerGithub: (),
     SetWorkspaceTools: (),
     AnswerSecret: (),

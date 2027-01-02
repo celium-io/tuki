@@ -19,6 +19,7 @@ import {
 import type { PromptImage } from "@tuki/protocol";
 import {
   ArrowLeft,
+  TriangleAlert,
   ArrowRight,
   Camera,
   MousePointer2,
@@ -230,6 +231,7 @@ export function BrowserPanel({
   onClose,
   onCapture,
   onFeedback,
+  onDiagnostic,
   attachments = [],
 }: {
   pageId?: string | null;
@@ -243,9 +245,12 @@ export function BrowserPanel({
   onCapture: (...images: PromptImage[]) => void | Promise<boolean>;
   attachments?: readonly PromptImage[];
   onFeedback?: AddFeedback;
+  onDiagnostic?: (text: string) => Promise<void>;
 }) {
   const state = useSyncExternalStore(browser.onChange, () => browser.state);
   const [picker, setPicker] = useState<Picker>();
+  const [errorsTab, setErrorsTab] = useState<string>();
+  const [addingError, setAddingError] = useState(false);
   const [dismissed, setDismissed] = useState<string>();
   const [phone, setPhone] = useState(session?.phone ?? false);
   const [zoomOpen, setZoomOpen] = useState(false);
@@ -503,6 +508,14 @@ export function BrowserPanel({
                   />
                 </>
               )}
+              {tab && pageTools && !preview && (
+                <Tool
+                  label="Browser errors"
+                  icon={TriangleAlert}
+                  pressed={errorsTab === tab.id}
+                  onClick={() => setErrorsTab(errorsTab === tab.id ? undefined : tab.id)}
+                />
+              )}
               {tab && pageTools && (
                 <Tool
                   label={capture.capturing ? "Capturing screenshot" : "Attach screenshot to draft"}
@@ -607,6 +620,47 @@ export function BrowserPanel({
           </button>
           <Tool label="Close zoom controls" icon={X} onClick={() => setZoomOpen(false)} />
         </div>
+      )}
+      {!reviewing && tab && errorsTab === tab.id && pageTools && (
+        <section className="bp-errors" aria-label="Browser errors">
+          <header>
+            <strong>Browser errors</strong>
+            {!tab.agentOwned && (
+              <button
+                className="soft-btn"
+                onClick={() => void browser.diagnostics(tab.id, !tab.diagnostics).catch(report)}
+              >
+                {tab.diagnostics ? "Stop and clear" : "Collect errors"}
+              </button>
+            )}
+            <Tool label="Close errors" icon={X} onClick={() => setErrorsTab(undefined)} />
+          </header>
+          {!tab.diagnostics ? (
+            <p>Show error types and source locations to viewers of this tab.</p>
+          ) : tab.diagnostics.length === 0 ? (
+            <p>No errors collected.</p>
+          ) : (
+            tab.diagnostics.map((line) => (
+              <div key={line}>
+                <code>{line}</code>
+                {onDiagnostic && (
+                  <button
+                    className="soft-btn"
+                    disabled={addingError}
+                    onClick={() => {
+                      setAddingError(true);
+                      void onDiagnostic(line)
+                        .catch(report)
+                        .finally(() => setAddingError(false));
+                    }}
+                  >
+                    Add to draft
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+        </section>
       )}
       {!reviewing && finding && tab && pageTools && (
         <FindBar

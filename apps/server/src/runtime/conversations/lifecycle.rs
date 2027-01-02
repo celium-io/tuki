@@ -23,6 +23,9 @@ impl Thread {
         }
         self.idle_since = None;
         self.chat.fields["browserAccess"] = json!(enabled);
+        if !enabled {
+            self.clear_site_request();
+        }
         Ok(())
     }
     pub(in crate::runtime) fn rewind(&mut self, cursor_id: String) -> Result<()> {

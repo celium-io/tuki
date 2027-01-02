@@ -2,6 +2,8 @@ import { SettingHelp } from "./SettingHelp";
 import { useState } from "react";
 import type { IdleAgentReview } from "@tuki/protocol";
 import { useHost } from "../host/host";
+import { useChats } from "../chat/state";
+import { useProviderName } from "../agents/agents";
 import { usePreferences } from "./store";
 
 export function IdleAgents() {
@@ -85,6 +87,98 @@ const toolsHelp =
 const messagesHelp =
   "Agents with access can start work in another idle thread with an empty queue, no extra permissions and no custom setup. Changing this cancels pending requests. Delegations, results and notices still work.";
 
+function SavedApprovals() {
+  const { platform } = useHost();
+  const providerName = useProviderName();
+  const grants = usePreferences((s) => s.projectGrants);
+  const folders = useChats((s) => s.projectFolders);
+  const [project, setProject] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  if (!platform.capabilities.manageHost) return null;
+  const projects = new Set(grants.map(({ scope }) => scope.project).filter(Boolean));
+  const selected = projects.has(project) ? project : "";
+  const label = (id: string) =>
+    folders?.find((folder) => folder.id === id && folder.primary)?.root ?? id;
+  async function revoke(id: string) {
+    setError("");
+    setPending(true);
+    try {
+      await platform.remote.request({ type: "revokeProjectGrant", id });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not revoke this approval.");
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <section data-setting="saved-approvals">
+      <h2>Saved approvals</h2>
+      <p>These apply while the thread has access. Manage the agent’s own rules in the agent.</p>
+      {grants.length === 0 ? (
+        <p>No saved project approvals.</p>
+      ) : (
+        <select
+          aria-label="Filter approvals by project"
+          value={selected}
+          onChange={(e) => setProject(e.target.value)}
+        >
+          <option value="">All projects</option>
+          {Array.from(projects, (id) => (
+            <option key={id} value={id}>
+              {label(id)}
+            </option>
+          ))}
+        </select>
+      )}
+      {grants
+        .filter(({ scope }) => !selected || scope.project === selected)
+        .map(({ id, scope, allowed }) => (
+          <div className="prefs-field" key={id}>
+            <span id={"approval-" + id}>
+              {scope.operation ? (
+                <>
+                  <bdi>{providerName(scope.provider)}</bdi> {allowed ? "can" : "cannot"}{" "}
+                  {scope.operation.kind === "message" ? (
+                    <>
+                      send text to <bdi>{providerName(scope.operation.recipient)}</bdi> in thread{" "}
+                      <bdi>{scope.operation.target}</bdi>
+                    </>
+                  ) : (
+                    <>
+                      {
+                        { visit: "visit", upload: "upload to", download: "download from" }[
+                          scope.operation.action
+                        ]
+                      }{" "}
+                      <bdi>{scope.operation.origin}</bdi>
+                    </>
+                  )}
+                  {" · "}
+                  <bdi>{label(scope.project)}</bdi>
+                </>
+              ) : (
+                <>
+                  Unknown approval <bdi>{id}</bdi>
+                </>
+              )}
+            </span>
+            <button
+              className="soft-btn"
+              id={"revoke-" + id}
+              aria-labelledby={`revoke-${id} approval-${id}`}
+              disabled={pending}
+              onClick={() => void revoke(id)}
+            >
+              Revoke
+            </button>
+          </div>
+        ))}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+
 export function AgentAccess() {
   const { agentMessages, defaultBrowserAccess, defaultWorkspaceTools, update } = usePreferences();
   return (
@@ -142,7 +236,11 @@ export function AgentAccess() {
           {(
             [
               ["off", "Off", "Block these messages, including follow-ups to delegated tasks."],
-              ["onRequest", "On request", "Ask before sending each message. This is the default."],
+              [
+                "onRequest",
+                "On request",
+                "Ask unless a saved project approval applies. This is the default.",
+              ],
               ["automatic", "Automatic", "Send without asking when the destination is eligible."],
             ] as const
           ).map(([mode, label, help]) => (
@@ -160,6 +258,7 @@ export function AgentAccess() {
           ))}
         </div>
       </section>
+      <SavedApprovals />
     </div>
   );
 }

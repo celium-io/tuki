@@ -845,6 +845,9 @@ impl Transcript {
             if let Some(pending) = &t.message_approval {
                 chat["agentMessageRequest"] = json!(pending.request);
             }
+            if let Some(pending) = &t.site_request {
+                chat["siteRequest"] = json!(pending.request);
+            }
             if let Some(pending) = &t.github_approval {
                 chat["githubRequest"] = json!(pending.request);
             }

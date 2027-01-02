@@ -109,6 +109,7 @@ function modelOptions() {
 let modelTrace = process.env.TUKI_TEST_MODEL_TRACE;
 let credentialCommand;
 let interruptedTab: string | undefined;
+let reviewedTab: string | undefined;
 const visual = `<!doctype html><body style="background:#091021;color:white;font:17px system-ui;padding:32px">
   <h1>Build report</h1><button onclick="this.textContent='Selected'">Inspect</button>
   <p id="result"></p><script>
@@ -1186,11 +1187,18 @@ for await (const line of createInterface({ input: process.stdin })) {
       const marker = await read(2);
       if (original.isError || !current.isError || !marker.isError) throw new Error("Bad scope");
       say("Historical text: " + JSON.parse(toolText(original)).text);
-    } else if (text === "web") {
+    } else if (text === "read reviewed site") {
+      const result = await tools.callTool({
+        name: "preview_snapshot",
+        arguments: { tabId: reviewedTab },
+      });
+      say(result.isError ? toolText(result) : "Read the reviewed tab");
+    } else if (text === "web" || text.startsWith("review site ")) {
       const result = await tools.callTool({
         name: "preview_open",
-        arguments: { url: "https://example.invalid/" },
+        arguments: { url: text === "web" ? "https://example.invalid/" : text.slice(12) },
       });
+      if (!result.isError) reviewedTab = JSON.parse(toolText(result)).id;
       say(result.isError ? "Agent web access blocked" : "Agent tab opened");
     } else {
       // Echo the user's prose without adding a second set of filenames and host paths to chat.

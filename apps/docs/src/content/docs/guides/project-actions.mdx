@@ -42,6 +42,10 @@ Optional fields are `resource` (`light`, `heavy` or `performance`), `hook` (`set
 
 Set **Optional preview** to a local address like `http://localhost:3000`. Tuki waits up to a minute for the server before opening a [browser tab](/guides/browser).
 
+For a command that reads `PORT`, use `http://127.0.0.1:0`. Tuki picks a free port for each launch. Fixed ports still work.
+
+Choose **Servers** in **Project actions** to find local listeners in this window’s terminals for the thread. **Open** checks the owner again. **Stop terminal** ends other work in that terminal too. Enable the browser check suggestion to see **Check changes in the browser** after edits in this window.
+
 If the port is busy, the command still runs. Tuki keeps **Terminal** open so you can see errors. Stop the other server or change the port in both the command and preview address, then try again.
 
 <GuideShot src="/images/action-port.png" width={536} height={190} alt="Terminal shows the occupied port, the startup error and exit code 1." />

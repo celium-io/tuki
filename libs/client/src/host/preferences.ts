@@ -6,6 +6,7 @@ import { defaultSettings, schema, type Preferences } from "../platform/preferenc
 type Setting = Exclude<keyof PreferencePatch, "homeLayout" | "expectedHomeLayout">;
 
 export type PreferenceState = Preferences & {
+  offerBrowserCheck?: boolean;
   update: (changes: Partial<Pick<Preferences, Setting>>, onError?: (error: Error) => void) => void;
   setProjectProvider: (root: string, provider: string | null, model?: string) => void;
   reset: (onError?: (error: Error) => void) => void;

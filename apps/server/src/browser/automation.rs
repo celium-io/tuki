@@ -134,7 +134,7 @@ impl Browser {
     ) -> Result<Value, String> {
         use Action::*;
         match action {
-            Navigate { url } => self.navigate(id, &url).await?,
+            Navigate { url } => self.navigate_agent(id, &url).await?,
             Back => self.back(id).await?,
             Forward => self.forward(id).await?,
             Reload => self.reload(id).await?,
@@ -188,9 +188,11 @@ impl Browser {
                     return Err("Upload requires a web tab and browser control.".into());
                 }
                 let (name, data) = upload(workspace, &path).await?;
-                self.run(
+                let (origin, permit) = self.authorize_upload(id).await?;
+                self.run_authorized(
                     id,
-                    json!({"type":"upload", "ref":r#ref, "name":name, "data":data}),
+                    &json!({"type":"upload", "ref":r#ref, "name":name, "data":data, "origin":origin}),
+                    permit,
                 )
                 .await?;
             }

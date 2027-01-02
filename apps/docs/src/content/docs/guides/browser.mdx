@@ -40,6 +40,14 @@ A speech bubble marks requests. **Check the address before entering passwords. E
 
 Only the requesting window can answer. Agents can't.
 
+## Review browser errors
+
+Choose **Browser errors → Collect errors** and reproduce the problem. The tab shows up to 12 distinct errors. Check the error type, file and line when available. **Add to draft** appends one entry without sending it.
+
+Viewers share the list. Navigation clears it. **Stop and clear** ends collection. Agents can see errors on their own tabs while browser control is on.
+
+<GuideShot src="/images/browser-errors.png" width={537} height={89} alt="An uncaught TypeError on line two of failure.html with an Add to draft button." caption="Choose the error you want to share." />
+
 ## Compare two screenshots
 
 1. Choose **Save before** beside the address or under **Page tools** in narrow panels.
@@ -57,6 +65,8 @@ Choose **Thread details → Agent access → Browser control**. Set new thread d
 **Use test data.** Agents can access local services, fill forms, run JavaScript, upload project files, take screenshots and record up to 30 seconds. **Agent** tabs have separate sign-ins.
 
 Clear **This session** to revoke access. **Stop** interrupts only the current action.
+
+Localhost and loopback pages open directly. For other sites, check the exact address in the requesting thread. Redirects and frames can prompt separately. Choose **Allow once**, **Decline**, **Always allow in this project** or **Block in this project**. Uploads need separate approval. Revoke a saved choice in **Settings → Permissions → Saved approvals**.
 
 ## Preview HTML
 
