@@ -172,21 +172,36 @@ function independent(
     for (const id of git("rev-list", ...batches.values(), "^" + base).split("\n")) commits.add(id);
     for (const head of batches.values()) for (const file of changedPaths(head)) paths.add(file);
   }
-  return sources.filter(({ number, sha }) => {
-    const changes = git("rev-list", sha, "^" + base).split("\n");
-    const files = changedPaths(sha);
-    if (
-      !files.length ||
-      files.some((file) => paths.has(file)) ||
-      changes.some((id) => commits.has(id) || (id !== sha && heads.has(id)))
-    ) {
-      console.log("Review separately #" + number);
-      return false;
-    }
-    for (const file of files) paths.add(file);
-    for (const id of changes) commits.add(id);
-    return true;
-  });
+  const candidates = sources
+    .map((member) => ({
+      member,
+      changes: git("rev-list", member.sha, "^" + base).split("\n"),
+      files: changedPaths(member.sha),
+    }))
+    .filter(
+      ({ member, changes, files }) =>
+        files.length &&
+        !files.some((file) => paths.has(file)) &&
+        !changes.some((id) => commits.has(id) || (id !== member.sha && heads.has(id))),
+    );
+  function pack(order: typeof candidates) {
+    const usedFiles = new Set<string>();
+    const usedCommits = new Set<string>();
+    return order.filter(({ files, changes }) => {
+      if (files.some((file) => usedFiles.has(file)) || changes.some((id) => usedCommits.has(id)))
+        return false;
+      for (const file of files) usedFiles.add(file);
+      for (const id of changes) usedCommits.add(id);
+      return true;
+    });
+  }
+  const first = pack(candidates);
+  // A broad change can block several smaller, mutually independent changes.
+  const narrow = pack(candidates.toSorted((a, b) => a.files.length - b.files.length));
+  const selected = new Set((narrow.length > first.length ? narrow : first).map((c) => c.member));
+  for (const member of sources)
+    if (!selected.has(member)) console.log("Review separately #" + member.number);
+  return sources.filter((member) => selected.has(member));
 }
 
 export async function train(
@@ -587,8 +602,9 @@ export async function runTrain(
     throw Error("Quality did not finish within 90 minutes. Inspect the draft.");
   };
   if (automatic) {
-    if (mark) {
-      const pin = current(member(options[0]!, true));
+    const ownerPin = mark ? member(options[0]!, true) : undefined;
+    if (ownerPin) {
+      const pin = current(ownerPin);
       const { ready, claimed } = readySources(git);
       if (claimed.has(pin.number)) throw Error("Inspect the existing train for #" + pin.number);
       const ref = readyRef(pin.number);
@@ -604,11 +620,17 @@ export async function runTrain(
         );
       }
     }
-    if (mark) await collect();
-    const snapshot = readySources(git);
+    let snapshot = readySources(git);
+    if (ownerPin && snapshot.ready.size < 5) {
+      await collect();
+      snapshot = readySources(git);
+      if (snapshot.ready.size === 1 && snapshot.ready.get(ownerPin.number) === ownerPin.sha) {
+        await collect();
+        snapshot = readySources(git);
+      }
+    }
     generation = snapshot.generation;
     const { ready, claimed, batches } = snapshot;
-    const ownerPin = mark ? member(options[0]!, true) : undefined;
     if (ownerPin && (claimed.has(ownerPin.number) || ready.get(ownerPin.number) !== ownerPin.sha)) {
       console.log("Mark already claimed, changed or withdrawn. Inspect #" + ownerPin.number);
       return 0;
