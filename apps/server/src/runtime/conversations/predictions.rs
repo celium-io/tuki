@@ -57,6 +57,10 @@ pub(in crate::runtime) struct Pace {
 }
 
 impl Pace {
+    pub(in crate::runtime) fn discovered_servers(&self) -> impl Iterator<Item = &String> {
+        self.servers.values().flatten()
+    }
+
     pub(in crate::runtime) fn unused(&mut self) {
         self.ignored = self.ignored.saturating_add(1);
     }

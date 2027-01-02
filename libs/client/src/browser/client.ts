@@ -26,6 +26,7 @@ export interface Frame {
 
 export type Challenge = Extract<BrowserEvent, { type: "challenge" }>;
 export type Picker = Extract<BrowserEvent, { type: "picker" }>;
+export type Transfer = Extract<BrowserEvent, { type: "transfer" }>;
 export type BrowserView = BrowserState & { awaitingNative?: boolean };
 
 export type Shot = BrowserShot & {
@@ -95,6 +96,11 @@ export class BrowserClient {
     return () => void this.challengeListeners.delete(listener);
   };
   private pickers = new Set<(event: Picker) => void>();
+  private transfers = new Set<(event: Transfer) => void>();
+  onTransfer(listener: (event: Transfer) => void) {
+    this.transfers.add(listener);
+    return () => void this.transfers.delete(listener);
+  }
   private selected?: string;
   private openers = new Map<string, string>();
   private newAddress?: string;
@@ -191,6 +197,20 @@ export class BrowserClient {
   }
 
   private receive(event: BrowserEvent) {
+    if (event.type === "transfer") {
+      // Native tabs have a mounted panel without a video stream.
+      if (event.tab === this.mountedPage && this.transfers.size) {
+        for (const listener of this.transfers) listener(event);
+      } else {
+        void this.request({
+          type: "transfer",
+          id: event.tab,
+          ticket: event.ticket,
+          action: { type: "cancel" },
+        }).catch(() => {});
+      }
+      return;
+    }
     if (event.type === "popup") {
       if (this.selected === event.opener && this.states.size) {
         this.openers.set(event.tab, event.opener);
@@ -485,6 +505,13 @@ export class BrowserClient {
   render = (html: string, title?: string) => this.openTab({ type: "render", html, title });
   source = async (id: string) => (await this.request({ type: "source", id })) ?? "";
   capture = async (id: string) => (await this.request({ type: "capture", id })) ?? "";
+  /** Resolve the image at a normalized viewport point when opening a menu.
+   * Invoke the returned function only on an explicit Save picture action. */
+  async pictureAt(id: string, x: number, y: number) {
+    const picture = await this.request({ type: "pictureAt", id, x, y });
+    if (!picture) return;
+    return () => this.request({ type: "savePicture", id, picture });
+  }
   navigate = (id: string, url: string) => this.request({ type: "navigate", id, url });
   diagnostics = (id: string, enabled: boolean) =>
     this.request({ type: "setDiagnostics", id, enabled });

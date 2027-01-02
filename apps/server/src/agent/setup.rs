@@ -57,6 +57,7 @@ pub(super) async fn open(
     let (mut servers, initial) = session_settings(
         setup.servers.as_deref(),
         setup.initial.as_deref(),
+        launch.managed_mcp,
         capabilities,
     )?;
     if let Some((url, token)) = mcp {
@@ -572,9 +573,23 @@ pub(crate) fn mcp_servers(input: Option<&str>) -> Result<Vec<acp::McpServer>, Er
 pub(super) fn session_settings(
     servers: Option<&str>,
     initial: Option<&str>,
+    managed: Vec<acp::McpServerHttp>,
     caps: &acp::AgentCapabilities,
 ) -> Result<(Vec<acp::McpServer>, Vec<acp::InitialSessionConfigOption>), Error> {
-    let servers = mcp_servers(servers)?;
+    let mut servers = mcp_servers(servers)?;
+    for entry in managed {
+        if servers.iter().any(|server| match server {
+            acp::McpServer::Http(s) => s.name.trim() == entry.name,
+            acp::McpServer::Sse(s) => s.name.trim() == entry.name,
+            acp::McpServer::Stdio(s) => s.name.trim() == entry.name,
+            _ => false,
+        }) {
+            return Err(failure::session_setup(
+                "Remove the duplicate MCP server in Session setup or Settings.",
+            ));
+        }
+        servers.push(acp::McpServer::Http(entry));
+    }
     let initial = initial_settings(initial)
         .map_err(|_| failure::session_setup("Check the initial session options."))?;
     for (index, server) in servers.iter().enumerate() {

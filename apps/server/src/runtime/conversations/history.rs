@@ -267,7 +267,8 @@ impl Thread {
     }
 
     pub(in crate::runtime) fn needs_attention(&self, phone: bool) -> bool {
-        self.meta.fields["quotaPause"]["scheduled"] == false
+        self.meta.fields["reviewBlocked"] == true
+            || self.meta.fields["quotaPause"]["scheduled"] == false
             || !self.chat.permissions.is_empty()
             || (!phone
                 && (self.github_approval.is_some()

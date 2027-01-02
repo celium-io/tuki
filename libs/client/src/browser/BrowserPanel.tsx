@@ -1,4 +1,6 @@
 import { useNativePage } from "./useNativePage";
+import { Downloads } from "./Downloads";
+import { TransferPrompt } from "./TransferPrompt";
 import { recoverable } from "../host/recovery";
 import { useStreamPage } from "./useStreamPage";
 import { useFitWidth } from "./useFitWidth";
@@ -621,6 +623,8 @@ export function BrowserPanel({
           <Tool label="Close zoom controls" icon={X} onClick={() => setZoomOpen(false)} />
         </div>
       )}
+      {!reviewing && tab && !locked && <Downloads api={localHost.platform.browser} />}
+      {!reviewing && tab && !locked && <TransferPrompt key={tab.id} id={tab.id} />}
       {!reviewing && tab && errorsTab === tab.id && pageTools && (
         <section className="bp-errors" aria-label="Browser errors">
           <header>

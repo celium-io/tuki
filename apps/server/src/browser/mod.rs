@@ -19,6 +19,7 @@ mod recording;
 mod sites;
 pub mod socket;
 mod stream;
+mod transfers;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
@@ -112,6 +113,7 @@ struct Tab {
     recording: Option<recording::Recording>,
     desktop_visible: bool,
     blocked_transfer: Option<tuki_protocol::BlockedTransfer>,
+    transfer: Option<transfers::Pending>,
     mobile: bool,
     viewport_lock: Arc<tokio::sync::Mutex<()>>,
     /// Screencast frames received, to tell whether a snapshot is still current.
@@ -153,6 +155,7 @@ impl Tab {
     }
 
     fn invalidate_navigation(&mut self) {
+        self.transfer = None;
         self.clear_activation();
         self.requested = None;
         self.popup_loading = false;
@@ -709,6 +712,7 @@ impl Browser {
                     recording: None,
                     desktop_visible: false,
                     blocked_transfer: None,
+                    transfer: None,
                     mobile: false,
                     viewport_lock: Arc::default(),
                     frames: 0,

@@ -38,7 +38,8 @@ export function SiteApproval({ threadId, request }: { threadId: string; request:
       <span>
         Allow this agent to{" "}
         {{ visit: "visit", upload: "upload to", download: "download from" }[request.operation]}{" "}
-        <bdi>{request.origin}</bdi>?
+        <bdi>{request.origin}</bdi>
+        {request.operation === "download" && " to a new project file"}?
       </span>
       {choice("decline", "Decline")}
       {request.canRemember && choice("block", "Block in this project")}

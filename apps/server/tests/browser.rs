@@ -407,6 +407,7 @@ async fn agents_preview_and_drive_their_own_tabs() {
                     replies.push(id);
                 }
                 BrowserEvent::Popup { .. }
+                | BrowserEvent::Transfer { .. }
                 | BrowserEvent::Challenge { .. }
                 | BrowserEvent::ChallengeClosed { .. } => panic!("unsolicited browser interaction"),
                 BrowserEvent::Element { .. } => panic!("unsolicited element"),

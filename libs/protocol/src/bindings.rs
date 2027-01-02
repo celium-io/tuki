@@ -44,6 +44,7 @@ fn export_bindings() {
     types.visit::<BoardPeer>();
     types.visit::<BoardRequest>();
     types.visit::<BrowserEvent>();
+    types.visit::<BrowserDownload>();
     types.visit::<BrowserRequest>();
     types.visit::<ContextImport>();
     types.visit::<DelegatedTaskSummary>();

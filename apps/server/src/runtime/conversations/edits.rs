@@ -83,6 +83,7 @@ mod tests {
         let mut edits = TurnEdits::default();
         let root = std::env::current_dir().unwrap();
         let tool = |status: &str, paths: Vec<PathBuf>| ServerMessage::Tool {
+            review_denial: None,
             kind: Some("edit".into()),
             status: status.into(),
             changed_paths: paths,

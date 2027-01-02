@@ -8,6 +8,14 @@ It accepts viewers on `/client`, runs ACP sessions and provides project files, G
 
 An agent tab must wait for Chromium to confirm document interception before it navigates. Sending the request alone left a gap during initialization. Bootstrap native agent tabs on a blank page, pause each redirect and frame, and recheck the stored decision before later actions. Exercise both hosts in [agent pages](../../e2e/browser/agent-pages.spec.ts). Site review governs document navigation and explicit transfers. It does not filter every network request a page or an agent process can make.
 
+A private transfer offer can resize a streamed page while Chromium holds the response for review. Waiting on that resize blocked the same socket from delivering **Save as** or **Cancel**. Wake the viewport wait when the offer opens and keep tickets on the initiating connection. The [streamed transfer test](../../e2e/browser/interaction.spec.ts) cancels, starts again, checks the bytes and verifies that a second window receives no prompt.
+
+For picture downloads, request a selection with `browser.pictureAt` and invoke its save callback only after the user chooses to save. The server binds it to the viewer and loaded image. An earlier stream-only check dropped the native tab’s prompt. Route offers to the mounted page and verify both hosts in the [picture download tests](../../e2e/browser/interaction.spec.ts).
+
+Checking a project path before and after creating a file leaves a gap if another process replaces the directory. Pin the directory through cleanup. On Unix, create and unlink relative to its handle. The [replacement test](src/browser/transfers.rs) checks that cancellation leaves the replacement directory untouched.
+
+Resolve managed MCP credentials only for initialization and live agent startup. Keep raw credentials out of thread setup, snapshots, backups, diagnostics and adapter traces. Test both protocol versions with [session options](tests/integration/agents/session-options.test.ts). Check automatic denials with [two viewers](tests/integration/conversations/automatic-review.test.ts). A command can print the same words as an approval failure, so keep command output out of classification.
+
 The Windows terminal library can report a failed stop after the process has exited. Use the original child handle and check the wait result. Removing the terminal early loses its exit frame. In the [project action tests](tests/integration/projects/project-actions.test.ts), verify the exit frame, the closed port, rejection of stale commands and the surviving checkout.
 
 ## Where it fits

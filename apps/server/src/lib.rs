@@ -397,6 +397,7 @@ fn base_launch(state: &AppState, cwd: PathBuf, command: Vec<String>) -> agent::L
         cursor: None,
         import: false,
         mcp: None,
+        managed_mcp: vec![],
     }
 }
 

@@ -141,6 +141,8 @@ enum Content {
     },
     Media(PromptImage),
     Tool {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        review_denial: Option<String>,
         id: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         kind: Option<String>,
@@ -160,6 +162,8 @@ enum Content {
         attachments: Vec<PromptImage>,
     },
     Work {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        review_denial: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         terminal_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]

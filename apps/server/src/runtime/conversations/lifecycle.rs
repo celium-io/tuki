@@ -149,6 +149,15 @@ impl Thread {
                 launch.checkpoints = checkpoints;
                 launch.processes = processes;
                 launch.context_guide = guide;
+                let Ok(servers) = hub.managed_servers(&id, generation).await else {
+                    let error = ServerMessage::failure(
+                        FailureKind::SessionSetup,
+                        "Check Settings → MCP servers and unlock your system credential store.",
+                    );
+                    let _ = hub.receive(&id, generation, error).await;
+                    return;
+                };
+                launch.managed_mcp = servers;
                 use crate::agent::Suggestions;
                 launch.suggestions = if !hub.data.lock().await.agent_suggestions() {
                     Suggestions::Off

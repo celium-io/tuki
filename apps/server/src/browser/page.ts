@@ -14,6 +14,8 @@ type PageAction =
       key: string;
     }
   | { type: "pageWidth" }
+  | { type: "pictureAt"; key: string; x: number; y: number }
+  | { type: "savePicture"; key: string }
   | { type: "selection" }
   | { type: "picker"; picker: string; x?: number; y?: number }
   | { type: "choose"; picker: string; value: string }
@@ -25,6 +27,7 @@ type PageAction =
   | { type: "click"; ref: string }
   | { type: "pointer"; ref: string; toRef: string | null }
   | { type: "upload"; ref: string; data: string; name: string; origin: string }
+  | { type: "download"; ref: string }
   | { type: "fill"; ref: string; value: string };
 
 // Chromium calls this expression after build.rs strips the types.
@@ -39,6 +42,14 @@ type PageAction =
     pointerEvents: string;
   };
   const world = window as Window & {
+    tukiPicture?: {
+      key: string;
+      image: HTMLImageElement;
+      src: string;
+      x: number;
+      y: number;
+      expires: number;
+    };
     tukiReview?: {
       revision: string;
       view: string;
@@ -61,6 +72,41 @@ type PageAction =
     tukiFind?: { text: string; ranges: Range[]; index: number };
   };
   const blocked = ':disabled, [aria-disabled="true"], input[type="password"]';
+  if (action.type === "pictureAt") {
+    delete world.tukiPicture;
+    const x = action.x * innerWidth,
+      y = action.y * innerHeight;
+    const image = document.elementFromPoint(x, y);
+    if (
+      !(image instanceof HTMLImageElement) ||
+      image.isContentEditable ||
+      !image.complete ||
+      !image.naturalWidth ||
+      !/^https?:/.test(image.currentSrc)
+    )
+      return false;
+    world.tukiPicture = {
+      key: action.key,
+      image,
+      src: image.currentSrc,
+      x,
+      y,
+      expires: performance.now() + 30000,
+    };
+    return true;
+  }
+  if (action.type === "savePicture") {
+    const hit = world.tukiPicture;
+    if (!hit || hit.key !== action.key) return null;
+    delete world.tukiPicture;
+    return hit.expires > performance.now() &&
+      hit.image === document.elementFromPoint(hit.x, hit.y) &&
+      hit.image.currentSrc === hit.src &&
+      hit.image.complete &&
+      !hit.image.isContentEditable
+      ? hit.src
+      : null;
+  }
   if (action.type === "inspect") {
     const width = innerWidth,
       height = innerHeight;
@@ -723,6 +769,11 @@ type PageAction =
     return null;
   }
   const element = control(action.ref);
+  if (action.type === "download") {
+    if (!(element instanceof HTMLAnchorElement) || element.origin !== location.origin)
+      throw new Error("Choose a link on the same site.");
+    return element.href;
+  }
   element.scrollIntoView({ block: "nearest", behavior: "instant" });
   if (action.type === "upload") {
     if (

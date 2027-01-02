@@ -25,7 +25,7 @@ export function pageBounds(win: BrowserWindow, slot: z.infer<typeof pageSlot>) {
 
 export function restrictSession(
   partition: Electron.Session,
-  blocked?: (source: Electron.WebContents) => void,
+  offer?: (source: Electron.WebContents, item: Electron.DownloadItem) => boolean | void,
 ) {
   partition.setPermissionCheckHandler(() => false);
   partition.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
@@ -33,11 +33,15 @@ export function restrictSession(
   partition.setDisplayMediaRequestHandler((_request, reply) => reply(null));
   function download(
     event: Electron.Event,
-    _item: Electron.DownloadItem,
+    item: Electron.DownloadItem,
     source: Electron.WebContents,
   ) {
-    event.preventDefault();
-    blocked?.(source);
+    let accepted = false;
+    try {
+      accepted = offer?.(source, item) === true;
+    } finally {
+      if (!accepted) event.preventDefault();
+    }
   }
   partition.on("will-download", download);
   return () => partition.off("will-download", download);

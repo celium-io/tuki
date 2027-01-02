@@ -738,3 +738,25 @@
   font-size: 12px;
   margin-left: 8px;
 }
+.mcp-settings .mcp-actions {
+  margin-block: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mcp-settings :is(select, input) {
+  max-width: 100%;
+  min-width: 0;
+}
+.mcp-settings form > label {
+  display: grid;
+  gap: 4px;
+  margin-block: 10px;
+}
+.mcp-settings :is(form, .mcp-row) {
+  margin-top: 14px;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}

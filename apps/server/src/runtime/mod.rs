@@ -11,6 +11,7 @@ pub(crate) mod jobs;
 pub use jobs::Jobs;
 mod labels;
 mod legacy_import;
+mod managed_mcp;
 mod phrases;
 pub(crate) mod preferences;
 mod project_grants;
@@ -534,7 +535,12 @@ impl Hub {
             return Err(error);
         }
         let thread = &d.threads[id];
-        let mut alert = notification.and_then(|kind| thread.alert(kind, last_position));
+        // An automatic denial ending the turn already has an attention alert.
+        let mut alert = notification
+            .filter(|kind| {
+                *kind != AlertKind::Completed || thread.meta.fields["reviewBlocked"] != true
+            })
+            .and_then(|kind| thread.alert(kind, last_position));
         if let Some(event) = &alert
             && event.kind == AlertKind::Completed
         {

@@ -358,6 +358,8 @@ pub(super) struct Thread {
     prompt_receipts: bool,
     pub generation: u64,
     pub(super) previous_account_generation: Option<u64>,
+    pub(super) connected_mcp: Vec<String>,
+    last_action_denied: bool,
     pub outbox: Outbox,
     pub outbox_revision: u64,
     saved_outbox: Option<u64>,
@@ -469,6 +471,8 @@ impl Thread {
             project_instructions: None,
             generation: 0,
             previous_account_generation: None,
+            connected_mcp: vec![],
+            last_action_denied: false,
             dirty: vec![],
             replay: vec![],
             replay_size: 0,
@@ -817,6 +821,10 @@ impl Thread {
         }
     }
     fn begin_work(&mut self) {
+        self.last_action_denied = false;
+        if let Some(fields) = self.meta.fields.as_object_mut() {
+            fields.remove("reviewBlocked");
+        }
         self.chat.streaming_from = Some(self.next_position());
         self.chat.status = ThreadStatus::Working;
     }
@@ -855,6 +863,7 @@ impl Thread {
             fields.remove("resumeSession");
             fields.remove("quotaPause");
             fields.remove("turnFailed");
+            fields.remove("reviewBlocked");
         }
     }
     pub(super) fn mark_interrupted(&mut self) -> bool {

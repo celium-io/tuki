@@ -384,7 +384,7 @@ fn definitions(grant: &Grant) -> Value {
         },
         {
             "name": "preview_action",
-            "description": "Control a tab you own. Use snapshot ref for click, fill (including select), hover, drag (also toRef) and upload. Wait for text, press a key, scroll, resize, set appearance, evaluate page JS or arm a one-shot dialog reply. recordingStart then recordingStop saves a silent animated WebP (30 s or 12 MiB) on this computer.",
+            "description": "Control a tab you own. Use snapshot ref for click, fill (including select), hover, drag (also toRef), upload and download. Download saves a public same-site link to a new project file after site approval. No path, redirects or cookies. Wait for text, press a key, scroll, resize, set appearance, evaluate page JS or arm a one-shot dialog reply. recordingStart then recordingStop saves a silent animated WebP (30 s or 12 MiB) on this computer.",
             "inputSchema": crate::browser::action_schema(&tab_id),
         },
     ]);

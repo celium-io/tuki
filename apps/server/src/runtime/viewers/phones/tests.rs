@@ -93,6 +93,7 @@ fn thread_control_requires_a_current_view_and_host_admin_is_always_denied() {
         json!({"type":"phones","action":"list"}),
         json!({"type":"phones","action":"revoke","id":"other"}),
         json!({"type":"browser"}),
+        json!({"type":"manageMcp","action":{"type":"list"}}),
         json!({"type":"terminal","command":{"type":"open","id":uuid(),"root":"project","cols":80,"rows":24}}),
         json!({"type":"draftIssue","draft":{"threadId":"current","root":"project","repo":"example/project","id":"7","revision":"reviewed","title":"Search","description":""}}),
         json!({"type":"newThread","root":"project","draft":"","parentId":"parent"}),

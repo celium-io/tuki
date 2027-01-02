@@ -16,7 +16,7 @@ pub(crate) fn action_schema(tab_id: &Value) -> Value {
             "action":{"type":"string","enum":[
                 "navigate", "back", "forward", "reload", "close",
                 "click", "fill", "wait", "hover", "drag", "press", "scroll",
-                "upload", "dialog", "evaluate", "resize", "appearance", "recordingStart", "recordingStop"
+                "upload", "download", "dialog", "evaluate", "resize", "appearance", "recordingStart", "recordingStop"
             ]},
             "url":{"type":"string"},
             "ref":reference,
@@ -86,6 +86,10 @@ pub(crate) enum Action {
     Upload {
         r#ref: String,
         path: String,
+    },
+    Download {
+        r#ref: String,
+        path: Option<String>,
     },
     Dialog {
         accept: bool,
@@ -176,6 +180,15 @@ impl Browser {
                     json!({"type":"scroll","ref":r#ref,"left":delta_x,"top":delta_y}),
                 )
                 .await?;
+            }
+            Download { r#ref, path } => {
+                if path.is_some() || !*access.borrow() {
+                    return Err(
+                        "Downloads require browser control and a link reference without a path."
+                            .into(),
+                    );
+                }
+                return self.download_link(id, &r#ref, workspace).await;
             }
             Upload { r#ref, path } => {
                 if !*access.borrow()

@@ -7,6 +7,7 @@ export const settingsPages = {
   projects: "Projects",
   providers: "Providers & accounts",
   permissions: "Permissions",
+  mcp: "MCP servers",
   sharing: "Context sharing",
   devices: "Clients",
   backups: "Backups & reset",

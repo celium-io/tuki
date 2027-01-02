@@ -6,6 +6,7 @@ import {
   MessageSquareText,
   Folder,
   ShieldCheck,
+  Plug,
   Library,
   MonitorSmartphone,
   Archive,
@@ -22,6 +23,7 @@ import { usePreferences } from "./store";
 import { labFeatures } from "./lab";
 import { AgentIcon } from "../agents/AgentIcon";
 import { AgentAccess, IdleAgents } from "./AgentAccess";
+import { McpServers } from "./McpServers";
 import { Agents } from "./Agents";
 import type { Page } from "../app/Navigation";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
@@ -85,7 +87,7 @@ import { Tags } from "lucide-react";
 import { LabelSettings } from "./LabelSettings";
 const groups = [
   ["Preferences", ["general", "threads", "labels", "chat", "shortcuts", "projects"]],
-  ["Agents", ["providers", "permissions", "sharing"]],
+  ["Agents", ["providers", "permissions", "mcp", "sharing"]],
   ["System", ["devices", "backups", "updates", "lab"]],
 ] as const;
 const icons = {
@@ -97,6 +99,7 @@ const icons = {
   projects: Folder,
   providers: AgentIcon,
   permissions: ShieldCheck,
+  mcp: Plug,
   sharing: Library,
   devices: MonitorSmartphone,
   backups: Archive,
@@ -206,6 +209,7 @@ const settingsIndex = [
     "agent access default permissions",
   ),
   setting("permissions", "messages", "Agent messages", "automatic on request"),
+  setting("mcp", undefined, "MCP servers", "tools add test remove project"),
   setting("sharing", undefined, "Context Unifier", "skills instructions memories sync"),
   setting(
     "devices",
@@ -260,6 +264,7 @@ export function PreferencesPage({
   const phones = !!platform?.managePhones;
   const hosts = linking && !!platform?.manageHosts;
   function available(id: SettingsPage) {
+    if (id === "mcp") return !!platform?.capabilities.manageHost;
     if (id === "devices") return phones || hosts;
     if (id === "updates") return !!platform?.updates;
     return true;
@@ -431,6 +436,8 @@ export function PreferencesPage({
             <KeyboardShortcuts navigate={onPage} />
           ) : active === "permissions" ? (
             <AgentAccess />
+          ) : active === "mcp" ? (
+            platform.capabilities.manageHost && <McpServers />
           ) : (
             <>
               <Settings page={active} project={project} />

@@ -48,6 +48,7 @@ export const sidebar: SidebarItem[] = [
       "guides/bookmarks",
       "guides/browser",
       "guides/browser-feedback",
+      "guides/browser-files",
       "guides/activity",
       "guides/usage",
     ],

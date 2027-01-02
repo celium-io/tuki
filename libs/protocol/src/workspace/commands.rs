@@ -271,6 +271,52 @@ pub enum ServerAction {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum McpAction {
+    List,
+    Add {
+        project: Option<String>,
+        name: String,
+        url: String,
+        secret: Option<String>,
+    },
+    Test {
+        id: String,
+    },
+    SetEnabled {
+        id: String,
+        project: Option<String>,
+        enabled: bool,
+    },
+    Remove {
+        id: String,
+    },
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ManagedMcp {
+    pub id: String,
+    pub project: Option<String>,
+    pub name: String,
+    pub url: String,
+    pub credential: bool,
+    #[serde(default)]
+    pub removing: bool,
+    pub enabled: bool,
+    pub overrides: std::collections::BTreeMap<String, bool>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpInventory {
+    pub servers: Vec<ManagedMcp>,
+    pub discovered: Vec<String>,
+    pub reconnect: Vec<String>,
+    pub tested: bool,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum TerminalCommand {
     Resume {
         id: String,

@@ -1,5 +1,6 @@
 import { once } from "node:events";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Page } from "@playwright/test";
@@ -10,8 +11,13 @@ async function localPage(check: (url: string, loads: string[]) => Promise<void>)
   const loads: string[] = [];
   const site = createServer((request, response) => {
     loads.push(request.url!);
+    if (request.url === "/trail") {
+      response.writeHead(200, { "Content-Disposition": "attachment; filename=trail.txt" });
+      response.end("blue path");
+      return;
+    }
     response.writeHead(200, { "Content-Type": "text/html" });
-    response.end("<title>Walking trails</title><p>Blue trail</p>");
+    response.end('<title>Walking trails</title><p>Blue trail</p><a href="/trail">Map</a>');
   });
   site.listen(0, "127.0.0.1");
   await once(site, "listening");
@@ -28,6 +34,41 @@ async function send(page: Page, text: string) {
   await prompt.fill(text);
   await prompt.press("Enter");
 }
+
+test("agent download requires approval and only writes a fresh project file", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
+  await page.getByRole("button", { name: "Open thread sidebar" }).click();
+  const control = page.getByLabel("Browser control for this session");
+  if (!(await control.isChecked())) await control.click();
+  await localPage(async (url, loads) => {
+    await send(page, "review site " + url);
+    await expect(page.getByText("Agent tab opened", { exact: true })).toBeVisible();
+    await send(page, "download trail");
+    const prompt = page.getByRole("group", { name: "Site permission" });
+    await expect(prompt).toContainText(
+      "download from " + new URL(url).origin + " to a new project file",
+    );
+    expect(loads).not.toContain("/trail");
+    await prompt.getByRole("button", { name: "Decline" }).click();
+    await expect(prompt).toHaveCount(0);
+    await expect(page.locator(".message.agent").last()).toContainText(
+      /declined|denied|not approved/i,
+    );
+    expect(loads).not.toContain("/trail");
+    await send(page, "download trail");
+    await prompt.getByRole("button", { name: "Allow once" }).click();
+    await expect(page.getByText(/Saved trail download-/)).toBeVisible();
+    const files = readdirSync(workspace.dir).filter((f) => f.endsWith(".download"));
+    expect(files).toHaveLength(1);
+    const path = join(workspace.dir, files[0]!);
+    expect(readFileSync(path, "utf8")).toBe("blue path");
+    if (process.platform === "win32")
+      expect(readFileSync(path + ":Zone.Identifier", "utf8")).toContain("ZoneId=3");
+    expect(loads.filter((p) => p === "/trail")).toHaveLength(1);
+  });
+});
 
 test("revoking a site in a second viewer blocks the next read of the same tab", async ({
   workspace,
