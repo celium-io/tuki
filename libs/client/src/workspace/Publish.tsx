@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useState } from "react";
 import type { PublishPlan } from "@tuki/protocol";
 import { useHost } from "../host/host";
@@ -107,128 +107,122 @@ export function Publish({
       <Dialog.Trigger className="soft-btn" disabled={busy || loading}>
         {saved ? "Resume pull request" : "Commit, push and open pull request"}
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog ws-confirm git-publish"
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          <Dialog.Title>Review pull request</Dialog.Title>
-          <Dialog.Description>
-            Git runs your hooks. Confirm to publish to GitHub through origin.
-          </Dialog.Description>
-          {loading && <p role="status">Reading the checkout…</p>}
-          {error && <p role="alert">{error}</p>}
-          {plan && saved && (
-            <>
+      <Dialog.Surface className="dialog ws-confirm git-publish" onKeyDown={Dialog.containKeys}>
+        <Dialog.Title>Review pull request</Dialog.Title>
+        <Dialog.Description>
+          Git runs your hooks. Confirm to publish to GitHub through origin.
+        </Dialog.Description>
+        {loading && <p role="status">Reading the checkout…</p>}
+        {error && <p role="alert">{error}</p>}
+        {plan && saved && (
+          <>
+            <p>
+              <bdi>{plan.review.repo}</bdi> · <bdi>{plan.review.branch}</bdi> →{" "}
+              <bdi>{plan.base}</bdi>
+            </p>
+            {plan.start.step === "commit" ? (
+              <>
+                <details open>
+                  <summary>Staged files ({saved.paths.length})</summary>
+                  <pre>{saved.paths.join("\n")}</pre>
+                </details>
+                <details open>
+                  <summary>Other commits to push (local estimate)</summary>
+                  <pre>{plan.review.unpublished || "None"}</pre>
+                </details>
+              </>
+            ) : (
               <p>
-                <bdi>{plan.review.repo}</bdi> · <bdi>{plan.review.branch}</bdi> →{" "}
-                <bdi>{plan.base}</bdi>
+                Committed {plan.start.head.slice(0, 10)}
+                {step === "pull" && " and pushed"}
               </p>
-              {plan.start.step === "commit" ? (
-                <>
-                  <details open>
-                    <summary>Staged files ({saved.paths.length})</summary>
-                    <pre>{saved.paths.join("\n")}</pre>
-                  </details>
-                  <details open>
-                    <summary>Other commits to push (local estimate)</summary>
-                    <pre>{plan.review.unpublished || "None"}</pre>
-                  </details>
-                </>
-              ) : (
-                <p>
-                  Committed {plan.start.head.slice(0, 10)}
-                  {step === "pull" && " and pushed"}
-                </p>
-              )}
-              <fieldset disabled={saved.busy || busy}>
-                <label>
-                  Commit message
-                  <textarea
-                    disabled={step !== "commit"}
-                    value={plan.message}
-                    onChange={(e) => change({ message: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Base branch
-                  <input value={plan.base} onChange={(e) => change({ base: e.target.value })} />
-                </label>
-                <label>
-                  Title
-                  <input value={plan.title} onChange={(e) => change({ title: e.target.value })} />
-                </label>
-                <label>
-                  Description
-                  <textarea
-                    rows={3}
-                    value={plan.body}
-                    onChange={(e) => change({ body: e.target.value })}
-                  />
-                </label>
-                {step === "commit" && !stale && (
-                  <GitSuggest
-                    target={target}
-                    kind="pull"
-                    apply={(value) => {
-                      if (value.kind === "pull") change({ title: value.title, body: value.body });
-                    }}
-                  />
-                )}
-                <label className="git-publish-draft">
-                  <input
-                    type="checkbox"
-                    checked={plan.draft}
-                    onChange={(e) => change({ draft: e.target.checked })}
-                  />{" "}
-                  Draft pull request
-                </label>
-              </fieldset>
-              {saved.error && <pre role="alert">{saved.error}</pre>}
-              {stale && (
-                <p role="alert">The staged files changed. Close and reopen to review them.</p>
-              )}
-              {saved.busy && <p role="status">Publishing…</p>}
-              <div className="row">
-                <Dialog.Close className="soft-btn">Close</Dialog.Close>
-                <button
-                  className="soft-btn"
-                  disabled={saved.busy}
-                  onClick={() => {
-                    write(undefined, saved);
-                    setOpen(false);
+            )}
+            <fieldset disabled={saved.busy || busy}>
+              <label>
+                Commit message
+                <textarea
+                  disabled={step !== "commit"}
+                  value={plan.message}
+                  onChange={(e) => change({ message: e.target.value })}
+                />
+              </label>
+              <label>
+                Base branch
+                <input value={plan.base} onChange={(e) => change({ base: e.target.value })} />
+              </label>
+              <label>
+                Title
+                <input value={plan.title} onChange={(e) => change({ title: e.target.value })} />
+              </label>
+              <label>
+                Description
+                <textarea
+                  rows={3}
+                  value={plan.body}
+                  onChange={(e) => change({ body: e.target.value })}
+                />
+              </label>
+              {step === "commit" && !stale && (
+                <GitSuggest
+                  target={target}
+                  kind="pull"
+                  apply={(value) => {
+                    if (value.kind === "pull") change({ title: value.title, body: value.body });
                   }}
-                >
-                  Discard review
-                </button>
-                <button
-                  className="primary-btn"
-                  disabled={
-                    busy ||
-                    loading ||
-                    !!error ||
-                    saved.busy ||
-                    stale ||
-                    !plan.message.trim() ||
-                    !plan.title.trim() ||
-                    !plan.base.trim() ||
-                    plan.base === plan.review.branch
-                  }
-                  onClick={() => void publish()}
-                >
-                  {step === "commit"
-                    ? "Commit, push and open pull request"
-                    : step === "push"
-                      ? "Push and open pull request"
-                      : "Open pull request"}
-                </button>
-              </div>
-            </>
-          )}
-          {!plan && <Dialog.Close className="soft-btn">Close</Dialog.Close>}
-        </Dialog.Content>
-      </Dialog.Portal>
+                />
+              )}
+              <label className="git-publish-draft">
+                <input
+                  type="checkbox"
+                  checked={plan.draft}
+                  onChange={(e) => change({ draft: e.target.checked })}
+                />{" "}
+                Draft pull request
+              </label>
+            </fieldset>
+            {saved.error && <pre role="alert">{saved.error}</pre>}
+            {stale && (
+              <p role="alert">The staged files changed. Close and reopen to review them.</p>
+            )}
+            {saved.busy && <p role="status">Publishing…</p>}
+            <div className="row">
+              <Dialog.Close className="soft-btn">Close</Dialog.Close>
+              <button
+                className="soft-btn"
+                disabled={saved.busy}
+                onClick={() => {
+                  write(undefined, saved);
+                  setOpen(false);
+                }}
+              >
+                Discard review
+              </button>
+              <button
+                className="primary-btn"
+                disabled={
+                  busy ||
+                  loading ||
+                  !!error ||
+                  saved.busy ||
+                  stale ||
+                  !plan.message.trim() ||
+                  !plan.title.trim() ||
+                  !plan.base.trim() ||
+                  plan.base === plan.review.branch
+                }
+                onClick={() => void publish()}
+              >
+                {step === "commit"
+                  ? "Commit, push and open pull request"
+                  : step === "push"
+                    ? "Push and open pull request"
+                    : "Open pull request"}
+              </button>
+            </div>
+          </>
+        )}
+        {!plan && <Dialog.Close className="soft-btn">Close</Dialog.Close>}
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

@@ -2,7 +2,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import type { WorkspacePage } from "@tuki/protocol";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import { useHost } from "../host/host";
+import { requestThread, useHost } from "../host/host";
 import { recoverable } from "../host/recovery";
 import { readParts, type Part } from "./parts";
 import { Csv, Grid } from "./Grid";
@@ -261,15 +261,10 @@ export default function DocumentPreview({
       if (receipt.current?.feedback !== feedback) {
         receipt.current = { id: crypto.randomUUID(), revision: thread.diffRevision ?? 0, feedback };
       }
-      await host.platform.remote.request({
-        type: "thread",
-        threadId,
-        handoffPosition: thread.handoffPosition,
-        action: {
-          type: "appendDiffComments",
-          draft: thread.draft,
-          feedback: { comments: [receipt.current] },
-        },
+      await requestThread(host, thread, {
+        type: "appendDiffComments",
+        draft: thread.draft,
+        feedback: { comments: [receipt.current] },
       });
       setSelection("");
       receipt.current = undefined;

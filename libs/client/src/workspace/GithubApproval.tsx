@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useEffect, useState } from "react";
 import type { GithubAction, GithubDetail, GithubRequest, GithubWrite } from "@tuki/protocol";
 import "./github.css";
@@ -255,29 +255,26 @@ export function GithubApproval({
       <Dialog.Root>
         The agent requests a GitHub action.
         <Dialog.Trigger className="soft-btn">Review request</Dialog.Trigger>
-        <Dialog.Portal>
-          <Dialog.Overlay className="shade" />
-          <Dialog.Content
-            className="dialog ws-confirm ws-repo gh-panel"
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <Dialog.Title>Agent request for {request.repo}</Dialog.Title>
-            <Dialog.Description>
-              Review the exact action. Approval expires after 45 seconds.
-            </Dialog.Description>
-            <fieldset disabled={busy}>
-              <GithubReview
-                action={request.action}
-                repo={request.repo}
-                threadId={threadId}
-                confirm={() => void answer(true)}
-                cancel={() => void answer(false)}
-                agent
-              />
-            </fieldset>
-            {error && <div role="alert">{error}</div>}
-          </Dialog.Content>
-        </Dialog.Portal>
+        <Dialog.Surface
+          className="dialog ws-confirm ws-repo gh-panel"
+          onKeyDown={Dialog.containKeys}
+        >
+          <Dialog.Title>Agent request for {request.repo}</Dialog.Title>
+          <Dialog.Description>
+            Review the exact action. Approval expires after 45 seconds.
+          </Dialog.Description>
+          <fieldset disabled={busy}>
+            <GithubReview
+              action={request.action}
+              repo={request.repo}
+              threadId={threadId}
+              confirm={() => void answer(true)}
+              cancel={() => void answer(false)}
+              agent
+            />
+          </fieldset>
+          {error && <div role="alert">{error}</div>}
+        </Dialog.Surface>
       </Dialog.Root>
     </div>
   );

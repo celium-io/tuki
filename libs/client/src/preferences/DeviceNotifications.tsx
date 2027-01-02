@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { AudioLines, Bell, X } from "lucide-react";
 import { BrowserAlerts } from "./BrowserAlerts";
 import { AnnouncementSettings } from "./AnnouncementSettings";
@@ -19,23 +19,20 @@ export function DeviceNotifications({
         <Icon aria-hidden />
         {text && label}
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog phone-alerts"
-          aria-describedby={undefined}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          <div className="row">
-            <Dialog.Title>On this device</Dialog.Title>
-            <Dialog.Close className="icon" aria-label="Close">
-              <X />
-            </Dialog.Close>
-          </div>
-          {!screenReaderOnly && <BrowserAlerts />}
-          <AnnouncementSettings />
-        </Dialog.Content>
-      </Dialog.Portal>
+      <Dialog.Surface
+        className="dialog phone-alerts"
+        aria-describedby={undefined}
+        onKeyDown={Dialog.containKeys}
+      >
+        <div className="row">
+          <Dialog.Title>On this device</Dialog.Title>
+          <Dialog.Close className="icon" aria-label="Close">
+            <X />
+          </Dialog.Close>
+        </div>
+        {!screenReaderOnly && <BrowserAlerts />}
+        <AnnouncementSettings />
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

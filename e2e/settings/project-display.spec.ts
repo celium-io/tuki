@@ -19,10 +19,14 @@ test("project menu opens the requested project and settings follow the available
     .click();
   await page.getByRole("menuitem", { name: "Project settings", exact: true }).click();
   const shell = page.locator(".settings-shell");
-  await expect(page.locator(".project-display[data-current] .project-rename")).toHaveAttribute(
-    "title",
-    workspace.dir,
-  );
+  const rename = page.locator(".project-display[data-current] .project-rename");
+  await expect(rename).toHaveAttribute("title", workspace.dir);
+  await rename.click();
+  const name = page.getByRole("textbox", { name: "Display name" });
+  await name.fill("Unsaved name");
+  await name.press("Escape");
+  await expect(rename).toBeFocused();
+  await expect(rename).toHaveText(basename(workspace.dir));
   await shell.evaluate((el) => (el.style.width = "355px"));
   await expect(page.getByRole("navigation", { name: "Preferences" })).toBeHidden();
   await page.getByRole("button", { name: "All settings" }).click();

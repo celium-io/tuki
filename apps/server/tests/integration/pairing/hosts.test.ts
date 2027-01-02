@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { WebSocket, WebSocketServer } from "ws";
 import type { ClientOperation, HostReply, HostRequest, HostStatus } from "@tuki/protocol";
-import { linkedHosts, startHost } from "@tuki/testing/linked-hosts";
+import { linkedHosts, linkHost, startHost } from "@tuki/testing/linked-hosts";
 import { exchange } from "@tuki/testing/phone-host";
 import { backup, connectViewer, thread, latestChat } from "@tuki/testing/workspace-rpc";
 
@@ -822,13 +822,7 @@ test("a linked viewer can reopen a queue larger than a directory message", async
   const project = await folder(t);
   const studio = await startHost(t, "studio", project);
   const laptop = await startHost(t, "laptop", project);
-  const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
-  const [link] = (
-    await laptop.manage({
-      action: "link",
-      invitation: invitation.replace("https://studio.example.org", studio.remote),
-    })
-  ).links;
+  const link = await linkHost(laptop, studio, { action: "inviteControl" });
   const selected = studio.owner.views[0].selected;
   const chat = thread(studio.owner, selected);
   await chat.act({ type: "submit", text: "approval" });
@@ -850,7 +844,7 @@ test("a linked viewer can reopen a queue larger than a directory message", async
   }
   const viewer = await connectViewer(new WebSocket(laptop.local), {
     token: laptop.clientToken,
-    target: { id: link!.id, revision: link!.revision },
+    target: { id: link.id, revision: link.revision },
     selected,
   });
   t.after(() => viewer.close());
@@ -866,13 +860,7 @@ test("a linked viewer can reopen a queue larger than a directory message", async
 test("a phone may arrange Home directly but never through a control link", async (t) => {
   const studio = await startHost(t, "studio", await folder(t));
   const laptop = await startHost(t, "laptop", await folder(t));
-  const { invitation } = await studio.manage({ action: "inviteControl" });
-  const {
-    links: [link],
-  } = await laptop.manage({
-    action: "link",
-    invitation: invitation!.replace("https://studio.example.org", studio.remote),
-  });
+  const link = await linkHost(laptop, studio, { action: "inviteControl" });
   assert.ok(link?.control);
   const target = { id: link.id, revision: link.revision };
   const local = [{ section: "attention", hidden: true }] as const;
@@ -940,13 +928,7 @@ test("control stays on the selected host and never exceeds the viewer grant", as
   const project = await folder(t);
   const studio = await startHost(t, "studio", project);
   const laptop = await startHost(t, "laptop", project);
-  const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
-  const {
-    links: [link],
-  } = await laptop.manage({
-    action: "link",
-    invitation: invitation.replace("https://studio.example.org", studio.remote),
-  });
+  const link = await linkHost(laptop, studio, { action: "inviteControl" });
   assert.ok(link?.control, "The sharing host must issue an explicit control grant");
   const target = { id: link.id, revision: link.revision };
   const local = laptop.owner.views[0].selected;
@@ -1146,13 +1128,7 @@ test("workspace edits and commits stay on the linked computer", async (t) => {
   git("config", "user.email", "test@example.invalid");
   for (const dir of [root, local]) await writeFile(join(dir, "notes.txt"), "draft");
   await writeFile(join(root, "neighbor.txt"), "keep");
-  const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
-  const [link] = (
-    await laptop.manage({
-      action: "link",
-      invitation: invitation.replace("https://studio.example.org", studio.remote),
-    })
-  ).links;
+  const link = await linkHost(laptop, studio, { action: "inviteControl" });
   assert.ok(link?.control);
   const viewer = await connectViewer(new WebSocket(laptop.local), {
     token: laptop.clientToken,
@@ -1222,11 +1198,7 @@ test("only a live control link can open a viewer after restart or replacement", 
   assert.ok(first && !first.control);
   await assert.rejects(open(new WebSocket(laptop.local), first.id, first.revision), /4401/);
   await laptop.manage({ action: "unlink", id: first.id, revision: first.revision });
-  const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
-  await laptop.manage({
-    action: "link",
-    invitation: invitation.replace("https://studio.example.org", studio.remote),
-  });
+  await linkHost(laptop, studio, { action: "inviteControl" });
   await laptop.stop();
   await studio.stop();
   await studio.start();
@@ -1268,6 +1240,20 @@ test("linked hosts stay off unless the server starts with the switch", async (t)
   await t.waitFor(() => assert.equal(status(), "update"), wait);
 });
 
+async function connectWorker(
+  t: TestContext,
+  source: Awaited<ReturnType<typeof startHost>>,
+  worker: Awaited<ReturnType<typeof startHost>>,
+  action: "invite" | "inviteControl",
+) {
+  const link = await linkHost(source, worker, { action });
+  await t.waitFor(
+    () => assert.equal(linkedHosts(source.owner.views)[link.id]?.status, "connected"),
+    wait,
+  );
+  return link;
+}
+
 async function remotePair(t: TestContext) {
   const desk = await folder(t);
   const studio = await folder(t);
@@ -1294,18 +1280,7 @@ async function remotePair(t: TestContext) {
 
 test("remote execution retains a blank origin while the worker is registering a thread", async (t) => {
   const { source, worker, desk, studio, git } = await remotePair(t);
-  const { invitation } = await worker.manage({ action: "inviteControl" });
-  const {
-    links: [link],
-  } = await source.manage({
-    action: "link",
-    invitation: invitation!.replace("https://studio.example.org", worker.remote),
-  });
-  assert.ok(link);
-  await t.waitFor(
-    () => assert.equal(linkedHosts(source.owner.views)[link.id]?.status, "connected"),
-    wait,
-  );
+  const link = await connectWorker(t, source, worker, "inviteControl");
   const empty = {
     type: "newThread",
     root: desk,
@@ -1352,18 +1327,7 @@ test("remote execution retains a blank origin while the worker is registering a 
 test("remote execution rolls back the worker's Git branch when registration fails", async (t) => {
   const { source, worker, studio, git, desk } = await remotePair(t);
   git(studio, "config", "core.precomposeunicode", "true");
-  const { invitation } = await worker.manage({ action: "inviteControl" });
-  const {
-    links: [link],
-  } = await source.manage({
-    action: "link",
-    invitation: invitation!.replace("https://studio.example.org", worker.remote),
-  });
-  assert.ok(link);
-  await t.waitFor(
-    () => assert.equal(linkedHosts(source.owner.views)[link.id]?.status, "connected"),
-    wait,
-  );
+  const link = await connectWorker(t, source, worker, "inviteControl");
   const branch = "cafe\u0301/review";
   const launch = () =>
     source.owner.request({
@@ -1477,18 +1441,7 @@ test("remote execution counts scheduled background work after the foreground rep
 
 test("remote execution blocks provider handoff until the worker finishes", async (t) => {
   const { source, worker } = await remotePair(t);
-  const { invitation } = await worker.manage({ action: "inviteControl" });
-  const {
-    links: [link],
-  } = await source.manage({
-    action: "link",
-    invitation: invitation!.replace("https://studio.example.org", worker.remote),
-  });
-  assert.ok(link);
-  await t.waitFor(
-    () => assert.equal(linkedHosts(source.owner.views)[link.id]?.status, "connected"),
-    wait,
-  );
+  const link = await connectWorker(t, source, worker, "inviteControl");
   const parent = source.owner.views[0].selected;
   const p = thread(source.owner, parent);
   await p.act({ type: "submit", text: "save parent" });
@@ -1535,18 +1488,7 @@ test("remote execution blocks provider handoff until the worker finishes", async
 
 test("remote execution protects an empty parent from viewer and agent provider changes", async (t) => {
   const { source, worker, desk } = await remotePair(t);
-  const { invitation } = await worker.manage({ action: "inviteControl" });
-  const {
-    links: [link],
-  } = await source.manage({
-    action: "link",
-    invitation: invitation!.replace("https://studio.example.org", worker.remote),
-  });
-  assert.ok(link);
-  await t.waitFor(
-    () => assert.equal(linkedHosts(source.owner.views)[link.id]?.status, "connected"),
-    wait,
-  );
+  const link = await connectWorker(t, source, worker, "inviteControl");
   const empty = {
     type: "newThread",
     root: desk,
@@ -1634,21 +1576,10 @@ test("remote execution shares the parent limit across workers and a source resta
   git(tmpdir(), "clone", origin, east);
   const second = await startHost(t, "east", east, { execution: true });
   const ids: string[] = [];
-  for (const [host, name] of [
-    [worker, "studio"],
-    [second, "east"],
-  ] as const) {
-    const { invitation } = await host.manage({ action: "inviteControl" });
-    const { links } = await source.manage({
-      action: "link",
-      invitation: invitation!.replace("https://" + name + ".example.org", host.remote),
-    });
-    const id = links.find((l) => !ids.includes(l.id))!.id;
+  for (const host of [worker, second]) {
+    const { id } = await connectWorker(t, source, host, "inviteControl");
+    assert.ok(!ids.includes(id));
     ids.push(id);
-    await t.waitFor(
-      () => assert.equal(linkedHosts(source.owner.views)[id]?.status, "connected"),
-      wait,
-    );
   }
   const parent = source.owner.views[0].selected;
   const p = thread(source.owner, parent);
@@ -1771,20 +1702,6 @@ test("remote execution shares the parent limit across workers and a source resta
 
 test("remote execution pins a Git commit and runs once on an eligible controlled host", async (t) => {
   const { desk, studio, origin, git, source, worker } = await remotePair(t);
-  const share = async (control: boolean) => {
-    const { invitation } = await worker.manage({ action: control ? "inviteControl" : "invite" });
-    const {
-      links: [link],
-    } = await source.manage({
-      action: "link",
-      invitation: invitation!.replace("https://studio.example.org", worker.remote),
-    });
-    await t.waitFor(
-      () => assert.equal(linkedHosts(source.owner.views)[link!.id]?.status, "connected"),
-      wait,
-    );
-    return link!;
-  };
   const threadId = source.owner.views[0].selected;
   const launch = (host: string, branch: string, owner = threadId, os?: string) =>
     source.owner.request({
@@ -1801,11 +1718,11 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
     });
   const choices = (host: string, owner = threadId) =>
     source.owner.request({ type: "remoteChoices", threadId: owner, host });
-  const readOnly = await share(false);
+  const readOnly = await connectWorker(t, source, worker, "invite");
   await assert.rejects(choices(readOnly.id), /eligible|control/i);
   await assert.rejects(launch(readOnly.id, "read-only"), /eligible|control/i);
   await source.manage({ action: "unlink", id: readOnly.id, revision: readOnly.revision });
-  const target = await share(true);
+  const target = await connectWorker(t, source, worker, "inviteControl");
   await assert.rejects(choices(target.id, "stale"), /Selected conversation/);
   const activeWorker = worker.owner.views[0].selected;
   await thread(worker.owner, activeWorker).act({ type: "submit", text: "list choices" });
@@ -1844,12 +1761,8 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
   const busy = await folder(t);
   git(tmpdir(), "clone", origin, busy);
   const other = await startHost(t, "busy", busy, { execution: true });
-  const { invitation } = await other.manage({ action: "inviteControl" });
-  const another = await source.manage({
-    action: "link",
-    invitation: invitation!.replace("https://busy.example.org", other.remote),
-  });
-  const otherId = another.links.find((l) => l.id !== target.id)!.id;
+  const { id: otherId } = await linkHost(source, other, { action: "inviteControl" });
+  assert.notEqual(otherId, target.id);
   const active = other.owner.views[0].selected;
   await thread(other.owner, active).act({ type: "submit", text: "approval" });
   await t.waitFor(
@@ -2100,16 +2013,7 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
   assert.equal(revoked.result, undefined);
   const nested = await startHost(t, "nested", join(desk, "nested"), { execution: true });
   await nested.manage({ action: "rename", name: "Nested" });
-  const nestedInvite = await other.manage({ action: "inviteControl" });
-  const linked = await nested.manage({
-    action: "link",
-    invitation: nestedInvite.invitation!.replace("https://busy.example.org", other.remote),
-  });
-  const nestedId = linked.links[0]!.id;
-  await t.waitFor(
-    () => assert.equal(linkedHosts(nested.owner.views)[nestedId]?.status, "connected"),
-    wait,
-  );
+  const { id: nestedId } = await connectWorker(t, nested, other, "inviteControl");
   await assert.rejects(
     nested.owner.request({
       type: "runRemote",
@@ -2144,21 +2048,7 @@ test("only an authorized desktop manages clients on a directly linked host", asy
   const studio = await startHost(t, "studio", await folder(t));
   const laptop = await startHost(t, "laptop", await folder(t));
   const origin = "https://studio.example.org";
-  const link = async (manager: boolean) => {
-    const { invitation } = await studio.manage(
-      manager ? { action: "inviteManager", control: false } : { action: "inviteControl" },
-    );
-    assert.ok(invitation);
-    const {
-      links: [saved],
-    } = await laptop.manage({
-      action: "link",
-      invitation: invitation.replace(origin, studio.remote),
-    });
-    assert.ok(saved);
-    return saved;
-  };
-  const control = await link(false);
+  const control = await linkHost(laptop, studio, { action: "inviteControl" });
   assert.equal(control.manageClients, undefined);
   const manage = (target: typeof control, operation: ClientOperation) =>
     laptop.owner.request({
@@ -2170,7 +2060,10 @@ test("only an authorized desktop manages clients on a directly linked host", asy
     });
   await assert.rejects(manage(control, { action: "pair" }), /unavailable/);
   await laptop.manage({ action: "unlink", id: control.id, revision: control.revision });
-  const manager = await link(true);
+  const manager = await linkHost(laptop, studio, {
+    action: "inviteManager",
+    control: false,
+  });
   assert.equal(manager.manageClients, true);
   assert.equal(manager.control, false);
   await assert.rejects(manage(control, { action: "list" }), /unavailable/);

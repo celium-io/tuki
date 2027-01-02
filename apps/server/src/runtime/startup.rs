@@ -4,7 +4,7 @@ use super::viewers::{
     connection::{upgrade, visual},
 };
 use super::{
-    Accounts, AddProject, Agents, AppState, Arc, Data, HashMap, Histories, Hub, LoadAgentAccounts,
+    Accounts, AddProject, Agents, AppState, Arc, Data, Histories, Hub, LoadAgentAccounts,
     ManagedWorktrees, Mutex, PathBuf, PhoneEndpoint, Preferences, ProjectFolders, Projects, Result,
     Router, Schedules, StartupThread, Store, Thread, Threads, Value, Workflows, agent_tools, get,
     json, post, projects, string, uuid, workflows,
@@ -81,13 +81,7 @@ pub async fn routes(
     let mut data = Data {
         jobs: app.jobs.clone(),
         resource_revision: crate::runtime::uuid(),
-        git_revisions: Default::default(),
-        startup_thread: None,
-        action_reviews: HashMap::new(),
-        active_actions: vec![],
-        remote_tasks: vec![],
         managed_worktrees: serde_json::from_value(store.run(ManagedWorktrees).await?)?,
-        removing_worktree: None,
         workflows: serde_json::from_value::<Vec<tuki_protocol::Workflow>>(
             store.run(Workflows).await?,
         )?
@@ -100,13 +94,6 @@ pub async fn routes(
         .into_iter()
         .map(|task| (task.id.clone(), task))
         .collect(),
-        projects: Default::default(),
-        folders: Default::default(),
-        threads: HashMap::new(),
-        removed: HashMap::new(),
-        worktree_branches: HashMap::new(),
-        primary_branches: HashMap::new(),
-        unavailable_folders: Default::default(),
         preferences: store.run(Preferences).await?,
         configured: [
             app.claude.as_ref().map(|_| "claude"),
@@ -116,17 +103,13 @@ pub async fn routes(
         .flatten()
         .collect(),
         agents: store.run(Agents).await?,
-        models: Default::default(),
-        predictions: Default::default(),
-        visible: Vec::new(),
-        alerts: Default::default(),
-        accounts: HashMap::new(),
         agent_accounts: serde_json::from_value::<Vec<super::accounts::AgentAccount>>(
             store.run(LoadAgentAccounts).await?,
         )?
         .into_iter()
         .map(|account| (account.id.clone(), account))
         .collect(),
+        ..Data::default()
     };
     // Legacy installs predate revision checks. Stamp them before any viewer connects.
     if let Some(agents) = data.agents.as_object_mut() {
