@@ -115,11 +115,12 @@ jobs:
 
   sites:
     needs: plan
-    permissions:
-      actions: write
-      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        site: ${{ fromJSON(needs.plan.outputs.sites) }}
     concurrency:
-      group: quality-sites-${{ needs.plan.outputs.pool }}
+      group: quality-sites-${{ needs.plan.outputs.pool }}-${{ strategy.job-index }}
       queue: max
     if: needs.plan.outputs.sites != '[]'
     runs-on: ubuntu-latest
@@ -132,18 +133,25 @@ jobs:
       - run: |
           npm install --global pnpm@${{ env.PNPM_VERSION }}
           pnpm --filter tuki --filter '@tuki/docs' --filter '@tuki/website' install --frozen-lockfile --ignore-scripts --fail-if-no-match
-      - if: contains(fromJSON(needs.plan.outputs.sites), 'docs')
-        run: moon run docs:performance --force
-      - if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.sites), 'website') }}
-        run: moon run website:performance --force
+      - run: moon run ${{ matrix.site }}:performance --force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: lighthouse
+          name: lighthouse-${{ matrix.site }}
           path: test-results/lighthouse/*/*/.lighthouseci/lhr-*
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+
+  cancel-sites:
+    needs: sites
+    if: failure() && needs.sites.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
       - *cancel-run
 
   licenses:

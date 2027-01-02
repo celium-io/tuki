@@ -72,6 +72,7 @@ export interface Workflow {
   jobs: Record<
     | "groups"
     | "sites"
+    | "cancel-sites"
     | "verify"
     | "merge-ready"
     | "plan"
