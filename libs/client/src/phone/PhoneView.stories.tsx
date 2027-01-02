@@ -485,7 +485,7 @@ export const LiveTimeline = meta.story({
 });
 
 const atlas = "D:/projects/atlas";
-export const AttentionInbox = meta.story({
+export const ThreadAttention = meta.story({
   render: () => <Phone origin={origin} forget={forget} />,
   beforeEach() {
     useChats.setState({
@@ -508,26 +508,16 @@ export const AttentionInbox = meta.story({
   },
   play: async ({ canvas, userEvent }) => {
     const threads = canvas.getByRole("button", { name: "Threads" });
-    await expect(threads).toHaveAccessibleDescription("1 waiting");
+    await expect(threads).toHaveAccessibleDescription("1 need attention");
     await userEvent.click(threads);
     await expect(canvas.queryByText("Snoozed")).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: "Inbox 2" }));
-    await expect(canvas.queryByText("Check paths")).toBeNull();
+    await expect(canvas.getByText("Check paths")).toBeVisible();
     await expect(canvas.getByText("Review landmarks")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: /^Trail map/ }));
-    await expect(request).toHaveBeenCalledExactlyOnceWith({
-      type: "thread",
-      threadId: "maps",
-      action: { type: "selectThread" },
-      handoffPosition: undefined,
-    });
+    await expect(request).not.toHaveBeenCalled();
     await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
-    const inbox = canvas.getByRole("button", { name: "Inbox 2" });
-    await expect(inbox).toHaveAttribute("aria-pressed", "false");
     await expect(canvas.getByText("Check paths")).toBeVisible();
-    await userEvent.click(inbox);
-    inbox.blur();
-    await expect(inbox).toHaveAttribute("aria-pressed", "true");
+    await expect(canvas.getByRole("button", { name: "Mark all as read" })).toBeVisible();
   },
 });
 
@@ -560,17 +550,14 @@ export const LinkedComputers = meta.story({
         ridge: { ...thread, id: "ridge", title: "Ridge notes", waiting: true },
       },
     });
-    for (const inbox of [false, true]) {
-      if (inbox) await userEvent.click(canvas.getByRole("button", { name: "Inbox 3" }));
-      request.mockClear();
-      await userEvent.click(await canvas.findByRole("button", { name: /^Ridge notes/ }));
-      await userEvent.click(canvas.getByRole("button", { name: /^Trail map/ }));
-      await expect(
-        request.mock.calls.map(([cmd]) => (cmd as { threadId: string }).threadId),
-      ).toEqual(["ridge", "maps"]);
-      await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
-      await expect(canvas.getByRole("searchbox")).toBeVisible();
-    }
+    request.mockClear();
+    await userEvent.click(await canvas.findByRole("button", { name: /^Ridge notes/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Trail map/ }));
+    await expect(request.mock.calls.map(([cmd]) => (cmd as { threadId: string }).threadId)).toEqual(
+      ["ridge", "maps"],
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
+    await expect(canvas.getByRole("searchbox")).toBeVisible();
     useChats.setState({ threads: original });
     await expect(canvas.getByText("Winter route")).toBeVisible();
     await expect(canvas.getByText("Offline")).toBeVisible();
@@ -931,6 +918,8 @@ export const NextModel = meta.story({
     await expect(canvas.getByText("Full access")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: /Select model/ })).toBeNull();
     await expect(canvas.getByRole("button", { name: "Queue message" })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Steer" })).toBeNull();
     await expect(await canvas.findByText("river trail", { selector: "strong" })).toBeVisible();
     const tools = canvasElement.querySelector(".compose-tools")!;
     await expect(tools.scrollWidth).toBeLessThanOrEqual(tools.clientWidth);
@@ -1092,6 +1081,7 @@ export const PendingQueue = meta.story({
   play: async ({ canvas, canvasElement }) => {
     const queue = await canvas.findByRole("button", { name: "Queue message" });
     await expect(queue).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
     await expect(await canvas.findByText("river trail", { selector: "strong" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Allow once" })).toBeVisible();
     await expect(canvasElement.querySelector(".transcript-scroll")!.clientHeight).toBeGreaterThan(

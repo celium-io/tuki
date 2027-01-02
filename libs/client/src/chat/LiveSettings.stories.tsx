@@ -241,6 +241,7 @@ export const PreparingAgent = meta.story({
     await expect(picker.queryByRole("group", { name: "Speed" })).toBeNull();
     await userEvent.keyboard("{Escape}");
     await expect(canvas.queryByLabelText("Queue message")).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
     await expect(request).toHaveBeenCalledWith(
       threadCommand({

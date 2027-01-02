@@ -667,7 +667,7 @@ test("Home and the palette keep drafts and skip unused projects", async ({
   await expect(rows).not.toContainText("Draft");
 });
 
-test("workflow requests open the exact approval from Inbox, Home and desktop alerts", async ({
+test("workflow requests open the exact approval from project history, Home and desktop alerts", async ({
   workspace,
   page: web,
 }) => {
@@ -718,9 +718,9 @@ test("workflow requests open the exact approval from Inbox, Home and desktop ale
     .toEqual(["A workflow needs your attention.", "A workflow needs your attention."]);
   const requests = section(desktop, "Needs attention");
   await expect(requests.getByRole("button")).toHaveCount(2);
-  await button(desktop, "Inbox 2").click();
-  const inbox = desktop.locator(".sidebar .attention-list");
-  await inbox.getByRole("button", { name: /Trail/ }).click();
+  const trail = desktop.locator(".automation-history").filter({ hasText: "Trail" });
+  await trail.locator(".thread-name").first().click();
+  await trail.getByRole("button", { name: "Review approval" }).click();
   const gate = (page: Page, name: string) =>
     page.locator(".workflow-gate").filter({ hasText: "Approve " + name + "?" });
   await expect(gate(desktop, "Trail")).toBeFocused();
@@ -738,12 +738,10 @@ test("workflow requests open the exact approval from Inbox, Home and desktop ale
   await expect(gate(desktop, "Trail")).toBeFocused();
   await home(desktop).click();
   await buttonIn(gate(web, "Trail"), "Approve").click();
-  for (const list of [inbox, requests]) await expect(list.getByRole("button")).toHaveText([/Map/]);
+  await expect(requests.getByRole("button")).toHaveText([/Map/]);
   await buttonIn(gate(web, "Map"), "Reject").click();
-  for (const list of [inbox, requests])
-    await expect(list).toHaveText("Nothing needs your attention.");
+  await expect(requests).toHaveText("Nothing needs your attention.");
   await expect(workflowButton(desktop)).toHaveText("");
-  await expect(button(desktop, "Inbox")).toBeVisible();
   await expect.poll(alerts).toHaveLength(2);
   // The old alert must not land on a later run of the same step.
   await buttonIn(web.locator(".schedule-row").filter({ hasText: "Trail" }), "Run now").click();
@@ -828,17 +826,18 @@ test("a late selection and invalid template cannot hide a workflow decision or i
   const name = web.getByLabel("Workflow name");
   await name.fill("");
   await expect(web.locator(".workflow-editor [role=alert]")).toBeVisible();
-  await button(web, "Inbox 2").click();
-  await web
-    .locator(".sidebar")
-    .getByRole("button", { name: /Survey/ })
-    .click();
+  const survey = web.locator(".automation-history").filter({ hasText: "Survey" });
+  await survey.locator(".thread-name").first().click();
+  await survey.getByRole("button", { name: "Review approval" }).click();
   await expect(question).toBeFocused();
   await button(web, "Approve").click();
   await expect(web.getByText("Review the updated run.")).toBeVisible();
   await name.fill("Keep my changes");
   await expect(web.getByText("Review the updated run.")).toBeVisible();
   await expect(name).toHaveValue("Keep my changes");
-  await web.locator(".sidebar").getByRole("button", { name: /Ridge/ }).click();
+  await web
+    .locator(".sidebar")
+    .getByRole("button", { name: /Needs attention approval/ })
+    .click();
   await expect(button(web, "Allow once")).toBeVisible();
 });

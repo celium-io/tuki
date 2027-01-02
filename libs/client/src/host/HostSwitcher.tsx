@@ -29,8 +29,7 @@ export const useSwitcher = () => useContext(Switch);
 function waiting(host: LinkedHost) {
   if (host.status !== "connected") return 0;
   let count = 0;
-  for (const thread of host.threads.values())
-    if (thread.waiting && !thread.archived && !thread.sideChat) count++;
+  for (const thread of host.threads.values()) if (thread.waiting && !thread.archived) count++;
   return count;
 }
 

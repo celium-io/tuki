@@ -7,11 +7,11 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 **Queue message** sends your follow-up when the turn ends.
 
-In **Settings → Chat & dictation → While the agent works**, choose **Queue** (default) or **Steer**. Steer sends supported text immediately. Files, commands and model changes wait.
+While the agent works, open **Attach → Queue message** or press **Enter** with the default desktop shortcuts. On a phone, **Enter** adds a new line. Use **Ctrl+Enter** to queue with a hardware keyboard.
 
-Use **Ctrl+Enter** (**⌘Enter** on Mac) for the other action. Add **Shift** if that’s already your send shortcut. On touch screens, choose **Send now** or **Queue** beside Send.
+In **Settings → Chat & dictation → While the agent works**, choose what your send shortcut does. **Ctrl+Enter** (**⌘Enter** on Mac) takes the other action. Add **Shift** if you already send with **Ctrl+Enter** or **⌘Enter**.
 
-<GuideShot src="/images/queue-settings.png" width={744} height={48} alt="Steer is selected. Ctrl+Enter queues the message instead." />
+<GuideShot src="/images/queue-settings.png" width={744} height={38} alt="Steer is selected. The help button beside While the agent works shows both shortcuts." />
 
 ## Change waiting messages
 
@@ -35,11 +35,11 @@ Editing doesn’t pause the queue. If the message changes, goes out or gets remo
 
 ## Steer the current turn
 
-To correct the agent right away, choose **Steer** beside **Stop**, type a short direction and choose **Send direction**. The queue stays as it is.
+Type a correction in the message box. **Stop** becomes **Steer**. Choose it to guide the agent now, even if your send shortcut queues messages. Hover or focus the button to see both shortcuts.
 
-<GuideShot src="/images/steering.png" width={952} height={588} alt="The Steer dialog holds a short direction and keeps the existing draft separate." />
+<GuideShot src="/images/steering.png" width={1340} height={198} alt="Steer sends the correction in the message box to the running agent." />
 
-**Steer** appears only when the agent supports it and isn’t waiting for an answer. If the turn ends first, Tuki doesn’t queue your direction. Copy it before you close the dialog.
+If steering is unavailable or your message includes files, commands or a model change, choose **Queue message** instead. If the agent declines a direction, review it in the paused queue.
 
 <details>
 <summary>Which agents can I steer?</summary>
@@ -69,7 +69,7 @@ Under **Background work**, select a command or subagent for details. The timer m
 
 ## Stop a turn
 
-Choose **Stop** or press **Esc**. Press it again while the agent is stopping to disconnect it. Tasks under **Background work** can keep running.
+Choose **Stop** or press **Esc** on desktop. With a draft, choose **Attach → Stop** to keep your text. Press **Esc** again while the agent is stopping to disconnect it. Tasks under **Background work** can keep running.
 
 After a stop, an error or a restart, waiting messages stay paused until you choose **Resume queue**. If you [switched agents](/guides/handoffs#switch-in-place), check who will receive the messages. Tuki tells you beside the button when resuming will also share the conversation.
 

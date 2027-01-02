@@ -532,7 +532,7 @@ export type HostTarget = { id: string, revision: string, pairing?: string, };
  * field stays on its own host until someone decides to share it. An unnamed
  * thread uses the first words of its first prompt.
  */
-export type HostThread = { workspace: string, provider: string, title: string, updated: number, parentId?: string, organization?: ThreadOrganization, sideChat: boolean, pinned: boolean, archived: boolean, unread: boolean, busy: boolean, waiting: boolean, };
+export type HostThread = { workspace: string, provider: string, title: string, updated: number, parentId?: string, organization?: ThreadOrganization, sideChat: boolean, pinned: boolean, archived: boolean, unread: boolean, busy: boolean, waiting: boolean, failed?: boolean, };
 
 /**
  * The first update names every linked host. A null host was unlinked.

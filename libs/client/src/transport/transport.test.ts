@@ -435,6 +435,16 @@ test("streaming text reuses command groups until the transcript structure change
   assert.equal(pair(linked, { ...terminal, owner: "worker" })?.size, 0);
   assert.equal(pair(terminal, linked)?.get(0), 1);
   assert.equal(pair(terminal, call)?.size, 0);
+  pair(tool(10), { ...call, status: "cancelled" });
+  assert.equal(current().commandGroups?.size, 0);
+  const selectOwner = (sessionId: string) =>
+    socket.receive({ view: { selected, threads: { [selected]: { id: selected, sessionId } } } });
+  selectOwner("root");
+  assert.equal(current().commandGroups?.get(0)?.label, "Ran 2 commands · 1 cancelled");
+  pair(tool(10), { ...call, status: "failed" });
+  assert.equal(current().commandGroups?.get(0)?.label, "Ran 2 commands · 1 failed");
+  selectOwner("other");
+  assert.equal(current().commandGroups?.size, 0);
   socket.receive({
     view: {
       selected,
@@ -3188,15 +3198,26 @@ test("two connected hosts keep identical threads, folders, drafts and failures a
     provider: "orchard",
     handoffPosition: "Orchard".length,
   });
-  const steering = actions.steer(other.chats.getState().threads.id!, "turn-1", "Keep going");
+  const steering = actions.submit(other.chats.getState().threads.id!, "Keep going", {
+    steerTurn: "turn-1",
+  });
   assert.deepEqual(otherSocket.last.command, {
     type: "thread",
     threadId: "id",
     handoffPosition: "Orchard".length,
-    action: { type: "steer", turnId: "turn-1", text: "Keep going" },
+    action: {
+      type: "submit",
+      steerTurn: "turn-1",
+      text: "Keep going",
+      links: [],
+      expectedProvider: "orchard",
+      afterDraft: 0,
+      attachmentIds: [],
+    },
   });
   otherSocket.receive({ id: otherSocket.last.id, error: "Turn ended" });
-  await assert.rejects(steering, /Turn ended/);
+  assert.equal(await steering, false);
+  assert.match(other.chats.getState().error ?? "", /Turn ended/);
   const stopping = actions.stop("id");
   assert.equal(otherSocket.last.command?.action?.type, "stop");
   assert.equal(otherSocket.last.command?.handoffPosition, "Orchard".length);

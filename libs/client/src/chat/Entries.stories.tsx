@@ -4,7 +4,7 @@ import preview from "../../.storybook/preview";
 import { Chat } from "../app/WorkArea";
 import { BrowserPanel } from "../browser/BrowserPanel";
 import { Composer } from "./Composer";
-import { Message, ToolCall } from "./Message";
+import { Message, ToolCall, ToolStatus } from "./Message";
 import { threadMarkdown } from "./threadMarkdown";
 import { Approval } from "./Approval";
 import { ExpandedReview } from "./ExpandedReview";
@@ -34,9 +34,13 @@ const meta = preview.meta({
 });
 
 export const CommandGroup = meta.story({
-  render: () => {
+  play: async ({ mount, canvasElement, userEvent }) => {
+    for (const status of ["cancelled", "interrupted", "exited"]) {
+      await mount(<ToolStatus status={status} />);
+      await expect(canvasElement.querySelector("svg.lucide-circle-slash")).toBeVisible();
+    }
     const done = { ...workEntry, status: "completed", cancellable: false };
-    return (
+    const canvas = await mount(
       <div style={{ height: 620 }}>
         <Chat
           thread={thread}
@@ -75,16 +79,16 @@ export const CommandGroup = meta.story({
           onFile={noop}
           onAgents={noop}
         />
-      </div>
+      </div>,
     );
-  },
-  play: async ({ canvas, userEvent }) => {
-    const group = await canvas.findByRole("button", { name: "Ran 2 commands" });
+    const group = await canvas.findByRole("button", { name: "Ran 3 commands · 1 failed" });
+    await expect(group.querySelector("svg.danger")).toBeVisible();
     await expect(canvas.queryByText("Check formatting")).toBeNull();
-    await expect(canvas.getByText("Compile failed")).toBeVisible();
+    await expect(canvas.queryByText("Compile failed")).toBeNull();
     await expect(canvas.getByText("Watch changes")).toBeVisible();
     await userEvent.click(group);
     await expect(canvas.getByText("Check formatting")).toBeVisible();
+    await expect(canvas.getByText("Compile failed")).toBeVisible();
     await expect(canvas.queryByText("Build")).toBeNull();
     await userEvent.click(canvas.getByText("Run tests"));
     await expect(await canvas.findByText(/20 passed/)).toBeVisible();

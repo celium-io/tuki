@@ -27,6 +27,14 @@ test("a signed-out agent keeps the message until someone signs in and resumes", 
   await expect(desktop.getByText("Check the trail map").last()).toBeVisible();
   expect(await prompts()).toBe(0);
 
+  await web
+    .locator(".shortcuts")
+    .getByRole("button", { name: /^New thread/ })
+    .click();
+  const failed = web.locator(".thread-name").filter({ has: web.getByLabel("Turn failed") });
+  await expect(failed).toBeVisible();
+  await failed.click();
+  await expect(web.getByRole("alert")).toContainText("needs you to sign in");
   await signIn.click();
   const dialog = desktop.getByRole("dialog");
   await expect(dialog.getByText("unauthenticated", { exact: true })).toBeVisible();
@@ -41,13 +49,26 @@ test("a signed-out agent keeps the message until someone signs in and resumes", 
     await expect(viewer.getByText("Answer", { exact: true })).toBeVisible();
   expect(await prompts()).toBe(1);
 
+  await expect(failed).toHaveCount(0);
+  await web
+    .locator(".shortcuts")
+    .getByRole("button", { name: /^New thread/ })
+    .click();
+  await expect(web.locator(".center .crumb strong")).toHaveText("New thread");
   await mode("crash");
   await editor(desktop).fill("Rename the trails");
   await editor(desktop).press("Enter");
+  await expect(failed).toBeVisible();
+  await failed.click();
   for (const viewer of [desktop, web])
     await expect(
       viewer.getByText(/stopped unexpectedly before it finished.*Check Changes before/),
     ).toBeVisible();
+  await mode("ok");
+  await editor(desktop).fill("Check the result");
+  await editor(desktop).press("Enter");
+  await expect(web.getByText("Answer", { exact: true })).toHaveCount(2);
+  await expect(failed).toHaveCount(0);
 });
 
 test("signing in cannot resume an edit hidden behind the account dialog", async ({

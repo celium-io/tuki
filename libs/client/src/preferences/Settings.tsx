@@ -17,6 +17,7 @@ import { ProjectSettings } from "./ProjectSettings";
 import { DefaultModel } from "./DefaultModel";
 import type { SettingsPage } from "./settingsPages";
 import { useChats } from "../chat/state";
+import { deliveryKeys } from "../chat/deliveryKeys";
 import { keyLabel } from "../platform/keys";
 import { UpdateSettings } from "../app/DesktopUpdates";
 import { Backups } from "./Backups";
@@ -200,6 +201,7 @@ export function Settings({
     update,
     reset,
   } = preferences;
+  const keys = deliveryKeys(!!phoneInput, sendKey, steerWhileBusy);
   const [confirm, setConfirm] = useState(false);
   const [failure, setFailure] = useState<{ field: string; message: string }>();
   function chooseTheme(theme: string) {
@@ -349,10 +351,9 @@ export function Settings({
                 <SettingHelp
                   label="delivery shortcuts"
                   text={
-                    (phoneInput || sendKey === "mod-enter"
-                      ? keyLabel("Ctrl+Shift+Enter")
-                      : keyLabel("Ctrl+Enter")) +
-                    (steerWhileBusy ? " to queue instead." : " to steer when available.")
+                    steerWhileBusy
+                      ? `Press ${keys.primary} or use the button to steer when available. Press ${keys.alternate} to queue instead.`
+                      : `Press ${keys.primary} to queue. Use ${keys.alternate} or the button to steer when available.`
                   }
                 />
               </span>

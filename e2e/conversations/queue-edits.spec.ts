@@ -180,8 +180,10 @@ test("queued edits stay private across thread changes and a remote agent switch"
     );
     await button(web, "Close").click();
 
-    await button(desktop, "Stop").click();
+    await button(desktop, "Attach").click();
+    await desktop.getByRole("menuitem", { name: "Stop", exact: true }).click();
     await expect(button(web, "Resume queue")).toBeVisible();
+    await expect(prompt(desktop)).toHaveValue("Main scratchpad");
     await button(web, "Cancel edit").click();
     await expect(button(web, "Unsaved edits")).toHaveCount(0);
     await editor(phone).focus();

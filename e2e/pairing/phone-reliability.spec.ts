@@ -353,7 +353,7 @@ test("Allow works without scrolling and stays locked through the host update", a
   }
 });
 
-test("chat shows waiting threads and Threads reopens outside Inbox", async ({
+test("chat shows waiting threads and Threads reopens with a fresh search", async ({
   page,
   workspace,
 }) => {
@@ -367,7 +367,7 @@ test("chat shows waiting threads and Threads reopens outside Inbox", async ({
     await expect.soft(button(page, "Threads")).toContainText("1", { timeout: 1200 });
     await button(page, "Threads").click();
     await page.getByRole("searchbox").fill("Unmatched query");
-    await page.locator(".inbox-toggle").click();
+    await expect(page.locator(".phone-threads button")).toHaveCount(0);
     await button(page, "Back to chat").click();
     await button(desktop, "Deny").click();
     await button(page, "Threads").click();

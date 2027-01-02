@@ -153,7 +153,7 @@ export const BackgroundApproval = meta.story({
   play: async ({ canvas, userEvent }) => {
     const other = { ...thread, id: "other", title: "Other thread", busy: true, waiting: true };
     useChats.setState({ threads: { demo: thread, other } });
-    const row = await canvas.findByRole("button", { name: /^Other thread/ });
+    const row = await canvas.findByRole("button", { name: /^Needs attention Other thread/ });
     await expect(row.querySelector(".needs-review")).toBeVisible();
     row.focus();
     await userEvent.click(canvas.getByRole("button", { name: "Actions for Other thread" }));

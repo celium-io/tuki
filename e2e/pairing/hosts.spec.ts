@@ -421,7 +421,7 @@ for (const via of ["thread", "picker"]) {
   });
 }
 
-test("Inbox follows a linked request across access changes and reconnects", async ({
+test("The thread list follows a linked request across access changes and reconnects", async ({
   workspace,
   context,
   page,
@@ -442,8 +442,8 @@ test("Inbox follows a linked request across access changes and reconnects", asyn
         action: { type: "submit", text: "approval" },
       });
       const viewers = [desktop, page, phone];
-      const inbox = (client: typeof page) =>
-        client.getByRole("region", { name: "Needs attention" });
+      const studioRows = (client: typeof page) =>
+        client.locator(".linked-projects").filter({ hasText: /studio/i });
       const link = async (control: boolean) => {
         await button(desktop, "Settings").click();
         await desktop.getByRole("button", { name: "Clients", exact: true }).click();
@@ -468,32 +468,36 @@ test("Inbox follows a linked request across access changes and reconnects", asyn
         await expect(
           client.locator(".linked-thread").filter({ hasText: "Needs attention" }),
         ).toBeVisible();
-        await button(client, "Inbox 1").click();
-        await expect(inbox(client)).toContainText("studio");
-        await expect(inbox(client)).toContainText("View only");
-        await expect(inbox(client).getByRole("button")).toHaveCount(0);
-        await button(client, "Inbox 1").click();
+        await expect(studioRows(client)).toContainText("View only");
+        await expect(studioRows(client).getByRole("button")).toHaveCount(0);
       }
       await link(true);
       for (const client of viewers) {
-        await button(client, "Inbox 1").click();
-        await inbox(client)
-          .getByRole("button", { name: /approval.*studio/i })
+        await studioRows(client)
+          .getByRole("button", { name: /approval/i })
           .click();
         await expect(client.locator(".approval-host")).toContainText("studio");
         await expect(button(client, "Allow once")).toBeVisible();
       }
-      await expect(button(desktop, "Inbox 1")).toBeVisible();
       await desktop.getByLabel("Active host").selectOption({ index: 0 });
-      await button(desktop, "Inbox 1").click();
+      await expect(studioRows(desktop)).toContainText("Needs attention");
       await button(phone, "Allow once").click();
-      await expect(inbox(desktop)).toContainText("Nothing needs your attention.");
-      await expect(button(desktop, "Inbox")).toBeVisible();
+      await expect(studioRows(desktop)).not.toContainText("Needs attention");
+      await expect(phone.locator(".message.agent").last()).toContainText("Permission: once");
+      await studio.owner.request({
+        type: "thread",
+        threadId,
+        action: { type: "submit", text: "disconnect mid-answer" },
+      });
+      const failed = studioRows(desktop).getByRole("button", { name: /Turn failed/ });
+      await expect(failed).toBeVisible();
+      await failed.click();
+      await expect(desktop.getByText("Partial reply before disconnect")).toBeVisible();
+      await desktop.getByLabel("Active host").selectOption({ index: 0 });
       await studio.stop();
-      await expect(inbox(desktop)).toContainText(/offline.*studio/i);
-      await expect(button(desktop, "Inbox")).toBeVisible();
+      await expect(studioRows(desktop)).toContainText("Offline");
       await studio.start();
-      await expect(inbox(desktop)).not.toContainText(/offline/i);
+      await expect(studioRows(desktop)).toContainText("Control");
     } finally {
       await close();
     }
@@ -639,12 +643,9 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await page.getByRole("menuitem", { name: "New side chat" }).click();
       await expect.poll(() => watches.at(-1)).toEqual(expect.any(String));
       await button(phone, "Threads").click();
-      await button(phone, "Inbox 1").click();
-      const waiting = phone.getByRole("region", { name: "Needs attention" });
-      await expect(waiting.getByRole("button", { name: /approval.*studio/i })).toContainText(
-        basename(workspace.dir),
+      await expect(phone.getByRole("region", { name: "studio · Control" })).toContainText(
+        "Needs attention",
       );
-      await button(phone, "Inbox 1").click();
       for (const client of [desktop, page, phone]) {
         const list = client.getByRole("region", { name: "studio · Control" });
         await list.getByRole("button", { name: /approval/i }).click();
