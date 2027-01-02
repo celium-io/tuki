@@ -107,6 +107,7 @@ export function UpdateSettings({ updates }: { updates: Updates }) {
     <section className="prefs-section">
       <h2>Updates</h2>
       <p>Nightly · {state.current}</p>
+      <p>Chromium {state.chromium} updates with Tuki.</p>
       <Controls state={state} updates={updates} settings />
     </section>
   );

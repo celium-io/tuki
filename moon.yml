@@ -28,6 +28,7 @@ fileGroups:
     - "pnpm-workspace.yaml"
 
   repository:
+    - "apps/desktop/packaging/ffmpeg.ts"
     - ".github/actions/setup-node/action.yml"
     - ".github/actions/setup-quality/action.yml"
     - ".github/actions/install-workspace/action.yml"

@@ -26,6 +26,7 @@ updates:
       default-days: 3
     groups:
       npm:
+        exclude-patterns: ["electron"]
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions

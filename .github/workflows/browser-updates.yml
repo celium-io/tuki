@@ -1,0 +1,39 @@
+name: Browser updates
+
+on:
+  schedule:
+    - cron: "43 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-quality
+      - id: pins
+        run: node .github/quality/browser-updates.ts
+      - if: steps.pins.outputs.changed == 'true'
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --lockfile-only --no-frozen-lockfile
+          pnpm install --frozen-lockfile
+          moon run desktop:test desktop:build server:test-browser --force
+          git diff --check
+          git diff -- apps/desktop/package.json apps/desktop/packaging/ffmpeg.ts apps/server/src/browser/chromium.rs pnpm-lock.yaml > browser-updates.patch
+          test -s browser-updates.patch
+          echo "Review browser-updates.patch against $GITHUB_SHA and submit through the normal PR checks." >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.pins.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-updates
+          path: browser-updates.patch
+          if-no-files-found: error
+          retention-days: 7
