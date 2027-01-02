@@ -4,10 +4,10 @@ use super::viewers::{
     connection::{upgrade, visual},
 };
 use super::{
-    Accounts, AddProject, Agents, AppState, Arc, Data, Entries, HashMap, Hub, LoadAgentAccounts,
-    ManagedWorktrees, Mutex, Outbox, PathBuf, PhoneEndpoint, Preferences, ProjectFolders, Projects,
-    Result, Router, Schedules, StartupThread, Store, Thread, Threads, Value, Workflows,
-    agent_tools, get, json, post, projects, string, uuid, workflows,
+    Accounts, AddProject, Agents, AppState, Arc, Data, HashMap, Histories, Hub, LoadAgentAccounts,
+    ManagedWorktrees, Mutex, PathBuf, PhoneEndpoint, Preferences, ProjectFolders, Projects, Result,
+    Router, Schedules, StartupThread, Store, Thread, Threads, Value, Workflows, agent_tools, get,
+    json, post, projects, string, uuid, workflows,
 };
 pub enum Startup {
     Source { connect: bool },
@@ -80,10 +80,6 @@ pub async fn routes(
     let explicit_workspace = crate::paths::get().workspace.is_some();
     let mut data = Data {
         jobs: app.jobs.clone(),
-        apps_revision: crate::runtime::uuid(),
-        source_access: Default::default(),
-        app_chats: Default::default(),
-        app_builder: None,
         resource_revision: crate::runtime::uuid(),
         git_revisions: Default::default(),
         startup_thread: None,
@@ -158,17 +154,26 @@ pub async fn routes(
     // Read every conversation before recovering any of them. A bad later row
     // must not consume an earlier turn's interrupted state or a workflow.
     if startup.is_some() {
-        for (index, meta) in threads.iter().enumerate() {
-            let id = string(&meta["id"])?;
-            let thread = Thread::new(
-                meta.clone(),
-                serde_json::from_value(store.run(Entries { id: id.clone() }).await?)?,
-                store.run(Outbox { id: id.clone() }).await?,
-            )?;
-            if data.threads.insert(id, thread).is_some() {
-                return Err("Duplicate conversation".into());
+        // Keep only one batch of raw history alongside the restored threads.
+        for batch in threads.chunks(64) {
+            let ids = batch
+                .iter()
+                .map(|meta| string(&meta["id"]))
+                .collect::<Result<_>>()?;
+            let mut histories = store.run(Histories { ids }).await?;
+            for meta in batch {
+                let id = string(&meta["id"])?;
+                let history = &mut histories[&id];
+                let thread = Thread::new(
+                    meta.clone(),
+                    serde_json::from_value(history["entries"].take())?,
+                    history["outbox"].take(),
+                )?;
+                if data.threads.insert(id, thread).is_some() {
+                    return Err("Duplicate conversation".into());
+                }
+                progress(data.threads.len(), threads.len());
             }
-            progress(index + 1, threads.len());
         }
     }
     if startup.is_some() && explicit_workspace {
@@ -245,7 +250,6 @@ pub async fn routes(
         }
     }
     hub.start_scheduler();
-    hub.start_source_refresh();
     hub.start_context_sync();
     hub.start_github_watches();
     hub.start_auto_settlement();

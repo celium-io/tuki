@@ -511,11 +511,17 @@ test("the Windows app starts the speech process and refuses a changed model", as
   test.skip(process.platform !== "win32", "Local dictation is Windows only");
   await pretendModel(workspace.dir);
   const desktop = await workspace.open(peer);
-  await workspace.application.evaluate(({ BrowserWindow, utilityProcess }) => {
+  await workspace.application.evaluate(({ app, BrowserWindow, utilityProcess }) => {
     BrowserWindow.getAllWindows()[0]!.isFocused = () => true;
     const fork = utilityProcess.fork;
     const exits: number[] = [];
-    Object.assign(globalThis, { exits });
+    const beep = Promise.withResolvers<void>();
+    app.on("web-contents-created", (_event, contents) => {
+      contents.ipc.on("recorder:audio", (_event, samples: Float32Array) => {
+        if (samples.some((sample) => Math.abs(sample) > 0.05)) beep.resolve();
+      });
+    });
+    Object.assign(globalThis, { exits, beep: beep.promise });
     utilityProcess.fork = (...args) => {
       const child = fork(...args);
       child.once("exit", (code) => exits.push(code));
@@ -527,7 +533,10 @@ test("the Windows app starts the speech process and refuses a changed model", as
   await desktop.getByRole("button", { name: "Dictate" }).click();
   await expect.poll(exits).toEqual([1]);
   await expect(listening(desktop)).toBeVisible();
-  await desktop.waitForTimeout(1500);
+  // A silent recording would skip the model entirely.
+  await workspace.application.evaluate(
+    () => (globalThis as unknown as { beep: Promise<void> }).beep,
+  );
   await desktop.getByRole("button", { name: "Stop dictation" }).click();
   await expect(desktop.getByText("Could not dictate.")).toBeVisible();
 });

@@ -12,12 +12,10 @@ struct Verified {
 }
 
 // Add a version only after dedicated-account checks of native tools and
-// configured servers for both roles. Never infer isolation from sign-in.
+// configured servers for diff review. Never infer isolation from sign-in.
 const VERIFIED: &[Verified] = &[];
 
 enum Source {
-    #[cfg(test)]
-    Fixture(String),
     Managed(&'static Verified, String),
     #[cfg(debug_assertions)]
     Scripted(Vec<String>),
@@ -31,7 +29,7 @@ pub(crate) struct Selection {
 #[cfg(debug_assertions)]
 fn scripted() -> Option<Vec<String>> {
     let cmd: Vec<String> =
-        serde_json::from_str(&std::env::var("TUKI_TEST_APP_COMMAND").ok()?).ok()?;
+        serde_json::from_str(&std::env::var("TUKI_TEST_REVIEW_COMMAND").ok()?).ok()?;
     (!cmd.is_empty()).then_some(cmd)
 }
 
@@ -124,14 +122,6 @@ pub(crate) fn agents(
 }
 
 impl Selection {
-    #[cfg(test)]
-    pub(super) fn fixture(provider: &str) -> Self {
-        Self {
-            source: Source::Fixture(provider.into()),
-            model: "selected".into(),
-        }
-    }
-
     pub(crate) fn resolve(
         state: &AppState,
         installed: &serde_json::Value,
@@ -141,7 +131,7 @@ impl Selection {
         let (source, _) = catalog(state, installed)
             .remove(name)
             .filter(|(_, models)| models.contains(&model))
-            .ok_or("No verified app agent is available for this model.")?;
+            .ok_or("No verified reviewer is available for this model.")?;
         Ok(Self {
             source,
             model: model.into(),
@@ -152,8 +142,6 @@ impl Selection {
         match &self.source {
             #[cfg(debug_assertions)]
             Source::Scripted(_) => return Ok(()),
-            #[cfg(test)]
-            Source::Fixture(_) => return Ok(()),
             Source::Managed(entry, script) => {
                 let profile = crate::paths::get().data.as_ref().ok_or(DENIED)?;
                 let installed = crate::configured_adapters(state)
@@ -177,11 +165,6 @@ impl Selection {
         cwd: PathBuf,
     ) -> Result<agent::Launch, &'static str> {
         match &self.source {
-            #[cfg(test)]
-            Source::Fixture(provider) => crate::adapter_launch(state, provider, cwd)
-                .await
-                .map_err(|_| DENIED)?
-                .ok_or(DENIED),
             Source::Managed(entry, script) => {
                 let profile = crate::paths::get().data.as_ref().ok_or(DENIED)?;
                 let root = tokio::fs::canonicalize(profile).await.map_err(|_| DENIED)?;

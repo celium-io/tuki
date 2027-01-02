@@ -77,7 +77,8 @@ class Socket {
   sent: Packet[] = [];
   onclose?: (event: { code: number }) => void;
   onopen!: () => void;
-  onmessage!: (event: { data: string }) => void;
+  binaryType = "blob";
+  onmessage!: (event: { data: string | ArrayBuffer }) => void;
   get last() {
     const packet = this.sent.at(-1);
     assert.ok(packet);
@@ -1379,6 +1380,53 @@ test("desktop dictation requires a native recognizer", () => {
   assert.equal(speaking.dictation, dictation);
 });
 
+test("only well-formed frames from the current browser socket reach the watched tab in order", async () => {
+  let retry: (() => void) | undefined;
+  setWindow({
+    tuki: { browser: { endpoint: async () => "mock" } },
+    setTimeout: (fn) => (retry = fn),
+  });
+  const client = new BrowserClient();
+  const images: Blob[] = [];
+  const stop = client.watch("tab", ({ image }) => images.push(image));
+  await tick();
+  const old = currentSocket();
+  old.open();
+  const packet = (header: string, byte = 1) => {
+    const json = new TextEncoder().encode(header);
+    return Uint8Array.of(0, json.length, ...json, byte).buffer;
+  };
+  const good = (byte: number) => packet('{"id":"tab","width":800,"height":400}', byte);
+  assert.equal(old.binaryType, "arraybuffer");
+  old.onmessage({ data: good(1) });
+  old.close();
+  retry!();
+  await tick();
+  const next = currentSocket();
+  next.open();
+  old.onmessage({ data: good(2) });
+  for (const data of [
+    new ArrayBuffer(1),
+    Uint8Array.of(0, 99, 1).buffer,
+    good(3).slice(0, -1),
+    packet("{"),
+    packet("null"),
+    packet('{"id":"tab","width":"800","height":10}'),
+    packet('{"id":"tab","width":0,"height":10}'),
+    packet('{"id":"other","width":1,"height":2}'),
+    good(4),
+    good(5),
+  ])
+    next.onmessage({ data });
+  assert.equal(images.length, 3);
+  assert.deepEqual(await Promise.all(images.map(async (image) => [...(await image.bytes())])), [
+    [1],
+    [4],
+    [5],
+  ]);
+  stop();
+});
+
 test("closing a browser tab selects a neighbour or its surviving opener in this viewer", async () => {
   setWindow({ tuki: { browser: { endpoint: async () => "mock" } } });
   const client = new BrowserClient();
@@ -2521,7 +2569,7 @@ test("out-of-order replies keep false and null results separate from rejections"
   socket.open();
   socket.receive({ view: { selected: "id", chat: {}, outbox: { images: [], queue: [] } } });
   await start;
-  const failure = remote.request({ type: "apps", action: { type: "list", after: null } });
+  const failure = remote.request({ type: "diffReviewers" });
   const id = socket.last.id;
   const imported = remote.request({ type: "imported", source: "fixture" });
   socket.receive({ id: socket.last.id, value: false });

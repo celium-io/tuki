@@ -1,4 +1,4 @@
-import { CalendarClock, House, LayoutGrid, Library, Workflow } from "lucide-react";
+import { CalendarClock, House, Library, Workflow } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { usePreferences } from "./store";
 import { useHost } from "../host/host";
@@ -12,14 +12,6 @@ const workspaceFeatures = [
     icon: House,
     description: "See requests and recent work across projects.",
     details: "Paired devices also get Home. Tuki opens your last conversation at startup.",
-  },
-  {
-    id: "apps",
-    setting: "labApps",
-    title: "Apps",
-    icon: LayoutGrid,
-    description: "Build personal apps and manage local records.",
-    details: "Turning this off keeps your apps and drafts.",
   },
   {
     id: "workflows",

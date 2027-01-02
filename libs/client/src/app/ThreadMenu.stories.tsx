@@ -1,4 +1,7 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { Modal } from "./Modal";
 import { expect, fireEvent, within, waitFor } from "storybook/test";
+import { useState } from "react";
 import preview from "../../.storybook/preview";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { OrganizationItems, ThreadStarts } from "./Sidebar";
@@ -44,18 +47,49 @@ export const CheckoutBranch = meta.story({
   },
 });
 
+const removal = (
+  <RemoveProject
+    project={{ id: "guide", root: "/projects/trails", title: "Trails", revision: "current" }}
+    close={noop}
+  />
+);
 export const RemoveFromList = meta.story({
   beforeEach() {
     useChats.setState({ resourceRevision: "current" });
   },
-  render: () => (
-    <RemoveProject
-      project={{ id: "guide", root: "/projects/trails", title: "Trails", revision: "current" }}
-      close={noop}
-    />
-  ),
-  play: async () => {
-    const modal = within(await within(document.body).findByRole("dialog"));
+  render: () => removal,
+  play: async ({ mount, userEvent }) => {
+    function Review() {
+      const [open, setOpen] = useState(false);
+      const [pending, setPending] = useState(true);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Review removal</button>
+          {open && (
+            <Modal onDismiss={pending ? undefined : () => setOpen(false)}>
+              <Dialog.Title>Project actions</Dialog.Title>
+              <Dialog.Description>Review project changes.</Dialog.Description>
+              <button onClick={() => setPending(false)} disabled={!pending}>
+                Cancel operation
+              </button>
+            </Modal>
+          )}
+        </>
+      );
+    }
+    const canvas = await mount(<Review />);
+    const opener = canvas.getByRole("button", { name: "Review removal" });
+    const ui = within(document.body);
+    await userEvent.click(opener);
+    const cancel = await ui.findByRole("button", { name: "Cancel operation" });
+    await expect(cancel).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect(cancel).toHaveFocus();
+    await userEvent.click(cancel);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(opener).toHaveFocus());
+    await mount(removal);
+    const modal = within(await ui.findByRole("dialog"));
     await expect(modal.getByRole("button", { name: "Cancel" })).toHaveFocus();
     await expect(modal.getByText(/Files and worktrees stay/)).toBeVisible();
     await expect(modal.getByText(/Schedules and workflows stay paused/)).toBeVisible();

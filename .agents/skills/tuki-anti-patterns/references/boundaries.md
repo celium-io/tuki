@@ -50,7 +50,7 @@ A Git helper interpolates a path into a shell command or lets a filename become 
 
 ### SQL injection
 
-A filter interpolates untrusted text into a query. Bind values and map selectable identifiers to fixed alternatives. In [SQLite record tests](../../../../apps/server/src/storage/sqlite/apps/tests/records.rs), filter for a name containing a quote, reject an unknown sort field and verify the returned row IDs. [Parameterized queries](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html) · [CWE-89](https://cwe.mitre.org/data/definitions/89.html)
+A filter interpolates untrusted text into a query. Bind values and map selectable identifiers to fixed alternatives. In the [SQLite storage layer](../../../../apps/server/src/storage/sqlite.rs), bind a project path containing a quote and check that only the requested project changes. [Parameterized queries](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html) · [CWE-89](https://cwe.mitre.org/data/definitions/89.html)
 
 ### Untrusted markup and privileged navigation
 

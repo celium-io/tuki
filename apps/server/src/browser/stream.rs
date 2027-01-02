@@ -167,10 +167,6 @@ impl Browser {
             (*count, session)
         };
         let Some(cdp) = self.cdp_now() else { return };
-        if delta > 0 {
-            // Chromium only streams repaints, so a still page would never show up.
-            tokio::spawn(self.clone().first_frame(id.to_owned()));
-        }
         // A scripted button can invoke a hidden file input. Block the chooser
         // at the browser boundary for the lifetime of the stream.
         if matches!((count, delta > 0), (1, true) | (0, false)) {

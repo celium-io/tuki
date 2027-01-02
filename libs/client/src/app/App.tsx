@@ -98,7 +98,6 @@ import { RemoteThread } from "../host/RemoteThread";
 import { HostSwitcher, HostPicker } from "../host/HostSwitcher";
 import { useHost } from "../host/host";
 
-const PersonalApps = recoverable(() => import("../apps/PersonalApps"));
 const Home = recoverable(async () => ({ default: (await import("./Home")).Home }));
 const ProjectActivity = recoverable(async () => ({
   default: (await import("./ProjectActivity")).ProjectActivity,
@@ -1036,10 +1035,6 @@ function ConnectedWorkspace({
                           <Home onChat={returnToChat} />
                         </Suspense>
                       </>
-                    ) : view.id === "apps" ? (
-                      <Suspense fallback={<p className="empty-hint">Opening Apps…</p>}>
-                        <PersonalApps />
-                      </Suspense>
                     ) : view.id === "activity" ? (
                       <Suspense fallback={<p>Opening project activity…</p>}>
                         <ProjectActivity

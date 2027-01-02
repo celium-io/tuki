@@ -11,12 +11,12 @@ use tokio::time::timeout;
 use tuki_protocol::{ConfigOption, ServerMessage, Usage};
 
 use crate::updates::{config_options, wire_name};
-pub(crate) mod apps;
 pub(crate) mod failure;
 mod isolated;
 mod management;
 pub(crate) mod predict;
 mod prompt;
+pub(crate) mod review;
 mod setup;
 pub(crate) const NO_PREVIEW: &str = "This agent does not offer a settings preview.";
 pub(crate) mod steering;

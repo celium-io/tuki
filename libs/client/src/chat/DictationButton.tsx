@@ -4,7 +4,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { Mic, Square, X } from "lucide-react";
 import type { SpeechModel, SpeechSettings } from "../platform/platform";
 import { ariaKeys, keyLabel } from "../platform/keys";
-import { modelSize, recognizers, useDictation } from "./dictation";
+import { modelSize, recognizers, useDictation, watchSpeechSettings } from "./dictation";
 import { localHost, useHost } from "../host/host";
 import { namesIn, spellNames, spokenWords } from "./spokenWords";
 import { insertText, replaceText } from "./insertText";
@@ -83,13 +83,16 @@ export function DictationButton({
     if (!settings || active.current) return;
     const job = (active.current = new AbortController());
     setState({ phase: "download" });
-    const poll = setInterval(async () => {
-      const value = await settings().catch(() => undefined);
-      if (active.current === job && value?.download)
-        setState({ phase: "download", progress: value.download });
-    }, 350);
+    const stop = watchSpeechSettings(
+      settings,
+      (value) => {
+        if (value?.download) setState({ phase: "download", progress: value.download });
+        return 350;
+      },
+      350,
+    );
     job.signal.addEventListener("abort", () => {
-      clearInterval(poll);
+      stop();
       void settings({ type: "cancel" }).catch(() => {});
     });
     try {
@@ -106,7 +109,7 @@ export function DictationButton({
           text: "Download failed. Check your connection and free space, then try again.",
         });
     } finally {
-      clearInterval(poll);
+      stop();
       if (active.current === job) active.current = undefined;
     }
   }

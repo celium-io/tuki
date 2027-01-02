@@ -1,3 +1,4 @@
+import { Modal } from "../app/Modal";
 import { useFormDiscard } from "../host/editorDrafts";
 import { useEffect, useMemo, useState } from "react";
 import { InitialOptions, parseInitial } from "./InitialOptions";
@@ -102,111 +103,101 @@ export function AgentSessions({
     if (id && t.workspace === thread.workspace) local.add(id);
   }
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog agent-sessions">
-          <Dialog.Title>Agent sessions</Dialog.Title>
-          <Dialog.Description>
-            Open a saved conversation in {basename(thread.workspace)}.
-          </Dialog.Description>
-          {listing.sessions.map((s) => (
-            <div className="row" key={s.sessionId}>
-              <button
-                className="soft-btn"
-                disabled={!listing.canLoad && !listing.canResume}
-                title={
-                  local.has(s.sessionId) && (listing.canLoad || listing.canResume)
-                    ? "Open existing thread"
-                    : listing.canLoad
-                      ? "Load conversation"
-                      : listing.canResume
-                        ? "Resume without history"
-                        : "Listing only"
-                }
-                onClick={() => importSession(thread, target(s.sessionId))}
-              >
-                <bdi>{s.title ?? s.sessionId}</bdi>
-                {local.has(s.sessionId)
-                  ? " · Already in Tuki"
-                  : !listing.canLoad && listing.canResume && " · Resume without history"}
-                {s.updatedAt && <small> · {updated(s.updatedAt)}</small>}
-                {!!s.directories.length && (
-                  <small>
-                    {" "}
-                    · <bdi>{s.directories.join(", ")}</bdi>
-                  </small>
-                )}
-              </button>
-              {listing.canInspect && (
-                <button
-                  className="soft-btn"
-                  onClick={() => inspectSession(thread, target(s.sessionId))}
-                >
-                  Details
-                </button>
-              )}
-              {listing.canArchive && !referenced.has(s.sessionId) && (
-                <button
-                  className="soft-btn"
-                  onClick={() => archiveSession(thread, target(s.sessionId), !s.archived)}
-                >
-                  {s.archived ? "Unarchive on agent" : "Archive on agent"}
-                </button>
-              )}
-              {listing.canDelete &&
-                !referenced.has(s.sessionId) &&
-                (confirm?.listingId === listingId && confirm.sessionId === s.sessionId ? (
-                  <>
-                    <button
-                      className="soft-btn danger"
-                      onClick={() => {
-                        deleteSession(thread, confirm);
-                        setConfirm(undefined);
-                      }}
-                    >
-                      Permanently delete from agent
-                    </button>
-                    <button className="soft-btn" onClick={() => setConfirm(undefined)}>
-                      Cancel
-                    </button>
-                  </>
-                ) : (
-                  <button className="soft-btn" onClick={() => setConfirm(target(s.sessionId))}>
-                    Delete
-                  </button>
-                ))}
-            </div>
-          ))}
-          {details && (
-            <div>
-              <strong dir="auto">
-                {listing.sessions.find((s) => s.sessionId === details.sessionId)?.title ??
-                  details.sessionId}
-              </strong>
-              <SessionDetails key={details.sessionId} lines={details.details} />
-              {details.foreground && <p>Foreground / {details.foreground.replaceAll("_", " ")}</p>}
-              {!!details.background.length && <p>Background / {details.background.join(", ")}</p>}
-            </div>
-          )}
-          {!listing.sessions.length && <p>No sessions on this page.</p>}
-          {listing.cursor && (
+    <Modal className="agent-sessions" onDismiss={close}>
+      <Dialog.Title>Agent sessions</Dialog.Title>
+      <Dialog.Description>
+        Open a saved conversation in {basename(thread.workspace)}.
+      </Dialog.Description>
+      {listing.sessions.map((s) => (
+        <div className="row" key={s.sessionId}>
+          <button
+            className="soft-btn"
+            disabled={!listing.canLoad && !listing.canResume}
+            title={
+              local.has(s.sessionId) && (listing.canLoad || listing.canResume)
+                ? "Open existing thread"
+                : listing.canLoad
+                  ? "Load conversation"
+                  : listing.canResume
+                    ? "Resume without history"
+                    : "Listing only"
+            }
+            onClick={() => importSession(thread, target(s.sessionId))}
+          >
+            <bdi>{s.title ?? s.sessionId}</bdi>
+            {local.has(s.sessionId)
+              ? " · Already in Tuki"
+              : !listing.canLoad && listing.canResume && " · Resume without history"}
+            {s.updatedAt && <small> · {updated(s.updatedAt)}</small>}
+            {!!s.directories.length && (
+              <small>
+                {" "}
+                · <bdi>{s.directories.join(", ")}</bdi>
+              </small>
+            )}
+          </button>
+          {listing.canInspect && (
             <button
               className="soft-btn"
-              onClick={() => listSessions(thread.id, listing.cursor, listingId)}
+              onClick={() => inspectSession(thread, target(s.sessionId))}
             >
-              Next page
+              Details
             </button>
           )}
-          <Dialog.Close className="soft-btn">Close</Dialog.Close>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          {listing.canArchive && !referenced.has(s.sessionId) && (
+            <button
+              className="soft-btn"
+              onClick={() => archiveSession(thread, target(s.sessionId), !s.archived)}
+            >
+              {s.archived ? "Unarchive on agent" : "Archive on agent"}
+            </button>
+          )}
+          {listing.canDelete &&
+            !referenced.has(s.sessionId) &&
+            (confirm?.listingId === listingId && confirm.sessionId === s.sessionId ? (
+              <>
+                <button
+                  className="soft-btn danger"
+                  onClick={() => {
+                    deleteSession(thread, confirm);
+                    setConfirm(undefined);
+                  }}
+                >
+                  Permanently delete from agent
+                </button>
+                <button className="soft-btn" onClick={() => setConfirm(undefined)}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button className="soft-btn" onClick={() => setConfirm(target(s.sessionId))}>
+                Delete
+              </button>
+            ))}
+        </div>
+      ))}
+      {details && (
+        <div>
+          <strong dir="auto">
+            {listing.sessions.find((s) => s.sessionId === details.sessionId)?.title ??
+              details.sessionId}
+          </strong>
+          <SessionDetails key={details.sessionId} lines={details.details} />
+          {details.foreground && <p>Foreground / {details.foreground.replaceAll("_", " ")}</p>}
+          {!!details.background.length && <p>Background / {details.background.join(", ")}</p>}
+        </div>
+      )}
+      {!listing.sessions.length && <p>No sessions on this page.</p>}
+      {listing.cursor && (
+        <button
+          className="soft-btn"
+          onClick={() => listSessions(thread.id, listing.cursor, listingId)}
+        >
+          Next page
+        </button>
+      )}
+      <Dialog.Close className="soft-btn">Close</Dialog.Close>
+    </Modal>
   );
 }
 
@@ -228,143 +219,131 @@ export function SessionSetup({
   const directories = projects.filter((p) => p !== thread.workspace && folders.includes(p));
   const [error, setError] = useState("");
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) guard.confirm(close);
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog agent-sessions">
-          {guard.dialog}
-          <Dialog.Title>Session setup</Dialog.Title>
-          <Dialog.Description>
-            Optional settings for this thread. The agent must support your selections.
-          </Dialog.Description>
-          <form
-            {...guard.form}
-            inert={saving}
-            className="question"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const data = new FormData(e.currentTarget);
-              const instructions = String(data.get("instructions") ?? "").trim();
-              const servers = String(data.get("servers") ?? "").trim() || undefined;
-              const initial = String(data.get("initial") ?? "").trim() || undefined;
-              try {
-                if (servers && !Array.isArray(JSON.parse(servers))) throw Error();
-              } catch {
-                setError("Use a JSON array for MCP servers.");
-                return;
-              }
-              if (!parseInitial(initialText)) {
-                setError(
-                  "Use a JSON array with a unique configId and a valid value for each initial option.",
-                );
-                return;
-              }
-              const setup =
-                instructions || directories.length || servers || initial
-                  ? { servers, initial, instructions, replace: data.has("replace"), directories }
-                  : undefined;
-              setSaving(true);
-              void setSetup(thread, setup).then(
-                () => {
-                  setSaving(false);
-                  close();
-                },
-                (reason: unknown) => {
-                  setSaving(false);
-                  setError(
-                    reason instanceof Error ? reason.message : "Could not save session setup.",
-                  );
-                },
-              );
-            }}
-          >
-            <label>
-              Additional instructions
-              <textarea
-                dir="auto"
-                name="instructions"
-                rows={5}
-                maxLength={32000}
-                defaultValue={thread.setup?.instructions}
-              />
-            </label>
-            <label>
+    <Modal className="agent-sessions" onDismiss={saving ? undefined : () => guard.confirm(close)}>
+      {guard.dialog}
+      <Dialog.Title>Session setup</Dialog.Title>
+      <Dialog.Description>
+        Optional settings for this thread. The agent must support your selections.
+      </Dialog.Description>
+      <form
+        {...guard.form}
+        inert={saving}
+        className="question"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          const instructions = String(data.get("instructions") ?? "").trim();
+          const servers = String(data.get("servers") ?? "").trim() || undefined;
+          const initial = String(data.get("initial") ?? "").trim() || undefined;
+          try {
+            if (servers && !Array.isArray(JSON.parse(servers))) throw Error();
+          } catch {
+            setError("Use a JSON array for MCP servers.");
+            return;
+          }
+          if (!parseInitial(initialText)) {
+            setError(
+              "Use a JSON array with a unique configId and a valid value for each initial option.",
+            );
+            return;
+          }
+          const setup =
+            instructions || directories.length || servers || initial
+              ? { servers, initial, instructions, replace: data.has("replace"), directories }
+              : undefined;
+          setSaving(true);
+          void setSetup(thread, setup).then(
+            () => {
+              setSaving(false);
+              close();
+            },
+            (reason: unknown) => {
+              setSaving(false);
+              setError(reason instanceof Error ? reason.message : "Could not save session setup.");
+            },
+          );
+        }}
+      >
+        <label>
+          Additional instructions
+          <textarea
+            dir="auto"
+            name="instructions"
+            rows={5}
+            maxLength={32000}
+            defaultValue={thread.setup?.instructions}
+          />
+        </label>
+        <label>
+          <span>
+            <input type="checkbox" name="replace" defaultChecked={thread.setup?.replace} /> Replace
+            the agent's system prompt
+          </span>
+        </label>
+        {projects
+          .filter((p) => p !== thread.workspace)
+          .map((p) => (
+            <label key={p}>
               <span>
-                <input type="checkbox" name="replace" defaultChecked={thread.setup?.replace} />{" "}
-                Replace the agent's system prompt
+                <input
+                  name="folder"
+                  type="checkbox"
+                  value={p}
+                  checked={folders.includes(p)}
+                  onChange={(event) =>
+                    setFolders(
+                      event.target.checked
+                        ? [...folders, p]
+                        : folders.filter((folder) => folder !== p),
+                    )
+                  }
+                />{" "}
+                Give the agent access to {p}
               </span>
             </label>
-            {projects
-              .filter((p) => p !== thread.workspace)
-              .map((p) => (
-                <label key={p}>
-                  <span>
-                    <input
-                      name="folder"
-                      type="checkbox"
-                      value={p}
-                      checked={folders.includes(p)}
-                      onChange={(event) =>
-                        setFolders(
-                          event.target.checked
-                            ? [...folders, p]
-                            : folders.filter((folder) => folder !== p),
-                        )
-                      }
-                    />{" "}
-                    Give the agent access to {p}
-                  </span>
-                </label>
-              ))}
-            {canPreview && (
-              <InitialOptions
-                key={JSON.stringify(directories)}
-                thread={thread}
-                directories={directories}
-                initial={initialText}
-                onChange={setInitial}
-              />
-            )}
-            <details open={!!(thread.setup?.servers || thread.setup?.initial)}>
-              <summary>External tools and initial settings</summary>
-              <small>
-                Saved with this thread. Use trusted commands only. Keep secrets out of these fields.
-              </small>
-              <label>
-                MCP servers
-                <textarea
-                  name="servers"
-                  rows={3}
-                  maxLength={32768}
-                  defaultValue={thread.setup?.servers}
-                  placeholder={'[{"name":"docs","type":"http","url":"https://example.org/mcp"}]'}
-                />
-              </label>
-              <label>
-                Initial session options
-                <textarea
-                  name="initial"
-                  rows={3}
-                  maxLength={8192}
-                  value={initialText}
-                  onChange={(event) => setInitial(event.target.value)}
-                  placeholder={'[{"configId":"model","value":"model-id"}]'}
-                />
-              </label>
-            </details>
-            {error && <p role="alert">{error}</p>}
-            <button disabled={saving} className="soft-btn">
-              Save session setup
-            </button>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          ))}
+        {canPreview && (
+          <InitialOptions
+            key={JSON.stringify(directories)}
+            thread={thread}
+            directories={directories}
+            initial={initialText}
+            onChange={setInitial}
+          />
+        )}
+        <details open={!!(thread.setup?.servers || thread.setup?.initial)}>
+          <summary>External tools and initial settings</summary>
+          <small>
+            Saved with this thread. Use trusted commands only. Keep secrets out of these fields.
+          </small>
+          <label>
+            MCP servers
+            <textarea
+              name="servers"
+              rows={3}
+              maxLength={32768}
+              defaultValue={thread.setup?.servers}
+              placeholder={'[{"name":"docs","type":"http","url":"https://example.org/mcp"}]'}
+            />
+          </label>
+          <label>
+            Initial session options
+            <textarea
+              name="initial"
+              rows={3}
+              maxLength={8192}
+              value={initialText}
+              onChange={(event) => setInitial(event.target.value)}
+              placeholder={'[{"configId":"model","value":"model-id"}]'}
+            />
+          </label>
+        </details>
+        {error && <p role="alert">{error}</p>}
+        <button disabled={saving} className="soft-btn">
+          Save session setup
+        </button>
+      </form>
+    </Modal>
   );
 }
 
@@ -402,66 +381,52 @@ export function Checkpoints({
     .sort((a, b) => b.entry.position - a.entry.position);
   const canRewind = points?.some(({ c }) => c.rewind);
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog agent-sessions">
-          <Dialog.Title>Conversation checkpoints</Dialog.Title>
-          <Dialog.Description>
-            {thread.canFork && points?.some(({ c }) => c.fork) && "Fork creates a subthread. "}
-            {canRewind && "Rewind removes later messages from this session. "}
-            Project files stay as they are.
-          </Dialog.Description>
-          {canRewind && chat.uncertainPrompt && (
-            <p>Resolve the previous prompt before rewinding.</p>
-          )}
-          {!points?.length && <p>No available checkpoints in the local transcript.</p>}
-          {points?.map(({ entry, c }) => (
-            <section key={c.cursorId}>
-              <p>
-                {c.before ? "Before" : "After"} / <bdi>{checkpointLabel(entry)}</bdi>
-              </p>
-              <div className="row">
-                {c.fork && thread.canFork && (
-                  <button
-                    className="soft-btn"
-                    onClick={() => {
-                      close();
-                      forkThread(thread, c.cursorId);
-                    }}
-                  >
-                    Fork here
-                  </button>
-                )}
-                {c.rewind && (
-                  <button
-                    className="soft-btn"
-                    disabled={
-                      !!chat.uncertainPrompt || !!chat.applyingModel || chat.status !== "ready"
-                    }
-                    onClick={() => {
-                      if (confirm !== c.cursorId) setConfirm(c.cursorId);
-                      else {
-                        close();
-                        rewindThread(thread, c.cursorId);
-                      }
-                    }}
-                  >
-                    {confirm === c.cursorId ? "Confirm rewind" : "Rewind here"}
-                  </button>
-                )}
-              </div>
-            </section>
-          ))}
-          <Dialog.Close className="soft-btn">Close</Dialog.Close>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <Modal className="agent-sessions" onDismiss={close}>
+      <Dialog.Title>Conversation checkpoints</Dialog.Title>
+      <Dialog.Description>
+        {thread.canFork && points?.some(({ c }) => c.fork) && "Fork creates a subthread. "}
+        {canRewind && "Rewind removes later messages from this session. "}
+        Project files stay as they are.
+      </Dialog.Description>
+      {canRewind && chat.uncertainPrompt && <p>Resolve the previous prompt before rewinding.</p>}
+      {!points?.length && <p>No available checkpoints in the local transcript.</p>}
+      {points?.map(({ entry, c }) => (
+        <section key={c.cursorId}>
+          <p>
+            {c.before ? "Before" : "After"} / <bdi>{checkpointLabel(entry)}</bdi>
+          </p>
+          <div className="row">
+            {c.fork && thread.canFork && (
+              <button
+                className="soft-btn"
+                onClick={() => {
+                  close();
+                  forkThread(thread, c.cursorId);
+                }}
+              >
+                Fork here
+              </button>
+            )}
+            {c.rewind && (
+              <button
+                className="soft-btn"
+                disabled={!!chat.uncertainPrompt || !!chat.applyingModel || chat.status !== "ready"}
+                onClick={() => {
+                  if (confirm !== c.cursorId) setConfirm(c.cursorId);
+                  else {
+                    close();
+                    rewindThread(thread, c.cursorId);
+                  }
+                }}
+              >
+                {confirm === c.cursorId ? "Confirm rewind" : "Rewind here"}
+              </button>
+            )}
+          </div>
+        </section>
+      ))}
+      <Dialog.Close className="soft-btn">Close</Dialog.Close>
+    </Modal>
   );
 }
 

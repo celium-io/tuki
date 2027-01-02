@@ -384,11 +384,11 @@ impl Browser {
         });
     }
 
-    fn popup_ready(&self, opener: String, id: String, viewer: Option<documents::Viewer>) {
+    fn popup_ready(&self, opener: String, id: String, viewer: Option<PopupViewer>) {
         self.refresh(id.clone());
-        if let Some(viewer) = viewer {
-            self.bind_viewer(&id, viewer.clone(), false);
-            let _ = viewer.send(tuki_protocol::BrowserEvent::Popup { opener, tab: id });
+        if let Some(PopupViewer { viewer, event }) = viewer {
+            self.bind_viewer(&id, viewer, false);
+            event.send(tuki_protocol::BrowserEvent::Popup { opener, tab: id });
         }
     }
 
@@ -429,7 +429,7 @@ impl Browser {
                             id: child.clone(),
                             url,
                             frame,
-                            viewer: viewer.clone(),
+                            viewer: viewer.as_ref().map(|popup| popup.viewer.clone()),
                         }),
                     )
                     .await
@@ -705,7 +705,7 @@ mod tests {
         Cdp,
         UnboundedReceiver<String>,
         String,
-        UnboundedReceiver<tuki_protocol::BrowserEvent>,
+        tokio::sync::mpsc::Receiver<tuki_protocol::BrowserEvent>,
     ) {
         let browser = Browser::new(BrowserHost::Desktop);
         let (cdp, _, mut out) = browser.attach_desktop().await.unwrap();
@@ -716,7 +716,7 @@ mod tests {
         let create = command(out.recv().await.unwrap(), "Tuki.createTab");
         cdp.receive(&json!({"id":create["id"],"result":{}}).to_string());
         let tab = opening.await.unwrap().unwrap();
-        let (viewer, events) = tokio::sync::mpsc::unbounded_channel();
+        let (viewer, events) = tokio::sync::mpsc::channel(32);
         browser.bind_viewer(&tab, viewer, true);
         while out.try_recv().is_ok() {}
         (browser, cdp, out, tab, events)

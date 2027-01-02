@@ -5,7 +5,6 @@ use serde_json::{Value, json};
 use std::path::Path;
 use tuki_protocol::{ProjectFolder, ProjectFolderKind};
 
-mod apps;
 pub(crate) mod backup;
 mod profile;
 
@@ -85,7 +84,6 @@ impl Sqlite {
         // never evidence that two existing projects should share private instructions.
         let tx = db.transaction()?;
         profile::open(&tx)?;
-        apps::open(&tx)?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS pull_wakes(pull BLOB NOT NULL, at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS home_drafts(
@@ -289,11 +287,22 @@ fn many(db: &Connection, sql: &str, args: impl Params) -> Result<Value> {
     Ok(Value::Array(values))
 }
 
-impl Storage for Sqlite {
-    fn app(&mut self, op: super::AppOperation) -> Result<super::AppResult> {
-        apps::execute(&mut self.0, op)
+fn history_entry(id: &str, position: i64, data: String) -> Result<Value> {
+    let entry: Value = serde_json::from_str(&data)?;
+    if entry["threadId"] != id || entry["position"].as_i64() != Some(position) {
+        return Err(ProfileError::InvalidRecord.into());
     }
+    Ok(entry)
+}
 
+fn checked_outbox(id: &str, outbox: Value) -> Result<Value> {
+    if !outbox.is_null() && outbox["id"] != id {
+        return Err(ProfileError::InvalidRecord.into());
+    }
+    Ok(outbox)
+}
+
+impl Storage for Sqlite {
     fn execute(&mut self, op: Operation) -> Result<Value> {
         use Operation::*;
         let db = &mut self.0;
@@ -681,25 +690,38 @@ impl Storage for Sqlite {
                 return profile::load(db, &thread_id, before.as_deref(), turn.as_deref(), limit);
             }
             BackupProfile { thread_id } => return profile::backup(db, &thread_id),
+            Histories { ids } => {
+                let keys = serde_json::to_string(&ids)?;
+                let mut batch = serde_json::Map::new();
+                for id in ids {
+                    batch.insert(id, json!({"entries": [], "outbox": null}));
+                }
+                let mut stmt = db.prepare("SELECT thread, position, data FROM entries WHERE thread IN (SELECT value FROM json_each(?)) ORDER BY thread, position")?;
+                let mut rows = stmt.query([&keys])?;
+                while let Some(row) = rows.next()? {
+                    let id: String = row.get(0)?;
+                    batch[&id]["entries"].as_array_mut().unwrap().push(history_entry(&id, row.get(1)?, row.get(2)?)?);
+                }
+                let mut stmt = db.prepare("SELECT thread, data FROM outbox WHERE thread IN (SELECT value FROM json_each(?))")?;
+                let mut rows = stmt.query([&keys])?;
+                while let Some(row) = rows.next()? {
+                    let id: String = row.get(0)?;
+                    let outbox = serde_json::from_str(&row.get::<_, String>(1)?)?;
+                    batch[&id]["outbox"] = checked_outbox(&id, outbox)?;
+                }
+                return Ok(Value::Object(batch));
+            }
             Entries { id } => {
                 let mut stmt = db.prepare("SELECT position, data FROM entries WHERE thread=? ORDER BY position")?;
                 let mut rows = stmt.query([&id])?;
                 let mut entries = Vec::new();
                 while let Some(row) = rows.next()? {
-                    let entry: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
-                    if entry["threadId"] != id || entry["position"].as_i64() != Some(row.get(0)?) {
-                        return Err(ProfileError::InvalidRecord.into());
-                    }
-                    entries.push(entry);
+                    entries.push(history_entry(&id, row.get(0)?, row.get(1)?)?);
                 }
                 return Ok(Value::Array(entries));
             }
             Outbox { id } => {
-                let outbox = one(db, "SELECT data FROM outbox WHERE thread=?", [&id])?;
-                if !outbox.is_null() && outbox["id"] != id {
-                    return Err(ProfileError::InvalidRecord.into());
-                }
-                return Ok(outbox);
+                return checked_outbox(&id, one(db, "SELECT data FROM outbox WHERE thread=?", [&id])?);
             }
             Usage { start } => {
                 return many(
@@ -1100,6 +1122,38 @@ mod tests {
         assert_eq!(db.execute(Threads)?[0]["id"], "t");
         Ok(())
     }
+    #[test]
+    fn history_batches_keep_order_and_reject_mismatched_records() -> Result<()> {
+        let mut db = Sqlite::open(Path::new(":memory:"))?;
+        db.0.execute_batch(
+            r#"
+            INSERT INTO threads VALUES ('a','{}'), ('b','{}'), ('c','{}');
+            INSERT INTO entries VALUES ('b',2,'{"threadId":"b","position":2}'),
+                ('b',1,'{"threadId":"b","position":1}'), ('c',1,'{}');
+            INSERT INTO outbox VALUES ('a','{"id":"a"}');
+        "#,
+        )?;
+        let batch = || Histories {
+            ids: vec!["b".into(), "a".into()],
+        };
+        let rows = db.execute(batch())?;
+        assert_eq!(rows["a"], json!({"entries":[],"outbox":{"id":"a"}}));
+        assert_eq!(
+            rows["b"],
+            json!({"entries":[{"threadId":"b","position":1},{"threadId":"b","position":2}],"outbox":null})
+        );
+        assert!(rows.get("c").is_none());
+        assert!(
+            db.execute(Histories {
+                ids: vec!["c".into()]
+            })
+            .is_err()
+        );
+        db.0.execute(r#"UPDATE outbox SET data='{"id":"b"}'"#, [])?;
+        assert!(db.execute(batch()).is_err());
+        Ok(())
+    }
+
     #[tokio::test]
     async fn history_recovery_and_deletion_are_atomic() -> Result<()> {
         let store = Store::new(Sqlite::open(Path::new(":memory:"))?);

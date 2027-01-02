@@ -279,8 +279,6 @@ pub(super) async fn session(
     let mut git_job: Option<GitJob> = None;
     let mut remote_id = None;
     let mut comparison: Option<Comparison> = None;
-    let mut builder: Option<(Value, super::PendingReply)> = None;
-    let mut source: Option<(Value, super::PendingReply)> = None;
     let mut boards = tokio::task::JoinSet::new();
     // Only monitor this viewer's open folder. A disconnected drive must not
     // block the socket or build up filesystem requests.
@@ -384,27 +382,6 @@ pub(super) async fn session(
                 };
                 if !send(&mut ws,reply).await {break}
             }
-            changed = async { viewer.preview.as_mut().expect("preview").changed().await }, if viewer.preview.is_some() => {
-                if changed.is_err() {
-                    viewer.preview = None;
-                    continue;
-                }
-                let preview = viewer.preview.as_mut().and_then(|rx| rx.borrow_and_update().clone());
-                let Some(preview) = preview else { continue };
-                viewer.next_preview = Some(preview);
-                refresh = true;
-            }
-            result = async { source.as_mut().expect("pending source").1.as_mut().await }, if source.is_some() => {
-                let (id, _) = source.take().expect("pending source");
-                if viewer.check_connected().is_err() { continue; }
-                if !send(&mut ws, command_reply(id, result)).await { break }
-            }
-            result = async { builder.as_mut().expect("pending builder").1.as_mut().await }, if builder.is_some() => {
-                viewer.preview = None;
-                let (id, _) = builder.take().expect("pending builder");
-                if viewer.check_connected().is_err() { continue; }
-                if !send(&mut ws, command_reply(id, result)).await { break }
-            }
             Some(answer) = boards.join_next() => {
                 let Ok((id, result)): Result<(Value, crate::runtime::Result<WorkspaceReply>), _> = answer else { break };
                 if viewer.check_connected().is_err() { continue; }
@@ -454,13 +431,6 @@ pub(super) async fn session(
                 let private_review = req["command"]["type"] == "reviewDiff";
                 let forget = req["command"]["type"] == "phones" && req["command"]["action"] == "forget";
                 let command = serde_json::from_value(req["command"].take());
-                if matches!(&command, Ok(Cmd::Apps { action: tuki_protocol::AppCommand::Builder {
-                    action: tuki_protocol::AppBuilderAction::Save { .. } |
-                        tuki_protocol::AppBuilderAction::Suggest { definition: Some(_), .. }
-                }})) && !super::app_builder::valid_definition(&text) {
-                    if !send(&mut ws, json!({"id":req["id"],"error":"Invalid app definition."})).await { break }
-                    continue;
-                }
                 // A cancellable action belongs only to the requesting socket. Keep receiving
                 // commands while Git runs, including revocation and a matching cancellation.
                 let reviewing = matches!(&command,Ok(Cmd::ReviewDiff { .. }));
@@ -536,17 +506,6 @@ pub(super) async fn session(
                 }
                 if viewer.remote.is_some() && remote_id.is_none() && result.is_ok() {
                     remote_id=Some(req["id"].take());
-                    continue;
-                }
-                if let Some(request) = viewer.source.take() {
-                    if let Some((id, _)) = source.replace((req["id"].take(), request))
-                        && !send(&mut ws,json!({"id":id,"error":"Source preview replaced."})).await { break }
-                    continue;
-                }
-                if let Some(request) = viewer.builder.take() {
-                    // Drop pending suggestions on disconnect, unlike committed board writes.
-                    if let Some((id, _)) = builder.replace((req["id"].take(), request))
-                        && !send(&mut ws,json!({"id":id,"error":"Builder request stopped."})).await { break }
                     continue;
                 }
                 if let Some(request) = viewer.board.take() {
