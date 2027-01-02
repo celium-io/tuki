@@ -18,7 +18,7 @@ export interface Thread extends SavedMetadata {
   transient?: boolean;
   resumeId?: string | null;
   // The current reason this agent cannot answer. A retry replaces it.
-  agentFailure?: { kind: FailureKind; text: string } | null;
+  agentFailure?: { id?: string; kind: FailureKind; text: string } | null;
   quotaPause?: {
     id: string;
     resetAt?: number | null;
@@ -144,6 +144,8 @@ type Content =
     })
   | {
       type: "notice";
+      noticeProvider?: Provider;
+      quotaDecision?: boolean;
       text: string;
       taskParent?: string;
       linkedTask?: boolean;

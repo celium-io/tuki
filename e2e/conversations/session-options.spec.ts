@@ -1,3 +1,4 @@
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { type Page, expect } from "@playwright/test";
 import { peersDir } from "@tuki/testing/paths";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
@@ -291,10 +292,7 @@ test("a refused selection cannot fall back to the previous model", async ({ work
 });
 
 async function setup(page: Page) {
-  await page.getByRole("button", { name: "Thread menu" }).click();
-  const item = page.getByRole("menuitem", { name: "Session setup", exact: true });
-  await expect(item).toBeEnabled();
-  await item.click();
+  await runCommand(page, "Session setup");
   return page.getByRole("dialog", { name: "Session setup" });
 }
 
@@ -701,6 +699,7 @@ for (const version of ["v1", "v2"]) {
         });
         const rows = db.prepare("SELECT data FROM entries").all();
         expect(rows).toHaveLength(1);
+        expect(JSON.parse(String(rows[0]!.data))).toMatchObject({ noticeProvider: "claude" });
         expect(JSON.stringify(rows)).not.toMatch(/Remote Control connected|private-session/);
       }
       const reopened = await open();

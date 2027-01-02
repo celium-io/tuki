@@ -21,11 +21,13 @@ function offsets(text: string, lower: string, start: number, needle: string, loc
 
 // A virtual row can be taller than the viewport. Locate rendered text
 // after Markdown mounts, including matches split across syntax spans.
-export type SearchHit = { text: string; occurrence: number; source?: boolean };
+export type SearchHit = { text: string; occurrence: number; source?: boolean; detail?: string };
 function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: { node: Text; start: number }[] = [];
-  const hasNotes = !!root.querySelector("details");
+  const sections = root.matches("ol.plan")
+    ? "li"
+    : root.querySelector("details") && "summary,details";
   let section: Element | null = null;
   const gaps = new Set<number>();
   let text = "";
@@ -40,8 +42,8 @@ function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) 
       gaps.add(nodes.length);
       continue;
     }
-    if (hasNotes) {
-      const next = node.parentElement?.closest("summary,details") ?? null;
+    if (sections) {
+      const next = node.parentElement?.closest(sections) ?? null;
       if (next !== section) text += "\n";
       section = next;
     }

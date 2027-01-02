@@ -133,6 +133,7 @@ const required = new Set([
   "workspace-agent-accounts--preview-accepted",
   "workspace-agent-accounts--preview-warning",
   "workspace-agent-failures--approval-mode-changed",
+  "workspace-agent-failures--chat-warnings",
   "workspace-agent-failures--archived",
   "workspace-agent-failures--outdated-agent",
   "workspace-agent-failures--paired-archived",
@@ -175,6 +176,7 @@ const required = new Set([
   "workspace-client--first-prompt",
   "workspace-client--large-draft",
   "workspace-client--linked-resources",
+  "workspace-client--find-command",
   "workspace-client--long-code-match",
   "workspace-client--long-queue",
   "workspace-client--long-subagent-history",
@@ -1135,6 +1137,9 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(alert).toContainText("Could not update dictation");
     case "preferences-dictation--read-failed":
       return expect(alert).toContainText("Could not read dictation settings");
+    case "workspace-client--find-command":
+      await expect(page.getByRole("searchbox")).toBeFocused();
+      return expect(page.locator(".tool[open] .matched-detail")).toContainText("River crossing");
     case "preferences-settings--streaming-tokens":
       return expect(button("Tokens")).toHaveAttribute("aria-pressed", "true");
     case "preferences-settings--streaming-messages":

@@ -1,5 +1,6 @@
 import { effortOption } from "../chat/modelChoices";
 import { announcement } from "../model/announcements";
+import { currentChatWarnings } from "../host/chatWarnings";
 import { accessibilityKey, readOption } from "../preferences/notificationOptions";
 import { patchHosts } from "../model/linkedHosts";
 import { moveFile } from "../chat/promptText";
@@ -211,6 +212,8 @@ export function reconcileViews(
       updateModelCatalog(host, view, initial, provider);
     }
     changes.chats = chats;
+    if (state.chatWarnings?.length)
+      changes.chatWarnings = currentChatWarnings(host, changes.threads ?? state.threads, chats);
     if (changes.threads || view.chat || view.side?.chat || view.otherSide?.chat)
       questionDrafts(host).reconcile(changes.threads ?? state.threads, chats);
     host.chats.setState(changes);

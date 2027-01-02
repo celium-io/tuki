@@ -85,6 +85,19 @@ export interface Conversation {
 }
 export type RecoveredDraft = { id: string; threadId?: string; text: string };
 
+export type WarningSource =
+  | { kind: "notice"; entry: Extract<Entry, { type: "notice" }> }
+  | { kind: "failure"; message: string; id?: string }
+  | { kind: "limit"; message: string; id: string };
+export interface ChatWarning {
+  source: WarningSource;
+  threadId: string;
+  provider: string;
+  message: string;
+  id: string;
+  acknowledged: boolean;
+}
+
 export interface SideChatNotice {
   pending?: symbol;
   created?: string;
@@ -106,6 +119,7 @@ export interface State {
   loadingHistory?: ReadonlySet<string>;
   supportsVisibility?: boolean;
   hostWarning?: import("../platform/view").HostWarning & { acknowledged?: boolean };
+  chatWarnings?: readonly ChatWarning[];
   backupWarning?: import("../platform/platform").BackupWarning & { acknowledged?: boolean };
   expiredDrafts?: { id: string; title: string; draft: string }[];
   openWorkflow?: import("./attention").WorkflowGate;

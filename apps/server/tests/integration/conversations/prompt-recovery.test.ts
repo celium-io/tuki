@@ -192,6 +192,8 @@ test("v1 quota without a valid reset can be dismissed but never scheduled", asyn
   w.hold("v1");
   await w.submit("quota unknown");
   await w.wait(() => w.pause());
+  const history = () => w.entries().filter((e) => e.type === "notice" && e.quotaDecision);
+  assert.equal(history().length, 1);
   const ticket = w.pause()!.id;
   await assert.rejects(w.request({ type: "scheduleQuotaResume", ticket }), /reset/);
   assert.equal(w.waiting(), true);
@@ -199,6 +201,7 @@ test("v1 quota without a valid reset can be dismissed but never scheduled", asyn
   await w.open();
   assert.ok(!w.pause());
   assert.equal(w.waiting(), false, "A dismissed limit does not ask again after restart");
+  assert.equal(history().length, 1, "Recovery keeps the historical event");
   assert.equal(w.requests().length, 1);
 });
 

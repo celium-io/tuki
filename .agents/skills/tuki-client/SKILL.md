@@ -13,6 +13,8 @@ Creating a project prepares its own agent even when the desktop launched disconn
 
 ## Paired layouts and transient feedback
 
+Workspace banners and saved chat notices have separate renderers. Check both. In the [chat warning journey](../../../e2e/conversations/chat-warnings.spec.ts), dismiss the middle notice by keyboard, switch threads and reload. Verify the Settings count, restore the text and check the other viewer still has all three. A repeated provider advisory follows its reporting account. A new approval transition is a separate event. In the [agent failure stories](../../../libs/client/src/chat/AgentFailure.stories.tsx) and [usage limit stories](../../../libs/client/src/chat/Delivery.stories.tsx), check the close button sends no command and leaves recovery available.
+
 Clearing a displayed warning alone lets the next daily backup check bring it back. Keep acknowledgement separate from recovery. Replay the same failure, switch threads and reload in [desktop recovery](../../../apps/desktop/tests/startup/recovery.spec.ts). Verify the Settings count and the remaining remedy independently. In [browser pairing](../../../e2e/pairing/phone.spec.ts), check dismissal in chat before opening device options, where the banner is hidden.
 
 Closing Attach once skipped the file destination, and changing threads in the picker left the previous limit error visible. In the [file sharing journey](../../../e2e/conversations/file-destinations.spec.ts), follow focus by keyboard through rejection and cancellation. Hold the reply while typing elsewhere and verify the confirmed destination and file count against a second viewer. A saved queue entry confirms queuing only.
@@ -335,6 +337,8 @@ The approval card and the shared live region once repeated “Waiting for approv
 A queued prompt can start in the same patch that finishes the previous reply. Reading backward from the newest row can then announce half a message. Use the server’s final row position and a live event, keep the polite region outside virtualized rows and skip the initial snapshot. The [announcement tests](../../../libs/client/src/model/announcements.test.ts) include partial text after the completed turn. Check with a screen reader while typing and after reconnect.
 
 ## Keep React updates local
+
+Find can match the terminal half of a command whose tool owns the visible row. In the [reading journey](../../../e2e/conversations/readability.spec.ts), start outside the first phone page, visit the output and reasoning in both directions, and close Find. Check the marked text, keyboard focus and original expansion separately. A correct match count can still leave the result unmounted.
 
 An agent can append to the same reply after a tool starts. Use the server's `streamingFrom` position, including when the prompt is outside the phone's page or work resumes without a prompt. In the [streaming journey](../../../e2e/conversations/streaming.spec.ts), hold the last chunk across a tool call and reload, then check the final text once. Use **Tokens** for tests that need to see an unfinished code block.
 

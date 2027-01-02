@@ -11,7 +11,7 @@ import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { githubPeer, peer } from "@tuki/testing/paths";
-import { isWorkspace, workspaceWindow } from "./desktop-window.ts";
+import { runCommand, isWorkspace, workspaceWindow } from "./desktop-window.ts";
 import { blockDesktopCatalog, desktopOptions } from "./scripted-workspace.ts";
 
 interface Desktop {
@@ -151,8 +151,7 @@ export const test = base.extend<{ desktop: Desktop; registryAgent: boolean }>({
           await prompt().press("Enter");
         },
         async threadAction(name) {
-          await button("Thread menu").click();
-          await page.getByRole("menuitem", { name, exact: true }).click();
+          await runCommand(page, name);
         },
       });
     } finally {

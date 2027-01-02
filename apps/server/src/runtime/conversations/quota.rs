@@ -37,6 +37,10 @@ impl Thread {
             "id": uuid(), "resetAt": reset_at, "scheduled": false,
             "rejectedPosition": position, "source": source, "contextPosition": context
         });
+        // Retain the transcript event for export. The recovery card owns the warning.
+        if let Some(notice) = self.entries.last_mut() {
+            notice.fields["quotaDecision"] = json!(true);
+        }
     }
 
     fn check_quota(&self, ticket: &str) -> Result<()> {
