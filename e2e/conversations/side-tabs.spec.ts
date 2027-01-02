@@ -115,7 +115,7 @@ test("active tabs stay inside the strip when the panel narrows", async ({ worksp
   const terminal = Promise.withResolvers<void>();
   await page.route(/\/TerminalPanel-[^/]+\.js/, async (route) => {
     await terminal.promise;
-    await route.continue();
+    await route.fallback();
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   const message = page.getByRole("textbox", { name: "Message", exact: true });

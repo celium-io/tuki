@@ -7,7 +7,7 @@ export const settingsPages = {
   providers: "Providers & accounts",
   permissions: "Permissions",
   sharing: "Context sharing",
-  devices: "Connected devices",
+  devices: "Clients",
   backups: "Backups & reset",
   updates: "Updates",
   lab: "Lab",
@@ -41,7 +41,7 @@ const aliases: Partial<Record<SettingsPage, string[]>> = {
     "submodules",
   ],
   permissions: ["agent access"],
-  devices: ["linked hosts", "phone access", "devices"],
+  devices: ["connected devices", "linked hosts", "phone access", "devices"],
   backups: ["backup and restore", "backups", "backup"],
   sharing: ["context unifier"],
 };

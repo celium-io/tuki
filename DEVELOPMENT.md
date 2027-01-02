@@ -23,19 +23,19 @@ From the repository root, run
 moon run desktop:start
 ```
 
-To use the browser, run the following command from the repository root and open the private loopback link printed in the terminal.
+To use the browser, run the following command from the repository root and open the loopback address printed in the terminal.
 
 ```sh
 moon run web:start
 ```
 
-**Keep the link private.** It grants access to your files, terminal and agents on the host computer. Run `moon run web:start` again to get the current link after a restart.
+Pair each browser from **Settings → Clients → Pair local browser** on desktop or run `tuki pair --local` for the same profile. Keep the one-use link private. The browser can edit files and use Git. Use desktop for terminals and agent administration.
 
 To use both clients, start each command in a separate terminal with the same profile. The first process to start the server chooses its initial workspace and browser mode. For desktop hot reload use `moon run desktop:dev`.
 
 | First command | What happens when another client connects |
 | --- | --- |
-| `moon run web:start` | Web starts the API with streamed browser tabs. Keep its terminal open. Quitting Electron leaves the server running. |
+| `moon run web:start` | Web starts the API and serves the pairing page. Keep its terminal open. Quitting Electron leaves the server running. |
 | `moon run desktop:start` | Electron owns the server and starts a browser host if the web bundle exists. Quitting Electron stops its server. |
 | `moon run server:start` | A standalone API runs without a browser page. Desktop and web can attach. Keep the server terminal open even if you close both clients. |
 
@@ -55,7 +55,7 @@ Access is off by default. Set `TUKI_REMOTE_ORIGIN` to the exact private HTTPS or
 
 For a phone browser, start web first or run `moon run web:build` before `moon run desktop:start`. The web host serves the phone page on the proxy’s port and passes paired requests to a separate restricted API listener. A server started without the web host can serve the native apps directly on that port. To add phone browser access in that case, restart with the web host.
 
-Choose **Settings → Connected devices → Phone access → Pair a phone** on desktop and scan the code. Closing the desktop window keeps a desktop-owned phone host in the tray when available. Choose **Quit** to stop it. To stop a server started by `web:start` or `server:start`, press **Ctrl+C** in its terminal.
+Choose **Settings → Clients → Pair a phone** on desktop and scan the code. Closing the desktop window keeps a desktop-owned phone host in the tray when available. Choose **Quit** to stop it. To stop a server started by `web:start` or `server:start`, press **Ctrl+C** in its terminal.
 
 Install the web app from your phone browser or [build the native apps](apps/mobile/README.md) locally with `moon run mobile:android` or `moon run mobile:ios`. These tasks produce matching Android phone and Wear OS debug APKs or an iOS Simulator app with the watchOS app and widgets. Follow the [paired watch checks](apps/mobile/README.md#check-a-paired-watch) on each platform. Native notifications require a separately configured [notification relay](apps/push-relay/README.md) and provider credentials.
 
@@ -75,7 +75,7 @@ Each app and library has its own README with its commands, layout and pitfalls: 
 - Rust opens `tuki.sqlite3` under the profile directory and injects the `Storage` implementation at startup. The profile lock prevents multiple writers. SQLite holds projects, registry entries, account status and quota, preferences, threads, session IDs, messages, images, saved visuals, queues, drafts, usage and per-thread activity timing. Provider sign-in credentials stay with the provider. The database is local and unencrypted. Protect the profile, including the temporary `running.json` connection credentials.
 - By default, Tuki keeps managed files under `~/.tuki/`. A custom profile set with `TUKI_DATA_DIR` or desktop's `--user-data-dir` uses `<profile>/managed/`. [Folder layout](apps/docs/src/content/docs/reference/configuration.mdx#where-tuki-stores-files) covers `scratch/<id>/`, `projects/<id>/files/`, `projects/<id>/context/`, `contexts/` and `worktrees/<project-id>/`. Each previously registered folder becomes a separate project without moving files. Deleting a thread leaves its files in place.
 - Rust imports old project and agent files. Opening the previous Electron profile imports its IndexedDB history and preferences once. Original data remains in place. Web selection is window-local. A blank **New thread** leaves the previous desktop selection intact until the new thread is saved.
-- `moon run server:run` runs the raw API. Set `TUKI_TOKEN` when supplying a profile or agent. `moon run server:start` uses `--standalone` to generate credentials or discover the existing profile owner. Both report JSON. `moon run web:start` builds the page and API independently, waits for the standalone launch event and prints the private link once the page is available.
+- `moon run server:run` runs the raw API. Set `TUKI_TOKEN` when supplying a profile or agent. `moon run server:start` uses `--standalone` to generate credentials or discover the existing profile owner. Both report JSON. `moon run web:start` builds the page and API independently, waits for the standalone launch event and prints the address once the page is available.
 
 ## Storybook
 

@@ -55,7 +55,7 @@ test("closing web before discovery exits cannot restart the API monitor", async 
   );
   const exited = once(site, "exit");
   const output = createInterface({ input: site.stdout })[Symbol.asyncIterator]();
-  assert.ok((await output.next()).value?.includes("Private Tuki link"));
+  assert.ok((await output.next()).value?.includes("tuki pair --local"));
   site.stdin.end();
   await exited;
   assert.equal(site.exitCode, 0, "the stopped launcher retained its API monitor");
@@ -79,7 +79,7 @@ test("simultaneous web starts recover a stale address and share one owner", asyn
     const links = await Promise.all(
       hosts.map(async ({ child }) => {
         const output = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-        assert.ok((await output.next()).value?.includes("Private Tuki link"));
+        assert.ok((await output.next()).value?.includes("tuki pair --local"));
         return (await output.next()).value;
       }),
     );
@@ -121,7 +121,7 @@ test("web recovers after a crash and follows an independent API until that owner
     const first = launch();
     const stopped = once(first, "exit");
     const initial = createInterface({ input: first.stdout })[Symbol.asyncIterator]();
-    assert.ok((await initial.next()).value?.includes("Private Tuki link"));
+    assert.ok((await initial.next()).value?.includes("tuki pair --local"));
     first.kill("SIGKILL");
     await stopped;
     const address = join(root, "web.json");
@@ -129,7 +129,7 @@ test("web recovers after a crash and follows an independent API until that owner
     const site = launch();
     const finished = once(site, "exit");
     const output = createInterface({ input: site.stdout })[Symbol.asyncIterator]();
-    assert.ok((await output.next()).value?.includes("Private Tuki link"));
+    assert.ok((await output.next()).value?.includes("tuki pair --local"));
     assert.equal(JSON.parse(await readFile(address, "utf8")).pid, site.pid);
     api.stdin.end();
     await finished;
@@ -177,7 +177,10 @@ test("standalone web owns one profile and only attaches to its live host", async
   try {
     const lines = createInterface({ input: host.stdout });
     const output = lines[Symbol.asyncIterator]();
-    assert.ok((await output.next()).value?.includes("Private Tuki link"), "missing private link");
+    assert.ok(
+      (await output.next()).value?.includes("tuki pair --local"),
+      "missing pairing instructions",
+    );
     const link = (await output.next()).value;
     const descriptor = await readFile(file, "utf8");
     const { pid, port, token, clientToken: web } = JSON.parse(descriptor);
@@ -187,7 +190,7 @@ test("standalone web owns one profile and only attaches to its live host", async
     assert.equal(browser.apiPort, port);
     assert.notEqual(browser.port, port);
     assert.ok(/^[a-f0-9]{64}$/.test(token) && /^[a-f0-9]{64}$/.test(web) && token !== web);
-    assert.ok(link === "http://127.0.0.1:" + browser.port + "/#" + web);
+    assert.ok(link === "http://127.0.0.1:" + browser.port + "/" && !link.includes(web));
     const site = "http://127.0.0.1:" + browser.port;
     const page = await fetch(site);
     assert.ok(page.ok);
@@ -292,9 +295,9 @@ test("web attaches to a bare server using its default link and leaves ownership 
     const finished = once(site, "exit");
     try {
       const output = createInterface({ input: site.stdout })[Symbol.asyncIterator]();
-      assert.ok((await output.next()).value?.includes("Private Tuki link"));
+      assert.ok((await output.next()).value?.includes("tuki pair --local"));
       const link = (await output.next()).value;
-      assert.ok(link && link.endsWith("/#" + clientToken));
+      assert.ok(link && !new URL(link).hash && !link.includes(clientToken));
       assert.notEqual(new URL(link).port, String(ready.port));
       assert.ok((await fetch(link)).ok);
     } finally {
@@ -344,7 +347,7 @@ if (process.platform !== "win32") {
     });
     const exited = once(host, "exit");
     const lines = createInterface({ input: host.stdout });
-    assert.ok((await lines[Symbol.asyncIterator]().next()).value?.includes("Private Tuki link"));
+    assert.ok((await lines[Symbol.asyncIterator]().next()).value?.includes("tuki pair --local"));
     const { port } = JSON.parse(await readFile(join(root, "running.json"), "utf8"));
     assert.equal(await (await fetch("http://127.0.0.1:" + port + "/health")).text(), "ok");
     host.kill("SIGTERM");

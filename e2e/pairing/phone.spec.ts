@@ -4,11 +4,11 @@ import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { shownPath, test } from "../fixtures/scripted-workspace.ts";
+import { openBrowserViewer, shownPath, test } from "../fixtures/scripted-workspace.ts";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
 
 // A failure report only describes the desktop page. A trace also shows the phone.
-test.use({ ignoreHTTPSErrors: true, trace: "retain-on-failure" });
+test.use({ ignoreHTTPSErrors: true, localViewer: false, trace: "retain-on-failure" });
 const prompt = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 
 test("browser pairing warns before its fixed deadline and explains expiry", async ({
@@ -18,7 +18,7 @@ test("browser pairing warns before its fixed deadline and explains expiry", asyn
   const { desktop, close } = await openPhone(workspace, page);
   try {
     await button(desktop, "Settings").click();
-    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+    await desktop.getByRole("button", { name: "Clients", exact: true }).click();
     await expect(desktop.getByText(/Browser access expires/)).toBeVisible();
     await button(page, "Thread options").click();
     await expect(page.getByText(/Browser access expires/)).toBeVisible();
@@ -96,7 +96,7 @@ test("a paired phone reads the open chat and shows unseen replies on the thread 
     await prompt(desktop).press("Enter");
     await expect(page.locator(".composer .stop")).toBeVisible();
     await button(desktop, "Settings").click();
-    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+    await desktop.getByRole("button", { name: "Clients", exact: true }).click();
     await expect(button(desktop, "Pair a phone")).toBeVisible();
     await rm(gate);
     await expect(page.getByText("Received: delayed follow-up")).toBeVisible();
@@ -111,7 +111,7 @@ test("a paired phone reads the open chat and shows unseen replies on the thread 
     await prompt(desktop).press("Enter");
     await expect(page.locator(".composer .stop")).toBeVisible();
     await button(desktop, "Settings").click();
-    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+    await desktop.getByRole("button", { name: "Clients", exact: true }).click();
     await button(page, "Threads").click();
     await expect(row).toContainText("Working");
     await rm(gate);
@@ -182,6 +182,7 @@ test("Threads reveals a matching side chat under its parent and reopens its own 
   });
   const { close } = await openPhone(workspace, phone);
   try {
+    await openBrowserViewer(page, join(workspace.dir, "profile"));
     await prompt(page).fill("Coastal walk");
     await prompt(page).press("Enter");
     await expect(page.getByText("Received: Coastal walk", { exact: true })).toBeVisible();
@@ -403,6 +404,7 @@ test.describe("New thread on a narrow phone", () => {
       phone,
     );
     try {
+      await openBrowserViewer(web, join(workspace.dir, "profile"));
       const prompts = async () =>
         (await readFile(log, "utf8"))
           .trim()
@@ -525,7 +527,6 @@ test.describe("New thread on a narrow phone", () => {
 
   test("paired threads distinguish same-name projects before sending and approving", async ({
     workspace,
-    page,
     context,
   }) => {
     const phone = await context.newPage();
@@ -540,11 +541,10 @@ test.describe("New thread on a narrow phone", () => {
         const root = join(workspace.dir, region, "Orchard");
         await mkdir(root, { recursive: true });
         await writeFile(join(root, "index.html"), region + " apples");
-        await page.keyboard.press("Control+o");
-        const path = page.getByLabel("Folder path");
-        await path.fill(root);
-        await path.press("Enter");
-        await expect(path).toBeHidden();
+        await desktop.evaluate(
+          (root) => window.tuki.remote.request({ type: "addRoot", root }),
+          root,
+        );
       }
       for (const region of regions) {
         await button(phone, "Threads").tap();
@@ -784,7 +784,7 @@ test("phone reviews a read-only diff, sends the remaining attachment and disconn
     await button(phone, "Disconnect").click();
     await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
     await button(desktop, "Settings").click();
-    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+    await desktop.getByRole("button", { name: "Clients", exact: true }).click();
     await expect(desktop.getByText("No paired devices.")).toBeVisible();
     await phone.reload();
     await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
@@ -866,6 +866,7 @@ test("pair a browser, approve on the phone, reopen and revoke from desktop", asy
     expect(manifest.display).toBe("standalone");
     for (const icon of manifest.icons)
       expect((await context.request.get(origin + icon.src)).ok()).toBe(true);
+    await openBrowserViewer(web, join(workspace.dir, "profile"));
     await prompt(phone).fill("approval");
     await button(phone, "Send message").click();
     await expect(button(desktop, "Allow once")).toBeVisible();
@@ -879,12 +880,14 @@ test("pair a browser, approve on the phone, reopen and revoke from desktop", asy
     await button(phone, "Cancel").click();
     await expect(prompt(phone)).toBeVisible();
     await button(desktop, "Settings").click();
-    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
-    await button(desktop, "Revoke").click();
+    await desktop.getByRole("button", { name: "Clients", exact: true }).click();
+    const companion = desktop.locator(".prefs-field").filter({ hasText: "Companion" });
+    await companion.getByRole("button", { name: "Revoke" }).click();
     await button(desktop, "Cancel").first().click();
-    await button(desktop, "Revoke").click();
+    await companion.getByRole("button", { name: "Revoke" }).click();
     await button(desktop, "Confirm revoke").click();
-    await expect(desktop.getByText("No paired devices.")).toBeVisible();
+    await expect(companion).toHaveCount(0);
+    await expect(desktop.getByText("Local workspace")).toBeVisible();
     await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
     await expect(prompt(phone)).toHaveCount(0);
     await expect(phone.getByText("Access was revoked. Pair again to continue.")).toBeVisible();

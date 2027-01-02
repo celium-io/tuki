@@ -125,7 +125,11 @@ On the disposable GitHub-hosted Windows runner, `TUKI_TEST_INSTALLER=1` installs
 
 For the packaged smoke test, install Playwright's test browser once with `pnpm --dir apps/desktop exec playwright install chromium --only-shell`. Run `moon run desktop:test-package` to build and launch the packaged app with a disposable profile. On Linux, run it under a display such as `xvfb-run -a`. Windows also checks the installer's Context Unifier opt-in. Check installation, upgrades and removal separately in a disposable account or VM.
 
-The smoke test once waited for **Select model** before any agent was installed. On an empty profile, check that **Choose an agent** is available and pressing Enter preserves the draft. If Tuki detects a local CLI, the button reads **Choose another agent**. After installing the local scripted agent, select it in the model picker and verify the reply in both desktop and web. On restart, check the saved project’s named sidebar menu separately from the current thread’s **Project actions** button. A partial name match once mistook the sidebar menu for an action in **No Project**.
+The smoke test once waited for **Select model** before any agent was installed. On an empty profile, check that **Choose an agent** is available and pressing Enter preserves the draft. If Tuki detects a local CLI, the button reads **Choose another agent**.
+
+After installing the scripted agent, select it on desktop. The [package test](packaging/smoke.ts) once waited for the desktop picker in a paired browser. Paired browsers cannot configure agents, even on localhost. Check that the agent name is visible, the **Select model** button is absent and both viewers receive the reply.
+
+On restart, check the saved project’s named sidebar menu separately from the current thread’s **Project actions** button. A partial name match once mistook the sidebar menu for an action in **No Project**.
 
 Quality calls [Package previews](../../.github/workflows/nightly.yml) after successful verification, coverage and mutations on main. Quality is scheduled for 02:17 UTC daily. You can also start it manually. Pushes and release events never trigger publication.
 

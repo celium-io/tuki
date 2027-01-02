@@ -4,10 +4,10 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "../fixtures/scripted-workspace.ts";
 import { runShellCommand } from "../fixtures/desktop.ts";
-import { button, openPairingHost } from "../fixtures/phone-browser.ts";
+import { button, openPairingHost, copyPairingLink } from "../fixtures/phone-browser.ts";
 import { peer } from "@tuki/testing/paths";
 
-test.use({ ignoreHTTPSErrors: true });
+test.use({ ignoreHTTPSErrors: true, localViewer: false });
 
 async function pair(desktop: Page, page: Page, terminal: boolean) {
   const { origin, pair } = await desktop.evaluate(
@@ -338,8 +338,8 @@ test("desktop can revoke a paired workspace after restarting with remote access 
   await workspace.close();
   const local = await workspace.open(peer);
   await button(local, "Settings").click();
-  await local.getByRole("button", { name: "Connected devices", exact: true }).click();
-  await expect(local.getByText(/Off\. Start a host/)).toBeVisible();
+  await local.getByRole("button", { name: "Clients", exact: true }).click();
+  await expect(local.getByText("Remote access off")).toBeVisible();
   await expect(button(local, "Pair a phone")).toHaveCount(0);
   await button(local, "Refresh devices").click();
   await expect(local.getByText("Workshop laptop")).toBeVisible();
@@ -571,4 +571,47 @@ test("a narrow paired workspace chooses a live model for the next message", asyn
     await page.close();
     await close();
   }
+});
+
+test("localhost requires pairing and keeps the original restricted workspace on a second link", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  const settings = async () => {
+    await button(desktop, "Settings").click();
+    await button(desktop, "Clients").click();
+    await button(desktop, "Pair local browser").click();
+    return copyPairingLink(desktop);
+  };
+  const link = await settings();
+  const origin = new URL(link).origin;
+  await page.goto(origin.replace("127.0.0.1", "localhost") + "/#old-link");
+  await expect(page.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+  await expect(page).toHaveURL(origin + "/");
+  await expect(page.getByText("tuki pair --local", { exact: true })).toBeVisible();
+  await page.getByLabel("Private pairing link").fill(link);
+  await page.getByLabel("Device name").fill("Study browser");
+  await button(page, "Pair device").click();
+  await expect(button(page, "Files")).toBeVisible();
+  for (const action of ["Terminal", "Browser", "Settings", "Open project"])
+    await expect(button(page, action)).toHaveCount(0);
+  await button(desktop, "Pair local browser").click();
+  const next = await copyPairingLink(desktop);
+  await page.goto("about:blank");
+  await page.goto(next);
+  await expect(button(page, "Files")).toBeVisible();
+  await button(desktop, "Refresh devices").click();
+  await expect(desktop.getByText("Study browser")).toBeVisible();
+  await expect(button(desktop, "Revoke")).toHaveCount(1);
+  await button(desktop, "Revoke").click();
+  await button(desktop, "Confirm revoke").click();
+  await expect(page.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+  await page.getByLabel("Private pairing link").fill(next);
+  await button(page, "Pair device").click();
+  await expect(button(page, "Files")).toBeVisible();
+  await workspace.close();
+  await workspace.open(peer);
+  await page.goto(origin);
+  await expect(button(page, "Files")).toBeVisible();
 });

@@ -41,6 +41,33 @@ export interface ScriptedWorkspace {
   close(): Promise<void>;
 }
 
+// Tests of shared host-only actions need two trusted renderers. Playwright alone
+// serves this entry, scoped to the disposable API origin. Never serve it in web.
+export async function openLocalRenderer(page: Page, data: string) {
+  const server = JSON.parse(await readFile(join(data, "running.json"), "utf8"));
+  const origin = "http://127.0.0.1:" + server.port;
+  const dist = resolve(import.meta.dirname, "../renderer/dist");
+  const html = await readFile(join(dist, "index.html"), "utf8");
+  await page.context().route(origin + "/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/") {
+      return route.fulfill({
+        contentType: "text/html",
+        body: html.replace(
+          "<head>",
+          '<head><meta name="test-viewer" content="' + server.clientToken + '">',
+        ),
+      });
+    }
+    if (/^\/assets\/[\w.-]+$/.test(path)) return route.fulfill({ path: join(dist, path) });
+    return route.fallback();
+  });
+  // Chromium treats a document fulfilled by Playwright as a public network page.
+  await page.context().grantPermissions(["local-network-access"], { origin });
+  await page.goto(origin + "/");
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+}
+
 // The desktop can be ready while its browser host is still reconnecting.
 export async function openBrowserViewer(web: Page, data: string) {
   const server = JSON.parse(await readFile(join(data, "running.json"), "utf8"));
@@ -52,7 +79,24 @@ export async function openBrowserViewer(web: Page, data: string) {
     expect(host.port).toBeGreaterThan(0);
     port = host.port;
   }).toPass({ timeout: 10_000 });
-  await web.goto("http://127.0.0.1:" + port! + "/#" + server.clientToken);
+  const origin = "http://127.0.0.1:" + port!;
+  await web.goto(origin);
+  const pair = web.getByRole("button", { name: "Pair device", exact: true });
+  const composer = web.getByRole("textbox", { name: "Message", exact: true });
+  await expect(pair.or(composer)).toBeVisible();
+  if (await composer.isVisible()) return;
+  const response = await fetch("http://127.0.0.1:" + server.port + "/admin", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + server.token },
+    body: JSON.stringify({ type: "phones", action: "pairLocal" }),
+  });
+  expect(response.ok).toBe(true);
+  const link = await response.json();
+  expect(link.origin).toBe(origin);
+  await web.getByLabel("Private pairing link").fill(origin + "/#pair=" + link.pair);
+  await web.getByLabel("Device name").fill("Local workspace");
+  await pair.click();
+  await expect(composer).toBeVisible();
 }
 
 // A fresh desktop-owned server and browser viewer. Only an explicit restart
@@ -60,12 +104,14 @@ export async function openBrowserViewer(web: Page, data: string) {
 export const test = base.extend<{
   workspace: ScriptedWorkspace;
   switches: string[];
+  localViewer: boolean;
   separateProject: boolean;
 }>({
   // Chromium switches for the desktop app. Set them with test.use.
   switches: [[], { option: true }],
   separateProject: [false, { option: true }],
-  workspace: async ({ page: web, switches, separateProject }, use) => {
+  localViewer: [true, { option: true }],
+  workspace: async ({ page: web, switches, separateProject, localViewer }, use) => {
     await web.route("https://models.dev/**", (route) => route.abort());
     // A Windows short path can disagree with context discovery and file URLs.
     const parent = await realpath(tmpdir());
@@ -94,8 +140,7 @@ export const test = base.extend<{
       const desktop = await workspaceWindow(app);
       await blockDesktopCatalog(desktop);
       await expect(desktop.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
-      await openBrowserViewer(web, data);
-      await expect(web.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+      if (localViewer) await openLocalRenderer(web, data);
       return desktop;
     };
     async function close() {

@@ -44,21 +44,21 @@ fn thread(title: &str) -> HostThread {
 async fn an_invitation_links_one_host_until_it_is_revoked() -> Result<()> {
     let file = File::new();
     let (db, id, _) = Registry::open(&file.0)?;
-    let replaced = db.invite(false).await?;
-    let code = db.invite(false).await?;
+    let replaced = db.invite(false, false).await?;
+    let code = db.invite(false, false).await?;
     assert!(db.redeem(replaced, "Laptop".into()).await?.is_none());
     for name in ["", "  ", "two\nlines", &"x".repeat(161)] {
         assert!(db.redeem(code.clone(), name.into()).await?.is_none());
     }
-    let (key, control) = db.redeem(code.clone(), " Laptop ".into()).await?.unwrap();
+    let (key, control, false_grant) = db.redeem(code.clone(), " Laptop ".into()).await?.unwrap();
     assert!(db.redeem(code.clone(), "Again".into()).await?.is_none());
-    assert!(!control);
-    let (other, control) = db
-        .redeem(db.invite(true).await?, "Desk".into())
+    assert!(!control && !false_grant);
+    let (other, control, manager) = db
+        .redeem(db.invite(true, true).await?, "Desk".into())
         .await?
         .unwrap();
-    assert!(control);
-    let pending = db.invite(false).await?;
+    assert!(control && manager);
+    let pending = db.invite(false, false).await?;
     drop(db);
     for secret in [&code, &key, &other, &pending] {
         assert!(!file.contains(secret), "Incoming access keeps only digests");
@@ -101,7 +101,7 @@ async fn links_share_the_device_registry_without_changing_paired_devices() -> Re
     let (db, id, name) = Registry::open(&file.0)?;
     assert_eq!(name, None);
     let device = code(devices.manage(PhoneAction::Pair).await?);
-    let host = db.invite(false).await?;
+    let host = db.invite(false, false).await?;
     assert!(db.redeem(device, "Laptop".into()).await?.is_none());
     assert!(
         devices
@@ -109,7 +109,7 @@ async fn links_share_the_device_registry_without_changing_paired_devices() -> Re
             .await
             .is_err()
     );
-    let (key, _) = db.redeem(host, "Laptop".into()).await?.unwrap();
+    let (key, _, _) = db.redeem(host, "Laptop".into()).await?.unwrap();
     assert!(devices.login(key, false).await.is_err());
     assert!(db.login(phone.clone()).await?.is_none());
     devices.login(phone, false).await?;
@@ -120,6 +120,7 @@ async fn links_share_the_device_registry_without_changing_paired_devices() -> Re
         origin: site.into(),
         secret: "outgoing".into(),
         control: true,
+        manage_clients: true,
     };
     db.save_link(link.clone(), None).await?;
     assert!(

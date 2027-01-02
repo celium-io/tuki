@@ -197,7 +197,7 @@ export const Application = meta.story({
     useChats.setState({
       hostWarning: { kind: "phone", reason: "invalidOrigin", message: "Check the HTTPS address." },
     });
-    await expect(await canvas.findByRole("link", { name: "Connected devices" })).toHaveAttribute(
+    await expect(await canvas.findByRole("link", { name: "Clients" })).toHaveAttribute(
       "href",
       "#settings/devices",
     );
@@ -212,9 +212,7 @@ export const Application = meta.story({
     await expect(useChats.getState().backupWarning?.acknowledged).toBe(true);
     useChats.setState({ backupWarning: undefined });
     useChats.setState({ hostWarning: undefined });
-    await waitFor(() =>
-      expect(canvas.queryByRole("link", { name: "Connected devices" })).toBeNull(),
-    );
+    await waitFor(() => expect(canvas.queryByRole("link", { name: "Clients" })).toBeNull());
     await waitFor(() => expect(canvas.queryByText(/Downloading browser/)).toBeNull());
     setInstalled(localHost, [], []);
     window.tuki.agents.detect = async () => [

@@ -163,7 +163,9 @@ pub(in crate::runtime) async fn viewer(
         return;
     };
     let (role, selection) = if let Some(client) = remote {
-        let Some(phones) = &h.phones else { return };
+        let Ok(phones) = h.browser_registry().await else {
+            return;
+        };
         match phones.authenticate(client, auth).await {
             Ok(phones::Login::Paired(token)) => {
                 send(&mut ws, json!({"paired":token})).await;

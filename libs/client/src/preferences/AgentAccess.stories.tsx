@@ -79,9 +79,15 @@ export const GlobalPermissions = meta.story({
     useChats.setState({ selected: "", threads: {}, chats: {} });
     await expect(canvas.queryByLabelText(/for this session/)).toBeNull();
     await expect(canvas.getByLabelText("Browser control for new threads")).not.toBeChecked();
-    await userEvent.click(canvas.getByText("Which threads can receive messages?"));
-    await expect(canvas.getByText(/The agent must already have access/)).toBeVisible();
-    await userEvent.click(canvas.getByText("Which threads can receive messages?"));
+    await expect(
+      canvas.getByRole("button", { name: "About agent messages" }),
+    ).toHaveAccessibleDescription(/idle thread with an empty queue/);
+    await expect(
+      canvas.getByRole("button", { name: "About workspace tools" }),
+    ).toHaveAccessibleDescription(/still need approval/);
+    await expect(
+      canvas.getByRole("button", { name: "About new thread permissions" }),
+    ).toHaveAccessibleDescription(/Thread details/);
     usePreferences.setState({ defaultBrowserAccess: true, defaultWorkspaceTools: true });
     await waitFor(() =>
       expect(canvas.getByLabelText("Browser control for new threads")).toBeChecked(),

@@ -1,4 +1,5 @@
-import { Monitor, Moon, RotateCcw, Sun, TriangleAlert } from "lucide-react";
+import { SettingHelp } from "./SettingHelp";
+import { Monitor, Moon, RotateCcw, Sun } from "lucide-react";
 import { AnnouncementSettings } from "./AnnouncementSettings";
 import { EventChoices, PreviewChoice, Toggle } from "./NotificationControls";
 import {
@@ -28,6 +29,9 @@ import { SuggestionSettings } from "./SuggestionSettings";
 import { Choices } from "../Choices";
 import { labFeatures } from "./lab";
 import { useHost } from "../host/host";
+
+const labScope =
+  "Save edits first. Turning a feature off closes it for everyone on this server and pauses related tasks and triggers. Saved items stay. Resume each task or trigger individually.";
 
 const themes = [
   { value: "tuki", label: "Tuki", Icon: Moon },
@@ -211,7 +215,7 @@ export function Settings({
         <>
           <section className="prefs-section" data-setting="appearance">
             <h2>
-              Appearance <small>{zoom ? "Theme and chat size are shared" : "Shared"}</small>
+              Appearance <small>Shared</small>
             </h2>
             {zoom && (
               <div data-setting="zoom" className="prefs-field">
@@ -300,10 +304,7 @@ export function Settings({
                 Links <small>Shared</small>
               </h2>
               <div className="prefs-field">
-                <span>
-                  Open web links in
-                  <small>Right-click to choose per link.</small>
-                </span>
+                <span>Open web links in</span>
                 <Choices
                   label="Open web links in"
                   value={openLinksExternally ? "external" : "sidebar"}
@@ -331,7 +332,8 @@ export function Settings({
             </h2>
             <div data-setting="send" className="prefs-field">
               <span>
-                Send message<small>Shift + Enter always adds a new line.</small>
+                Send message{" "}
+                <SettingHelp label="send message" text="Shift + Enter always adds a new line." />
               </span>
               <Choices
                 label="Send message"
@@ -346,11 +348,14 @@ export function Settings({
             <div data-setting="delivery" className="prefs-field">
               <span>
                 While the agent works
-                <small>
-                  Choose what {keys.primary} does. The button steers when available.{" "}
-                  {keys.alternate}{" "}
-                  {steerWhileBusy ? "to queue instead." : "to steer when available."}
-                </small>
+                <SettingHelp
+                  label="delivery shortcuts"
+                  text={
+                    steerWhileBusy
+                      ? `Press ${keys.primary} or use the button to steer when available. Press ${keys.alternate} to queue instead.`
+                      : `Press ${keys.primary} to queue. Use ${keys.alternate} or the button to steer when available.`
+                  }
+                />
               </span>
               <Choices
                 label="While the agent works"
@@ -376,12 +381,13 @@ export function Settings({
           <section className="prefs-section" data-setting="threads">
             <h2>Recovery</h2>
             <div className="prefs-field">
-              <label htmlFor="auto-resume">
-                Automatically resume interrupted threads
-                <small>
-                  After a restart, the same agent checks progress and continues. This uses tokens.
-                </small>
-              </label>
+              <span>
+                <label htmlFor="auto-resume">Automatically resume interrupted threads</label>
+                <SettingHelp
+                  label="automatic recovery"
+                  text="After restart the same agent checks progress and continues, using tokens."
+                />
+              </span>
               <input
                 type="checkbox"
                 id="auto-resume"
@@ -393,10 +399,13 @@ export function Settings({
           <section className="prefs-section" data-setting="settlement">
             <h2>Automatic settlement</h2>
             <div className="prefs-field">
-              <label htmlFor="settle-idle">
-                Settle idle threads automatically
-                <small>Only when all work is finished. Pinned and snoozed threads stay put.</small>
-              </label>
+              <span>
+                <label htmlFor="settle-idle">Settle idle threads automatically</label>
+                <SettingHelp
+                  label="idle threads"
+                  text="Only finished work qualifies. Pinned and snoozed threads stay active."
+                />
+              </span>
               <input
                 type="checkbox"
                 id="settle-idle"
@@ -428,13 +437,13 @@ export function Settings({
               </div>
             )}
             <div className="prefs-field">
-              <label htmlFor="settle-pr">
-                Settle after a pull request merges or closes
-                <small>
-                  This host checks linked pull requests on startup and every five minutes.
-                  Unfinished work stays active.
-                </small>
-              </label>
+              <span>
+                <label htmlFor="settle-pr">Settle after a pull request merges or closes</label>
+                <SettingHelp
+                  label="pull request checks"
+                  text="Checks at startup and every five minutes. Unfinished work stays active."
+                />
+              </span>
               <input
                 type="checkbox"
                 id="settle-pr"
@@ -461,7 +470,10 @@ export function Settings({
           )}
           {linking && host.platform?.manageHosts && (
             <div data-setting="hosts">
-              <LinkedHosts manage={host.platform.manageHosts} />
+              <LinkedHosts
+                manage={host.platform.manageHosts}
+                clients={host.platform.managePhones}
+              />
             </div>
           )}
         </>
@@ -470,36 +482,34 @@ export function Settings({
       return host.platform?.updates && <UpdateSettings updates={host.platform.updates} />;
     case "lab":
       return (
-        <section
-          className="prefs-section prefs-lab"
-          aria-label="Lab"
-          aria-describedby="lab-warning lab-scope"
-        >
-          <h2>Experimental features</h2>
-          <p id="lab-warning" className="lab-warning">
-            <TriangleAlert aria-hidden="true" />
-            <span>
-              <strong>These features are experimental.</strong> Workflows and scheduled tasks can
-              edit files and use agent credits unattended.
-            </span>
-          </p>
-          <p id="lab-scope">
-            Save edits first. Turning a feature off closes it for everyone on this server. Tuki
-            keeps saved items and pauses related tasks and triggers. Resume each task or trigger
-            individually.
-          </p>
-          {labFeatures.map(({ setting, title, description }) => (
-            <label data-setting={setting} key={setting} className="prefs-field">
+        <section className="prefs-section prefs-lab" aria-label="Lab" aria-describedby="lab-scope">
+          <h2>
+            Experimental features <small>Shared</small>
+            <SettingHelp label="experimental features" text={labScope} />
+          </h2>
+          <span hidden id="lab-scope">
+            {labScope}
+          </span>
+          {labFeatures.map(({ setting, title, description, details }) => (
+            <div data-setting={setting} key={setting} className="prefs-field">
               <span>
-                {title}
+                <label htmlFor={setting + "-switch"}>{title}</label>
+                <SettingHelp
+                  label={title}
+                  text={details}
+                  warning={setting === "labWorkflows" || setting === "labScheduledTasks"}
+                />
                 <small id={setting}>{description}</small>
+                <span hidden id={setting + "-details"}>
+                  {details}
+                </span>
                 {failure?.field === setting && <small role="alert">{failure.message}</small>}
               </span>
               <input
                 type="checkbox"
                 role="switch"
-                aria-label={title}
-                aria-describedby={setting}
+                id={setting + "-switch"}
+                aria-describedby={setting + " " + setting + "-details"}
                 checked={preferences[setting]}
                 onChange={(event) => {
                   setFailure(undefined);
@@ -508,7 +518,7 @@ export function Settings({
                   );
                 }}
               />
-            </label>
+            </div>
           ))}
         </section>
       );

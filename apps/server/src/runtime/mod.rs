@@ -306,6 +306,7 @@ pub struct Hub {
     merge_reviews: Mutex<HashMap<PathBuf, String>>,
     detached_shells: terminal::DetachedShells,
     phones: Option<phones::Registry>,
+    loopback_clients: tokio::sync::OnceCell<phones::Registry>,
     // Off unless the server starts with TUKI_LINKED_HOSTS=1.
     hosts: Option<hosts::Hosts>,
     board_requests: boards::BoardRequests,

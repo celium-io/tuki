@@ -1,3 +1,4 @@
+import { SettingHelp } from "./SettingHelp";
 import type { NotificationOptions } from "@tuki/protocol";
 import { Choices } from "../Choices";
 
@@ -55,7 +56,6 @@ export function EventChoices({
           change={(value) => change({ ...options, [key]: value })}
         />
       ))}
-      <p>Sound follows your system’s notification and Do Not Disturb settings.</p>
     </>
   );
 }
@@ -72,7 +72,13 @@ export function PreviewChoice({
   return (
     <>
       <div className="prefs-field">
-        <span>Notification details</span>
+        <span>
+          Notification details{" "}
+          <SettingHelp
+            label="notification details"
+            text="Names may appear on the lock screen. Thread titles can contain prompt text."
+          />
+        </span>
         <Choices
           label="Notification details"
           value={options.preview}
@@ -90,7 +96,6 @@ export function PreviewChoice({
           }
         />
       </div>
-      <p>Names may appear on the lock screen. Thread titles can contain prompt text.</p>
     </>
   );
 }

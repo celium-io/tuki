@@ -60,9 +60,6 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
   }
   return (
     <section className="key-settings">
-      <p>
-        Select a shortcut to change it on this device. Custom shortcuts also work in the terminal.
-      </p>
       <div className="key-tools">
         <label>
           <Search />
@@ -133,10 +130,6 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
             <div className="key-row">
               <span>
                 {name}
-                {id === "thread1" && <small>Numbers follow visible sidebar rows</small>}
-                {id === "find" && key === defaults.find && (
-                  <small>Finds text in the focused chat, file or page</small>
-                )}
                 {web && browserTakes(key, onMac) && <small>Browser may use this shortcut</small>}
                 {key !== defaults[id] && <small>Default {keyLabel(defaults[id])}</small>}
               </span>
@@ -271,9 +264,7 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
       )}
       {phrases && (
         <div className="key-row">
-          <span>
-            Pinned phrases<small>Assign numbers when editing phrases above the message box.</small>
-          </span>
+          <span>Pinned phrases</span>
           <ShortcutLabel>{keyLabel("Alt+1") + " – " + keyLabel("Alt+9")}</ShortcutLabel>
           <button className="text-action" onClick={() => navigate("lab")}>
             Lab

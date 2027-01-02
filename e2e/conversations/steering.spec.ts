@@ -63,8 +63,15 @@ test("Send now preserves neighbors, shortcuts invert the default and Clear revie
     "true",
   );
   const steer = delivery.getByRole("button", { name: "Steer" });
+  const shortcuts = button(desktop, "About delivery shortcuts");
+  await expect(shortcuts).toHaveAccessibleDescription(
+    `Press Enter to queue. Use ${modified} or the button to steer when available.`,
+  );
   await steer.click();
   await expect(steer).toHaveAttribute("aria-pressed", "true");
+  await expect(shortcuts).toHaveAccessibleDescription(
+    `Press Enter or use the button to steer when available. Press ${modified} to queue instead.`,
+  );
   await field.screenshot({
     path: test.info().outputPath("queue-settings.png"),
   });
@@ -360,6 +367,9 @@ test("the running action follows the draft and the configured shortcuts", async 
     .getByRole("group", { name: "Send message" })
     .getByRole("button", { name: mac ? "⌘Enter" : "Ctrl + Enter" })
     .click();
+  await expect(button(desktop, "About delivery shortcuts")).toHaveAccessibleDescription(
+    `Press ${modified} to queue. Use ${shifted} or the button to steer when available.`,
+  );
   await button(desktop, "Close settings").click();
   await box.fill("Check the examples");
   await expect(steer).toHaveAttribute(

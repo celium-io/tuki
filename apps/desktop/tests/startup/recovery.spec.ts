@@ -7,6 +7,32 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 scripted(
+  "startup opens an accessible context review over Settings only once",
+  async ({ workspace }) => {
+    const home = join(workspace.dir, "Sample home");
+    await mkdir(home);
+    const page = await workspace.open("capabilities.ts", {
+      HOME: home,
+      USERPROFILE: home,
+      CLAUDE_CONFIG_DIR: join(home, ".claude"),
+      CODEX_HOME: join(home, ".codex"),
+    });
+    await page.evaluate(() => history.replaceState(history.state, "", "#review-contexts"));
+    await page.reload();
+    const review = page.getByRole("dialog", { name: "Context Unifier" });
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await expect(review.getByText("Off", { exact: true })).toBeVisible();
+    await expect(settings).toHaveCount(0);
+    await review.getByRole("button", { name: "Close review" }).click();
+    await expect(settings.getByRole("button", { name: "Review contexts" })).toBeFocused();
+    await settings.getByRole("button", { name: "Close settings" }).click();
+    await page.reload();
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+    await expect(review).toHaveCount(0);
+  },
+);
+
+scripted(
   "acknowledging one warning preserves the other and both recovery paths",
   async ({ workspace, page: web }) => {
     const profile = join(workspace.dir, "profile");
@@ -24,6 +50,11 @@ scripted(
       web.getByRole("button", { name: "Settings", exact: true }),
     ).toHaveAccessibleDescription("");
     await page.getByText("2 warnings", { exact: true }).click();
+    await expect(page.getByRole("link", { name: "Clients" })).toBeVisible();
+    await page.locator(".workspace-warnings").screenshot({
+      path: scripted.info().outputPath("daily-warnings.png"),
+      style: ".workspace-warnings { max-width: 539px; }",
+    });
     await button("Dismiss phone access warning").click();
     await expect(button("Dismiss backup warning")).toBeFocused();
     await expect(settings).toHaveAccessibleDescription("1 unacknowledged warning");
@@ -51,10 +82,12 @@ scripted(
     await expect(button("Dismiss backup warning")).toBeVisible();
     await expect(settings).toHaveAccessibleDescription("1 unacknowledged warning");
     await settings.click();
-    await expect(button("Connected devices")).toHaveAccessibleDescription("Unresolved warning");
-    await button("Connected devices").click();
+    await expect(button("Clients")).toHaveAccessibleDescription("Unresolved warning");
+    await button("Clients").click();
     await expect(page.getByRole("alert")).toContainText("HTTPS address");
     await expect(button("Pair a phone")).toHaveCount(0);
+    await expect(button("Pair web browser")).toHaveCount(0);
+    await expect(button("Pair local browser")).toBeEnabled();
     await button("Backups & reset").click();
     await button("Dismiss from chat").click();
     await expect(page.getByRole("alert")).toContainText("Daily backup failed");
@@ -80,24 +113,35 @@ scripted(
       TUKI_REMOTE_ORIGIN: "https://desk.example/",
       TUKI_REMOTE_PORT: "39141",
     });
-    const notice = page.getByRole("link", { name: "Connected devices" });
+    const notice = page.getByRole("link", { name: "Clients" });
     await expect(notice).toBeVisible();
     await expect(page.getByText(/TUKI_REMOTE_|HTTPS address/)).toHaveCount(0);
     await expect(web.getByText(/Phone access|TUKI_REMOTE_/)).toHaveCount(0);
     await notice.click();
     const phones = page
       .locator(".prefs-section")
-      .filter({ has: page.getByRole("heading", { name: "Phone access" }) });
+      .filter({ has: page.getByRole("heading", { name: "This computer" }) });
     await expect(phones.getByRole("alert")).toContainText("HTTPS address");
     await expect(phones.getByRole("button", { name: "Pair a phone" })).toHaveCount(0);
+    await expect(phones.getByRole("button", { name: "Pair web browser" })).toHaveCount(0);
+    await phones.getByRole("button", { name: "Pair local browser" }).click();
+    await expect(phones.getByRole("button", { name: "Copy private link" })).toBeEnabled();
     await workspace.close();
     const reopened = await workspace.open("agent.ts", {
       TUKI_REMOTE_ORIGIN: " ",
       TUKI_REMOTE_PORT: " ",
     });
-    await expect(
-      reopened.getByRole("alert").filter({ hasText: /Phone access|TUKI_REMOTE_/ }),
-    ).toHaveCount(0);
+    const settings = reopened.getByRole("button", { name: "Settings", exact: true });
+    await expect(settings).toBeVisible();
+    await expect(reopened.getByRole("link", { name: "Clients" })).toHaveCount(0);
+    await expect(reopened.getByText(/Phone access|TUKI_REMOTE_/)).toHaveCount(0);
+    await settings.click();
+    const clients = reopened.getByRole("button", { name: "Clients", exact: true });
+    await expect(clients).toHaveAccessibleDescription("");
+    await clients.click();
+    await expect(reopened.getByText("Remote access off", { exact: true })).toBeVisible();
+    await expect(reopened.getByRole("button", { name: "Pair local browser" })).toBeEnabled();
+    await expect(reopened.getByRole("button", { name: "Copy private link" })).toHaveCount(0);
     if (process.platform !== "darwin") {
       await workspace.application.evaluate(({ BrowserWindow }) => {
         setImmediate(() => BrowserWindow.getAllWindows()[0]!.close());

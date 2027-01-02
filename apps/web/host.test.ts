@@ -265,6 +265,7 @@ async function site(t: TestContext) {
     upgrades,
     close,
     local: "http://127.0.0.1:" + port,
+    apiOrigin: "http://127.0.0.1:" + api.port,
     paired: "http://127.0.0.1:" + front.port,
   };
 }
@@ -282,7 +283,7 @@ test("only the paired listener serves the phone entry", async (t) => {
     assert.match(await (await fetch(local + "/?after=build")).text(), /Updated/);
     assert.equal((await fetch(paired + "/visual/abc")).status, 404);
     assert.equal((await fetch(local + "/pair", { method: "POST" })).status, 404);
-    assert.equal((await fetch(local + "/visual/abc")).status, 204);
+    assert.equal((await fetch(local + "/visual/abc")).status, 404);
     assert.equal(
       (
         await fetch(paired + "/pair", {
@@ -293,14 +294,14 @@ test("only the paired listener serves the phone entry", async (t) => {
       ).status,
       204,
     );
-    assert.deepEqual(calls, ["local/visual/abc", "paired/pair"]);
+    assert.deepEqual(calls, ["paired/pair"]);
   } finally {
     await close();
   }
 });
 
 test("a linked host reaches only its own address and a web page never does", async (t) => {
-  const { upgrades, close, local, paired } = await site(t);
+  const { upgrades, close, local, paired, apiOrigin } = await site(t);
   async function upgrade(address: string, path: string, headers: OutgoingHttpHeaders = {}) {
     const req = request(address + path, {
       headers: { connection: "Upgrade", upgrade: "websocket", ...headers },
@@ -314,9 +315,11 @@ test("a linked host reaches only its own address and a web page never does", asy
     const cookie = "__Host-tuki=private";
     assert.equal(await upgrade(paired, "/host", { cookie }), 101);
     assert.equal(await upgrade(paired, "/client", { origin, cookie }), 101);
+    assert.equal(await upgrade(local, "/client", { origin: local, cookie }), 101);
     assert.deepEqual(upgrades, [
       { to: "paired/host", origin: undefined, cookie: undefined },
       { to: "paired/client", origin, cookie },
+      { to: "local/paired-client", origin: apiOrigin, cookie: undefined },
     ]);
     for (const [address, path, headers] of [
       [paired, "/host", { origin }],
@@ -327,6 +330,7 @@ test("a linked host reaches only its own address and a web page never does", asy
       [paired, "/host?query", {}],
       [paired, "/client", {}],
       [paired, "/browser?token=abc", { origin }],
+      [local, "/browser?token=abc", { origin: local }],
       [local, "/host", {}],
       [local, "/host", { origin: local }],
       [local, "/client", {}],
@@ -334,7 +338,7 @@ test("a linked host reaches only its own address and a web page never does", asy
     ] as const)
       assert.equal(await upgrade(address, path, headers), 403, path + JSON.stringify(headers));
     assert.equal((await fetch(paired + "/host")).status, 404);
-    assert.equal(upgrades.length, 2);
+    assert.equal(upgrades.length, 3);
   } finally {
     await close();
   }

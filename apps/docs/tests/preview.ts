@@ -218,7 +218,8 @@ async function exercise(page: Page, slug: string) {
     await start.getByRole("tab", { name: "Web", exact: true }).click();
     const web = await start.getByRole("tabpanel", { name: "Web" }).innerText();
     assert.match(web, /moon run web:start/);
-    assert.match(web, /Never share it/);
+    assert.match(web, /tuki pair --local/);
+    assert.match(web, /Keep the one-use link private/);
     assert.match(web, /Keep the terminal open/);
   }
   if (slug === "guides/watch" || slug === "guides/computers")
