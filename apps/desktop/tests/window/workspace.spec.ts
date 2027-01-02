@@ -51,6 +51,7 @@ test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
   await expect(second).toHaveAttribute("aria-pressed", "true");
   await button("Close terminal panel").click();
   await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: "Commands and threads" }).fill("Settings");
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByRole("option", { name: /Settings/ }).click();
   await expect(page.getByRole("heading", { name: /^Appearance\b/, level: 2 })).toBeVisible();
@@ -95,6 +96,7 @@ test("a remapped New thread keeps the active project across the keyboard, sideba
   await startDraft(() => sidebar.click(), "Sidebar draft");
   await startDraft(async () => {
     await page.keyboard.press("Control+k");
+    await page.getByRole("combobox", { name: "Commands and threads" }).fill("New thread");
     const command = page
       .getByRole("option", { name: /^New thread/ })
       .filter({ has: page.locator("kbd") });
@@ -102,6 +104,9 @@ test("a remapped New thread keeps the active project across the keyboard, sideba
     await command.click();
   }, "Palette draft");
   await page.keyboard.press("Control+k");
+  await page
+    .getByRole("combobox", { name: "Commands and threads" })
+    .fill("New thread in No Project");
   await page.getByRole("option", { name: "New thread in No Project", exact: true }).click();
   await expect(folder).toHaveText("No Project");
 });

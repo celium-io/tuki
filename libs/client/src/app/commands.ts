@@ -37,7 +37,7 @@ interface WorkspaceCommands {
   toggleSidebar: () => void;
 }
 
-export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]) {
+export function workspaceCommands(workspace: WorkspaceCommands) {
   const { manageHost, terminal } = workspace.host.platform.capabilities;
   const { newActiveThread, newScratch } = chatActions(workspace.host);
   const { features, navigate, setPage } = workspace.navigation;
@@ -87,5 +87,5 @@ export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]
   }
   for (const { id, title, icon } of features)
     add(id === "contexts" ? "Toggle contexts" : title, icon, () => navigate(id));
-  return actions.sort((a, b) => recent.indexOf(b.title) - recent.indexOf(a.title));
+  return actions;
 }

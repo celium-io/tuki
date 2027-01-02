@@ -112,6 +112,7 @@ test("Codex quick start and cross-agent handoff preserve separate histories", as
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Claude Code/);
   await expect(page.getByText(/^Received: design question/)).toBeVisible();
   await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: "Commands and threads" }).fill("New Codex thread");
   await page.getByRole("option", { name: "New Codex thread", exact: true }).click();
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex/);
   await expect(button(/^Open parent thread, .+/)).toHaveCount(0);
