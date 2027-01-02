@@ -10,6 +10,7 @@ import { FileItems } from "../workspace/FileActions";
 import { ariaKeys, menuKeys } from "../platform/keys";
 import { useBindings } from "./bindings";
 import type { Action } from "./Palette";
+import { actionList } from "./commands";
 import type { InstalledAgent } from "../platform/session";
 import { chatActions } from "../chat/store";
 import { threadUpdated, hasDraft } from "../model/model";
@@ -304,41 +305,23 @@ export function startActions(
   agents: InstalledAgent[],
   sideKey?: string,
 ) {
-  const actions: Action[] = [];
+  const { actions, add } = actionList();
   if (thread.archived || thread.sideChat) return actions;
-  actions.push({
-    title: "New side chat",
-    icon: MessagesSquare,
-    key: sideKey,
-    run: () => onStart({ thread, action: "side" }),
-  });
+  add("New side chat", MessagesSquare, () => onStart({ thread, action: "side" }), { key: sideKey });
   if (manage && !scratch)
-    actions.push({
-      title: "Git worktrees",
-      icon: GitBranch,
-      run: () => onStart({ thread, action: "worktrees" }),
-    });
+    add("Git worktrees", GitBranch, () => onStart({ thread, action: "worktrees" }));
   if (manage && thread.canFork)
-    actions.push({
-      title: "Fork agent session",
-      icon: GitFork,
+    add("Fork agent session", GitFork, () => onStart({ thread, action: "fork" }), {
       disabled: thread.busy,
-      run: () => onStart({ thread, action: "fork" }),
     });
   if (hasMessages)
     for (const agent of agents) {
       if (agent.enabled && agent.id !== thread.provider)
-        actions.push({
-          title: "Continue with " + agent.name,
-          icon: GitFork,
-          run: () => onStart({ thread, action: "continue", provider: agent.id }),
-        });
+        add("Continue with " + agent.name, GitFork, () =>
+          onStart({ thread, action: "continue", provider: agent.id }),
+        );
     }
-  actions.push({
-    title: "Continue in new thread",
-    icon: GitFork,
-    run: () => onStart({ thread, action: "continue" }),
-  });
+  add("Continue in new thread", GitFork, () => onStart({ thread, action: "continue" }));
   return actions;
 }
 
@@ -376,93 +359,73 @@ export function organizationActions(
   onEdit: SidebarProps["onEdit"],
   disconnected: boolean | undefined,
 ) {
-  const actions: Action[] = [];
+  const { actions, add } = actionList();
   if (t.transient) return actions;
   const { setUnread, setPinned, setOrganization, setNeverSettle, restoreThread } =
     chatActions(host);
-  actions.push({
-    title: t.unread ? "Mark as read" : "Mark as unread",
-    icon: t.unread ? MailOpen : Mail,
-    disabled: disconnected,
-    run: () => void setUnread(t),
-  });
+  add(
+    t.unread ? "Mark as read" : "Mark as unread",
+    t.unread ? MailOpen : Mail,
+    () => void setUnread(t),
+    { disabled: disconnected },
+  );
   if (t.sideChat) return actions;
   const blocked = t.busy || t.waiting;
-  actions.push({
-    title: t.pinned ? "Unpin" : "Pin",
-    icon: t.pinned ? PinOff : Pin,
-    run: () => void setPinned(t.id, !t.pinned),
-  });
+  add(t.pinned ? "Unpin" : "Pin", t.pinned ? PinOff : Pin, () => void setPinned(t.id, !t.pinned));
   if (!t.archived) {
     if (t.organization)
-      actions.push({
-        title: t.organization.type === "settled" ? "Reopen" : "Wake now",
-        icon: Inbox,
-        run: () => void setOrganization(t, { type: "active" }).catch(host.report),
-      });
+      add(
+        t.organization.type === "settled" ? "Reopen" : "Wake now",
+        Inbox,
+        () => void setOrganization(t, { type: "active" }).catch(host.report),
+      );
     if (t.organization?.type !== "settled")
-      actions.push({
-        title: "Settle",
-        icon: CheckCircle,
+      add("Settle", CheckCircle, () => onEdit({ type: "settle", thread: t }), {
         disabled: blocked,
-        run: () => onEdit({ type: "settle", thread: t }),
       });
-    actions.push({
-      title: t.neverSettle ? "Allow automatic settling" : "Never settle automatically",
-      icon: t.neverSettle ? ShieldCheck : ShieldOff,
-      run: () => void setNeverSettle(t),
-    });
-    function snooze(until: number) {
-      void setOrganization(t, { type: "snoozed", until }).catch(host.report);
+    add(
+      t.neverSettle ? "Allow automatic settling" : "Never settle automatically",
+      t.neverSettle ? ShieldCheck : ShieldOff,
+      () => void setNeverSettle(t),
+    );
+    function snooze(title: string, until: () => number) {
+      add(
+        title,
+        CalendarClock,
+        () => void setOrganization(t, { type: "snoozed", until: until() }).catch(host.report),
+        { disabled: t.waiting },
+      );
     }
     for (const hours of [1, 24])
-      actions.push({
-        title: "Snooze for " + (hours === 1 ? "1 hour" : "24 hours"),
-        icon: CalendarClock,
-        disabled: t.waiting,
-        run: () => snooze(Date.now() + hours * 3600000),
-      });
+      snooze(
+        "Snooze for " + (hours === 1 ? "1 hour" : "24 hours"),
+        () => Date.now() + hours * 3600000,
+      );
     for (const day of ["tomorrow", "next Monday"])
-      actions.push({
-        title: "Snooze until " + day + " at 9 AM",
-        icon: CalendarClock,
-        disabled: t.waiting,
-        run: () => {
-          const wake = new Date();
-          wake.setDate(wake.getDate() + (day === "tomorrow" ? 1 : 7 - ((wake.getDay() + 6) % 7)));
-          wake.setHours(9, 0, 0, 0);
-          snooze(wake.getTime());
-        },
+      snooze("Snooze until " + day + " at 9 AM", () => {
+        const wake = new Date();
+        wake.setDate(wake.getDate() + (day === "tomorrow" ? 1 : 7 - ((wake.getDay() + 6) % 7)));
+        wake.setHours(9, 0, 0, 0);
+        return wake.getTime();
       });
-    actions.push({
-      title: "Snooze until…",
-      icon: CalendarClock,
+    add("Snooze until…", CalendarClock, () => onEdit({ type: "snooze", thread: t }), {
       disabled: t.waiting,
-      run: () => onEdit({ type: "snooze", thread: t }),
     });
-    if (hasDraft(t))
-      actions.push({
-        title: "Discard draft",
-        icon: Trash2,
-        run: () => onEdit({ type: "discard", thread: t }),
-      });
+    if (hasDraft(t)) add("Discard draft", Trash2, () => onEdit({ type: "discard", thread: t }));
   }
-  actions.push({
-    title: t.archived ? "Restore" : "Archive",
-    icon: t.archived ? ArchiveRestore : Archive,
-    disabled: t.busy || (!t.archived && t.waiting),
-    run: () => {
+  add(
+    t.archived ? "Restore" : "Archive",
+    t.archived ? ArchiveRestore : Archive,
+    () => {
       if (t.archived) void restoreThread(t.id);
       else onEdit({ type: "archive", thread: t });
     },
-  });
+    { disabled: t.busy || (!t.archived && t.waiting) },
+  );
   if (host.platform.capabilities.manageHost)
-    actions.push({
-      title: "Delete",
-      icon: Trash2,
+    add("Delete", Trash2, () => onEdit({ type: "delete", thread: t }), {
       disabled: blocked,
       danger: true,
-      run: () => onEdit({ type: "delete", thread: t }),
     });
   return actions;
 }

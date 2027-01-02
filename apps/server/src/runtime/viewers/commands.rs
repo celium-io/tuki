@@ -54,6 +54,11 @@ impl Viewer {
 }
 
 impl Hub {
+    fn publish_change(&self) -> Reply {
+        self.notify();
+        Reply::Empty
+    }
+
     async fn changed_workflow(
         self: &Arc<Self>,
         target: WorkflowTarget,
@@ -117,7 +122,7 @@ impl Hub {
             grant.authorize(v, &command)?;
         }
         // Viewer-local operations and independent I/O never hold the shared state lock.
-        match command {
+        let reply = match command {
             Cmd::Phones {
                 action: tuki_protocol::PhoneAction::Forget,
             } => {
@@ -125,27 +130,19 @@ impl Hub {
                     .role
                     .phone()
                     .ok_or("Only a phone can disconnect itself.")?;
-                return self
-                    .browser_registry()
-                    .await?
-                    .forget(grant)
-                    .await
-                    .map(|()| Reply::Empty);
+                self.browser_registry().await?.forget(grant).await?;
+                Reply::Empty
             }
             Cmd::Phones { action } => {
                 v.require_owner()?;
-                if let tuki_protocol::PhoneAction::Linked {
-                    host,
-                    revision,
-                    operation,
-                } = action
-                {
-                    return self
-                        .linked_clients(host, revision, operation)
-                        .await
-                        .map(Reply::Phones);
-                }
-                return self.manage_clients(action).await.map(Reply::Phones);
+                Reply::Phones(match action {
+                    tuki_protocol::PhoneAction::Linked {
+                        host,
+                        revision,
+                        operation,
+                    } => self.linked_clients(host, revision, operation).await?,
+                    action => self.manage_clients(action).await?,
+                })
             }
             Cmd::Board { thread_id, action } => {
                 if !v.displays(&thread_id) {
@@ -173,7 +170,7 @@ impl Hub {
                     }
                     Ok(Reply::Board(Box::new(view)))
                 }));
-                return Ok(Reply::Empty);
+                Reply::Empty
             }
             Cmd::RemoteChoices { thread_id, host } => {
                 v.check_remote_request(&thread_id)?;
@@ -183,7 +180,7 @@ impl Hub {
                         hub.remote_choices(&thread_id, &host).await?,
                     ))
                 }));
-                return Ok(Reply::Empty);
+                Reply::Empty
             }
             Cmd::RunRemote { thread_id, run } => {
                 v.check_remote_request(&thread_id)?;
@@ -198,7 +195,7 @@ impl Hub {
                     .await
                     .map(Reply::RunRemote)
                 }));
-                return Ok(Reply::Empty);
+                Reply::Empty
             }
             Cmd::RemoteResult {
                 thread_id,
@@ -212,61 +209,52 @@ impl Hub {
                         .await
                         .map(Reply::RemoteResult)
                 }));
-                return Ok(Reply::Empty);
+                Reply::Empty
             }
             Cmd::Hosts { action } => {
                 v.require_owner()?;
-                return Ok(Reply::Hosts(self.manage_hosts(action).await?));
+                Reply::Hosts(self.manage_hosts(action).await?)
             }
             Cmd::ClaimAlert { id } => {
                 if v.role.phone().is_some() {
                     return Err("Local notifications only.".into());
                 }
-                return Ok(Reply::ClaimAlert(self.data.lock().await.claim_alert(&id)));
+                Reply::ClaimAlert(self.data.lock().await.claim_alert(&id))
             }
             Cmd::WebPush { action } => {
                 let grant = v.role.phone().ok_or("Pair a browser first.")?;
-                return self
-                    .phone_registry()?
-                    .web_push(grant, action)
-                    .await
-                    .map(Reply::WebPush);
+                Reply::WebPush(self.phone_registry()?.web_push(grant, action).await?)
             }
             Cmd::RegisterPush { platform, token } => {
                 let grant = v.role.phone().ok_or("Pair a phone first.")?;
-                return self
-                    .phone_registry()?
+                self.phone_registry()?
                     .register(grant, platform, token)
-                    .await
-                    .map(|()| Reply::Empty);
+                    .await?;
+                Reply::Empty
             }
             Cmd::HostResources { thread_id, root } => {
                 v.require_selected(&thread_id)?;
-                let readings = v.host_resources(self, &root).await?;
-                return Ok(Reply::HostResources(readings));
+                Reply::HostResources(v.host_resources(self, &root).await?)
             }
             Cmd::ThreadImpact {
                 thread_id,
                 settle,
                 archive,
             } => {
-                if settle == Some(true) {
-                    let (_, impact) = self
-                        .settlement(&thread_id, v.role.phone().is_some())
-                        .await?;
-                    v.check_connected()?;
-                    return Ok(Reply::ThreadImpact(impact));
-                }
-                let (_, impact, _) = self
-                    .removal_impact(&thread_id, archive == Some(true), v.role.phone().is_some())
-                    .await?;
+                let phone = v.role.phone().is_some();
+                let impact = if settle == Some(true) {
+                    self.settlement(&thread_id, phone).await?.1
+                } else {
+                    self.removal_impact(&thread_id, archive == Some(true), phone)
+                        .await?
+                        .1
+                };
                 v.check_connected()?;
-                return Ok(Reply::ThreadImpact(impact));
+                Reply::ThreadImpact(impact)
             }
             Cmd::TaskGraph { thread_id, root } => {
                 v.require_selected(&thread_id)?;
-                let graph = self.data.lock().await.task_graph(&thread_id, &root)?;
-                return Ok(Reply::TaskGraph(graph));
+                Reply::TaskGraph(self.data.lock().await.task_graph(&thread_id, &root)?)
             }
             Cmd::DraftTask {
                 thread_id,
@@ -284,7 +272,7 @@ impl Hub {
                     .draft_task(&mut data, &graph, &owner_id, &task_id)
                     .await?;
                 self.notify();
-                return Ok(Reply::DraftTask(id));
+                Reply::DraftTask(id)
             }
             Cmd::EditWork {
                 thread_id,
@@ -300,8 +288,7 @@ impl Hub {
                 data.reviewed_tasks(&thread_id, &root, &revision)?;
                 data.edit_project_work(store, &root, &owner_id, expected_owner, edit)
                     .await?;
-                self.notify();
-                return Ok(Reply::Empty);
+                self.publish_change()
             }
             Cmd::SetTaskBlocker {
                 thread_id,
@@ -317,8 +304,7 @@ impl Hub {
                 let graph = data.reviewed_tasks(&thread_id, &root, &revision)?;
                 data.set_task_blocker(store, &graph, &task_id, blocker_id, blocked)
                     .await?;
-                self.notify();
-                return Ok(Reply::Empty);
+                self.publish_change()
             }
             Cmd::SearchMessages {
                 thread_id,
@@ -342,7 +328,7 @@ impl Hub {
                         }
                     })
                     .collect();
-                return Ok(Reply::SearchMessages(matches));
+                Reply::SearchMessages(matches)
             }
             Cmd::SearchThreads {
                 thread_id,
@@ -352,22 +338,20 @@ impl Hub {
                 cursor,
             } => {
                 v.require_selected(&thread_id)?;
-                let page = self
-                    .search_threads(v, root, query, Some(scope), cursor)
-                    .await?;
-                return Ok(Reply::SearchThreads(page));
+                Reply::SearchThreads(
+                    self.search_threads(v, root, query, Some(scope), cursor)
+                        .await?,
+                )
             }
             Cmd::LoadProfile {
                 thread_id,
                 before_turn,
                 turn,
                 limit,
-            } => {
-                return self
-                    .load_profile(v, thread_id, before_turn, turn, limit)
-                    .await
-                    .map(|value| Reply::LoadProfile(Box::new(value)));
-            }
+            } => Reply::LoadProfile(Box::new(
+                self.load_profile(v, thread_id, before_turn, turn, limit)
+                    .await?,
+            )),
             Cmd::LoadHistory {
                 thread_id,
                 before,
@@ -377,41 +361,32 @@ impl Hub {
                     return Err("Select this conversation first.".into());
                 }
                 v.previous.load_history(&thread_id, before as usize, all)?;
+                self.publish_change()
             }
             Cmd::ReviewContexts => {
-                return self
-                    .unify(unifier::Request::Review)
-                    .await
-                    .map(|result| Reply::ContextSync(Box::new(result)));
+                Reply::ContextSync(Box::new(self.unify(unifier::Request::Review).await?))
             }
-            Cmd::PreviewImport { revision, id } => {
-                return self
-                    .unify(unifier::Request::Preview { revision, id })
-                    .await
-                    .map(|result| Reply::ContextSync(Box::new(result)));
-            }
+            Cmd::PreviewImport { revision, id } => Reply::ContextSync(Box::new(
+                self.unify(unifier::Request::Preview { revision, id })
+                    .await?,
+            )),
             Cmd::SyncContexts {
                 revision,
                 items,
                 agents,
                 automatic,
-            } => {
-                return self
-                    .unify(unifier::Request::Sync {
-                        revision,
-                        items,
-                        agents,
-                        automatic,
-                    })
-                    .await
-                    .map(|result| Reply::ContextSync(Box::new(result)));
-            }
-            Cmd::DisableContextSync { revision } => {
-                return self
-                    .unify(unifier::Request::Stop { revision })
-                    .await
-                    .map(|result| Reply::ContextSync(Box::new(result)));
-            }
+            } => Reply::ContextSync(Box::new(
+                self.unify(unifier::Request::Sync {
+                    revision,
+                    items,
+                    agents,
+                    automatic,
+                })
+                .await?,
+            )),
+            Cmd::DisableContextSync { revision } => Reply::ContextSync(Box::new(
+                self.unify(unifier::Request::Stop { revision }).await?,
+            )),
             Cmd::OpenHomeDraft {
                 request_id,
                 root,
@@ -419,22 +394,25 @@ impl Hub {
             } => {
                 self.open_home_draft(v, request_id, root, draft).await?;
                 self.notify();
-                return Ok(Reply::OpenHomeDraft(v.selected.clone()));
+                Reply::OpenHomeDraft(v.selected.clone())
             }
             Cmd::NewScratch { provider, draft } => {
                 self.open_scratch(v, provider, draft).await?;
                 self.notify();
-                return Ok(Reply::NewScratch(v.selected.clone()));
+                Reply::NewScratch(v.selected.clone())
             }
             Cmd::CreateProject { name, git } => {
                 let folder = projects::managed_folder(&name, git).await?;
                 let mut d = self.data.lock().await;
                 v.selected = d.open_folder(store, folder, None).await?;
                 self.prepare_selection(&mut d, v, true)?;
+                drop(d);
+                self.publish_change()
             }
             Cmd::PromoteScratch { thread_id, name } => {
                 self.promote_scratch(&v.selected, &v.connection, &thread_id, &name)
                     .await?;
+                self.publish_change()
             }
             Cmd::LinkFolder {
                 thread_id,
@@ -443,42 +421,35 @@ impl Hub {
             } => {
                 self.link_folder(&v.selected, &thread_id, &project_id, root)
                     .await?;
+                self.publish_change()
             }
-            Cmd::ProjectResources { project_id, offset } => {
-                return self
-                    .view_resources(&project_id, offset.unwrap_or_default() as usize, None)
+            Cmd::ProjectResources { project_id, offset } => Reply::ProjectResources(
+                self.view_resources(&project_id, offset.unwrap_or_default() as usize, None)
                     .await?
-                    .ok_or_else(|| "Missing project resources.".into())
-                    .map(Reply::ProjectResources);
-            }
+                    .ok_or("Missing project resources.")?,
+            ),
             Cmd::DismissResource {
                 project_id,
                 revision,
             } => {
-                return self
-                    .view_resources(&project_id, 0, Some(revision))
-                    .await
-                    .map(|_| Reply::Empty);
+                self.view_resources(&project_id, 0, Some(revision)).await?;
+                Reply::Empty
             }
             Cmd::ProjectContext {
                 thread_id,
                 project_id,
-            } => {
-                return self
-                    .project_context(&v.selected, &thread_id, &project_id, None)
-                    .await
-                    .map(Reply::ProjectContext);
-            }
+            } => Reply::ProjectContext(
+                self.project_context(&v.selected, &thread_id, &project_id, None)
+                    .await?,
+            ),
             Cmd::SaveProjectContext {
                 thread_id,
                 project_id,
                 edit,
-            } => {
-                return self
-                    .project_context(&v.selected, &thread_id, &project_id, Some(edit))
-                    .await
-                    .map(Reply::SaveProjectContext);
-            }
+            } => Reply::SaveProjectContext(
+                self.project_context(&v.selected, &thread_id, &project_id, Some(edit))
+                    .await?,
+            ),
             Cmd::ProjectActions {
                 thread_id,
                 root,
@@ -493,8 +464,8 @@ impl Hub {
                     root: &root,
                     tracked_id: tracked_id.as_deref(),
                 };
-                return self
-                    .project_actions(
+                Reply::ProjectActions(
+                    self.project_actions(
                         v,
                         project_actions::Owner {
                             source,
@@ -502,64 +473,56 @@ impl Hub {
                         },
                         operation,
                     )
-                    .await
-                    .map(Reply::ProjectActions);
+                    .await?,
+                )
             }
             Cmd::TrackRepository {
                 thread_id,
                 root,
                 path,
-            } => {
-                return self
-                    .membership(
-                        &v.selected,
-                        &thread_id,
-                        &root,
-                        tracked::Membership::Track(path),
-                    )
-                    .await
-                    .map(Reply::TrackRepository);
-            }
+            } => Reply::TrackRepository(
+                self.membership(
+                    &v.selected,
+                    &thread_id,
+                    &root,
+                    tracked::Membership::Track(path),
+                )
+                .await?,
+            ),
             Cmd::UntrackRepository {
                 thread_id,
                 root,
                 id,
-            } => {
-                return self
-                    .membership(
-                        &v.selected,
-                        &thread_id,
-                        &root,
-                        tracked::Membership::Untrack(id),
-                    )
-                    .await
-                    .map(Reply::UntrackRepository);
-            }
+            } => Reply::UntrackRepository(
+                self.membership(
+                    &v.selected,
+                    &thread_id,
+                    &root,
+                    tracked::Membership::Untrack(id),
+                )
+                .await?,
+            ),
             Cmd::Contexts {
                 thread_id,
                 provider,
-            } => {
-                return self
-                    .contexts(&v.selected, &thread_id, &provider, None)
-                    .await
-                    .map(Reply::Contexts);
-            }
+            } => Reply::Contexts(
+                self.contexts(&v.selected, &thread_id, &provider, None)
+                    .await?,
+            ),
             Cmd::ReadContext {
                 thread_id,
                 provider,
                 id,
-            } => {
-                return self
-                    .contexts(&v.selected, &thread_id, &provider, Some(id))
-                    .await
-                    .map(Reply::ReadContext);
-            }
+            } => Reply::ReadContext(
+                self.contexts(&v.selected, &thread_id, &provider, Some(id))
+                    .await?,
+            ),
             Cmd::DiffReviewers => {
                 v.require_local_review()?;
-                return Ok(Reply::DiffReviewers(crate::mcp::review::agents(
+                Reply::DiffReviewers(crate::mcp::review::agents(
                     &self.app,
                     &self.data.lock().await.agents,
-                )));
+                ))
             }
             Cmd::ReviewDiff {
                 thread_id,
@@ -619,7 +582,7 @@ impl Hub {
                     hub.notify();
                     Ok(Reply::ReviewDiff(findings))
                 }));
-                return Ok(Reply::Empty);
+                Reply::Empty
             }
             Cmd::ReviewPublish {
                 thread_id,
@@ -627,10 +590,10 @@ impl Hub {
                 snapshot,
             } => {
                 v.require_selected(&thread_id)?;
-                return self
-                    .review_publish(&thread_id, tracked_id.as_deref(), &snapshot)
-                    .await
-                    .map(Reply::ReviewPublish);
+                Reply::ReviewPublish(
+                    self.review_publish(&thread_id, tracked_id.as_deref(), &snapshot)
+                        .await?,
+                )
             }
             Cmd::Publish {
                 thread_id,
@@ -639,20 +602,20 @@ impl Hub {
                 ..
             } => {
                 v.require_selected(&thread_id)?;
-                return self
-                    .publish(&thread_id, tracked_id.as_deref(), *plan)
-                    .await
-                    .map(Reply::Publish);
+                Reply::Publish(
+                    self.publish(&thread_id, tracked_id.as_deref(), *plan)
+                        .await?,
+                )
             }
             Cmd::ReviewSuggestion {
                 thread_id,
                 tracked_id,
             } => {
                 v.require_selected(&thread_id)?;
-                return self
-                    .review_suggestion(&thread_id, tracked_id.as_deref())
-                    .await
-                    .map(Reply::ReviewSuggestion);
+                Reply::ReviewSuggestion(
+                    self.review_suggestion(&thread_id, tracked_id.as_deref())
+                        .await?,
+                )
             }
             Cmd::SuggestGit {
                 thread_id,
@@ -667,7 +630,7 @@ impl Hub {
                         .await
                         .map(Reply::SuggestGit)
                 }));
-                return Ok(Reply::Empty);
+                Reply::Empty
             }
             Cmd::Github {
                 tracked_id,
@@ -687,15 +650,15 @@ impl Hub {
                     }));
                     return Ok(Reply::Empty);
                 }
-                return self
-                    .github(&thread_id, &repo, action, None, tracked_id.as_deref())
-                    .await
-                    .map(|value| Reply::Github(Box::new(value)));
+                Reply::Github(Box::new(
+                    self.github(&thread_id, &repo, action, None, tracked_id.as_deref())
+                        .await?,
+                ))
             }
             Cmd::DraftIssue { draft } => {
                 self.draft_issue(v, draft).await?;
                 self.notify();
-                return Ok(Reply::DraftIssue(v.selected.clone()));
+                Reply::DraftIssue(v.selected.clone())
             }
             Cmd::AnswerAgentMessage {
                 thread_id,
@@ -709,6 +672,8 @@ impl Hub {
                 v.check_connected()?;
                 d.thread(&thread_id)?
                     .answer_agent_message(&request_id, approve)?;
+                drop(d);
+                self.publish_change()
             }
             Cmd::AnswerGithub {
                 thread_id,
@@ -717,6 +682,7 @@ impl Hub {
             } => {
                 self.answer_github(&v.selected, &thread_id, &request_id, approve)
                     .await?;
+                self.publish_change()
             }
             Cmd::SetWorkspaceTools {
                 thread_id,
@@ -731,6 +697,7 @@ impl Hub {
                     .await
                     .thread(&thread_id)?
                     .set_workspace_tools(&revision, enabled)?;
+                self.publish_change()
             }
             Cmd::AnswerSecret {
                 thread_id,
@@ -745,6 +712,7 @@ impl Hub {
                     Some(value),
                 )
                 .await?;
+                self.publish_change()
             }
             Cmd::DeclineSecret {
                 thread_id,
@@ -752,114 +720,85 @@ impl Hub {
             } => {
                 agent_tools::secrets::answer(self, &v.selected, &thread_id, &request_id, None)
                     .await?;
+                self.publish_change()
             }
             Cmd::GenerateWorkflowKey { target, rotate } => {
                 v.require_owner()?;
-                return self
-                    .generate_workflow_key(target, rotate)
-                    .await
-                    .map(Reply::GenerateWorkflowKey);
+                Reply::GenerateWorkflowKey(self.generate_workflow_key(target, rotate).await?)
             }
             Cmd::CreateWorkflow { root, definition } => {
-                return self
-                    .save_workflow(root, definition, None)
-                    .await
-                    .map(|flow| Reply::CreateWorkflow(Box::new(flow)));
+                Reply::CreateWorkflow(Box::new(self.save_workflow(root, definition, None).await?))
             }
-            Cmd::EditWorkflow { target, definition } => {
-                return self
-                    .save_workflow(target.root.clone(), definition, Some(target))
-                    .await
-                    .map(|flow| Reply::EditWorkflow(Box::new(flow)));
-            }
-            Cmd::RunWorkflow { target } => {
-                return self
-                    .changed_workflow(target, workflows::Change::Run)
-                    .await
-                    .map(Reply::RunWorkflow);
-            }
-            Cmd::SetWorkflowEnabled { target, enabled } => {
-                return self
-                    .changed_workflow(target, workflows::Change::Enable(enabled))
-                    .await
-                    .map(Reply::SetWorkflowEnabled);
-            }
+            Cmd::EditWorkflow { target, definition } => Reply::EditWorkflow(Box::new(
+                self.save_workflow(target.root.clone(), definition, Some(target))
+                    .await?,
+            )),
+            Cmd::RunWorkflow { target } => Reply::RunWorkflow(
+                self.changed_workflow(target, workflows::Change::Run)
+                    .await?,
+            ),
+            Cmd::SetWorkflowEnabled { target, enabled } => Reply::SetWorkflowEnabled(
+                self.changed_workflow(target, workflows::Change::Enable(enabled))
+                    .await?,
+            ),
             Cmd::AnswerWorkflow {
                 target,
                 run_id,
                 step_id,
                 approve,
-            } => {
-                return self
-                    .changed_workflow(
-                        target,
-                        workflows::Change::Answer {
-                            run_id,
-                            step_id,
-                            approve,
-                        },
-                    )
-                    .await
-                    .map(Reply::AnswerWorkflow);
-            }
-            Cmd::CancelWorkflow { target, run_id } => {
-                return self
-                    .changed_workflow(target, workflows::Change::Cancel(run_id))
-                    .await
-                    .map(Reply::CancelWorkflow);
-            }
+            } => Reply::AnswerWorkflow(
+                self.changed_workflow(
+                    target,
+                    workflows::Change::Answer {
+                        run_id,
+                        step_id,
+                        approve,
+                    },
+                )
+                .await?,
+            ),
+            Cmd::CancelWorkflow { target, run_id } => Reply::CancelWorkflow(
+                self.changed_workflow(target, workflows::Change::Cancel(run_id))
+                    .await?,
+            ),
             Cmd::DeleteWorkflow {
                 target,
                 discard_pending,
             } => {
-                return self
-                    .workflow(target, workflows::Change::Delete(discard_pending))
-                    .await
-                    .map(|_| Reply::Empty);
+                self.workflow(target, workflows::Change::Delete(discard_pending))
+                    .await?;
+                Reply::Empty
             }
-            Cmd::AcknowledgeSchedule { id, revision } => {
-                return self
-                    .changed_schedule(schedules::Change::Acknowledge(id, revision))
-                    .await
-                    .map(Reply::AcknowledgeSchedule);
-            }
-            Cmd::CreateSchedule { spec } => {
-                return self
-                    .changed_schedule(schedules::Change::Create(spec))
-                    .await
-                    .map(Reply::CreateSchedule);
-            }
-            Cmd::UpdateSchedule { id, revision, spec } => {
-                return self
-                    .changed_schedule(schedules::Change::Update(id, revision, spec))
-                    .await
-                    .map(Reply::UpdateSchedule);
-            }
+            Cmd::AcknowledgeSchedule { id, revision } => Reply::AcknowledgeSchedule(
+                self.changed_schedule(schedules::Change::Acknowledge(id, revision))
+                    .await?,
+            ),
+            Cmd::CreateSchedule { spec } => Reply::CreateSchedule(
+                self.changed_schedule(schedules::Change::Create(spec))
+                    .await?,
+            ),
+            Cmd::UpdateSchedule { id, revision, spec } => Reply::UpdateSchedule(
+                self.changed_schedule(schedules::Change::Update(id, revision, spec))
+                    .await?,
+            ),
             Cmd::SetScheduleEnabled {
                 id,
                 revision,
                 enabled,
-            } => {
-                return self
-                    .changed_schedule(schedules::Change::Enable(id, revision, enabled))
-                    .await
-                    .map(Reply::SetScheduleEnabled);
-            }
-            Cmd::RunSchedule { id, revision } => {
-                return self
-                    .changed_schedule(schedules::Change::Run(id, revision))
-                    .await
-                    .map(Reply::RunSchedule);
-            }
+            } => Reply::SetScheduleEnabled(
+                self.changed_schedule(schedules::Change::Enable(id, revision, enabled))
+                    .await?,
+            ),
+            Cmd::RunSchedule { id, revision } => Reply::RunSchedule(
+                self.changed_schedule(schedules::Change::Run(id, revision))
+                    .await?,
+            ),
             Cmd::DeleteSchedule { id, revision } => {
-                return self
-                    .schedule(None, schedules::Change::Delete(id, revision))
-                    .await
-                    .map(|_| Reply::Empty);
+                self.schedule(None, schedules::Change::Delete(id, revision))
+                    .await?;
+                Reply::Empty
             }
-            Cmd::Terminal { command } => {
-                return v.terminal(self, command).await.map(Reply::Terminal);
-            }
+            Cmd::Terminal { command } => Reply::Terminal(v.terminal(self, command).await?),
             Cmd::PreloadModels {
                 thread_id,
                 provider,
@@ -868,7 +807,7 @@ impl Hub {
                     return Err("Select this thread first.".into());
                 }
                 self.preload_models(&thread_id, provider).await?;
-                return Ok(Reply::Empty);
+                Reply::Empty
             }
             Cmd::SessionOptions {
                 thread_id,
@@ -879,24 +818,20 @@ impl Hub {
                 if v.selected != thread_id {
                     return Err("Select this thread first.".into());
                 }
-                return self
-                    .session_options(&thread_id, &target, handoff_position, directories)
-                    .await
-                    .map(Reply::SessionOptions);
+                Reply::SessionOptions(
+                    self.session_options(&thread_id, &target, handoff_position, directories)
+                        .await?,
+                )
             }
             Cmd::Account { input, operation } => {
-                return terminal::account(self, v, &input, operation)
-                    .await
-                    .map(Reply::Account);
+                Reply::Account(terminal::account(self, v, &input, operation).await?)
             }
-            Cmd::Usage { start } => return store.run(Usage { start }).await.map(Reply::Usage),
-            Cmd::Browser => {
-                return Ok(Reply::Browser(format!(
-                    "{}/browser?token={}",
-                    self.origin.replacen("http", "ws", 1),
-                    self.token
-                )));
-            }
+            Cmd::Usage { start } => Reply::Usage(store.run(Usage { start }).await?),
+            Cmd::Browser => Reply::Browser(format!(
+                "{}/browser?token={}",
+                self.origin.replacen("http", "ws", 1),
+                self.token
+            )),
             Cmd::Visual { html } => {
                 // A 2 MiB visual plus the client's inline link handler.
                 if html.len() > crate::browser::MAX_HTML + 1024 {
@@ -905,7 +840,7 @@ impl Hub {
                 let id = uuid();
                 self.visuals.lock().await.insert(id.clone(), html);
                 v.visuals.push(id.clone());
-                return Ok(Reply::Visual(format!("/visual/{id}")));
+                Reply::Visual(format!("/visual/{id}"))
             }
             Cmd::ReleaseVisual { url } => {
                 let id = url.trim_start_matches("/visual/");
@@ -913,14 +848,14 @@ impl Hub {
                     self.visuals.lock().await.remove(id);
                     v.visuals.retain(|key| key != id);
                 }
-                return Ok(Reply::Empty);
+                Reply::Empty
             }
             Cmd::Release { id } => {
                 v.logins.retain(|_, l| l.account != id);
                 if let Some(pending) = v.account.take_if(|p| p.input["id"] == id) {
                     pending.session.close().await;
                 }
-                return Ok(Reply::Empty);
+                Reply::Empty
             }
             Cmd::PrepareDraftWorktree {
                 thread_id,
@@ -934,18 +869,16 @@ impl Hub {
                     .prepare_draft_worktree((&*v).into(), &root, draft_revision, branch, review)
                     .await?;
                 self.notify();
-                return Ok(Reply::PrepareDraftWorktree(checkout));
+                Reply::PrepareDraftWorktree(checkout)
             }
             Cmd::Worktrees {
                 thread_id,
                 root,
                 tracked_id,
-            } => {
-                return self
-                    .list_worktrees(v.worktree_source(&thread_id, &root, tracked_id.as_deref()))
-                    .await
-                    .map(Reply::Worktrees);
-            }
+            } => Reply::Worktrees(
+                self.list_worktrees(v.worktree_source(&thread_id, &root, tracked_id.as_deref()))
+                    .await?,
+            ),
             Cmd::CreateWorktree {
                 thread_id,
                 root,
@@ -957,7 +890,7 @@ impl Hub {
                 let source = v.worktree_source(&thread_id, &root, tracked_id.as_deref());
                 v.selected = self.create_worktree(source, &branch, base, mode).await?;
                 self.notify();
-                return Ok(Reply::CreateWorktree(v.selected.clone()));
+                Reply::CreateWorktree(v.selected.clone())
             }
             Cmd::OpenWorktree {
                 thread_id,
@@ -967,6 +900,7 @@ impl Hub {
             } => {
                 let source = v.worktree_source(&thread_id, &root, tracked_id.as_deref());
                 v.selected = self.open_worktree(source, target).await?;
+                self.publish_change()
             }
             Cmd::RemoveWorktree {
                 thread_id,
@@ -976,21 +910,18 @@ impl Hub {
             } => {
                 let source = v.worktree_source(&thread_id, &root, tracked_id.as_deref());
                 self.remove_worktree(source, target).await?;
+                self.publish_change()
             }
             Cmd::CodeCheckpoints {
                 thread_id,
                 root,
                 action,
-            } => {
-                return workspace::checkpoints::command(self, v, &thread_id, root, action)
-                    .await
-                    .map(Reply::CodeCheckpoints);
-            }
+            } => Reply::CodeCheckpoints(
+                workspace::checkpoints::command(self, v, &thread_id, root, action).await?,
+            ),
             Cmd::CancelGit { .. } => return Err("This Git operation is no longer running.".into()),
             Cmd::File { root, action } => {
-                return workspace::file_action(self, v, &root, action)
-                    .await
-                    .map(Reply::File);
+                Reply::File(workspace::file_action(self, v, &root, action).await?)
             }
             Cmd::SaveDocument {
                 root,
@@ -999,7 +930,7 @@ impl Hub {
                 text,
             } => {
                 workspace::save_document(self, v, root, path, expected, text).await?;
-                return Ok(Reply::Empty);
+                Reply::Empty
             }
             Cmd::Query {
                 root,
@@ -1011,9 +942,7 @@ impl Hub {
                 }
                 self.validate_target(&v.selected, &root, target.as_ref())
                     .await?;
-                return Ok(Reply::Query(Box::new(
-                    workspace::query(self, v, &root, query).await?,
-                )));
+                Reply::Query(Box::new(workspace::query(self, v, &root, query).await?))
             }
             Cmd::Git {
                 root,
@@ -1032,7 +961,7 @@ impl Hub {
                         .insert(root, crate::runtime::uuid());
                     self.notify();
                 }
-                return Ok(Reply::Git(result));
+                Reply::Git(result)
             }
             Cmd::Repository {
                 root,
@@ -1042,15 +971,15 @@ impl Hub {
                 self.data.lock().await.check_project(&root)?;
                 self.validate_target(&v.selected, &root, target.as_ref())
                     .await?;
-                return workspace::repository(self, &root, action, target.as_ref())
-                    .await
-                    .map(Reply::Repository);
+                Reply::Repository(
+                    workspace::repository(self, &root, action, target.as_ref()).await?,
+                )
             }
             Cmd::ReviewIdleAgents => {
                 v.require_owner()?;
                 let (review, reply) = self.data.lock().await.review_idle_agents();
                 v.idle_review = Some(review);
-                return Ok(Reply::ReviewIdleAgents(reply));
+                Reply::ReviewIdleAgents(reply)
             }
             Cmd::DisconnectIdleAgents { revision } => {
                 v.require_owner()?;
@@ -1058,19 +987,18 @@ impl Hub {
                     .lock()
                     .await
                     .disconnect_idle_agents(v.idle_review.take(), &revision)?;
+                self.publish_change()
             }
             Cmd::Imported { source } => {
                 v.require_owner()?;
-                return Ok(Reply::Imported(serde_json::from_value(
+                Reply::Imported(serde_json::from_value(
                     store.run(Imported { source }).await?,
-                )?));
+                )?)
             }
             Cmd::MarkImported { source } => {
                 v.require_owner()?;
-                return store
-                    .run(MarkImported { source })
-                    .await
-                    .map(|_| Reply::Empty);
+                store.run(MarkImported { source }).await?;
+                Reply::Empty
             }
             Cmd::RemoveProject {
                 project_id,
@@ -1078,26 +1006,30 @@ impl Hub {
             } => {
                 self.remove_project(&project_id, &revision, Arc::downgrade(&v.connection))
                     .await?;
+                self.publish_change()
             }
             Cmd::AddRoot { root, provider } => {
                 self.add_root(v, root, provider).await?;
+                self.publish_change()
             }
-            Cmd::Ping => return Ok(Reply::Empty),
-            Cmd::Projects => {
-                return Ok(Reply::Projects(self.project_list(Some(&v.selected)).await));
-            }
-            Cmd::Agents => return Ok(Reply::Agents(self.data.lock().await.installed())),
+            Cmd::Ping => Reply::Empty,
+            Cmd::Projects => Reply::Projects(self.project_list(Some(&v.selected)).await),
+            Cmd::Agents => Reply::Agents(self.data.lock().await.installed()),
             Cmd::Preferences { changes } => {
                 self.update_preferences(v, changes).await?;
+                self.publish_change()
             }
             Cmd::ReviewAgentSetting { id, undo } => {
                 let mut d = self.data.lock().await;
                 v.check_connected()?;
                 let prefs = d.review_agent_setting(&id, undo)?;
                 d.save_preferences(store, prefs).await?;
+                drop(d);
+                self.publish_change()
             }
             Cmd::ResetPreferences => {
                 self.reset_preferences().await?;
+                self.publish_change()
             }
             Cmd::SetProjectDisplay {
                 project_id,
@@ -1109,9 +1041,11 @@ impl Hub {
                     .await
                     .change_project_display(store, &project_id, title, icon)
                     .await?;
+                self.publish_change()
             }
             Cmd::PinPhrase { content } => {
                 self.data.lock().await.pin_phrase(store, content).await?;
+                self.publish_change()
             }
             Cmd::EditPhrase {
                 id,
@@ -1120,10 +1054,14 @@ impl Hub {
             } => {
                 let mut d = self.data.lock().await;
                 d.edit_phrase(store, &id, &revision, content).await?;
+                drop(d);
+                self.publish_change()
             }
             Cmd::UnpinPhrase { id, revision } => {
                 let mut d = self.data.lock().await;
                 d.unpin_phrase(store, &id, &revision).await?;
+                drop(d);
+                self.publish_change()
             }
             Cmd::ClearAccessDefault { provider, revision } => {
                 v.require_local_review()?;
@@ -1136,6 +1074,8 @@ impl Hub {
                     map.remove(&provider);
                 }
                 d.save_preferences(store, prefs).await?;
+                drop(d);
+                self.publish_change()
             }
             Cmd::SetThreadDefaults {
                 root,
@@ -1147,6 +1087,7 @@ impl Hub {
                     .await
                     .change_thread_defaults(store, root, expected, defaults)
                     .await?;
+                self.publish_change()
             }
             Cmd::SetProjectProvider {
                 root,
@@ -1158,6 +1099,7 @@ impl Hub {
                     .await
                     .change_project_provider(store, root, Some(provider), model)
                     .await?;
+                self.publish_change()
             }
             Cmd::ClearProjectProvider { root } => {
                 self.data
@@ -1165,6 +1107,7 @@ impl Hub {
                     .await
                     .change_project_provider(store, root, None, None)
                     .await?;
+                self.publish_change()
             }
             Cmd::NewSideChat {
                 parent_id,
@@ -1176,12 +1119,14 @@ impl Hub {
                     .new_side_chat(v, &parent_id, handoff_position, draft, command)
                     .await?;
                 self.notify();
-                return Ok(Reply::NewSideChat(id));
+                Reply::NewSideChat(id)
             }
             Cmd::MarkAllRead { revisions } => {
                 let mut data = self.data.lock().await;
                 v.check_connected()?;
                 data.mark_all_read(store, revisions).await?;
+                drop(data);
+                self.publish_change()
             }
             Cmd::VisibleThreads {
                 main,
@@ -1218,7 +1163,7 @@ impl Hub {
                         v.role.phone().is_none() && focused == Some(true),
                     ));
                 }
-                return Ok(Reply::Empty);
+                Reply::Empty
             }
             Cmd::WatchThread {
                 thread_id,
@@ -1251,9 +1196,12 @@ impl Hub {
                     }
                 }
                 v.watching = watching;
+                drop(d);
+                self.publish_change()
             }
             Cmd::DiscardUnusedSideChat { thread_id } => {
                 self.discard_unused_side_chat(v, &thread_id).await?;
+                self.publish_change()
             }
             Cmd::LaunchSuggestion {
                 thread_id,
@@ -1262,9 +1210,7 @@ impl Hub {
                 if v.selected != thread_id {
                     return Err("Select the original conversation first.".into());
                 }
-                return Ok(Reply::LaunchSuggestion(
-                    self.launch_suggestion(v, suggestion).await?,
-                ));
+                Reply::LaunchSuggestion(self.launch_suggestion(v, suggestion).await?)
             }
             Cmd::NewThread {
                 root,
@@ -1278,7 +1224,7 @@ impl Hub {
                 self.open_thread(&mut d, v, root, provider, draft, parent_id)
                     .await?;
                 self.notify();
-                return Ok(Reply::NewThread(v.selected.clone()));
+                Reply::NewThread(v.selected.clone())
             }
             Cmd::ContinueThread {
                 parent_id,
@@ -1287,44 +1233,30 @@ impl Hub {
             } => {
                 self.continue_thread(v, parent_id, provider, handoff_position)
                     .await?;
+                self.publish_change()
             }
             Cmd::Enable {
                 id,
                 revision,
                 enabled,
-            } => {
-                return self
-                    .enable_agent(id, revision, enabled)
-                    .await
-                    .map(Reply::Enable);
-            }
+            } => Reply::Enable(self.enable_agent(id, revision, enabled).await?),
             Cmd::SaveAgent {
                 id,
                 agent,
                 revision,
             } => {
                 v.require_owner()?;
-                return self
-                    .install_agent(id, revision, agent)
-                    .await
-                    .map(Reply::SaveAgent);
+                Reply::SaveAgent(self.install_agent(id, revision, agent).await?)
             }
             Cmd::UninstallAgent { id, revision } => {
                 v.require_owner()?;
-                return self
-                    .uninstall_agent(id, revision)
-                    .await
-                    .map(Reply::UninstallAgent);
+                Reply::UninstallAgent(self.uninstall_agent(id, revision).await?)
             }
             Cmd::CleanAgentFiles => {
                 v.require_owner()?;
-                return self.clean_agent_files().await.map(Reply::CleanAgentFiles);
+                Reply::CleanAgentFiles(self.clean_agent_files().await?)
             }
-            Cmd::AgentAccounts => {
-                return Ok(Reply::AgentAccounts(
-                    self.data.lock().await.account_status(),
-                ));
-            }
+            Cmd::AgentAccounts => Reply::AgentAccounts(self.data.lock().await.account_status()),
             Cmd::AddAgentAccount {
                 agent,
                 name,
@@ -1332,17 +1264,15 @@ impl Hub {
                 preview,
             } => {
                 v.require_owner()?;
-                return self
-                    .add_agent_account(agent, name, folder, preview == Some(true))
-                    .await
-                    .map(Reply::AddAgentAccount);
+                Reply::AddAgentAccount(
+                    self.add_agent_account(agent, name, folder, preview == Some(true))
+                        .await?,
+                )
             }
             Cmd::RenameAgentAccount { id, revision, name } => {
                 v.require_owner()?;
-                return self
-                    .rename_agent_account(id, revision, name)
-                    .await
-                    .map(|_| Reply::Empty);
+                self.rename_agent_account(id, revision, name).await?;
+                Reply::Empty
             }
             Cmd::RemoveAgentAccount {
                 id,
@@ -1350,18 +1280,19 @@ impl Hub {
                 delete_folder,
             } => {
                 v.require_owner()?;
-                return self
-                    .remove_agent_account(id, revision, delete_folder)
-                    .await
-                    .map(|_| Reply::Empty);
+                self.remove_agent_account(id, revision, delete_folder)
+                    .await?;
+                Reply::Empty
             }
             Cmd::ImportPreferences { value } => {
                 v.require_owner()?;
                 self.import_preferences(value).await?;
+                self.publish_change()
             }
             Cmd::ImportThread { data } => {
                 v.require_owner()?;
                 self.import_thread(data).await?;
+                self.publish_change()
             }
             Cmd::Thread {
                 thread_id,
@@ -1376,11 +1307,12 @@ impl Hub {
                 self.thread_command(v, thread_id, handoff_position, action)
                     .await?;
                 if private_upload {
-                    return Ok(Reply::Empty);
+                    Reply::Empty
+                } else {
+                    self.publish_change()
                 }
             }
-        }
-        self.notify();
-        Ok(Reply::Empty)
+        };
+        Ok(reply)
     }
 }

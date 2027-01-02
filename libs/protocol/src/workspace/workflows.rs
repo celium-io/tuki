@@ -66,15 +66,14 @@ pub enum WorkflowAction {
     },
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct WorkflowAgent {
     pub provider: String,
     pub prompt: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub inputs: Option<Vec<String>>,
 }
 

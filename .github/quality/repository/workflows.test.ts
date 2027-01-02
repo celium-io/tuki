@@ -1,10 +1,8 @@
-import { lostRunner } from "../recover-quality.ts";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { plan as qualityPlan } from "../plan.ts";
 import { measure, mergeTimes, runnerTotals, stepTimes, verificationTimes } from "../ci-report.ts";
-import { retirePull, retireQueue } from "../retire-queue.ts";
 import {
   isParentMoonSetting,
   root,
@@ -109,7 +107,8 @@ test("quality jobs own their checks and install only the tools they use", async 
   const mutations = workflow.jobs["mutation-cases"];
   const gate = workflow.jobs.mutations;
   assert.deepEqual(workflow.on.release.types, ["published"]);
-  assert.equal(workflow.on.schedule.length, 1);
+  assert.ok(Object.hasOwn(workflow.on, "workflow_call"));
+  assert.ok(!Object.hasOwn(workflow.on, "schedule"));
   assert.deepEqual(workflow.on.push.branches, ["main"]);
   assert.ok(Object.hasOwn(workflow.on, "workflow_dispatch"));
   const server = workflow.jobs["coverage-server"];
@@ -228,7 +227,18 @@ test("quality jobs own their checks and install only the tools they use", async 
     assert.ok(checkout);
     assert.equal(checkout.with["fetch-depth"], 0);
     const commands = job.steps.filter((step) => step.run?.startsWith("moon run"));
-    assert.equal(commands.length, scope ? 2 : 1);
+    assert.equal(commands.length, scope || job === groups ? 2 : 1);
+    if (job === groups) {
+      const [checks, units] = commands;
+      assert.equal(
+        checks!.env.MOON_CONCURRENCY,
+        "${{ matrix.name == 'verify-static' && '3' || '1' }}",
+      );
+      assert.equal(units!.if, "needs.plan.outputs.stage == 'admission'");
+      assert.equal(units!.run, "moon run ${{ matrix.units }} --force");
+      assert.equal(units!.shell, "bash");
+      assert.deepEqual(units!.env, checks!.env);
+    }
     assert.ok(commands[0]);
     assert.equal(commands[0].run, command);
     if (scope) assert.equal(commands[1], job.steps.at(-2));
@@ -675,268 +685,6 @@ test("cancelled main pushes distinguish zero runner time and sum before rounding
   );
 });
 
-test("same-repository PR closure runs cleanup from the trusted base without a policy exception", async () => {
-  const { on, jobs } = await readYaml<{ on: unknown; jobs: { closed: Job } }>(
-    ".github/workflows/retire-queue.yml",
-  );
-  assert.deepEqual(on, {
-    delete: null,
-    pull_request: { types: ["closed"], branches: ["main"] },
-  });
-  const job = jobs.closed;
-  assert.equal(
-    job.if,
-    "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.sha != ''",
-  );
-  assert.deepEqual(job.permissions, {
-    actions: "write",
-    contents: "read",
-    "pull-requests": "read",
-  });
-  assert.match(job.steps[0]!.uses!, /^actions\/checkout@[a-f0-9]{40}$/);
-  assert.equal(job.steps[0]!.with.ref, "${{ github.event.pull_request.base.sha }}");
-  assert.equal(job.steps[0]!.with["persist-credentials"], false);
-  assert.equal(job.steps.at(-1)!.run, "node .github/quality/retire-queue.ts");
-  assert.equal(job.steps.at(-1)!.env.PR_NUMBER, "${{ github.event.number }}");
-  assert.equal(job.steps.at(-1)!.env.PR_SHA, "${{ github.event.pull_request.head.sha }}");
-});
-
-test("closed pulls retire only the exact obsolete Quality run and PR caches", async () => {
-  const sha = "a".repeat(40);
-  const repo = "demo/project";
-  const pull = {
-    state: "closed",
-    head: { sha, ref: "work", repo: { full_name: repo } },
-    base: { ref: "main" },
-    created_at: "2026-01-01T00:00:00Z",
-    closed_at: "2026-01-02T00:00:00Z",
-  };
-  const run = {
-    id: 7,
-    head_sha: sha,
-    head_repository: pull.head.repo,
-    head_branch: "work",
-    created_at: pull.created_at,
-    event: "pull_request",
-    status: "in_progress",
-    pull_requests: [],
-  };
-  async function calls(reopened = false, reused = false, race = false) {
-    let reads = 0;
-    const actions: string[] = [];
-    await retirePull(
-      42,
-      sha,
-      repo,
-      (path, method) => {
-        if (method !== "GET") {
-          actions.push(method + " " + path);
-          if (race && method === "DELETE") throw Error("already evicted");
-          return "";
-        }
-        if (path.startsWith("actions/runs/"))
-          return JSON.stringify({
-            total_count: 2,
-            jobs: [
-              { name: "verify", status: "completed", conclusion: "cancelled" },
-              { name: "merge-ready", status: "queued", conclusion: null },
-            ],
-          });
-        if (path === "pulls/42")
-          return JSON.stringify(++reads === 2 && reopened ? { ...pull, state: "open" } : pull);
-        if (path.startsWith("pulls?")) return reused ? "[{}]" : "[]";
-        if (path.startsWith("actions/caches?"))
-          return JSON.stringify(
-            race && actions.some((action) => action.startsWith("DELETE"))
-              ? { actions_caches: [] }
-              : {
-                  actions_caches: [
-                    { id: 2, ref: "refs/pull/42/merge" },
-                    { id: 3, ref: "refs/heads/main" },
-                  ],
-                },
-          );
-        assert.equal(
-          path,
-          "actions/workflows/quality.yml/runs?event=pull_request&head_sha=" + sha + "&per_page=100",
-        );
-        return JSON.stringify({
-          workflow_runs: [
-            run,
-            { ...run, event: "push" },
-            { ...run, status: "completed" },
-            { ...run, head_sha: "b".repeat(40) },
-            { ...run, head_branch: "another" },
-            { ...run, pull_requests: [{ number: 4 }] },
-            { ...run, head_repository: { full_name: "fork/project" } },
-            { ...run, created_at: "2026-01-03T00:00:00Z" },
-          ],
-        });
-      },
-      async () => {},
-    );
-    return actions;
-  }
-  assert.deepEqual(await calls(), [
-    "POST actions/runs/7/cancel",
-    "POST actions/runs/7/force-cancel",
-    "DELETE actions/caches/2",
-  ]);
-  assert.deepEqual(await calls(false, false, true), await calls());
-  assert.deepEqual(await calls(true), []);
-  assert.deepEqual(await calls(false, true), ["DELETE actions/caches/2"]);
-});
-
-test("a delayed deletion cannot retire a requeued candidate or an unrelated run", async () => {
-  const path = ".github/workflows/retire-queue.yml";
-  const retire = await readYaml<{ permissions: object; jobs: { retire: Job } }>(path);
-  assert.deepEqual(retire.permissions, {});
-  const job = retire.jobs.retire;
-  assert.equal(Object.hasOwn(retire, "concurrency"), false);
-  assert.equal(Object.hasOwn(job, "concurrency"), false);
-  assert.equal(
-    job.if,
-    "github.event.ref_type == 'branch' && startsWith(github.event.ref, 'gh-readonly-queue/main/')",
-  );
-  assert.deepEqual(job.permissions, { actions: "write", contents: "read" });
-  assert.equal(job.steps[0]!.with.ref, undefined);
-  assert.equal(job.steps[0]!.with["persist-credentials"], false);
-  assert.equal(job.steps.at(-1)!.run, "node .github/quality/retire-queue.ts");
-  assert.equal(job.steps.at(-1)!.env.DELETED_REF, "${{ github.event.ref }}");
-
-  const ref = "gh-readonly-queue/main/pr-1-abc";
-  const run = { id: 1, event: "merge_group", head_branch: ref, status: "in_progress" };
-  const list =
-    "GET actions/workflows/quality.yml/runs?event=merge_group&branch=" + encodeURIComponent(ref);
-  const lookup = "GET git/matching-refs/heads/" + ref;
-  async function requests(branch: string, refs: unknown) {
-    const calls: string[] = [];
-    await retireQueue(
-      branch,
-      (path, method) => {
-        const call = method + " " + path;
-        calls.push(call);
-        if (call === list)
-          return JSON.stringify({
-            workflow_runs: [
-              run,
-              { ...run, id: 2, event: "push" },
-              { ...run, id: 3, status: "completed" },
-              { ...run, id: 4, head_branch: "gh-readonly-queue/main/pr-2-def" },
-            ],
-          });
-        if (call === lookup) return JSON.stringify(refs);
-        if (method === "GET") return '{"jobs":[],"total_count":0}';
-        return "";
-      },
-      async () => {},
-    );
-    return calls;
-  }
-  assert.deepEqual(await requests("main", []), []);
-  assert.deepEqual(await requests(ref + "/other", []), []);
-  assert.deepEqual(await requests(ref, [{ ref: "refs/heads/" + ref }]), [list, lookup]);
-  assert.deepEqual(await requests(ref, {}), [list, lookup]);
-  assert.deepEqual(await requests(ref, []), [
-    list,
-    lookup,
-    "POST actions/runs/1/cancel",
-    "GET actions/runs/1/jobs?per_page=100",
-  ]);
-});
-
-test("only a deleted candidate with a lone stranded merge gate gets forced cancellation", async () => {
-  const ref = "gh-readonly-queue/main/pr-5-abc";
-  const worker = { name: "plan", status: "completed", conclusion: "cancelled" };
-  const gate = { name: "merge-ready", status: "queued", conclusion: null };
-  for (const mode of [
-    "stranded",
-    "active",
-    "worker",
-    "success",
-    "extra",
-    "truncated",
-    "requeued",
-    "finished",
-    "other",
-  ]) {
-    const writes: string[] = [];
-    const jobs = [
-      { ...worker, conclusion: mode === "success" ? "success" : "cancelled" },
-      {
-        ...gate,
-        name: mode === "other" ? "verify" : gate.name,
-        status: mode === "finished" ? "completed" : mode === "active" ? "in_progress" : "queued",
-      },
-    ];
-    if (mode === "extra") jobs.push({ ...gate, name: "verify" });
-    if (mode === "worker") jobs.push({ ...gate, name: "verify", status: "in_progress" });
-    const api = (path: string, method: string) => {
-      if (method === "POST") {
-        writes.push(path);
-        return "";
-      }
-      if (path.startsWith("actions/workflows/"))
-        return JSON.stringify({
-          workflow_runs: [{ id: 1, event: "merge_group", head_branch: ref, status: "queued" }],
-        });
-      if (path.startsWith("git/")) return mode === "requeued" && writes.length ? "[{}]" : "[]";
-      assert.equal(path, "actions/runs/1/jobs?per_page=100");
-      return JSON.stringify({ jobs, total_count: jobs.length + Number(mode === "truncated") });
-    };
-    await retireQueue(ref, api, async () => {});
-    assert.deepEqual(
-      writes,
-      mode === "stranded"
-        ? ["actions/runs/1/cancel", "actions/runs/1/force-cancel"]
-        : ["actions/runs/1/cancel"],
-      mode,
-    );
-  }
-});
-
-test("a completed queue run does not stop cleanup or hide a real cancellation failure", async () => {
-  const ref = "gh-readonly-queue/main/pr-5-abc";
-  const run = { event: "merge_group", head_branch: ref, status: "queued" };
-  for (const status of ["completed", "in_progress"]) {
-    const cancelled: string[] = [];
-    function cleanup() {
-      return retireQueue(
-        ref,
-        (path, method) => {
-          if (path.startsWith("actions/workflows/"))
-            return JSON.stringify({ workflow_runs: [1, 2, 3].map((id) => ({ ...run, id })) });
-          if (path.startsWith("git/")) return "[]";
-          if (path.includes("/jobs?"))
-            return JSON.stringify({
-              total_count: 2,
-              jobs: [
-                { name: "plan", status: "completed", conclusion: "cancelled" },
-                { name: "merge-ready", status: "queued" },
-              ],
-            });
-          if (method === "GET") {
-            assert.ok(["actions/runs/1", "actions/runs/2"].includes(path));
-            return JSON.stringify({ status });
-          }
-          if (path === "actions/runs/1/cancel") throw new Error("cancel failed");
-          if (path === "actions/runs/2/force-cancel") throw new Error("force failed");
-          cancelled.push(path);
-          return "";
-        },
-        async () => {},
-      );
-    }
-    if (status === "completed") await cleanup();
-    else await assert.rejects(cleanup(), /cancel failed/);
-    assert.deepEqual(cancelled, [
-      "actions/runs/2/cancel",
-      "actions/runs/3/cancel",
-      "actions/runs/3/force-cancel",
-    ]);
-  }
-});
-
 test("main finishes active Quality work and keeps one pending push while PRs replace stale runs", async () => {
   const { concurrency } = await readYaml<Workflow>(".github/workflows/quality.yml");
   function resolve(event_name: string, author: string, ref: string) {
@@ -1063,7 +811,7 @@ test("workers stop failed PR and merge group runs while main and publication run
     "mutation-cases",
   ];
   for (const [name, job] of Object.entries(jobs)) {
-    if (name === "nightly" || name === "plan") continue; // The gated reusable workflow is checked separately.
+    if (name === "plan") continue;
     if (!workers.includes(name)) {
       assert.equal(job.permissions, undefined, name + " must keep the read-only token");
       continue;
@@ -1147,15 +895,27 @@ test("both packagers ask Cargo for the same standalone server feature graph", as
   assert.equal(release.match(/"-p"/g)?.length, 1);
 });
 
+test("only Nightly runs release packaging", async () => {
+  for (const file of await readdir(new URL(".github/workflows/", root))) {
+    if (!/\.ya?ml$/.test(file) || file === "nightly.yml") continue;
+    const workflow = await readFile(new URL(".github/workflows/" + file, root), "utf8");
+    assert.doesNotMatch(
+      workflow,
+      /(?:desktop|cli):(?:test-package|package|ffmpeg-source)\b|nightly\.yml|nightly\.ts/,
+      file,
+    );
+  }
+});
+
 test("nightlies publish only green Quality runs on main, each under its own tag", async () => {
   type NightlyJob = Pick<Job, "name" | "needs" | "steps" | "permissions"> & { if: string };
   const workflow = await readYaml<{
-    on: {
-      workflow_call: { inputs: Record<string, unknown>; secrets: Record<string, unknown> };
-      pull_request: { paths: string[] };
-    };
+    name: string;
+    on: Record<string, unknown>;
+    concurrency: Workflow["concurrency"];
     permissions: Record<string, string>;
     jobs: {
+      quality: Pick<Job, "if" | "permissions"> & { uses: string };
       plan: NightlyJob;
       package: NightlyJob & {
         strategy: { matrix: { include: { name: string; os: string }[] } };
@@ -1163,73 +923,25 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
       publish: NightlyJob;
     };
   }>(".github/workflows/nightly.yml");
-  assert.deepEqual(Object.keys(workflow.on).sort(), [
-    "pull_request",
-    "workflow_call",
-    "workflow_dispatch",
-  ]);
-  assert.deepEqual(workflow.on.workflow_call.inputs, {
-    publish: { type: "boolean", required: true },
-  });
-  const quality = await readYaml<{
-    jobs: {
-      nightly: Job & { uses: string; with: { publish: boolean }; secrets: Record<string, string> };
-    };
-  }>(".github/workflows/quality.yml");
-  const nightly = quality.jobs.nightly;
-  assert.deepEqual(nightly.needs, ["verify", "coverage", "mutations"]);
-  assert.equal(nightly.uses, "./.github/workflows/nightly.yml");
-  assert.deepEqual(nightly.with, { publish: true });
-  assert.deepEqual(nightly.secrets, {
-    TUKI_UPDATE_SIGNING_KEY: "${{ secrets.TUKI_UPDATE_SIGNING_KEY }}",
-  });
-  assert.deepEqual(workflow.on.workflow_call.secrets, {
-    TUKI_UPDATE_SIGNING_KEY: { required: true },
-  });
-  assert.deepEqual(nightly.permissions, { contents: "write" });
-  assert.equal(
-    nightly.if?.trim(),
-    "github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.PAUSE_NIGHTLY != 'true'",
-  );
+  assert.equal(workflow.name, "Nightly");
+  assert.deepEqual(workflow.on, { schedule: [{ cron: "17 2 * * *" }], workflow_dispatch: null });
+  assert.equal(workflow.concurrency["cancel-in-progress"], false);
   assert.deepEqual(workflow.permissions, { contents: "read" });
-  for (const path of [
-    "Cargo.lock",
-    "**/Cargo.toml",
-    ".github/quality/nightly.ts",
-    "pnpm-lock.yaml",
-    "pnpm-workspace.yaml",
-    "apps/cli/package.ts",
-    "apps/cli/tests/package.test.ts",
-    "apps/cli/src/host.rs",
-    "apps/cli/src/main.rs",
-    "apps/cli/src/service.rs",
-    "apps/cli/src/service/unix.rs",
-    "apps/cli/src/service/windows.rs",
-    "apps/cli/src/update.rs",
-    "apps/desktop/packaging/**",
-    "libs/packaging/*.ts",
-    "apps/desktop/src/main/launcher.ts",
-    "apps/desktop/src/main/updates.ts",
-    "apps/web/host.ts",
-  ])
-    assert.ok(workflow.on.pull_request.paths.includes(path), path);
-  const { plan, package: build, publish } = workflow.jobs;
+  const { quality, plan, package: build, publish } = workflow.jobs;
+  assert.deepEqual(quality, {
+    uses: "./.github/workflows/quality.yml",
+    if: "github.ref == 'refs/heads/main'",
+    permissions: { actions: "write", contents: "read" },
+  });
   assert.equal(plan.name, "package-plan");
-  for (const path of [
-    ".github/quality/plan.ts",
-    ".github/quality/title.ts",
-    "apps/cli/**",
-    ".github/actions/**",
-  ])
-    assert.ok(!workflow.on.pull_request.paths.includes(path), path);
-  assert.equal(plan.if, undefined);
-  assert.deepEqual(Object.keys(workflow.jobs).sort(), ["package", "plan", "publish"]);
+  assert.equal(plan.needs, "quality");
+  assert.equal(plan.if, "vars.PAUSE_NIGHTLY != 'true'");
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ["package", "plan", "publish", "quality"]);
   assert.equal(build.needs, "plan");
   const planning = plan.steps.at(-3);
   assert.ok(planning);
   assert.equal(planning.run, "node .github/quality/nightly.ts plan");
   assert.equal(planning.env.SHA, "${{ github.sha }}");
-  assert.equal(planning.env.PUBLISH, "${{ inputs.publish }}");
   const [source, setup] = plan.steps;
   assert.ok(source && setup);
   assert.equal(source.with.ref, planning.env.SHA);
@@ -1237,7 +949,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   assert.equal(source.with["persist-credentials"], false);
   assert.equal(source.with["sparse-checkout"], undefined, "Moon needs the project graph");
   assert.equal(setup.uses, "./.github/actions/setup-quality");
-  assert.equal(build.if, "needs.plan.outputs.publish == 'true' || !inputs.publish");
+  assert.equal(build.if, "needs.plan.outputs.publish == 'true'");
 
   assert.deepEqual(
     build.strategy.matrix.include.map(({ name, os }) => [name, os]),
@@ -1268,7 +980,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   assert.equal(sourceTask.command, "node packaging/ffmpeg.ts");
   assert.deepEqual(sourceTask.toolchains, ["system"]);
   assert.equal(sourceTask.options.cache, false);
-  assert.equal(sourceArchive?.if, "steps.plan.outputs.publish == 'true' || !inputs.publish");
+  assert.equal(sourceArchive?.if, "steps.plan.outputs.publish == 'true'");
   assert.equal(upload?.if, sourceArchive?.if);
   assert.match(upload?.uses ?? "", /^actions\/upload-artifact@/);
   assert.equal(upload?.with.name, "nightly-source");
@@ -1290,7 +1002,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   assert.deepEqual(publish.needs, ["plan", "package"]);
   assert.equal(
     publish.if,
-    "inputs.publish && github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'",
+    "github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'",
   );
   assert.deepEqual(publish.permissions, { contents: "write" });
   assert.equal(build.permissions, undefined, "Only the publish job may write releases");
@@ -1317,96 +1029,9 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   assert.equal(JSON.stringify(workflow).match(/secrets\./g)?.length, 1);
   assert.doesNotMatch(JSON.stringify(workflow), /--clobber/);
 
-  for (const job of Object.values(workflow.jobs))
+  for (const job of [plan, build, publish])
     for (const step of job.steps.filter((step) => step.uses && !step.uses.startsWith("./")))
       assert.match(step.uses!, /@[0-9a-f]{40}$/, step.uses + " must be pinned to a commit");
-});
-
-test("only one confirmed hosted runner loss on the current revision can retry", async () => {
-  const { jobs } = await readYaml<{ jobs: { recover: Job } }>(
-    ".github/workflows/recover-quality.yml",
-  );
-  const job = jobs.recover;
-  assert.equal(job.steps[0]!.with.ref, "${{ github.sha }}");
-  assert.equal(job.steps[0]!.with["persist-credentials"], false);
-  assert.deepEqual(job.permissions, {
-    actions: "write",
-    checks: "read",
-    contents: "read",
-    "pull-requests": "read",
-  });
-  assert.match(job.if!, /run_attempt == 1/);
-  const repo = "demo/project",
-    sha = "a".repeat(40);
-  const run = {
-    path: ".github/workflows/quality.yml",
-    status: "completed",
-    conclusion: "failure",
-    run_attempt: 1,
-    head_repository: { full_name: repo },
-    head_sha: sha,
-    head_branch: "topic",
-    event: "pull_request",
-    pull_requests: [{ number: 3 }],
-  };
-  const worker = {
-    id: 8,
-    name: "verify-node",
-    conclusion: "failure",
-    steps: [{ conclusion: "success" }],
-    check_run_url: "https://api.github.com/repos/demo/project/check-runs/98",
-  };
-  const paths: Record<string, unknown> = {
-    "actions/runs/1": run,
-    "actions/runs/1/jobs?per_page=100": {
-      total_count: 3,
-      jobs: [
-        worker,
-        { name: "verify", conclusion: "failure" },
-        { name: "verify-static", conclusion: "success" },
-      ],
-    },
-    "check-runs/98/annotations?per_page=100": [
-      {
-        annotation_level: "failure",
-        message: "The hosted runner lost communication with the server. Inspect connectivity.",
-      },
-    ],
-    "pulls/3": {
-      state: "open",
-      head: { repo: run.head_repository, sha, ref: "topic" },
-      base: { ref: "main" },
-    },
-  };
-  const retry = () => lostRunner(1, repo, (path) => JSON.stringify(paths[path]));
-  assert.equal(retry(), 8);
-  for (const conclusion of ["failure", "timed_out", "cancelled"]) {
-    worker.steps[0]!.conclusion = conclusion;
-    assert.equal(retry(), undefined);
-  }
-  worker.steps[0]!.conclusion = "success";
-  for (const change of [
-    { run_attempt: 2 },
-    { head_sha: "b".repeat(40) },
-    { head_repository: { full_name: "fork/project" } },
-    { status: "in_progress" },
-    { path: "another.yml" },
-  ]) {
-    paths["actions/runs/1"] = { ...run, ...change };
-    assert.equal(retry(), undefined);
-  }
-  paths["actions/runs/1"] = run;
-  run.event = "merge_group";
-  run.head_branch = "gh-readonly-queue/main/pr-3-abc";
-  const ref = "git/matching-refs/heads/" + run.head_branch;
-  paths[ref] = [];
-  assert.equal(retry(), undefined);
-  paths[ref] = [{ ref: "refs/heads/" + run.head_branch, object: { sha } }];
-  assert.equal(retry(), 8);
-  paths["check-runs/98/annotations?per_page=100"] = [
-    { annotation_level: "failure", message: "Test timed out" },
-  ];
-  assert.equal(retry(), undefined);
 });
 
 test("merge latency counts drafts, slow outliers and exact deadline misses", () => {

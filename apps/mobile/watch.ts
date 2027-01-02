@@ -360,7 +360,6 @@ export function watchRelay(
   open: (url: string) => Socket = (address) => new WebSocket(address) as Socket,
 ) {
   let socket: Socket | undefined;
-  let connecting: Promise<void> | undefined;
   let lost: ((state: WatchView["state"]) => void) | undefined;
   let state: WatchView["state"] = "offline";
   let next = 0;
@@ -377,16 +376,13 @@ export function watchRelay(
   let working: Promise<void> = Promise.resolve();
   let hangup: ReturnType<typeof setTimeout> | undefined;
   let announcing: ReturnType<typeof setTimeout> | undefined;
-  const pending = new Map<
-    number,
-    { resolve: (value: unknown) => void; reject: (e: Error) => void }
-  >();
-  const watching = new Set<() => void>();
+  // receive serializes requests. Each command waits for its reply before waiting for a view.
+  let pending: { id: number; finish: (error?: Error) => void } | undefined;
+  let checkView: (() => void) | undefined;
 
   function drop(code: number) {
     const current = socket;
     socket = undefined;
-    connecting = undefined;
     if (current) {
       current.onopen = current.onmessage = current.onclose = null;
       current.close();
@@ -395,10 +391,9 @@ export function watchRelay(
     announcing = undefined;
     chat = undefined;
     state = code === 4401 ? "revoked" : code === 4406 ? "update" : "offline";
-    for (const job of pending.values()) job.reject(new Error("Disconnected"));
-    pending.clear();
+    pending?.finish(new Error("Disconnected"));
     lost?.(state);
-    for (const check of watching) check();
+    checkView?.();
     if (code === 4401) {
       clearTimeout(hangup);
       threads = {};
@@ -411,7 +406,8 @@ export function watchRelay(
 
   function connect(limit: number) {
     if (state === "revoked") return Promise.reject(new Error(state));
-    return (connecting ??= new Promise<void>((resolve, reject) => {
+    if (state === "ready") return Promise.resolve();
+    return new Promise<void>((resolve, reject) => {
       const ws = open(url);
       socket = ws;
       const deadline = setTimeout(() => drop(1006), limit);
@@ -439,21 +435,21 @@ export function watchRelay(
             selected = "";
             state = "ready";
             clearTimeout(deadline);
+            lost = undefined;
           }
           apply(packet.view);
           resolve();
-          for (const check of watching) check();
+          checkView?.();
           announce();
           return;
         }
-        const job = pending.get(packet.id);
-        if (!job) return;
+        if (!pending || packet.id !== pending.id) return;
         lastRoundTrip = Date.now();
-        pending.delete(packet.id);
-        if (typeof packet.error === "string") job.reject(new Rejected(packet.error, packet.code));
-        else job.resolve(packet.value);
+        pending.finish(
+          typeof packet.error === "string" ? new Rejected(packet.error, packet.code) : undefined,
+        );
       };
-    }));
+    });
   }
 
   function apply(view: View) {
@@ -471,21 +467,19 @@ export function watchRelay(
     return new Promise<void>((resolve, reject) => {
       if (!socket || state !== "ready") return reject(new Error("Disconnected"));
       const id = ++next;
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error("No answer"));
-      }, limit);
-      pending.set(id, {
-        resolve() {
-          clearTimeout(timer);
-          resolve();
-        },
-        reject(error) {
-          clearTimeout(timer);
-          reject(error);
-        },
-      });
-      socket.send(JSON.stringify({ id, command }));
+      const timer = setTimeout(() => finish(new Error("No answer")), limit);
+      function finish(error?: Error) {
+        clearTimeout(timer);
+        pending = undefined;
+        if (error) reject(error);
+        else resolve();
+      }
+      pending = { id, finish };
+      try {
+        socket.send(JSON.stringify({ id, command }));
+      } catch {
+        finish(new Error("Disconnected"));
+      }
     });
   }
 
@@ -512,14 +506,13 @@ export function watchRelay(
       const timer = setTimeout(finish, limit);
       function finish() {
         clearTimeout(timer);
-        watching.delete(check);
+        checkView = undefined;
         resolve();
       }
-      function check() {
+      checkView = () => {
         if (state !== "ready" || done()) finish();
-      }
-      watching.add(check);
-      check();
+      };
+      checkView();
     });
   }
 

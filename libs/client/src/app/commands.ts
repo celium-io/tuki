@@ -19,6 +19,19 @@ import type { Action } from "./Palette";
 import { type Side, type useSidePanel, toolIcons } from "./SidePanel";
 import type { InstalledAgent } from "../platform/session";
 
+export function actionList() {
+  const actions: Action[] = [];
+  function add(
+    title: string,
+    icon: Action["icon"],
+    run: Action["run"],
+    options?: Pick<Action, "key" | "disabled" | "danger">,
+  ) {
+    actions.push({ title, icon, run, ...options });
+  }
+  return { actions, add };
+}
+
 interface WorkspaceCommands {
   bindings: import("../platform/keys").Bindings;
   host: Host;
@@ -41,49 +54,41 @@ export function workspaceCommands(workspace: WorkspaceCommands) {
   const { manageHost, terminal } = workspace.host.platform.capabilities;
   const { newActiveThread, newScratch } = chatActions(workspace.host);
   const { features, navigate, setPage } = workspace.navigation;
-  const actions: Action[] = [];
-  function add(title: string, icon: Action["icon"], run: Action["run"], key?: string) {
-    actions.push({ title, icon, run, key });
-  }
+  const { actions, add } = actionList();
+  const { bindings } = workspace;
   if (workspace.showActions) add("Project actions", Play, workspace.showActions);
   actions.push(...workspace.threadActions);
-  add("New thread", SquarePen, newActiveThread, workspace.bindings.newThread);
+  add("New thread", SquarePen, newActiveThread, { key: bindings.newThread });
   add("New thread in No Project", SquarePen, () => newScratch());
   for (const agent of workspace.agents)
     add("New " + agent.name + " thread", SquarePen, () => newScratch(agent.id));
   if (manageHost) {
     add("Manage providers", Settings2, () => setPage("providers"));
     add("New project", FolderPlus, workspace.createProject);
-    add("Open project", FolderPlus, workspace.openProject, workspace.bindings.project);
-    add("New browser tab", Plus, workspace.openTab, workspace.bindings.tab);
-    add("Toggle browser", Globe, () => workspace.toggle("browser"), workspace.bindings.browser);
+    add("Open project", FolderPlus, workspace.openProject, { key: bindings.project });
+    add("New browser tab", Plus, workspace.openTab, { key: bindings.tab });
+    add("Toggle browser", Globe, () => workspace.toggle("browser"), { key: bindings.browser });
   }
-  add("Open file", Files, workspace.openFile, workspace.bindings.open);
-  add("Toggle files", toolIcons.files, () => workspace.toggle("files"), workspace.bindings.files);
+  add("Open file", Files, workspace.openFile, { key: bindings.open });
+  add("Toggle files", toolIcons.files, () => workspace.toggle("files"), { key: bindings.files });
   if (!workspace.scratch)
-    add(
-      "Review changes",
-      toolIcons.changes,
-      () => workspace.toggle("changes"),
-      workspace.bindings.changes,
-    );
+    add("Review changes", toolIcons.changes, () => workspace.toggle("changes"), {
+      key: bindings.changes,
+    });
   if (terminal)
-    add(
-      "Toggle terminal",
-      toolIcons.terminal,
-      workspace.toggleTerminal,
-      workspace.bindings.terminal,
-    );
-  add("Toggle sidebar", toolIcons.sidebar, workspace.toggleSidebar, workspace.bindings.sidebar);
+    add("Toggle terminal", toolIcons.terminal, workspace.toggleTerminal, {
+      key: bindings.terminal,
+    });
+  add("Toggle sidebar", toolIcons.sidebar, workspace.toggleSidebar, { key: bindings.sidebar });
   add("Thread details", toolIcons.details, () => workspace.panel.open("details"));
   if (manageHost) {
     const { update } = workspace.host.preferences.getState();
     add("Light theme", Sun, () => update({ theme: "light" }));
     add("Dark theme", Moon, () => update({ theme: "tuki" }));
     add("System theme", Monitor, () => update({ theme: "system" }));
-    add("Keyboard shortcuts", Keyboard, () => navigate("shortcuts"), workspace.bindings.shortcuts);
-    add("Settings", Settings2, () => setPage("settings"), workspace.bindings.settings);
-    add("Usage", ChartNoAxesCombined, () => setPage("usage"), workspace.bindings.usage);
+    add("Keyboard shortcuts", Keyboard, () => navigate("shortcuts"), { key: bindings.shortcuts });
+    add("Settings", Settings2, () => setPage("settings"), { key: bindings.settings });
+    add("Usage", ChartNoAxesCombined, () => setPage("usage"), { key: bindings.usage });
   }
   for (const { id, title, icon } of features)
     add(id === "contexts" ? "Toggle contexts" : title, icon, () => navigate(id));

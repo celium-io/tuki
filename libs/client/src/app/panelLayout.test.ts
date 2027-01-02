@@ -165,6 +165,20 @@ test("a new page follows the bottom page in either reply order without replacing
   }
 });
 
+test("a pending page can only keep a visible page in the same pane", () => {
+  const opening = { pending: "page:b", previous: "page:a" };
+  const layout = openTab(openTab({ tabs: ["chat"], active: "chat" }, "page:a", "bottom"), "page:b");
+  const visible = (id: string) => id !== opening.pending;
+  const waiting = filterLayout(layout, visible, opening);
+  assert.equal(waiting.bottom?.active, "page:a");
+  assert.equal(waiting.active, "chat");
+  assert.equal(layout.bottom?.active, "page:b");
+  assert.equal(filterLayout(layout, () => true, opening).bottom?.active, "page:b");
+  assert.equal(filterLayout(layout, () => false, opening).bottom?.active, undefined);
+  const moved = moveTab(layout, "page:b", "right");
+  assert.equal(filterLayout(moved, visible, opening).active, undefined);
+});
+
 test("a retained blank draft cannot displace the active page's saved dock", () => {
   const layout = openTab(openTab({ tabs: [] }, "browser"), "page:a");
   assert.deepEqual(desktopLayouts({ a: layout }).a?.tabs, ["browser"]);
