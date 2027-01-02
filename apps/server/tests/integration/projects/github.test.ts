@@ -14,7 +14,7 @@ import {
   thread,
 } from "@tuki/testing/workspace-rpc";
 
-useServer();
+useServer({ github: true });
 
 let folder: string;
 const file = (name: string) => join(folder, name);

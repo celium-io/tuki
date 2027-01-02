@@ -14,7 +14,7 @@ import {
   useServer,
 } from "@tuki/testing/workspace-rpc";
 
-useServer();
+useServer({ github: true });
 let root: string;
 let threadId: string;
 const git = (...args: string[]) =>

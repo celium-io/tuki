@@ -2,29 +2,36 @@ import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { githubPeer, peer } from "@tuki/testing/paths";
-import { test, type ScriptedWorkspace } from "../fixtures/scripted-workspace.ts";
+import { prepareGithubPeer, peer } from "@tuki/testing/paths";
+import { test as base } from "../fixtures/scripted-workspace.ts";
 
 const input = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-function openProject(workspace: ScriptedWorkspace) {
-  execFileSync("git", ["init", "-q", "-b", "main", workspace.dir], { windowsHide: true });
-  execFileSync(
-    "git",
-    ["-C", workspace.dir, "remote", "add", "origin", "git@github.com:example/project.git"],
-    { windowsHide: true },
-  );
-  return workspace.open(peer, {
-    TUKI_TEST_GH_COMMAND: JSON.stringify([process.execPath, githubPeer, workspace.dir]),
-  });
-}
+const test = base.extend<{ desktop: Page }>({
+  desktop: async ({ workspace }, use) => {
+    using github = prepareGithubPeer();
+    execFileSync("git", ["init", "-q", "-b", "main", workspace.dir], { windowsHide: true });
+    execFileSync(
+      "git",
+      ["-C", workspace.dir, "remote", "add", "origin", "git@github.com:example/project.git"],
+      { windowsHide: true },
+    );
+    try {
+      const desktop = await workspace.open(peer, {
+        TUKI_TEST_GH_COMMAND: JSON.stringify([process.execPath, github.path, workspace.dir]),
+      });
+      await use(desktop);
+    } finally {
+      await workspace.close();
+    }
+  },
+});
 
 test("an older open pull request inserts an editable link only after selection", async ({
-  workspace,
+  desktop,
   page: web,
 }) => {
-  const desktop = await openProject(workspace);
   for (const [viewer, other] of [
     [desktop, web],
     [web, desktop],
@@ -53,9 +60,9 @@ test("an older open pull request inserts an editable link only after selection",
 
 test("Enter sends a literal number once while GitHub is still looking it up", async ({
   workspace,
+  desktop,
   page: web,
 }) => {
-  const desktop = await openProject(workspace);
   const hold = join(workspace.dir, "hold-github-read");
   await input(desktop).fill("Review #43");
   await expect(desktop.getByText("No matching open pull requests")).toBeVisible();
@@ -84,10 +91,9 @@ test("Enter sends a literal number once while GitHub is still looking it up", as
 });
 
 test("title search leaves the draft alone until the chosen pull is inserted", async ({
-  workspace,
+  desktop,
   page: web,
 }) => {
-  const desktop = await openProject(workspace);
   for (const [viewer, other] of [
     [desktop, web],
     [web, desktop],
@@ -122,9 +128,9 @@ test("title search leaves the draft alone until the chosen pull is inserted", as
 
 test("changing origin invalidates a recent pull before lookup or selection", async ({
   workspace,
+  desktop,
   page: web,
 }) => {
-  const desktop = await openProject(workspace);
   const setOrigin = (repo: string) =>
     execFileSync(
       "git",
@@ -172,9 +178,9 @@ test("changing origin invalidates a recent pull before lookup or selection", asy
 
 test("a reviewer starts and resolves one discussion without changing a neighbor", async ({
   workspace,
+  desktop,
   page: web,
 }) => {
-  const desktop = await openProject(workspace);
   for (const [page, body] of [
     [desktop, "Can we deduplicate?"],
     [web, "Any performance impact?"],
@@ -248,9 +254,9 @@ test("a reviewer starts and resolves one discussion without changing a neighbor"
 
 test("review replies stay on their discussion even when another starts on the same line", async ({
   workspace,
+  desktop,
   page: web,
 }) => {
-  const desktop = await openProject(workspace);
   for (const [page, answer] of [
     [desktop, "Cached by project."],
     [web, "Updated the test."],
@@ -333,10 +339,9 @@ test("review replies stay on their discussion even when another starts on the sa
 });
 
 test("Actions filters workflow history and opens the latest failed attempt", async ({
-  workspace,
+  desktop,
   page: web,
 }) => {
-  const desktop = await openProject(workspace);
   for (const viewer of [desktop, web]) {
     await button(viewer, "Changes").click();
     await button(viewer, "GitHub").click();
@@ -383,8 +388,10 @@ test("Actions filters workflow history and opens the latest failed attempt", asy
   }
 });
 
-test("refreshing a rejected issue draft keeps the text for review", async ({ workspace }) => {
-  const page = await openProject(workspace);
+test("refreshing a rejected issue draft keeps the text for review", async ({
+  workspace,
+  desktop: page,
+}) => {
   await button(page, "Changes").click();
   await button(page, "GitHub").click();
   await button(page, "Issues").click();
@@ -405,8 +412,7 @@ test("refreshing a rejected issue draft keeps the text for review", async ({ wor
 });
 
 for (const surface of ["desktop", "web"]) {
-  test("issue draft opens unsent in " + surface, async ({ workspace, page: web }) => {
-    const desktop = await openProject(workspace);
+  test("issue draft opens unsent in " + surface, async ({ workspace, desktop, page: web }) => {
     const [page, other] = surface === "desktop" ? [desktop, web] : [web, desktop];
     await input(page).fill("Keep my work");
     await expect(input(other)).toHaveValue("Keep my work");

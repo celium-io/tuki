@@ -1,3 +1,6 @@
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Integration, coverage and Playwright can start in different workspace packages.
@@ -10,6 +13,22 @@ export const promptPeer = join(peersDir, "prompt.ts");
 export const peer = join(peersDir, "agent.ts") as `${string}.ts`;
 export const reviewPeer = join(peersDir, "review.ts");
 export const githubPeer = join(peersDir, "github.ts");
+
+// A single review runs many CLI processes. Strip the types once, keeping each
+// invocation in a fresh process with its own arguments, stdin and exit status.
+export function prepareGithubPeer() {
+  const source = stripTypeScriptTypes(readFileSync(githubPeer, "utf8"));
+  const dir = mkdtempDisposableSync(join(tmpdir(), "tuki-gh-"));
+  const path = join(dir.path, "github.mjs");
+  try {
+    writeFileSync(path, source);
+    return { path, [Symbol.dispose]: () => dir.remove() };
+  } catch (error) {
+    dir.remove();
+    throw error;
+  }
+}
+
 export const serverBinary =
   process.env.TUKI_SERVER_BIN ||
   join(

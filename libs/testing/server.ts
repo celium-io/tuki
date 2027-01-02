@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createInterface } from "node:readline";
-import { githubPeer, peer, serverBinary, peersDir } from "./paths.ts";
+import { githubPeer, peer, prepareGithubPeer, serverBinary, peersDir } from "./paths.ts";
 import { serverEnvironment } from "./server-environment.ts";
 
 import type { ChildProcessByStdio } from "node:child_process";
@@ -56,14 +56,21 @@ export function createRpcProfile(directory = tmpdir()) {
   return { path, remove, [Symbol.dispose]: remove };
 }
 
-export function useServer() {
+let preparedGithub: ReturnType<typeof prepareGithubPeer> | undefined;
+
+export function useServer({ github = false } = {}) {
   before(async () => {
     profile = createRpcProfile();
+    if (github) preparedGithub = prepareGithubPeer();
     await start();
   });
   after(async () => {
-    await stop();
-    profile?.remove();
+    try {
+      await stop();
+    } finally {
+      preparedGithub?.[Symbol.dispose]();
+      profile?.remove();
+    }
   });
 }
 
@@ -105,7 +112,7 @@ async function start({
         TUKI_TEST_SCHEDULER_PASSES: reportSchedulerPasses ? "1" : undefined,
         TUKI_TEST_GH_COMMAND: JSON.stringify([
           process.execPath,
-          githubPeer,
+          preparedGithub?.path ?? githubPeer,
           profile.path,
           ...(githubChecksPass ? ["--checks-pass"] : []),
         ]),

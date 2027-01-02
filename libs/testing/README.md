@@ -16,6 +16,10 @@ Use `connectViewer(socket, handshake)` from `@tuki/testing/workspace-rpc` when a
 
 Use `moon run testing:format-fix` to format the helpers. Run `moon run testing:test testing:typecheck testing:lint testing:format` and the consuming integration suite. The output-free unit suite can [resume](../../DEVELOPMENT.md#resuming-checks). Add each new helper to the consuming Moon tasks and check [CI selection](../../.github/quality/plan.test.ts) before moving or renaming it.
 
+## Scripted GitHub commands
+
+Starting the TypeScript loader for every GitHub CLI call adds up during reviews. In a suite that calls the CLI repeatedly, use `useServer({ github: true })` or keep a [prepared peer](paths.ts) alive with `using` until the host closes. Only the script is reused. Every invocation must still start a process and read the current fixture state. Check the [review journeys](../../e2e/conversations/github-history.spec.ts) with both viewers and the [publishing tests](../../apps/server/tests/integration/projects/publishing.test.ts) across restarts.
+
 ## GitHub watches after restart
 
 The [follow-up test](../../apps/server/tests/integration/projects/publishing.test.ts) used to spend five seconds waiting for the first poll on each of four restarts. Use `restartAfter(0, { pollGithubOnStart: true })` only when the watch and the scripted responses are ready before startup. The debug server starts the first poll immediately and keeps the normal interval afterward. Wait for the saved status or the actual wake message. Keep the [watch restart test](../../apps/server/tests/integration/projects/github.test.ts) on the default schedule.

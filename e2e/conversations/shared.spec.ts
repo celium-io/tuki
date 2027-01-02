@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, readFile, readdir, writeFile } from "node:fs/promis
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { githubPeer, peer, startWeb } from "@tuki/testing/paths";
+import { prepareGithubPeer, peer, startWeb } from "@tuki/testing/paths";
 import { findCommand, workspaceWindow } from "../fixtures/desktop-window.ts";
 import { desktopOptions, openLocalRenderer } from "../fixtures/scripted-workspace.ts";
 type SpeechResult = { transcript: string }[] & { isFinal: boolean };
@@ -386,6 +386,7 @@ async function checkPromptTools(desktop: Page, web: Page, paired: Page) {
 test("Electron and web share a Rust session, survive reconnect and keep history after restart", async () => {
   test.slow();
   const dir = await mkdtemp(join(tmpdir(), "tuki-shared-"));
+  using github = prepareGithubPeer();
   execFileSync("git", ["init", "-q", "-b", "main", dir], { windowsHide: true });
   execFileSync(
     "git",
@@ -396,7 +397,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
   const env: Record<string, string> = {
     ...process.env,
     TUKI_WORKSPACE: dir,
-    TUKI_TEST_GH_COMMAND: JSON.stringify([process.execPath, githubPeer, dir]),
+    TUKI_TEST_GH_COMMAND: JSON.stringify([process.execPath, github.path, dir]),
     TUKI_DATA_DIR: data,
     CLAUDE_CONFIG_DIR: join(data, ".claude"),
     CODEX_HOME: join(data, ".codex"),
@@ -442,11 +443,16 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
       .toBe(false);
   }
   try {
-    await writeFile(join(dir, ".gitignore"), "profile/\n");
-    await writeFile(join(dir, "example.txt"), "a shared file");
-    const link = await start();
+    await Promise.all([
+      writeFile(join(dir, ".gitignore"), "profile/\n"),
+      writeFile(join(dir, "example.txt"), "a shared file"),
+    ]);
     browser = await chromium.launch();
-    const unsigned = await browser.newPage();
+    const [link, unsigned, web] = await Promise.all([
+      start(),
+      browser.newPage(),
+      browser.newPage(),
+    ]);
     await unsigned.goto(link.split("#")[0] + "#prompt=Review%20before%20adding");
     await expect(unsigned.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
     expect(await unsigned.evaluate(() => sessionStorage.getItem("access"))).toBeNull();
@@ -464,7 +470,6 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await expect(prompt(unsigned)).toHaveValue("");
     await unsigned.getByRole("button", { name: "Discard", exact: true }).click();
     await expect(prompt(unsigned)).toHaveValue("");
-    const web = await browser.newPage();
     await web.addInitScript(() => {
       const speech = window as SpeechWindow;
       class SpeechRecognition {
@@ -725,8 +730,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await expect(agent).toHaveAccessibleName(/Codex/);
     await web.close();
     await stop();
-    await start();
-    const fresh = await browser.newPage();
+    const [, fresh] = await Promise.all([start(), browser.newPage()]);
     await openLocalRenderer(fresh, data);
     await expect(fresh.locator("html")).toHaveAttribute("data-theme", "lagoon");
     await fresh.keyboard.press("Control+Comma");
