@@ -1597,7 +1597,11 @@ test("remembered access requires a current confirmed mode and only applies to ne
   await assert.rejects(act(save), /confirmed approval/);
   await act({ type: "confirmApproval", value, revision });
   await t.waitFor(() => assert.equal(mode(threadId), value));
-  await assert.rejects(act(save), /changed/);
+  await assert.rejects(
+    act(save),
+    /changed/,
+    "Saving a default requires the current approval revision",
+  );
   const current = {
     ...save,
     revision: requiredChat(primary, threadId).approvalRevision!,
