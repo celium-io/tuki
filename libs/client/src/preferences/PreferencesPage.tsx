@@ -40,6 +40,7 @@ type Props = {
   beforePageChange?: Ref<(proceed: () => void) => void>;
   onClose: () => void;
   returnTo?: string;
+  onChat?: () => void;
 };
 
 function UsageHistory({ onClose }: Pick<Props, "onClose">) {
@@ -231,6 +232,7 @@ export function PreferencesPage({
   onPage,
   onClose,
   returnTo,
+  onChat,
   project,
   beforePageChange,
 }: Props) {

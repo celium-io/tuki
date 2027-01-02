@@ -944,6 +944,7 @@ function ConnectedWorkspace({
             setPage(undefined);
           }}
           returnTo={view?.title}
+          onChat={showChat}
         />
       )}
       <div
