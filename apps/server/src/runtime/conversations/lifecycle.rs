@@ -240,6 +240,7 @@ impl Thread {
                                             thread.chat.pending_settings = thread.chat.pending_settings.saturating_sub(1);
                                             if key == "mode" { thread.chat.pending_mode = None; }
                                             if thread.chat.initial_change.take().is_some() {
+                                                if !thread.outbox.queue.is_empty() { thread.chat.paused = true; }
                                                 thread.chat.default_error = Some("The agent refused a saved setting. Review it before sending.");
                                                 thread.chat.fields["defaultRevision"] = json!(crate::runtime::uuid());
                                             }

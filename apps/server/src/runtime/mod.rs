@@ -92,9 +92,10 @@ fn merge(target: &mut Value, src: &Value) {
         target.as_object_mut().unwrap().extend(map.clone())
     }
 }
-enum StartupThread {
-    Open(String),
-    Fallback(String),
+struct StartupThread {
+    id: String,
+    open_project: bool,
+    created: bool,
 }
 
 // The last strong reference releases the reservation, including on a failed

@@ -319,6 +319,7 @@ async fn restore(
     let scratch = data.removed_folder(&root)
         || data.is_scratch(&root)
         || (matches!(startup, Startup::Source { .. }) && !explicit_workspace);
+    let created = initial.is_none() || matches!(startup, Startup::Scratch(_));
     let id = match initial {
         Some(id) => id,
         None if scratch => {
@@ -332,11 +333,11 @@ async fn restore(
         }
         None => data.create(store, root, None, json!({})).await?,
     };
-    data.startup_thread = match startup {
-        Startup::Source { connect: false } => None,
-        Startup::Source { connect: true } => Some(StartupThread::Fallback(id)),
-        Startup::OpenProject => Some(StartupThread::Open(id)),
-        Startup::Resume | Startup::Scratch(_) => Some(StartupThread::Fallback(id)),
-    };
+    data.startup_thread =
+        (!matches!(startup, Startup::Source { connect: false })).then_some(StartupThread {
+            id,
+            created,
+            open_project: matches!(startup, Startup::OpenProject),
+        });
     Ok(interrupted)
 }

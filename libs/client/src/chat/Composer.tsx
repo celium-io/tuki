@@ -18,12 +18,10 @@ import {
   MonitorPlay,
   Paperclip,
   FolderOpen,
-  ShieldCheck,
   Square,
   X,
   Archive,
   Link2,
-  TriangleAlert,
 } from "lucide-react";
 import { DictationButton } from "./DictationButton";
 import { useDictation } from "./dictation";
@@ -54,7 +52,6 @@ import { questionDrafts } from "./questionDrafts";
 import { Approval } from "./Approval";
 import { AgentAccount } from "./AgentAccount";
 import { AgentFailure } from "./AgentFailure";
-import { approvalName, isFullAccess } from "./SessionOption";
 import { preview } from "./MessageActions";
 import { usePromptSuggestions } from "./usePromptSuggestions";
 import { usePromptEditor } from "./usePromptEditor";
@@ -79,25 +76,16 @@ function WhiteboardItem({ id, open }: { id: string; open: () => void }) {
   );
 }
 
-function composerApproval(mode: Conversation["options"][number]) {
-  const name = approvalName(mode);
-  return name.trim().toLowerCase() === "manual" ? undefined : name;
-}
-
 function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
   const providerName = useProviderName();
   const host = useHost();
   const { setNextModel } = useChatActions();
   const selected = useChats((s) => s.selected === thread.id);
-  const { model, selectedId, current, next, level, summary, warning, mode } = modelSummary(
-    chat,
-    thread,
-  );
-  const approvals = mode && composerApproval(mode);
+  const { model, selectedId, current, level, summary } = modelSummary(chat, thread);
   const name = providerName(thread.provider);
   return (
-    <small className="phone-model" title={[name, summary, approvals].filter(Boolean).join(" / ")}>
-      <span className="phone-model-name">
+    <small className="phone-model" title={[name, summary].filter(Boolean).join(" / ")}>
+      <label className="phone-model-name">
         {host.platform.capabilities.chooseNextModel &&
         selected &&
         thread.sessionId &&
@@ -121,47 +109,11 @@ function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
             ))}
           </select>
         ) : (
-          <span className="model-label">
-            {current ? (next ? "Next " + current : current) : name}
-          </span>
+          <span className="model-label">{current || name}</span>
         )}
         {current && level && <ModelEffort level={level} />}
-      </span>
-      {approvals && (
-        <span className={warning ? "model-access-warning" : "model-access"}>
-          {warning ? (
-            <TriangleAlert size={13} aria-hidden />
-          ) : (
-            <ShieldCheck size={13} aria-hidden />
-          )}
-          <span className="model-label">{approvals}</span>
-        </span>
-      )}
+      </label>
     </small>
-  );
-}
-
-/** The agent's confirmed approval mode, where people look before they send. */
-function ApprovalMode({ chat, open }: { chat: Conversation; open: () => void }) {
-  const mode = chat.options.find((o) => o.id === "mode");
-  const name = mode && composerApproval(mode);
-  if (!mode || !name) return null;
-  const title = "Approvals: " + name;
-  return (
-    <button
-      type="button"
-      className={
-        isFullAccess(mode.value)
-          ? "text-action approval-mode full-access"
-          : "text-action approval-mode"
-      }
-      title={title}
-      aria-label={title}
-      onClick={open}
-    >
-      <ShieldCheck size={13} aria-hidden />
-      <span>{name}</span>
-    </button>
   );
 }
 
@@ -1245,7 +1197,6 @@ export function Composer({
               </Menu.Portal>
             </Menu.Root>
             <div className="spacer" />
-            {configureAgents && <ApprovalMode chat={chat} open={() => pickerVisibility[1](true)} />}
             {capabilities.previewHtml &&
               /^\s*<(?:!doctype|html|body|svg|div|style|script)\b/i.test(draft) && (
                 <button

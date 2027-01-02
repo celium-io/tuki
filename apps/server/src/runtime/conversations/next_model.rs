@@ -20,9 +20,10 @@ pub(in crate::runtime) fn available<'a>(
 
 impl Thread {
     pub(super) fn has_initial_options(&self) -> bool {
-        ["initialEffort", "initialMode"]
-            .iter()
-            .any(|k| self.meta.fields[*k].is_string())
+        (self.chat.configured && self.chat.auto_access.is_some())
+            || ["initialEffort", "initialMode"]
+                .iter()
+                .any(|k| self.meta.fields[*k].is_string())
     }
 
     pub(in crate::runtime) fn checking_defaults(&self) -> bool {
@@ -66,11 +67,25 @@ impl Thread {
                 "Saved approval mode unavailable. Review approvals before sending.",
             ),
         ] {
-            let Some(wanted) = self.meta.fields[field].as_str() else {
+            let fallback = self.chat.auto_access.filter(|_| field == "initialMode");
+            let Some(wanted) = self.meta.fields[field].as_str().or(fallback) else {
                 continue;
             };
-            let option = available(&self.chat.options, matches, wanted);
+            let option = available(&self.chat.options, matches, wanted).filter(|option| {
+                field != "initialMode"
+                    || crate::runtime::preferences::auto_access(&self.meta.provider) != Some(wanted)
+                    || crate::runtime::preferences::offers_auto(option, wanted)
+            });
             if option.is_some_and(|o| o.value == wanted) {
+                continue;
+            }
+            // Only an unrequested fallback may be absent. A saved choice or
+            // a mode withdrawn after the request still needs review.
+            if fallback.is_some()
+                && option.is_none()
+                && self.chat.initial_change.as_deref() != Some(field)
+                && self.chat.default_error.is_none()
+            {
                 continue;
             }
             if self.chat.defaults_ready
@@ -83,6 +98,7 @@ impl Thread {
             }
             if field == "initialMode"
                 && !crate::agent::is_review_mode(wanted)
+                && fallback != Some(wanted)
                 && self.chat.access_default.is_none()
             {
                 self.chat.default_error =
@@ -102,6 +118,7 @@ impl Thread {
         }
         self.chat.initial_change = None;
         self.chat.access_default = None;
+        self.chat.auto_access = None;
         self.chat.defaults_ready = true;
         self.chat.default_error = None;
     }

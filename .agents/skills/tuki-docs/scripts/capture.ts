@@ -495,7 +495,7 @@ const fixtures: Record<string, Fixture> = {
     story: "workspace-client--session-controls",
     crop: ".composer, .popup",
     width: 580,
-    prepare: (page) => page.getByRole("combobox").press("Home"),
+    prepare: (page) => page.getByPlaceholder("Search models").press("Home"),
   },
   "model-scores": {
     story: "workspace-client--coding-scores",
@@ -620,6 +620,16 @@ const fixtures: Record<string, Fixture> = {
     width: 850,
     height: 820,
     margin: 12,
+  },
+  "thread-settings": {
+    story: "preferences-settings--project-override",
+    crop: '[data-setting="model"]',
+    width: 960,
+    height: 850,
+    margin: 0,
+    async prepare(page) {
+      await page.getByLabel("Apply to", { exact: true }).selectOption("");
+    },
   },
   settings: {
     story: "preferences-settings--project-override",

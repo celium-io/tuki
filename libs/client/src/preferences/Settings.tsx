@@ -14,6 +14,7 @@ import { zoomSteps } from "../platform/zoom";
 import { useState, useEffect, useSyncExternalStore } from "react";
 import { usePreferences } from "./store";
 import { ProjectSettings } from "./ProjectSettings";
+import { AccountAccessDefaults } from "./AccessDefault";
 import { DefaultModel } from "./DefaultModel";
 import type { SettingsPage } from "./settingsPages";
 import { useChats } from "../chat/state";
@@ -378,6 +379,7 @@ export function Settings({
       return (
         <>
           <DefaultModel />
+          {host.platform?.capabilities.configureAgents && <AccountAccessDefaults />}
           <section className="prefs-section" data-setting="threads">
             <h2>Recovery</h2>
             <div className="prefs-field">

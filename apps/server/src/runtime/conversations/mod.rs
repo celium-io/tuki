@@ -179,6 +179,9 @@ pub(super) struct ConversationState {
     // Only the first connection of a new, locally created main draft can use this consent.
     #[serde(skip)]
     pub(in crate::runtime) access_default: Option<String>,
+    // A first-connection preference, never persisted or restored on resume.
+    #[serde(skip)]
+    pub(in crate::runtime) auto_access: Option<&'static str>,
     #[serde(rename = "defaultError", skip_serializing_if = "Option::is_none")]
     pub(super) default_error: Option<&'static str>,
     #[serde(rename = "pendingModel", skip_serializing_if = "Option::is_none")]
@@ -244,6 +247,7 @@ impl ConversationState {
             initial_change: None,
             defaults_ready: false,
             access_default: None,
+            auto_access: None,
             default_error: None,
             pending_model: None,
             selected_model: false,
@@ -666,6 +670,7 @@ impl Thread {
                 self.meta.fields["initialModel"] = json!(value);
             } else if config_id == "mode" {
                 self.chat.access_default = None;
+                self.chat.auto_access = None;
                 self.meta.fields["initialMode"] = json!(value);
             } else if next_model::effort(&config_id) {
                 self.meta.fields["initialEffort"] = json!(value);
@@ -756,6 +761,10 @@ impl Thread {
         if self.composer.is_none() || !next.fields["setup"].is_null() {
             self.save_snapshot(store, json!(next), None, None, None, None)
                 .await?;
+        }
+        if self.meta.provider != next.provider || !next.fields["setup"].is_null() {
+            self.chat.auto_access = None;
+            self.chat.access_default = None;
         }
         self.meta = next;
         if self.live.is_some() {

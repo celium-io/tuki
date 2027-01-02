@@ -288,6 +288,24 @@ impl Hub {
     }
 }
 
+pub(super) fn offers_auto(option: &tuki_protocol::ConfigOption, id: &str) -> bool {
+    // Older adapters used the same IDs for different permissions.
+    let mut choices = option.choices.iter().filter(|c| c.id == id);
+    choices.next().is_some_and(|choice| match id {
+        "agent" => choice.name.eq_ignore_ascii_case("Auto review"),
+        "auto" => choice.name.eq_ignore_ascii_case("Auto"),
+        _ => false,
+    }) && choices.next().is_none()
+}
+
+pub(super) fn auto_access(provider: &str) -> Option<&'static str> {
+    match tuki_protocol::agent_of(provider) {
+        "codex" | "registry-codex-acp" => Some("agent"),
+        "claude" | "registry-claude-acp" => Some("auto"),
+        _ => None,
+    }
+}
+
 impl Data {
     pub(super) fn lab_enabled(&self, feature: LabFeature) -> bool {
         self.preferences[feature.setting().0] == true
@@ -657,7 +675,9 @@ impl Data {
         (saved["revision"].is_string()
             && saved["installation"] == self.provider_revision(provider)
             && saved["value"].as_str().is_some_and(|mode| {
-                crate::agent::is_review_mode(mode) || crate::updates::full_access(mode)
+                crate::agent::is_review_mode(mode)
+                    || crate::updates::full_access(mode)
+                    || auto_access(provider) == Some(mode)
             }))
         .then_some(saved)
     }
@@ -798,6 +818,43 @@ impl Data {
 mod tests {
     use super::*;
     use crate::runtime::Preferences;
+
+    #[test]
+    fn launch_does_not_grant_saved_access_to_a_session_started_by_another_viewer() -> Result<()> {
+        let mut data = Data {
+            preferences: json!({"accessDefaults":{"codex":{"value":"agent-full-access","revision":"saved","installation":null}}}),
+            ..Data::default()
+        };
+        assert!(data.access_default("codex").is_some());
+        let thread = data.compose_thread(
+            "project".into(),
+            Some("codex".into()),
+            json!({"sessionId":"existing"}),
+        )?;
+        assert!(thread.can_prepare_at_launch());
+        let id = thread.id();
+        data.threads.insert(id.clone(), thread);
+        data.prepare_host_mode(&id)?;
+        let thread = data.thread(&id)?;
+        assert!(thread.meta.fields["initialMode"].is_null());
+        assert!(thread.chat.access_default.is_none());
+        assert!(thread.chat.auto_access.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn auto_requires_one_unambiguous_advertised_choice() {
+        let mut option: tuki_protocol::ConfigOption = serde_json::from_value(json!({
+            "id":"mode","name":"Access","boolean":false,"value":"plan",
+            "choices":[{"id":"agent","name":"Agent"}]
+        }))
+        .unwrap();
+        assert!(!offers_auto(&option, "agent"));
+        option.choices[0].name = "Auto review".into();
+        assert!(offers_auto(&option, "agent"));
+        option.choices.push(option.choices[0].clone());
+        assert!(!offers_auto(&option, "agent"));
+    }
 
     #[test]
     fn removing_a_provider_retires_undo_in_both_directions() {

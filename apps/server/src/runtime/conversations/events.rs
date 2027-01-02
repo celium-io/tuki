@@ -418,7 +418,11 @@ impl Thread {
                 {
                     self.chat.pending_mode = None;
                 }
+                let waiting_for_access = self.chat.auto_access.is_some();
                 self.apply_initial_options(confirmed_config.as_deref());
+                if waiting_for_access && self.chat.auto_access.is_none() {
+                    self.drain_queue(true)?;
+                }
                 if self.chat.default_error.is_some() {
                     self.chat.fields["defaultRevision"] = json!(uuid());
                 }

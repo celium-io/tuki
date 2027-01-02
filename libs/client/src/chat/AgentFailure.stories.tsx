@@ -269,13 +269,13 @@ export const ApprovalModeChanged = meta.story({
   render: () => <CurrentConversation />,
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByText(/Approvals changed from Accept Edits/)).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Approvals: Default" }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Select model/ }));
     await expect(
-      await within(document.body).findByRole("button", { name: "Accept Edits" }),
-    ).toBeVisible();
+      await within(document.body).findByRole("combobox", { name: "Access" }),
+    ).toHaveDisplayValue("Default");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(document.querySelector("[role=dialog]")).toBeNull());
-    await expect(canvas.getByRole("button", { name: "Approvals: Default" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /^Select model/ })).toBeVisible();
   },
 });
 
@@ -287,14 +287,16 @@ export const PhoneApprovalMode = meta.story({
   },
   render: () => <PhoneConversation />,
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText("Accept Edits")).toBeVisible();
+    await waitFor(() => expect(document.querySelector(".phone-model")).toBeVisible());
+    await expect(canvas.queryByText("Accept Edits")).toBeNull();
     await expect(canvas.queryByRole("button", { name: /^Approvals/ })).toBeNull();
     show({}, { ...chat, options: [...chat.options, mode("manual")] });
     await waitFor(() => expect(canvas.queryByText("Accept Edits")).toBeNull());
     await expect(canvas.queryByText(/^manual$/i)).toBeNull();
     await expect(canvas.queryByTitle(/manual/i)).toBeNull();
     show({}, { ...chat, options: [...chat.options, mode("acceptEdits")] });
-    await expect(await canvas.findByText("Accept Edits")).toBeVisible();
+    await waitFor(() => expect(document.querySelector(".phone-model")).toBeVisible());
+    await expect(canvas.queryByText("Accept Edits")).toBeNull();
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 });
