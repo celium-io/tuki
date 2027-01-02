@@ -1285,7 +1285,8 @@ function ConnectedWorkspace({
       {(palette === "commands" || (inlineTarget && !palette)) && (
         <Palette
           inline={palette ? null : inlineTarget}
-          onExpand={() => setPalette("commands")}
+          onExpand={showCommands}
+          expandKey={bindings.search}
           onDismiss={() => {
             if (inlineTarget && palette) {
               setPalette(undefined);

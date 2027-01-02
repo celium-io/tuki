@@ -55,6 +55,52 @@ test("sidebar shortcuts match project icons and only the toggle shows a faster h
   await desktop.clock.resume();
 });
 
+test("Open full search follows the configured search shortcut", async ({ workspace }) => {
+  const desktop = await workspace.open(peer);
+  const search = desktop.getByRole("button", { name: "Search", exact: true });
+  const expand = desktop.getByRole("button", { name: "Open full search", exact: true });
+  const hint = desktop.getByRole("tooltip");
+  const dialog = desktop.getByRole("dialog", { name: "Commands and threads" });
+  const mac = process.platform === "darwin";
+  await search.click();
+  await expand.hover();
+  await expect(hint).toHaveText("Open full search · " + (mac ? "⌘K" : "Ctrl K"));
+  await desktop.getByRole("button", { name: "Close search" }).click();
+
+  await desktop.keyboard.press("Control+Slash");
+  const change = desktop.getByRole("button", { name: /Change Search threads/ });
+  await change.click();
+  const record = desktop.getByLabel("Record shortcut");
+  await record.press("Control+Shift+KeyK");
+  await record.press("Enter");
+  await expect(change).toHaveText(mac ? "⇧⌘K" : "Ctrl+Shift+K");
+  await desktop.getByRole("button", { name: "Close settings" }).click();
+  await search.click();
+  const input = desktop.getByRole("combobox", { name: "Commands and threads" });
+  await input.fill("Observatory");
+  await expand.hover();
+  await expect(hint).toHaveText("Open full search · " + (mac ? "⇧⌘K" : "Ctrl Shift K"));
+  await expect(expand).toHaveAttribute(
+    "aria-keyshortcuts",
+    mac ? "Meta+Shift+K" : "Control+Shift+K",
+  );
+  await input.press("ControlOrMeta+Shift+KeyK");
+  await expect(dialog.getByRole("combobox")).toHaveValue("Observatory");
+  await desktop.keyboard.press("Escape");
+  await desktop.getByRole("button", { name: "Close search" }).click();
+
+  await desktop.keyboard.press("Control+Slash");
+  await desktop.getByRole("button", { name: /^Unassign Search threads/ }).click();
+  await expect(change).toHaveText("Unassigned");
+  await desktop.getByRole("button", { name: "Close settings" }).click();
+  await search.click();
+  await expand.hover();
+  await expect(hint).toHaveText("Open full search");
+  await expect(expand).not.toHaveAttribute("aria-keyshortcuts");
+  await expand.click();
+  await expect(dialog.getByRole("combobox")).toBeFocused();
+});
+
 test("only a full action name can take keyboard selection from matching threads", async ({
   workspace,
 }) => {
@@ -216,9 +262,17 @@ test("touch search and overflow keep actions reachable at the available width", 
   await expect(page.getByRole("menuitem", { name: "Contexts" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(actions.getByRole("button", { name: "Home" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(buttons.last()).toBeFocused();
   const boxes = await buttons.evaluateAll((items) =>
     items.map((item) => item.getBoundingClientRect().toJSON()),
   );
+  await expect(buttons.nth(-2)).toHaveAccessibleName("Home");
+  expect(boxes[0].x).toBe(8);
+  expect(boxes.at(-1)!.right).toBe(252);
+  for (let i = 2; i < boxes.length; i++) expect(boxes[i].x).toBe(boxes[i - 1].right);
   for (const box of boxes) {
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.top).toBe(boxes[0].top);

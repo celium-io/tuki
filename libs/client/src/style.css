@@ -477,7 +477,6 @@ kbd {
 .shortcuts {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   margin: 4px 8px;
   flex: none;
 }
@@ -490,6 +489,7 @@ kbd {
   justify-content: center;
 }
 .shortcuts button:first-child {
+  margin-inline-end: auto;
   color: var(--fg);
 }
 .shortcuts button:last-child svg {

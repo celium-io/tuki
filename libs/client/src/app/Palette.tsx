@@ -1,7 +1,7 @@
 import { runLabel, scheduleRows, type ScheduleRow } from "../model/automationHistory";
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import type { MessageMatch, SearchScope } from "@tuki/protocol";
-import { menuKeys } from "../platform/keys";
+import { ariaKeys, menuKeys } from "../platform/keys";
 import { ShortcutLabel } from "../ShortcutLabel";
 import { MessageSearch } from "./MessageSearch";
 import { hasDraft, hasWork, threadUpdated } from "../model/model";
@@ -49,11 +49,13 @@ export function Palette({
   onNavigate,
   inline,
   onExpand,
+  expandKey,
   onDismiss = close,
   onMessage,
 }: {
   inline?: HTMLElement | null;
   onExpand?: () => void;
+  expandKey?: string;
   onDismiss?: () => void;
   onMessage?: (match: MessageMatch) => void;
   actions: Action[];
@@ -270,7 +272,17 @@ export function Palette({
               }}
             />
           )}
-          {onExpand && <IconButton icon={Maximize2} title="Open full search" run={onExpand} />}
+          {onExpand && (
+            <button
+              className="icon"
+              aria-label="Open full search"
+              aria-keyshortcuts={expandKey ? ariaKeys(expandKey) : undefined}
+              data-tooltip={expandKey ? "Open full search · " + menuKeys(expandKey) : undefined}
+              onClick={onExpand}
+            >
+              <Maximize2 />
+            </button>
+          )}
         </div>
         {canSearch && (
           <div className="sidebar-modes">
