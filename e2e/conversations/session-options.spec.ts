@@ -11,8 +11,12 @@ test("opening the app connects once and a confirmed account default survives res
 }) => {
   const options = { TUKI_TEST_PREVIEW: "v1-catalog", TUKI_AUTO_CONNECT: "1" };
   const picker = (p: Page) => p.getByRole("button", { name: /^Select model,/ });
-  const full = (p: Page) =>
-    p.getByRole("group", { name: "Approvals" }).getByRole("button", { name: "Full access" });
+  const access = (p: Page) => p.getByRole("combobox", { name: "Access", exact: true });
+  async function settings(p: Page) {
+    await p.keyboard.press("Escape");
+    await p.getByRole("button", { name: "Settings", exact: true }).click();
+    await p.getByRole("button", { name: "Threads", exact: true }).click();
+  }
   const requests = async () =>
     (await readFile(join(workspace.dir, "requests.jsonl"), "utf8"))
       .trim()
@@ -21,19 +25,28 @@ test("opening the app connects once and a confirmed account default survives res
   const first = await workspace.open("session-options.ts", options);
   await expect(picker(first)).toHaveAccessibleName(/Basic/);
   await picker(first).click();
-  await full(first).click();
+  await expect(first.getByRole("button", { name: "Set as default" })).toHaveCount(0);
+  await access(first).selectOption({ label: "Full access" });
+  await first.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(access(first)).toBeFocused();
+  await access(first).selectOption({ label: "Full access" });
   await first.getByRole("button", { name: "Allow full access" }).click();
-  await expect(full(first)).toHaveAttribute("aria-pressed", "true");
-  await first.getByRole("button", { name: "Set as default" }).click();
+  await expect(access(first)).toHaveValue("bypassPermissions");
+  await settings(first);
+  const save = first.getByRole("button", { name: "Set as default" });
+  await save.click();
+  await first.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(save).toBeFocused();
+  await save.click();
   await first.getByRole("button", { name: "Save default" }).click();
-  await expect(first.getByRole("button", { name: "Clear default" })).toBeVisible();
+  await expect(first.getByRole("button", { name: /^Clear default for Claude Code/ })).toBeVisible();
   await expect(picker(page)).toHaveAccessibleName(/Full access/);
   expect((await requests()).filter((x) => x === "session/new")).toHaveLength(1);
   await workspace.close();
   const second = await workspace.open("session-options.ts", options);
   await expect(picker(second)).toHaveAccessibleName(/Basic/);
   await picker(second).click();
-  await expect(full(second)).toHaveAttribute("aria-pressed", "false");
+  await expect(access(second)).toHaveValue("plan");
   await second.keyboard.press("Escape");
   await second
     .getByRole("button", { name: /^New thread in (?!No Project)/ })
@@ -41,10 +54,13 @@ test("opening the app connects once and a confirmed account default survives res
     .click();
   await expect(picker(second)).toHaveAccessibleName(/Full access/);
   await picker(second).click();
-  await expect(full(second)).toHaveAttribute("aria-pressed", "true");
-  await second.getByRole("button", { name: "Clear default" }).click();
+  await expect(access(second)).toHaveValue("bypassPermissions");
+  await settings(second);
+  await second.getByRole("button", { name: /^Clear default for Claude Code/ }).click();
   await expect(second.getByRole("button", { name: "Set as default" })).toBeVisible();
-  await expect(full(second)).toHaveAttribute("aria-pressed", "true");
+  await second.keyboard.press("Escape");
+  await picker(second).click();
+  await expect(access(second)).toHaveValue("bypassPermissions");
   await second.keyboard.press("Escape");
   await second
     .getByRole("button", { name: /^New thread in (?!No Project)/ })
@@ -52,8 +68,48 @@ test("opening the app connects once and a confirmed account default survives res
     .click();
   await expect(picker(second)).toHaveAccessibleName(/Basic/);
   await picker(second).click();
-  await expect(full(second)).toHaveAttribute("aria-pressed", "false");
+  await expect(access(second)).toHaveValue("plan");
   expect(await requests()).not.toContain("session/prompt");
+});
+
+test("new local Claude threads request Auto without changing effort or sending", async ({
+  workspace,
+}) => {
+  const options = { TUKI_TEST_PREVIEW: "v1-live-automatic", TUKI_AUTO_CONNECT: "1" };
+  const first = await workspace.open("session-options.ts", options);
+  await first.getByRole("button", { name: /^Select model, Claude Code, Basic/ }).click();
+  await expect(first.getByRole("combobox", { name: "Access", exact: true })).toHaveValue("auto");
+  await workspace.close();
+  const page = await workspace.open("session-options.ts", options);
+  await page.getByRole("button", { name: /^Select model, Claude Code, Basic/ }).click();
+  await expect(page.getByRole("combobox", { name: "Access", exact: true })).toHaveValue("plan");
+  await page.keyboard.press("Escape");
+  await page
+    .getByRole("button", { name: /^New thread in (?!No Project)/ })
+    .first()
+    .click();
+  const trigger = page.getByRole("button", { name: /^Select model, Claude Code, Basic/ });
+  await trigger.press("Enter");
+  const access = page.getByRole("combobox", { name: "Access", exact: true });
+  await expect(access).toHaveValue("auto");
+  await expect(page.getByRole("button", { name: "Set as default" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeFocused();
+  await expect(trigger).toHaveText("Basic");
+  await expect(trigger.locator("img,svg,.agent-icon")).toHaveCount(0);
+  const trace = (await readFile(join(workspace.dir, "requests.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map((row) => JSON.parse(row));
+  expect(
+    trace
+      .filter((row) => row.method === "session/set_config_option")
+      .map((row) => [row.params.configId, row.params.value]),
+  ).toEqual([
+    ["mode", "auto"],
+    ["mode", "auto"],
+  ]);
+  expect(trace.some((row) => row.method === "session/prompt")).toBe(false);
 });
 
 test("launch restores a saved session without inventing access choices or sending again", async ({
@@ -70,9 +126,9 @@ test("launch restores a saved session without inventing access choices or sendin
   const restored = await workspace.open("agent.ts", options);
   await restored.getByRole("button", { name: /^Select model,/ }).click();
   const menu = restored.getByRole("dialog", { name: "Select model" });
-  await expect(menu.getByText("Approvals unavailable for this session")).toBeVisible();
+  await expect(menu.getByText("Access unavailable for this session")).toBeVisible();
   await expect(menu.getByRole("button", { name: "Set as default" })).toHaveCount(0);
-  await expect(menu.getByRole("group", { name: "Approvals" })).toHaveCount(0);
+  await expect(menu.getByRole("combobox", { name: "Access" })).toHaveCount(0);
   await expect(restored.locator(".message.user")).toHaveCount(1);
 });
 
@@ -532,7 +588,7 @@ for (const version of ["v1", "v2"]) {
         await expect(retired).toHaveAttribute("aria-busy", "true");
         await expect(retired).toContainText("Applying");
         await expect(menu.getByRole("button", { name: "High" })).toBeDisabled();
-        await expect(menu.getByRole("group", { name: "Approvals" })).toHaveCount(0);
+        await expect(menu.getByRole("combobox", { name: "Access" })).toHaveCount(0);
         if (version === "v1") await menu.getByRole("button", { name: "Done" }).click();
         else await editor.keyboard.press("Escape");
         await expect(menu).toHaveCount(0);
@@ -677,8 +733,7 @@ for (const version of ["v1", "v2"]) {
       await web.setViewportSize({ width: 320, height: 780 });
       const [editor, observer] = version === "v1" ? [desktop, web] : [web, desktop];
       const picker = (page: Page) => page.getByRole("button", { name: /^Select model,/ });
-      const mode = (page: Page, name: string) =>
-        page.getByRole("group", { name: "Approvals" }).getByRole("button", { name, exact: true });
+      const mode = (page: Page) => page.getByRole("combobox", { name: "Access", exact: true });
       const effort = (page: Page, name: string) =>
         page.getByRole("group", { name: "Effort" }).getByRole("button", { name, exact: true });
       const catalogs = await Promise.all([editor, observer].map(holdCatalog));
@@ -702,7 +757,7 @@ for (const version of ["v1", "v2"]) {
       await expect(editor.getByRole("option", { name: /Basic.*Codex/ })).toBeVisible();
       await expect(editor.getByRole("option", { name: /Start session$/ })).toHaveCount(0);
       await expect(effort(editor, "High")).toBeDisabled();
-      await expect(editor.getByRole("group", { name: "Approvals" })).toHaveCount(0);
+      await expect(editor.getByRole("combobox", { name: "Access" })).toHaveCount(0);
       await expect(picker(observer)).toHaveAccessibleName("Select model, Claude Code");
       await editor.getByRole("option", { name: /Basic.*Claude Code/ }).click();
       await expect(effort(editor, "High")).toBeEnabled();
@@ -737,7 +792,7 @@ for (const version of ["v1", "v2"]) {
         const choices = modelChoices(viewer);
         await filter(viewer);
         await expect(choices.locator(".agent-icon")).toHaveCount(4);
-        await expect(picker(viewer).locator(".agent-icon")).toBeVisible();
+        await expect(picker(viewer).locator(".agent-icon, svg, img")).toHaveCount(0);
         try {
           await expect(choices).toHaveText(["Basic", "Plus", "Meadow 7.2", "Iris 5.6"]);
         } finally {
@@ -752,7 +807,7 @@ for (const version of ["v1", "v2"]) {
         await expect(effort(viewer, "Low")).toHaveAttribute("aria-pressed", "true");
         await expect(effort(viewer, "High")).toHaveAttribute("aria-pressed", "false");
         const footer = menu.locator(".model-footer");
-        for (const label of ["Approvals", "Speed"]) {
+        for (const label of ["Access", "Speed"]) {
           const lines = await footer.getByText(label, { exact: true }).evaluate((el) => {
             const range = document.createRange();
             range.selectNodeContents(el);
@@ -764,9 +819,11 @@ for (const version of ["v1", "v2"]) {
           "aria-pressed",
           "true",
         );
-        await expect(mode(viewer, "Plan")).toHaveAttribute("aria-pressed", "true");
-        await expect(mode(viewer, "Full access")).toHaveAttribute("aria-pressed", "false");
-        await expect(footer.locator("select")).toHaveCount(0);
+        await expect(mode(viewer).locator("option:checked")).toHaveText("Plan");
+        await expect(
+          mode(viewer).getByRole("option", { name: "Full access", selected: false }),
+        ).toHaveCount(1);
+        await expect(footer.locator("select")).toHaveCount(1);
         expect(await menu.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
         const list = await models.boundingBox();
         const high = await effort(viewer, "High").boundingBox();
@@ -792,14 +849,14 @@ for (const version of ["v1", "v2"]) {
       }
       if (editor === web) await effort(editor, "High").press("Enter");
       else await effort(editor, "High").click();
-      await expect(mode(observer, "Plan")).toHaveAttribute("aria-pressed", "true");
-      await mode(editor, "Project review").click();
+      await expect(mode(observer).locator("option:checked")).toHaveText("Plan");
+      await mode(editor).selectOption({ label: "Project review" });
       await editor.getByRole("button", { name: "Cancel", exact: true }).click();
-      await expect(mode(editor, "Plan")).toHaveAttribute("aria-pressed", "true");
-      await mode(editor, "Project review").click();
+      await expect(mode(editor).locator("option:checked")).toHaveText("Plan");
+      await mode(editor).selectOption({ label: "Project review" });
       await editor.getByRole("button", { name: "Change approvals", exact: true }).click();
       for (const viewer of [editor, observer]) {
-        await expect(mode(viewer, "Project review")).toHaveAttribute("aria-pressed", "true");
+        await expect(mode(viewer).locator("option:checked")).toHaveText("Project review");
         // The confirmed mode follows the effort write on the same adapter.
         expect(await effort(viewer, "High").getAttribute("aria-pressed")).toBe("true");
         await expect(effort(viewer, "Low")).toHaveAttribute("aria-pressed", "false");
@@ -963,9 +1020,7 @@ for (const version of ["v1", "v2"]) {
       // A waiting message must not block a model choice or lose the pending fork.
       if (type === "forkAt") await basic.click();
       else await starter.getByRole("option", { name: /Start session$/ }).click();
-      await expect(
-        starter.getByRole("group", { name: "Approvals" }).getByRole("button", { name: "Plan" }),
-      ).toHaveAttribute("aria-pressed", "true");
+      await expect(starter.getByRole("combobox", { name: "Access" })).toHaveValue("plan");
       await starter.keyboard.press("Escape");
       if (type === "forkAt") {
         await expect(starter.getByRole("button", { name: "Resume queue" })).toBeEnabled();
@@ -1075,9 +1130,7 @@ for (const version of ["v1", "v2"]) {
           "Select model, Claude Code, Plus",
         );
         await viewer.getByRole("button", { name: /^Select model,/ }).click();
-        await expect(
-          viewer.getByRole("group", { name: "Approvals" }).getByRole("button", { name: "Plan" }),
-        ).toHaveAttribute("aria-pressed", "true");
+        await expect(viewer.getByRole("combobox", { name: "Access" })).toHaveValue("plan");
         await expect(
           viewer.getByRole("group", { name: "Speed" }).getByRole("button", { name: "Fast" }),
         ).toHaveAttribute("aria-pressed", "true");

@@ -68,11 +68,14 @@ export interface BrowserBounds {
   height: number;
 }
 
+export const maxWebUrlLength = 16_384;
+
 /** Reject credentials and any scheme that could invoke the OS or read local files. */
 export function webUrl(input: string): string | null {
-  if (input.length > 16_384 || !/^https?:\/\//i.test(input)) return null;
+  if (input.length > maxWebUrlLength || !/^https?:\/\//i.test(input)) return null;
   const url = URL.parse(input);
-  if (!url || url.username || url.password) return null;
+  // The encoded address must still pass validation when reopened from storage.
+  if (!url || url.username || url.password || url.href.length > maxWebUrlLength) return null;
   return url.href;
 }
 
@@ -89,7 +92,7 @@ export function projectUrl(input: string): string | null {
 /** Only the user's address bar accepts shorthand, including bare localhost ports. */
 export function addressUrl(input: string, completion?: "com"): string | null {
   const value = input.trim();
-  if (!value || value.length > 16_384 || value.includes("\\") || /[\r\n\t]/.test(value))
+  if (!value || value.length > maxWebUrlLength || value.includes("\\") || /[\r\n\t]/.test(value))
     return null;
   if (/^\d+$/.test(value)) {
     const port = Number(value);

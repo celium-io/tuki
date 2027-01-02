@@ -286,6 +286,12 @@ export const AskInSideChat = meta.story({
     await expect(editor).toHaveFocus();
     await expect(canvas.queryByRole("button", { name: "Open side chat" })).toBeNull();
     await expect(editor).toHaveValue("> Ready for review.\n\n");
+    const parentModel = canvas.getByRole("button", { name: "Select model, Codex, Meadow 7.2" });
+    const sideModel = canvas.getByRole("button", { name: "Select model, Codex" });
+    await expect(parentModel).toHaveTextContent(/^Meadow 7\.2$/);
+    await expect(sideModel).toHaveTextContent(/^Select model$/);
+    await expect(parentModel.closest(".composer")).toContainElement(main);
+    await expect(sideModel.closest(".composer")).toContainElement(editor);
     await expect(open).toHaveBeenCalledWith({ type: "watchThread", threadId: sideThread.id });
     await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue("Keep my draft");
     await expect(canvas.getByRole("button", { name: "Add to chat" })).toBeDisabled();

@@ -1,3 +1,4 @@
+import { useNativePage } from "./useNativePage";
 import { recoverable } from "../host/recovery";
 import { useStreamPage } from "./useStreamPage";
 import { useFitWidth } from "./useFitWidth";
@@ -99,35 +100,7 @@ function NativePage({
   layouts: Set<Promise<void>>;
   onError: (error: unknown) => void;
 }) {
-  const slot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = slot.current!;
-    function measure() {
-      const { x, y, width, height } = element.getBoundingClientRect();
-      const layout = localHost.platform.browser
-        .layout?.(id, width && height ? { x, y, width, height, zoom } : null)
-        .catch(onError);
-      if (layout) {
-        layouts.add(layout);
-        void layout.then(() => layouts.delete(layout));
-      }
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    observer.observe(element.parentElement!);
-    window.addEventListener("resize", measure);
-    measure();
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [id, zoom, layouts, onError]);
-  useLayoutEffect(
-    () => () => {
-      void localHost.platform.browser.layout?.(id, null).catch(onError);
-    },
-    [id, onError],
-  );
+  const slot = useNativePage(id, localHost.platform.browser.layout, onError, zoom, layouts);
   return <div className="bp-frame" ref={slot} />;
 }
 

@@ -397,23 +397,6 @@
   overflow: auto;
   flex-wrap: nowrap;
 }
-/* Native child views sit above the renderer. A collapsed slot tells the host
-   to hide only that view, keeping browser tools and drafts mounted. */
-body:has(
-    dialog[open],
-    .dialog,
-    .popup,
-    [aria-modal="true"],
-    [role="menu"],
-    [role="dialog"],
-    [role="alertdialog"],
-    [role="listbox"],
-    [data-radix-popper-content-wrapper],
-    :popover-open
-  )
-  .bp-frame:not(.bp-stream) {
-  display: none;
-}
 .panel-tab[data-agent="true"] .agent-icon {
   color: var(--orange);
   width: 14px;

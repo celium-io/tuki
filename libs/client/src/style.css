@@ -1448,8 +1448,9 @@ svg.agent-icon {
 
 .phone-model-name select {
   max-width: min(34vw, 12rem);
+  appearance: none;
   color: inherit;
-  background: var(--surface);
+  background: transparent;
   border: 0;
   font: inherit;
 }
@@ -1594,4 +1595,35 @@ svg.agent-icon {
 .thread-line .turn-failed,
 .automation-history .turn-failed {
   color: var(--accent);
+}
+
+/* Native child views sit above the renderer. A collapsed slot tells the host
+   to hide only that view, keeping browser tools and drafts mounted. */
+body:has(
+    dialog[open],
+    .dialog,
+    .popup,
+    [aria-modal="true"],
+    [role="menu"],
+    [role="dialog"],
+    [role="alertdialog"],
+    [role="listbox"],
+    [data-radix-popper-content-wrapper],
+    :popover-open
+  )
+  :is(.bp-frame:not(.bp-stream), .bookmark-slot) {
+  display: none;
+}
+.pinned-sites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 0 10px 6px;
+}
+.pinned-sites .icon[aria-current="page"] {
+  background: var(--soft-pink);
+  color: var(--accent);
+}
+.pinned-sites img {
+  border-radius: 4px;
 }

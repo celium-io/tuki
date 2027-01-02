@@ -181,8 +181,8 @@ export const delegation: MutationSuite = {
     {
       spec: "apps/server/tests/integration/agents/delegation.test.ts",
       file: shared.startup,
-      from: /&& self\.unsent_draft\(\)\s+&& self\.outbox\.queue\.is_empty\(\)/,
-      to: "&& self.outbox.queue.is_empty()",
+      from: /&& self\.unsent_draft\(\)\s+&& !self\.chat\.paused/,
+      to: "&& !self.chat.paused",
       pattern: "^a cold interrupted task cannot be continued",
       messages: ["Provider changes must leave interrupted tasks idle"],
     },

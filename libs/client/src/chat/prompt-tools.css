@@ -139,7 +139,7 @@
   width: 100%;
 }
 @media (max-width: 470px) {
-  .compose-tools.row:not(:has(.provider)) {
+  .compose-tools.row:not(:has(.provider, .phone-model)) {
     flex-wrap: wrap;
   }
 }

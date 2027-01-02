@@ -35,6 +35,7 @@ const aliases: Partial<Record<SettingsPage, string[]>> = {
     "default provider",
     "effort",
     "approval mode",
+    "account access",
     "checkout",
     "worktrees",
     "branch prefix",
