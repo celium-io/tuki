@@ -123,6 +123,8 @@ const required = new Set([
   "preferences-settings--project-display-pending",
   "preferences-settings--project-display-saved",
   "preferences-settings--saved-palette",
+  "preferences-settings--replies-only",
+  "preferences-settings--visibility-save-failed",
   "preferences-settings--streaming-tokens",
   "preferences-settings--streaming-messages",
   "preferences-settings--streaming-save-failed",
@@ -1142,6 +1144,12 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-client--find-command":
       await expect(page.getByRole("searchbox")).toBeFocused();
       return expect(page.locator(".tool[open] .matched-detail")).toContainText("River crossing");
+    case "preferences-settings--replies-only":
+      await expect(button("Paragraphs")).toHaveAttribute("aria-pressed", "true");
+      return expect(button("Replies only")).toHaveAttribute("aria-pressed", "true");
+    case "preferences-settings--visibility-save-failed":
+      await expect(button("Everything")).toHaveAttribute("aria-pressed", "true");
+      return expect(alert).toContainText("Could not save conversation visibility");
     case "preferences-settings--streaming-tokens":
       return expect(button("Tokens")).toHaveAttribute("aria-pressed", "true");
     case "preferences-settings--streaming-messages":

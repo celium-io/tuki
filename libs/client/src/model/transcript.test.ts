@@ -1,7 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Entry } from "./model";
-import { entryAt, groupCommands, patchEntries } from "./transcript.ts";
+import { entryAt, groupCommands, patchEntries, transcriptRows } from "./transcript.ts";
+
+test("Replies only preserves compaction failures after the server removes the status", () => {
+  const progress = {
+    type: "activity" as const,
+    threadId: "river",
+    position: 1,
+    time: 1,
+    id: "update",
+    title: "Working",
+    text: "",
+    append: false,
+  };
+  const failure = { ...progress, id: "compact:run", title: "Compaction failed" };
+  const { entries, regroup } = patchEntries(
+    { entries: [progress] },
+    { length: 1, changed: [[0, failure]] },
+  );
+  assert.equal(regroup, true);
+  assert.equal(groupCommands(entries).details.has(0), false);
+  assert.equal(groupCommands([progress]).details.has(0), true);
+});
 
 test("agent routes use late titles only within the same session", () => {
   const base = { threadId: "river", time: 1 };
@@ -65,6 +86,32 @@ const terminal = {
 };
 const linked = { ...command, terminalId: terminal.id };
 const read = { ...command, id: "map", toolKind: "read", position: 3 };
+
+test("filters preserve failed pairs, live controls, notices and the selected hidden hit", () => {
+  for (const pair of [
+    [linked, terminal],
+    [terminal, linked],
+  ]) {
+    const base = { threadId: "river", time: 1 };
+    const entries: Entry[] = [
+      ...pair,
+      read,
+      { ...command, position: 4, status: "failed" },
+      { ...command, position: 5, cancellable: true },
+      { ...base, position: 6, type: "thought", text: "Check units" },
+      { ...base, position: 7, type: "notice", text: "Interrupted", resumeId: "turn" },
+      { ...base, position: 8, type: "agent", text: "Done" },
+    ];
+    const rows = (mode: "failures" | "replies", hit?: number) =>
+      transcriptRows(entries.length, groupCommands(entries), new Set(), mode, undefined, hit)
+        .indices;
+    assert.deepEqual(rows("failures"), [3, 4, 5, 6, 7, 8]);
+    assert.deepEqual(rows("replies"), [3, 4, 6, 7, 8]);
+    assert.deepEqual(rows("replies", 0), [0, 3, 4, 6, 7, 8]);
+    entries[1] = { ...pair[1]!, status: "failed" };
+    assert.deepEqual(rows("replies"), [0, 3, 4, 6, 7, 8]);
+  }
+});
 
 test("successful terminal and tool pairs count once in either order", () => {
   for (const entries of [

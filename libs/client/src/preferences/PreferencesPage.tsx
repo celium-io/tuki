@@ -138,6 +138,12 @@ const settingsIndex = [
     "Streaming mode",
     "chat agent responses tokens paragraphs messages this device",
   ),
+  setting(
+    "general",
+    "visibility",
+    "Conversation visibility",
+    "chat transcript everything failures only replies commands activity this device",
+  ),
   setting("general", "links", "Open web links in", "external sidebar browser"),
   setting(
     "general",

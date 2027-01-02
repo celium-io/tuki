@@ -6,6 +6,7 @@ import { SwipeSettle } from "./SwipeSettle";
 import { projectActivity } from "../model/activity";
 import { DeviceNotifications } from "../preferences/DeviceNotifications";
 import { StreamingMode } from "../preferences/StreamingMode";
+import { ConversationVisibility } from "../preferences/ConversationVisibility";
 import { conversationTitle, sideChatLabels } from "../model/chatLabels";
 import { recoverable } from "../host/recovery";
 import { SideChatGroup } from "../app/SideChatGroup";
@@ -648,6 +649,7 @@ function PhoneWorkspace({
           </div>
           {!host.id && companion && <PhoneTools companion={companion} />}
           <StreamingMode />
+          <ConversationVisibility />
           {!host.id && <DeviceNotifications text screenReaderOnly={!browser} />}
           <small>{origin}</small>
           {expires && (

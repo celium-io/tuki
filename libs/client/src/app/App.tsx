@@ -52,6 +52,7 @@ import { useAppearance } from "../preferences/appearance";
 import { phraseSlot, pressPhrase } from "../chat/phraseKeys";
 import { Breadcrumbs, useNavigation } from "./Navigation";
 import { useProjectDialogs, useSessionDialog } from "./dialogs";
+import { cycleVisibility } from "../preferences/ConversationVisibility";
 import { useWorkspaceShortcuts } from "./shortcuts";
 import { previousThreadKey } from "../platform/keys";
 import { useThreadVisits } from "./useThreadVisits";
@@ -678,7 +679,13 @@ function ConnectedWorkspace({
       else if (action === "newThread") newActiveThread();
       else if (view && escape) returnToChat();
       else if (view) return;
-      else if (
+      else if (action === "visibility") {
+        try {
+          cycleVisibility();
+        } catch {
+          host.report("Could not save conversation visibility on this device.");
+        }
+      } else if (
         action === "find" &&
         focused?.entries.length &&
         owner &&

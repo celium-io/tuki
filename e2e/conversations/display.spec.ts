@@ -70,6 +70,42 @@ test("Allow answers only the requesting agent and never enables workspace tools"
   await expect(card).toHaveCount(0);
 });
 
+test("Replies only keeps a late terminal failure beside the next approval", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(`${import.meta.dirname}/../fixtures/display.ts`);
+  const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await input.focus();
+  await input.press("Control+Shift+Semicolon");
+  await input.press("Control+Shift+Semicolon");
+  await expect(input).toBeFocused();
+  await input.fill("Review changes");
+  await input.press("Enter");
+  const allow = desktop.getByRole("button", { name: "Allow once" });
+  await allow.click();
+  await expect(web.getByRole("button", { name: "Ran 2 commands" })).toBeVisible();
+  await expect(desktop.locator(".command-group")).toHaveCount(0);
+  await allow.click();
+  await expect(
+    desktop.locator(".tool").filter({ hasText: "echo Hello" }).getByText("Failed"),
+  ).toBeVisible();
+  await expect(desktop.getByRole("heading", { name: "Next steps" })).toBeVisible();
+  await expect(allow).toBeEnabled();
+  await expect(web.getByRole("button", { name: /Ran 3 commands/ })).toBeVisible();
+  await desktop.keyboard.press("Control+f");
+  const search = desktop.getByRole("searchbox", { name: "Find in thread" });
+  await search.fill("echo forest");
+  await expect(desktop.locator(".matched-detail")).toContainText("echo forest");
+  await expect(search).toBeFocused();
+  await search.press("Escape");
+  await expect(desktop.getByText("echo forest")).toHaveCount(0);
+  await expect(allow).toBeEnabled();
+  await desktop.getByRole("button", { name: "No, keep planning" }).click();
+  await expect(desktop.getByText("Plan declined", { exact: true })).toBeVisible();
+  await expect(desktop.getByText("Preview HTML", { exact: true })).toBeVisible();
+});
+
 test("command, patch and plan approvals retain the action and the result", async ({
   workspace,
   page: web,

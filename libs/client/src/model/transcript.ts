@@ -16,6 +16,7 @@ export function entryAt(entries: Entry[], position: number) {
 }
 
 type Problem = "failed" | "cancelled" | "interrupted" | "exited";
+export type Visibility = "everything" | "failures" | "replies";
 // The exclusive end is a transcript index. One visible command can span two entries.
 type Group = { position: number; end: number; label: string; problem?: Problem };
 
@@ -24,6 +25,8 @@ export class CommandGroups extends Map<number, Group> {
   // Both indices point to each other. Keep the earlier row mounted in either arrival order.
   readonly routes = new Map<number, string>();
   readonly linked = new Map<number, number>();
+  readonly successful = new Set<number>();
+  readonly details = new Set<number>();
 
   visibleIndex(index: number) {
     return Math.min(index, this.linked.get(index) ?? index);
@@ -34,9 +37,18 @@ function routed(entry: Entry) {
   return entry.type === "activity" && entry.id.startsWith("message:");
 }
 
+function routineActivity(entry: Extract<Entry, { type: "activity" }>) {
+  // Stored compaction rows may reach the viewer without their outcome.
+  return entry.compactionStatus !== "failed" && !entry.id.startsWith("compact:");
+}
+
 function workKey(entry: Entry) {
-  if (entry.type === "subagent") return JSON.stringify(["child", entry.sessionId, entry.title]);
-  if (entry.type === "activity" && routed(entry)) return JSON.stringify(["message", entry.title]);
+  if (entry.type === "subagent")
+    return JSON.stringify(["child", entry.sessionId, entry.title, entry.state, entry.cancellable]);
+  if (entry.type === "activity")
+    return JSON.stringify(["activity", routed(entry) ? entry.title : null, routineActivity(entry)]);
+  if (entry.type === "thought" || entry.type === "plan" || entry.type === "extension")
+    return entry.type;
   if (entry.type === "tool")
     return JSON.stringify(["tool", entry.position, entry.kind, outcome(entry)]);
   if (entry.type === "handoff") return "handoff";
@@ -140,6 +152,16 @@ export function groupCommands(entries: readonly Entry[], sessionId?: string): Co
   const terminals = new Map<string, number>();
   const tools = new Map<string, number>();
   for (const [index, entry] of entries.entries()) {
+    if (
+      entry.type === "thought" ||
+      entry.type === "plan" ||
+      entry.type === "extension" ||
+      (entry.type === "activity" && routineActivity(entry)) ||
+      (entry.type === "subagent" &&
+        !entry.cancellable &&
+        (entry.state === "Idle" || entry.state === "completed"))
+    )
+      groups.details.add(index);
     if (entry.type === "subagent" && entry.title) names.set(entry.sessionId, entry.title);
     if (routed(entry)) routedRows.push(index);
     if (entry.type === "handoff") {
@@ -196,6 +218,7 @@ export function groupCommands(entries: readonly Entry[], sessionId?: string): Co
       const item = command(next, pair === undefined ? undefined : entries[pair]);
       if (!item) break;
       const { kind, problem } = item;
+      if (!problem) groups.successful.add(i);
       if (problem) counts[problem]++;
       if (kind === "edit") edits++;
       else if (kind === "read") reads++;
@@ -218,6 +241,47 @@ export function groupCommands(entries: readonly Entry[], sessionId?: string): Co
     }
   }
   return groups;
+}
+
+// Use the cached command outcomes so streamed text never rebuilds the row map.
+export function transcriptRows(
+  length: number,
+  groups: CommandGroups,
+  expanded: ReadonlySet<number>,
+  visibility: Visibility,
+  reveal?: number,
+  target?: number,
+) {
+  const all = visibility === "everything";
+  if (
+    !groups.size &&
+    !groups.linked.size &&
+    (all || (!groups.successful.size && (visibility === "failures" || !groups.details.size)))
+  )
+    return {};
+  const rows: number[] = [];
+  const nested = new Set<number>();
+  let end = 0;
+  for (let i = 0; i < length; i++) {
+    if (groups.visibleIndex(i) !== i) continue;
+    if (
+      !all &&
+      i !== target &&
+      (groups.successful.has(i) || (visibility === "replies" && groups.details.has(i)))
+    )
+      continue;
+    rows.push(i);
+    if (!all) continue;
+    const group = groups.get(i);
+    if (group && group.position !== reveal && !expanded.has(group.position)) {
+      i = group.end - 1;
+      continue;
+    }
+    if (group) end = group.end;
+    if (i < end) nested.add(i);
+  }
+  rows.push(length);
+  return { indices: rows, nested };
 }
 
 // Indices in each patch refer to the new window. Keep unchanged message
