@@ -20,7 +20,7 @@
 .phone[data-split="true"] > .topbar {
   grid-area: 1 / 2;
 }
-.phone[data-split="true"] > .error-strip {
+.phone[data-split="true"] > .phone-alerts {
   grid-area: 2 / 2;
 }
 .phone[data-split="true"] > .phone-chat {

@@ -131,6 +131,56 @@ test.beforeEach(() => {
   Object.assign(globalThis, { sessionStorage: storage() });
 });
 
+test("desktop warnings survive repeats and outages until recovery or a new cause", async () => {
+  const { acknowledge, reportBackupWarning } = await import("../host/warnings.ts");
+  setWindow({ tuki: {}, localStorage: storage() });
+  const host = createHost("", () => api);
+  let publish!: Parameters<NonNullable<Native["onHostWarning"]>>[0];
+  const api: Platform = platform(
+    async () => ({ url: "", token: "" }),
+    {
+      onHostWarning(listener) {
+        publish = listener;
+        return () => {};
+      },
+    } as Native,
+    undefined,
+    host,
+  );
+  const state = host.chats.getState;
+  const phone = { kind: "phone", reason: "invalidPort", message: "Check port" } as const;
+  const retry = { kind: "web", retrying: true, message: "Reconnecting" } as const;
+  const backup = { kind: "backup", reason: "review", message: "Review failed" } as const;
+  publish(phone);
+  reportBackupWarning(host, backup);
+  acknowledge(host, state().hostWarning!);
+  publish({ ...phone, message: "Choose another port" });
+  assert.equal(state().hostWarning?.acknowledged, true);
+  assert.equal(state().backupWarning?.acknowledged, false);
+  publish(retry);
+  const previous = state().hostWarning!;
+  acknowledge(host, previous);
+  publish(retry);
+  assert.equal(state().hostWarning?.acknowledged, true);
+  publish({ kind: "web", message: "Restart" });
+  acknowledge(host, previous);
+  assert.equal(state().hostWarning?.acknowledged, false);
+  publish(phone);
+  assert.equal(state().hostWarning?.acknowledged, true);
+  publish({ ...phone, reason: "invalidOrigin" });
+  assert.equal(state().hostWarning?.acknowledged, false);
+  acknowledge(host, state().hostWarning!);
+  publish();
+  publish({ ...phone, reason: "invalidOrigin" });
+  assert.equal(state().hostWarning?.acknowledged, false);
+  setWindow({ tuki: {} });
+  acknowledge(host, state().backupWarning!);
+  reportBackupWarning(host, backup);
+  assert.equal(state().backupWarning?.acknowledged, true);
+  reportBackupWarning(host, { ...backup, reason: "preference" });
+  assert.equal(state().backupWarning?.acknowledged, false);
+});
+
 test("desktop prompt links use the web host even when the socket listens elsewhere", async () => {
   const socket = { url: "ws://127.0.0.1:36000/client", token: "test" };
   const browserOrigin = "http://127.0.0.1:36001";

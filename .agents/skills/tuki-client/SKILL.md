@@ -7,6 +7,8 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 ## Paired layouts and transient feedback
 
+Clearing a displayed warning alone lets the next daily backup check bring it back. Keep acknowledgement separate from recovery. Replay the same failure, switch threads and reload in [desktop recovery](../../../apps/desktop/tests/startup/recovery.spec.ts). Verify the Settings count and the remaining remedy independently. In [browser pairing](../../../e2e/pairing/phone.spec.ts), check dismissal in chat before opening device options, where the banner is hidden.
+
 Closing Attach once skipped the file destination, and changing threads in the picker left the previous limit error visible. In the [file sharing journey](../../../e2e/conversations/file-destinations.spec.ts), follow focus by keyboard through rejection and cancellation. Hold the reply while typing elsewhere and verify the confirmed destination and file count against a second viewer. A saved queue entry confirms queuing only.
 
 A lost share reply once left both actions available and a second click duplicated the prompt or files. Preserve the original request through reconnect and panel dismissal. In [file delivery](../../../e2e/conversations/share-delivery.spec.ts), drop the request and the reply separately, then check the destination and count the exact agent blocks. In [queue tests](../../../apps/server/tests/integration/conversations/queue.test.ts), race viewers and retry after a later share and restart.
