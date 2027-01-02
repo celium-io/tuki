@@ -181,6 +181,18 @@ test("a paired viewer of the sending thread cannot see or release a live agent m
     { timeout: 15000 },
   );
   const { viewer: phone } = await browser(port, false, id);
+  const grant = requiredChat(desktop, id).workspaceTools!;
+  assert.equal(requiredChat(phone, id).workspaceTools, undefined);
+  await assert.rejects(
+    phone.request({
+      type: "setWorkspaceTools",
+      threadId: id,
+      enabled: false,
+      revision: grant.revision,
+    }),
+    /unavailable/,
+  );
+  assert.deepEqual(requiredChat(desktop, id).workspaceTools, grant);
   const { threadId, taskId } = await parent.call(t, "tuki_thread_launch", {
     title: "Worker",
     message: "first",

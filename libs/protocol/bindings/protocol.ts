@@ -520,7 +520,7 @@ export type PendingDelivery = { source: string, receivedAt: number, };
  */
 export type PermissionOption = { id: string, name: string, kind: string, };
 
-export type PermissionPresentation = "command" | "patch" | "markdown" | "tool";
+export type PermissionPresentation = "command" | "patch" | "markdown" | "tool" | "workspaceTool";
 
 export type PhoneAction = { "action": "pairLocal" } | { "action": "linked", host: string, revision: string, operation: ClientOperation, } | { "action": "list" } | { "action": "pair" } | { "action": "pairWorkspace", terminal: boolean, } | { "action": "revoke", id: string, } | { "action": "forget" };
 

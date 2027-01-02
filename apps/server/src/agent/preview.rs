@@ -370,20 +370,39 @@ fn presentation(
                     (Format::Markdown, lines.join("\n\n"))
                 }
                 _ if parts.is_empty()
-                    && call
+                    && call.locations.value().is_none_or(Vec::is_empty)
+                    && call.raw_output.value().is_none()
+                    && (call
                         .name
                         .value()
                         .is_some_and(|name| !name.trim().is_empty())
-                    && call
-                        .raw_input
-                        .value()
-                        .is_some_and(serde_json::Value::is_object)
-                    && call.locations.value().is_none_or(Vec::is_empty)
-                    && call.raw_output.value().is_none() =>
+                        && call
+                            .raw_input
+                            .value()
+                            .is_some_and(serde_json::Value::is_object)
+                        || (call.kind.value() == Some(&ToolKind::Execute)
+                            && call.raw_input.value().is_none()
+                            && request
+                                .description
+                                .as_ref()
+                                .is_some_and(|d| !d.trim().is_empty()))) =>
                 {
-                    // Keep the exact request under the same size and permission
-                    // checks. Only this tagged shape can be summarized by viewers.
-                    return Some((Format::Tool, permission_input(request).to_string()));
+                    // The provider can omit both the name and arguments. Never
+                    // recover either from prose or a previous tool update.
+                    let workspace = call.name.value().is_some_and(|name| {
+                        crate::runtime::agent_tools::requires_workspace_tools(
+                            name,
+                            call.raw_input.value(),
+                        )
+                    });
+                    return Some((
+                        if workspace {
+                            Format::WorkspaceTool
+                        } else {
+                            Format::Tool
+                        },
+                        permission_input(request).to_string(),
+                    ));
                 }
                 _ if named_tool
                     && call
