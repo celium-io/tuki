@@ -119,7 +119,8 @@ impl Thread {
     // One current problem per conversation. A retry replaces it, so repeated
     // attempts cannot fill the transcript.
     pub(super) fn set_failure(&mut self, kind: impl Serialize, text: &str) {
-        self.meta.fields["agentFailure"] = json!({"kind":kind,"text":text});
+        // The same explanation can follow a new failed attempt while a viewer is offline.
+        self.meta.fields["agentFailure"] = json!({"id":super::uuid(),"kind":kind,"text":text});
     }
 
     /// Whether the latest message asked the agent to forget the conversation.
@@ -264,6 +265,33 @@ mod tests {
                 .is_some_and(|text| text.contains("from Accept Edits to default"))
         );
         assert_eq!(thread.meta.fields["lastMode"]["id"], "plan");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn only_provider_warnings_repeat_across_connections() -> Result<()> {
+        let store = Store::in_memory();
+        let mut thread = Thread::new(
+            json!({"id":"t","workspace":"project","provider":"claude"}),
+            vec![],
+            Value::Null,
+        )?;
+        for text in [
+            "Unable to change settings. Try again.",
+            "Unable to change settings. Try again.",
+            "[warning] Review this setting",
+        ] {
+            thread
+                .receive_json(&store, json!({"type":"notice","message":text}))
+                .await?;
+        }
+        assert_eq!(thread.entries.len(), 3);
+        assert!(
+            thread.entries[..2]
+                .iter()
+                .all(|e| e.fields["noticeProvider"].is_null())
+        );
+        assert_eq!(thread.entries[2].fields["noticeProvider"], "claude");
         Ok(())
     }
 

@@ -663,8 +663,8 @@ export const Warning = meta.story({
     />
   ),
   play: async ({ canvas }) => {
-    await expect(canvas.getByText("[warning] Context nearly full")).toBeVisible();
-    await expect(canvas.queryByRole("button")).toBeNull();
+    await expect(await canvas.findByText("[warning] Context nearly full")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Dismiss warning" })).toBeEnabled();
   },
 });
 export const DelegatedThread = meta.story({

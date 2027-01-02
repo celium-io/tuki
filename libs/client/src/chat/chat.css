@@ -877,6 +877,20 @@ details.queued pre {
 .remote-thread-link svg {
   flex-shrink: 0;
 }
+.chat-warning {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.chat-warning > .icon {
+  flex: none;
+  margin-inline-start: auto;
+  align-self: flex-start;
+}
+.chat-warning > svg {
+  flex: none;
+}
 .notice {
   display: flex;
   gap: 9px;

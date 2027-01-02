@@ -13,6 +13,8 @@ Creating a project prepares its own agent even when the desktop launched disconn
 
 ## Paired layouts and transient feedback
 
+Workspace banners and saved chat notices have separate renderers. Check both. In the [chat warning journey](../../../e2e/conversations/chat-warnings.spec.ts), dismiss the middle notice by keyboard, switch threads and reload. Verify the Settings count, restore the text and check the other viewer still has all three. A repeated provider advisory follows its reporting account. A new approval transition is a separate event. In the [agent failure stories](../../../libs/client/src/chat/AgentFailure.stories.tsx) and [usage limit stories](../../../libs/client/src/chat/Delivery.stories.tsx), check the close button sends no command and leaves recovery available.
+
 Clearing a displayed warning alone lets the next daily backup check bring it back. Keep acknowledgement separate from recovery. Replay the same failure, switch threads and reload in [desktop recovery](../../../apps/desktop/tests/startup/recovery.spec.ts). Verify the Settings count and the remaining remedy independently. In [browser pairing](../../../e2e/pairing/phone.spec.ts), check dismissal in chat before opening device options, where the banner is hidden.
 
 Closing Attach once skipped the file destination, and changing threads in the picker left the previous limit error visible. In the [file sharing journey](../../../e2e/conversations/file-destinations.spec.ts), follow focus by keyboard through rejection and cancellation. Hold the reply while typing elsewhere and verify the confirmed destination and file count against a second viewer. A saved queue entry confirms queuing only.

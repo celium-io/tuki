@@ -520,6 +520,12 @@
 .warning-detail [role="alert"] {
   color: var(--orange);
 }
+.warning-detail {
+  overflow-wrap: anywhere;
+}
+.warning-detail + .warning-detail {
+  margin-top: 16px;
+}
 .warning-detail .soft-btn {
   margin-top: 8px;
 }

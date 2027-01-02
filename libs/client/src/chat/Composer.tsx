@@ -53,6 +53,7 @@ import { questionDrafts } from "./questionDrafts";
 import { Approval } from "./Approval";
 import { AgentAccount } from "./AgentAccount";
 import { AgentFailure } from "./AgentFailure";
+import { ChatWarning } from "./ChatWarning";
 import { preview } from "./MessageActions";
 import { usePromptSuggestions } from "./usePromptSuggestions";
 import { usePromptEditor } from "./usePromptEditor";
@@ -149,26 +150,34 @@ function UsageLimit({
       : undefined;
   const pending =
     pause.blocked || busy(chat) || !!chat.nextModel || !!chat.pendingModel || !!chat.modelError;
+  const explanation = scheduled
+    ? at
+      ? "Will resume automatically on " + at + "."
+      : "Waiting for the server to resume."
+    : at
+      ? "Your allowance resets on " + at + "."
+      : resetAt
+        ? "The reported reset time has passed."
+        : "The provider did not report a reset time.";
   return (
     <section className="queued usage-limit" role="alert">
       <strong>
         {handoff ? "Continue with " + providerName(thread.provider) : "Usage limit reached"}
       </strong>
-      <div>
-        {handoff
-          ? "Continuing shares conversation history with this provider. Check access before sending."
-          : scheduled
-            ? at
-              ? "Will resume automatically on " + at + "."
-              : "Waiting for the server to resume."
-            : at
-              ? "Your allowance resets on " + at + "."
-              : resetAt
-                ? "The reported reset time has passed."
-                : "The provider did not report a reset time."}
-        {chat.nextModel && " Reset the Next model before resuming."}
-        {chat.queue.length > 0 && " Queued messages stay paused."}
-      </div>
+      {handoff ? (
+        <div>
+          Continuing shares conversation history with this provider. Check access before sending.
+        </div>
+      ) : (
+        <ChatWarning
+          threadId={thread.id}
+          source={{ kind: "limit", id: pause.id, message: explanation }}
+        >
+          <div>{explanation}</div>
+        </ChatWarning>
+      )}
+      {chat.nextModel && <div>Reset the Next model before resuming.</div>}
+      {chat.queue.length > 0 && <div>Queued messages stay paused.</div>}
       <div className="quota-actions">
         {scheduled ? (
           <button className="soft-btn" onClick={() => resolveQuota(thread, "cancelQuotaResume")}>

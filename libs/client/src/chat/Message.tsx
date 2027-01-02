@@ -2,6 +2,7 @@ import { Elapsed, StopJob, useLiveJob } from "./LiveWork";
 import { DocumentAttachment } from "../media/DocumentAttachment";
 import { Media } from "../media/Media";
 import { SettingsText } from "../preferences/SettingsLink";
+import { ChatWarning } from "./ChatWarning";
 import { recoverable } from "../host/recovery";
 import stripAnsi from "strip-ansi";
 import type { ReplyList } from "./ReplySuggestions";
@@ -834,9 +835,10 @@ export const Message = memo(function Message({
           {providerName(entry.from)} → {providerName(entry.to)}
         </div>
       );
-    case "notice":
+    case "notice": {
       // Directions contain user text, even when it matches an older system notice.
       if (!entry.steered) {
+        if (entry.quotaDecision) return null;
         if (entry.linkedTask || entry.text === "Task from a linked computer")
           return <div className="task-origin">Delegated from a linked computer</div>;
         if (entry.taskParent || entry.text.startsWith("Task from thread "))
@@ -853,8 +855,8 @@ export const Message = memo(function Message({
         if (entry.text === "Stopped" && !entry.resumeId)
           return <small className="stopped">Stopped</small>;
       }
-      return (
-        <div className="notice">
+      const content = (
+        <>
           {entry.steered ? <CheckCircle2 /> : <TriangleAlert />}
           <div className="plain-text" dir="auto">
             {entry.steered ? (
@@ -870,8 +872,20 @@ export const Message = memo(function Message({
           {host.platform.capabilities.controlSessions && entry.resumeId && (
             <ResumeButton threadId={entry.threadId} resumeId={entry.resumeId} />
           )}
-        </div>
+        </>
       );
+      if (entry.steered || entry.newThread || entry.resumeId)
+        return <div className="notice">{content}</div>;
+      return (
+        <ChatWarning
+          key={entry.time + ":" + entry.position}
+          threadId={entry.threadId}
+          source={{ kind: "notice", entry }}
+        >
+          {content}
+        </ChatWarning>
+      );
+    }
     case "tool":
       return <ToolCall entry={entry} onFile={onFile} />;
     case "visual":
