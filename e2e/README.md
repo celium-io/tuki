@@ -8,7 +8,9 @@ Use [desktopOptions](fixtures/scripted-workspace.ts) for isolated Electron launc
 
 An off-screen window can still take focus. In the [workflow alert test](conversations/home.spec.ts), clicking a simulated notification used to show and focus the real window. Target controls with Playwright and check the result inside the page. Supply dialog replies before triggering actions. Capture the page directly. Never bring a test window to the front.
 
-For a new launch path, check for native show and focus events from creation through teardown, including recovery and secondary windows. Check that the hidden page still renders and accepts input. Run tests that need real desktop activation or installer registration in an isolated session or VM.
+Hidden pages can stop painting even with background throttling disabled. A full-page screenshot can still succeed while hover and element captures stall. Keep frame subscriptions active for the workspace and embedded tabs. Check [a clipped capture after reload](../apps/desktop/tests/startup/renderer.spec.ts) and [a browser attachment](../apps/desktop/tests/browser/navigation.spec.ts).
+
+For a new launch path, check for native show and focus events from creation through teardown, including recovery and secondary windows. Run tests that need real desktop activation or installer registration in an isolated session or VM.
 
 ## Choose the owner
 

@@ -52,6 +52,11 @@ const background = process.env.TUKI_BACKGROUND_WINDOW === "1";
 // Install before profile selection and recovery. Tests that exercise a native
 // interaction supply their own reply. Never wait for input on a hidden window.
 if (background) {
+  // Hidden pages can stop painting, stalling hover and clipped screenshots.
+  // Subscribe once the renderer exists, including embedded tabs and reloads.
+  app.on("web-contents-created", (_, contents) => {
+    contents.on("dom-ready", () => contents.beginFrameSubscription(true, () => {}));
+  });
   // Accessory apps can create hidden windows without a Dock icon.
   if (process.platform === "darwin") app.setActivationPolicy("accessory");
   dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });

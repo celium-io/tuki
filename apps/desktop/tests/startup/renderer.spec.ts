@@ -40,6 +40,10 @@ test("a lost renderer recovers once and asks before a second reload", async ({
   await crash();
   await expect.poll(events).toBe("loaded\nRetry / Quit Tuki\nloaded\n");
   await expect(prompt()).toHaveValue("Keep this edit");
+  // A full-page screenshot can work even when clipped captures stall after reload.
+  await prompt().screenshot();
+  const win = await app.browserWindow(page);
+  expect(await win.evaluate((win) => win.isVisible() || win.isFocused())).toBe(false);
   await app.evaluate(({ BrowserWindow }) => {
     const host = BrowserWindow.getAllWindows()[0]!.webContents;
     host.emit("unresponsive");
