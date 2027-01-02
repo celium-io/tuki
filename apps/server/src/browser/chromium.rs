@@ -22,7 +22,7 @@ use super::cdp::Cdp;
 
 /// The Chrome for Testing release downloaded when no browser is configured.
 /// Update the hashes in `platform` and check the CDP calls when changing this.
-const VERSION: &str = "159.0.8154.107";
+const VERSION: &str = "159.0.8154.112";
 /// The largest pinned archive is 126 MiB. Bound streamed downloads without a length.
 const MAX_ARCHIVE: usize = 160 * 1024 * 1024;
 /// How long Chromium may take to open its debugging endpoint.
@@ -303,12 +303,12 @@ async fn endpoint(profile: &Path) -> Result<String, String> {
 /// Compute from the Google Storage downloads after checking their MD5 metadata.
 fn platform() -> Option<(&'static str, &'static str)> {
     Some(match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("windows", "x86_64") => ("win64", "4L3q9rSpmeW4jlyglaOp8dk21n3vCvIXVVm4sxRLBgQ"),
-        ("windows", "x86") => ("win32", "b3FhDGlr5gSbhTlxdd4wrVhQqPNh1524ajtjZhM5E7k"),
-        ("macos", "aarch64") => ("mac-arm64", "mpws_1bJ_8BUYTlLYW-Hg-T6ePr8iyWnGfcyMFidzIk"),
-        ("macos", "x86_64") => ("mac-x64", "9eLkK15vz1nBhCP7_uYXWVoQWDO1YyMLqJSQ-QKccvQ"),
-        ("linux", "x86_64") => ("linux64", "HZ3DjoDla_Xikky4hLCigyNlfBDe8KYAZJyVtIokX60"),
-        ("linux", "aarch64") => ("linux-arm64", "1-0w_UQUwNDb0F8rJQ90Gjz3iQXheFrXv6wbG1nGiac"),
+        ("windows", "x86_64") => ("win64", "etOxVv_AwZ5stuyydnwAtNl0lkJdF5JojhqYvtWOjM0"),
+        ("windows", "x86") => ("win32", "BRFLlFYvOCGPz3_IX_WPiCKPEjxzaANmIGB08rE9rZI"),
+        ("macos", "aarch64") => ("mac-arm64", "j2S4NcvASrCm9s8BT89bGs2XvDhgReltXj2P3clxSlQ"),
+        ("macos", "x86_64") => ("mac-x64", "B97u5NJb0uVh98XCFd13fg1pHyCIlW9z1HMyOo0wdag"),
+        ("linux", "x86_64") => ("linux64", "aY4YLU4RREdqduFFMFenzYtKVTInD_iBOULfYgsCqAI"),
+        ("linux", "aarch64") => ("linux-arm64", "yRM9Pyqxk8JmtrVhHmXTCBPIFoiW4V0ARA30AwdXvQA"),
         _ => return None,
     })
 }

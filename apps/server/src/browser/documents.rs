@@ -101,6 +101,41 @@ fn eligible_origin(url: &str, certificate: bool) -> Option<String> {
     Some(parsed.origin().ascii_serialization())
 }
 
+// WhatsApp rejects HeadlessChrome even on supported builds. Change only the
+// product name on this document request, never the version or the tab defaults.
+fn whatsapp_headers(params: &Value) -> Option<Value> {
+    if params["resourceType"] != "Document"
+        || params.get("responseStatusCode").is_some()
+        || params.get("responseErrorReason").is_some()
+    {
+        return None;
+    }
+    let request = &params["request"];
+    let url = reqwest::Url::parse(request["url"].as_str()?).ok()?;
+    if url.scheme() != "https" || url.host_str() != Some("web.whatsapp.com") || url.port().is_some()
+    {
+        return None;
+    }
+    let headers = request["headers"].as_object()?;
+    let (key, agent) = headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("user-agent"))?;
+    let (before, after) = agent.as_str()?.split_once(" HeadlessChrome/")?;
+    let agent = format!("{before} Chrome/{after}");
+    Some(Value::Array(
+        headers
+            .iter()
+            .map(|(name, value)| {
+                if name == key {
+                    json!({"name":name,"value":agent})
+                } else {
+                    json!({"name":name,"value":value})
+                }
+            })
+            .collect(),
+    ))
+}
+
 impl Browser {
     pub(super) fn bind_viewer(&self, id: &str, viewer: Viewer, gesture: bool) {
         let Some(cdp) = self.cdp_now() else { return };
@@ -354,11 +389,14 @@ impl Browser {
             || header("content-disposition").starts_with("attachment")
             || web_url(&url).is_none()
         {
-            cdp.send(
-                Some(session),
-                "Fetch.continueRequest",
-                json!({"requestId":request}),
-            );
+            let mut resume = json!({"requestId":request});
+            if main
+                && self.kind() == BrowserHost::Headless
+                && let Some(headers) = whatsapp_headers(params)
+            {
+                resume["headers"] = headers;
+            }
+            cdp.send(Some(session), "Fetch.continueRequest", resume);
             return;
         }
         let browser = self.clone();

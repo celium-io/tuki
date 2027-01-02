@@ -87,6 +87,7 @@ export const localCapabilities = {
 
 export interface DesktopUpdate {
   current: string;
+  chromium: string;
   version?: string;
   status:
     | "checking"

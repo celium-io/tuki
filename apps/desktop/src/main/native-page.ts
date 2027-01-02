@@ -1,4 +1,5 @@
 import { WebContentsView, type BrowserWindow } from "electron";
+import { websiteHeaders } from "./website-headers";
 import { z } from "zod";
 import { defaults, readBindings, shortcutIndex } from "@tuki/client/shared/keys";
 import { browserShortcut, macMenuKey, webUrl } from "@tuki/client/shared/browser";
@@ -27,6 +28,12 @@ export function restrictSession(
   partition: Electron.Session,
   blocked?: (source: Electron.WebContents) => void,
 ) {
+  partition.webRequest.onBeforeSendHeaders(
+    { urls: ["https://web.whatsapp.com/*"] },
+    (details, reply) => {
+      reply({ requestHeaders: websiteHeaders(details) });
+    },
+  );
   partition.setPermissionCheckHandler(() => false);
   partition.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
   partition.setDevicePermissionHandler(() => false);
