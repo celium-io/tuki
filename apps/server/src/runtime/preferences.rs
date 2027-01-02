@@ -146,6 +146,7 @@ pub(super) fn loaded(value: &Value) -> Value {
         "accessDefaults",
         "worktreeIncludes",
         "projectTitles",
+        "projectSnoozes",
         "projectIcons",
         "customThemes",
         "projectActions",
@@ -376,6 +377,20 @@ impl Data {
             return Err("Remove linked folders and worktrees before removing this project.".into());
         }
         let mut preferences = self.preferences.clone();
+        if let Some(id) = self
+            .folder(root)
+            .filter(|f| f.primary)
+            .and_then(|f| f.id.as_ref())
+            && let Some(rows) = preferences["projectSnoozes"].as_object_mut()
+        {
+            rows.remove(id);
+            if rows.is_empty() {
+                preferences
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("projectSnoozes");
+            }
+        }
         for key in [
             "projectTitles",
             "projectIcons",
@@ -786,6 +801,11 @@ impl Data {
             for t in self.threads.values_mut() {
                 t.clear_message_request();
             }
+        }
+        if self.preferences["projectTitles"] != value["projectTitles"]
+            || self.preferences["projectSnoozes"] != value["projectSnoozes"]
+        {
+            self.resource_revision = uuid();
         }
         self.preferences = value;
         if suggestions {

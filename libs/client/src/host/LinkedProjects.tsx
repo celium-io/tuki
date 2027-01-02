@@ -3,7 +3,7 @@ import { SideChatGroup } from "../app/SideChatGroup";
 import { failed } from "../model/attention";
 import { sideChatLabels } from "../model/chatLabels";
 import { RelativeTime } from "../app/RelativeTime";
-import { memo, useCallback } from "react";
+import { memo, useCallback, useState } from "react";
 import { useStore } from "zustand";
 import { useHost, type Host } from "./host";
 import { useSwitcher } from "./HostSwitcher";
@@ -23,13 +23,14 @@ export const hostStatus = {
   update: "Update required",
 } satisfies Record<HostStatus, string>;
 
-function projectGroups(host: LinkedHost, search: string) {
+function projectGroups(host: LinkedHost, search: string, showSnoozed: boolean) {
   const label = projectLabels(host.projects, {});
   const folders = new Map(host.projects.map((p) => [p.root, p.id ?? ""]));
   const groups = new Map<string, { title: string; rows: [string, HostThread, string][] }>();
   for (const project of host.projects)
-    if (project.primary && project.id)
+    if (project.primary && project.id && (!project.snoozed || showSnoozed))
       groups.set(project.id, { title: label(project.root), rows: [] });
+  const sleeping = new Set(host.projects.filter((p) => p.snoozed && p.id).map((p) => p.id));
   const labels = sideChatLabels(host.threads);
   const query = search.trim().toLowerCase();
   const threads: Record<string, HostThread & { id: string }> = Object.fromEntries(
@@ -43,6 +44,15 @@ function projectGroups(host: LinkedHost, search: string) {
     if (sideChatParent(threads, thread)) continue;
     const { id, title } = thread;
     const key = folders.get(thread.workspace) ?? thread.workspace;
+    if (
+      !query &&
+      !showSnoozed &&
+      sleeping.has(key) &&
+      !thread.waiting &&
+      !thread.failed &&
+      !children.get(id)?.some((t) => t.waiting || t.failed)
+    )
+      continue;
     const project = key ? label(thread.workspace) : "No Project";
     const group = groups.get(key) ?? { title: project, rows: [] };
     if (query && ![host.name, project, title].some((text) => text.toLowerCase().includes(query))) {
@@ -56,6 +66,7 @@ function projectGroups(host: LinkedHost, search: string) {
   return {
     groups: Array.from(groups).filter(([, group]) => !query || group.rows.length),
     children,
+    sleeping,
   };
 }
 
@@ -69,7 +80,9 @@ const HostProjects = memo(function HostProjects({
   search: string;
 }) {
   const switcher = useSwitcher();
-  const { groups, children } = projectGroups(host, search);
+  const [showSnoozed, setShowSnoozed] = useState(false);
+  const { groups, children, sleeping } = projectGroups(host, search, showSnoozed);
+  const hasSnoozed = sleeping.size > 0;
   const revealMatch = useCallback(
     (project: HTMLDetailsElement | null) => {
       if (project && search.trim()) project.open = true;
@@ -148,7 +161,16 @@ const HostProjects = memo(function HostProjects({
       {host.seen !== undefined && (
         <small>Last connected {new Date(host.seen).toLocaleString()}</small>
       )}
-      {connected && !groups.length && <small>No shared projects or threads</small>}
+      {connected && !groups.length && !hasSnoozed && <small>No shared projects or threads</small>}
+      {hasSnoozed && !search.trim() && (
+        <button
+          className="linked-thread"
+          aria-expanded={showSnoozed}
+          onClick={() => setShowSnoozed(!showSnoozed)}
+        >
+          {showSnoozed ? "Hide snoozed projects" : "Show snoozed projects"}
+        </button>
+      )}
       {groups.map(([key, { title, rows }]) => {
         const count = connected
           ? rows.reduce(
@@ -165,6 +187,7 @@ const HostProjects = memo(function HostProjects({
               <ChevronDown aria-hidden="true" />
               <Folder aria-hidden="true" />
               <bdi>{title}</bdi>
+              {sleeping.has(key) && <small>Snoozed</small>}
               {count > 0 && (
                 <b className="workflow-count" aria-hidden="true">
                   {count}
@@ -201,6 +224,7 @@ const HostProjects = memo(function HostProjects({
 function HomeProjects({ home, name, search }: { home: Host; name: string; search: string }) {
   const threads = useStore(home.chats, (s) => s.threads);
   const folders = useStore(home.chats, (s) => s.projectFolders);
+  const snoozes = useStore(home.chats, (s) => s.projectSnoozes);
   const titles = useStore(home.preferences, (s) => s.projectTitles);
   const host: LinkedHost = {
     name,
@@ -212,6 +236,7 @@ function HomeProjects({ home, name, search }: { home: Host; name: string; search
       name,
       primary,
       title: titles[root],
+      snoozed: id ? snoozes?.[id]?.type === "snoozed" : false,
     })),
     threads: new Map(
       Object.entries(threads)

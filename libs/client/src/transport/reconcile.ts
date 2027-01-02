@@ -102,8 +102,17 @@ export function reconcileViews(
           deleteSketch(host, id);
           continue;
         }
-        if (notify && !view.alerts?.some((event) => event.threadId === id))
-          notifyThread(native?.notifications, state.threads[id], thread, selected, label);
+        if (notify && !view.alerts?.some((event) => event.threadId === id)) {
+          const snoozes = view.projectSnoozes ?? state.projectSnoozes;
+          const project =
+            snoozes &&
+            thread.completedTurn &&
+            thread.completedTurn !== state.threads[id]?.completedTurn &&
+            (view.projectFolders ?? state.projectFolders)?.find((f) => f.root === thread.workspace)
+              ?.id;
+          if (thread.waiting || !project || snoozes?.[project]?.type !== "snoozed")
+            notifyThread(native?.notifications, state.threads[id], thread, selected, label);
+        }
         edits.reconcile(id, thread);
         const pending = drafts.get(id);
         if (pending) {
@@ -144,6 +153,7 @@ export function reconcileViews(
       changes.managedProjects = view.managedProjects;
     if (initial || view.unavailableFolders)
       changes.unavailableFolders = new Set(view.unavailableFolders);
+    if (view.projectSnoozes || initial) changes.projectSnoozes = view.projectSnoozes;
     if (view.projectFolders) {
       changes.projectFolders = view.projectFolders;
       // Project pickers may offer additional working folders, never unrelated scratch chats.

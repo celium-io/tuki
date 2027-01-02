@@ -477,12 +477,23 @@ impl Data {
             .filter(|d| (1..=3650).contains(d))
     }
 
+    fn settle_after(&self, t: &super::Thread) -> u64 {
+        let fields = &t.meta.fields;
+        let wake = self
+            .folder(&t.meta.workspace)
+            .and_then(|f| f.id.as_ref())
+            .and_then(|id| self.preferences["projectSnoozes"][id]["at"].as_u64());
+        fields["updated"]
+            .as_u64()
+            .unwrap_or_default()
+            .max(fields["settleAfter"].as_u64().unwrap_or_default())
+            .max(wake.unwrap_or_default())
+    }
+
     fn idle_reason(&self, id: &str, at: u64) -> Option<String> {
         let t = self.threads.get(id)?;
         let fields = &t.meta.fields;
-        let updated = fields["updated"]
-            .as_u64()?
-            .max(fields["settleAfter"].as_u64().unwrap_or_default());
+        let updated = self.settle_after(t);
         let agent = fields["agentUpdatedAt"]
             .as_str()
             .and_then(|date| date.parse::<jiff::Timestamp>().ok())
@@ -506,6 +517,7 @@ impl Data {
                 && f["pinned"] != true
                 && f["neverSettle"] != true
                 && f["organization"].is_null()
+                && !self.project_snoozed(&t.meta.workspace)
                 && !t.active_or_waiting()
                 && !t.has_pending_work()
                 && (self.idle_reason(id, at).is_some()
@@ -543,6 +555,7 @@ impl Data {
             if f["neverSettle"] == true
                 || f["pinned"] == true
                 || !f["organization"].is_null()
+                || self.project_snoozed(&t.meta.workspace)
                 || t.active_or_waiting()
                 || t.has_pending_work()
                 || jobs.contains(&t.meta.id)
@@ -586,10 +599,7 @@ impl Hub {
                     continue;
                 }
                 if let Some(pull) = closed.get(&(link.repo, link.id.clone())) {
-                    let last = t.meta.fields["settleAfter"]
-                        .as_u64()
-                        .unwrap_or_default()
-                        .max(t.meta.fields["updated"].as_u64().unwrap_or_default());
+                    let last = data.settle_after(t);
                     if pull.at > last
                         && pull.at <= now
                         && !needs_review(&review, impact.remote_tasks > 0, Some(pull))

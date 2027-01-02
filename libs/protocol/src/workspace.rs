@@ -461,6 +461,11 @@ pub enum WorkspaceCommand {
         draft: String,
         parent_id: Option<String>,
     },
+    SetProjectSnooze {
+        project_id: String,
+        revision: String,
+        change: ProjectSnoozeChange,
+    },
     RemoveProject {
         project_id: String,
         revision: String,

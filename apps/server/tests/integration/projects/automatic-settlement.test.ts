@@ -149,6 +149,22 @@ test("idle days use host time and leave new drafts and dirty checkouts active", 
     await thread(await connect(id), id).act({ type: "setDraft", draft });
     return id;
   };
+  using woke = createRpcProfile();
+  const resumed = await create(woke.path, "");
+  const before = (await connect()).views[0];
+  const projectId = before.projectFolders.find((f) => f.root === woke.path)!.id!;
+  await request({
+    type: "setProjectSnooze",
+    projectId,
+    revision: before.resourceRevision,
+    change: { type: "snooze", until: null },
+  });
+  await request({
+    type: "setProjectSnooze",
+    projectId,
+    revision: (await connect()).views[0].resourceRevision,
+    change: { type: "wake" },
+  });
   const changed = await create(dirty.path, "");
   const draft = await create(clean.path, "Still working");
   const idle = await create(clean.path, "");
@@ -166,6 +182,7 @@ test("idle days use host time and leave new drafts and dirty checkouts active", 
       "UPDATE threads SET data=json_set(data,'$.updated',CAST(? AS INTEGER)) WHERE id=?",
     );
     const start = Date.now() - 3 * 86400000;
+    age.run(start - 3, resumed);
     age.run(start - 2, changed);
     age.run(start - 1, draft);
     age.run(start, idle);
@@ -177,6 +194,7 @@ test("idle days use host time and leave new drafts and dirty checkouts active", 
   );
   const rows = (await connect()).views[0].threads;
   assert.equal(rows[idle]?.organization?.type, "settled");
+  assert.ok(rows[resumed] && !rows[resumed].organization);
   assert.ok(!rows[changed]?.organization);
   assert.ok(!rows[draft]?.organization);
 });

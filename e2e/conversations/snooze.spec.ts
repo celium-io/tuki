@@ -60,7 +60,7 @@ test("custom snooze keeps the reviewed thread through a delayed rename and title
     await desktop.keyboard.press("Control+n");
     await expect(desktop.locator(".center .crumb strong")).toHaveText("New thread");
     await send(desktop, "Gold");
-    await choose(page, "Orchid", "Snooze until…");
+    await choose(page, "Orchid", "Snooze…");
     const dialog = page.getByRole("dialog", { name: "Snooze thread" });
     const input = dialog.getByLabel("Wake date and time");
     await input.fill(date);
@@ -129,14 +129,17 @@ test("custom snooze preserves a date across an organization change and cancel", 
   });
   const desktop = await workspace.open("agent.ts");
   await send(desktop, "Orchid");
-  await choose(page, "Orchid", "Snooze until…");
+  await choose(page, "Orchid", "Snooze…");
   const input = page.getByLabel("Wake date and time");
   await input.fill(date);
   await button(page, "Snooze").click();
   await expect.poll(() => !!deliver).toBe(true);
   await expect(input).toBeDisabled();
-  await choose(desktop, "Orchid", "Snooze for 1 hour");
+  await choose(desktop, "Orchid", "Snooze…");
+  await button(desktop, "In 1 hour").click();
   await button(desktop, "Snoozed").click();
+  // The row hides the wake time under its action button while hovered.
+  await desktop.locator(".center .crumb strong").hover();
   const wake = desktop.locator(".thread-name time[title]");
   await expect(wake).toBeVisible();
   const original = await wake.getAttribute("datetime");
@@ -160,7 +163,7 @@ test("custom snooze rejects skipped local minutes and previews repeated minutes"
 }) => {
   const desktop = await workspace.open("agent.ts");
   await send(desktop, "Orchid");
-  await choose(page, "Orchid", "Snooze until…");
+  await choose(page, "Orchid", "Snooze…");
   const input = page.getByLabel("Wake date and time");
   const dialog = page.getByRole("dialog");
   const sunday = (month: number, start: number) =>
@@ -224,4 +227,66 @@ test("the palette and menu agree, and snooze and Undo reach another viewer", asy
   await expect(wake).toBeVisible();
   await desktop.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByRole("button", { name: "Snoozed", exact: true })).toHaveCount(0);
+});
+
+test("a project snooze keeps individual wake choices and exposes only the approval", async ({
+  workspace,
+  page,
+  browser,
+}) => {
+  const phone = await browser.newPage({
+    ignoreHTTPSErrors: true,
+    hasTouch: true,
+    viewport: { width: 390, height: 780 },
+  });
+  const { desktop, close } = await openPhone(workspace, phone);
+  try {
+    await send(desktop, "Review route");
+    await choose(page, "Review route", "Snooze…");
+    await button(page, "Until I wake it").click();
+    const projects = page.getByRole("navigation", { name: "Projects", exact: true });
+    const snoozed = desktop.getByRole("navigation", { name: "Snoozed", exact: true });
+    await expect(button(page, "Snoozed")).toBeVisible();
+    await projects
+      .locator(".project")
+      .filter({ has: page.locator(".project-more") })
+      .first()
+      .hover();
+    await projects.locator(".project-more").first().click();
+    await page.getByRole("menuitem", { name: "Snooze project…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Snooze project" });
+    await dialog.getByRole("button", { name: "Until I wake it" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(projects.locator(".project-more")).toHaveCount(0);
+    await button(desktop, "Snoozed").click();
+    await expect(snoozed.getByText("Review route")).toBeVisible();
+    await expect(snoozed.getByText("Until I wake it", { exact: true })).toHaveCount(2);
+    await button(phone, "Threads").click();
+    await expect(phone.getByText(/Project snoozed/)).toBeVisible();
+    await expect(button(phone, "Wake now")).toHaveCount(0);
+    await snoozed.locator(".project").hover();
+    await snoozed.locator(".project-more").click();
+    await desktop.getByRole("menuitem", { name: "New thread", exact: true }).click();
+    await expect(desktop.locator(".center .crumb strong")).toHaveText("New thread");
+    await send(desktop, "Check signs");
+    await expect(snoozed.getByText("Check signs")).toBeVisible();
+    await expect(projects.getByText("Check signs")).toHaveCount(0);
+    const prompt = desktop.getByRole("textbox", { name: "Message", exact: true });
+    await prompt.fill("approval");
+    await prompt.press("Enter");
+    await expect(projects.locator(".thread-name")).toHaveCount(1, { timeout: 15000 });
+    await expect(projects.getByText("Review route")).toHaveCount(0);
+    await expect(snoozed.getByRole("button", { name: "Wake now" })).toBeVisible();
+    await snoozed.getByRole("button", { name: "Wake now" }).click();
+    await expect(phone.getByText(/Project snoozed/)).toHaveCount(0);
+    await expect(snoozed.getByText("Review route")).toBeVisible();
+    await expect(snoozed.getByText("Until I wake it", { exact: true })).toHaveCount(1);
+    await openThreadActions(desktop, "Review route", "Snoozed");
+    await desktop.getByRole("menuitem", { name: "Wake now", exact: true }).click();
+    await expect(button(page, "Snoozed")).toHaveCount(0);
+    await expect(projects.getByText("Review route")).toBeVisible();
+  } finally {
+    await close();
+    await phone.close();
+  }
 });
