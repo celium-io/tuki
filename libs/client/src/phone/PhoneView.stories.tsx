@@ -410,8 +410,14 @@ export const EmptyThreadOptions = meta.story({
     await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(reader).toHaveFocus());
+    await userEvent.unhover(reader);
+    await expect(within(document.body).queryByRole("tooltip")).toBeNull();
     await expect(canvas.getByRole("button", { name: "Disconnect this device" })).toBeEnabled();
-    for (const label of [canvas.getByText(/Show each paragraph/), canvas.getByText(origin)]) {
+    for (const label of [
+      canvas.getByText(/Show each paragraph/),
+      canvas.getByText("Show all messages and activity."),
+      canvas.getByText(origin),
+    ]) {
       await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
       await expect(label.scrollHeight).toBeLessThanOrEqual(label.clientHeight);
     }
