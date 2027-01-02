@@ -669,7 +669,13 @@ function ConnectedWorkspace({
       )
         panel.dismiss(pane.dataset.dock === "bottom" ? "bottom" : "right");
       else if (action === "nextWaiting") nextRequest();
-      else if (action?.startsWith("thread")) {
+      else if (action === "focusApproval") {
+        if (document.querySelector('[role="dialog"][data-state="open"], dialog[open]')) return;
+        const composer = document.getElementById(lastChat)?.closest(".composer-area");
+        const card = composer?.querySelector<HTMLElement>("[data-approval-focus]");
+        if (!card?.checkVisibility() || card.closest("[inert], [aria-hidden=true]")) return;
+        card.focus();
+      } else if (action?.startsWith("thread")) {
         const rows = document.querySelectorAll<HTMLButtonElement>(
           ".sidebar .thread-line > .thread-name:not([inert] *)",
         );

@@ -940,6 +940,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     } else if (
       (sideTrace && text.endsWith("approval")) ||
       text === "approval" ||
+      text === "approval choices" ||
+      text === "approval scopes" ||
       text === "read project file" ||
       text === "long approval" ||
       text === "hold checklist" ||
@@ -958,30 +960,57 @@ for await (const line of createInterface({ input: process.stdin })) {
         params: {
           sessionId,
           toolCall:
-            text === "long approval"
+            text === "approval choices"
               ? {
-                  toolCallId: "long",
+                  toolCallId: "check",
                   kind: "execute",
-                  title: longCommand,
-                  rawInput: { command: longCommand },
+                  title: "npm run format:check",
+                  rawInput: { command: "npm run format:check" },
                 }
-              : text === "approval without input"
+              : text === "long approval"
                 ? {
-                    toolCallId: "missing-input",
-                    title: "Run",
+                    toolCallId: "long",
                     kind: "execute",
-                    rawOutput: { command: "output only" },
-                    locations: [{ path: "/work/file", line: 3 }],
+                    title: longCommand,
+                    rawInput: { command: longCommand },
                   }
-                : {
-                    toolCallId: "read",
-                    title: "Read index.html",
-                    rawInput: { path: "index.html" },
-                  },
-          options: [
-            { optionId: "once", name: "Allow once", kind: "allow_once" },
-            { optionId: "deny", name: "Deny", kind: "reject_once" },
-          ],
+                : text === "approval without input"
+                  ? {
+                      toolCallId: "missing-input",
+                      title: "Run",
+                      kind: "execute",
+                      rawOutput: { command: "output only" },
+                      locations: [{ path: "/work/file", line: 3 }],
+                    }
+                  : {
+                      toolCallId: "read",
+                      title: "Read index.html",
+                      rawInput: { path: "index.html" },
+                    },
+          options:
+            text === "approval scopes"
+              ? [
+                  { optionId: "remember", name: "Always allow", kind: "allow_always" },
+                  ...Array.from({ length: 11 }, (_, i) => ({
+                    optionId: "scope-" + (i + 1),
+                    name: "Scope " + (i + 1),
+                    kind: "allow_once",
+                  })),
+                ]
+              : text === "approval choices"
+                ? [
+                    { optionId: "confirm", name: "Yes", kind: "allow_once" },
+                    {
+                      optionId: "remember",
+                      name: "Yes, and don't ask again for similar commands",
+                      kind: "allow_always",
+                    },
+                    { optionId: "refuse", name: "No", kind: "reject_once" },
+                  ]
+                : [
+                    { optionId: "once", name: "Allow once", kind: "allow_once" },
+                    { optionId: "deny", name: "Deny", kind: "reject_once" },
+                  ],
         },
       });
       continue;

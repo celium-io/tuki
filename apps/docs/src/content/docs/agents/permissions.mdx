@@ -9,13 +9,15 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 At **Waiting for approval**, read the full command or path. Choose **Allow once** or **Deny**. **Cancel request** drops one action. **Stop** interrupts the agent.
 
-<GuideShot src="/images/approval.png" width={1130} height={354} alt="The main agent is waiting for approval to write a file. Cancel request, Deny and Allow once appear below the path." />
+<GuideShot src="/images/approval.png" width={801} height={157} alt="A command review shows A beside Yes and Shift+A beside the option to allow similar commands in future." />
 
 **Deny with a note** denies first. The main agent receives your note this turn if supported, or next turn.
 
 <GuideShot src="/images/deny-note.png" width={801} height={251} alt="A note asks the agent to use sample data. Back and Deny and send note appear below it." />
 
-In the request, **A** focuses **Allow once**, **D** focuses **Deny**, **N** opens the note. **Enter** confirms the focused button.
+From the message box, press **Ctrl+Shift+,** (**⇧⌘,** on Mac) to focus the request in that chat. Use **A** for **Allow once**, **D** for **Deny** or **C** for **Cancel request**. **N** opens the note editor without sending.
+
+**Shift+A** focuses a remembered approval. Check its scope before pressing **Enter** or **Space** to confirm the focused button. The agent may skip future prompts for similar actions. [See all approval shortcuts](/reference/shortcuts#approval-requests).
 
 For **Replace project file**, review the diff. **Deny** preserves the file. If it changes before approval, ask the agent to retry.
 

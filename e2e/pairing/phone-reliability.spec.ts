@@ -329,6 +329,10 @@ test("Allow works without scrolling and stays locked through the host update", a
       140,
     );
     await expect(allow).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("a");
+    await expect(allow).toBeFocused();
+    await page.keyboard.press("d");
+    await expect(button(page, "Deny")).toBeFocused();
     await dialog.locator(".request-body").press("End");
     await expect
       .poll(() =>
@@ -345,6 +349,9 @@ test("Allow works without scrolling and stays locked through the host update", a
     await allow.tap();
     await expect(desktop.getByText("Permission: once")).toBeVisible();
     await expect(allow).toBeDisabled();
+    await dialog.locator(".request-body").press("a");
+    await expect(allow).not.toBeFocused();
+    await expect(allow).not.toHaveAttribute("aria-keyshortcuts", "A");
     net.resume();
     await expect(allow).toHaveCount(0);
     expect(net.actions.filter((a) => a === "respond")).toHaveLength(1);

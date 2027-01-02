@@ -7,6 +7,10 @@ import { PatchExcerpt } from "../workspace/PatchExcerpt";
 import { HostName } from "../host/HostSwitcher";
 import { useProjectLabel } from "../preferences/store";
 import { useReply } from "./useReply";
+import { approvalKeys } from "./approvalKeys";
+import { useBindings } from "../app/bindings";
+import { ariaKeys, keyLabel } from "../platform/keys";
+import { ShortcutLabel } from "../ShortcutLabel";
 import { Expand, ShieldQuestion } from "lucide-react";
 import type { ServerMessage } from "@tuki/protocol";
 
@@ -28,8 +32,8 @@ export function Approval({
 }) {
   const { send, notice, disabled } = useReply();
   const [note, setNote] = useState<string>();
-  const allow = useRef<HTMLButtonElement>(null);
-  const deny = useRef<HTMLButtonElement>(null);
+  const focusKey = useBindings().focusApproval;
+  const digits = useRef("");
   const phone = useHost().platform?.phone;
   const label = useProjectLabel("compact");
   const name = useProjectLabel();
@@ -68,6 +72,8 @@ export function Approval({
   const command = useMemo(() => commandDetail(request), [request]);
   const tool = useMemo(() => toolDetail(request), [request]);
   const hostWrite = request.requestId.startsWith("host-") && request.presentation === "patch";
+  const keys = approvalKeys(request.options, hostWrite);
+  const canFocus = !phone && !disabled && note === undefined && !expanded;
   const patch = useMemo(() => {
     if (hostWrite) return request.detail;
     if (request.presentation === "patch") return patchSummary(request.detail, workspace);
@@ -78,36 +84,54 @@ export function Approval({
       role="group"
       aria-label="Approval required"
       aria-description={project}
+      tabIndex={-1}
+      data-approval-focus={canFocus || undefined}
+      aria-keyshortcuts={canFocus && focusKey ? ariaKeys(focusKey) : undefined}
+      onBlur={() => {
+        digits.current = "";
+      }}
       onKeyDown={(event) => {
         if (
           disabled ||
           event.defaultPrevented ||
-          event.nativeEvent.isComposing ||
-          event.repeat ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.altKey ||
-          event.shiftKey ||
           !(event.target instanceof HTMLElement) ||
           !event.currentTarget.contains(event.target) ||
           event.target.closest("input, textarea, select, [contenteditable]")
         )
           return;
-        switch (event.key.toLowerCase()) {
-          case "a":
-            allow.current?.focus();
-            break;
-          case "d":
-            deny.current?.focus();
-            break;
-          case "n":
-            if (onDeny) setNote((current) => current ?? "");
-            break;
-          default:
-            return;
+        const modified = event.metaKey || event.ctrlKey || event.altKey;
+        const prefix = digits.current;
+        digits.current = "";
+        if (event.key === "Enter" || event.key === " ") {
+          // Ignoring a repeat alone still lets the browser activate a button.
+          if (
+            event.target.closest(".approval-actions button, .denial-note button") &&
+            (event.repeat || event.nativeEvent.isComposing || modified || event.shiftKey)
+          )
+            event.preventDefault();
+          return;
         }
+        if (note !== undefined || modified || event.repeat || event.nativeEvent.isComposing) return;
+        const key = /^(?:Key[A-Z]|Digit[0-9])$/.test(event.code)
+          ? event.code.slice(-1)
+          : event.key.toUpperCase();
+        if (!/^[ACDN0-9]$/.test(key)) return;
+        const shortcut = event.shiftKey ? "Shift+" + key : /^\d$/.test(key) ? prefix + key : key;
+        const actions = Array.from(
+          event.currentTarget.querySelectorAll<HTMLButtonElement>(
+            ".approval-actions button:enabled",
+          ),
+        );
+        const action = actions.find((button) => button.dataset.shortcut === shortcut);
         event.preventDefault();
         event.stopPropagation();
+        if (!action) {
+          // Never leave an earlier grant focused after an unavailable or partial choice.
+          event.currentTarget.focus();
+          if (actions.some((button) => button.dataset.shortcut?.startsWith(shortcut)))
+            digits.current = shortcut;
+        } else if (shortcut === "N") action.click();
+        else action.focus();
       }}
     >
       {overflow && !expanded && (
@@ -140,6 +164,11 @@ export function Approval({
           <span role="status" aria-live="off">
             Waiting for approval
           </span>
+          {canFocus && focusKey && (
+            <span className="approval-focus-key" title="Focus approval request" aria-hidden>
+              <ShortcutLabel>{keyLabel(focusKey)}</ShortcutLabel>
+            </span>
+          )}
         </small>
         <strong>
           <ShieldQuestion aria-hidden />{" "}
@@ -236,50 +265,29 @@ export function Approval({
           </div>
         </div>
       ) : (
-        <div className="row">
-          <button
-            ref={hostWrite ? deny : undefined}
-            title={hostWrite ? "Press D to focus" : undefined}
+        <div className="row approval-actions">
+          <ApprovalAction
+            shortcut={hostWrite ? "D" : "C"}
             disabled={disabled}
-            className="soft-btn"
             onClick={() => void send(() => onAnswer(null))}
           >
             {hostWrite ? "Deny" : "Cancel request"}
-          </button>
-          {request.options.map((option) => (
-            <button
+          </ApprovalAction>
+          {request.options.map((option, index) => (
+            <ApprovalAction
               key={option.id}
-              ref={
-                option.kind === "allow_once"
-                  ? allow
-                  : option.kind === "reject_once"
-                    ? deny
-                    : undefined
-              }
-              title={
-                option.kind === "allow_once"
-                  ? "Press A to focus"
-                  : option.kind === "reject_once"
-                    ? "Press D to focus"
-                    : undefined
-              }
-              className={"soft-btn " + (option.kind === "allow_once" ? "approve" : "")}
+              shortcut={keys[index]}
+              approve={option.kind === "allow_once"}
               disabled={disabled}
               onClick={() => void send(() => onAnswer(option.id))}
             >
-              <bdi>{option.name}</bdi>
-            </button>
+              {option.name}
+            </ApprovalAction>
           ))}
           {onDeny && (
-            <button
-              type="button"
-              className="soft-btn"
-              title="Press N to write a note"
-              disabled={disabled}
-              onClick={() => setNote("")}
-            >
+            <ApprovalAction shortcut="N" disabled={disabled} onClick={() => setNote("")}>
               Deny with a note
-            </button>
+            </ApprovalAction>
           )}
         </div>
       )}
@@ -296,5 +304,45 @@ export function Approval({
     >
       {card}
     </ExpandedReview>
+  );
+}
+
+function ApprovalAction({
+  shortcut,
+  children,
+  disabled,
+  approve,
+  onClick,
+}: {
+  shortcut: string | undefined;
+  children: string;
+  disabled: boolean;
+  approve?: boolean;
+  onClick: () => void;
+}) {
+  const label = shortcut && keyLabel(shortcut);
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      className={approve ? "soft-btn approve" : "soft-btn"}
+      data-shortcut={shortcut}
+      aria-keyshortcuts={disabled || (shortcut && /^\d{2,}$/.test(shortcut)) ? undefined : shortcut}
+      title={
+        !label || disabled
+          ? undefined
+          : shortcut === "N"
+            ? "Press N to write a note"
+            : `Press ${label} to focus, then Enter or Space to confirm`
+      }
+      onClick={onClick}
+    >
+      <bdi>{children}</bdi>
+      {label && (
+        <span aria-hidden>
+          <ShortcutLabel>{label}</ShortcutLabel>
+        </span>
+      )}
+    </button>
   );
 }
