@@ -1,6 +1,8 @@
-import { useLayoutEffect, useState, useRef, useSyncExternalStore } from "react";
+import { useId, useLayoutEffect, useState, useRef, useSyncExternalStore } from "react";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
-import { addressUrl, type BrowserTab } from "../platform/browser";
+import { addressTarget, type BrowserTab } from "../platform/browser";
+import { useHistory } from "./HistoryList";
+import "./suggestions.css";
 import { browser } from "./client";
 
 const useAddress = editorDrafts<{ value: string }>({ warnOnClose: false });
@@ -33,11 +35,20 @@ function Address({
   const id = tab?.id;
   const [draft, setDraft, readDraft, moveTo] = useAddress(id ?? "blank");
   const field = useRef<HTMLInputElement>(null);
+  const list = useId();
+  const [suggesting, setSuggesting] = useState(false);
+  const [selected, setSelected] = useState(-1);
+  const query = draft?.value.trim().toLowerCase();
+  const history = useHistory(suggesting && !!query && !tab?.agentOwned);
+  const matches =
+    history?.visits.filter((item) => item.url.toLowerCase().includes(query!)).slice(0, 5) ?? [];
   useLayoutEffect(() => {
     field.current?.setCustomValidity("");
+    setSuggesting(false);
+    setSelected(-1);
   }, [id]);
-  function submit(input: HTMLInputElement, completion?: "com") {
-    const url = addressUrl(input.value, completion);
+  function submit(input: HTMLInputElement, completion?: "com", suggestion?: string) {
+    const url = suggestion ?? addressTarget(input.value, completion);
     if (!url) {
       input.setCustomValidity("Enter an HTTP or HTTPS address, for example localhost:3000.");
       input.reportValidity();
@@ -55,13 +66,18 @@ function Address({
       className="bp-address"
       onSubmit={(event) => {
         event.preventDefault();
-        if (field.current) submit(field.current);
+        if (field.current) submit(field.current, undefined, matches[selected]?.url);
       }}
     >
       <input
         name="address"
         aria-label="Browser address"
-        placeholder="Enter a URL or localhost port"
+        placeholder="Search, URL or localhost port"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-controls={list}
+        aria-expanded={!!matches.length}
+        aria-activedescendant={matches[selected] ? list + "-" + selected : undefined}
         spellCheck={false}
         ref={(input) => {
           field.current = input;
@@ -76,11 +92,29 @@ function Address({
         autoComplete="off"
         value={draft?.value ?? tab?.url ?? ""}
         onFocus={(event) => event.currentTarget.select()}
+        onBlur={() => setSuggesting(false)}
         onChange={(event) => {
           event.currentTarget.setCustomValidity("");
+          setSuggesting(true);
+          setSelected(-1);
           setDraft({ value: event.currentTarget.value });
         }}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (matches.length && ["ArrowDown", "ArrowUp", "Escape"].includes(event.key)) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.key === "Escape") setSuggesting(false);
+            else
+              setSelected((current) =>
+                event.key === "ArrowDown"
+                  ? (current + 1) % matches.length
+                  : current <= 0
+                    ? matches.length - 1
+                    : current - 1,
+              );
+            return;
+          }
           if (
             event.key === "Enter" &&
             event.ctrlKey &&
@@ -100,6 +134,23 @@ function Address({
           }
         }}
       />
+      <div id={list} role="listbox" aria-label="Recent addresses" hidden={!matches.length}>
+        {matches.map(({ url }, index) => (
+          <div
+            key={url}
+            id={list + "-" + index}
+            role="option"
+            aria-selected={index === selected}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              if (field.current) submit(field.current, undefined, url);
+            }}
+            title={url}
+          >
+            {url}
+          </div>
+        ))}
+      </div>
     </form>
   );
 }
