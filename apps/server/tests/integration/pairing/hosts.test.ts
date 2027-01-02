@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { WebSocket, WebSocketServer } from "ws";
-import type { HostReply, HostRequest, HostStatus } from "@tuki/protocol";
+import type { ClientOperation, HostReply, HostRequest, HostStatus } from "@tuki/protocol";
 import { linkedHosts, startHost } from "@tuki/testing/linked-hosts";
 import { exchange } from "@tuki/testing/phone-host";
 import { backup, connectViewer, thread, latestChat } from "@tuki/testing/workspace-rpc";
@@ -2119,4 +2119,73 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
       ),
     "revocation discards a deferred wake",
   );
+});
+
+test("only an authorized desktop manages clients on a directly linked host", async (t) => {
+  const studio = await startHost(t, "studio", await folder(t));
+  const laptop = await startHost(t, "laptop", await folder(t));
+  const origin = "https://studio.example.org";
+  const link = async (manager: boolean) => {
+    const { invitation } = await studio.manage(
+      manager ? { action: "inviteManager", control: false } : { action: "inviteControl" },
+    );
+    assert.ok(invitation);
+    const {
+      links: [saved],
+    } = await laptop.manage({
+      action: "link",
+      invitation: invitation.replace(origin, studio.remote),
+    });
+    assert.ok(saved);
+    return saved;
+  };
+  const control = await link(false);
+  assert.equal(control.manageClients, undefined);
+  const manage = (target: typeof control, operation: ClientOperation) =>
+    laptop.owner.request({
+      type: "phones",
+      action: "linked",
+      host: target.id,
+      revision: target.revision,
+      operation,
+    });
+  await assert.rejects(manage(control, { action: "pair" }), /unavailable/);
+  await laptop.manage({ action: "unlink", id: control.id, revision: control.revision });
+  const manager = await link(true);
+  assert.equal(manager.manageClients, true);
+  assert.equal(manager.control, false);
+  await assert.rejects(manage(control, { action: "list" }), /unavailable/);
+  const local = await connectViewer(new WebSocket(laptop.local), { token: laptop.clientToken });
+  t.after(() => local.close());
+  await assert.rejects(
+    local.request({
+      type: "phones",
+      action: "linked",
+      host: manager.id,
+      revision: manager.revision,
+      operation: { action: "pair" },
+    }),
+  );
+  const url = studio.remote.replace("http", "ws") + "/client";
+  const invite = await manage(manager, { action: "pairWorkspace" });
+  assert.equal(invite.origin, origin);
+  await assert.rejects(exchange(url, invite.pair), /4401/);
+  const result = await fetch(studio.remote + "/pair", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ version: 1, pair: invite.pair, name: "Study browser" }),
+  });
+  assert.equal(result.status, 204);
+  const [client] = (await manage(manager, { action: "list" })).devices;
+  assert.ok(client?.workspace && !client.terminal);
+  assert.equal(client.name, "Study browser");
+  assert.deepEqual((await laptop.owner.request({ type: "phones", action: "list" })).devices, []);
+  assert.equal((await manage(manager, { action: "revoke", id: client.id })).revoked, true);
+  assert.deepEqual((await studio.owner.request({ type: "phones", action: "list" })).devices, []);
+  const pending = await manage(manager, { action: "pair" });
+  const [grant] = (await studio.manage({ action: "list" })).grants;
+  assert.ok(grant?.manageClients);
+  await studio.manage({ action: "revoke", id: grant.id });
+  await assert.rejects(exchange(url, pending.pair), /4401/);
+  await assert.rejects(manage(manager, { action: "list" }), /unavailable/);
 });

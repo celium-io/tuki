@@ -24,7 +24,11 @@ const meta = preview.meta({
   beforeEach() {
     let settings: HostSettings = { name: "Desk", origin, links: [link], grants: [grant] };
     manage.mockReset().mockImplementation(async (action) => {
-      if (action.action === "invite" || action.action === "inviteControl")
+      if (
+        action.action === "invite" ||
+        action.action === "inviteControl" ||
+        action.action === "inviteManager"
+      )
         return { ...settings, invitation };
       if (action.action === "revoke")
         settings = { ...settings, grants: settings.grants.filter((g) => g.id !== action.id) };
@@ -67,7 +71,7 @@ export const AlreadyRevoked = meta.story({
 
 export const Share = meta.story({
   play: async ({ canvas, userEvent }) => {
-    await expect(await canvas.findByText(/full folder paths/)).toBeVisible();
+    await expect(await canvas.findByRole("checkbox", { name: "Manage clients" })).not.toBeChecked();
     await userEvent.click(await canvas.findByRole("button", { name: "Create private link" }));
     await expect(manage).toHaveBeenLastCalledWith({ action: "invite" });
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
@@ -106,6 +110,19 @@ export const Link = meta.story({
     await expect(await canvas.findByText("Studio")).toBeVisible();
     await expect(paste).toHaveValue("");
     await expect(canvas.queryByText("Create private link")).toBeNull();
+  },
+});
+export const ManagementInvitation = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    const manager = await canvas.findByRole("checkbox", { name: "Manage clients" });
+    await expect(manager).not.toBeChecked();
+    await userEvent.click(manager);
+    await userEvent.click(canvas.getByRole("button", { name: "Create management link" }));
+    await expect(manage).toHaveBeenLastCalledWith({ action: "inviteManager", control: false });
+    await expect(await canvas.findByRole("button", { name: "Copy host link" })).toBeEnabled();
+    await userEvent.click(manager);
+    await expect(canvas.queryByRole("button", { name: "Copy host link" })).toBeNull();
+    await expect(canvas.getByText(/Previous link still active/)).toBeVisible();
   },
 });
 export const ControlInvitation = meta.story({

@@ -4,11 +4,31 @@ use ts_rs::TS;
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "action", rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
-pub enum PhoneAction {
+pub enum ClientOperation {
     List,
     Pair,
-    PairWorkspace { terminal: bool },
+    PairWorkspace,
     Revoke { id: String },
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "action", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum PhoneAction {
+    PairLocal,
+    Linked {
+        host: String,
+        revision: String,
+        operation: ClientOperation,
+    },
+    List,
+    Pair,
+    PairWorkspace {
+        terminal: bool,
+    },
+    Revoke {
+        id: String,
+    },
     Forget,
 }
 

@@ -14,17 +14,20 @@ pub(super) struct Saved {
     pub origin: String,
     pub secret: String,
     pub control: bool,
+    pub manage_clients: bool,
 }
 
 pub(super) struct Grant {
     pub id: String,
     pub control: bool,
+    pub manage_clients: bool,
     pub revoked: watch::Receiver<bool>,
+    pub issuer: watch::Sender<bool>,
 }
 
 struct Links {
     db: Connection,
-    invitation: Option<(OneUse, bool)>,
+    invitation: Option<(OneUse, bool, bool)>,
     sessions: HashMap<String, watch::Sender<bool>>,
 }
 
@@ -32,14 +35,14 @@ struct Links {
 pub(super) struct Registry(Arc<std::sync::Mutex<Links>>);
 
 impl Links {
-    fn grant(&self, token: &str) -> Result<Option<(String, bool)>> {
+    fn grant(&self, token: &str) -> Result<Option<(String, bool, bool)>> {
         let digest: [u8; 32] = Sha256::digest(token).into();
         Ok(self
             .db
             .query_row(
-                "SELECT id, control FROM host_grants WHERE digest = ?1",
+                "SELECT id, control, manage_clients FROM host_grants WHERE digest = ?1",
                 [&digest[..]],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?)
     }
@@ -65,7 +68,7 @@ impl Links {
     fn saved(&self) -> Result<Vec<Saved>> {
         Ok(self
             .db
-            .prepare("SELECT id, name, origin, secret, control FROM host_links ORDER BY rowid")?
+            .prepare("SELECT id, name, origin, secret, control, manage_clients FROM host_links ORDER BY rowid")?
             .query_map([], |row| {
                 Ok(Saved {
                     id: row.get(0)?,
@@ -73,6 +76,7 @@ impl Links {
                     origin: row.get(2)?,
                     secret: row.get(3)?,
                     control: row.get(4)?,
+                    manage_clients: row.get(5)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
@@ -102,6 +106,9 @@ impl Registry {
         )?;
         // A pre-existing link only ever authorized listing.
         for table in ["host_grants", "host_links"] {
+            if !db.column_exists(None, table, "manage_clients")? {
+                db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN manage_clients INTEGER NOT NULL DEFAULT 0 CHECK(manage_clients IN (0,1))"))?;
+            }
             if !db.column_exists(None, table, "control")? {
                 db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN control INTEGER NOT NULL DEFAULT 0 CHECK(control IN (0,1))"))?;
             }
@@ -138,51 +145,53 @@ impl Registry {
         .await
     }
 
-    pub async fn invite(&self, control: bool) -> Result<String> {
+    pub async fn invite(&self, control: bool, manage_clients: bool) -> Result<String> {
         self.run(move |links| {
             let (code, invitation) = OneUse::issue()?;
-            links.invitation = Some((invitation, control));
+            links.invitation = Some((invitation, control, manage_clients));
             Ok(code)
         })
         .await
     }
 
-    pub async fn redeem(&self, code: String, name: String) -> Result<Option<(String, bool)>> {
+    pub async fn redeem(&self, code: String, name: String) -> Result<Option<(String, bool, bool)>> {
         if !valid_name(&name) {
             return Ok(None);
         }
         self.run(move |links| {
-            let Some((_, control)) = links.invitation.as_ref().filter(|(i, _)| i.accepts(&code)) else {
+            let Some((_, control, manage_clients)) = links.invitation.as_ref().filter(|(i, _, _)| i.accepts(&code)) else {
                 return Ok(None);
             };
-            let control = *control;
+            let (control, manage_clients) = (*control, *manage_clients);
             let key = secret()?;
             let digest: [u8; 32] = Sha256::digest(&key).into();
             links.db.execute(
-                "INSERT INTO host_grants (id, name, digest, used, control) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![uuid(), name.trim(), &digest[..], now() as i64, control],
+                "INSERT INTO host_grants (id, name, digest, used, control, manage_clients) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![uuid(), name.trim(), &digest[..], now() as i64, control, manage_clients],
             )?;
             links.invitation = None;
-            Ok(Some((key, control)))
+            Ok(Some((key, control, manage_clients)))
         })
         .await
     }
 
     pub async fn login(&self, token: String) -> Result<Option<Grant>> {
         self.run(move |links| {
-            let Some((id, control)) = links.grant(&token)? else {
+            let Some((id, control, manage_clients)) = links.grant(&token)? else {
                 return Ok(None);
             };
             links.touch(&id)?;
-            let revoked = links
+            let issuer = links
                 .sessions
                 .entry(id.clone())
                 .or_insert_with(|| watch::channel(false).0)
-                .subscribe();
+                .clone();
             Ok(Some(Grant {
                 id,
                 control,
-                revoked,
+                manage_clients,
+                revoked: issuer.subscribe(),
+                issuer,
             }))
         })
         .await
@@ -196,7 +205,7 @@ impl Registry {
     /// Returns the link that ended. An unknown secret already has no access.
     pub async fn forget(&self, token: String) -> Result<Option<String>> {
         self.run(move |links| {
-            let Some((id, _)) = links.grant(&token)? else {
+            let Some((id, _, _)) = links.grant(&token)? else {
                 return Ok(None);
             };
             Ok(links.revoke(&id)?.then_some(id))
@@ -212,11 +221,12 @@ impl Registry {
         self.run(|links| {
             Ok(links
                 .db
-                .prepare("SELECT id, name, used, control FROM host_grants ORDER BY rowid")?
+                .prepare("SELECT id, name, used, control, manage_clients FROM host_grants ORDER BY rowid")?
                 .query_map([], |row| {
                     let id: String = row.get(0)?;
                     Ok(HostGrant {
                         control: row.get(3)?,
+                        manage_clients: row.get::<_, bool>(4)?.then_some(true),
                         connected: links
                             .sessions
                             .get(&id)
@@ -284,8 +294,8 @@ impl Registry {
                 tx.execute("DELETE FROM remote_tasks WHERE host=?1", [&link.id])?;
             }
             tx.execute(
-                "INSERT INTO host_links (id, name, origin, secret, control) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![link.id, link.name, link.origin, link.secret, link.control],
+                "INSERT INTO host_links (id, name, origin, secret, control, manage_clients) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![link.id, link.name, link.origin, link.secret, link.control, link.manage_clients],
             )?;
             tx.commit()?;
             Ok(())

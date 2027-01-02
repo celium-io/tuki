@@ -239,7 +239,7 @@ test("queued edits stay private across thread changes and a remote agent switch"
     await expect(editor(phone)).toHaveValue("Private replacement");
     await expect(button(phone, "Save edit")).toBeDisabled();
     await button(desktop, "Settings").click();
-    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+    await desktop.getByRole("button", { name: "Clients", exact: true }).click();
     await button(desktop, "Revoke").click();
     await button(desktop, "Confirm revoke").click();
     await expect(phone.getByText("Access was revoked. Pair again to continue.")).toBeVisible();

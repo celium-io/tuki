@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
@@ -45,6 +45,54 @@ test("Android and iOS pair through the web host and retain only phone permission
   });
   const output = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
   assert.ok((await output.next()).value, "missing web host readiness");
+  const local = await primary.request({ type: "phones", action: "pairLocal" });
+  assert.ok(local.origin && local.origin.startsWith("http://127.0.0.1:") && local.pair);
+  const descriptor = join(dir, "web.json");
+  const running = await readFile(descriptor, "utf8");
+  try {
+    await writeFile(descriptor, JSON.stringify({ ...JSON.parse(running), instanceId: "stale" }));
+    await assert.rejects(
+      primary.request({ type: "phones", action: "pairLocal" }),
+      /Start the web client/,
+    );
+  } finally {
+    await writeFile(descriptor, running);
+  }
+  // Failed discovery must leave the previous one-use link valid.
+  const localSocket = local.origin.replace("http", "ws") + "/client";
+  const localDevice = await exchange(localSocket, local.pair, { origin: local.origin });
+  await assert.rejects(exchange(localSocket, local.pair, { origin: local.origin }), /4401/);
+  const viewer = await connectViewer(new WebSocket(localSocket, { origin: local.origin }), {
+    version: 1,
+    device: localDevice,
+  });
+  assert.ok(viewer.views[0].remoteAccess?.workspace);
+  assert.equal(viewer.views[0].remoteAccess?.terminal, false);
+  await assert.rejects(viewer.request({ type: "phones", action: "pairLocal" }), /unavailable/);
+  await assert.rejects(
+    viewer.request({
+      type: "thread",
+      threadId: viewer.views[0].selected,
+      action: {
+        type: "setAccessDefault",
+        provider: "claude",
+        value: "bypassPermissions",
+        revision: "old",
+        expected: null,
+      },
+    }),
+    /unavailable/,
+  );
+  await assert.rejects(
+    viewer.request({ type: "clearAccessDefault", provider: "claude", revision: "old" }),
+    /unavailable/,
+  );
+  const list = () => primary.request({ type: "phones", action: "list" });
+  const [client] = (await list()).devices;
+  assert.ok(client?.online);
+  await viewer.close();
+  await t.waitFor(async () => assert.ok(!(await list()).devices[0]?.online));
+  await primary.request({ type: "phones", action: "revoke", id: client.id });
   const address = "127.0.0.1:" + external;
   assert.equal((await fetch("http://" + address + "/admin", { method: "POST" })).status, 404);
   const page = await fetch("http://" + address);

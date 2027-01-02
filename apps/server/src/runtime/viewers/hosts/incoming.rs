@@ -80,6 +80,34 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>) {
             HostReply::Execution { reply }
         }
         _ if text.len() > 8192 => return close(&mut ws, 4400, "Request too large").await,
+        Ok(HostRequest::Clients {
+            id,
+            secret,
+            operation,
+        }) => {
+            if id != hosts.id {
+                return close(&mut ws, 4401, "Invalid host").await;
+            }
+            let Some(grant) = login(&mut ws, &hosts.registry, secret).await else {
+                return;
+            };
+            let result = if grant.manage_clients
+                && let Some(registry) = &hub.phones
+            {
+                registry
+                    .delegated(operation, grant.issuer.clone())
+                    .await
+                    .ok()
+            } else {
+                None
+            };
+            let reply = match result {
+                Some(settings) if !*grant.revoked.borrow() => HostReply::Clients { settings },
+                _ => HostReply::ClientsDenied,
+            };
+            let _ = hosts.registry.leave(grant).await;
+            reply
+        }
         Ok(HostRequest::Board { id, secret }) => {
             if id != hosts.id {
                 return close(&mut ws, 4401, "Invalid host").await;
@@ -171,7 +199,8 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>) {
         Ok(HostRequest::Link { code, name }) => {
             let Some(own) = hub.host_name() else { return };
             match hosts.registry.redeem(code, name).await {
-                Ok(Some((secret, control))) => HostReply::Linked {
+                Ok(Some((secret, control, manage_clients))) => HostReply::Linked {
+                    manage_clients: manage_clients.then_some(true),
                     secret,
                     name: own,
                     control,

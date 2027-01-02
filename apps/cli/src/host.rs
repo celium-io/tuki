@@ -132,13 +132,7 @@ fn live_processes(ids: &[u32]) -> bool {
 async fn browser_host(dir: &Path, api: &RunningServer, client: &Client) -> Option<RunningWebHost> {
     let web: RunningWebHost = serde_json::from_slice(&fs::read(dir.join("web.json")).ok()?).ok()?;
     let port = web.ready.port;
-    if web.server_pid != api.pid
-        || web.api_port != api.port
-        || web.launcher_pid != api.launcher_pid
-        || web.pid == api.pid
-        || port == 0
-        || port == api.port
-        || web.instance_id.as_ref().is_some_and(String::is_empty)
+    if !web.belongs_to(api.pid, api.port, api.launcher_pid)
         || !live_processes(&[web.pid, web.launcher_pid.unwrap_or(api.pid)])
     {
         return None;
@@ -151,11 +145,13 @@ async fn browser_host(dir: &Path, api: &RunningServer, client: &Client) -> Optio
         .ok()?;
     let headers = reply.headers();
     if !reply.status().is_success()
-        || headers.get("x-tuki-host")? != web.pid.to_string().as_str()
-        || headers.get_all("x-tuki-host").iter().count() != 1
-        || headers.get_all("x-tuki-instance").iter().count() > 1
-        || headers.get("x-tuki-instance").map(|id| id.as_bytes())
-            != web.instance_id.as_deref().map(str::as_bytes)
+        || !web.matches_listener(
+            headers.get_all("x-tuki-host").iter().map(|h| h.as_bytes()),
+            headers
+                .get_all("x-tuki-instance")
+                .iter()
+                .map(|h| h.as_bytes()),
+        )
     {
         return None;
     }
@@ -291,11 +287,8 @@ impl Server {
         let port = self
             .browser
             .context("No web host. Start the profile with tuki serve.")?;
-        open::that_detached(format!(
-            "http://127.0.0.1:{port}/#{}",
-            self.info.client_token
-        ))
-        .map_err(|_| anyhow::anyhow!("Cannot open the local browser."))?;
+        open::that_detached(format!("http://127.0.0.1:{port}/"))
+            .map_err(|_| anyhow::anyhow!("Cannot open the local browser."))?;
         Ok(())
     }
 }

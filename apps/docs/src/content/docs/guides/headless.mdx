@@ -17,7 +17,7 @@ Keep the computer with your projects awake between visits.
 4. Quit Tuki on this computer. Run `tuki setup` and choose a project, agent and [who can connect](#choose-how-to-connect).
 5. Unless setup installed the [service](#run-at-login), run `tuki serve` and leave the terminal open.
 
-Run `tuki status`. If it confirms browser access, run `tuki` to open the local workspace.
+Run `tuki` to open the local pairing page.
 
 By default, the CLI shares your desktop conversations. To keep them apart, pass `--data-dir` with the same absolute folder [on every command](/reference/configuration#use-a-separate-profile). **Never put a project inside the profile or the profile inside a project.**
 
@@ -48,15 +48,16 @@ Use a **private proxy** with WebSockets and a trusted certificate. Forward only 
 
 ## Pair a device
 
-**Only pair trusted devices.** Even phones can send prompts and approve commands. Choose one command per device.
+**Only pair trusted devices.** Even phones can send prompts and approve commands.
 
 | Command | What the device can do |
 | --- | --- |
+| `tuki pair --local` | Local browser with files and Git. No terminal. |
 | `tuki pair` | [Chat, approve and read diffs](/guides/phone#continue-a-chat) |
 | `tuki pair --workspace` | Browser only. The same, plus organize threads, choose models, start side chats and [edit files and commit](/guides/files-and-git) in the selected project |
 | `tuki pair --workspace --terminal` | All of that, plus a [shell](/guides/terminal) with your account's access, even outside the project |
 
-1. Scan the code or open the link on the other device. It works once, for five minutes. Keep it out of logs and shared screens.
+1. Scan or open the one-use link within five minutes. Keep it out of logs and shared screens.
 2. Check the address and stop if you see a certificate warning. Enter a **Device name** and choose **Pair device**.
 3. Run `tuki devices list` and check the name.
 

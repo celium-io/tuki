@@ -70,7 +70,7 @@ Start the desktop app in the same terminal. The first build can take several min
 moon run desktop:start
 ```
 
-For the web app, run `moon run web:start` and open the private link it prints. It starts the server if needed. If the command keeps running, leave that terminal open.
+For the web app, run `moon run web:start` and open the address it prints. Pair each browser from desktop **Settings → Clients** or with `tuki pair --local`. It starts the server if needed. If the command keeps running, leave that terminal open.
 
 > [!WARNING]
 > The link grants access to your files, terminal and agents. Keep it private. Never forward this port.
@@ -98,7 +98,7 @@ A Rust server runs the agents over ACP and stores conversations in a local SQLit
 | [`libs/client`](libs/client/README.md) | Shared React views, state and platform interface |
 | [`libs/packaging`](libs/packaging/README.md) | Shared release steps for the installers and CLI archive |
 | [`apps/desktop`](apps/desktop/README.md) | Electron app, installers and the end-to-end tests |
-| [`apps/web`](apps/web/README.md) | Browser entry, web host and private browser link |
+| [`apps/web`](apps/web/README.md) | Browser entry, web host and browser pairing |
 | [`apps/mobile`](apps/mobile/README.md) and [`apps/push-relay`](apps/push-relay/README.md) | Capacitor phone apps, native Apple Watch and Wear OS companions, and the optional phone notification service |
 | [`apps/docs`](apps/docs/README.md) and [`apps/website`](apps/website/README.md) | The user guides and the landing page |
 

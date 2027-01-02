@@ -58,7 +58,7 @@ function WarningRow({ warning }: { warning: WorkspaceWarning }) {
         {backup ? (
           <SettingsLink page="backups">Backups &amp; reset</SettingsLink>
         ) : (
-          <SettingsLink page="devices">Connected devices</SettingsLink>
+          <SettingsLink page="devices">Clients</SettingsLink>
         )}
       </span>
       <IconButton

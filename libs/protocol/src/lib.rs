@@ -807,6 +807,30 @@ pub struct RunningWebHost {
     pub ready: WebHostReady,
 }
 
+impl RunningWebHost {
+    pub fn belongs_to(&self, pid: u32, port: u16, launcher_pid: Option<u32>) -> bool {
+        self.server_pid == pid
+            && self.api_port == port
+            && self.launcher_pid == launcher_pid
+            && self.pid != pid
+            && self.pid != 0
+            && self.ready.port != 0
+            && self.ready.port != port
+            && self.instance_id.as_ref().is_none_or(|id| !id.is_empty())
+    }
+
+    pub fn matches_listener<'a>(
+        &self,
+        mut hosts: impl Iterator<Item = &'a [u8]>,
+        mut instances: impl Iterator<Item = &'a [u8]>,
+    ) -> bool {
+        hosts.next() == Some(self.pid.to_string().as_bytes())
+            && hosts.next().is_none()
+            && instances.next() == self.instance_id.as_deref().map(str::as_bytes)
+            && instances.next().is_none()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]

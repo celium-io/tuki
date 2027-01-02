@@ -206,8 +206,8 @@ const settingsIndex = [
   setting(
     "devices",
     "phones",
-    "Phone access",
-    "pair a phone paired devices revoke refresh copy private link",
+    "Paired clients",
+    "web browser localhost phone access connected devices pair a phone paired devices revoke refresh copy private link",
   ),
   setting("devices", "hosts", "Linked hosts", "link computer private access share revoke refresh"),
   setting("backups", "backup", "Backup and restore", "export import daily schedule"),
@@ -218,7 +218,9 @@ const settingsIndex = [
     "App updates",
     "nightly version release notes download automatically",
   ),
-  ...labFeatures.map((f) => setting("lab", f.setting, f.title, "experimental " + f.description)),
+  ...labFeatures.map((f) =>
+    setting("lab", f.setting, f.title, "experimental " + f.description + " " + f.details),
+  ),
 ];
 
 export function PreferencesPage({

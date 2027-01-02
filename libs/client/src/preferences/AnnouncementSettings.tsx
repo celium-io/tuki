@@ -1,3 +1,4 @@
+import { SettingHelp } from "./SettingHelp";
 import { useEffect, useState } from "react";
 import { Choices } from "../Choices";
 import { Toggle } from "./NotificationControls";
@@ -30,7 +31,13 @@ export function AnnouncementSettings() {
     <section className="prefs-section" data-setting="announcements">
       <h2>Screen reader</h2>
       <div className="prefs-field">
-        <span>Announcements</span>
+        <span>
+          Announcements{" "}
+          <SettingHelp
+            label="announcements"
+            text="Messages are read when the turn finishes. Everything includes tools and progress."
+          />
+        </span>
         <Choices
           label="Announcements"
           value={level}
@@ -44,10 +51,6 @@ export function AnnouncementSettings() {
           ]}
         />
       </div>
-      <p>
-        Messages are read when the turn finishes. Everything also announces tool and progress
-        updates.
-      </p>
       <Toggle
         label="Show thread and status in window title"
         value={title}
@@ -55,7 +58,7 @@ export function AnnouncementSettings() {
           if (save(titleKey, String(on))) setTitle(on);
         }}
       />
-      <p>Thread titles can include prompt text and appear in the app switcher.</p>
+      {title && <p>Thread titles may expose prompt text in the app switcher.</p>}
       {error && <p role="alert">Could not save these settings on this device.</p>}
     </section>
   );

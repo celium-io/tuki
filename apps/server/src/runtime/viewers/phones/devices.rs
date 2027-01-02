@@ -78,6 +78,7 @@ pub(in crate::runtime) struct Grant {
     // None is a companion. Only a workspace grant can opt in to a terminal.
     pub(super) workspace_terminal: Option<bool>,
     revoked: watch::Receiver<bool>,
+    _presence: Arc<()>,
 }
 
 impl Grant {
@@ -89,6 +90,7 @@ impl Grant {
     ) -> Self {
         Self {
             id,
+            _presence: Arc::new(()),
             host: Some(host),
             expires: None,
             workspace_terminal: workspace.then_some(false),
@@ -140,7 +142,16 @@ impl Grant {
     }
 }
 
+pub(super) fn valid_device(value: &str) -> bool {
+    value.len() == 43
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
 struct Challenge {
+    issuer: Option<watch::Sender<bool>>,
+    local: bool,
     code: OneUse,
     workspace_terminal: Option<bool>,
 }
@@ -155,6 +166,7 @@ struct Devices {
     db: Connection,
     challenge: Option<Challenge>,
     sessions: HashMap<String, watch::Sender<bool>>,
+    viewers: HashMap<String, std::sync::Weak<()>>,
     web_sends: HashMap<String, watch::Sender<bool>>,
 }
 
@@ -186,6 +198,7 @@ impl Devices {
             db,
             challenge: None,
             sessions: HashMap::new(),
+            viewers: HashMap::new(),
             web_sends: HashMap::new(),
         })
     }
@@ -200,6 +213,11 @@ impl Devices {
             .query_map([], |row| {
                 let terminal = row.get::<_, Option<bool>>(2)?;
                 Ok(PairedDevice {
+                    online: self
+                        .viewers
+                        .get(&row.get::<_, String>(0)?)
+                        .is_some_and(|v| v.strong_count() > 0)
+                        .then_some(true),
                     id: row.get(0)?,
                     name: row.get(1)?,
                     expires: row.get(3)?,
@@ -220,6 +238,7 @@ impl Devices {
     fn revoke(&mut self, id: &str) -> Result<bool> {
         let removed = self.db.execute("DELETE FROM phones WHERE id = ?1", [id])?;
         self.web_sends.remove(id);
+        self.viewers.remove(id);
         if let Some(sessions) = self.sessions.remove(id) {
             sessions.send_replace(true);
         }
@@ -311,27 +330,59 @@ impl Registry {
     }
 
     pub(in crate::runtime) async fn manage(&self, action: PhoneAction) -> Result<PhoneSettings> {
+        self.change(action, None).await
+    }
+
+    pub(in crate::runtime) async fn delegated(
+        &self,
+        operation: tuki_protocol::ClientOperation,
+        revoked: watch::Sender<bool>,
+    ) -> Result<PhoneSettings> {
+        use tuki_protocol::ClientOperation as Op;
+        let action = match operation {
+            Op::Pair => PhoneAction::Pair,
+            Op::PairWorkspace => PhoneAction::PairWorkspace { terminal: false },
+            Op::List => PhoneAction::List,
+            Op::Revoke { id } => PhoneAction::Revoke { id },
+        };
+        self.change(action, Some(revoked)).await
+    }
+
+    async fn change(
+        &self,
+        action: PhoneAction,
+        issuer: Option<watch::Sender<bool>>,
+    ) -> Result<PhoneSettings> {
         let origin = self.origin.clone();
         self.run(move |d| {
+            let revoked = issuer.as_ref().map(watch::Sender::borrow);
+            if revoked.as_deref() == Some(&true) {
+                return Err(DENIED.into());
+            }
             let mut reply = PhoneSettings {
-                origin: Some(origin),
+                origin: (!origin.is_empty()).then_some(origin),
                 ..Default::default()
             };
             match action {
                 PhoneAction::List => (),
-                PhoneAction::Pair | PhoneAction::PairWorkspace { .. } => {
+                PhoneAction::PairLocal | PhoneAction::Pair | PhoneAction::PairWorkspace { .. } => {
                     let (pair, code) = OneUse::issue()?;
                     d.challenge = Some(Challenge {
+                        local: matches!(action, PhoneAction::PairLocal),
+                        issuer: issuer.clone(),
                         code,
                         workspace_terminal: match action {
                             PhoneAction::PairWorkspace { terminal } => Some(terminal),
+                            PhoneAction::PairLocal => Some(false),
                             _ => None,
                         },
                     });
                     reply.pair = Some(pair);
                 }
                 PhoneAction::Revoke { id } => reply.revoked = Some(d.revoke(&id)?),
-                PhoneAction::Forget => return Err("Only phones can disconnect themselves.".into()),
+                PhoneAction::Linked { .. } | PhoneAction::Forget => {
+                    return Err("Only phones can disconnect themselves.".into());
+                }
             }
             reply.devices = d.list()?;
             Ok(reply)
@@ -345,23 +396,40 @@ impl Registry {
         name: String,
         browser: bool,
     ) -> Result<String> {
+        self.redeem(code, name, browser, false).await
+    }
+    pub(super) async fn redeem(
+        &self,
+        code: String,
+        name: String,
+        browser: bool,
+        local: bool,
+    ) -> Result<String> {
         if !valid_name(&name) {
             return Err("Choose a short device name.".into());
         }
         self.run(move |d| {
             let challenge = d.challenge.as_ref().ok_or(DENIED)?;
-            if (!browser && challenge.workspace_terminal.is_some())
+            let revoked = challenge.issuer.as_ref().map(watch::Sender::borrow);
+            if challenge.local != local
+                || revoked.as_deref() == Some(&true)
+                || (!browser && challenge.workspace_terminal.is_some())
                 || !challenge.code.accepts(&code)
             {
                 return Err(DENIED.into());
             }
             let device = secret()?;
-            let digest: [u8; 32] = Sha256::digest(&device).into();
+            let digest: [u8; 32] = if local {
+                Sha256::digest(format!("local:{device}"))
+            } else {
+                Sha256::digest(&device)
+            }.into();
             let expires = browser.then(|| (now() + LIFETIME * 1000) as i64);
             d.db.execute(
                 "INSERT INTO phones (id,name,digest,expires,workspace_terminal) VALUES (?1,?2,?3,?4,?5)",
                 params![uuid(), name.trim(), &digest[..], expires, challenge.workspace_terminal],
             )?;
+            drop(revoked);
             d.challenge = None;
             Ok(device)
         })
@@ -372,7 +440,11 @@ impl Registry {
         self.run(move |d| {
             let device = d.find(&token, browser)?.ok_or(DENIED)?;
             let revoked = d.subscribe(device.id.clone());
+            let entry = d.viewers.entry(device.id.clone()).or_default();
+            let presence = entry.upgrade().unwrap_or_default();
+            *entry = Arc::downgrade(&presence);
             Ok(Grant {
+                _presence: presence,
                 id: device.id,
                 host: None,
                 expires: device.expires,

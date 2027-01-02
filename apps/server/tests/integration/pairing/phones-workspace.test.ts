@@ -361,7 +361,11 @@ test("a local-only host can revoke saved devices without enabling pairing", asyn
   await remote();
   const removed = await browser(port, true);
   const kept = await browser(port, false);
-  const { devices } = await primary.request(list);
+  const { devices: connected } = await primary.request(list);
+  const devices = connected.map(({ online, ...device }) => {
+    assert.equal(online, true);
+    return device;
+  });
   const id = removed.viewer.views[0].remoteAccess.id;
   const neighbor = kept.viewer.views[0].remoteAccess.id;
   assert.deepEqual(
@@ -704,7 +708,9 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   assert.equal(persisted.terminals.length, 0);
   const closed = once(shell.socket, "close");
   const { devices } = await primary.request({ type: "phones", action: "revoke", id: other });
-  assert.deepEqual(devices, [{ id, expires, name: "Laptop", workspace: true, terminal: false }]);
+  assert.deepEqual(devices, [
+    { id, expires, name: "Laptop", workspace: true, terminal: false, online: true },
+  ]);
   assert.equal((await closed)[0], 4401);
   await assert.rejects(enabled.login(), /4401/);
   assert.ok((await persisted.request({ type: "projects" })).root);

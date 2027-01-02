@@ -56,6 +56,9 @@ enum Command {
     Doctor,
     /// Issue a single-use, five-minute link. Keep this terminal private.
     Pair {
+        /// Pair a browser on this computer, without remote access.
+        #[arg(long, conflicts_with = "terminal")]
+        local: bool,
         /// Grant workspace access including file changes and Git to a trusted browser.
         #[arg(long)]
         workspace: bool,
@@ -99,6 +102,9 @@ enum LinkedHost {
         /// Allow conversations, approvals, workspace edits and Git changes. No terminal.
         #[arg(long)]
         control: bool,
+        /// Let the other desktop pair and revoke clients on this host.
+        #[arg(long)]
+        manage_clients: bool,
     },
     /// Paste the private link from the other computer when prompted.
     Link {
@@ -117,12 +123,17 @@ impl LinkedHost {
         Ok(match self {
             Self::List => HostAction::List,
             Self::Rename { name } => HostAction::Rename { name },
-            Self::Invite { control } => {
+            Self::Invite {
+                control,
+                manage_clients,
+            } => {
                 ensure!(
                     machine || io::stdout().is_terminal(),
                     "Host invitations are private. Use a terminal or explicitly request --json."
                 );
-                if control {
+                if manage_clients {
+                    HostAction::InviteManager { control }
+                } else if control {
                     HostAction::InviteControl
                 } else {
                     HostAction::Invite
@@ -372,8 +383,13 @@ fn clean(value: &str) -> String {
     )
 }
 
-fn access(control: bool) -> &'static str {
-    if control { "Control" } else { "View only" }
+fn access(control: bool, manage_clients: Option<bool>) -> &'static str {
+    match (control, manage_clients == Some(true)) {
+        (true, true) => "Control and manage clients",
+        (false, true) => "View and manage clients",
+        (true, false) => "Control",
+        (false, false) => "View only",
+    }
 }
 
 fn show_hosts(out: &mut impl Write, settings: HostSettings) -> Result<()> {
@@ -394,7 +410,7 @@ fn show_hosts(out: &mut impl Write, settings: HostSettings) -> Result<()> {
             out,
             "  {}  {}  {}  {}\n    ID {}  Revision {}",
             clean(&link.name),
-            access(link.control),
+            access(link.control, link.manage_clients),
             label(&json!(link.status)),
             clean(&link.origin),
             clean(&link.id),
@@ -412,7 +428,7 @@ fn show_hosts(out: &mut impl Write, settings: HostSettings) -> Result<()> {
             out,
             "  {}  {}  {status}  ID {}",
             clean(&grant.name),
-            access(grant.control),
+            access(grant.control, grant.manage_clients),
             clean(&grant.id)
         )?;
     }
@@ -431,8 +447,13 @@ fn show_devices(out: &mut impl Write, devices: &[PairedDevice]) -> Result<()> {
         };
         writeln!(
             out,
-            "  {}  {access}  ID {}",
+            "  {}  {access}  {}  ID {}",
             clean(&device.name),
+            if device.online == Some(true) {
+                "Online"
+            } else {
+                "Offline"
+            },
             clean(&device.id)
         )?;
         if let Some(expires) = device.expires
@@ -569,6 +590,7 @@ async fn run(cli: Cli) -> Result<()> {
                 Command::Hosts(command) => {
                     let action = command.action(cli.json)?;
                     let access = match action {
+                        HostAction::InviteManager { control } => Some(access(control, Some(true))),
                         HostAction::Invite => {
                             Some("View only · all project paths and thread titles")
                         }
@@ -600,6 +622,7 @@ async fn run(cli: Cli) -> Result<()> {
                     (Output::Devices, reply)
                 }
                 Command::Pair {
+                    local,
                     workspace,
                     terminal,
                 } => {
@@ -607,7 +630,9 @@ async fn run(cli: Cli) -> Result<()> {
                         cli.json || io::stdout().is_terminal(),
                         "Pairing links are private. Use an interactive terminal or explicitly request --json."
                     );
-                    let action = if workspace {
+                    let action = if local {
+                        PhoneAction::PairLocal
+                    } else if workspace {
                         PhoneAction::PairWorkspace { terminal }
                     } else {
                         PhoneAction::Pair
@@ -617,7 +642,7 @@ async fn run(cli: Cli) -> Result<()> {
                     let pair = data["pair"].as_str().context("Missing pairing code")?;
                     let access = if terminal {
                         "Workspace and terminal"
-                    } else if workspace {
+                    } else if workspace || local {
                         "Workspace"
                     } else {
                         "Companion"

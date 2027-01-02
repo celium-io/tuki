@@ -380,6 +380,10 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
     assert.equal(run("devices", "list").devices[0].id, lost);
     assert.deepEqual(run("devices", "revoke", lost).devices, []);
     unchanged("devices", lost);
+    const local = run("pair", "--local");
+    assert.match(local.url, /^http:\/\/127\.0\.0\.1:\d+\/#pair=[\w-]{43}$/);
+    assert.equal(local.access, "Workspace");
+    assert.notEqual(invoke("pair", "--local", "--workspace", "--terminal").status, 0);
     assert.notEqual(invoke("pair").status, 0);
   });
   await start(args, async () => {
@@ -561,6 +565,12 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
         assert.equal(replacement.id, saved.id);
         assert.notEqual(replacement.revision, saved.revision);
         assert.deepEqual(run("hosts", "unlink", replacement.id, replacement.revision).links, []);
+        const manager = source("invite", "--manage-clients");
+        assert.equal(link(manager.invitation).status, 0);
+        const [managed] = run("hosts", "list").links;
+        assert.equal(managed.manageClients, true);
+        assert.match(human("hosts", "list"), /View and manage clients/);
+        assert.deepEqual(run("hosts", "unlink", managed.id, managed.revision).links, []);
         const issued = source("invite", "--control");
         assert.match(issued.access, /^Control .*approve actions.*edit files.*commit/);
         const control = link(issued.invitation);

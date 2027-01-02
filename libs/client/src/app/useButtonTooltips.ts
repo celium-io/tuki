@@ -35,7 +35,11 @@ export function useButtonTooltips() {
       if (!text) return hide();
       // Suppress the native tooltip only while ours is showing.
       if (title) button.title = "";
-      if (text !== label && !button.hasAttribute("aria-describedby")) {
+      if (
+        text !== label &&
+        !button.hasAttribute("aria-describedby") &&
+        !button.hasAttribute("aria-description")
+      ) {
         button.setAttribute("aria-describedby", tooltip.id);
       }
       content.textContent = text;
@@ -55,6 +59,15 @@ export function useButtonTooltips() {
       tooltip.style.left = Math.max(6, Math.min(left, innerWidth - width - 6)) + "px";
       tooltip.style.top = top + "px";
       size.observe(button);
+    }
+    // A tap has no hover. Activation also lets keyboard users reopen a dismissed hint.
+    function activate(event: MouseEvent) {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest<HTMLElement>("button[data-help]");
+      if (!button) return;
+      hide();
+      owner = button;
+      show(button);
     }
     function enter(event: PointerEvent | FocusEvent) {
       if ("pointerType" in event && (event.pointerType === "touch" || event.buttons)) return;
@@ -102,6 +115,7 @@ export function useButtonTooltips() {
     document.addEventListener("focusin", enter, options);
     document.addEventListener("focusout", leave, options);
     document.addEventListener("pointerdown", hide, options);
+    document.addEventListener("click", activate, options);
     document.addEventListener("scroll", hide, options);
     window.addEventListener("keydown", key, options);
     window.addEventListener("blur", hide, options);

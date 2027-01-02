@@ -14,15 +14,15 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 First start Tuki on both computers with [`TUKI_LINKED_HOSTS=1`](/reference/configuration#launch-settings). The one you want to share also needs a [private HTTPS address](/guides/phone#set-up-the-connection).
 
-1. On the computer you want to share, open **Settings → Connected devices → Linked hosts** and choose **Create private link**. This shares a view-only list.
+1. On the computer you want to share, open **Settings → Clients → Linked hosts**. Choose **Create private link** for a view-only list. To let the other desktop pair and revoke clients, select **Manage clients** and choose **Create management link**.
 2. Choose **Copy host link**. Keep it private. It works once, for five minutes.
-3. On the other computer, open **Settings → Connected devices → Linked hosts**, paste the link into **Private host link** and choose **Link host**.
+3. On the other computer, open **Settings → Clients → Linked hosts**, paste the link into **Private host link** and choose **Link host**.
 
 The computer appears in the sidebar as **View only** or **Control**. A link works in one direction. No desktop? [Link them from a terminal](/reference/cli#link-two-hosts).
 
-<GuideShot src="/images/linked-hosts.png" width={559} height={663} alt="Linked hosts settings with Allow control checked and the Create control link button visible." caption="Leave Allow control unchecked to share only project and thread lists." />
+<GuideShot src="/images/linked-hosts.png" width={1120} height={358} alt="Manage clients is checked and Allow control is unchecked above Create management link." caption="Manage clients and Allow control are separate permissions. Leave both unchecked to share only project and thread lists." />
 
-**A control link lets other people read chats and approve commands.** To make one, check **Allow control on the other computer and its paired devices**, then choose **Create control link**. Everyone who can use Tuki on the receiving computer can then read conversations, send prompts and approve commands on this one. People using a workspace browser can also edit files and commit.
+**A control link lets other people read chats and approve commands.** To make one, check **Allow control**, then choose **Create control link**. Everyone who can use Tuki on the receiving computer can then read conversations, send prompts and approve commands on this one. People using a workspace browser can also edit files and commit.
 
 ## Switch computers
 

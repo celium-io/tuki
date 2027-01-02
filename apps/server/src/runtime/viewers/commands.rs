@@ -130,14 +130,18 @@ impl Hub {
                     .role
                     .phone()
                     .ok_or("Only a phone can disconnect itself.")?;
-                self.phone_registry()?.forget(grant).await?;
+                self.browser_registry().await?.forget(grant).await?;
                 Reply::Empty
             }
             Cmd::Phones { action } => {
                 v.require_owner()?;
-                Reply::Phones(match &self.phones {
-                    Some(registry) => registry.manage(action).await?,
-                    None => phones::manage_saved(action).await?,
+                Reply::Phones(match action {
+                    tuki_protocol::PhoneAction::Linked {
+                        host,
+                        revision,
+                        operation,
+                    } => self.linked_clients(host, revision, operation).await?,
+                    action => self.manage_clients(action).await?,
                 })
             }
             Cmd::Board { thread_id, action } => {

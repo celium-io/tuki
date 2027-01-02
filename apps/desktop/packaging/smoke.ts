@@ -377,7 +377,7 @@ async function launch<T>(
       await expect(review.getByText("Off", { exact: true })).toBeVisible();
       assert.equal(existsSync(shared), false, "Stopping should detach the imported skill");
       await review.getByRole("button", { name: "Close review" }).click();
-      await page.getByRole("button", { name: /Back to chat/ }).click();
+      await page.getByRole("button", { name: "Close settings" }).click();
       await page.reload();
       expectReview = false;
     }
@@ -457,16 +457,21 @@ await launch(async (app, page) => {
   try {
     const web = await browser.newPage();
     const { port } = JSON.parse(readFileSync(join(profile, "web.json"), "utf8"));
-    const { clientToken: key, serverVersion } = JSON.parse(readFileSync(running, "utf8"));
+    const { serverVersion } = JSON.parse(readFileSync(running, "utf8"));
     const buildVersion = await app.evaluate(({ app }) => app.getVersion());
     assert.equal(serverVersion, buildVersion);
     assert.ok(await existingServer(profile, buildVersion), "Another window can attach");
     await assert.rejects(existingServer(profile, "0.0.0-incompatible"), /incompatible/);
-    await web
-      .goto("http://127.0.0.1:" + port + "/#" + key)
-      .catch(() => assert.fail("Web client failed to load"));
+    const { origin, pair } = await page.evaluate(() =>
+      window.tuki.managePhones!({ action: "pairLocal" }),
+    );
+    assert.equal(origin, "http://127.0.0.1:" + port);
+    await web.goto(origin + "/").catch(() => assert.fail("Web client failed to load"));
+    await web.getByLabel("Private pairing link").fill(origin + "/#pair=" + pair);
+    await web.getByRole("button", { name: "Pair device" }).click();
     await expect(composer(web)).toBeVisible();
-    await expect(peer(web)).toBeVisible();
+    await expect(web.getByText("Example peer", { exact: true })).toBeVisible();
+    await expect(web.getByRole("button", { name: /^Select model\b/ })).toHaveCount(0);
     await composer(page).fill("early");
     await composer(page).press("Enter");
     await answer(page);

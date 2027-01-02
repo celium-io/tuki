@@ -109,6 +109,7 @@ pub struct Cleanup {
 #[derive(Serialize, Deserialize, TS, Debug, PartialEq)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct PairedDevice {
+    pub online: Option<bool>,
     pub id: String,
     pub name: String,
     #[ts(optional, type = "number")]

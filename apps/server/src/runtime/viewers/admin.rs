@@ -32,6 +32,7 @@ pub(in crate::runtime) async fn request(
             action:
                 PhoneAction::List
                 | PhoneAction::Pair
+                | PhoneAction::PairLocal
                 | PhoneAction::PairWorkspace { .. }
                 | PhoneAction::Revoke { .. },
         }

@@ -10,31 +10,34 @@ const workspaceFeatures = [
     setting: "labHome",
     title: "Home",
     icon: House,
-    description:
-      "See requests, running threads and recent work from every project, and start a new prompt. Tuki still opens your last conversation. Paired devices see Home too.",
+    description: "See requests and recent work across projects.",
+    details: "Paired devices also get Home. Tuki opens your last conversation at startup.",
   },
   {
     id: "workflows",
     setting: "labWorkflows",
     title: "Workflows",
     icon: Workflow,
-    description:
-      "Run agents and project actions in sequence. Finish or cancel active runs before turning this off.",
+    description: "Run agents and project actions in sequence.",
+    details:
+      "Workflows can edit files and use agent credits unattended. Finish or cancel active runs before turning this off.",
   },
   {
     id: "schedules",
     setting: "labScheduledTasks",
     title: "Scheduled tasks",
     icon: CalendarClock,
-    description: "Run a prompt once or on a schedule. Turning this off lets current runs finish.",
+    description: "Run a prompt once or on a schedule.",
+    details:
+      "Scheduled tasks can edit files and use agent credits unattended. Current runs finish even if you turn this off.",
   },
   {
     id: "contexts",
     setting: "labContexts",
     title: "Contexts",
     icon: Library,
-    description:
-      "Explore skills, edit project instructions and link folders. Saved instructions still apply when this is off.",
+    description: "Manage skills, project instructions and linked folders.",
+    details: "Saved instructions still apply when this is off.",
   },
 ] as const;
 
@@ -43,14 +46,16 @@ export const labFeatures = [
   {
     setting: "labThreadProfiler",
     title: "Thread profiler",
-    description:
-      "Show Activity in Thread details and a Timeline for each thread. Tuki keeps recording timing data when this is off.",
+    description: "See how long each step in a thread takes.",
+    details:
+      "Open Activity in Thread details for the timeline. Tuki keeps recording timing data when this is off.",
   },
   {
     setting: "labPinnedPhrases",
     title: "Pinned phrases",
-    description:
-      "Keep reusable prompts beside the message box and send them with " +
+    description: "Save reusable prompts beside the message box.",
+    details:
+      "Send with " +
       keyLabel("Alt+1") +
       " to " +
       keyLabel("Alt+9") +

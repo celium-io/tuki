@@ -20,7 +20,7 @@ test("revoking a phone replaces a failed workspace with the pairing screen", asy
     await page.reload();
     await expect(page.locator(".load-failure")).toContainText("Something went wrong");
     await button(desktop, "Settings").click();
-    await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
+    await desktop.getByRole("button", { name: "Clients", exact: true }).click();
     await button(desktop, "Revoke").click();
     await button(desktop, "Confirm revoke").click();
     await expect(desktop.getByText("No paired devices.")).toBeVisible();

@@ -15,6 +15,9 @@ pub enum HostAction {
     Invite,
     /// Explicit permission to control conversations and edit the workspace.
     InviteControl,
+    InviteManager {
+        control: bool,
+    },
     /// Redeem an invitation created on another host.
     Link {
         invitation: String,
@@ -55,6 +58,9 @@ pub struct HostSettings {
 #[ts(export, export_to = "protocol.ts")]
 pub struct HostLink {
     pub control: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub manage_clients: Option<bool>,
     pub id: String,
     // A new connection to the same host must survive stale confirmations.
     pub revision: String,
@@ -69,6 +75,9 @@ pub struct HostLink {
 #[ts(export, export_to = "protocol.ts")]
 pub struct HostGrant {
     pub control: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub manage_clients: Option<bool>,
     pub id: String,
     pub name: String,
     #[ts(type = "number")]
@@ -199,6 +208,11 @@ pub struct HostHello {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum HostRequest {
+    Clients {
+        id: String,
+        secret: String,
+        operation: super::ClientOperation,
+    },
     Board {
         id: String,
         secret: String,
@@ -231,6 +245,10 @@ pub enum HostRequest {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub enum HostReply {
+    Clients {
+        settings: super::PhoneSettings,
+    },
+    ClientsDenied,
     Board {
         view: super::BoardView,
     },
@@ -248,6 +266,13 @@ pub enum HostReply {
         name: String,
         #[serde(default)]
         control: bool,
+        #[serde(
+            default,
+            rename = "manageClients",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[ts(optional)]
+        manage_clients: Option<bool>,
     },
     Unlinked,
     List {

@@ -26,6 +26,11 @@ test("an old web viewer keeps the unfinished comment when the link expires", asy
   await step.click();
   const text = "Check first\n  and keep the spacing ";
   await comment.fill(text);
+  // The local renderer connects directly to the API, whose port can change.
+  // Deliver the expired session response on the old tab's next connection.
+  await old.routeWebSocket("**/client", (socket) =>
+    socket.close({ code: 4401, reason: "Unauthorized" }),
+  );
   await workspace.close();
   await workspace.open(peer);
   await expect(old.getByRole("heading", { name: "This link has expired" })).toBeVisible();
@@ -85,6 +90,11 @@ test("an old web viewer offers recovery while a fresh link opens the restarted h
     .click({ modifiers: ["ControlOrMeta"] });
   await old.getByRole("textbox", { name: "Side message" }).fill("Other notes");
   await message.fill("Keep these notes");
+  // The local renderer connects directly to the API, whose port can change.
+  // Deliver the expired session response on the old tab's next connection.
+  await old.routeWebSocket("**/client", (socket) =>
+    socket.close({ code: 4401, reason: "Unauthorized" }),
+  );
   await workspace.close();
   await workspace.open(peer);
   await expect(old.getByRole("heading", { name: "This link has expired" })).toBeVisible();
