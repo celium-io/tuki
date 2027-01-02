@@ -43,10 +43,16 @@ for (const version of ["v1", "v2"])
     const w = await failing(t, "start", version);
     await w.submit("Review the build");
     let chat = await queued(w);
+    let id = failure(w)?.id;
+    assert.ok(id);
     for (let attempt = 0; attempt < 2; attempt++) {
       chat = await retry(w);
+      assert.notEqual(failure(w)?.id, id);
+      id = failure(w)?.id;
+      assert.ok(id);
     }
     assert.deepEqual(failure(w), {
+      id,
       kind: "rejected",
       text: "The agent could not start (error -32603). Check that it is installed and up to date in Settings > Agent Providers, then try again.",
     });
@@ -58,6 +64,7 @@ for (const version of ["v1", "v2"])
     assert.equal(w.requests().length, 0);
     await w.open();
     assert.equal(failure(w)?.kind, "rejected", "The reason must survive a restart");
+    assert.equal(failure(w)?.id, id, "Reopening the same failure must preserve its identity");
     w.set("mode", "ok");
     await w.resume();
     await w.wait((c) => c.status === "ready" && !c.queue.length && w.requests().length);
@@ -84,7 +91,7 @@ test("an agent that closes during startup points to its settings", async (t) => 
   const w = await failing(t, "exit");
   await w.submit("Review the build");
   await queued(w);
-  assert.deepEqual(failure(w), closed);
+  assert.deepEqual(failure(w), { ...closed, id: failure(w)?.id });
 });
 
 test("an agent that closes while reopening a conversation says so", async (t) => {
@@ -95,7 +102,7 @@ test("an agent that closes while reopening a conversation says so", async (t) =>
   await w.request({ type: "disconnect" });
   await w.submit("Second");
   await queued(w);
-  assert.deepEqual(failure(w), closed);
+  assert.deepEqual(failure(w), { ...closed, id: failure(w)?.id });
 });
 
 for (const [mode, version] of [

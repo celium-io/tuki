@@ -457,9 +457,20 @@ impl Thread {
                 self.profile.observe(&m, 0);
                 self.chat.fields["workState"] = m;
             }
-            Event::Notice { mut message, .. } => {
+            Event::Notice {
+                mut message,
+                failed_session_change,
+            } => {
                 mask(&mut message);
-                self.notice(&message);
+                // A provider can repeat the same advisory on every connection.
+                // A failed operation always belongs to the individual attempt.
+                if failed_session_change.is_some() || !message.starts_with("[warning] ") {
+                    self.notice(&message);
+                } else {
+                    self.add(json!({
+                        "type":"notice", "text":message, "noticeProvider":self.meta.provider
+                    }));
+                }
             }
             Event::TurnEnded {
                 stop_reason: mut outcome,

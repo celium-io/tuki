@@ -133,6 +133,7 @@ const required = new Set([
   "workspace-agent-accounts--preview-accepted",
   "workspace-agent-accounts--preview-warning",
   "workspace-agent-failures--approval-mode-changed",
+  "workspace-agent-failures--chat-warnings",
   "workspace-agent-failures--archived",
   "workspace-agent-failures--outdated-agent",
   "workspace-agent-failures--paired-archived",
