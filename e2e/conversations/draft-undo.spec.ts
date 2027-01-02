@@ -18,6 +18,7 @@ test("discard from the palette preserves newer typing in another window", async 
   const undo = desktop.locator(".thread-undo").getByRole("button", { name: "Undo", exact: true });
   async function discard() {
     await desktop.keyboard.press("Control+k");
+    await desktop.getByRole("combobox", { name: "Commands and threads" }).fill("Discard draft");
     await desktop.getByRole("option", { name: "Discard draft", exact: true }).click();
     const dialog = desktop.getByRole("dialog", { name: "Discard draft?" });
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();

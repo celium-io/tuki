@@ -34,8 +34,12 @@ export const SearchCommands = meta.story({
   render: () => <Palette actions={actions} close={noop} />,
   play: async ({ userEvent }) => {
     const ui = within(document.body);
-    await userEvent.type(await ui.findByRole("combobox"), "find");
-    await expect(ui.getByText("Find", { selector: "mark" })).toBeVisible();
+    const input = await ui.findByRole("combobox");
+    await userEvent.type(input, "find{Enter}");
+    await expect(findThread).not.toHaveBeenCalled();
+    await expect(ui.queryByRole("option")).toBeNull();
+    await userEvent.type(input, " in thread");
+    await expect(ui.getByText("Find in thread", { selector: "mark" })).toBeVisible();
     await expect(ui.queryByText(thread.title)).toBeNull();
     await userEvent.keyboard("{Enter}");
     await expect(findThread).toHaveBeenCalledOnce();

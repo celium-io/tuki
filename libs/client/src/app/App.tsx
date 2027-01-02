@@ -486,7 +486,6 @@ function ConnectedWorkspace({
     });
     return () => showTerminal();
   }, [host, canOpenTerminal, terminal, thread?.workspace, actionTab, panel.hide, showTerminal]);
-  const [recent, setRecent] = useState<string[]>([]);
   const [threadMenuOpen, setThreadMenuOpen] = useState(false);
   const [palette, setPalette] = useState<"commands" | "open" | "attach">();
   const [inlineTarget, setInlineTarget] = useState<HTMLElement | null>(null);
@@ -1308,33 +1307,27 @@ function ConnectedWorkspace({
           }}
           key={selected}
           onMessage={(match) => void selectMessage(match, jumpToEntry)}
-          actions={workspaceCommands(
-            {
-              bindings,
-              host,
-              threadActions: [...threadActions(), ...organize()],
-              agents,
-              navigation,
-              panel,
-              scratch,
-              showActions: canRunActions ? showActions : undefined,
-              createProject,
-              openProject,
-              openTab,
-              openFile: () => setPalette("open"),
-              toggle,
-              toggleTerminal,
-              toggleSidebar,
-            },
-            recent,
-          )}
+          actions={workspaceCommands({
+            bindings,
+            host,
+            threadActions: [...threadActions(), ...organize()],
+            agents,
+            navigation,
+            panel,
+            scratch,
+            showActions: canRunActions ? showActions : undefined,
+            createProject,
+            openProject,
+            openTab,
+            openFile: () => setPalette("open"),
+            toggle,
+            toggleTerminal,
+            toggleSidebar,
+          })}
           onNavigate={() => {
             setPage(undefined);
             showChat();
           }}
-          onAction={(title) =>
-            setRecent((previous) => [...previous.filter((item) => item !== title).slice(-4), title])
-          }
           close={() => {
             setPalette(undefined);
             setInlineTarget(null);
