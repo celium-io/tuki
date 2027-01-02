@@ -50,6 +50,8 @@ To reproduce CI locally, follow [run the checks](../../../DEVELOPMENT.md#run-the
 
 ## 3. Read a failure
 
+A watch test passed alone but took an issue revision from the first link when run after issue creation. Select the link by repository, kind and number. Run the entire [GitHub integration file](../../../apps/server/tests/integration/projects/github.test.ts) to check that neighboring links survive.
+
 When two changes remove different callers in one component, lint the combined source even if Git merges it cleanly. Moving prompt reuse and removing the steering dialog each left one caller on its own branch. Together they left an unused import in [Composer](../../../libs/client/src/chat/Composer.tsx). Run `moon run client:lint client:typecheck --force` on the integration before pushing.
 
 When simplifying callbacks, check who owns each subscription and reply. In the [preload test](../../../apps/desktop/src/preload/index.test.ts), register the same handler twice and remove one subscription. The survivor must receive only the shortcut arguments. The [watch relay](../../../apps/mobile/watch.test.ts) serializes requests, so hold the first reply, queue a second send and deliver the first reply again. Only the matching ID may finish the second send.

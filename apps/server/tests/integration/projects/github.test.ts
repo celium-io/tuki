@@ -1391,14 +1391,18 @@ test("follow-up alone refreshes checks without marking a thread unread", async (
   await restartAfter(0, { githubChecksPass: true });
   const id = primary.views[0].selected;
   const action = { type: "link", kind: "pull", id: "12" } as const;
-  const [link] = await github(id, { ...action, mode: "linked", revision: null });
+  const link = (await github(id, { ...action, mode: "linked", revision: null })).find(
+    (l) => l.repo === repo && l.kind === "pull" && l.id === "12",
+  );
   assert.ok(link);
   const prior = git(folder, "symbolic-ref", "HEAD").toString().trim();
   git(folder, "symbolic-ref", "HEAD", "refs/heads/topic");
   t.after(() => {
     git(folder, "symbolic-ref", "HEAD", prior);
   });
-  const [active] = await github(id, { ...action, mode: "follow", revision: link.revision });
+  const active = (await github(id, { ...action, mode: "follow", revision: link.revision })).find(
+    (l) => l.repo === repo && l.kind === "pull" && l.id === "12",
+  );
   assert.ok(active);
   try {
     assert.equal(active.watching, false);
@@ -1426,7 +1430,9 @@ test("follow-up alone refreshes checks without marking a thread unread", async (
 test("review state blocks readiness even with passing checks and clears on merge", async (t) => {
   const id = primary.views[0].selected;
   const action = { type: "link", kind: "pull", id: "12" } as const;
-  const [link] = await github(id, { ...action, mode: "watching", revision: null });
+  const link = (await github(id, { ...action, mode: "watching", revision: null })).find(
+    (l) => l.repo === repo && l.kind === "pull" && l.id === "12",
+  );
   assert.ok(link);
   try {
     for (const [marker, review, status, contents] of [
