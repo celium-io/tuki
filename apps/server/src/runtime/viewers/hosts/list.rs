@@ -146,6 +146,7 @@ impl Hub {
                     busy,
                     waiting,
                     failed: failed.then_some(true),
+                    quiet_completion: thread.quiet_completion.then_some(true),
                 };
                 (id.clone(), summary)
             })

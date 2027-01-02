@@ -74,7 +74,9 @@ export function linkedAlert(
         !current.busy &&
         !current.waiting &&
         current.organization?.type !== "snoozed" &&
-        (current.failed || !row.projects.some((p) => p.root === current.workspace && p.snoozed))
+        (current.failed ||
+          (!current.quietCompletion &&
+            !row.projects.some((p) => p.root === current.workspace && p.snoozed)))
       )
         return { host: id, thread, waiting: false };
     }

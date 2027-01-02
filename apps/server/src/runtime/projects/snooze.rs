@@ -23,12 +23,14 @@ impl Data {
         let mut prefs = self.preferences.clone();
         match change {
             ProjectSnoozeChange::Wake => {
-                if let Some(rows) = prefs["projectSnoozes"].as_object_mut() {
-                    rows.remove(id);
-                    if rows.is_empty() {
-                        prefs.as_object_mut().unwrap().remove("projectSnoozes");
-                    }
-                }
+                // Keep the wake time for automatic settlement even after dismissal.
+                let row = &mut prefs["projectSnoozes"][id];
+                let at = match row["type"].as_str() {
+                    Some("snoozed") => now(),
+                    Some("woke") => row["at"].as_u64().ok_or("Invalid wake time")?,
+                    _ => return Ok(()),
+                };
+                *row = json!({ "at": at });
             }
             ProjectSnoozeChange::Snooze { until } => {
                 if until.is_some_and(|at| at <= now() || at > MAX_WAKE_TIME) {

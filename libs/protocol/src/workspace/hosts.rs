@@ -302,6 +302,7 @@ pub struct HostThread {
     pub busy: bool,
     pub waiting: bool,
     pub failed: Option<bool>,
+    pub quiet_completion: Option<bool>,
 }
 
 /// The ID groups a project with its worktrees. A scratch folder has none.

@@ -146,6 +146,7 @@ pub(super) fn loaded(value: &Value) -> Value {
         "accessDefaults",
         "worktreeIncludes",
         "projectTitles",
+        "projectSnoozes",
         "projectIcons",
         "customThemes",
         "projectActions",

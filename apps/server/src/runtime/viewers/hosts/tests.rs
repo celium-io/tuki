@@ -37,6 +37,7 @@ fn thread(title: &str) -> HostThread {
         busy: false,
         waiting: false,
         failed: None,
+        quiet_completion: None,
     }
 }
 

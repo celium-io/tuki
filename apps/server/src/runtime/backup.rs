@@ -193,6 +193,14 @@ enum Content {
     },
 }
 
+// A dismissed or manual wake keeps only the settlement cutoff.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum SavedProjectSnooze {
+    Visible(tuki_protocol::ProjectSnooze),
+    LastWake { at: u64 },
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Settings {
@@ -215,7 +223,7 @@ struct Settings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     removed_projects: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    project_snoozes: BTreeMap<String, tuki_protocol::ProjectSnooze>,
+    project_snoozes: BTreeMap<String, SavedProjectSnooze>,
     project_titles: BTreeMap<String, String>,
     project_icons: BTreeMap<String, String>,
     overrides: BTreeMap<String, String>,
@@ -704,8 +712,10 @@ impl Backup {
         for (id, state) in &settings.project_snoozes {
             use tuki_protocol::ProjectSnooze::*;
             let time = match state {
-                Snoozed { until } => *until,
-                Woke { at } => Some(*at),
+                SavedProjectSnooze::Visible(Snoozed { until }) => *until,
+                SavedProjectSnooze::Visible(Woke { at }) | SavedProjectSnooze::LastWake { at } => {
+                    Some(*at)
+                }
             };
             if time.is_some_and(|at| at > super::history::MAX_WAKE_TIME)
                 || !self

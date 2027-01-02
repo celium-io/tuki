@@ -285,6 +285,7 @@ impl Hub {
                     .filter_map(|f| {
                         let id = f.id.as_ref()?;
                         let row = d.preferences["projectSnoozes"].get(id)?;
+                        row.get("type")?;
                         Some((id.clone(), serde_json::from_value(row.clone()).ok()?))
                     })
                     .collect(),

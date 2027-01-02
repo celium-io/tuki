@@ -785,7 +785,19 @@ test("a project snooze follows new threads without replacing child choices or re
   assert.equal(saved.threads[id]?.draft, "Keep my notes");
   assert.equal(saved.threads[id]?.pinned, true);
   assert.equal(saved.threads[child.id]?.organization, undefined);
-  await request({ ...snooze, revision: saved.resourceRevision, change: { type: "wake" } });
+  const earlier = Date.now() + 1600;
+  await thread(primary, child.id).act({
+    type: "setOrganization",
+    revision: saved.threads[child.id]!.organizationRevision!,
+    state: { type: "snoozed", until: earlier },
+  });
+  await t.waitFor(
+    () => assert.ok(primary.views.some((v) => v.threads?.[child.id]?.wokeAt === earlier)),
+    { timeout: 5000 },
+  );
+  const afterChildWake = await snapshot(id);
+  assert.deepEqual(afterChildWake.projectSnoozes[projectId], state);
+  await request({ ...snooze, revision: afterChildWake.resourceRevision, change: { type: "wake" } });
   const awake = await snapshot(id);
   assert.deepEqual(awake.projectSnoozes, {});
   assert.deepEqual(awake.threads[id]?.organization, state);
