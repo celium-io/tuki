@@ -11,6 +11,7 @@ import type { Page } from "../app/Navigation";
 import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Settings } from "./Settings";
+import { StreamingMode } from "./StreamingMode";
 import { chat, thread } from "../../.storybook/workspace";
 import { TurnAnnouncements } from "../app/TurnAnnouncements";
 import { AnnouncementSettings } from "./AnnouncementSettings";
@@ -113,6 +114,7 @@ export const StreamingMessages = meta.story({
 });
 
 export const StreamingSaveFailed = meta.story({
+  render: () => <StreamingMode />,
   play: async ({ canvas, userEvent }) => {
     const modes = within(canvas.getByRole("group", { name: "Streaming mode" }));
     const save = spyOn(Storage.prototype, "setItem").mockImplementation(() => {
