@@ -5,7 +5,6 @@ use serde_json::Value;
 use ts_rs::TS;
 
 mod agents;
-mod apps;
 mod boards;
 mod commands;
 mod contexts;
@@ -25,7 +24,6 @@ mod workflows;
 mod worktrees;
 
 pub use agents::*;
-pub use apps::*;
 pub use boards::*;
 pub use commands::*;
 pub use contexts::*;
@@ -56,9 +54,6 @@ pub enum WorkspaceCommand {
     ReviewIdleAgents,
     DisconnectIdleAgents {
         revision: String,
-    },
-    Apps {
-        action: AppCommand,
     },
     Board {
         thread_id: String,
@@ -548,6 +543,10 @@ pub enum WorkspaceCommand {
     },
     UnpinPhrase {
         id: String,
+        revision: String,
+    },
+    ClearAccessDefault {
+        provider: String,
         revision: String,
     },
     SetThreadDefaults {

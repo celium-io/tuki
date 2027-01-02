@@ -36,7 +36,7 @@ export async function browserFlow(page: Page, app: ElectronApplication) {
   try {
     await page.keyboard.press("Control+t");
     await visit("/one");
-    await expect(button("First page")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "First page", exact: true })).toBeVisible();
     await expect.poll(guest).toContain("undefined undefined Searchable");
     const prompt = page.getByRole("textbox", { name: "Message", exact: true });
     const removeImage = button("Remove image, Pasted image");
@@ -64,7 +64,7 @@ export async function browserFlow(page: Page, app: ElectronApplication) {
     await search.press("Escape");
 
     await visit("/two");
-    await expect(button("Second page")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Second page", exact: true })).toBeVisible();
     await button("Go back").click();
     await expect(address).toHaveValue(origin + "/one");
     await button("Go forward").click();
@@ -77,7 +77,8 @@ export async function browserFlow(page: Page, app: ElectronApplication) {
     await expect(address).toHaveValue(origin + "/two");
     await expect.poll(guest).toContain("Searchable");
 
-    await page.getByRole("button", { name: /^New browser tab/ }).click();
+    await page.getByRole("button", { name: "Add tab", exact: true }).click();
+    await page.getByRole("menuitem", { name: /New browser page/ }).click();
     await button("Paste HTML").click();
     await page.getByRole("textbox", { name: "HTML source" }).fill(
       `<p>Preview</p><script>
@@ -100,7 +101,7 @@ export async function browserFlow(page: Page, app: ElectronApplication) {
         ),
       )
       .toBeLessThanOrEqual(390);
-    await button("Hide browser").click();
+    await button("Close panel").click();
     await expect.poll(guest).toBeUndefined();
   } finally {
     fixture.close();

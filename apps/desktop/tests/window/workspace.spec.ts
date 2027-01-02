@@ -35,8 +35,8 @@ test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
   await button("Paste HTML").click();
   await page.getByRole("textbox", { name: "HTML source" }).fill("<h1>Browser smoke test</h1>");
   await button("Render in new tab").click();
-  await expect(page.locator(".bp-tab")).toHaveCount(3);
-  await button("Hide browser").click();
+  await expect(page.locator(".panel-tab[data-page]")).toHaveCount(3);
+  await button("Close panel").click();
   await button("Changes").click();
   await expect(
     page.getByLabel("Git changes").getByText("index.html", { exact: true }),
@@ -62,7 +62,7 @@ test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
   await page.keyboard.press("Escape");
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(790, 580));
   await page.keyboard.press("Control+Shift+b");
-  await expect(page.getByLabel("Browser tabs")).toBeVisible();
+  await expect(page.locator(".tuki-browser")).toBeVisible();
   await expect(prompt()).toBeVisible();
 });
 
@@ -145,8 +145,12 @@ test("a blank composer stays out of the sidebar and the panel offers keyboard sh
   await expect(menu.getByText("Contexts")).toHaveCount(0);
   await expect(menu.locator("kbd")).toHaveText(
     process.platform === "darwin"
-      ? ["⇧⌘N", "⇧⌘E", "⇧⌘G", "⇧⌘B", "⌃`"]
-      : ["Ctrl Shift N", "Ctrl Shift E", "Ctrl Shift G", "Ctrl Shift B", "Ctrl `"],
+      ? ["⇧⌘N", "⇧⌘E", "⇧⌘G", "⌘T", "⌃`"]
+      : ["Ctrl Shift N", "Ctrl Shift E", "Ctrl Shift G", "Ctrl T", "Ctrl `"],
+  );
+  await expect(menu.getByRole("menuitem", { name: /New browser page/ })).toHaveAttribute(
+    "aria-keyshortcuts",
+    process.platform === "darwin" ? "Meta+T" : "Control+T",
   );
   await menu.getByRole("menuitem", { name: /Terminal/ }).click();
   await expect(page.getByRole("tab", { name: "Terminal" })).toHaveAttribute(

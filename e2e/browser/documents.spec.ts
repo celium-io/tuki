@@ -92,6 +92,10 @@ for (const mode of ["desktop", "headless"]) {
           "Cache-Control": "no-store",
           Connection: "close",
         });
+        if (path === "/one" || path === "/two") {
+          res.end(`<title>Route ${path.slice(1)}</title>`);
+          return;
+        }
         if (path === "/popup" && noOpener) {
           res.end(
             `<title>Parent</title><a style="position:fixed;inset:0;background:#00cc44" href="/pending" target="_blank" rel="noopener">Open</a>`,
@@ -165,11 +169,11 @@ for (const mode of ["desktop", "headless"]) {
           await expect(page.locator(".bp-dialog-site")).toHaveText(origin);
           await expect(other.getByLabel("Website password")).toHaveCount(0);
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
-          await expect(page.locator(".bp-select")).toHaveText("Denied");
+          await expect(page.locator(".panel-tab[data-page]")).toHaveText("Denied");
           await visit();
           await signIn();
-          await expect(page.locator(".bp-select")).toHaveText("Welcome");
-          await expect(other.locator(".bp-select")).toHaveText("Welcome");
+          await expect(page.locator(".panel-tab[data-page]")).toHaveText("Welcome");
+          await expect(other.locator(".panel-tab[data-page]")).toHaveText("Welcome");
         } else if (scenario === "certificate") {
           const proceed = page.getByRole("button", { name: "Allow connection" });
           await expect(proceed).toBeVisible();
@@ -178,12 +182,12 @@ for (const mode of ["desktop", "headless"]) {
           await expect(page.getByText("Page unavailable")).toBeVisible();
           await visit();
           await proceed.click();
-          await expect(page.locator(".bp-select")).toHaveText("Welcome");
+          await expect(page.locator(".panel-tab[data-page]")).toHaveText("Welcome");
           await visit();
           await expect(proceed).toBeVisible();
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
         } else if (popup || scenario === "delayed sign-in") {
-          await expect(page.locator(".bp-select")).toHaveText("Parent");
+          await expect(page.locator(".panel-tab[data-page]")).toHaveText("Parent");
           // The title and first streamed frame can precede the parent's click handler.
           const reload = page.getByRole("button", { name: "Reload", exact: true });
           await expect(reload).toBeVisible();
@@ -204,19 +208,20 @@ for (const mode of ["desktop", "headless"]) {
           if (scenario === "popup") {
             for (const path of ["one", "popup", "two"]) {
               if (path !== "one") {
-                await page.getByRole("button", { name: /^New browser tab/ }).click();
+                await page.getByRole("button", { name: "Add tab", exact: true }).click();
+                await page.getByRole("menuitem", { name: /New browser page/ }).click();
                 await expect(address).toHaveValue("");
               }
               await address.fill(origin + "/" + path);
               await address.press("Enter");
-              await expect(page.locator('.bp-select[aria-current="page"]')).toHaveText(
-                path === "popup" ? "Parent" : "Welcome",
+              await expect(page.locator('.panel-tab[data-page][aria-selected="true"]')).toHaveText(
+                path === "popup" ? "Parent" : `Route ${path}`,
               );
               // Finish each navigation before switching away from its tab.
               await expect(reload).toBeVisible();
             }
-            await page.locator(".bp-select").nth(1).click();
-            await other.locator(".bp-select").nth(1).click();
+            await page.getByRole("tab", { name: "Parent", exact: true }).click();
+            await other.getByRole("tab", { name: "Parent", exact: true }).click();
             await expect(address).toHaveValue(origin + "/popup");
             await expect(reload).toBeVisible();
           }
@@ -311,25 +316,28 @@ for (const mode of ["desktop", "headless"]) {
               ).toBeVisible();
               if (delayPopup) {
                 // A resize waits for the site only while the desktop shows another tab.
-                await page.locator(".bp-select").first().click();
+                await page.getByRole("tab", { name: "Parent", exact: true }).click();
                 await expect(address).toHaveValue(origin + "/popup");
               }
-              await other.locator(".bp-select").nth(1).click();
+              // The sign-in page has no stable title until the server replies.
+              const pending = '.panel-tab[data-page][aria-selected="false"]';
+              await other.locator(pending).click();
               await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/Basic");
               if (delayPopup) {
                 // The pending popup once blocked frames from every other tab.
-                await other.locator(".bp-select").first().click();
+                await other.getByRole("tab", { name: "Parent", exact: true }).click();
                 await expect
                   .poll(() => other.locator(".bp-stream canvas").evaluate(showsControl))
                   .toBe(true);
-                await other.locator(".bp-select").nth(1).click();
-                await page.locator(".bp-select").nth(1).click();
+                await other.locator(pending).click();
+                await page.locator(pending).click();
                 await expect(address).toHaveValue(origin + "/Basic");
               }
             }
             await other.locator(".bp-stream canvas").press("ArrowDown");
             if (!popup) {
-              await page.getByRole("button", { name: /^New browser tab/ }).click();
+              await page.getByRole("button", { name: "Add tab", exact: true }).click();
+              await page.getByRole("menuitem", { name: /New browser page/ }).click();
               await expect(address).toHaveValue("");
             }
             release!();
@@ -337,24 +345,25 @@ for (const mode of ["desktop", "headless"]) {
               await expect(page.getByLabel("Website message")).toBeVisible();
               await expect(page.getByLabel("Website password")).toHaveCount(0);
               await expect(other.getByLabel("Website message")).toHaveCount(0);
-              await page.locator(".bp-select").first().click();
+              await page
+                .locator(".panel-tab[data-page]")
+                .filter({ has: page.getByLabel("Website message") })
+                .click();
             }
             await expect(page.getByLabel("Website password")).toBeVisible();
             await expect(other.getByLabel("Website password")).toHaveCount(0);
             if (popup) {
               await signIn();
-              await expect(
-                page.getByRole("button", { name: "Welcome", exact: true }),
-              ).toBeVisible();
-              await expect(
-                other.getByRole("button", { name: "Welcome", exact: true }),
-              ).toBeVisible();
+              await expect(page.getByRole("tab", { name: "Welcome", exact: true })).toBeVisible();
+              await expect(other.getByRole("tab", { name: "Welcome", exact: true })).toBeVisible();
               expect(hits.filter((h) => h === "/Basic")).toHaveLength(2);
               if (scenario === "popup sign-in during navigation") {
-                await other.locator(".bp-select").first().click();
+                await other.locator('.panel-tab[data-page][aria-selected="false"]').click();
                 await other.getByRole("button", { name: "Use phone width" }).click();
                 finishNavigation!();
-                await expect(other.locator(".bp-select").first()).toHaveText("Next page");
+                await expect(
+                  other.locator('.panel-tab[data-page][aria-selected="true"]'),
+                ).toHaveText("Next page");
                 await expect.poll(() => hits).toContain("/width/390");
                 await expect(address).toHaveValue(origin + "/Basic");
                 await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/pending");
@@ -362,29 +371,25 @@ for (const mode of ["desktop", "headless"]) {
               return;
             }
             await page.getByRole("button", { name: "Cancel", exact: true }).click();
-            await expect(page.getByRole("button", { name: "Denied", exact: true })).toBeVisible();
+            await expect(page.getByRole("tab", { name: "Denied", exact: true })).toBeVisible();
             expect(hits.filter((h) => h === "/Basic")).toHaveLength(1);
             return;
           }
           await expect.poll(() => hits).toContain("/reply");
           expect(hits).not.toContain("/unsolicited");
           expect(hits).toContain("/handle");
-          await expect(page.locator(".bp-select")).toHaveCount(4);
+          await expect(page.locator(".panel-tab[data-page]")).toHaveCount(4);
           expect(hits.filter((h) => h === "/child")).toHaveLength(1);
           await expect(address).toHaveValue(origin + "/child");
           await expect(reload).toBeVisible();
           await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/popup");
           await expect.poll(() => !!closePopup).toBe(true);
           closePopup!();
-          await expect(page.locator(".bp-select")).toHaveCount(3);
+          await expect(page.locator(".panel-tab[data-page]")).toHaveCount(3);
           await expect(address).toHaveValue(origin + "/popup");
-          await other.locator(".bp-select").first().click();
+          await other.getByRole("tab", { name: "Route one", exact: true }).click();
           await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/one");
-          await page
-            .locator(".bp-tab")
-            .nth(1)
-            .getByRole("button", { name: /^Close/ })
-            .click();
+          await page.getByRole("button", { name: "Close Parent tab", exact: true }).click();
           await expect(address).toHaveValue(origin + "/two");
           await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/one");
         } else {

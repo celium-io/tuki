@@ -162,7 +162,10 @@ test("approval shortcuts stay inside the request and the denial note precedes qu
   await expect(button(page, "Allow once")).toBeFocused();
   await button(page, "Allow once").press("n");
   const note = approval.getByRole("textbox", { name: "Note to the agent" });
-  await note.fill("Use the sample data.");
+  await note.pressSequentially("Use the sample data.");
+  await expect(note).toBeFocused();
+  await expect(note).toHaveValue("Use the sample data.");
+  await expect(approval.getByRole("button", { name: "Allow once" })).toHaveCount(0);
   await approval.screenshot({ path: info.outputPath("deny.png") });
   await button(page, "Deny and send note").click();
   await expect(desktop.getByText("Permission: deny")).toHaveCount(1);

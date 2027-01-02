@@ -4,7 +4,6 @@ import {
   type History,
   type HistoryRow,
 } from "../model/automationHistory";
-import { sideChatLabels } from "../model/chatLabels";
 import { failed, needsAttention, waitingWorkflows } from "../model/attention";
 import { MarkAllRead, ThreadList, openWorkflowApproval } from "./AttentionList";
 import { FileItems } from "../workspace/FileActions";
@@ -15,6 +14,10 @@ import type { InstalledAgent } from "../platform/session";
 import { chatActions } from "../chat/store";
 import { threadUpdated, hasDraft } from "../model/model";
 import { sidebarThreads } from "./sidebarThreads";
+import { sideChatLabels } from "../model/chatLabels";
+import { sideChatParent, sideChatsByParent } from "../model/sideChats";
+import { SideChatGroup } from "./SideChatGroup";
+import { DisclosureBody } from "./DisclosureBody";
 import { useStore } from "zustand";
 import { dictationReviews } from "../chat/dictationReview";
 import { useAgents, useProviderName } from "../agents/agents";
@@ -93,11 +96,15 @@ interface SidebarProps {
   onSearch: (button: HTMLButtonElement) => void;
   onEdit: (selection: Selection) => void;
   onOpenBeside?: (id: string) => void;
+  onSideChat?: (parent: string, chat: string) => void;
+  activeSide?: string;
   onStart?: (start: ThreadStart) => void;
 }
 
 const ThreadItem = memo(function ThreadItem({
   thread,
+  sideCurrent,
+  onSideChat,
   unavailable,
   label,
   depth,
@@ -107,6 +114,8 @@ const ThreadItem = memo(function ThreadItem({
   onClose,
 }: {
   thread: Thread;
+  sideCurrent?: boolean;
+  onSideChat?: SidebarProps["onSideChat"];
   unavailable?: boolean;
   label?: string;
   depth: number;
@@ -121,13 +130,15 @@ const ThreadItem = memo(function ThreadItem({
   const t = useChats((s) => (menu ? (s.threads[thread.id] ?? thread) : thread));
   const focus = useMenuFocus();
   const providerName = useProviderName();
-  const active = useChats((s) => s.selected === t.id);
+  const side = sideCurrent !== undefined;
+  const active = useChats((s) => sideCurrent ?? s.selected === t.id);
   const identified = useAgents(
     (s) => !!t.sessionId || s.all.some((agent) => agent.id === t.provider),
   );
   const sameProject = useChats((s) => s.threads[s.selected]?.workspace === t.workspace);
-  const canOpen = !active && !t.archived && sameProject && onOpenBeside;
-  const name = label ? label + " · " + providerName(t.provider) : thread.title;
+  const canOpen = !side && !active && !t.archived && sameProject && onOpenBeside;
+  const title = side ? (label ?? thread.title) : thread.title;
+  const name = !side && label ? label + " · " + providerName(t.provider) : title;
   const disconnected = useChats((s) => s.disconnected);
   const waiting = !disconnected && t.waiting;
   const working = t.busy;
@@ -139,10 +150,12 @@ const ThreadItem = memo(function ThreadItem({
         ? LoaderCircle
         : t.pinned
           ? Pin
-          : null;
+          : side
+            ? MessagesSquare
+            : null;
   return (
     <div
-      className="thread-line"
+      className={side ? "thread-line side-chat-row" : "thread-line"}
       data-menu-open={menu || undefined}
       {...contextActions(() => setMenu(true), focus)}
       data-active={active}
@@ -150,11 +163,12 @@ const ThreadItem = memo(function ThreadItem({
     >
       <button
         className="thread-name"
-        aria-current={active ? "page" : undefined}
-        title={identified ? providerName(t.provider) + " · " + thread.title : thread.title}
+        aria-current={active ? (side ? "true" : "page") : undefined}
+        title={identified ? providerName(t.provider) + " · " + title : title}
         onClick={(event) => {
           onClose?.();
-          if (canOpen && (event.ctrlKey || event.metaKey)) onOpenBeside(t.id);
+          if (side && thread.parentId && onSideChat) onSideChat(thread.parentId, thread.id);
+          else if (canOpen && (event.ctrlKey || event.metaKey)) onOpenBeside(t.id);
           else void selectThread(t.id);
         }}
       >
@@ -170,7 +184,7 @@ const ThreadItem = memo(function ThreadItem({
         {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
         <span dir="auto">
           <span>
-            {t.sideChat && "Side chat · "}
+            {!side && t.sideChat && "Side chat · "}
             {name}
           </span>
           {t.organization?.type === "settled" && t.settledReason && (
@@ -208,7 +222,7 @@ const ThreadItem = memo(function ThreadItem({
                 Open in right panel
               </Menu.Item>
             )}
-            {(active || host.platform.capabilities.manageHost) && (
+            {!side && (active || host.platform.capabilities.manageHost) && (
               <Menu.Item onSelect={() => subthread(t)}>
                 <Plus />
                 New subthread
@@ -218,7 +232,7 @@ const ThreadItem = memo(function ThreadItem({
               <Pencil />
               Rename
             </Menu.Item>
-            {onStart && (active || host.platform.capabilities.manageHost) && (
+            {!side && onStart && (active || host.platform.capabilities.manageHost) && (
               <ThreadStarts thread={t} onStart={onStart} />
             )}
             <Menu.Separator />
@@ -495,36 +509,6 @@ function contextActions(open: () => void, focus: ReturnType<typeof useMenuFocus>
   };
 }
 
-// Keep the closing content only until its transition ends. Reduced motion
-// and an interrupted close both settle without a duration timer.
-function DisclosureBody({ open, children }: { open: boolean; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [mounted, setMounted] = useState(open);
-  useLayoutEffect(() => {
-    if (open) {
-      setMounted(true);
-      return;
-    }
-    const transitions = ref.current?.getAnimations() ?? [];
-    if (!transitions.length) {
-      setMounted(false);
-      return;
-    }
-    let active = true;
-    void Promise.allSettled(transitions.map((animation) => animation.finished)).then(() => {
-      if (active) setMounted(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [open]);
-  return (
-    <div ref={ref} className="disclosure-body" inert={!open}>
-      <div>{(open || mounted) && children}</div>
-    </div>
-  );
-}
-
 function nestedThreads(items: Thread[]) {
   const children = new Map<string, Thread[]>();
   const visible = new Set(items.map((t) => t.id));
@@ -547,13 +531,17 @@ function nestedThreads(items: Thread[]) {
 
 function RunHistory({
   history,
+  sideChats,
   gates,
   selected,
+  activeSide,
   render,
 }: {
   history: History;
+  sideChats: ReadonlyMap<string, Thread[]>;
   gates: ReadonlyMap<string, WaitingWorkflow>;
   selected: string;
+  activeSide?: string;
   render: (row: HistoryRow) => ReactNode;
 }) {
   const host = useHost();
@@ -562,16 +550,20 @@ function RunHistory({
   const [expanded, setExpanded] = useState(false);
   useLayoutEffect(() => {
     if (active) setExpanded(true);
-  }, [active, selected]);
+  }, [active, selected, activeSide]);
   const pending = runs.find((run) => gates.has(run.id));
   const approval = pending && gates.get(pending.id);
-  const waiting = runs.some((run) => run.rows.some((row) => row.thread.waiting));
-  const failure = runs.some((run) => run.rows.some((row) => failed(row.thread)));
+  const anyThread = (matches: (thread: Thread) => boolean) =>
+    runs.some((run) =>
+      run.rows.some(({ thread }) => matches(thread) || sideChats.get(thread.id)?.some(matches)),
+    );
+  const waiting = anyThread((t) => !!t.waiting);
+  const failure = anyThread(failed);
   const busy = runs.some(
     (run) => run.status === "running" || run.rows.some((row) => row.thread.busy),
   );
   const queued = runs.some((run) => run.status === "queued");
-  const unread = runs.some((run) => run.rows.some((row) => row.thread.unread));
+  const unread = anyThread((t) => !!t.unread);
   return (
     <div className="automation-history">
       <button
@@ -735,6 +727,8 @@ export const Sidebar = memo(function Sidebar({
   onEdit,
   onStart,
   onOpenBeside,
+  onSideChat,
+  activeSide,
 }: SidebarProps) {
   const host = useHost();
   const warningCount = useChats(
@@ -760,15 +754,19 @@ export const Sidebar = memo(function Sidebar({
   const workflows = useChats((s) => s.workflows);
   const schedules = useChats((s) => s.schedules);
   const index = useMemo(() => automationIndex(schedules, workflows), [schedules, workflows]);
+  const children = useMemo(() => sideChatsByParent(threads), [threads]);
+  const labels = useMemo(() => sideChatLabels(Object.entries(threads)), [threads]);
+  const current = threads[selectedThread]?.sideChat ? selectedThread : activeSide;
   function renderRow({ thread, depth, label }: HistoryRow) {
-    return (
+    const chats = children.get(thread.id);
+    const parent = (
       <ThreadItem
         key={thread.id}
         unavailable={
           unavailable?.has(thread.workspace) &&
           groups.get(owners.get(thread.workspace) ?? thread.workspace)?.root !== thread.workspace
         }
-        depth={depth}
+        depth={chats ? 0 : depth}
         label={label}
         thread={thread}
         onClose={onChat}
@@ -776,6 +774,31 @@ export const Sidebar = memo(function Sidebar({
         onStart={onStart}
         onOpenBeside={onOpenBeside}
       />
+    );
+    if (!chats) return parent;
+    return (
+      <div key={thread.id} style={{ marginLeft: Math.min(depth, 5) * 10 }}>
+        <SideChatGroup
+          title={thread.title}
+          parent={parent}
+          count={chats.length}
+          attention={!disconnected && chats.some(needsAttention)}
+          current={chats.find((t) => t.id === current)?.id}
+        >
+          {chats.map((chat) => (
+            <ThreadItem
+              key={chat.id}
+              thread={chat}
+              label={labels.get(chat.id)}
+              depth={0}
+              onClose={onChat}
+              onEdit={onEdit}
+              sideCurrent={chat.id === current}
+              onSideChat={onSideChat}
+            />
+          ))}
+        </SideChatGroup>
+      </div>
     );
   }
   const localFolds = useState<string[]>([]);
@@ -785,11 +808,11 @@ export const Sidebar = memo(function Sidebar({
   const boards = useChats((s) => (s.disconnected ? undefined : s.pendingBoards));
   const gates = new Map<string, WaitingWorkflow>();
   for (const item of waitingWorkflows(workflows)) gates.set(item.gate.runId, item);
-  const labels = sideChatLabels(Object.entries(threads));
   const list = Object.values(threads)
     .filter(
       (t) =>
-        (!t.transient || dictations[t.id]) && (!t.sideChat || (!disconnected && needsAttention(t))),
+        (!t.transient || dictations[t.id]) &&
+        (!t.sideChat || (!sideChatParent(threads, t) && !disconnected && needsAttention(t))),
     )
     .map((t) => (t.sideChat ? { ...t, title: labels.get(t.id)! } : t))
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || threadUpdated(b) - threadUpdated(a));
@@ -820,7 +843,26 @@ export const Sidebar = memo(function Sidebar({
   }
   const emptyArchive = !list.some((t) => t.archived);
   const section = (t: Thread) =>
-    t.archived ? "archived" : t.waiting ? "active" : (t.organization?.type ?? "active");
+    t.archived
+      ? "archived"
+      : t.waiting || children.get(t.id)?.some(needsAttention)
+        ? "active"
+        : (t.organization?.type ?? "active");
+  const owner = current && sideChatParent(threads, threads[current]);
+  const ownerSection = owner && section(owner);
+  const project = owner ? (owners.get(owner.workspace) ?? owner.workspace) : "";
+  const revealKey = ownerSection === "active" ? project : ownerSection + ":" + project;
+  const lastSide = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!owner || !ownerSection || !current) {
+      lastSide.current = undefined;
+      return;
+    }
+    if (lastSide.current === current) return;
+    lastSide.current = current;
+    if (folded.includes(revealKey)) setFolded(folded.filter((key) => key !== revealKey));
+    if (ownerSection !== "active") setExpanded(ownerSection);
+  }, [current, owner, ownerSection, revealKey, folded, setFolded]);
   const sections = [
     ["snoozed", "Snoozed", CalendarClock],
     ["settled", "Settled", CheckCircle],
@@ -852,8 +894,13 @@ export const Sidebar = memo(function Sidebar({
           const closed = folded.includes(key);
           const attention =
             closed && !grouped && !disconnected
-              ? rows.filter(needsAttention).length +
-                waitingWorkflows(projectFlows.get(id) ?? []).length
+              ? rows.reduce(
+                  (count, t) =>
+                    count +
+                    Number(!!needsAttention(t)) +
+                    (children.get(t.id)?.filter(needsAttention).length ?? 0),
+                  0,
+                ) + waitingWorkflows(projectFlows.get(id) ?? []).length
               : 0;
           function startThread() {
             setFolded(folded.filter((r) => r !== id));
@@ -991,8 +1038,12 @@ export const Sidebar = memo(function Sidebar({
                     <RunHistory
                       key={item.key}
                       history={item}
+                      sideChats={children}
                       gates={gates}
-                      selected={selectedThread}
+                      selected={
+                        sideChatParent(threads, threads[selectedThread])?.id ?? selectedThread
+                      }
+                      activeSide={current}
                       render={renderRow}
                     />
                   ) : (

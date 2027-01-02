@@ -67,16 +67,20 @@ test("preview visits without following activity, reading or replacing drafts", a
   await desktop.getByRole("button", { name: "Thread menu" }).click();
   await desktop.getByRole("menuitem", { name: "Previous thread" }).click();
   await expect(draft).toHaveValue("Draft for Check bridges");
-  const tabs = desktop.locator(".bp-select");
+  const tabs = desktop.locator(".panel-tab[data-page]");
   for (const count of [1, 2, 3]) {
     await keys.press("Control+t");
     await expect(tabs).toHaveCount(count);
-    await expect(tabs.last()).toHaveAttribute("aria-current", "page");
+    await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
   }
   const address = desktop.getByLabel("Browser address");
-  await address.press("Control+Tab");
-  await expect(tabs.first()).toHaveAttribute("aria-current", "page");
+  await tabs.last().click();
+  await keys.press("Control+Tab");
+  await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+  await expect(tabs.first()).toBeFocused();
+  await keys.press("Control+l");
+  await expect(address).toBeFocused();
   await address.press("Control+Shift+Tab");
-  await expect(tabs.last()).toHaveAttribute("aria-current", "page");
+  await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
   await expect(current(desktop)).toHaveText("Check bridges");
 });

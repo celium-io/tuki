@@ -64,7 +64,6 @@ const settings = z.object({
   settleClosedPulls: z.boolean().catch(false),
   labWorkflows: z.boolean().catch(false),
   labScheduledTasks: z.boolean().catch(false),
-  labApps: z.boolean().catch(false),
   labContexts: z.boolean().catch(false),
   labThreadProfiler: z.boolean().catch(false),
   labPinnedPhrases: z.boolean().catch(false),
@@ -83,6 +82,16 @@ const settings = z.object({
   gitSuggestions: promptSuggestions.catch({ mode: "agent" }),
   provider: provider.catch("claude"),
   defaultModel: z.string().catch(""),
+  accessDefaults: z
+    .record(
+      z.string(),
+      z.object({
+        revision: z.string(),
+        value: z.string(),
+        installation: z.string().nullable(),
+      }),
+    )
+    .catch({}),
   threadDefaults: z.record(z.string(), threadDefaults).catch({}),
   modelOverrides: z.record(z.string(), z.string()).catch({}),
   overrides: z.record(z.string(), provider).catch({}),

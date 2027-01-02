@@ -9,6 +9,7 @@ impl Hub {
         if let Some(map) = value.as_object_mut() {
             map.remove("projectActions");
             map.remove("unattendedActions");
+            map.remove("accessDefaults");
             map.remove("trackedRepositories");
             map.remove("labWorkflows");
             map.remove("labScheduledTasks");

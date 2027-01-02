@@ -195,7 +195,7 @@ mod tests {
     #[tokio::test]
     async fn an_unused_popup_click_expires_on_commit_or_disconnect() {
         let (browser, cdp, tab, _outgoing) = open_tab().await;
-        let (viewer, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let (viewer, receiver) = tokio::sync::mpsc::channel(1);
         browser.bind_viewer(&tab, viewer.clone(), true);
         let mut changes = browser.changes();
         cdp.receive(
@@ -213,6 +213,10 @@ mod tests {
             .as_ref()
             .map(|(at, _)| *at);
         assert_eq!(activation, None, "new document inherited a click");
+        let full = viewer.try_reserve().unwrap();
+        browser.bind_viewer(&tab, viewer.clone(), true);
+        browser.update(&tab, |page| assert!(page.take_popup_viewer().is_none()));
+        drop(full);
         browser.bind_viewer(&tab, viewer, true);
         drop(receiver);
         browser.update(&tab, |page| assert!(page.take_popup_viewer().is_none()));
@@ -222,13 +226,18 @@ mod tests {
     async fn popup_click_does_not_take_the_pending_certificate_prompt() {
         use tuki_protocol::BrowserEvent;
         let (browser, cdp, tab, _outgoing) = open_tab().await;
-        let (first, mut private) = tokio::sync::mpsc::unbounded_channel();
-        let (second, observer) = tokio::sync::mpsc::unbounded_channel();
+        let (first, mut private) = tokio::sync::mpsc::channel(32);
+        let (second, observer) = tokio::sync::mpsc::channel(32);
         let url = "https://localhost/pending";
         browser.navigate_for(&tab, url, Some(first)).await.unwrap();
         browser.bind_viewer(&tab, second.clone(), true);
         browser.update(&tab, |page| {
-            assert!(page.take_popup_viewer().unwrap().same_channel(&second));
+            assert!(
+                page.take_popup_viewer()
+                    .unwrap()
+                    .viewer
+                    .same_channel(&second)
+            );
             assert!(page.take_popup_viewer().is_none());
         });
         browser.challenge(
@@ -255,8 +264,8 @@ mod tests {
     async fn website_challenge_belongs_to_one_viewer_and_cannot_be_replayed() {
         use tuki_protocol::BrowserEvent;
         let (browser, cdp, tab, mut outgoing) = open_tab().await;
-        let (first, mut private) = tokio::sync::mpsc::unbounded_channel();
-        let (second, mut observer) = tokio::sync::mpsc::unbounded_channel();
+        let (first, mut private) = tokio::sync::mpsc::channel(32);
+        let (second, mut observer) = tokio::sync::mpsc::channel(32);
         browser.bind_viewer(&tab, first.clone(), false);
         while outgoing.try_recv().is_ok() {}
         browser.update(&tab, |t| t.frame = Some("main".into()));

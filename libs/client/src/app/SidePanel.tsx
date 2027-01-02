@@ -1,3 +1,7 @@
+import { browser } from "../browser/client";
+import { usePageEdits } from "../browser/useBrowserNavigation";
+import { useSwitcher } from "../host/HostSwitcher";
+import { sideChatParent } from "../model/sideChats";
 import { recoverable } from "../host/recovery";
 import { revealTab } from "../revealTab";
 import { middleClickClose } from "../middleClickClose";
@@ -11,9 +15,13 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
+  isPage,
+  pageKey,
+  syncPages,
   desktopLayouts,
   dismissGroup,
   empty,
@@ -28,6 +36,8 @@ import {
   type Layout,
 } from "./panelLayout";
 import {
+  CodeXml,
+  MessageSquare,
   ChartGantt,
   FileDown,
   FolderOpen,
@@ -122,14 +132,21 @@ function untilInteraction() {
 
 export function useSidePanel(selected: string, startInChat = false, compact = false) {
   const host = useHost();
-  const { discardUnusedSideChat, newSideChat, watchThread, onNavigate } = useChatActions();
+  const { discardUnusedSideChat, newSideChat, watchThread, onNavigate, selectThread } =
+    useChatActions();
   const threads = useChats((s) => s.threads);
   const scratch = useFolder(threads[selected]?.workspace)?.kind === "scratch";
   const profiler = usePreferences((s) => s.labThreadProfiler);
   const storageKey = hostKey(host, "panelTabs");
   const desktop = host.platform.panelStorage === "local";
+  const initialSide = useSwitcher()?.initialSide;
   const [savedLayouts, setLayouts] = useState(() => {
     const restored = restoreLayouts(storageKey, desktop);
+    // Verify the parent link again in the destination snapshot.
+    if (initialSide && sideChatParent(threads, threads[initialSide])?.id === selected) {
+      restored[selected] = openTab(restored[selected] ?? empty, initialSide);
+      return restored;
+    }
     // A linked alert can mount a compact workspace with tabs saved at full
     // width. Keep its tabs but do not cover the destination conversation.
     if (startInChat && Object.hasOwn(restored, selected))
@@ -142,13 +159,32 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     [profiler, savedLayouts],
   );
   if (layouts !== savedLayouts) setLayouts(layouts);
-  const layout = layouts[selected] ?? empty;
+  const saved = layouts[selected] ?? empty;
+  const allowed = !!host.platform.capabilities.manageHost;
+  const hasPages = allowed && (saved.tabs.some(isPage) || !!saved.bottom?.tabs.some(isPage));
+  // Keep the modal's owner mounted until the reviewer finishes. The page itself
+  // still observes live state so a remote close disables adding stale feedback.
+  const [reviewTabs, setReviewTabs] = useState<NonNullable<typeof browser.state>["tabs"]>();
+  const onReviewChange = useCallback((reviewing: boolean) => {
+    setReviewTabs(reviewing ? browser.state?.tabs : undefined);
+  }, []);
+  const pages = useSyncExternalStore(browser.onList, () =>
+    hasPages ? (reviewTabs ?? browser.state?.tabs) : undefined,
+  );
+  const layout =
+    pages && !browser.pendingPage ? syncPages(saved, pages, browser.closedOpener) : saved;
+  if (layout !== saved) setLayouts({ ...layouts, [selected]: layout });
+  const pageMap = new Map(pages?.map((t) => [pageKey(t.id), t]));
+  const edits = usePageEdits(host.report);
+
   const visible = (id: string) =>
-    (isTool(id) && canOpenTool(host, id) && !(scratch && id === "changes")) ||
-    (id !== selected &&
-      Object.hasOwn(threads, id) &&
-      !threads[id]?.archived &&
-      threads[id]?.workspace === threads[selected]?.workspace);
+    isPage(id)
+      ? allowed && (id === "browser" || pageMap.has(id))
+      : (isTool(id) && canOpenTool(host, id) && !(scratch && id === "changes")) ||
+        (id !== selected &&
+          Object.hasOwn(threads, id) &&
+          !threads[id]?.archived &&
+          threads[id]?.workspace === threads[selected]?.workspace);
   const [drag, setDrag] = useState<{ thread: string; id: string }>();
   const [zoom, setZoom] = useState<{ thread: string; id: string }>();
   const current = filterLayout(layout, visible);
@@ -175,8 +211,25 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
   ].filter((id): id is string => !!id);
   const sidebarButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<string | null>(null);
+  const closing = useRef<{ thread: string; id: string; owner: Element | null } | undefined>(
+    undefined,
+  );
+  function closePage(id: string, via?: "middle") {
+    if (visibleTabs.includes(id))
+      closing.current = { thread: selected, id, owner: document.activeElement };
+    edits.closeTab(pageMap.get(id)?.id ?? null, () => close(id, via));
+  }
   // In compact layouts the opener is hidden until the panel has actually closed.
   useLayoutEffect(() => {
+    const request = closing.current;
+    if (request && (request.thread !== selected || !tabs.includes(request.id))) {
+      closing.current = undefined;
+      if (
+        request.thread === selected &&
+        (document.activeElement === document.body || document.activeElement === request.owner)
+      )
+        returnFocus.current = selected;
+    }
     if (returnFocus.current === selected) {
       if (!active) sidebarButton.current?.focus();
       else
@@ -188,7 +241,7 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     }
     returnFocus.current = null;
   }, [active, selected, front, layout]);
-  const [watching = null, other] = visibleTabs.filter((id) => !isTool(id));
+  const [watching = null, other] = visibleTabs.filter((id) => !isTool(id) && !isPage(id));
   const previous = useRef<{ watching: string | null; other?: string }>({ watching: null });
   useEffect(() => {
     if (watching !== previous.current.watching || other !== previous.current.other) {
@@ -229,38 +282,92 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
       cancel();
     };
   }, [selected, onNavigate, cancel]);
+  // A delayed unwatch can briefly unmount the editor after a fast return.
+  // Restore only the same visible chat and never take focus from another control.
+  const detached = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (detached.current !== watching && detached.current !== other) detached.current = undefined;
+  }, [watching, other]);
   const focusSidePrompt = useCallback((input: HTMLTextAreaElement | null) => {
+    if (!input) return;
+    const id = input.dataset.thread;
     const target = focusing.current;
-    if (!input || !target || target.id !== input.dataset.thread) return;
-    focusing.current = null;
-    if (!target.intent.signal.aborted && !document.activeElement?.matches(".panel-tab"))
+    if (target && target.id === id) {
+      focusing.current = null;
+      if (!target.intent.signal.aborted && !document.activeElement?.matches(".panel-tab"))
+        input.focus();
+      target.intent.abort();
+    } else if (id && detached.current === id && document.activeElement === document.body) {
       input.focus();
-    target.intent.abort();
+    }
+    if (detached.current === id) detached.current = undefined;
+    return () => {
+      if (document.activeElement === input) detached.current = id;
+    };
   }, []);
+  const blankSource = edits.sources.has(null);
+  const { readBlank } = edits;
   const open = useCallback(
     (id?: string, threadId = selected, dock?: Dock) => {
       cancel();
       setZoom(undefined);
-      if (id && !isTool(id)) {
+      const blankEdited = blankSource || !!readBlank();
+      if (id === "browser" && browser.state?.activeId && !blankEdited)
+        id = pageKey(browser.state.activeId);
+      if (id && !isTool(id) && !isPage(id)) {
         focusing.current = { id, intent: untilInteraction() };
         if (host.chats.getState().sideChatNotices?.get(threadId)?.created === id)
           updateNotice(host, threadId, { created: undefined });
       }
       setLayouts((all) => {
-        const layout = openTab(all[threadId] ?? empty, id, dock);
+        let previous = all[threadId] ?? empty;
+        if (
+          id &&
+          id !== "browser" &&
+          isPage(id) &&
+          !blankEdited &&
+          (previous.tabs.includes("browser") || previous.bottom?.tabs.includes("browser"))
+        ) {
+          dock ??= location(previous, "browser");
+          previous = removeTab(previous, "browser");
+        }
+        const layout = openTab(previous, id, dock);
         return { ...all, [threadId]: layout };
       });
     },
-    [host, selected, cancel],
+    [host, selected, cancel, blankSource, readBlank],
+  );
+  const visiblePage = visibleTabs.find(isPage);
+  useLayoutEffect(() => {
+    if (visiblePage && visiblePage !== "browser") browser.select(visiblePage.slice(5));
+  }, [visiblePage]);
+
+  function labelFor(id: string) {
+    if (id === "browser") return "New page";
+    const page = pageMap.get(id);
+    if (!page) return isTool(id) ? tools[id] : (labels.get(id) ?? title(threads[id]!));
+    const same =
+      page.kind === "html" ? pages!.filter((t) => t.kind === "html" && t.title === page.title) : [];
+    const name =
+      page.title === "New tab" && !page.url ? "New page" : page.title || page.url || "New page";
+    return same.length > 1 ? same.indexOf(page) + 1 + " \u00b7 " + name : name;
+  }
+
+  const reopen = useCallback(
+    (parentId: string, id: string) => {
+      const intent = untilInteraction();
+      void selectThread(parentId, () => {
+        const { threads } = host.chats.getState();
+        if (!intent.signal.aborted && sideChatParent(threads, threads[id])?.id === parentId)
+          open(id, parentId);
+      }).finally(() => intent.abort());
+    },
+    [host, selectThread, open],
   );
   const notice = useChats((s) => s.sideChatNotices?.get(selected));
   const created = notice?.created;
   const child = created ? threads[created] : undefined;
-  const ready =
-    child?.sideChat &&
-    child.parentId === selected &&
-    !child.archived &&
-    child.workspace === threads[selected]?.workspace;
+  const ready = sideChatParent(threads, child)?.id === selected;
   useLayoutEffect(() => {
     const pending = creating.current;
     if (ready && created && pending && !pending.intent.signal.aborted)
@@ -332,12 +439,20 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
       void discardUnusedSideChat(id);
     return target;
   }
-  const saved = Object.values(threads)
+  const savedChats = Object.values(threads)
     .filter((t) => t.sideChat && t.parentId === selected && !t.archived)
     .sort((a, b) => b.updated - a.updated);
   const labels = panelLabels(threads, tabs);
   return {
     sidebarButton,
+    switchPage(id: string, step: number) {
+      const ids = tabs.filter(isPage);
+      const next = ids[(ids.indexOf(id) + step + ids.length) % ids.length]!;
+      if (next !== id) {
+        returnFocus.current = selected;
+        open(next);
+      }
+    },
     selectTab(id: string) {
       // In compact mode the destination can be in the currently hidden strip.
       if (compact && id !== active) returnFocus.current = selected;
@@ -356,18 +471,28 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     dragTab: (id?: string) => setDrag(id ? { thread: selected, id } : undefined),
     maximize: (id?: string) => setZoom(id ? { thread: selected, id } : undefined),
     dismiss,
-    labelFor: (id: string) => (isTool(id) ? tools[id] : (labels.get(id) ?? title(threads[id]!))),
+    labelFor,
+    pageMap,
+    onReviewChange,
+    visiblePage,
+    edits,
+    closePage,
+    newPage(dock?: Dock) {
+      if (!allowed) return;
+      void browser.open(undefined, (id) => open(pageKey(id), selected, dock)).catch(host.report);
+    },
     tabs,
     active,
     watching,
     other,
     open,
+    reopen,
     close,
     create,
     focusSidePrompt,
     notice,
     created: ready ? created : undefined,
-    saved,
+    saved: savedChats,
     threads,
     selected,
     scratch,
@@ -830,15 +955,16 @@ export function SideMenu({
               if (panel.scratch && id === "changes") return null;
               if (!panel.profiler && id === "timeline") return null;
               const Icon = toolIcons[id];
-              const keys = shortcuts[id];
+              const addPage = id === "browser" && mode === "add";
+              const keys = addPage ? bindings.tab : shortcuts[id];
               return (
                 <Menu.Item
                   key={id}
                   aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
-                  onSelect={() => open(id, selected, dock)}
+                  onSelect={() => (addPage ? panel.newPage(dock) : open(id, selected, dock))}
                 >
                   <Icon />
-                  {tools[id]}
+                  {addPage ? "New browser page" : tools[id]}
                   {keys && <ShortcutLabel>{menuKeys(keys)}</ShortcutLabel>}
                 </Menu.Item>
               );
@@ -869,6 +995,11 @@ export function SideMenu({
   );
 }
 
+function PageNotice({ id, dialog }: { id: string; dialog: boolean }) {
+  const challenge = useSyncExternalStore(browser.onChallenge, () => browser.challenge(id));
+  return dialog || challenge ? <MessageSquare aria-label="Website message" /> : null;
+}
+
 export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock }) {
   const { threads, close, selectTab, labelFor, panes, compact } = panel;
   const { active } = panes[dock];
@@ -888,6 +1019,10 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
     strip.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
   }
   function closeTab(id: string, via?: "middle") {
+    if (isPage(id)) {
+      panel.closePage(id, via);
+      return;
+    }
     const target = close(id, via);
     if (target) focusTab(tabs.indexOf(target));
   }
@@ -934,11 +1069,23 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
         <div role="tablist" aria-label={dock === "right" ? "Right panel" : "Bottom panel"}>
           {tabs.map((id, index) => {
             const label = labelFor(id);
-            const Icon = isTool(id) ? toolIcons[id] : null;
+            const page = panel.pageMap.get(id);
+            const Icon = page
+              ? page.loading
+                ? LoaderCircle
+                : page.kind === "html"
+                  ? CodeXml
+                  : Globe
+              : isTool(id)
+                ? toolIcons[id]
+                : null;
             return (
               <button
                 key={id}
                 className="panel-tab"
+                data-page={page ? true : undefined}
+                data-agent={page?.agentOwned}
+                aria-description={page?.agentOwned ? "Agent tab" : undefined}
                 draggable={!compact && !panel.maximized}
                 data-insertion={
                   panel.moving && insertion !== undefined
@@ -979,8 +1126,15 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
                   selectTab(tabs[next]!);
                 }}
               >
-                {Icon ? <Icon /> : <ChatIcon thread={threads[id]!} />}
+                {page?.agentOwned ? (
+                  <AgentIcon />
+                ) : Icon ? (
+                  <Icon className={page?.loading ? "bp-spin" : undefined} />
+                ) : (
+                  <ChatIcon thread={threads[id]!} />
+                )}
                 <span dir="auto">{label}</span>
+                {page && id !== active && <PageNotice id={page.id} dialog={!!page.dialog} />}
               </button>
             );
           })}
@@ -989,6 +1143,9 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
           <div
             key={id}
             className="panel-tab-close"
+            onMouseDownCapture={(event) => {
+              if (isPage(id) && event.button === 0) event.preventDefault();
+            }}
             style={{ gridColumn: index + 1 }}
             {...middleClickClose(() => closeTab(id, "middle"))}
           >
@@ -1012,6 +1169,17 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
               align="end"
               onCloseAutoFocus={preserveNewFocus}
             >
+              {panel.tabs.length > 1 && (
+                <>
+                  <Menu.Label>Open tabs</Menu.Label>
+                  {panel.tabs.map((tab) => (
+                    <Menu.Item key={tab} onSelect={() => selectTab(tab)}>
+                      {labelFor(tab)}
+                    </Menu.Item>
+                  ))}
+                  <Menu.Separator />
+                </>
+              )}
               <Menu.Item
                 disabled={index <= 0}
                 onSelect={() => panel.move(active, dock, panes[dock].tabs[index - 1])}

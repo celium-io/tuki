@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { appPeer } from "@tuki/testing/paths";
+import { reviewPeer } from "@tuki/testing/paths";
 import {
   connect,
   createRpcProfile,
@@ -17,14 +17,14 @@ useServer();
 
 test("two isolated reviewers save selected findings to a side chat and a draft moving to a worktree", async (t) => {
   const hold = mkdtempSync(join(tmpdir(), "tuki-review-"));
-  process.env.TUKI_TEST_APP_COMMAND = JSON.stringify([
+  process.env.TUKI_TEST_REVIEW_COMMAND = JSON.stringify([
     process.execPath,
-    appPeer,
+    reviewPeer,
     "--hold-review",
     hold,
   ]);
   t.after(() => {
-    delete process.env.TUKI_TEST_APP_COMMAND;
+    delete process.env.TUKI_TEST_REVIEW_COMMAND;
   });
   await restartAfter(0);
   const initial = primary.views[0];

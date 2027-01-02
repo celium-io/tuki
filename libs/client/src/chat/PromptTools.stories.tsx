@@ -1102,10 +1102,14 @@ export const DownloadSpeechByKeyboard = meta.story({
     await waitFor(() => expect(canvas.getByLabelText("Message")).toHaveFocus());
     pressDictation("prompt");
     await waitFor(() => expect(popup.getByRole("button", { name: "Cancel" })).toHaveFocus());
+    const dialog = popup.getByRole("dialog", { name: "Dictation" });
+    // Radix restores focus after removing the dialog.
+    const restored = new Promise<void>((resolve) =>
+      dialog.addEventListener("focusScope.autoFocusOnUnmount", () => resolve(), { once: true }),
+    );
     await userEvent.click(document.body);
+    await restored;
     await waitFor(() => expect(popup.queryByText("Choose how to dictate")).toBeNull());
-    // Focus returns a tick after the popup closes. Clicking elsewhere must leave it alone.
-    await new Promise((done) => setTimeout(done, 50));
     await expect(canvas.getByLabelText("Message")).not.toHaveFocus();
     pressDictation("prompt");
     await expect(await popup.findByText("Choose how to dictate")).toBeVisible();
@@ -1159,8 +1163,9 @@ export const SpeechChoiceCancelled = meta.story({
     await userEvent.click(await popup.findByRole("button", { name: /^System/ }));
     await userEvent.click(await popup.findByLabelText("Cancel dictation"));
     saved.resolve({ ...speechSetup(), needsSetup: false });
-    await new Promise((done) => setTimeout(done, 50));
+    await saved.promise;
     // The choice is saved. The microphone stays closed until the next press.
+    await expect(settings).toHaveBeenCalledTimes(2);
     await expect(start).not.toHaveBeenCalled();
     await expect(popup.queryByRole("dialog", { name: "Dictation" })).toBeNull();
     await expect(canvas.getByLabelText("Dictate")).toBeEnabled();

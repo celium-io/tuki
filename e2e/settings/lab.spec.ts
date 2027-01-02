@@ -66,7 +66,6 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   const expectLabOff = async () => {
     const names = [
       "Home",
-      "Apps",
       "Workflows",
       "Scheduled tasks",
       "Contexts",
@@ -80,6 +79,7 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   };
   await expect(lab).toHaveAccessibleDescription(/experimental.*edit files.*agent credits/);
   await expectLabOff();
+  await expect(feature("Apps")).toHaveCount(0);
   expect(await lab.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await feature("Thread profiler").tap();
   await expect(feature("Thread profiler")).toBeChecked();
@@ -109,10 +109,10 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await expect(desktop.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await desktop.keyboard.press("Control+Comma");
   await desktop.getByRole("button", { name: "Lab", exact: true }).click();
-  await expect(desktop.getByRole("button", { name: /^Back to Scheduled tasks/ })).toBeVisible();
+  await expect(desktop.locator(".workspace-view .topbar h1")).toHaveText("Scheduled tasks");
   await expect(desktop.getByRole("switch", { name: "Thread profiler" })).toBeChecked();
   await feature("Scheduled tasks").tap();
-  await expect(desktop.getByRole("button", { name: /^Back to chat/ })).toBeVisible();
+  await expect(desktop.locator(".workspace-view")).toHaveCount(0);
   await feature("Scheduled tasks").tap();
   await expect(desktop.getByRole("switch", { name: "Scheduled tasks" })).toBeChecked();
   await desktop.keyboard.press("Escape");
@@ -138,84 +138,4 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await expect(desktop.getByRole("option", { name: /^Settings/ })).toBeAttached();
   await query.fill("Apps");
   await expect(command("Apps")).toHaveCount(0);
-  await feature("Apps").tap();
-  await expect(feature("Apps")).toBeChecked();
-  await shortcuts("Apps");
-  await command("Apps").click();
-  const library = desktop.getByRole("heading", { name: "My apps" });
-  await expect(library).toBeVisible();
-  await web.getByRole("button", { name: "All settings" }).tap();
-  await web.getByRole("button", { name: "Backups & reset", exact: true }).click();
-  await web.getByRole("button", { name: "Restore defaults" }).tap();
-  await web.getByRole("button", { name: "Reset settings" }).tap();
-  await web.getByRole("button", { name: "All settings" }).tap();
-  await web.getByRole("button", { name: "Lab", exact: true }).click();
-  await expectLabOff();
-  await expect(library).toHaveCount(0);
-  await shortcuts();
-  await expect(prompt).toHaveValue("Keep this draft");
-});
-
-test("Apps refreshes the library after losing a write reply without creating a second draft", async ({
-  page: web,
-  workspace,
-}) => {
-  let writes = 0;
-  let readsAfterLoss = 0;
-  let dropped = false;
-  await web.routeWebSocket("**/*", (socket) => {
-    const server = socket.connectToServer();
-    let write: number | undefined;
-    const reconnected = dropped;
-    socket.onMessage((frame) => {
-      const { id, command } = JSON.parse(String(frame));
-      if (command?.type === "apps") {
-        if (command.action.type === "createDraft") {
-          writes++;
-          if (!dropped) write = id;
-        }
-        if (reconnected && command.action.type === "list") readsAfterLoss++;
-      }
-      server.send(frame);
-    });
-    server.onMessage((frame) => {
-      const { id, error } = JSON.parse(String(frame));
-      if (write !== undefined && id === write && error === undefined) {
-        dropped = true;
-        void socket.close();
-      } else socket.send(frame);
-    });
-  });
-  const desktop = await workspace.open(peer);
-  await desktop.evaluate(() =>
-    window.tuki.remote.request({ type: "preferences", changes: { labApps: true } }),
-  );
-  await web.keyboard.press("Control+k");
-  await web.getByRole("combobox", { name: "Commands and threads" }).fill("Apps");
-  await web.getByRole("option", { name: "Apps", exact: true }).click();
-  await expect(web.getByRole("heading", { name: "Create your first app" })).toBeVisible();
-  const outcome = await web.evaluate(() =>
-    window.tuki.remote
-      .request({
-        type: "apps",
-        action: {
-          type: "createDraft",
-          name: "Field notes",
-          layout: "list",
-          fields: [{ id: "title", label: "Title", required: true, kind: { type: "text" } }],
-        },
-      })
-      .then(
-        () => "accepted",
-        (error) => String(error),
-      ),
-  );
-  expect(outcome).toMatch(/Disconnected/);
-  await expect.poll(() => readsAfterLoss).toBeGreaterThan(0);
-  await expect(web.getByRole("button", { name: /Field notes.*Unpublished draft/ })).toHaveCount(1);
-  const apps = await desktop.evaluate(() =>
-    window.tuki.remote.request({ type: "apps", action: { type: "list", after: null } }),
-  );
-  expect(apps.map((app) => app.name)).toEqual(["Field notes"]);
-  expect(writes).toBe(1);
 });

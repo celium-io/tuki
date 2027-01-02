@@ -25,13 +25,19 @@ Use the [same model menu](../../../libs/client/src/chat/ModelMenu.tsx) for chat 
 
 Scheduled tasks and workflows also use `.prefs`. Compact settings controls once clipped the text in both editors because their selects kept the form padding and inherited a shorter height. Keep form sizing in [automation.css](../../../libs/client/src/automation/automation.css). Check the available text height in [New Task](../../../libs/client/src/automation/schedules/Schedules.stories.tsx) and compare the workflow editor against its existing screenshots.
 
-When moving **Back to chat**, move the [macOS title bar inset](../../../apps/desktop/src/renderer/titlebar.css) with it. Leaving the inset on the navigation list put the button under the window controls. On Windows, padding the entire Settings page left a strip above the sidebar. Extend the header background and divider to the top while keeping controls below the draggable caption. Run the [window controls tests](../../../apps/desktop/tests/window/controls.spec.ts) and check both the two-column and compact layouts.
+Desktop Settings opens over the current workspace. A full-page title bar inset once left a strip above the sidebar. Keep the [native drag region](../../../apps/desktop/src/renderer/titlebar.css) on the backdrop and the dialog below it. Check [window controls](../../../apps/desktop/tests/window/controls.spec.ts) and [zoom](../../../apps/desktop/tests/window/zoom.spec.ts) for close and search clearance, focus return and Escape inside edits. Keep [web and phone navigation](../../../e2e/settings/lab.spec.ts) full-page.
+
+In the window controls test, pressing Escape as soon as the discard dialog appeared sometimes left it open. Check that **Keep editing** has focus first, then verify that Escape closes only the confirmation and preserves the shortcut draft.
+
+A dismissal guard alone lost unsaved host names when a command replaced the page. Guard the page change before replacing the editor. In the [host invitation test](../../../e2e/pairing/hosts.spec.ts), try the backdrop, another section, Usage and a search result. Consume Enter when choosing a result so the same key cannot also activate **Keep editing**.
 
 ## Sidebar search
 
 The inline command list once intercepted **Ctrl+K** as a previous-result key. Leave workspace bindings available there and keep Enter on a control from running the highlighted result. In the [sidebar search journey](../../../e2e/conversations/sidebar-search.spec.ts), expand a typed query, dismiss with the keyboard and resize while the dialog is open. Keep the query, scope and focus even if the sidebar disappears.
 
 ## Dialog focus
+
+The [Settings dismissal test](../../../apps/desktop/tests/window/controls.spec.ts) once sent Escape after checking only visibility, and the discard confirmation stayed open. Wait for **Keep editing** to have focus, press Escape and check that the recorded shortcut is still present.
 
 Opening a review once focused the first trash button, so a second Enter erased a private comment. Focus the heading when the first control deletes work. In [plan comments](../../../e2e/conversations/plan-comments.spec.ts), repeat Enter, distinguish two notes on one step by name and description, then check focus after cancellation and removal. On a phone, Back should dismiss only the confirmation.
 

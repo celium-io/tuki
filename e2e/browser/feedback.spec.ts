@@ -75,7 +75,7 @@ for (const client of ["desktop", "web"]) {
         const address = page.getByLabel("Browser address");
         await address.fill(url);
         await address.press("Enter");
-        await expect(button(page, "Field Notes")).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Field Notes", exact: true })).toBeVisible();
         const camera = button(page, "Attach screenshot to draft");
         await expect(camera).toBeEnabled();
         await camera.click();
@@ -235,12 +235,13 @@ for (const client of ["desktop", "web"]) {
         await pick.click(target);
         await note.fill("Keep this if the tab closes.");
         await other.keyboard.press("Control+Shift+b");
-        await button(other, "Close Field Notes").click();
+        await button(other, "Close Field Notes tab").click();
         await expect(page.getByRole("dialog").getByRole("alert")).toContainText("page changed");
         await expect(note).toHaveValue("Keep this if the tab closes.");
         await expect(button(page, "Add to shared draft")).toBeDisabled();
         await button(page, "Cancel").click();
         await button(page, "Discard changes").click();
+        await expect(page.locator(".panel-tab[data-page]")).toHaveCount(0);
         await expect(composer(other)).toHaveValue("An edit in the other window");
         await expect(other.locator(".attachment")).toHaveCount(2);
         await expect(other.locator(".message.user")).toHaveCount(1);

@@ -457,13 +457,13 @@ const fixtures: Record<string, Fixture> = {
   },
   "browser-zoom": {
     story: "workspace-browser--page-zoom",
-    crop: ".bp-strip, .bp-toolbar, .bp-zoom",
+    crop: ".panel-head, .bp-toolbar, .bp-zoom",
     width: 630,
     height: 370,
   },
   browser: {
     story: "workspace-browser--phone-width",
-    crop: ".bp-strip, .bp-toolbar, .bp-stage",
+    crop: ".panel-head, .bp-toolbar, .bp-stage",
     width: 630,
     height: 370,
   },

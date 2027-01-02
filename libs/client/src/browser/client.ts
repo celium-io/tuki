@@ -7,8 +7,16 @@ import type {
   BrowserState,
   FrameHeader,
 } from "@tuki/protocol";
+import { z } from "zod";
 import type { BrowserShortcut } from "../platform/browser";
 import { localHost } from "../host/host";
+
+const frameHeader = z.object({
+  id: z.string().min(1),
+  width: z.uint32().positive(),
+  height: z.uint32().positive(),
+});
+const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 /** A streamed frame of the watched tab: its viewport size and the JPEG to draw. */
 export interface Frame {
@@ -96,7 +104,19 @@ export class BrowserClient {
     return true;
   }
   private frames = new Set<(frame: Frame) => void>();
-  private shows = new Set<() => void>();
+  private shows = new Set<(id: string) => void>();
+  private lists = new Set<() => void>();
+  onList = (notify: () => void) => {
+    this.lists.add(notify);
+    return () => void this.lists.delete(notify);
+  };
+  closedOpener?: string;
+  // A successful open can be acknowledged before the next tab list arrives.
+  get pendingPage() {
+    return this.selected && !this.state?.tabs.some((tab) => tab.id === this.selected)
+      ? this.selected
+      : undefined;
+  }
 
   private connect() {
     if (this.socket || this.connecting) return;
@@ -110,7 +130,7 @@ export class BrowserClient {
 
   private openSocket(url: string) {
     const socket = new WebSocket(url);
-    socket.binaryType = "blob";
+    socket.binaryType = "arraybuffer";
     this.socket = socket;
     let firstState = true;
     socket.onopen = () => {
@@ -119,7 +139,7 @@ export class BrowserClient {
     };
     socket.onmessage = (event) => {
       if (this.socket !== socket) return;
-      if (typeof event.data !== "string") return void this.frame(event.data as Blob);
+      if (typeof event.data !== "string") return this.frame(event.data);
       const message = JSON.parse(event.data) as BrowserEvent;
       if (firstState && message.type === "state") {
         firstState = false;
@@ -170,7 +190,7 @@ export class BrowserClient {
     if (event.type === "popup") {
       if (this.selected === event.opener && this.states.size) {
         this.openers.set(event.tab, event.opener);
-        this.select(event.tab);
+        this.reveal(event.tab);
       }
       return;
     }
@@ -198,6 +218,10 @@ export class BrowserClient {
   }
 
   private publish(state: BrowserState) {
+    this.closedOpener =
+      this.selected && !state.tabs.some((t) => t.id === this.selected)
+        ? this.openers.get(this.selected)
+        : undefined;
     for (const id of this.projects.keys())
       if (!state.tabs.some((tab) => tab.id === id)) this.projects.delete(id);
     const before = this.session?.before;
@@ -236,9 +260,11 @@ export class BrowserClient {
     this.state = { ...state, activeId: next, awaitingNative };
     if (changed) for (const notify of this.startupListeners) notify();
     for (const listener of this.states) listener(this.state);
+    for (const listener of this.lists) listener();
   }
 
   select(id: string) {
+    if (this.selected === id && this.state?.activeId === id) return;
     this.selected = id;
     if (this.state?.tabs.some((t) => t.id === id)) this.publish(this.state);
   }
@@ -248,11 +274,22 @@ export class BrowserClient {
     return () => void this.pickers.delete(listener);
   }
 
-  private async frame(data: Blob) {
-    const view = new DataView(await data.slice(0, 2).arrayBuffer());
-    const length = view.getUint16(0);
-    const header: FrameHeader = JSON.parse(await data.slice(2, 2 + length).text());
-    const frame = { header, image: data.slice(2 + length, data.size, "image/jpeg") };
+  // Decode inline so another tab or socket cannot take over between receipt and delivery.
+  private frame(data: unknown) {
+    if (!(data instanceof ArrayBuffer) || data.byteLength < 2) return;
+    const length = new DataView(data).getUint16(0);
+    if (2 + length >= data.byteLength) return;
+    let header: FrameHeader;
+    try {
+      header = frameHeader.parse(JSON.parse(utf8.decode(new Uint8Array(data, 2, length))));
+    } catch {
+      return;
+    }
+    if (header.id !== this.watching) return;
+    const frame = {
+      header,
+      image: new Blob([new Uint8Array(data, 2 + length)], { type: "image/jpeg" }),
+    };
     for (const listener of this.frames) listener(frame);
   }
 
@@ -346,7 +383,7 @@ export class BrowserClient {
   };
 
   /** Only a successful request from this viewer should reveal its panel. */
-  onShow(callback: () => void) {
+  onShow(callback: (id: string) => void) {
     this.connect();
     this.shows.add(callback);
     return () => void this.shows.delete(callback);
@@ -377,18 +414,39 @@ export class BrowserClient {
   private async openTab(
     command: Extract<Request, { type: "open" | "render" }>,
     project?: PreviewProject,
+    show?: (id: string) => void,
   ) {
-    const id = await this.request(command);
+    // We learn the page ID only from the reply. A page listed and then closed
+    // in the meantime must not displace the survivor or steal its focus.
+    const seen = new Set<string>();
+    const stop = this.onList(() => {
+      for (const tab of this.state?.tabs ?? []) seen.add(tab.id);
+    });
+    const id = await this.request(command).finally(stop);
     if (!id) throw new Error("The browser did not return a tab.");
+    if (seen.has(id) && !this.state?.tabs.some((tab) => tab.id === id)) return id;
     this.newAddress = command.type === "open" && !command.url ? id : undefined;
-    return this.reveal(id, project);
+    return this.reveal(id, project, show);
   }
 
-  private reveal(id: string, project?: PreviewProject) {
+  private reveal(id: string, project?: PreviewProject, show?: (id: string) => void) {
     if (project) this.projects.set(id, project);
     this.select(id);
-    for (const listener of this.shows) listener();
+    if (show) show(id);
+    else this.show(id);
     return id;
+  }
+
+  private show(id: string) {
+    for (const listener of this.shows) listener(id);
+  }
+
+  openAddress(url: string, commit: (id: string) => void) {
+    return this.open(url, (id) => {
+      // Resolve the blank draft before deciding whether to retain its tab.
+      commit(id);
+      this.show(id);
+    });
   }
 
   async preview(source: string, html: string, title: string, project?: PreviewProject) {
@@ -412,7 +470,8 @@ export class BrowserClient {
     }
   }
 
-  open = (url?: string) => this.openTab({ type: "open", url });
+  open = (url?: string, show?: (id: string) => void) =>
+    this.openTab({ type: "open", url }, undefined, show);
   render = (html: string, title?: string) => this.openTab({ type: "render", html, title });
   source = async (id: string) => (await this.request({ type: "source", id })) ?? "";
   capture = async (id: string) => (await this.request({ type: "capture", id })) ?? "";

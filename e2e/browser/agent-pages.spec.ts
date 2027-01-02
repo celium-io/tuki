@@ -56,7 +56,7 @@ test("the first agent tab leaves an empty panel draft alone", async ({ workspace
   const address = desktop.getByLabel("Browser address");
   await address.fill("localhost:1234/draft");
   await send(desktop, "visual");
-  await expect(desktop.getByRole("button", { name: "Build report", exact: true })).toBeVisible();
+  await expect(desktop.getByRole("tab", { name: "Build report", exact: true })).toBeVisible();
   await expect(address).toHaveValue("localhost:1234/draft");
 });
 

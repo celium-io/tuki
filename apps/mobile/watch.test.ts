@@ -867,6 +867,37 @@ test("widgets get counts when they change and before they expire, never titles",
   assert.equal(sent.length, 3, "a locked phone sends nothing");
 });
 
+test("widgets retry a failed publication without invalidating a newer one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const first = Promise.withResolvers<void>();
+  const retry = Promise.withResolvers<void>();
+  const sent: number[] = [];
+  let busy = false;
+  const status = statusUpdates(
+    (counts) => {
+      sent.push(JSON.parse(counts).running);
+      return [first.promise, retry.promise][sent.length - 1] ?? Promise.resolve();
+    },
+    () => ({ garden: { ...summary, busy } }),
+  );
+  status.update();
+  first.reject(new Error("No connection"));
+  await first.promise.catch(() => {});
+  status.update();
+  assert.deepEqual(sent, [0, 0]);
+  busy = true;
+  status.update();
+  busy = false;
+  status.update();
+  retry.reject(new Error("Old publication failed"));
+  await retry.promise.catch(() => {});
+  status.update();
+  assert.deepEqual(sent, [0, 0, 1, 0]);
+  status.stop();
+  t.mock.timers.tick(25000);
+  assert.equal(sent.length, 4);
+});
+
 test("a message shows while the agent starts and says what it waits for", async (t) => {
   const h = harness(t);
   await h.connected();

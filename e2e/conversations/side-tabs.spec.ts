@@ -1,6 +1,74 @@
+import { basename } from "node:path";
 import { expect } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
+import { openThreadActions } from "../fixtures/desktop.ts";
+
+test("sidebar reopens each parent's side chat and draft after switching, closing and restarting", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer);
+  await page.setViewportSize({ width: 1440, height: 920 });
+  const main = page.getByRole("textbox", { name: "Message", exact: true });
+  const side = page.getByRole("textbox", { name: "Side message" });
+  const projects = page.getByRole("navigation", { name: "Projects", exact: true });
+  const row = (title: string) => projects.getByText(title, { exact: true });
+  const parent = page.locator(".center .crumb strong");
+  for (const name of ["Route plan", "Packing list"]) {
+    if (name === "Packing list") await page.keyboard.press("Control+n");
+    await expect(main).toHaveValue("");
+    await main.fill(name);
+    await main.press("Enter");
+    await expect(page.getByText("Received: " + name, { exact: true })).toBeVisible();
+    await main.fill("Main draft for " + name);
+  }
+  for (const [name, question] of [
+    ["Route plan", "Tide times"],
+    ["Packing list", "Rain gear"],
+  ] as const) {
+    await openThreadActions(page, name);
+    await page.getByRole("menuitem", { name: /New side chat/ }).click();
+    await expect(parent).toHaveText(name);
+    await expect(side).toHaveValue("");
+    await side.fill(question);
+    await side.press("Enter");
+    await expect(page.getByRole("tab", { name: question })).toBeVisible();
+    await side.fill("Follow up on " + question);
+    await expect(row(question)).toBeVisible();
+  }
+  const check = async (name: string, question: string) => {
+    await row(question).click();
+    await expect(parent).toHaveText(name);
+    await expect(main).toHaveValue("Main draft for " + name);
+    await expect(side).toHaveValue("Follow up on " + question);
+    await expect(page.getByRole("tab", { name: question, selected: true })).toHaveCount(1);
+    await expect(page.locator(".message.user").getByText(question, { exact: true })).toBeVisible();
+  };
+  await row("Route plan").click();
+  await expect(side).toHaveValue("Follow up on Tide times");
+  await check("Route plan", "Tide times");
+  const fold = projects.getByRole("button", { name: "Side chats for Route plan (1)" });
+  await fold.press("Enter");
+  await expect(row("Tide times")).toBeHidden();
+  await expect(side).toHaveValue("Follow up on Tide times");
+  await fold.press("Space");
+  await page.getByRole("button", { name: "Close Tide times tab" }).click();
+  await expect(side).toBeHidden();
+  await check("Packing list", "Rain gear");
+  await check("Route plan", "Tide times");
+  const project = projects.getByRole("button", { name: basename(workspace.dir), exact: true });
+  await project.press("Enter");
+  await expect(row("Tide times")).toBeHidden();
+  await page.getByRole("button", { name: "Close Tide times tab" }).click();
+  await page.getByRole("button", { name: "Side chats", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Tide times", exact: true }).click();
+  await expect(row("Tide times")).toBeVisible();
+  await workspace.close();
+  await workspace.open(peer);
+  await check("Packing list", "Rain gear");
+  await check("Route plan", "Tide times");
+});
 
 test("middle-click closes only the targeted panel tab and keeps a blank side chat", async ({
   page: web,
@@ -67,10 +135,16 @@ test("active tabs stay inside the strip when the panel narrows", async ({ worksp
       )
       .toBe(true);
   await page.keyboard.press("Control+Shift+g");
-  for (const label of ["Files", "Terminal", "Browser", "Thread details", "New side chat"]) {
+  for (const label of [
+    "Files",
+    "Terminal",
+    "New browser page",
+    "Thread details",
+    "New side chat",
+  ]) {
     await page.getByRole("button", { name: "Add tab", exact: true }).click();
     const item = page.getByRole("menuitem", { name: new RegExp("^" + label) });
-    if (label === "Browser") {
+    if (label === "New browser page") {
       await expect(page.getByText("Opening terminal…")).toBeVisible();
       await item.hover();
       await expect(item).toBeFocused();
@@ -82,7 +156,12 @@ test("active tabs stay inside the strip when the panel narrows", async ({ worksp
     await expect(
       page.getByRole("tab", {
         selected: true,
-        name: label === "New side chat" ? "Side chat" : label,
+        name:
+          label === "New side chat"
+            ? "Side chat"
+            : label === "New browser page"
+              ? "New page"
+              : label,
       }),
     ).toBeVisible();
     await insideStrip();
@@ -122,11 +201,11 @@ test("closing the creator's tab keeps another viewer's pending side draft", asyn
   await main.fill("Route plan");
   await main.press("Enter");
   await expect(web.locator(".message.agent")).toContainText("Route plan");
-  await desktop.getByRole("button", { name: "Side chats" }).click();
+  await desktop.getByRole("button", { name: "Side chats", exact: true }).click();
   await desktop.getByRole("menuitem", { name: "New side chat" }).click();
   const side = web.getByRole("textbox", { name: "Side message" });
-  const menu = desktop.getByRole("button", { name: "Side chats" });
-  await web.getByRole("button", { name: "Side chats" }).click();
+  const menu = desktop.getByRole("button", { name: "Side chats", exact: true });
+  await web.getByRole("button", { name: "Side chats", exact: true }).click();
   await web.getByRole("menuitem", { name: "Side chat", exact: true }).click();
   await expect(side).toBeVisible();
   // Hold the edit until the creator's later main draft reaches this viewer.
@@ -145,6 +224,44 @@ test("closing the creator's tab keeps another viewer's pending side draft", asyn
   await web.reload();
   await expect(side).toHaveValue("Crossing");
 });
+
+for (const target of ["side chat", "main chat"])
+  test(
+    "a delayed watch update keeps focus in the " + target + " after a page switch",
+    async ({ page, workspace }) => {
+      let hold = false;
+      const pending: (() => void)[] = [];
+      await page.routeWebSocket("**/client", (viewer) => {
+        const server = viewer.connectToServer();
+        server.onMessage((message) => {
+          const view = JSON.parse(String(message)).view;
+          if (hold && (pending.length || (view && !view.side)))
+            pending.push(() => viewer.send(message));
+          else viewer.send(message);
+        });
+      });
+      await workspace.open(peer);
+      await page.getByRole("button", { name: "Side chats" }).click();
+      await page.getByRole("menuitem", { name: "New side chat" }).click();
+      const editor = page.getByRole("textbox", { name: "Side message", exact: true });
+      await expect(editor).toBeFocused();
+      hold = true;
+      await page.keyboard.press("Control+t");
+      await expect(page.getByLabel("Browser address")).toBeFocused();
+      await expect.poll(() => pending.length).toBeGreaterThan(0);
+      await page.getByRole("tab", { name: /Side chat/ }).click();
+      await editor.fill("Keep writing");
+      await expect(editor).toBeFocused();
+      pending.shift()!();
+      await expect(editor).toHaveCount(0);
+      const main = page.getByRole("textbox", { name: "Message", exact: true });
+      if (target === "main chat") await main.focus();
+      hold = false;
+      for (const send of pending) send();
+      await expect(editor).toHaveValue("Keep writing");
+      await expect(target === "main chat" ? main : editor).toBeFocused();
+    },
+  );
 
 test("an edit in the main chat preserves focus on a side answer link", async ({
   page: web,
@@ -419,6 +536,14 @@ test("same-name side chats keep their labels and drafts across menus and keyboar
     await expect(choices.last()).toBeFocused();
     await menu(labels[index]!).click();
     await expect(editor).toHaveValue(drafts[index]!);
+  }
+  await page.setViewportSize({ width: 1440, height: 920 });
+  const sidebar = page.getByRole("navigation", { name: "Projects", exact: true });
+  for (const index of [1, 0]) {
+    await sidebar.getByText(labels[index]!, { exact: true }).click();
+    await expect(editor).toHaveValue(drafts[index]!);
+    await expect(tabs).toHaveCount(2);
+    await expect(tab(labels[index]!)).toHaveAttribute("aria-selected", "true");
   }
   await tab(labels[0]!).press("ArrowLeft");
   await expect(tab(labels[1]!)).toBeFocused();

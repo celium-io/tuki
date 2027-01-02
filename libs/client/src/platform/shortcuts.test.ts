@@ -9,12 +9,20 @@ test("the same physical keys resolve in the workspace and a focused page", () =>
   assert.equal(resolve("KeyB", true, false, true), "browser");
   assert.equal(resolve("KeyD", true, false, true), "dictate");
   assert.equal(resolve("Period", true, false, true), "nextWaiting");
+  assert.equal(resolve("Comma", true, false, true), "focusApproval");
   assert.equal(resolve("KeyD", true, false, false), undefined);
   assert.equal(resolve("Digit1", false, true, false), undefined);
   assert.equal(resolve("KeyB", true, true, false), undefined);
   assert.equal(bindingKey("Comma", true, false, false), "Ctrl+,");
   assert.equal(bindingKey("Slash", true, false, false), "Ctrl+/");
   assert.equal(bindingKey("Space", true, false, false), undefined);
+});
+
+test("a saved shortcut keeps its key when focus approval becomes available", () => {
+  const saved = readBindings({ nextWaiting: "Ctrl+Shift+,", sidebar: "" });
+  assert.equal(saved.focusApproval, "");
+  assert.equal(saved.sidebar, "");
+  assert.equal(shortcutIndex(saved)("Comma", true, false, true), "nextWaiting");
 });
 
 test("a saved shortcut keeps its key when next waiting thread becomes available", () => {

@@ -1,7 +1,6 @@
 //! Shared state and coordination for long-lived sessions and independent viewers.
 mod agents;
 mod alerts;
-mod apps;
 pub(crate) mod attachments;
 mod automation;
 mod backup;
@@ -116,10 +115,6 @@ impl Drop for RemoteTask {
 #[cfg_attr(test, derive(Default))]
 struct Data {
     jobs: Arc<Jobs>,
-    apps_revision: String,
-    source_access: Arc<()>,
-    app_builder: Option<apps::BuilderTurn>,
-    app_chats: HashMap<apps::ChatKey, apps::Turn>,
     resource_revision: String,
     git_revisions: HashMap<String, String>,
     startup_thread: Option<StartupThread>,
@@ -334,6 +329,15 @@ impl Hub {
         if t.generation != generation {
             return Ok(());
         }
+        if let Some(revision) = &t.chat.access_default
+            && matches!(&event, Event::Config { .. })
+            && !d.access_default(&t.meta.provider).is_some_and(|saved| {
+                saved["revision"] == *revision && saved["value"] == t.meta.fields["initialMode"]
+            })
+        {
+            d.thread(id)?.chat.access_default = None;
+        }
+        let t = &d.threads[id];
         let automated = t.chat.automated_turn;
         if matches!(&event, Event::Suggestions { .. }) && (automated || !d.agent_suggestions()) {
             return Ok(());

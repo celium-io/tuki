@@ -27,7 +27,6 @@ pub(super) const BUILT_INS: [&str; 3] = [DEFAULT_THEME, "light", "system"];
 pub(super) enum LabFeature {
     Workflows,
     ScheduledTasks,
-    Apps,
     Contexts,
     ThreadProfiler,
     PinnedPhrases,
@@ -39,7 +38,6 @@ impl LabFeature {
         match self {
             Self::Workflows => ("labWorkflows", "Workflows"),
             Self::ScheduledTasks => ("labScheduledTasks", "Scheduled tasks"),
-            Self::Apps => ("labApps", "Apps"),
             Self::Contexts => ("labContexts", "Contexts"),
             Self::ThreadProfiler => ("labThreadProfiler", "Thread profiler"),
             Self::PinnedPhrases => ("labPinnedPhrases", "Pinned phrases"),
@@ -58,9 +56,9 @@ pub(super) fn agent_messages(prefs: &Value) -> tuki_protocol::AgentMessages {
 }
 
 pub(super) fn defaults() -> Value {
-    json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"settleIdleDays":0,"settleClosedPulls":false,"provider":"claude","sendKey":"enter","overrides":{},"modelOverrides":{},"threadDefaults":{},"worktreeIncludes":{},
+    json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"settleIdleDays":0,"settleClosedPulls":false,"provider":"claude","sendKey":"enter","overrides":{},"modelOverrides":{},"threadDefaults":{},"accessDefaults":{},"worktreeIncludes":{},
         "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"gitSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,"agentMessages":tuki_protocol::AgentMessages::OnRequest,
-        "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labApps":false,"labThreadProfiler":false,
+        "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labThreadProfiler":false,
         "labPinnedPhrases":false,"labHome":false,"homeLayout":[]})
 }
 
@@ -106,6 +104,12 @@ pub(super) fn drop_account_models(prefs: &mut Value, gone: impl Fn(&str) -> bool
     if prefs["provider"].as_str().is_some_and(&gone) {
         prefs.as_object_mut().unwrap().remove("defaultModel");
     }
+    if let Some(map) = prefs
+        .get_mut("accessDefaults")
+        .and_then(Value::as_object_mut)
+    {
+        map.retain(|id, _| !gone(id));
+    }
     if let Some(scopes) = prefs
         .get_mut("threadDefaults")
         .and_then(Value::as_object_mut)
@@ -133,11 +137,13 @@ pub(super) fn valid_model(id: &str) -> bool {
 pub(super) fn loaded(value: &Value) -> Value {
     let mut prefs = defaults();
     merge(&mut prefs, value);
+    prefs.as_object_mut().unwrap().remove("labApps");
     // Older profiles may omit these maps. Never index a malformed scalar as a map.
     for key in [
         "overrides",
         "modelOverrides",
         "threadDefaults",
+        "accessDefaults",
         "worktreeIncludes",
         "projectTitles",
         "projectIcons",
@@ -646,6 +652,16 @@ impl Data {
         self.save_preferences(store, next).await
     }
 
+    pub(super) fn access_default(&self, provider: &str) -> Option<&Value> {
+        let saved = &self.preferences["accessDefaults"][provider];
+        (saved["revision"].is_string()
+            && saved["installation"] == self.provider_revision(provider)
+            && saved["value"].as_str().is_some_and(|mode| {
+                crate::agent::is_review_mode(mode) || crate::updates::full_access(mode)
+            }))
+        .then_some(saved)
+    }
+
     pub(super) fn draft_preference(&self, root: &str, key: &str) -> &Value {
         let settings = &self.preferences["threadDefaults"];
         let primary = self.primary_folder(root).map(|f| f.root.as_str());
@@ -770,11 +786,6 @@ impl Data {
             for t in self.threads.values_mut() {
                 t.clear_message_request();
             }
-        }
-        if value["labApps"] != true {
-            self.source_access = Default::default();
-            self.app_chats.clear();
-            self.app_builder = None;
         }
         self.preferences = value;
         if suggestions {

@@ -4,7 +4,7 @@ use super::{
     HashMap, Result, Thread, Value, agent_tools, json, now, predictions, preferences, schedules,
     string, uuid, worktrees,
 };
-use crate::snapshot::{AppEntry, Backup, Conversation, Family};
+use crate::snapshot::{Backup, Conversation, Family};
 use crate::storage::{Operation, Storage};
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -581,12 +581,6 @@ fn encode(value: &impl Serialize) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(&data)?)
 }
 
-impl AppEntry {
-    pub(crate) fn encode(&self) -> Result<Vec<u8>> {
-        encode(self)
-    }
-}
-
 impl Backup {
     fn validate_folders(&self) -> Result<()> {
         use ProjectFolderKind::*;
@@ -911,11 +905,13 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
         schedules: vec![],
         usage: vec![],
     };
+    backup.preferences["accessDefaults"] = json!({"codex":{"value":"agent-full-access"}});
     backup.preferences["agentMessages"] = json!("automatic");
     backup.preferences["unattendedActions"] =
         json!({"/example":{"check":{"token":"a","scope":"b"}}});
     backup.validate()?;
     assert!(backup.preferences.get("unattendedActions").is_none());
+    assert!(backup.preferences.get("accessDefaults").is_none());
     assert!(backup.preferences.get("agentMessages").is_none());
     let portable = backup.encode()?;
     let mut held: Backup = serde_json::from_slice(&portable)?;
