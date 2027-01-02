@@ -2,7 +2,7 @@ import { lostRunner } from "../recover-quality.ts";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { plan as qualityPlan } from "../plan.ts";
+import { hostedPlan, plan as qualityPlan } from "../plan.ts";
 import { measure, mergeTimes, runnerTotals, stepTimes, verificationTimes } from "../ci-report.ts";
 import { retirePull, retireQueue } from "../retire-queue.ts";
 import {
@@ -1036,10 +1036,17 @@ test("ordinary PR workers share slots by shard while queue builds and trusted tr
     assert.ok(!Object.hasOwn(jobs[name], "concurrency"));
 });
 
-test("main push matrices leave slots for the queue without throttling merge groups", async () => {
+test("a full main push fits in one wave without throttling merge groups", async () => {
   const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
-  for (const job of [jobs.groups, jobs["mutation-cases"]]) {
-    assert.equal(job.strategy["max-parallel"], "${{ github.event_name == 'push' && 2 || 20 }}");
+  const push = hostedPlan({ GITHUB_EVENT_NAME: "push" });
+  for (const [job, count] of [
+    [jobs.groups, push.groups.length],
+    [jobs["mutation-cases"], push.mutations.length],
+  ] as const) {
+    assert.equal(
+      job.strategy["max-parallel"],
+      "${{ github.event_name == 'push' && " + count + " || 20 }}",
+    );
   }
 });
 
