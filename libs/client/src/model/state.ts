@@ -114,8 +114,6 @@ export interface State {
   openBoard?: string;
   projects: string[];
   jobs?: import("@tuki/protocol").ManagedJob[];
-  appsRevision?: string;
-  builderPreview?: import("@tuki/protocol").AppBuilderPreview;
   resourceRevision?: string;
   gitRevisions?: Partial<Record<string, string>>;
   taskGraphRevision?: string;

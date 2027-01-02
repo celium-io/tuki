@@ -629,8 +629,7 @@ function NewThreadButton({ threadId }: { threadId: string }) {
   );
 }
 
-// App exchanges have no workspace thread, attachments or delivery metadata.
-export function ChatMessage({
+function ChatMessage({
   type,
   text,
   time,
@@ -642,10 +641,10 @@ export function ChatMessage({
   type: "agent" | "user";
   text: string;
   time?: number;
-  position?: number;
+  position: number;
   match?: SearchHit;
   actions?: React.ReactNode;
-  children?: React.ReactNode;
+  children: React.ReactNode;
 }) {
   return (
     <article
@@ -653,11 +652,7 @@ export function ChatMessage({
       data-search-match={match ? true : undefined}
       className={"message " + type}
     >
-      {children ?? (
-        <div className={type === "user" ? "bubble plain-text" : "prose plain-text"} dir="auto">
-          {text}
-        </div>
-      )}
+      {children}
       <div className="message-meta">
         {time !== undefined && (
           <time>

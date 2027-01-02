@@ -80,10 +80,6 @@ pub async fn routes(
     let explicit_workspace = crate::paths::get().workspace.is_some();
     let mut data = Data {
         jobs: app.jobs.clone(),
-        apps_revision: crate::runtime::uuid(),
-        source_access: Default::default(),
-        app_chats: Default::default(),
-        app_builder: None,
         resource_revision: crate::runtime::uuid(),
         git_revisions: Default::default(),
         startup_thread: None,
@@ -244,7 +240,6 @@ pub async fn routes(
         }
     }
     hub.start_scheduler();
-    hub.start_source_refresh();
     hub.start_context_sync();
     hub.start_github_watches();
     hub.start_auto_settlement();

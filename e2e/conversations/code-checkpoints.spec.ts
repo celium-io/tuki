@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { appPeer, peer } from "@tuki/testing/paths";
+import { reviewPeer, peer } from "@tuki/testing/paths";
 import { startAgent, test } from "../fixtures/scripted-workspace.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -39,9 +39,9 @@ for (const client of ["Electron", "web"]) {
         { ...target, side: "added", text: "Rosemary" },
       ];
       const desktop = await workspace.open(peer, {
-        TUKI_TEST_APP_COMMAND: JSON.stringify([
+        TUKI_TEST_REVIEW_COMMAND: JSON.stringify([
           process.execPath,
-          appPeer,
+          reviewPeer,
           "--expect-lines",
           JSON.stringify(expected),
         ]),

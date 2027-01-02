@@ -135,8 +135,6 @@ export function reconcileViews(
       }
     }
     if (initial || view.jobs) changes.jobs = view.jobs ?? [];
-    if (initial || view.appsRevision) changes.appsRevision = view.appsRevision;
-    if (initial || view.builderPreview) changes.builderPreview = view.builderPreview;
     if (initial || view.gitRevisions) changes.gitRevisions = view.gitRevisions;
     if (initial || view.resourceRevision) changes.resourceRevision = view.resourceRevision;
     if (initial || view.taskGraphRevision !== undefined)

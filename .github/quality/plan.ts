@@ -297,7 +297,8 @@ function covered(path: string, has: HasTask) {
         (!path.endsWith("/prompt.ts") ||
           (cliStartup && has("cli:test-package") && has("desktop:test-package")))
       );
-    if (path === "libs/testing/peers/app.ts") return has("server:integration-workspace") && browser;
+    if (path === "libs/testing/peers/review.ts")
+      return has("server:integration-workspace") && browser;
     if (/\/peers\/(?:agent|github)\.ts$/.test(path))
       return integration && desktopStartup && browser;
     return (
@@ -417,7 +418,6 @@ const rustTests = new Set([
   "apps/cli/src/agents/tests.rs",
   "apps/cli/src/service/tests.rs",
   "apps/cli/src/update/tests.rs",
-  "apps/server/src/app_definition/tests.rs",
   "apps/server/src/runtime/agents/accounts/tests.rs",
   "apps/server/src/runtime/contexts/discovery/tests.rs",
   "apps/server/src/runtime/viewers/phones/tests.rs",
@@ -425,10 +425,7 @@ const rustTests = new Set([
   "apps/server/src/runtime/conversations/profile/tests.rs",
   "apps/server/src/runtime/conversations/task/tests.rs",
   "apps/server/src/runtime/unifier/skills/tests.rs",
-  "apps/server/src/storage/sqlite/apps/tests.rs",
-  "apps/server/src/storage/sqlite/apps/tests/records.rs",
   "apps/server/src/storage/sqlite/backup/tests.rs",
-  "apps/server/src/storage/sqlite/backup/tests/app_data.rs",
   "apps/server/src/storage/sqlite/profile/tests.rs",
 ]);
 

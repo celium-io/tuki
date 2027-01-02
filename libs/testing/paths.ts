@@ -8,7 +8,7 @@ export const webHost = join(root, "apps/web/host.ts");
 export const peersDir = join(import.meta.dirname, "peers");
 export const promptPeer = join(peersDir, "prompt.ts");
 export const peer = join(peersDir, "agent.ts") as `${string}.ts`;
-export const appPeer = join(peersDir, "app.ts");
+export const reviewPeer = join(peersDir, "review.ts");
 export const githubPeer = join(peersDir, "github.ts");
 export const serverBinary =
   process.env.TUKI_SERVER_BIN ||

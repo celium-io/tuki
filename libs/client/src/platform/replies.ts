@@ -1,5 +1,4 @@
 import type {
-  AppCommand,
   WorkspaceCommand,
   WorkspaceReplies,
   WorkspacePage,
@@ -14,14 +13,6 @@ type Replies = WorkspaceReplies<
   Awaited<ReturnType<Platform["agents"]["account"]>>,
   UsageRecord
 >;
-
-type AppResult<A extends AppCommand> = A extends { type: "records" }
-  ? ReadResult<A["change"]["type"], "list", Replies["apps"]["records"]>
-  : A extends { type: "chat" }
-    ? ReadResult<A["action"]["type"], "read", Replies["apps"]["chat"]>
-    : A extends { type: "builder" }
-      ? Replies["apps"]["builder"][A["action"]["type"]]
-      : Replies["apps"][A["type"]];
 
 type ReadResult<Action, Read, Data> = Action extends Read ? NonNullable<Data> : null;
 type ProjectActionResult<A> = A extends "run" ? null : Replies["projectActions"];
@@ -52,14 +43,12 @@ type OperationResult<C extends WorkspaceCommand> = C extends { type: "projectAct
           ? null
           : Replies[C["type"]];
 
-export type Reply<C extends WorkspaceCommand> = C extends { type: "apps" }
-  ? AppResult<C["action"]>
-  : C extends { type: "github" }
-    ? Replies["github"][C["action"]["type"]]
-    : C extends { type: "repository" }
-      ? Replies["repository"][C["action"]["type"]]
-      : C extends { type: "codeCheckpoints" }
-        ? Replies["codeCheckpoints"][C["action"]["type"]]
-        : C extends { type: "query" }
-          ? Page<C["query"]>
-          : OperationResult<C>;
+export type Reply<C extends WorkspaceCommand> = C extends { type: "github" }
+  ? Replies["github"][C["action"]["type"]]
+  : C extends { type: "repository" }
+    ? Replies["repository"][C["action"]["type"]]
+    : C extends { type: "codeCheckpoints" }
+      ? Replies["codeCheckpoints"][C["action"]["type"]]
+      : C extends { type: "query" }
+        ? Page<C["query"]>
+        : OperationResult<C>;

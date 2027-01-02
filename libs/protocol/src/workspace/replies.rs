@@ -62,55 +62,6 @@ replies!(GithubReply, GithubReplies {
     Write: GithubReceipt,
 });
 
-impl From<AppReply> for WorkspaceReply {
-    fn from(reply: AppReply) -> Self {
-        Self::Apps(Box::new(reply))
-    }
-}
-
-replies!(
-    BuilderReply,
-    BuilderReplies {
-        Open: AppEditor,
-        Suggest: AppSuggestion,
-        Stop: (),
-        Save: AppReceipt,
-        History: AppHistory,
-        Recover: AppReceipt,
-        Discard: AppReceipt,
-        Restore: AppReceipt,
-        PreviewVersion: AppDesign,
-    }
-);
-
-replies!(AppReply, AppReplies {
-    Source: Box<AppSourcePage>,
-    #[ts(as = "BuilderReplies")]
-    Builder: BuilderReply,
-    List: Vec<AppSummary>,
-    Open: AppPage,
-    CreateDraft: AppReceipt,
-    Publish: AppReceipt,
-    Records: RecordReply,
-    Chat: ChatReply,
-});
-
-#[derive(Serialize, TS)]
-#[serde(untagged)]
-#[ts(export, export_to = "protocol.ts")]
-pub enum RecordReply {
-    List(AppRows),
-    Changed,
-}
-
-#[derive(Serialize, TS)]
-#[serde(untagged)]
-#[ts(export, export_to = "protocol.ts")]
-pub enum ChatReply {
-    Read(Box<AppChat>),
-    Changed,
-}
-
 replies!(CheckpointReply, CheckpointReplies {
     List: Vec<CodeCheckpoint>,
     Preview: CheckpointPreview,
@@ -241,8 +192,6 @@ pub enum ContextSyncReply {
 workspace_replies! {
     Projects: ProjectList,
     ReviewIdleAgents: IdleAgentReview,
-    #[ts(as = "AppReplies")]
-    Apps: Box<AppReply>,
     Board: Box<BoardView>,
     RemoteChoices: RemoteChoices,
     RunRemote: RemoteStart,
@@ -385,37 +334,6 @@ mod tests {
         assert_eq!(
             to_value(WorkspaceReply::DraftTask("child".into())).unwrap(),
             json!("child")
-        );
-        let receipt = AppReceipt {
-            id: "notes".into(),
-            revision: 1,
-            published: None,
-        };
-        assert_eq!(
-            to_value(WorkspaceReply::Apps(Box::new(AppReply::CreateDraft(
-                receipt
-            ))))
-            .unwrap(),
-            json!({"id":"notes","revision":1,"published":null})
-        );
-        assert_eq!(
-            to_value(AppReply::Records(RecordReply::Changed)).unwrap(),
-            Value::Null
-        );
-        assert_eq!(
-            to_value(AppReply::Chat(ChatReply::Changed)).unwrap(),
-            Value::Null
-        );
-        let suggestion = AppSuggestion {
-            answer: "Ready".into(),
-            definition: None,
-        };
-        assert_eq!(
-            to_value(WorkspaceReply::from(AppReply::Builder(
-                BuilderReply::Suggest(suggestion)
-            )))
-            .unwrap(),
-            json!({"answer":"Ready","definition":null})
         );
         assert_eq!(
             to_value(GithubReply::List(GithubPage {

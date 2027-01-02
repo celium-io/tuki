@@ -27,7 +27,6 @@ pub(super) const BUILT_INS: [&str; 3] = [DEFAULT_THEME, "light", "system"];
 pub(super) enum LabFeature {
     Workflows,
     ScheduledTasks,
-    Apps,
     Contexts,
     ThreadProfiler,
     PinnedPhrases,
@@ -39,7 +38,6 @@ impl LabFeature {
         match self {
             Self::Workflows => ("labWorkflows", "Workflows"),
             Self::ScheduledTasks => ("labScheduledTasks", "Scheduled tasks"),
-            Self::Apps => ("labApps", "Apps"),
             Self::Contexts => ("labContexts", "Contexts"),
             Self::ThreadProfiler => ("labThreadProfiler", "Thread profiler"),
             Self::PinnedPhrases => ("labPinnedPhrases", "Pinned phrases"),
@@ -60,7 +58,7 @@ pub(super) fn agent_messages(prefs: &Value) -> tuki_protocol::AgentMessages {
 pub(super) fn defaults() -> Value {
     json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"settleIdleDays":0,"settleClosedPulls":false,"provider":"claude","sendKey":"enter","overrides":{},"modelOverrides":{},"threadDefaults":{},"worktreeIncludes":{},
         "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"gitSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,"agentMessages":tuki_protocol::AgentMessages::OnRequest,
-        "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labApps":false,"labThreadProfiler":false,
+        "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labThreadProfiler":false,
         "labPinnedPhrases":false,"labHome":false,"homeLayout":[]})
 }
 
@@ -133,6 +131,7 @@ pub(super) fn valid_model(id: &str) -> bool {
 pub(super) fn loaded(value: &Value) -> Value {
     let mut prefs = defaults();
     merge(&mut prefs, value);
+    prefs.as_object_mut().unwrap().remove("labApps");
     // Older profiles may omit these maps. Never index a malformed scalar as a map.
     for key in [
         "overrides",
@@ -770,11 +769,6 @@ impl Data {
             for t in self.threads.values_mut() {
                 t.clear_message_request();
             }
-        }
-        if value["labApps"] != true {
-            self.source_access = Default::default();
-            self.app_chats.clear();
-            self.app_builder = None;
         }
         self.preferences = value;
         if suggestions {

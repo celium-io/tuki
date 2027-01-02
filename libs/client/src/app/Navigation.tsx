@@ -58,7 +58,6 @@ export function useNavigation(selected: string, manageHost: boolean) {
     setShowProjects(false);
     if (
       target === "home" ||
-      target === "apps" ||
       target === "contexts" ||
       target === "workflows" ||
       target === "schedules"
@@ -80,9 +79,7 @@ export function useNavigation(selected: string, manageHost: boolean) {
     else if (document.activeElement === document.body) focusPrompt();
   }, [requestedView, view, gate]);
   useEffect(() => {
-    setView((current) =>
-      current === "home" || current === "apps" || typeof current === "object" ? current : undefined,
-    );
+    setView((current) => (current === "home" || typeof current === "object" ? current : undefined));
   }, [selected]);
   useEffect(() => {
     if (!openWorkflow) return;

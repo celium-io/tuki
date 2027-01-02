@@ -29,7 +29,7 @@ const clientShards = [
 ];
 const rustShards = [
   "status providers " + clientShards[0],
-  "sessions app-storage " + clientShards[1],
+  "sessions " + clientShards[1],
   "browser-security " + clientShards[2],
   ...clientShards.slice(3),
 ];
@@ -174,10 +174,6 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/push-relay/README.md",
     "apps/server/src/runtime/viewers/phones/tests.rs",
     "apps/server/src/runtime/viewers/phones/devices/tests.rs",
-    "apps/server/src/app_definition/tests.rs",
-    "apps/server/src/storage/sqlite/apps/tests.rs",
-    "apps/server/src/storage/sqlite/apps/tests/records.rs",
-    "apps/server/src/storage/sqlite/backup/tests/app_data.rs",
     "README.md",
     "libs/client/src/automation/workflows/workflowDraft.test.ts",
     "libs/client/src/chat/planComments.test.ts",
@@ -223,10 +219,6 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/server/src/browser/dialogs.rs",
     "apps/server/src/browser/socket.rs",
     "apps/server/src/browser/mod.rs",
-    "apps/server/src/app_definition.rs",
-    "apps/server/src/storage/sqlite/apps.rs",
-    "apps/server/src/storage/sqlite/apps/records.rs",
-    "apps/server/src/storage/sqlite/backup/apps.rs",
     "apps/server/src/runtime/viewers/phones/devices.rs",
     "apps/server/src/new-module/tests.rs",
     "libs/protocol/src/workspace.rs",
@@ -879,9 +871,11 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   ] as const) {
     assert.deepEqual(change("apps/server/tests/integration/" + file), { ...node, mutations }, file);
   }
-  const appPeer = selection("libs/testing/peers/app.ts");
-  assert.ok(appPeer.groups.some((group) => group.targets.includes("server:integration-workspace")));
-  for (const name of e2e) assert.ok(appPeer.groups.some((group) => group.name === name));
+  const reviewPeer = selection("libs/testing/peers/review.ts");
+  assert.ok(
+    reviewPeer.groups.some((group) => group.targets.includes("server:integration-workspace")),
+  );
+  for (const name of e2e) assert.ok(reviewPeer.groups.some((group) => group.name === name));
   const rpc = ["workspace-rpc", "server", "viewer", "threads", "workspace"];
   for (const name of [...rpc, "paths", "server-environment", "peers/agent", "peers/github"]) {
     const result = selection("libs/testing/" + name + ".ts");
@@ -986,30 +980,6 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
   for (const file of ["documents.rs", "dialogs.rs", "events.rs", "socket.rs", "mod.rs"]) {
     assert.deepEqual(change("apps/server/src/browser/" + file).mutations, ["browser-security"]);
-  }
-  for (const file of [
-    "apps.rs",
-    "apps/tests.rs",
-    "apps/records.rs",
-    "apps/writes.rs",
-    "apps/tests/records.rs",
-    "backup/apps.rs",
-    "backup/tests/app_data.rs",
-  ]) {
-    assert.deepEqual(change("apps/server/src/storage/sqlite/" + file).mutations, ["app-storage"]);
-  }
-  assert.deepEqual(change("apps/server/src/storage/app_writes.rs").mutations, ["app-storage"]);
-  for (const file of ["app_definition.rs", "app_definition/tests.rs"])
-    assert.deepEqual(change("apps/server/src/" + file).mutations, ["app-storage"]);
-  for (const file of [
-    "builder.rs",
-    "query.rs",
-    "tests.rs",
-    "tests/builder.rs",
-    "writes.rs",
-    "tests/writes.rs",
-  ]) {
-    assert.deepEqual(change("apps/server/src/mcp/apps/" + file).mutations, ["app-storage"]);
   }
   assert.deepEqual(change("apps/server/src/session/commands.rs"), backend);
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);

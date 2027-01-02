@@ -38,8 +38,6 @@ pub struct PreferencePatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_contexts: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub lab_apps: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_thread_profiler: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_pinned_phrases: Option<bool>,

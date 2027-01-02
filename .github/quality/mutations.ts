@@ -4,7 +4,6 @@ import { watch } from "./mutations/watch.ts";
 import { webHost } from "./mutations/web.ts";
 import { status, providers, sessions } from "./mutations/protocol.ts";
 import { agentTools, contextUnifier, accounts, sessionActions } from "./mutations/agents.ts";
-import { appStorage } from "./mutations/storage.ts";
 import { browserSecurity } from "./mutations/browser.ts";
 import { phonesWorkspace, phones, hosts, boards, home } from "./mutations/pairing.ts";
 import { merge, checkpoints, github, diffComments } from "./mutations/workspace.ts";
@@ -34,7 +33,7 @@ const shards: MutationSuite[][] = [
     contextUnifier,
     projectContext,
   ],
-  [sessions, appStorage, accounts, phonesWorkspace],
+  [sessions, accounts, phonesWorkspace],
   [browserSecurity, steering, phones],
   [prompt, checkpoints, merge, predictions],
   [delegation, worktrees, sessionOptions],
