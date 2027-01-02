@@ -131,6 +131,11 @@ impl Thread {
         })?;
         self.profile.start(pending.position, None);
         self.meta.fields["running"] = json!(true);
+        self.meta
+            .fields
+            .as_object_mut()
+            .unwrap()
+            .remove("turnFailed");
         self.chat.status = ThreadStatus::Working;
         self.chat.start_turn(automated);
         self.chat.fields["uncertainPrompt"] = Value::Null;

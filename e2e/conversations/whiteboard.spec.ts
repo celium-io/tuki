@@ -277,7 +277,7 @@ test.describe("Linked boards", () => {
     }
   });
 
-  test("answer a request from Inbox, see who reads the board before deleting and stop sharing", async ({
+  test("answer a request from the project list, see who reads the board before deleting and stop sharing", async ({
     workspace,
     page: web,
   }) => {
@@ -318,8 +318,7 @@ test.describe("Linked boards", () => {
       await guest({ type: "join", host: link.id, revision: link.revision, thread: ids.map });
 
       // The browser cannot manage access, so only the desktop app lists the request.
-      await button(desktop, "Inbox 1").click();
-      await expect(button(web, "Inbox")).toBeVisible();
+      await expect(web.getByRole("button", { name: /Whiteboard request/ })).toHaveCount(0);
       await desktop.getByRole("button", { name: /Whiteboard request/ }).click();
       await expect(desktop.locator(".center .crumb strong")).toHaveText("Trail map");
       const access = desktop.getByRole("dialog", { name: "Shared whiteboard" });

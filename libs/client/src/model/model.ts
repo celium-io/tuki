@@ -45,6 +45,7 @@ export interface Thread extends SavedMetadata {
   busy?: boolean;
   backgroundWork?: boolean;
   waiting?: boolean;
+  turnFailed?: boolean;
   organizationRevision?: string;
   unreadRevision?: string;
   neverSettle?: boolean;
