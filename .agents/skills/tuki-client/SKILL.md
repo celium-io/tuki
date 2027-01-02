@@ -171,7 +171,7 @@ Switching threads once discarded answers held only in form controls. Keep unsent
 
 Switching agents from another viewer once remounted the composer and erased a queued edit. Restoring text alone left focus in the main draft. Keep the item ID, revision and file positions with the private text. In the [queue journey](../../../e2e/conversations/queue-edits.spec.ts), switch agents remotely and type without clicking. Check the selection in the active editor, the unchanged main draft and the neighboring message. Change or remove the item and verify that each viewer can copy its own edit but cannot save it.
 
-In [keyboard plan review](../../../e2e/conversations/plan-comments.spec.ts), closing **Unsaved edits** restores focus asynchronously. Wait for its trigger to regain focus before pressing Enter on **Review comments**, then check the review heading has focus before adding to the draft.
+In [keyboard plan review](../../../e2e/conversations/plan-comments.spec.ts), closing **Unsaved edits** or saving a comment restores focus asynchronously. Enter once reopened the comment editor when that restoration landed between focusing **Review comments** and pressing the key. Wait for the original trigger to regain focus, then press Enter on **Review comments** and check that the review heading has focus.
 
 The plan editor once clipped pasted text and accepted comments that blocked the whole review. Measure the formatted UTF-8 feedback, including the quoted lines and separators. In [plan review](../../../e2e/conversations/plan-comments.spec.ts), check the pasted suffix, correct a note and compare the final prompt. Drop a reply near the draft limit and retry with the same receipts. Only the server knows which notes already count toward the draft.
 
