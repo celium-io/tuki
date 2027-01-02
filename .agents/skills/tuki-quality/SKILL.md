@@ -238,6 +238,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Delegation and linked hosts
 
+- The server confirms workspace access after a click. Playwright's `check()` once failed before that confirmation arrived. In the [project task journey](../../../e2e/conversations/project-task.spec.ts), assert the initial state, click once and wait for `toBeChecked()` before starting the task. Retrying the click can revoke the grant.
+
 - A worktree receipt can also allow follow-up messages. For a task approved in another project, test status, cancellation and final delivery separately from sending. In the [delegation suite](../../../apps/server/tests/integration/agents/delegation.test.ts), race two owners and replace the destination with a copy at the same commit. Check both repositories for new branches and worktrees. A path and commit alone cannot identify the reviewed repository.
 
 - A remote task test missed a removed result check because sleeping past the retry interval could not prove that a retry ran. Exercise the [wake decision](../../../apps/server/src/runtime/viewers/hosts/dispatch.rs) with a busy parent, then read one result and make the parent ready. Only the unread result on a connected host should wake it. Run `moon run root:mutations --force -- hosts` to check the exact failure. Keep real receipts, messages and revocation in the [linked host tests](../../../apps/server/tests/integration/pairing/hosts.test.ts).

@@ -40,7 +40,10 @@ test("only the desktop owner can choose and start a task in another project", as
   await send("Prepare review");
   await expect(desktop.getByText("Received: Prepare review", { exact: true })).toBeVisible();
   await desktop.getByRole("button", { name: "Open thread sidebar" }).click();
-  await desktop.getByLabel("Workspace tools for this session").check();
+  const tools = desktop.getByLabel("Workspace tools for this session");
+  await expect(tools).not.toBeChecked();
+  await tools.click();
+  await expect(tools).toBeChecked();
   await desktop.getByRole("button", { name: "Close thread sidebar" }).click();
   await send("tuki:" + JSON.stringify({ name: "tuki_project_create", arguments: { root } }));
   await expect(desktop.locator(".message.agent").last()).toContainText("threadCount");
