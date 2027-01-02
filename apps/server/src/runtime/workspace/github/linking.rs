@@ -97,6 +97,7 @@ impl Hub {
             title: title.into(),
             revision: uuid(),
             watching: false,
+            pull_status: None,
             status: "open".into(),
         });
         if watch::save(t, &self.store, &links).await.is_ok() {

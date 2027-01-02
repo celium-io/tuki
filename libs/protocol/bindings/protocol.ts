@@ -303,7 +303,7 @@ export type GithubItem = { id: string, title: string, state: string, author: str
 
 export type GithubKind = "issue" | "pull" | "run";
 
-export type GithubLink = { trackedId?: string, repo: string, kind: GithubKind, id: string, title: string, revision: string, watching: boolean, status: string, };
+export type GithubLink = { trackedId?: string, repo: string, kind: GithubKind, id: string, title: string, revision: string, watching: boolean, status: string, pullStatus?: GithubPullStatus, };
 
 export type GithubLinkMode = "linked" | "watching" | "follow" | "stopFollowing" | "remove";
 
@@ -317,6 +317,8 @@ export type GithubProject = { repo: string, branch: string, head: string, links:
 
 export type GithubPullMatch = { id: string, title: string, };
 
+export type GithubPullStatus = { failed: boolean, ready: boolean, review: GithubReviewDecision | null, };
+
 export type GithubReceipt = { number: number | null, state?: string | null, merged?: boolean | null, };
 
 export type GithubReplies = { defaultBranch: string, project: GithubProject, list: GithubPage, read: GithubDetail, conversation: GithubConversation, lookupPull: GithubItem | null, searchPulls: Array<GithubPullMatch>, reviewLines: GithubReviewLines, history: GithubHistory, trends: GithubTrends, diff: string, logs: string, link: Array<GithubLink>, write: GithubReceipt, };
@@ -326,6 +328,8 @@ export type GithubRequest = { requestId: string, repo: string, action: GithubAct
 export type GithubResolution = { nodeId: string, revision: string, resolved: boolean, canResolve: boolean, };
 
 export type GithubReviewComment = { id: string, author: string, body: string, createdAt: string, updatedAt: string, };
+
+export type GithubReviewDecision = "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED";
 
 export type GithubReviewLine = { path: string, line: number, side: string, text: string, };
 

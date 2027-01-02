@@ -1,0 +1,15 @@
+svg.pull-status {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+svg.pull-status[data-state="ready"] {
+  color: var(--lime);
+}
+svg.pull-status:is([data-state="changes"], [data-state="review"]) {
+  color: var(--orange);
+}
+svg.pull-status[data-state="failed"] {
+  color: var(--accent);
+}

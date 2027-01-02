@@ -128,6 +128,7 @@ impl Hub {
             title: item.title,
             revision: uuid(),
             watching: false,
+            pull_status: None,
             status: item.state,
         };
 

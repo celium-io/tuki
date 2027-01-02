@@ -448,6 +448,7 @@ impl Hub {
                         id: number.clone(),
                         title: item.title,
                         revision: uuid(),
+                        pull_status: None,
                         watching: if follow_change {
                             watching
                         } else {

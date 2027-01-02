@@ -2,6 +2,7 @@ import { ThreadProject, ThreadViews, type ThreadView } from "../app/ThreadViews"
 import { LabelPicker, LabelFilters, LabelDots } from "../app/Labels";
 import { labelQuery } from "../model/labels";
 import { ThreadDialog, ThreadUndo } from "../app/ThreadDialog";
+import { PullStatus } from "../app/PullStatus";
 import { ReplyRow } from "../app/ReplyRow";
 import { SwipeSettle } from "./SwipeSettle";
 import { projectActivity } from "../model/activity";
@@ -847,6 +848,7 @@ const ThreadList = memo(function ThreadList({
       <span>
         <strong dir="auto">
           {t.sideChat && <MessagesSquare aria-hidden="true" />}
+          <PullStatus thread={t} />
           {title(t)}
           {!!t.labelIds?.length && <LabelDots ids={t.labelIds} />}
         </strong>

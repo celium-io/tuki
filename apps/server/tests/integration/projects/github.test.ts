@@ -1003,7 +1003,20 @@ test("pull request watches survive restart and reject stale changes from a secon
   assert.ok(restored[0]);
   const { status } = restored[0];
   assert.ok(["open", "1 failed", "checks passed"].includes(status));
-  assert.deepEqual(restored, [{ ...watch, status }]);
+  const checked = (status: string) => ({
+    ...watch,
+    status,
+    ...(status === "open"
+      ? {}
+      : {
+          pullStatus: {
+            failed: status === "1 failed",
+            ready: status === "checks passed",
+            review: "APPROVED",
+          },
+        }),
+  });
+  assert.deepEqual(restored, [checked(status)]);
   const [resource] = await refs();
   assert.ok(resource);
   assert.equal(resource.status, status);
@@ -1015,7 +1028,7 @@ test("pull request watches survive restart and reject stale changes from a secon
   assert.deepEqual(await refs(), []);
   assert.deepEqual((await project()).links, restored);
   await t.waitFor(
-    async () => assert.deepEqual((await project()).links, [{ ...watch, status: "checks passed" }]),
+    async () => assert.deepEqual((await project()).links, [checked("checks passed")]),
     { timeout: 16000, interval: 500 },
   );
   assert.deepEqual(
@@ -1374,6 +1387,81 @@ test("merge refuses a draft, conflict or computing state even after review", asy
     }
   }
 });
+test("follow-up alone refreshes checks without marking a thread unread", async (t) => {
+  await restartAfter(0, { githubChecksPass: true });
+  const id = primary.views[0].selected;
+  const action = { type: "link", kind: "pull", id: "12" } as const;
+  const [link] = await github(id, { ...action, mode: "linked", revision: null });
+  assert.ok(link);
+  const prior = git(folder, "symbolic-ref", "HEAD").toString().trim();
+  git(folder, "symbolic-ref", "HEAD", "refs/heads/topic");
+  t.after(() => {
+    git(folder, "symbolic-ref", "HEAD", prior);
+  });
+  const [active] = await github(id, { ...action, mode: "follow", revision: link.revision });
+  assert.ok(active);
+  try {
+    assert.equal(active.watching, false);
+    const before = await connect();
+    const revision = before.views[0].threads[id]?.unreadRevision;
+    before.close();
+    await thread(primary, id).act({ type: "setUnread", unread: false, revision });
+    await restartAfter(0, { githubChecksPass: true, pollGithubOnStart: true });
+    await t.waitFor(
+      async () => {
+        const links = (await github(id, { type: "project" })).links;
+        assert.equal(links.find((l) => l.revision === active.revision)?.pullStatus?.ready, true);
+      },
+      { timeout: 16000, interval: 250 },
+    );
+    const observer = await connect();
+    t.after(() => observer.close());
+    assert.ok(observer.views[0].threads[id]);
+    assert.ok(!observer.views[0].threads[id]?.unread);
+  } finally {
+    await github(id, { ...action, mode: "remove", revision: active.revision });
+  }
+});
+
+test("review state blocks readiness even with passing checks and clears on merge", async (t) => {
+  const id = primary.views[0].selected;
+  const action = { type: "link", kind: "pull", id: "12" } as const;
+  const [link] = await github(id, { ...action, mode: "watching", revision: null });
+  assert.ok(link);
+  try {
+    for (const [marker, review, status, contents] of [
+      ["request-changes", "CHANGES_REQUESTED", "checks passed", ""],
+      ["offline-review", null, "checks passed", ""],
+      ["draft", "APPROVED", "checks passed", ""],
+      ["statuses", "APPROVED", "partial checks", JSON.stringify({ total_count: 1, statuses: [] })],
+      ["statuses", "APPROVED", "checks unavailable", "[]"],
+      ["pull-merged", null, "merged", "2026-12-12T00:00:00Z"],
+    ] as const) {
+      writeFileSync(file(marker), contents);
+      try {
+        await restartAfter(0, { githubChecksPass: true, pollGithubOnStart: true });
+        await t.waitFor(
+          async () => {
+            const current = (await github(id, { type: "project" })).links.find(
+              (l) => l.revision === link.revision,
+            );
+            assert.equal(current?.status, status);
+            assert.deepEqual(
+              current?.pullStatus,
+              marker === "pull-merged" ? undefined : { failed: false, ready: false, review },
+            );
+          },
+          { timeout: 16000, interval: 250 },
+        );
+      } finally {
+        unlinkSync(file(marker));
+      }
+    }
+  } finally {
+    await github(id, { ...action, mode: "remove", revision: link.revision });
+  }
+});
+
 test("passing runs cannot hide failed commit statuses in details or watches", async (t) => {
   await restartAfter(Date.now(), { githubChecksPass: true });
   const id = primary.views[0].selected;

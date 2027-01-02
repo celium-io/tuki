@@ -161,7 +161,28 @@ const send = (v: unknown) => process.stdout.write(JSON.stringify(v));
 if (args[3] === "graphql") {
   assert.deepEqual(args, ["api", "--hostname", "github.com", "graphql", "--input", "-"]);
   const request = JSON.parse(readFileSync(0, "utf8"));
-  if (request.query.includes("query SearchPulls(")) await searchPulls(request, dir);
+  if (request.query.includes("query WatchedPull(")) {
+    assert.deepEqual(request.variables, { owner: "example", name: "project", number: 12 });
+    if (existsSync(join(dir, "offline-review"))) process.exit(1);
+    send({
+      data: {
+        repository: {
+          nameWithOwner: repo,
+          pullRequest: {
+            number: pull.number,
+            title: pull.title,
+            headRefOid: current,
+            isDraft: pull.draft,
+            state: pull.merged_at ? "MERGED" : pull.state.toUpperCase(),
+            mergeStateStatus: pull.mergeable === true ? "CLEAN" : "UNKNOWN",
+            reviewDecision: existsSync(join(dir, "request-changes"))
+              ? "CHANGES_REQUESTED"
+              : "APPROVED",
+          },
+        },
+      },
+    });
+  } else if (request.query.includes("query SearchPulls(")) await searchPulls(request, dir);
   else if (request.query.includes("query PullConversation(")) {
     assert.match(
       request.query,

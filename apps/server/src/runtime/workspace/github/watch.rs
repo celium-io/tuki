@@ -1,8 +1,69 @@
-use super::follow;
 use super::{
-    Arc, Duration, GithubLink, HashMap, Hub, Pull, Result, Store, Thread, cli, json, read, tracked,
-    uuid,
+    Arc, Duration, GithubLink, HashMap, Hub, Pull, Result, Store, Thread, cli, follow, json, read,
+    tracked, uuid,
 };
+use tuki_protocol::{GithubPullStatus, GithubReviewDecision};
+
+// Fetch the review decision and merge state for the same head as the checks.
+// Older or restricted GitHub installations may only allow the REST read.
+struct WatchedPull {
+    title: String,
+    state: String,
+    head: String,
+    review: Option<GithubReviewDecision>,
+    clean: bool,
+}
+
+async fn watched_pull(repo: &str, id: &str) -> Result<WatchedPull> {
+    let (owner, name) = repo.split_once('/').ok_or(super::CHANGED)?;
+    let number = read::number(id)?;
+    let response = cli::graphql(json!({
+        "query":"query WatchedPull($owner:String!, $name:String!, $number:Int!) {
+          repository(owner:$owner,name:$name) {
+            nameWithOwner
+            pullRequest(number:$number) {
+              number title state headRefOid isDraft mergeStateStatus reviewDecision
+            }
+          }
+        }",
+        "variables":{"owner":owner,"name":name,"number":number}
+    }))
+    .await;
+    if let Ok(body) = response
+        && body["errors"].is_null()
+    {
+        let repository = &body["data"]["repository"];
+        let p = &repository["pullRequest"];
+        if !super::string(&repository["nameWithOwner"])?.eq_ignore_ascii_case(repo)
+            || p["number"] != number
+        {
+            return Err(super::CHANGED.into());
+        }
+        let state = match p["state"].as_str() {
+            Some("OPEN") => "open",
+            Some("MERGED") => "merged",
+            Some("CLOSED") => "closed",
+            _ => return Err(super::CHANGED.into()),
+        };
+        return Ok(WatchedPull {
+            state: state.into(),
+            title: super::string(&p["title"])?,
+            head: super::string(&p["headRefOid"])?,
+            review: serde_json::from_value(p["reviewDecision"].clone())?,
+            clean: p["isDraft"] == false
+                && p["mergeStateStatus"] == "CLEAN"
+                && p.get("reviewDecision").is_some(),
+        });
+    }
+    let item = read::current(repo, Pull, id).await?;
+    Ok(WatchedPull {
+        title: item.title,
+        state: item.state,
+        head: item.head,
+        review: None,
+        clean: false,
+    })
+}
 
 pub(in crate::runtime) fn links(t: &Thread) -> Result<Vec<GithubLink>> {
     let value = &t.meta.fields["githubLinks"];
@@ -76,7 +137,7 @@ impl Hub {
                     if cli::origin(&root).await.as_deref().ok() != Some(repo.as_str()) {
                         continue;
                     }
-                    let item = read::current(&repo, Pull, &id).await.ok();
+                    let item = watched_pull(&repo, &id).await.ok();
                     let mut incomplete = std::collections::HashSet::new();
                     if threads.iter().any(|(_, active, _)| *active)
                         && let Some(pull) = item.as_ref().filter(|i| i.state == "open")
@@ -94,10 +155,24 @@ impl Hub {
                             }
                         }
                     }
+                    let mut pull_status = None;
                     let status = match &item {
                         Some(item) if item.state == "open" => {
                             match read::checks(&repo, &item.head).await {
-                                Ok(checks) => summary(&checks),
+                                Ok(checks) => {
+                                    let (label, failed, passed) = summary(&checks);
+                                    pull_status = Some(GithubPullStatus {
+                                        failed,
+                                        ready: passed
+                                            && item.clean
+                                            && matches!(
+                                                item.review,
+                                                None | Some(GithubReviewDecision::Approved)
+                                            ),
+                                        review: item.review.clone(),
+                                    });
+                                    label
+                                }
                                 Err(_) => "checks unavailable".into(),
                             }
                         }
@@ -138,18 +213,20 @@ impl Hub {
                         } else {
                             &status
                         };
-                        if !link.watching
-                            && !ending
-                            && !(following && (status == issue || link.status == issue))
-                        {
+                        if !link.watching && !following && !ending {
                             continue;
                         }
+                        let silent = !link.watching
+                            && !ending
+                            && !(following && (status == issue || link.status == issue));
                         if !ending
+                            && link.pull_status == pull_status
                             && link.status == status
                             && item.as_ref().is_none_or(|i| link.title == i.title)
                         {
                             continue;
                         }
+                        link.pull_status = pull_status.clone();
                         status.clone_into(&mut link.status);
                         if let Some(item) = &item {
                             link.title.clone_from(&item.title);
@@ -160,7 +237,10 @@ impl Hub {
                         {
                             states.remove(&revision);
                         }
-                        let unread = std::mem::replace(&mut t.meta.fields["unread"], json!(true));
+                        let unread = t.meta.fields["unread"].clone();
+                        if !silent {
+                            t.meta.fields["unread"] = json!(true);
+                        }
                         if save(t, &hub.store, &current).await.is_ok() {
                             t.organization_revision = uuid();
                             d.resource_revision = uuid();
@@ -176,9 +256,9 @@ impl Hub {
     }
 }
 
-fn summary(checks: &[read::Check]) -> String {
+fn summary(checks: &[read::Check]) -> (String, bool, bool) {
     if checks.is_empty() {
-        return "no checks".into();
+        return ("no checks".into(), false, false);
     }
     let mut failed = 0;
     let mut pending = 0;
@@ -193,7 +273,8 @@ fn summary(checks: &[read::Check]) -> String {
             _ => pending += 1,
         }
     }
-    if failed > 0 {
+    let passed = failed == 0 && incomplete.is_none() && pending == 0;
+    let label = if failed > 0 {
         format!("{failed} failed")
     } else if let Some(label) = incomplete {
         if pending > 0 {
@@ -205,5 +286,6 @@ fn summary(checks: &[read::Check]) -> String {
         "checks passed".into()
     } else {
         format!("{pending} pending")
-    }
+    };
+    (label, failed > 0, passed)
 }
