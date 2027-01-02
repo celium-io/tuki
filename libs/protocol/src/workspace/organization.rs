@@ -163,6 +163,8 @@ pub enum LabelChange {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SidebarLayout {
     pub revision: String,
+    #[serde(default)]
+    pub groups: Vec<SidebarGroup>,
     pub projects: Vec<String>,
 }
 
@@ -174,6 +176,37 @@ pub struct SidebarLayout {
     deny_unknown_fields
 )]
 pub enum SidebarChange {
-    OrderProjects { ids: Vec<String> },
-    OrderPins { ids: Vec<String> },
+    CreateGroup {
+        name: String,
+    },
+    RenameGroup {
+        id: String,
+        name: String,
+    },
+    DissolveGroup {
+        id: String,
+    },
+    OrderGroups {
+        ids: Vec<String>,
+    },
+    GroupProject {
+        project_id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        group_id: Option<String>,
+    },
+
+    OrderProjects {
+        ids: Vec<String>,
+    },
+    OrderPins {
+        ids: Vec<String>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SidebarGroup {
+    pub id: String,
+    pub name: String,
+    pub projects: Vec<String>,
 }

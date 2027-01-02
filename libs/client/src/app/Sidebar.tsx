@@ -710,6 +710,7 @@ export const Sidebar = memo(function Sidebar({
   const selectedThread = useChats((s) => s.selected);
   const layout = useChats((s) => s.sidebar);
   const canArrange = useChats((s) => s.canArrange);
+  const [closedGroups, setClosedGroups] = useState<string[]>([]);
   const [arranging, setArranging] = useState(false);
   const [resources, setResources] = useState<string>();
   const [projectMenu, setProjectMenu] = useState<string>();
@@ -843,10 +844,14 @@ export const Sidebar = memo(function Sidebar({
     }
     if (lastSide.current === current) return;
     lastSide.current = current;
+    if (ownerSection === "active") {
+      const ownerGroup = layout?.groups?.find((g) => g.projects.includes(project));
+      if (ownerGroup) setClosedGroups((previous) => previous.filter((id) => id !== ownerGroup.id));
+    }
     if ((ownerSection === "active" || ownerSection === "archived") && folded.includes(revealKey))
       setFolded(folded.filter((key) => key !== revealKey));
     if (ownerSection !== "active") setExpanded(ownerSection);
-  }, [current, owner, ownerSection, revealKey, folded, setFolded]);
+  }, [current, owner, ownerSection, revealKey, folded, setFolded, layout, project]);
   const snoozed = Array.from(groups).reduce(
     (n, [id, { items }]) =>
       n + (asleep(id) ? 1 : items.filter((t) => section(t) === "snoozed").length),
@@ -897,6 +902,31 @@ export const Sidebar = memo(function Sidebar({
   function projectList(group: string, label: string) {
     const flat = group === "settled" || group === "snoozed";
     const grouped = group !== "active";
+    const memberships = grouped ? [] : (layout?.groups ?? []);
+    const entries = Array.from(groups);
+    const sections: ((typeof entries)[number] | import("@tuki/protocol").SidebarGroup)[] = [];
+    if (!memberships.length) sections.push(...entries);
+    else {
+      const owners = new Map(
+        memberships.flatMap((g) => g.projects.map((id) => [id, g.id] as const)),
+      );
+      const members = new Map<string, typeof entries>();
+      for (const entry of entries) {
+        const owner = owners.get(entry[0]);
+        if (!owner) sections.push(entry);
+        else {
+          const list = members.get(owner) ?? [];
+          list.push(entry);
+          members.set(owner, list);
+        }
+      }
+      for (const group of memberships) {
+        const projects = members.get(group.id);
+        if (!projects) continue;
+        sections.push(group);
+        if (!closedGroups.includes(group.id)) sections.push(...projects);
+      }
+    }
     return (
       <nav className="project-list" aria-label={label}>
         {!grouped && <LocalHostLabel />}
@@ -914,7 +944,28 @@ export const Sidebar = memo(function Sidebar({
             onOpen={onChat}
           />
         )}
-        {Array.from(groups, ([id, { root, title, items }]) => {
+        {sections.map((entry) => {
+          if (!Array.isArray(entry)) {
+            const collapsed = closedGroups.includes(entry.id);
+            return (
+              <button
+                className="sidebar-group"
+                key={"group:" + entry.id}
+                aria-expanded={!collapsed}
+                onClick={() =>
+                  setClosedGroups(
+                    collapsed
+                      ? closedGroups.filter((id) => id !== entry.id)
+                      : [...closedGroups, entry.id],
+                  )
+                }
+              >
+                <ChevronDown aria-hidden="true" />
+                <span>{entry.name}</span>
+              </button>
+            );
+          }
+          const [id, { root, title, items }] = entry;
           const rows = flat ? [] : items.filter((t) => section(t) === group);
           if (!grouped) orderPins(rows, (t) => t.parentId ?? "");
           const sleep = snoozes?.[id];
