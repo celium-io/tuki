@@ -785,7 +785,9 @@ for (const version of ["v1", "v2"]) {
         await picker(viewer).evaluate((button) =>
           button.addEventListener("click", () => performance.mark("open-picker"), { once: true }),
         );
-        await picker(viewer).locator(viewer === desktop ? ".agent-icon" : ".model-effort").click();
+        await picker(viewer)
+          .locator(viewer === desktop ? ".agent-icon" : ".model-effort")
+          .click();
         const menu = viewer.getByRole("dialog", { name: "Select model" });
         const models = menu.getByRole("listbox");
         await expect(menu).toBeInViewport({ ratio: 1 });
