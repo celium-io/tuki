@@ -162,6 +162,7 @@ Complete the [project context review](../../../AGENTS.md#project-context-review)
 
 ## Regression checks by area
 
+- The adapter can log a prompt before the viewer receives the new thread revision. In the [manual wake test](../../../apps/server/tests/integration/conversations/prompt.test.ts), hold the answer, wait for the viewer's revision to change and verify the old revision is rejected before snoozing with the current one.
 - Replace a thread's organization as a whole. SQLite merge patches dropped the nested `until: null` that means manual wake. Check replacement, unrelated edits and explicit removal in the [storage tests](../../../apps/server/src/storage/sqlite.rs), then verify the [project snooze after restart](../../../apps/server/tests/integration/projects/projects.test.ts).
 - In the [browser socket test](../../../apps/server/src/browser/socket.rs), locate the mouse event by method before checking the tab, payload and popup owner. Tab setup can still send other commands after the first click. Check that an unwatched tab rejects input in the [browser suite](../../../apps/server/tests/browser.rs).
 - Rebuild conversation state from the outbox on load and disconnect. Check the queue pause state, empty commands and cleared browser access in the [reset test](../../../apps/server/src/runtime/conversations/mod.rs). In [transport tests](../../../libs/client/src/transport/transport.test.ts), change agents between rendering and acting. A delayed submission retains the displayed handoff position while a fresh Stop uses the current position.
