@@ -19,6 +19,7 @@ export function anchorFor(entry: Entry, sessionId: string | undefined) {
 export interface Conversation {
   activity?: import("@tuki/protocol").LiveJob[];
   delegatedTasks?: import("@tuki/protocol").DelegatedTaskSummary[];
+  projectTaskRequest?: import("@tuki/protocol").ProjectTaskRequest;
   agentMessageRequest?: import("@tuki/protocol").AgentMessageRequest;
   githubRequest?: import("@tuki/protocol").GithubRequest;
   workspaceTools?: import("@tuki/protocol").WorkspaceTools;
@@ -153,7 +154,8 @@ export function progressText(chat: Conversation) {
   const request = chat.permissions?.[0];
   if (request?.type === "permission") return "Waiting for approval";
   if (request?.type === "question") return "Waiting for your answer";
-  if (chat.githubRequest || chat.agentMessageRequest) return "Waiting for approval";
+  if (chat.githubRequest || chat.projectTaskRequest || chat.agentMessageRequest)
+    return "Waiting for approval";
   if (chat.secretRequest) return "Waiting for your answer";
   if (chat.importing) return "Importing conversation…";
   if (chat.applyingModel) return "Applying model…";

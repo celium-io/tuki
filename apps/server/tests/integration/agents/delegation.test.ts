@@ -19,6 +19,24 @@ import {
 
 useServer();
 
+test("project task commands require an active request before resolving a project", async (t) => {
+  const p = await parent(t);
+  const web = await connect(p.threadId, true);
+  const key = { threadId: p.threadId, requestId: randomUUID() };
+  const projectId = p.client.views[0].projectFolders.find((f) => f.primary)?.id;
+  assert.ok(projectId);
+  for (const id of [projectId, randomUUID()]) {
+    const review = { type: "reviewProjectTask", ...key, projectId: id } as const;
+    await assert.rejects(web.requestRaw(review), /owner/);
+    await assert.rejects(p.client.request(review), /expired/);
+  }
+  const start = { type: "startProjectTask", ...key, reviewId: randomUUID() } as const;
+  await assert.rejects(web.requestRaw(start), /owner/);
+  await assert.rejects(p.client.request(start), /expired/);
+  await assert.rejects(p.client.request({ type: "declineProjectTask", ...key }), /expired/);
+  assert.equal(requiredChat(p.client, p.threadId).projectTaskRequest, undefined);
+});
+
 test("archive preserves unfinished work and deletion checks the current tasks", async (t) => {
   const p = await savedParent(t);
   const sibling = await savedParent(t);

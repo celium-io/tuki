@@ -284,6 +284,20 @@ pub enum WorkspaceCommand {
     DraftIssue {
         draft: GithubIssueDraft,
     },
+    ReviewProjectTask {
+        thread_id: String,
+        request_id: String,
+        project_id: String,
+    },
+    StartProjectTask {
+        thread_id: String,
+        request_id: String,
+        review_id: String,
+    },
+    DeclineProjectTask {
+        thread_id: String,
+        request_id: String,
+    },
     AnswerAgentMessage {
         thread_id: String,
         request_id: String,

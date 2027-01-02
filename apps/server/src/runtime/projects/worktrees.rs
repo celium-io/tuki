@@ -9,7 +9,9 @@ use workspace::{CheckoutChanges, git, git_lock};
 
 mod draft;
 pub(in crate::runtime) use draft::DraftOwner;
+mod identity;
 mod include;
+pub(in crate::runtime) use identity::RepositoryIdentity;
 
 const CHANGED: &str = "The worktree or branch changed. Refresh and review it again.";
 
@@ -531,6 +533,7 @@ impl Source<'_> {
 // Serialize Git changes from validation through registration or cleanup.
 pub(in crate::runtime) struct NewWorktree<'a> {
     guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+    repository: Option<&'a RepositoryIdentity>,
     root: &'a Path,
     pub(in crate::runtime) branch: String,
     commit: String,
@@ -652,6 +655,7 @@ impl<'a> NewWorktree<'a> {
         let destination = parent.join(format!("tuki-{slug}-{}", &uuid()[..12]));
         Ok(Self {
             guard: Some(guard),
+            repository: None,
             project_id,
             root: path,
             branch,
@@ -663,7 +667,19 @@ impl<'a> NewWorktree<'a> {
         })
     }
 
+    pub(in crate::runtime) fn bind_repository(&mut self, repository: &'a RepositoryIdentity) {
+        self.repository = Some(repository);
+    }
+
+    async fn check_repository(&self) -> Result<()> {
+        if let Some(identity) = self.repository {
+            identity.check(self.root).await?;
+        }
+        Ok(())
+    }
+
     pub(in crate::runtime) async fn add(&self) -> Result<()> {
+        self.check_repository().await?;
         // Create the branch separately so a failed checkout can only roll
         // back a ref we know we created, even if another process raced us.
         git(
@@ -671,6 +687,7 @@ impl<'a> NewWorktree<'a> {
             &["branch", "--no-track", "--", &self.branch, &self.commit],
         )
         .await?;
+        self.check_repository().await?;
         let result = git(
             self.root,
             &["worktree", "add", "--", &self.path, &self.branch],
@@ -680,6 +697,7 @@ impl<'a> NewWorktree<'a> {
     }
 
     async fn rollback(&self) -> Result<()> {
+        self.check_repository().await?;
         if self.guard.is_none() {
             return Err(CHANGED.into());
         }
@@ -694,6 +712,10 @@ impl<'a> NewWorktree<'a> {
                 {
                     return Err(CHANGED.into());
                 }
+                if let Some(repository) = self.repository {
+                    repository.check_checkout(&self.path).await?;
+                    self.verify_target().await?;
+                }
                 if matches!(
                     remove_checkout(self.root, &row.target).await?,
                     Removal::Incomplete
@@ -704,6 +726,7 @@ impl<'a> NewWorktree<'a> {
                 return Err(CHANGED.into());
             }
         }
+        self.check_repository().await?;
         let reference = format!("refs/heads/{}", self.branch);
         git(
             self.root,

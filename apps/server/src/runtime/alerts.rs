@@ -97,7 +97,10 @@ impl Data {
             self.alerts.other.remove(id);
             return None;
         };
-        let kind = if thread.github_approval.is_some() || thread.message_approval.is_some() {
+        let kind = if thread.github_approval.is_some()
+            || thread.project_task.is_some()
+            || thread.message_approval.is_some()
+        {
             AlertKind::Approval
         } else {
             AlertKind::Question

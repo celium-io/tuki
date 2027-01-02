@@ -37,6 +37,7 @@ impl Thread {
             && self.chat.status == ThreadStatus::Working
             && self.chat.permissions.is_empty()
             && self.github_approval.is_none()
+            && self.project_task.is_none()
             && self.message_approval.is_none()
             && self.secret.is_none()
             && !self.chat.automated_turn

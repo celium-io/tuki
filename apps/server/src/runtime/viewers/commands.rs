@@ -679,6 +679,44 @@ impl Hub {
                 self.notify();
                 Reply::DraftIssue(v.selected.clone())
             }
+            Cmd::ReviewProjectTask {
+                thread_id,
+                request_id,
+                project_id,
+            } => {
+                v.require_owner()?;
+                v.require_selected(&thread_id)?;
+                let review = self
+                    .review_project_task(&thread_id, &request_id, &project_id)
+                    .await?;
+                v.check_connected()?;
+                Reply::ReviewProjectTask(review)
+            }
+            Cmd::StartProjectTask {
+                thread_id,
+                request_id,
+                review_id,
+            } => {
+                v.require_owner()?;
+                v.require_selected(&thread_id)?;
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                d.thread(&thread_id)?
+                    .answer_project_task(&request_id, Some(&review_id))?;
+                self.publish_change()
+            }
+            Cmd::DeclineProjectTask {
+                thread_id,
+                request_id,
+            } => {
+                v.require_owner()?;
+                v.require_selected(&thread_id)?;
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                d.thread(&thread_id)?
+                    .answer_project_task(&request_id, None)?;
+                self.publish_change()
+            }
             Cmd::AnswerAgentMessage {
                 thread_id,
                 request_id,

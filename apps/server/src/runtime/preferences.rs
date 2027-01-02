@@ -392,6 +392,13 @@ impl Data {
         root: &str,
         managed: bool,
     ) -> Result<()> {
+        if let Some(id) = self
+            .folder(root)
+            .filter(|f| f.primary)
+            .and_then(|f| f.id.as_deref())
+        {
+            self.check_project_launch(id)?;
+        }
         if self.owns_other_folders(root) {
             return Err("Remove linked folders and worktrees before removing this project.".into());
         }

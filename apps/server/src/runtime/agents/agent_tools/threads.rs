@@ -57,6 +57,12 @@ enum Action {
     },
     #[serde(alias = "delegate_task")]
     TukiThreadLaunch(Launch),
+    RequestProjectTask {
+        title: String,
+        task: String,
+        provider: Option<String>,
+        model: Option<String>,
+    },
     DelegateTasks {
         tasks: Vec<Launch>,
     },
@@ -234,6 +240,16 @@ pub(super) async fn call(
                     .received_result(&format!("{host}:{task_id}"));
             }
             return Ok(result);
+        }
+        RequestProjectTask {
+            title,
+            task,
+            provider,
+            model,
+        } => {
+            return hub
+                .request_project_task(caller, title, task, provider, model)
+                .await;
         }
         TukiThreadSend(send) => return send.run(hub, caller).await,
         TukiThreadLaunch(item) => return launch(hub, caller, vec![item], false).await,
@@ -502,6 +518,7 @@ pub(super) async fn call(
         TukiRemoteHosts {}
         | TukiRunRemote(_)
         | TukiRemoteResult { .. }
+        | RequestProjectTask { .. }
         | TukiThreadSend(_)
         | TukiThreadLaunch(_)
         | DelegateTasks { .. }

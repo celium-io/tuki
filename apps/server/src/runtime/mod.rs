@@ -123,6 +123,7 @@ struct Data {
     action_reviews: HashMap<String, project_actions::Review>,
     // Held from launch reservation until the worker reports a terminal state.
     remote_tasks: Vec<std::sync::Weak<RemoteTask>>,
+    project_launches: Vec<std::sync::Weak<String>>,
     // Keep the registered root even if its alias changes. The process waiter
     // owns the resolved directory until the command exits.
     active_actions: Vec<(String, std::sync::Weak<std::path::Path>)>,

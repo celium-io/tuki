@@ -4,6 +4,8 @@ use crate::runtime::{
     Arc, Data, Duration, Hub, Result, Thread, Value, agent_tools, json, uuid, worktrees,
 };
 use agent_tools::{Caller, validate_provider};
+mod project;
+pub(in crate::runtime) use project::PendingProjectTask;
 use serde::{Deserialize, Serialize};
 use tokio::time::{Instant, timeout_at};
 use tuki_protocol::ThreadStatus;
@@ -469,7 +471,7 @@ impl Hub {
         } in children
         {
             let reply = self
-                .launch_child(owner, child, task, checkout, &authorize)
+                .launch_child(owner, child, task, checkout, None, &authorize)
                 .await;
             match reply {
                 Ok(receipt) => tasks.push(receipt),
@@ -486,11 +488,21 @@ impl Hub {
         mut child: Thread,
         task: Task,
         git: Option<(String, String)>,
+        destination: Option<&project::Destination>,
         authorize: impl Fn(&Data) -> Result<()>,
     ) -> Result<Value> {
         let root = child.meta.workspace.clone();
         let provider = child.meta.provider.clone();
-        let revision = if let Some(model) = task.model.as_deref() {
+        if let Some(target) = destination {
+            target
+                .identity
+                .check_base(&root, &target.review.base)
+                .await?;
+        }
+        // A model preview starts a process in its working directory. For a
+        // reviewed destination only the isolated session may confirm the model.
+        let revision = if let Some(model) = task.model.as_deref().filter(|_| destination.is_none())
+        {
             authorize(&*self.data.lock().await)?;
             Some(
                 self.delegation_model(owner, &root, &provider, model)
@@ -508,7 +520,12 @@ impl Hub {
             {
                 return Err("The agent changed. Check its models and try again.".into());
             }
-            if d.threads[owner].meta.workspace != root || !self.available_provider(d, &provider) {
+            if let Some(target) = destination {
+                target.check(d, owner, &provider)?;
+            } else if d.threads[owner].meta.workspace != root {
+                return Err("The parent project changed.".into());
+            }
+            if !self.available_provider(d, &provider) {
                 return Err("The parent project or enabled agent changed.".into());
             }
             d.check(&root)
@@ -516,10 +533,35 @@ impl Hub {
         check(&*self.data.lock().await)?;
         let checkout = if let Some((branch, base)) = &git {
             let project_id = self.data.lock().await.worktree_project(&root)?.to_owned();
-            let checkout =
-                worktrees::NewWorktree::prepare(&root, project_id, branch, base, None).await?;
+            let reviewed = destination.map(|d| d.review.base.head.as_str());
+            let mut checkout =
+                worktrees::NewWorktree::prepare(&root, project_id, branch, base, reviewed).await?;
+            if let Some(target) = destination {
+                if checkout.branch != target.review.branch {
+                    return Err("The reviewed branch is no longer available.".into());
+                }
+                target
+                    .identity
+                    .check_base(&root, &target.review.base)
+                    .await?;
+                checkout.bind_repository(&target.identity);
+            }
             check(&*self.data.lock().await)?;
             checkout.add().await?;
+            if let Some(target) = destination {
+                let verified = async {
+                    target
+                        .identity
+                        .check_base(&root, &target.review.base)
+                        .await?;
+                    checkout.verify_target().await?;
+                    target.identity.check_checkout(&checkout.path).await
+                }
+                .await;
+                if let Err(error) = verified {
+                    return checkout.finish(Err(error)).await;
+                }
+            }
             child.meta.workspace.clone_from(&checkout.path);
             child.meta.fields["isolatedTask"] = json!(true);
             Some(checkout)
