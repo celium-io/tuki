@@ -106,6 +106,13 @@ const fixtures: Record<string, Fixture> = {
     width: 860,
     height: 620,
   },
+  "find-command": {
+    story: "workspace-client--find-command",
+    crop: ".thread-find, .tool",
+    width: 560,
+    height: 480,
+    keepFocus: true,
+  },
   "streaming-mode": {
     story: "preferences-settings--device-defaults",
     crop: '[data-setting="streaming"]',

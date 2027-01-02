@@ -182,6 +182,38 @@ export const PhoneMixedDirections = meta.story({
   },
 });
 
+const work: Entry = {
+  ...entry,
+  type: "tool",
+  title: "Read trail report",
+  detail: "River crossing is open.",
+  id: "survey",
+  status: "completed",
+};
+
+export const FindCommand = meta.story({
+  render: function FindCommand() {
+    const { controls, needle } = useThreadSearch([work], noop);
+    return (
+      <div className="scrollbox">
+        {controls}
+        <div className="transcript-scroll">
+          <div className="transcript">
+            <Message entry={work} match={needle} />
+          </div>
+        </div>
+      </div>
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const input = canvas.getByRole("searchbox");
+    await userEvent.type(input, "crossing");
+    await expect(canvas.getByText("1 of 1")).toBeVisible();
+    await expect(canvas.getByText(/River crossing/)).toBeVisible();
+    await expect(input).toHaveFocus();
+  },
+});
+
 const pathList = " /var/log/service.log ".repeat(1000);
 export const LargeDraft = meta.story({
   render: () => <Composer thread={{ ...thread, draft: pathList }} chat={chat} />,

@@ -1,10 +1,48 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
-import { delegationNotice, promptSearchText, type Entry } from "./history";
+import { delegationNotice, promptSearchText, workText, type Entry } from "./history";
+import { steps } from "./planComments";
+import stripAnsi from "strip-ansi";
 import { threadMatches, type ReplyIndex } from "./threadMatches";
 import "./find-in-thread.css";
 
 const rendered = new WeakMap<Entry, ReplyIndex>();
+
+// Use only fields available in the transcript. In particular, never search
+// internal wake prompts, extension metadata or embedded visual source.
+function searchText(entry: Entry) {
+  switch (entry.type) {
+    case "user":
+      return delegationNotice(entry) ? undefined : promptSearchText(entry);
+    case "agent":
+    case "thought":
+      return entry.text;
+    case "work": {
+      const { input, output } = workText(entry);
+      return [entry.title, entry.declinedPlan, stripAnsi(input), stripAnsi(output)]
+        .filter(Boolean)
+        .join("\n");
+    }
+    case "tool":
+      return [entry.title, stripAnsi(entry.detail ?? "")].join("\n");
+    case "plan":
+    case "activity":
+      if (entry.type === "activity" && (!entry.planEntries?.length || entry.owner))
+        return [entry.title, entry.text].join("\n");
+      return steps(entry)
+        .map((step) => step.content)
+        .join("\n");
+    case "subagent":
+      return [
+        entry.title,
+        entry.description,
+        entry.transcript,
+        ...(entry.messages ?? []).map((item) => item.text),
+      ]
+        .filter(Boolean)
+        .join("\n");
+  }
+}
 
 // Parse each reply as one Markdown document off the UI thread. Finish the
 // current batch even if streaming replaces the last entry in the meantime.
@@ -61,14 +99,10 @@ export function useThreadSearch(entries: readonly Entry[], onClose?: () => void)
     let count = 0;
     if (needle)
       entries.forEach((entry, index) => {
-        if (entry.type !== "user" && entry.type !== "agent") return;
-        if (delegationNotice(entry)) return;
+        const text = searchText(entry);
+        if (!text) return;
         const first = count;
-        const { total, hidden } = threadMatches(
-          entry.type === "user" ? promptSearchText(entry) : entry.text,
-          needle,
-          rendered.get(entry),
-        );
+        const { total, hidden } = threadMatches(text, needle, rendered.get(entry));
         count += total;
         if (total) matches.push({ entry: index, first, end: count, hidden });
       });
@@ -145,8 +179,10 @@ export function useThreadSearch(entries: readonly Entry[], onClose?: () => void)
     const occurrence = index - row.first;
     const visible = row.end - row.first - (row.hidden?.length ?? 0);
     const raw = occurrence >= visible ? row.hidden?.[occurrence - visible] : undefined;
-    return { text: needle, occurrence: raw ?? occurrence, source: raw !== undefined };
-  }, [row, index, needle]);
+    const entry = entries[row.entry]!;
+    const detail = entry.type === "user" || entry.type === "agent" ? undefined : searchText(entry);
+    return { text: needle, occurrence: raw ?? occurrence, source: raw !== undefined, detail };
+  }, [row, index, needle, entries]);
   return {
     controls,
     match: row?.entry,
