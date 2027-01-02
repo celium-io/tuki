@@ -392,6 +392,11 @@ impl Grant {
             return Err("Device management is unavailable through a linked host.".into());
         }
         let watched = viewer.watching.each_ref().map(Option::as_deref);
+        // Only a directly paired companion may settle. The state transition and
+        // viewer-owned Undo receipt are checked under the data lock.
+        if self.host.is_none() && !self.workspace() && phone_settlement(command) {
+            return Ok(());
+        }
         if allowed(&viewer.selected, watched, command) {
             return Ok(());
         }
@@ -403,6 +408,28 @@ impl Grant {
         }
         Err("This action is unavailable in a paired workspace.".into())
     }
+}
+
+fn phone_settlement(command: &Cmd) -> bool {
+    use ThreadAction::*;
+    use tuki_protocol::ThreadOrganization::{Active, Settled};
+    matches!(
+        command,
+        Cmd::ThreadImpact {
+            settle: Some(true),
+            archive: None,
+            ..
+        } | Cmd::Thread {
+            action: SetOrganization {
+                state: Settled,
+                review: Some(_),
+                ..
+            } | SetOrganization { state: Active, .. }
+                | UndoThreadAction { .. }
+                | ForgetThreadAction { .. },
+            ..
+        }
+    )
 }
 
 // A workspace inherits companion commands. Agent setup, device management,

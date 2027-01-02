@@ -22,7 +22,6 @@ pub const PROFILE_NAME: &str = "desktop";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum PermissionPresentation {
     Command,
     Patch,
@@ -38,7 +37,6 @@ pub enum PermissionPresentation {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = "protocol.ts")]
 pub enum ClientMessage {
     /// Allow or revoke this thread's agent control of browser tabs.
     BrowserAccess {
@@ -154,7 +152,6 @@ pub enum ClientMessage {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct SessionSummary {
     pub directories: Vec<String>,
     pub archived: bool,
@@ -166,7 +163,6 @@ pub struct SessionSummary {
 /// Files on the host use an opaque id. Only the server resolves a path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct StoredFile {
     pub id: String,
     pub size: u32,
@@ -176,7 +172,7 @@ pub struct StoredFile {
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct PromptImage {
     pub stored: Option<StoredFile>,
     pub mime_type: String,
@@ -187,7 +183,6 @@ pub struct PromptImage {
 /// A rejected session change, or one whose acknowledgement was lost.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct SessionChangeFailure {
     pub session_id: String,
     pub uncertain: bool,
@@ -195,7 +190,6 @@ pub struct SessionChangeFailure {
 
 /// One explicit choice offered by the provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct PermissionOption {
     pub id: String,
     pub name: String,
@@ -204,7 +198,6 @@ pub struct PermissionOption {
 
 /// One task in the agent's current plan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct PlanEntry {
     pub content: String,
     pub status: String,
@@ -213,7 +206,7 @@ pub struct PlanEntry {
 
 /// One selectable value for a session setting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct ConfigChoice {
     #[serde(
         default,
@@ -229,7 +222,6 @@ pub struct ConfigChoice {
 
 /// Agent-supplied additions to the approved ACP invocation for interactive login.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct TerminalLogin {
     pub name: String,
     pub args: Vec<String>,
@@ -238,7 +230,6 @@ pub struct TerminalLogin {
 
 /// A setting and its currently supported values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct ConfigOption {
     pub boolean: bool,
     pub id: String,
@@ -249,7 +240,6 @@ pub struct ConfigOption {
 
 /// A provider command, shown by the composer after a slash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct SlashCommand {
     pub name: String,
     pub description: String,
@@ -260,7 +250,6 @@ pub struct SlashCommand {
 
 /// A user-invocable ACP v2 skill. A built-in or MCP skill can have no local file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct AdvertisedSkill {
     pub name: String,
     pub description: String,
@@ -271,7 +260,6 @@ pub struct AdvertisedSkill {
 
 /// Cumulative session cost, denominated in the currency reported by the provider.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct Cost {
     pub amount: f64,
     pub currency: String,
@@ -294,7 +282,6 @@ pub struct ModelTokens {
 /// remain data. A missing patch leaves the previous metadata untouched.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum MetadataPatch {
     Clear,
     Set(#[ts(type = "Record<string, unknown>")] serde_json::Map<String, serde_json::Value>),
@@ -302,7 +289,6 @@ pub enum MetadataPatch {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum UsageField {
     Used,
     Size,
@@ -313,7 +299,7 @@ pub enum UsageField {
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct Usage {
     pub metadata: Option<MetadataPatch>,
     pub cleared: Option<Vec<UsageField>>,
@@ -323,28 +309,19 @@ pub struct Usage {
     )]
     pub cumulative: Option<Box<SessionTotals>>,
     pub clear_cumulative: Option<bool>,
-    #[ts(as = "Option<f64>")]
     pub used: Option<u64>,
-    #[ts(as = "Option<f64>")]
     pub size: Option<u64>,
     pub cost: Option<Cost>,
-    #[ts(as = "Option<f64>")]
     pub input_tokens: Option<u64>,
-    #[ts(as = "Option<f64>")]
     pub output_tokens: Option<u64>,
-    #[ts(as = "Option<f64>")]
     pub total_tokens: Option<u64>,
-    #[ts(as = "Option<f64>")]
     pub thought_tokens: Option<u64>,
-    #[ts(as = "Option<f64>")]
     pub cached_read_tokens: Option<u64>,
-    #[ts(as = "Option<f64>")]
     pub cached_write_tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum MessageRole {
     User,
     Agent,
@@ -353,7 +330,6 @@ pub enum MessageRole {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct OutputPreview {
     pub owner: String,
     pub kind: LiveKind,
@@ -371,7 +347,6 @@ pub struct OutputPreview {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = "protocol.ts")]
 pub enum ServerMessage {
     /// The agent published an interactive HTML visual in the conversation.
     Visual {
@@ -710,7 +685,6 @@ pub enum ServerMessage {
     },
     /// A provider allowance stopped the prompt. Only v2 can confirm non-delivery.
     QuotaExceeded {
-        #[ts(type = "number | null")]
         reset_at: Option<u64>,
         rejected: bool,
     },
@@ -746,7 +720,6 @@ impl ServerMessage {
 /// What Tuki knows about a failure. The viewer uses it to offer the next step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum FailureKind {
     /// The agent needs an account.
     SignIn,
@@ -769,7 +742,6 @@ pub enum FailureKind {
 /// Private profile descriptor for local launchers. Never print or export it.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct RunningServer {
     pub pid: u32,
     pub port: u16,
@@ -785,7 +757,6 @@ pub struct RunningServer {
 /// First line on the web child's stdout.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct WebHostReady {
     pub port: u16,
     pub phone_unavailable: bool,
@@ -794,7 +765,6 @@ pub struct WebHostReady {
 /// The local listener in web.json. A standalone launcher can itself be the host.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct RunningWebHost {
     pub pid: u32,
     pub server_pid: u32,
@@ -834,7 +804,6 @@ impl RunningWebHost {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum StartupFailure {
     NewerProfile,
     DamagedDatabase,
@@ -848,7 +817,6 @@ pub enum StartupFailure {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum PhoneFailure {
     InvalidOrigin,
     InvalidPort,
@@ -864,7 +832,6 @@ pub enum PhoneFailure {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = "protocol.ts")]
 pub enum LaunchEvent {
     /// Desktop only. Report completed work, never a timer heartbeat.
     Restoring {
@@ -894,7 +861,6 @@ pub enum LaunchEvent {
 /// What a browser tab shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum TabKind {
     /// A web page reached over HTTP(S).
     Web,
@@ -905,7 +871,6 @@ pub enum TabKind {
 /// Where the environment's browser tabs run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum BrowserHost {
     /// Native views in the desktop app that launched this server.
     Desktop,
@@ -915,7 +880,6 @@ pub enum BrowserHost {
 
 /// Find-in-page progress for a tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct FindMatches {
     pub current: u32,
     pub count: u32,
@@ -923,7 +887,6 @@ pub struct FindMatches {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum PageDialogKind {
     Alert,
     Confirm,
@@ -934,7 +897,6 @@ pub enum PageDialogKind {
 /// A website request pending in one tab. A reply is valid only for this ID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct BrowserDialog {
     pub id: String,
     pub origin: String,
@@ -945,7 +907,6 @@ pub struct BrowserDialog {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum BlockedTransfer {
     Download { id: String },
     Upload { id: String },
@@ -955,7 +916,6 @@ pub enum BlockedTransfer {
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct BrowserTab {
     #[ts(optional)]
     pub pdf: Option<String>,
@@ -982,7 +942,6 @@ pub struct BrowserTab {
 /// Every tab in the environment, shared by all connected clients.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct BrowserState {
     // Temporary setup status shared by viewers of this host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -996,7 +955,6 @@ pub struct BrowserState {
 /// A transient control on a streamed page, scoped to the requesting viewer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum PagePicker {
     Select {
         options: Vec<PageOption>,
@@ -1014,7 +972,6 @@ pub enum PagePicker {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct PageOption {
     pub label: String,
     pub disabled: bool,
@@ -1023,7 +980,6 @@ pub struct PageOption {
 /// A pointer event for a streamed tab, in CSS pixels of the page viewport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum MouseAction {
     Down,
     Up,
@@ -1034,7 +990,6 @@ pub enum MouseAction {
 /// A key event for a streamed tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum KeyAction {
     Down,
     Up,
@@ -1048,7 +1003,7 @@ pub enum KeyAction {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub enum BrowserCommand {
     NativeViewer {
         key: String,
@@ -1183,7 +1138,6 @@ pub enum BrowserCommand {
 
 /// A numbered browser request. Comparison captures return [`BrowserEvent::Comparison`] on success.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct BrowserRequest {
     pub id: u32,
     pub command: BrowserCommand,
@@ -1191,7 +1145,6 @@ pub struct BrowserRequest {
 
 /// A private comparison result. The key covers the tab, page and visual viewport.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct BrowserShot {
     pub data: String,
     pub view: String,
@@ -1199,7 +1152,6 @@ pub struct BrowserShot {
 
 /// A deliberate request for a single preview on an already identified target.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct BrowserDetailRequest {
     pub revision: String,
     pub key: String,
@@ -1208,7 +1160,6 @@ pub struct BrowserDetailRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub enum BrowserDetailKind {
     Text,
     Selector,
@@ -1216,7 +1167,6 @@ pub enum BrowserDetailKind {
 
 /// Opaque page revision plus an optional visible hit. Only explicit requests can return a detail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct BrowserInspection {
     pub revision: String,
     pub element: Option<BrowserElement>,
@@ -1229,7 +1179,6 @@ pub struct BrowserInspection {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct BrowserSurface {
     pub width: u32,
     pub height: u32,
@@ -1239,7 +1188,6 @@ pub struct BrowserSurface {
 
 /// Only geometry, an opaque document-local identity and a generic element kind leave the page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct BrowserElement {
     pub key: String,
     pub kind: String,
@@ -1262,7 +1210,7 @@ pub struct BrowserElement {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub enum BrowserEvent {
     Popup {
         opener: String,
@@ -1302,7 +1250,6 @@ pub enum BrowserEvent {
 
 /// Describes the JPEG that follows it in a binary frame message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct FrameHeader {
     pub id: String,
     /// Viewport size in CSS pixels, for mapping pointer positions.
@@ -1311,26 +1258,12 @@ pub struct FrameHeader {
 }
 
 #[cfg(test)]
+mod bindings;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn export_bindings_constants() {
-        let bindings = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("bindings");
-        std::fs::create_dir_all(&bindings).unwrap();
-        std::fs::write(
-            bindings.join("constants.ts"),
-            format!(
-                "// Generated by tuki-protocol. Do not edit by hand.\n\
-                 export const PROTOCOL_VERSION = {PROTOCOL_VERSION};\n\
-                 export const PHONE_PROTOCOL_VERSION = {PHONE_PROTOCOL_VERSION};\n\
-                 export const PROFILE_VENDOR = {PROFILE_VENDOR:?};\n\
-                 export const PROFILE_NAME = {PROFILE_NAME:?};\n"
-            ),
-        )
-        .unwrap();
-    }
 
     #[test]
     fn sparse_changes_omit_absent_fields_and_preserve_false() {

@@ -10,14 +10,13 @@ macro_rules! replies {
         pub enum $reply { $($variant($ty),)* }
 
         #[derive(TS)]
-        #[ts(export, export_to = "protocol.ts", rename_all = "camelCase")]
+        #[ts(rename_all = "camelCase")]
         #[allow(non_snake_case)]
         pub struct $map { $($(#[$attr])* pub $variant: $ty,)* }
     };
 }
 
 #[derive(Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct GithubProject {
     pub repo: String,
     pub branch: String,
@@ -26,16 +25,13 @@ pub struct GithubProject {
 }
 
 #[derive(Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct GithubPage {
     pub items: Vec<GithubItem>,
     pub more: bool,
 }
 
 #[derive(Default, Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct GithubReceipt {
-    #[ts(type = "number | null")]
     pub number: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -84,14 +80,12 @@ replies!(RepositoryReply, RepositoryReplies {
 });
 
 #[derive(Serialize, Deserialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct ProjectList {
     pub root: Option<String>,
     pub projects: Vec<String>,
 }
 
 #[derive(Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct DiscardReview {
     pub version: String,
     pub tracked: bool,
@@ -99,7 +93,6 @@ pub struct DiscardReview {
 }
 
 #[derive(Serialize, TS)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct Cleanup {
     pub removed: usize,
     pub retained: usize,
@@ -107,19 +100,18 @@ pub struct Cleanup {
 
 #[serde_with::skip_serializing_none]
 #[derive(Serialize, Deserialize, TS, Debug, PartialEq)]
-#[ts(export, export_to = "protocol.ts", optional_fields)]
+#[ts(optional_fields)]
 pub struct PairedDevice {
     pub online: Option<bool>,
     pub id: String,
     pub name: String,
-    #[ts(optional, type = "number")]
+    #[ts(optional)]
     pub expires: Option<i64>,
     pub workspace: Option<bool>,
     pub terminal: Option<bool>,
 }
 
 #[derive(Default, Serialize, Deserialize, TS, Debug, PartialEq)]
-#[ts(export, export_to = "protocol.ts")]
 pub struct PhoneSettings {
     pub origin: Option<String>,
     pub devices: Vec<PairedDevice>,
@@ -133,7 +125,6 @@ pub struct PhoneSettings {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct RemoteReceipt {
     pub host: String,
     pub task_id: String,
@@ -145,7 +136,6 @@ pub struct RemoteReceipt {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "protocol.ts")]
 pub struct RemoteStart {
     #[serde(flatten)]
     pub receipt: RemoteReceipt,
@@ -168,7 +158,7 @@ macro_rules! workspace_replies {
         }
 
         #[derive(TS)]
-        #[ts(export, export_to = "protocol.ts", rename_all = "camelCase")]
+        #[ts(rename_all = "camelCase")]
         #[allow(non_snake_case)]
         pub struct WorkspaceReplies<Agent: TS + 'static, Account: TS + 'static, Record: TS + 'static> {
             $($(#[$attr])* pub $command: $ty,)*
