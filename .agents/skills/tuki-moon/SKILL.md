@@ -29,6 +29,8 @@ Check toolchains when a command crosses language boundaries. Moon infers Rust fo
 
 CI once failed before integration tests because proto downloaded Node again after setup had already installed it. Keep [CI setup](../../../.github/actions/setup-quality/action.yml) on `MOON_TOOLCHAIN_FORCE_GLOBALS=node` so Moon uses the pinned Node on `PATH`. Local builds still use proto. The [workflow tests](../../../.github/quality/repository/workflows.test.ts) check that the setup attempts match the Moon pin and that the retry must succeed. Check the integration job log for a single Node installation.
 
+The static worker used to restore the backend dependency cache and download Electron during installation. Its Rust prerequisite is `protocol:gen`. Populate the smaller cache on main pushes that run `server:typecheck`, which requires generation. A format-only push could otherwise save an empty cache. Keep `PNPM_CONFIG_IGNORE_SCRIPTS` scoped to the static install. When changing dependencies, run the [admission targets](../../../.github/quality/plan.ts) and all seven unit suites in a clean workspace with that install setting, then check that Electron stayed absent. The [workflow tests](../../../.github/quality/repository/workflows.test.ts) check the cache writers and install scope.
+
 When a task extends another and replaces its command, inspect the resolved arguments. Moon appended the original test list to a focused check and kept `--check` on a formatter meant to write files. Use `mergeArgs: replace` for these overrides. The [boundary tests](../../../.github/quality/boundaries.test.ts) compare the resolved commands using the existing graph query. Keep tasks that rewrite sources local and uncached.
 
 ## Check the graph and the result

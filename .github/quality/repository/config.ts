@@ -34,6 +34,7 @@ export interface Step {
     path: string;
     pattern?: string;
     key: string;
+    "shared-key"?: string;
     "restore-keys"?: string;
     tool?: string;
     ref?: string;
