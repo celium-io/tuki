@@ -1,12 +1,14 @@
 import { DeviceNotifications } from "../preferences/DeviceNotifications";
 import { conversationTitle, sideChatLabels } from "../model/chatLabels";
 import { recoverable } from "../host/recovery";
+import { SideChatGroup } from "../app/SideChatGroup";
+import { sideChatParent, sideChatsByParent } from "../model/sideChats";
 import { primaryRoot } from "../model/projects";
 import { ScheduleRuns } from "../app/ScheduleRuns";
 import { runLabel, scheduleRows } from "../model/automationHistory";
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useState, useRef } from "react";
 import { RelativeTime, WakeTime } from "../app/RelativeTime";
-import { hasWork, hasDraft, threadUpdated } from "../model/model";
+import { hasWork, hasDraft, threadUpdated, type Thread } from "../model/model";
 import { Timeline, type TranscriptJump } from "../chat/Timeline";
 import {
   ArrowLeft,
@@ -16,6 +18,7 @@ import {
   GitFork,
   House,
   List,
+  MessagesSquare,
   Pin,
   Plus,
   ScanLine,
@@ -57,7 +60,7 @@ import { MessageSearch } from "../app/MessageSearch";
 const Home = recoverable(async () => ({ default: (await import("../app/Home")).Home }));
 const Chat = recoverable(async () => ({ default: (await import("../app/WorkArea")).Chat }));
 
-function phoneTitle(t: import("../model/model").Thread) {
+function phoneTitle(t: Thread) {
   if (!t.noHistory || t.title !== "New thread") return t.title;
   return hasDraft(t) ? "Draft · " + (t.draft.trim().slice(0, 60) || "Attachments") : "Empty draft";
 }
@@ -406,6 +409,9 @@ function PhoneWorkspace({
   const sideTitle = useChats((s) =>
     thread?.sideChat ? conversationTitle(s.threads, thread) : undefined,
   );
+  const parentTitle = useChats((s) =>
+    thread?.sideChat && thread.parentId ? s.threads[thread.parentId]?.title : undefined,
+  );
   const chat = useChats((s) => s.chats[selected]);
   const loadingHistory = useChats((s) => s.loadingHistory?.has(selected));
 
@@ -484,7 +490,10 @@ function PhoneWorkspace({
         <div className="phone-title">
           {inChat && (
             <div className="phone-project">
-              <small dir="auto">{project(thread.workspace)}</small>
+              <small dir="auto">
+                {project(thread.workspace)}
+                {parentTitle && <> · {parentTitle}</>}
+              </small>
               <ThreadAccount provider={thread.provider} />
             </div>
           )}
@@ -641,32 +650,39 @@ const ThreadList = memo(function ThreadList({
   const icon = useProjectIcon();
   const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
   const labels = sideChatLabels(Object.entries(threads));
-  const title = (t: import("../model/model").Thread) => labels.get(t.id) ?? phoneTitle(t);
+  const title = (t: Thread) => labels.get(t.id) ?? phoneTitle(t);
+  const groups = sideChatsByParent(threads);
+  const selectedParent = sideChatParent(threads, current)?.id;
+  const matches = (t: Thread) =>
+    (title(t) + " " + label(t.workspace) + " " + basename(t.workspace))
+      .toLowerCase()
+      .includes(search.toLowerCase());
+  const attention = (t: Thread) => !!needsAttention(t) || !!groups.get(t.id)?.some(needsAttention);
   const visible = !messages
     ? Object.values(threads)
         .filter(
           (t) =>
             !t.archived &&
+            !sideChatParent(threads, t) &&
             (!t.transient || t.id === selected) &&
-            (needsAttention(t) ||
+            (groups.has(t.id) ||
+              needsAttention(t) ||
               hasWork(t) ||
               t.pinned ||
               t.organization ||
               t.title !== "New thread" ||
               t.id === selected) &&
-            (title(t) + " " + label(t.workspace) + " " + basename(t.workspace))
-              .toLowerCase()
-              .includes(search.toLowerCase()),
+            (matches(t) || groups.get(t.id)?.some(matches)),
         )
         .sort(
           (a, b) =>
             Number(!!b.waiting) - Number(!!a.waiting) ||
-            Number(needsAttention(b)) - Number(needsAttention(a)) ||
+            Number(attention(b)) - Number(attention(a)) ||
             Number(!!b.pinned) - Number(!!a.pinned) ||
             threadUpdated(b) - threadUpdated(a),
         )
     : [];
-  const threadButton = (t: import("../model/model").Thread, run = false) => (
+  const threadButton = (t: Thread, run = false) => (
     <button
       key={t.id}
       aria-current={t.id === selected}
@@ -676,7 +692,10 @@ const ThreadList = memo(function ThreadList({
       }}
     >
       <span>
-        <strong dir="auto">{title(t)}</strong>
+        <strong dir="auto">
+          {t.sideChat && <MessagesSquare aria-hidden="true" />}
+          {title(t)}
+        </strong>
         {t.organization?.type === "settled" && t.settledReason && (
           <small className="thread-info">{t.settledReason}</small>
         )}
@@ -703,6 +722,24 @@ const ThreadList = memo(function ThreadList({
       {t.id === selected && <Check />}
     </button>
   );
+  const family = (t: Thread, run = false) => {
+    const chats = groups.get(t.id);
+    const parent = threadButton(t, run);
+    if (!chats) return parent;
+    const shown = matches(t) ? chats : chats.filter(matches);
+    return (
+      <SideChatGroup
+        key={t.id}
+        parent={parent}
+        title={title(t)}
+        count={shown.length}
+        attention={shown.some(needsAttention)}
+        current={search || chats.find((chat) => chat.id === selected)?.id}
+      >
+        {shown.map((chat) => threadButton(chat))}
+      </SideChatGroup>
+    );
+  };
   return (
     <nav className="phone-list" aria-label="Threads">
       <div className="phone-actions">
@@ -787,23 +824,30 @@ const ThreadList = memo(function ThreadList({
           <LocalHostLabel search={search} />
           {(["active", "snoozed", "settled"] as const).map((group) => {
             const rows = visible.filter(
-              (t) => (t.waiting ? "active" : (t.organization?.type ?? "active")) === group,
+              (t) => (attention(t) ? "active" : (t.organization?.type ?? "active")) === group,
             );
             if (!rows.length) return null;
             return (
               <div className="phone-threads" key={group}>
                 {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
-                {scheduleRows(rows, (root) => primaryRoot(projectFolders, root)).map((t) =>
+                {scheduleRows(
+                  rows,
+                  (root) => primaryRoot(projectFolders, root),
+                  (t) =>
+                    selectedParent === t.id ||
+                    (!!search && groups.has(t.id)) ||
+                    !!groups.get(t.id)?.some(needsAttention),
+                ).map((t) =>
                   t.scheduleRuns && t.scheduleRuns.length > 1 ? (
                     <ScheduleRuns
                       key={t.id}
                       title={t.title}
                       runs={t.scheduleRuns}
                       project={project(t.workspace)}
-                      renderRun={(thread) => threadButton(thread, true)}
+                      renderRun={(thread) => family(thread, true)}
                     />
                   ) : (
-                    threadButton(t)
+                    family(t)
                   ),
                 )}
               </div>

@@ -52,13 +52,36 @@ impl Thread {
         self.meta.fields["initialModel"].as_str().map(str::to_owned)
     }
 
+    pub(in crate::runtime) fn can_prepare_at_launch(&self) -> bool {
+        let fields = &self.meta.fields;
+        self.live.is_none()
+            && self.chat.status == ThreadStatus::Idle
+            && self.composer.is_none()
+            && fields["archived"] != true
+            && fields["running"] != true
+            && fields["agentFailure"].is_null()
+            && fields["newWorktree"] != true
+            && fields["worktreeProposal"].is_null()
+            && fields["parentId"].is_null()
+            && fields["pendingSession"].is_null()
+            && fields["setup"].is_null()
+            && fields["scheduleId"].is_null()
+            && fields["workflowRunId"].is_null()
+            && fields["resumeId"].is_null()
+            && self.outbox.queue.is_empty()
+            && self.outbox.pending.is_none()
+            && !self.chat.paused
+            && !self.recovering_prompt()
+            && (self.fresh_agent() || fields["sessionId"].is_string())
+    }
+
     pub(in crate::runtime) fn prepare_new(&mut self, hub: &Arc<Hub>) -> Result<()> {
         if self.meta.fields["newWorktree"] == true {
             return Ok(());
         }
         if (matches!(
             tuki_protocol::agent_of(&self.meta.provider),
-            "claude" | "codex"
+            "claude" | "codex" | "registry-claude-acp" | "registry-codex-acp"
         ) || self.has_initial_options()
             || self.initial_model().is_some())
             && self.fresh_agent()

@@ -69,6 +69,24 @@ test("Android and iOS pair through the web host and retain only phone permission
   assert.ok(viewer.views[0].remoteAccess?.workspace);
   assert.equal(viewer.views[0].remoteAccess?.terminal, false);
   await assert.rejects(viewer.request({ type: "phones", action: "pairLocal" }), /unavailable/);
+  await assert.rejects(
+    viewer.request({
+      type: "thread",
+      threadId: viewer.views[0].selected,
+      action: {
+        type: "setAccessDefault",
+        provider: "claude",
+        value: "bypassPermissions",
+        revision: "old",
+        expected: null,
+      },
+    }),
+    /unavailable/,
+  );
+  await assert.rejects(
+    viewer.request({ type: "clearAccessDefault", provider: "claude", revision: "old" }),
+    /unavailable/,
+  );
   const list = () => primary.request({ type: "phones", action: "list" });
   const [client] = (await list()).devices;
   assert.ok(client?.online);

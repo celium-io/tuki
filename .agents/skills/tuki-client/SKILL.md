@@ -5,6 +5,12 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 # Tuki client changes
 
+## Session access
+
+A cold picker once hid approvals until the first model change. In the [session journey](../../../e2e/conversations/session-options.spec.ts), check the first desktop window opens exactly one session and sends no prompt. Set `TUKI_AUTO_CONNECT=1` in scripted desktop launches that exercise startup. Use `0` for source launches that need a disconnected agent. Previews can list models but cannot authorize access. In the [server tests](../../../apps/server/tests/integration/agents/session-options.test.ts), compare a saved preference with explicit consent for the live account, check the provider response and reopen the profile before creating another thread.
+
+Creating a project prepares its own agent even when the desktop launched disconnected. The [checkpoint](../../../e2e/conversations/code-checkpoints.spec.ts) and [diff review](../../../e2e/conversations/diff-progress.spec.ts) journeys timed out waiting for **Start session** after the agent was already connected. Wait for the new project's reported model in the picker before continuing.
+
 ## Paired layouts and transient feedback
 
 Clearing a displayed warning alone lets the next daily backup check bring it back. Keep acknowledgement separate from recovery. Replay the same failure, switch threads and reload in [desktop recovery](../../../apps/desktop/tests/startup/recovery.spec.ts). Verify the Settings count and the remaining remedy independently. In [browser pairing](../../../e2e/pairing/phone.spec.ts), check dismissal in chat before opening device options, where the banner is hidden.
@@ -129,6 +135,8 @@ For the project board, keep creation order separate from elapsed time. Starting 
 
 An agent once changed a shared shortcut and created recurring work without a visible source. In [agent changes](../../../e2e/conversations/agent-changes.spec.ts), undo one setting from the second viewer, pause the schedule and reload. Check the server’s [workspace tool tests](../../../apps/server/tests/integration/agents/agent-tools.test.ts) for intervening edits and durable attribution. Derive the creator’s title from visible threads so a deleted thread never exposes its old title.
 
+Side chats once disappeared from navigation when a panel closed because the sidebar filtered them out. Group live side chats by parent on each host, independently of open tabs and delegated tasks. In [side tabs](../../../e2e/conversations/side-tabs.spec.ts), switch between two parents, close a tab and restart. Check the parent, message and draft together. In [Threads](../../../e2e/pairing/phone.spec.ts), search for a child under a collapsed parent and open both by touch.
+
 ## Protect unfinished edits
 
 A stale Rename dialog once overwrote a newer title. Pass the reviewed thread to the command and compare its title in Rust before contacting the agent. In the [rename journey](../../../e2e/conversations/rename.spec.ts), deliver and delay title changes, keep the attempted text, then check the exact agent requests after cancellation and a reviewed retry. The [thread action tests](../../../apps/server/tests/integration/conversations/thread-actions.test.ts) check both matching threads after restart.
@@ -213,11 +221,15 @@ Switching threads or disabling pinned phrases once removed the form and lost the
 
 An adapter can report a failed tool after a person declines a plan. Keep the Markdown from the actual approval and associate a decision only with the matching owner and tool after an explicit rejection. Never infer it from a title, status or output text. In the [display journey](../../../e2e/conversations/display.spec.ts), check that the original Markdown quote reaches both drafts without deciding the request. Hold a comment until another viewer declines the plan. Validate the request or saved row on the server before appending and reserve reviewed quotes for explicit confirmation. Deliver a failure update and reload to verify the plan without live permission controls.
 
+Grouping side chats removed them from the rows that counted pending requests. Count each live chat once, including when an idle linked parent omits its failure flag. Check the collapsed project and parent in the [side approval journey](../../../e2e/pairing/side-approvals.spec.ts), hidden runs and linked counts in the [navigation stories](../../../libs/client/src/app/Shell.stories.tsx), and matching chats across two scheduled runs in the [phone list](../../../libs/client/src/phone/PhoneView.stories.tsx).
+
 Identical side chats once lost their tab codes in the project list, on the phone and in answer pickers. Derive labels from all live side chats visible on that host before filtering by request, answer or search. In the [side approval journey](../../../e2e/pairing/side-approvals.spec.ts), match both codes, check each decision at its agent and verify the chosen answer reaches the shared draft without another prompt.
 
 Emulating a 1440-pixel viewport in a 1024-pixel Electron window left the tab strip zero pixels wide. The [Windows caption inset](../../../apps/desktop/src/renderer/titlebar.css) uses native bounds. Resize the actual window for title bar tests. In the side approval journey, close the panel to inspect the project list and reopen the second chat by its **Needs attention** label. Check that its tab stays selected and in view after the phone denies the first request, then click it and approve.
 
-Raw tool envelopes and repeated Git headers once pushed the action below the approval viewport. Only summarize a host-tagged tool request. Keep unknown inputs visible and preserve the original detail. In the [display journey](../../../e2e/conversations/display.spec.ts), check the first changed line inside the card, expand the full patch, and verify that HTML stays inert. The scripted agent must use the session's working directory for project files because its process can start elsewhere.
+Raw tool envelopes and repeated Git headers once pushed the action below the approval viewport. Only summarize a host-tagged tool request. Keep unknown inputs visible and preserve the original detail. In the [display journey](../../../e2e/conversations/display.spec.ts), check the first changed line inside the card, expand the full patch, and verify that HTML stays inert. Shortcut hints once pushed **Deny with a note** onto a clipped third row. Keep touch targets intact and check every action and hint at 320 × 800 and 568 × 320. The scripted agent must use the session's working directory for project files because its process can start elsewhere.
+
+An unavailable approval shortcut can leave a previous grant focused. Keep focus separate from confirmation and clear the previous choice on a missing or partial shortcut. In the [approval journey](../../../e2e/conversations/approval-shortcuts.spec.ts), press Enter after an incomplete number, then check the exact option ID at the agent after a complete choice. Repeat with two visible chats and a reply from another viewer.
 
 An enabled approval once appeared to accept an offline tap because the reconnect banner suppressed the request error. Disable replies on the owning host while offline and distinguish a lost reply from a decision that never left. In the [phone tests](../../../e2e/pairing/phone.spec.ts), disconnect with an approval open, reconnect and answer from the other viewer. Check the agent's answer. A form can also scroll past a second question. Count a choice and its custom text together and verify the actual partial answer only after an explicit skip.
 

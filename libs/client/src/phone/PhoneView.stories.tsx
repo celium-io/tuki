@@ -565,9 +565,12 @@ export const LinkedComputers = meta.story({
     await expect(canvas.getByText("Offline")).toBeVisible();
     await expect(canvas.getByText("Trail map")).toBeVisible();
     const search = canvas.getByRole("searchbox", { name: "Search threads" });
+    const studioRows = within(canvas.getByRole("region", { name: "Studio · View only" }));
+    await userEvent.click(studioRows.getByText("Trails"));
+    await expect(studioRows.getByText("Survey the east trail")).not.toBeVisible();
     await userEvent.type(search, "detour");
     await expect(canvas.getByText("Side chat · Detour options")).toBeVisible();
-    await expect(canvas.queryByText("Survey the east trail")).toBeNull();
+    await expect(canvas.getByText("Survey the east trail")).toBeVisible();
     await userEvent.clear(search);
     await userEvent.type(search, "survey");
     await expect(canvas.queryByText("Winter route")).toBeNull();
@@ -682,6 +685,24 @@ export const ThreadList = meta.story({
         second: { ...scheduled, id: "second" },
       },
     });
+    const forecasts = useChats.getState().threads;
+    const wind = { ...thread, sideChat: true, id: "wind", title: "Wind speed", parentId: "first" };
+    useChats.setState({
+      threads: {
+        ...forecasts,
+        wind: { ...wind, waiting: true },
+        gust: { ...wind, id: "gust", title: "Wind gusts", parentId: "second" },
+      },
+    });
+    await expect(
+      await rows.findByRole("button", { name: /Wind speed.*Needs attention/ }),
+    ).toBeVisible();
+    useChats.setState(({ threads }) => ({ threads: { ...threads, wind } }));
+    await userEvent.type(search, "Wind");
+    await expect(rows.getByText("Wind speed")).toBeVisible();
+    await expect(rows.getByText("Wind gusts")).toBeVisible();
+    await userEvent.clear(search);
+    useChats.setState({ threads: forecasts });
     await userEvent.click(await rows.findByRole("button", { name: /Forecast.*2 runs/ }));
     const runs = rows.getAllByRole("button", { name: /Forecast.*completed/ });
     await expect(runs).toHaveLength(2);

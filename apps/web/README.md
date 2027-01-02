@@ -27,7 +27,7 @@ Run these from the repository root.
 | `moon run web:build` | Builds the page into `dist/` without building the server |
 | `moon run web:test` | Tests the local and paired listeners with temporary assets |
 | `moon run web:typecheck` | Type-checks the browser entry, web host and startup code |
-| `moon run web:integration` | Builds web and server and checks [phone permissions through the paired listener](tests/integration/pairing.test.ts) |
+| `moon run web:integration` | Builds web and server and checks [phone and local browser permissions](tests/integration/pairing.test.ts), including refusal to set or clear account access defaults from localhost |
 | `moon run web:test-startup` | Checks [standalone startup](tests/launcher.test.ts), profile reuse and shutdown with the Rust server and a temporary profile |
 | `moon run web:lint` | Runs oxlint with warnings denied |
 | `moon run web:format` | Checks Prettier formatting |

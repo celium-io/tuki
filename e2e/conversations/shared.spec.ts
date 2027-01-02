@@ -731,7 +731,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await expect(fresh.getByText("Received: continue here")).toHaveCount(1);
     await expect(fresh.getByRole("button", { name: "Select model" })).toHaveAccessibleName(/Codex/);
     await expect(prompt(fresh)).toHaveValue("Continue after restart");
-    await fresh.getByRole("button", { name: "Side chats" }).click();
+    await fresh.getByRole("button", { name: "Side chats", exact: true }).click();
     await fresh.getByRole("menuitem", { name: "Persist this question" }).click();
     await expect(fresh.locator(".side-view .message.agent")).toContainText("Persist this question");
     await expect(fresh.locator(".center .message.user")).toHaveCount(3);
