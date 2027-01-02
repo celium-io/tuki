@@ -7,34 +7,35 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 ## Get started
 
-On desktop, open **Settings → Get started**. An empty chat without an enabled agent also has a **Get started** link. You can skip any step and return later. Tuki remembers the agents you enable and the projects you open.
+Open **Settings → Get started** on desktop, or choose **Get started** in an empty chat if no agent is enabled. Skip any step and return later.
 
-1. Under **Add an agent**, choose an agent and review its source before selecting **Trust and enable**. [Sign in](#sign-in) with the agent if asked.
-2. Continue a recent project, open a folder or choose **Back to chat** to stay in **No Project**.
-3. Choose **Select model** above the message box, select your agent and send a message.
+1. [Choose an agent](#choose-an-agent) and [sign in](#sign-in) if asked.
+2. Continue a recent project, open a folder or choose **Back to chat** for **No Project**.
+3. Under **Select model**, choose your agent and send a message.
 
-To [pair a phone](/guides/phone), choose **Open Clients to pair a phone**. You can do this later.
+For [phone pairing](/guides/phone), choose **Open Clients to pair a phone**.
 
 ## Import chats
 
-On desktop, open **Settings → Get started → Import chats**. Open a project folder first. Choose an agent account and the folder, then select **Find chats**. Tuki asks that agent for its saved chats. It skips archived chats and chats with additional folders. Agents that can only resume without replaying history cannot import chats here.
+On desktop, open a project folder. In **Settings → Get started → Import chats**, choose an account and folder, then **Find chats**. The agent must support listing and replaying chats. Tuki skips archived chats and those with extra folders.
 
-Select chats or choose **Select all**. Switch accounts or folders to add another list, then choose **Import selected**. Tuki copies user and agent text into your local profile. Other clients with access to the project can see these chats. Some agents open the session to replay history. Finish work in those chats first.
+Choose chats or **Select all**. Switch accounts or folders to combine up to 16 lists. Finish active work first. Some agents reopen sessions during import.
 
-**Cancel import** stops after the current chat. Closing setup also stops the batch. To resume, find the chats again. Saved conversations appear as **Already in Tuki**. Refresh the list if you reconnect or your account changes.
+**Import selected** copies user and agent text into your local profile. Clients with project access can read it.
+
+**Cancel import** stops after the current chat. Choose **Import selected** to continue. Closing setup also stops the batch. After reopening or reconnecting, use **Find chats** and reselect chats. Tuki skips chats marked **Already in Tuki**.
 
 ## Choose an agent
 
-Above the message box, choose **Use** or **Set up** beside your agent's name. **Set up** installs the adapter that connects the agent to Tuki after you review it. If your agent is missing, select **Choose an agent** or **Choose another agent**. Your draft stays in place.
+Above the message box, choose **Use** or **Set up**. If your agent is missing, select **Choose an agent** or **Choose another agent**. Your draft stays in place.
 
 <GuideShot src="/images/choose-agent.png" width={1034} height={350} alt="Set up Claude Code and Choose another agent above the message box." />
 
-To see all options, open **Settings → Providers & accounts**. **Add an agent** opens automatically when you have no agents.
+For all options, open **Settings → Providers & accounts**.
 
-1. Expand **Add an agent** if needed. Look for an agent marked **Found on this computer**. If you just installed it, choose **Refresh**.
-2. Choose **Use Claude Code** or **Use Codex**. If you see **Install adapter** instead, choose that. The adapter connects the agent to Tuki.
-3. Check the program paths, download source and any warnings, then choose **Trust and enable**. Agents and install scripts can access your files and network.
-4. If the agent asks you to, [sign in](#sign-in).
+1. Under **Add an agent**, look for **Found on this computer**. Choose **Refresh** after installing an agent.
+2. Choose **Use Claude Code**, **Use Codex** or **Install adapter** to connect the agent.
+3. Review paths, download source and warnings before choosing **Trust and enable**. Agents and install scripts can access your files and network.
 
 <GuideShot src="/images/providers.png" width={1188} height={426} alt="Add an agent offers Install adapter for Claude Code and Use Codex for an agent with an adapter." />
 
@@ -48,16 +49,13 @@ For other agents, [use the registry](/agents/registry). On a [headless host](/re
 
 <GuideShot src="/images/account.png" width={952} height={732} alt="A signed-in Codex account with usage limits." />
 
-**Sign-in stays with the agent.** Tuki doesn’t keep what you type there, and only the window that started a sign-in terminal can see it. Signing out can also sign you out of other apps that use the same account.
+**Sign-in stays with the agent.** Only the window that opened the sign-in terminal can see it. Tuki doesn’t save your input. Signing out may affect other apps using that account.
 
-Everything an agent does in Tuki can count toward your plan, including scheduled runs and parallel tasks.
+Agent activity, including scheduled runs and parallel tasks, can count toward your plan.
 
 ### Sign in when a message is waiting
 
-If the agent is signed out, your message waits in the paused queue.
-
-1. On the computer running Tuki, choose **Sign in to** and the agent’s name.
-2. Finish signing in, then choose **Resume queue**. Nothing is sent before that.
+On the computer running Tuki, choose **Sign in to** and the agent’s name. Messages stay paused until you choose **Resume queue** after signing in.
 
 <GuideShot src="/images/sign-in-needed.png" width={1120} height={578} alt="This agent needs you to sign in before it can answer, with Sign in to Codex and Switch agent above the paused message." />
 
@@ -65,16 +63,16 @@ If the agent is signed out, your message waits in the paused queue.
 
 In **Settings → Threads**, select the project under **Apply to** and choose a [default model](/guides/settings#choose-a-default-model).
 
-To choose a model, change approvals or add a second account, see [Models and accounts](/agents/models).
+See [Models and accounts](/agents/models) for approvals and additional accounts.
 
 <details>
 <summary>Which program will run?</summary>
 
-Tuki looks for the `claude` and `codex` commands and the `claude-agent-acp` and `codex-acp` adapters on your computer. A downloaded adapter may include its own copy of the agent. When you choose a detected command, the adapter uses your installation. Claude Code needs version 2.1.327 or later.
+Tuki detects `claude`, `codex`, `claude-agent-acp` and `codex-acp`. Downloaded adapters may bundle an agent. Choose a detected command to use your installation. Claude Code requires 2.1.327 or later.
 
-If you used an agent that came with an older Tuki build, reconnect the entry marked **Saved chats use this provider** to continue those chats.
+For older chats, reconnect the entry marked **Saved chats use this provider**.
 
-To disconnect an agent, [remove it from Tuki](/agents/registry#disable-or-remove-a-registry-agent). The program and your conversations stay.
+[Removing an agent](/agents/registry#disable-or-remove-a-registry-agent) keeps the program and conversations.
 
 </details>
 
