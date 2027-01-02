@@ -105,9 +105,17 @@ scripted(
       TUKI_REMOTE_ORIGIN: " ",
       TUKI_REMOTE_PORT: " ",
     });
-    await expect(
-      reopened.getByRole("alert").filter({ hasText: /Phone access|TUKI_REMOTE_/ }),
-    ).toHaveCount(0);
+    const settings = reopened.getByRole("button", { name: "Settings", exact: true });
+    await expect(settings).toBeVisible();
+    await expect(reopened.getByRole("link", { name: "Clients" })).toHaveCount(0);
+    await expect(reopened.getByText(/Phone access|TUKI_REMOTE_/)).toHaveCount(0);
+    await settings.click();
+    const clients = reopened.getByRole("button", { name: "Clients", exact: true });
+    await expect(clients).toHaveAccessibleDescription("");
+    await clients.click();
+    await expect(reopened.getByText("Remote access off", { exact: true })).toBeVisible();
+    await expect(reopened.getByRole("button", { name: "Pair local browser" })).toBeEnabled();
+    await expect(reopened.getByRole("button", { name: "Copy private link" })).toHaveCount(0);
     if (process.platform !== "darwin") {
       await workspace.application.evaluate(({ BrowserWindow }) => {
         setImmediate(() => BrowserWindow.getAllWindows()[0]!.close());
