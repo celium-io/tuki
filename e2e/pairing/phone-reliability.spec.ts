@@ -295,6 +295,9 @@ test("Allow works without scrolling and stays locked through the host update", a
     await send(desktop, "long approval");
     const allow = button(page, "Allow once");
     await expect(allow).toBeVisible();
+    await expect(desktop.locator(".approval-focus-key")).toBeVisible();
+    await expect(page.locator(".approval-focus-key")).toHaveCount(0);
+    await expect(allow.locator("kbd")).toHaveText("A");
     for (const viewport of [
       { width: 390, height: 844 },
       { width: 360, height: 330 },
