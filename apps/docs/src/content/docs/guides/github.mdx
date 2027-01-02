@@ -13,7 +13,7 @@ To publish staged changes, choose **Commit, push and open pull request** in **Ch
 
 <GuideShot src="/images/publish-review.png" width={576} height={616} alt="Review of a commit on topic and a pull request into main, with staged files and other commits to push" />
 
-Choose **Suggest** beside the commit message or in the pull request form. Check the staged diff, recent commit titles, project instructions and template before choosing **Send to model**. Tuki uses the thread’s agent in a separate session with tools off. To switch models, open **Settings** and find **Suggest commit and pull request text**. Review suggestions before using them.
+Choose **Suggest** for commit or pull request text. Review the staged diff, commit titles, instructions and template before **Send to model**. Tuki uses a separate session without tools. Change models in **Settings → Suggest commit and pull request text**. Review suggestions.
 
 For existing commits, use **Changes → GitHub**.
 
@@ -37,7 +37,9 @@ If a thread already covers the issue, choose **Open linked thread**. If the issu
 
 Opening **Pull requests** links a single match for your branch. Tuki also links pull requests it creates. Use **Link to thread** for others. **Unlink** clears local results and prevents automatic relinking.
 
-**Watch checks** marks the thread unread on changes. Find links in [Thread details](/guides/threads#thread-details).
+Thread lists and **Home** show the last known pull request status. Hover for checks and reviews. **Watch checks** or agent follow-up refreshes it about every 90 seconds. Watching marks changes unread. See all links in [Thread details](/guides/threads#thread-details).
+
+<GuideShot src="/images/thread-pull-status.png" width={233} height={48} alt="A red cross before the thread title shows a failed check on the linked pull request." />
 
 **Let the agent follow up** allows up to six wakes per pull request in 24 hours for new failed checks and comments from people with write access. GitHub text is untrusted. Review the agent’s work. **Stop agent follow-up**, unlinking, archiving, closing or merging ends follow-up.
 
@@ -51,7 +53,7 @@ Opening **Pull requests** links a single match for your branch. Tuki also links 
 
 ## Compare workflow runs
 
-Open **Actions** and choose a **Workflow** or **Branch**. The pass rate covers the latest attempt of each run on the page. It leaves out skipped, cancelled and unfinished runs. GitHub can report a billing block as a failure.
+Filter **Actions** by **Workflow** or **Branch**. Pass rates use each visible run’s latest attempt, excluding skipped, cancelled and unfinished runs. Billing blocks can count as failures.
 
 <GuideShot src="/images/run-history.png" width={1012} height={1596} alt="Five runs with workflow and branch filters. One passed and one failed. The blocked, cancelled and skipped runs are excluded from the 50% pass rate." />
 

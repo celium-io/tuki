@@ -36,6 +36,30 @@ test("draft edits and echoes keep the sidebar order, including file positions", 
   assert.equal(select({ threads: rescheduled }), rescheduled);
 });
 
+test("review and check updates replace an unselected row while draft echoes reuse it", () => {
+  const select = sidebarThreads();
+  const link = {
+    repo: "example/project",
+    id: "12",
+    title: "Fix search",
+    kind: "pull",
+    status: "checks passed",
+    revision: "one",
+    watching: true,
+  } as const;
+  const a = { ...first, githubLinks: [link] };
+  const original = select({ threads: { a, b: second } });
+  assert.equal(select({ threads: JSON.parse(JSON.stringify(original)) }), original);
+  for (const pullStatus of [
+    { failed: false, ready: true, review: "APPROVED" },
+    { failed: false, ready: false, review: "REVIEW_REQUIRED" },
+    { failed: true, ready: false, review: "REVIEW_REQUIRED" },
+  ] as const) {
+    const changed = { a: { ...a, githubLinks: [{ ...link, pullStatus }] }, b: second };
+    assert.equal(select({ threads: changed }), changed);
+  }
+});
+
 test("a draft cannot hide a changed project, order, row, badge or membership", () => {
   for (const change of [
     { workspace: "orchard" },

@@ -8,7 +8,7 @@ import { test, type ScriptedWorkspace } from "../fixtures/scripted-workspace.ts"
 const input = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-function openProject(workspace: ScriptedWorkspace) {
+function openProject(workspace: ScriptedWorkspace, checksPass = false) {
   execFileSync("git", ["init", "-q", "-b", "main", workspace.dir], { windowsHide: true });
   execFileSync(
     "git",
@@ -16,9 +16,72 @@ function openProject(workspace: ScriptedWorkspace) {
     { windowsHide: true },
   );
   return workspace.open(peer, {
-    TUKI_TEST_GH_COMMAND: JSON.stringify([process.execPath, githubPeer, workspace.dir]),
+    TUKI_TEST_GH_COMMAND: JSON.stringify([
+      process.execPath,
+      githubPeer,
+      workspace.dir,
+      ...(checksPass ? ["--checks-pass"] : []),
+    ]),
   });
 }
+
+test("a failing check updates the sidebar and Home without opening the watched thread", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await openProject(workspace, true);
+  await desktop.keyboard.press("Control+Comma");
+  await button(desktop, "Lab").click();
+  await desktop.getByRole("switch", { name: "Home", exact: true }).click();
+  await desktop.keyboard.press("Escape");
+  await input(desktop).fill("Review the trail map");
+  await input(desktop).press("Enter");
+  await expect(desktop.locator(".message.agent")).toContainText("Received:");
+  await button(desktop, "Changes").click();
+  await button(desktop, "GitHub").click();
+  const dialog = desktop.getByRole("dialog", { name: "GitHub" });
+  await dialog.getByRole("button", { name: /Fix search/ }).click();
+  await button(desktop, "Watch checks").click();
+  await expect(button(desktop, "Stop watching")).toBeVisible();
+  await button(desktop, "Close GitHub").click();
+  await desktop
+    .locator(".shortcuts")
+    .getByRole("button", { name: /^New thread/ })
+    .click();
+  await expect(desktop.locator(".center .crumb")).toContainText("New thread");
+  await input(desktop).fill("Keep my notes");
+  await expect(
+    page.locator(".sidebar").getByRole("img", { name: /Pull request example\/project#12/ }),
+  ).toBeVisible();
+  await workspace.close();
+
+  // Hold the check until both lists are displaying the previous snapshot.
+  const hold = join(workspace.dir, "hold-github-read");
+  writeFileSync(hold, "commits/" + "a".repeat(40) + "/check-runs?per_page=100");
+  const badge = (list: string) =>
+    page.locator(list).getByRole("img", { name: /Pull request example\/project#12/ });
+  try {
+    await workspace.open(peer, {
+      TUKI_TEST_GH_COMMAND: JSON.stringify([process.execPath, githubPeer, workspace.dir]),
+      TUKI_TEST_GH_POLL_ON_START: "1",
+    });
+    await expect(input(page)).toHaveValue("Keep my notes");
+    await page.locator(".shortcuts").getByRole("button", { name: "Home" }).click();
+    for (const list of [".sidebar", ".home"])
+      await expect(badge(list)).toHaveAttribute("data-state", /^(open|ready)$/);
+  } finally {
+    unlinkSync(hold);
+  }
+  for (const list of [".sidebar", ".home"]) {
+    await expect(badge(list)).toHaveAccessibleName(/1 failed · approved/);
+    await expect(badge(list)).toHaveAttribute("data-state", "failed");
+  }
+  // The hover actions must leave the status tooltip reachable.
+  await page.locator(".sidebar .thread-name").filter({ hasText: "Review the trail map" }).hover();
+  await badge(".sidebar").hover();
+  await button(page, "Back to chat").click();
+  await expect(input(page)).toHaveValue("Keep my notes");
+});
 
 test("an older open pull request inserts an editable link only after selection", async ({
   workspace,

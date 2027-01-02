@@ -250,6 +250,25 @@ pub struct GithubLink {
     pub revision: String,
     pub watching: bool,
     pub status: String,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_status: Option<GithubPullStatus>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubPullStatus {
+    pub failed: bool,
+    pub ready: bool,
+    pub review: Option<GithubReviewDecision>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GithubReviewDecision {
+    Approved,
+    ChangesRequested,
+    ReviewRequired,
 }
 
 #[derive(Serialize, TS)]

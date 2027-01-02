@@ -981,7 +981,7 @@ kbd {
 .thread-line[data-active="true"] .thread-name {
   color: var(--fg);
 }
-.thread-line[data-active="true"] svg:first-child {
+.thread-line[data-active="true"] svg:first-child:not(.pull-status) {
   color: var(--accent);
 }
 .settle-progress {

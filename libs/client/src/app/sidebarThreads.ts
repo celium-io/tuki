@@ -1,3 +1,4 @@
+import { pullStatus } from "../model/pullStatus.ts";
 import type { Thread } from "../model/model";
 
 type Threads = Record<string, Thread>;
@@ -58,6 +59,11 @@ function sameRow(a: Thread, b: Thread) {
     a.labelIds?.some((id, index) => id !== b.labelIds?.[index])
   )
     return false;
+  if (a.githubLinks !== b.githubLinks) {
+    const previous = pullStatus(a.githubLinks);
+    const next = pullStatus(b.githubLinks);
+    if (previous?.state !== next?.state || previous?.label !== next?.label) return false;
+  }
   return fields.every((key) => a[key] === b[key]);
 }
 

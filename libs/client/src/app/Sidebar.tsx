@@ -5,6 +5,7 @@ import {
   type HistoryRow,
 } from "../model/automationHistory";
 import { failed, needsAttention, waitingWorkflows } from "../model/attention";
+import { PullStatus } from "./PullStatus";
 import { ReplyRow } from "./ReplyRow";
 import { MarkAllRead, ThreadList, openWorkflowApproval } from "./AttentionList";
 import { FileItems } from "../workspace/FileActions";
@@ -197,6 +198,7 @@ const ThreadItem = memo(function ThreadItem({
           !project && <AgentIcon provider={identified ? t.provider : undefined} />
         )}
         {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
+        <PullStatus thread={t} />
         <span dir="auto">
           <span>
             {!side && t.sideChat && "Side chat · "}

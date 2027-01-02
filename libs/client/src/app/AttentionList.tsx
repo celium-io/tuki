@@ -1,3 +1,4 @@
+import { PullStatus } from "./PullStatus";
 import { ReplyRow } from "./ReplyRow";
 import { ScheduleRuns } from "./ScheduleRuns";
 import { runLabel, type ScheduleRow } from "../model/automationHistory";
@@ -98,6 +99,7 @@ export function ThreadList({
             {!t.waiting && t.unread && " · Unread"}
           </small>
         </span>
+        <PullStatus thread={t} />
         {!t.waiting && !run && <RelativeTime timestamp={threadUpdated(t)} />}
       </button>
     </ReplyRow>
