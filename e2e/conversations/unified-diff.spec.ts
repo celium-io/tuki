@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { peer, appPeer } from "@tuki/testing/paths";
+import { peer, reviewPeer } from "@tuki/testing/paths";
 import { startAgent, test } from "../fixtures/scripted-workspace.ts";
 
 function git(dir: string, ...args: string[]) {
@@ -24,7 +24,7 @@ test("all diffs keep a comment on its side and isolate two reviewers from the sh
   await writeFile(file, "Home\nGarden\n");
   await workspace.open(peer, {
     TUKI_TEST_SIDE_TRACE: trace,
-    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+    TUKI_TEST_REVIEW_COMMAND: JSON.stringify([process.execPath, reviewPeer]),
   });
   await startAgent(page);
   const message = page.getByRole("textbox", { name: "Message", exact: true });

@@ -2604,7 +2604,7 @@ test("out-of-order replies keep false and null results separate from rejections"
   socket.open();
   socket.receive({ view: { selected: "id", chat: {}, outbox: { images: [], queue: [] } } });
   await start;
-  const failure = remote.request({ type: "apps", action: { type: "list", after: null } });
+  const failure = remote.request({ type: "diffReviewers" });
   const id = socket.last.id;
   const imported = remote.request({ type: "imported", source: "fixture" });
   socket.receive({ id: socket.last.id, value: false });

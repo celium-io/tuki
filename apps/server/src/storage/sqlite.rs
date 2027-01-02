@@ -5,7 +5,6 @@ use serde_json::{Value, json};
 use std::path::Path;
 use tuki_protocol::{ProjectFolder, ProjectFolderKind};
 
-mod apps;
 pub(crate) mod backup;
 mod profile;
 
@@ -85,7 +84,6 @@ impl Sqlite {
         // never evidence that two existing projects should share private instructions.
         let tx = db.transaction()?;
         profile::open(&tx)?;
-        apps::open(&tx)?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS pull_wakes(pull BLOB NOT NULL, at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS home_drafts(
@@ -305,10 +303,6 @@ fn checked_outbox(id: &str, outbox: Value) -> Result<Value> {
 }
 
 impl Storage for Sqlite {
-    fn app(&mut self, op: super::AppOperation) -> Result<super::AppResult> {
-        apps::execute(&mut self.0, op)
-    }
-
     fn execute(&mut self, op: Operation) -> Result<Value> {
         use Operation::*;
         let db = &mut self.0;

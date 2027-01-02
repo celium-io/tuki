@@ -138,10 +138,6 @@ impl Hub {
                 }
                 return phones::manage_saved(action).await.map(Reply::Phones);
             }
-            Cmd::Apps { action } => {
-                v.check_connected()?;
-                return self.personal_apps(v, action).await;
-            }
             Cmd::Board { thread_id, action } => {
                 if !v.displays(&thread_id) {
                     return Err("Selected conversation changed.".into());
@@ -551,7 +547,7 @@ impl Hub {
             }
             Cmd::DiffReviewers => {
                 v.require_local_review()?;
-                return Ok(Reply::DiffReviewers(crate::mcp::apps::agents(
+                return Ok(Reply::DiffReviewers(crate::mcp::review::agents(
                     &self.app,
                     &self.data.lock().await.agents,
                 )));
@@ -568,7 +564,7 @@ impl Hub {
                 v.require_local_review()?;
                 v.require_selected(&thread_id)?;
                 let mut data = self.data.lock().await;
-                let selection = crate::mcp::apps::Selection::resolve(
+                let selection = crate::mcp::review::Selection::resolve(
                     &self.app,
                     &data.agents,
                     &reviewer,
@@ -596,8 +592,7 @@ impl Hub {
                 let hub = self.clone();
                 v.comparison = Some(Box::pin(async move {
                     let (answer, findings) =
-                        crate::mcp::apps::review::run(&hub.app, selection, instructions, lines)
-                            .await?;
+                        crate::mcp::review::run(&hub.app, selection, instructions, lines).await?;
                     let mut data = hub.data.lock().await;
                     validate(&mut data)?;
                     let thread = data.thread(&report_id)?;

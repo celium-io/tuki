@@ -2,7 +2,6 @@ use super::*;
 use crate::backups::{LEGACY_MAGIC, MAGIC, digest, export, read, restore, snapshot};
 use crate::storage::Operation::*;
 use std::{fs, path::PathBuf};
-mod app_data;
 mod profiles;
 
 #[test]
@@ -45,10 +44,25 @@ fn recovery_preserves_canonical_backups_across_versions() -> Result<()> {
         stream.extend(c.encode()?);
         stream.push(b'\n');
     }
+    let mut v4 = stream.clone();
+    v4.extend(b"2\n");
+    for item in [
+        json!({"type":"app","published":1,"records":1,"checkpoints":1,"exchanges":1}),
+        json!({"type":"version"}),
+        json!({"type":"checkpoint"}),
+        json!({"type":"exchange"}),
+        json!({"type":"record","data":"retired text"}),
+        json!({"type":"app","published":null,"records":0}),
+    ] {
+        v4.extend(serde_json::to_vec(&item)?);
+        v4.push(b'\n');
+    }
+    v4.extend(backup.encode()?);
+    v4.push(b'\n');
     stream.extend(backup.encode()?);
     stream.push(b'\n');
     let path = dir.0.join("snooze.tuki");
-    for (version, body) in [(1, &payload), (2, &payload), (3, &stream)] {
+    for (version, body) in [(1, &payload), (2, &payload), (3, &stream), (4, &v4)] {
         let hash = digest(body);
         let bytes = [format!("TUKI-BACKUP {version} {hash}\n").as_bytes(), body].concat();
         fs::write(&path, &bytes)?;
@@ -56,6 +70,23 @@ fn recovery_preserves_canonical_backups_across_versions() -> Result<()> {
         assert_eq!(review["digest"], hash);
         let result = restore(&path, &hash, &dir.0)?;
         let mut db = Sqlite::open(&Path::new(field(&result, "profile")?).join("tuki.sqlite3"))?;
+        if version == 4 {
+            assert_eq!(
+                db.0.query_row(
+                    "SELECT count(*) FROM sqlite_schema WHERE name='apps'",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )?,
+                0
+            );
+            fs::write(
+                &path,
+                String::from_utf8(bytes.clone())?.replace("retired text", "changed text"),
+            )?;
+            assert!(read(&path, &mut |_| Ok(())).is_err());
+            assert!(restore(&path, &hash, &dir.0).is_err());
+            fs::write(&path, &bytes)?;
+        }
         let threads = db.execute(Threads)?;
         let threads = threads.as_array().unwrap();
         assert_eq!(threads.len(), 3);
@@ -226,10 +257,21 @@ fn theme_migration_preserves_the_reviewed_backup_and_exports_the_new_id() -> Res
 #[test]
 fn legacy_profile_stays_intact_and_only_portable_records_reopen() -> Result<()> {
     let (dir, mut source, id) = legacy()?;
+    source.0.execute_batch(
+        "CREATE TABLE apps(id TEXT PRIMARY KEY);
+         INSERT INTO apps VALUES('forbidden-retired-record');",
+    )?;
     let before = source.execute(Threads)?;
     let path = dir.0.join("save.tuki");
     let review = export(&dir.0, &path)?;
     let text = fs::read_to_string(&path)?;
+    assert!(text.starts_with(MAGIC));
+    assert_eq!(
+        source
+            .0
+            .query_row("SELECT id FROM apps", [], |row| row.get::<_, String>(0))?,
+        "forbidden-retired-record"
+    );
     for forbidden in [
         "forbidden-",
         "tuki_secret_",

@@ -74,7 +74,7 @@ for (const count of [5, 7])
       const timed = new RegExp(playwrightRuns([], 6, false)[0]!.at(-1)!);
       const files = [
         "whiteboard",
-        "apps",
+        "code-checkpoints",
         "home",
         "transcript",
         "readability",
@@ -111,7 +111,7 @@ for (const count of [5, 7])
         assert.equal(group.filter((path) => timed.test(path)).length, 1);
         assert.equal(
           group.filter((path) =>
-            /\/(whiteboard|apps|home|github-history|phrases|composer|composer-edits)\.spec/.test(
+            /\/(whiteboard|code-checkpoints|home|github-history|phrases|composer|composer-edits)\.spec/.test(
               path,
             ),
           ).length,

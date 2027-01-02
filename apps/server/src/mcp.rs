@@ -24,7 +24,7 @@ use crate::browser::{Browser, MAX_HTML, web_url};
 use crate::runtime::{
     MAX_MODEL_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS, agent_tools, validate_task,
 };
-pub mod apps;
+pub(crate) mod review;
 
 /// Most subthread drafts one agent session may propose.
 const MAX_DRAFTS: u32 = 8;
@@ -51,13 +51,12 @@ struct Grant {
     events: mpsc::UnboundedSender<ServerMessage>,
 }
 
-// Choose a tool surface before discovery or dispatch. An app grant has no
+// Choose a tool surface before discovery or dispatch. A review grant has no
 // workspace, browser, or conversation session to fall back to.
 #[derive(Clone)]
 enum Scope {
-    Review(Arc<apps::review::Grant>),
+    Review(Arc<review::Grant>),
     Workspace(Arc<Grant>),
-    App(Arc<apps::Grant>),
 }
 
 #[derive(Default)]
@@ -172,16 +171,15 @@ pub async fn endpoint(
     if headers.contains_key(header::ORIGIN) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let builder = match state.tools.find(&headers) {
-        Some((Scope::App(app), _)) => app.is_builder(),
+    let reviewing = match state.tools.find(&headers) {
         Some((Scope::Review(_), _)) => true,
         Some((Scope::Workspace(_), _)) => false,
         None => return StatusCode::UNAUTHORIZED.into_response(),
     };
-    // Keep the original JSON for builder calls. A Value loses duplicate keys
-    // before the definition validator can reject them.
+    // Keep the original JSON for review calls. A Value loses duplicate keys
+    // before the reviewer can reject them.
     let mut raw = None;
-    let decoded = if builder {
+    let decoded = if reviewing {
         match Json::<Box<serde_json::value::RawValue>>::from_request(request, &()).await {
             Ok(Json(body)) => {
                 let decoded = Json::<Value>::from_bytes(body.get().as_bytes());
@@ -235,9 +233,8 @@ pub async fn endpoint(
         "ping" => Ok(json!({})),
         "tools/list" => {
             let tools = match &grant {
-                Scope::Review(_) => apps::review::definitions(),
+                Scope::Review(_) => review::definitions(),
                 Scope::Workspace(workspace) => definitions(workspace),
-                Scope::App(app) => Value::Array(app.definitions()),
             };
             Ok(json!({ "tools": tools }))
         }
@@ -252,7 +249,6 @@ pub async fn endpoint(
                 Scope::Workspace(workspace) => {
                     call(&state.browser, workspace, name, arguments).await
                 }
-                Scope::App(app) => app.call_wire(name, arguments, raw.as_deref(), token).await,
             };
             Ok(match reply {
                 Ok(content) => json!({ "content": content }),

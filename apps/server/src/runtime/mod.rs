@@ -1,7 +1,6 @@
 //! Shared state and coordination for long-lived sessions and independent viewers.
 mod agents;
 mod alerts;
-mod apps;
 pub(crate) mod attachments;
 mod automation;
 mod backup;
@@ -116,10 +115,6 @@ impl Drop for RemoteTask {
 #[cfg_attr(test, derive(Default))]
 struct Data {
     jobs: Arc<Jobs>,
-    apps_revision: String,
-    source_access: Arc<()>,
-    app_builder: Option<apps::BuilderTurn>,
-    app_chats: HashMap<apps::ChatKey, apps::Turn>,
     resource_revision: String,
     git_revisions: HashMap<String, String>,
     startup_thread: Option<StartupThread>,

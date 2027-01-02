@@ -1,7 +1,4 @@
 pub(in crate::runtime) mod admin;
-mod app_builder;
-mod app_chat;
-mod apps;
 pub(in crate::runtime) mod commands;
 pub(super) mod connection;
 pub(in crate::runtime) mod hosts;
@@ -20,11 +17,6 @@ pub(super) struct Viewer {
     comparison: Option<PendingReply>,
     remote: Option<PendingReply>,
     board: Option<PendingReply>,
-    builder: Option<PendingReply>,
-    source: Option<PendingReply>,
-    source_review: Arc<tokio::sync::Mutex<Option<super::apps::sources::Review>>>,
-    preview: Option<tokio::sync::watch::Receiver<Option<tuki_protocol::AppBuilderPreview>>>,
-    next_preview: Option<tuki_protocol::AppBuilderPreview>,
     pub(super) connection: Arc<()>,
     held_composers: Vec<String>,
     saved_drafts: HashMap<String, u32>,
@@ -72,11 +64,6 @@ impl Viewer {
             comparison: None,
             remote: None,
             board: None,
-            builder: None,
-            source: None,
-            source_review: Default::default(),
-            preview: None,
-            next_preview: None,
             watching: [watching, None],
             selected,
             visuals: vec![],

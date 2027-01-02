@@ -1,5 +1,4 @@
 //! Domain operations shared by the session runtime and registry.
-pub mod app_writes;
 pub mod sqlite;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -39,220 +38,6 @@ pub(crate) fn check_profile_id(id: &str) -> Result<()> {
         return Err("Invalid activity turn ID".into());
     }
     Ok(())
-}
-
-/// Only a published app can discard a draft or restore an earlier version.
-pub enum AppChange {
-    SaveDraft(crate::app_definition::Definition),
-    DiscardDraft,
-    RecoverDraft { revision: i64 },
-    Publish,
-    Restore { version: i64 },
-}
-
-pub enum RecordOperation {
-    Create(Value),
-    Read {
-        id: String,
-    },
-    List(RecordQuery),
-    Summary {
-        filters: Vec<RecordFilter>,
-        field: Option<String>,
-    },
-    Change {
-        id: String,
-        expected: i64,
-        change: RecordChange,
-    },
-}
-
-pub enum RecordChange {
-    Edit {
-        set: serde_json::Map<String, Value>,
-        clear: Vec<String>,
-    },
-    SetFlag {
-        field: String,
-        value: bool,
-    },
-    Delete,
-    Restore,
-    Purge,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RecordFilter {
-    pub field: String,
-    pub op: Comparison,
-    pub value: Value,
-}
-
-#[derive(Clone, Copy, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Comparison {
-    Eq,
-    Contains,
-    Lt,
-    Lte,
-    Gt,
-    Gte,
-}
-
-#[derive(Clone, Default)]
-pub struct RecordQuery {
-    pub trash: bool,
-    pub filters: Vec<RecordFilter>,
-    pub sort: Option<RecordSort>,
-    pub after: Option<RecordCursor>,
-    pub limit: Option<u32>,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RecordSort {
-    pub field: String,
-    pub descending: bool,
-}
-
-pub use tuki_protocol::AppRowKey as RecordCursor;
-
-pub struct SourceRequest {
-    pub target: tuki_protocol::AppTarget,
-    pub revision: String,
-    pub now: i64,
-    pub access: std::sync::Weak<()>,
-    pub shutdown: tokio::sync::watch::Receiver<bool>,
-    pub deadline: std::time::Instant,
-    pub action: SourceAction,
-}
-
-pub type SourceRows =
-    std::collections::BTreeMap<String, std::collections::BTreeMap<String, tuki_protocol::AppValue>>;
-pub enum SourceAction {
-    Read,
-    Preview(tuki_protocol::AppSource, SourceRows),
-    Apply(
-        tuki_protocol::AppSource,
-        SourceRows,
-        tuki_protocol::AppImport,
-    ),
-    Refresh(SourceRows),
-    Failed,
-    Pause,
-    Disconnect,
-}
-
-pub enum AppOperation {
-    DueSource(i64),
-    Source(Box<SourceRequest>),
-    SaveAppExchange {
-        app: String,
-        published: i64,
-        exchange: tuki_protocol::AppExchange,
-    },
-    AppSettings {
-        app: String,
-    },
-    SetAppSettings {
-        app: String,
-        expected: i64,
-        policy: app_writes::Policy,
-    },
-    SubmitAppChanges(app_writes::Submission),
-    Records {
-        app: String,
-        published: i64,
-        view: String,
-        operation: RecordOperation,
-    },
-    CreateApp {
-        definition: crate::app_definition::Definition,
-    },
-    Apps {
-        after: Option<String>,
-    },
-    DescribeApp {
-        id: String,
-        published: i64,
-    },
-    ReadApp {
-        id: String,
-    },
-    DraftHistory {
-        id: String,
-    },
-    AppHistory {
-        id: String,
-        before: Option<i64>,
-    },
-    ReadAppVersion {
-        id: String,
-        version: i64,
-    },
-    ChangeApp {
-        id: String,
-        expected: i64,
-        change: AppChange,
-    },
-    Chat {
-        conversation: Option<String>,
-        target: tuki_protocol::AppTarget,
-        before: Option<String>,
-        selection: Vec<tuki_protocol::AppRowKey>,
-        revision: Option<i64>,
-    },
-    CheckView(tuki_protocol::AppTarget),
-}
-
-#[derive(Serialize)]
-pub struct CatalogEntry {
-    #[serde(flatten)]
-    pub summary: tuki_protocol::AppSummary,
-    pub created: i64,
-}
-
-#[derive(Serialize)]
-pub struct ProjectedRow {
-    #[serde(flatten)]
-    pub row: tuki_protocol::AppRow,
-    pub trashed: bool,
-}
-
-#[derive(Serialize)]
-pub struct AppDocument {
-    pub id: String,
-    pub created: i64,
-    pub revision: i64,
-    pub published: Option<i64>,
-    pub current: Option<crate::app_definition::Definition>,
-    pub draft: Option<crate::app_definition::Definition>,
-}
-
-#[cfg_attr(test, derive(Serialize), serde(untagged))]
-pub enum AppResult {
-    Source(Box<tuki_protocol::AppSourcePage>),
-    DueSource(tuki_protocol::AppTarget, Box<tuki_protocol::AppSourceState>),
-    Catalog(Vec<CatalogEntry>),
-    Document(AppDocument),
-    Receipt(tuki_protocol::AppReceipt),
-    Settings(app_writes::Settings),
-    Chat {
-        conversations: Vec<tuki_protocol::AppConversation>,
-        settings: app_writes::Settings,
-        history: Vec<tuki_protocol::AppExchange>,
-    },
-    Rows {
-        items: Vec<ProjectedRow>,
-        next: Option<tuki_protocol::AppRowKey>,
-    },
-    Row(ProjectedRow),
-    Applied(app_writes::Applied),
-    Review(app_writes::Preview),
-    Definition(crate::app_definition::Definition),
-    Data(Value),
-    Done,
 }
 
 // Keep the rate limit independent of thread deletion without retaining repository names.
@@ -471,7 +256,6 @@ pub enum Operation {
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub trait Storage: Send {
     fn execute(&mut self, op: Operation) -> Result<Value>;
-    fn app(&mut self, op: AppOperation) -> Result<AppResult>;
 }
 
 #[derive(Clone)]
@@ -487,43 +271,12 @@ impl Store {
     }
 
     pub async fn run(&self, op: Operation) -> Result<Value> {
-        self.with(move |db| db.execute(op)).await
-    }
-
-    pub async fn app(&self, op: AppOperation) -> Result<AppResult> {
-        self.with(move |db| db.app(op)).await
-    }
-
-    pub(crate) async fn read_app(&self, id: String) -> Result<AppDocument> {
-        let AppResult::Document(app) = self.app(AppOperation::ReadApp { id }).await? else {
-            return Err("Missing app document".into());
-        };
-        Ok(app)
-    }
-
-    async fn with<T: Send + 'static>(
-        &self,
-        run: impl FnOnce(&mut dyn Storage) -> Result<T> + Send + 'static,
-    ) -> Result<T> {
         let inner = self.0.clone();
         tokio::task::spawn_blocking(move || {
             let mut db = inner.lock().map_err(|_| "storage lock poisoned")?;
-            run(db.as_mut())
+            db.execute(op)
         })
         .await?
-    }
-}
-
-#[cfg(test)]
-impl Store {
-    pub(crate) async fn app_json(&self, op: AppOperation) -> Result<Value> {
-        Ok(serde_json::to_value(self.app(op).await?)?)
-    }
-}
-#[cfg(test)]
-impl sqlite::Sqlite {
-    pub(crate) fn app_json(&mut self, op: AppOperation) -> Result<Value> {
-        Ok(serde_json::to_value(self.app(op)?)?)
     }
 }
 
