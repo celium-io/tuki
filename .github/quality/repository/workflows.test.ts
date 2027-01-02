@@ -97,6 +97,31 @@ test("CI configures the Moon registry, reuses pinned Node and retries only Node 
   assert.ok((await readYaml("moon.yml")).fileGroups.repository.includes(action + "/action.yml"));
 });
 
+test("only static checks skip install scripts and use the protocol dependency cache", async () => {
+  const workflow = await readYaml<Workflow>(".github/workflows/quality.yml");
+  const { groups } = workflow.jobs;
+  const install = groups.steps.find((step) => step.uses === "./.github/actions/install-workspace");
+  assert.equal(install?.env?.PNPM_CONFIG_IGNORE_SCRIPTS, "${{ matrix.name == 'verify-static' }}");
+  assert.equal(workflow.env.PNPM_CONFIG_IGNORE_SCRIPTS, undefined);
+  for (const job of Object.values(workflow.jobs)) {
+    assert.equal(job.env?.PNPM_CONFIG_IGNORE_SCRIPTS, undefined);
+    for (const step of job.steps)
+      if (step !== install) assert.equal(step.env?.PNPM_CONFIG_IGNORE_SCRIPTS, undefined);
+  }
+
+  const cache = groups.steps.find((step) => step.id === "rust-cache");
+  assert.equal(
+    cache?.with["shared-key"],
+    "${{ matrix.name == 'verify-static' && 'verify-protocol' || 'verify-check' }}",
+  );
+  assert.equal(
+    cache?.with["save-if"],
+    "${{ github.event_name == 'push' && (matrix.name == 'verify-backend' || (matrix.name == 'verify-static' && contains(matrix.targets, 'server:typecheck'))) }}",
+  );
+  const { tasks } = await readYaml("apps/server/moon.yml");
+  assert.ok(tasks.typecheck!.deps.includes("protocol:gen"));
+});
+
 test("quality jobs own their checks and install only the tools they use", async () => {
   const rules = await readFile(new URL("AGENTS.md", root), "utf8");
   assert.match(rules, /Moon tasks.*matrix/i);
