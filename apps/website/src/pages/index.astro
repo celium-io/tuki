@@ -22,7 +22,7 @@ const features = [
   ["Scheduled tasks", "Schedule recurring work, like checking for failing builds before your morning review.", "scheduled-tasks", "M20 12a8 8 0 1 1-8-8 8 8 0 0 1 8 8ZM12 7v5l3 2"],
 ] as const;
 const powershell = (cli: boolean) =>
-  '& { $p = "$env:TEMP/$(New-Guid).ps1"; try { iwr https://tuki.run/install.ps1 -UseBasicParsing -OutFile $p; & $p' +
+  '& { $p = "$env:TEMP/$(New-Guid).ps1"; try { iwr https://tuki.run/install.ps1 -UseBasicParsing -ErrorAction Stop -OutFile $p; & $p' +
   (cli ? ' -Cli' : '') + ' } finally { Remove-Item $p -ErrorAction Ignore } }';
 ---
 <Base title="Tuki · Be the force multiplier" description={description} appearance>
@@ -132,7 +132,7 @@ const powershell = (cli: boolean) =>
             </div>
             {["desktop", "cli"].map(kind =>
               <code class={kind}>{id === "windows" ? powershell(kind === "cli") :
-                "curl -fsSL https://tuki.run/install.sh | sh" + (kind === "cli" ? " -s -- --cli" : "")}</code>
+                '(s=$(curl -fsSL https://tuki.run/install.sh) && sh -c "$s" tuki' + (kind === "cli" ? " --cli)" : ")")}</code>
             )}
           </div>
         </article>

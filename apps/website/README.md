@@ -36,6 +36,8 @@ The capture launches the [client build script](../../libs/client/scripts/apex/bu
 
 Keep the filenames in the [shell](public/install.sh) and [PowerShell](public/install.ps1) installers aligned with the [release job](../../.github/quality/nightly.ts). Both must select an immutable nightly, take the checksum for the exact filename and verify the package before unpacking or launching it. A checksum from the same release catches corruption but cannot establish publisher identity. Test with disposable folders and simulated releases. Real Windows setup tests require an isolated account or VM.
 
+Piping a failed download straight into a shell returned success when the response was empty. Check the download before running the script. Reserve new destinations when writing the files, since a second install can finish during the download. The preview check runs the copied commands against fixtures for both failures.
+
 Astro renders two WebP sizes from the same PNG. Check both sides of the 640 px breakpoint. Run `moon run website:performance --force` on an idle machine for browser checks and the three-run Lighthouse CI medians. See [setup, budgets and reports](../../DEVELOPMENT.md#site-performance).
 
 ## Font

@@ -36,15 +36,21 @@ try {
         throw "Checksum mismatch for $name."
     }
     if ($Cli) {
-        $stage = Join-Path $work 'cli'
-        Expand-Archive -LiteralPath $file -DestinationPath $stage
-        foreach ($exe in 'tuki.exe', 'runtime/node.exe', 'server/tuki-server.exe') {
-            if (!(Test-Path -LiteralPath (Join-Path $stage $exe) -PathType Leaf)) {
-                throw "Missing $exe in $name."
+        $parent = Split-Path $target
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        $stage = Join-Path $parent (New-Guid).ToString()
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        try {
+            Expand-Archive -LiteralPath $file -DestinationPath $stage
+            foreach ($exe in 'tuki.exe', 'runtime/node.exe', 'server/tuki-server.exe') {
+                if (!(Test-Path -LiteralPath (Join-Path $stage $exe) -PathType Leaf)) {
+                    throw "Missing $exe in $name."
+                }
             }
+            [IO.Directory]::Move($stage, $target)
+        } finally {
+            if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
         }
-        New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
-        Move-Item -LiteralPath $stage -Destination $target
         Write-Host "Installed $target\tuki.exe. Add $target to your user PATH."
     } else {
         $setup = Start-Process -FilePath $file -PassThru

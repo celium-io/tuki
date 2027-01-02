@@ -68,18 +68,22 @@ else:
       unzip -q "$work/$name" -d "$work/cli"
       chmod +x "$work/cli/tuki" "$work/cli/server/tuki-server" "$work/cli/runtime/node"
       mkdir -p "$bin" "$HOME/.local/share"
-      mv -n "$work/cli" "$target"
+      # Reserve a new directory even if another install finished during the download.
+      mkdir "$target"
+      mv "$work/cli/"* "$target/"
+      if [ -e "$command" ] || [ -L "$command" ]; then fail "$command already exists."; fi
       ln -s "$target/tuki" "$command"
       ;;
     desktop:linux-x64)
       mkdir -p "$bin"
       chmod +x "$work/$name"
-      mv -n "$work/$name" "$target"
+      python3 -I -c 'import os, sys; os.link(sys.argv[1], sys.argv[2])' "$work/$name" "$target"
       ;;
     desktop:darwin-arm64)
       ditto -x -k "$work/$name" "$work/app"
       mkdir -p "$HOME/Applications"
-      mv -n "$work/app/Tuki.app" "$target"
+      mkdir "$target"
+      mv "$work/app/Tuki.app/"* "$target/"
       ;;
   esac
   echo "Installed $command"

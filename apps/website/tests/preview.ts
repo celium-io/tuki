@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempDisposableSync,
   readFileSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -318,7 +319,15 @@ function checkInstallers(commands: string[], version: string) {
     "curl",
     `#!/bin/sh
 set -eu
-if [ "$2" = https://tuki.run/install.sh ]; then cat install.sh; exit; fi
+if [ "$2" = https://tuki.run/install.sh ]; then
+  if [ "$SCENARIO" = offline ]; then exit 22; fi
+  cat install.sh
+  exit
+fi
+if [ "$SCENARIO" = race ]; then
+  mkdir -p "$HOME/.local/bin"
+  echo existing > "$HOME/.local/bin/tuki-desktop"
+fi
 while [ "$1" != "-o" ]; do shift; done
 case "$3" in
   https://api.github.com/repos/celium-io/tuki/releases?per_page=10) cp releases "$2" ;;
@@ -341,16 +350,23 @@ esac
       const home = platform + (cli ? "-cli" : "");
       mkdirSync(join(cwd, home));
       const target = join(cwd, home, cli ? ".local/bin/tuki" : output);
-      const run = () =>
+      const run = (scenario = "") =>
         spawnSync(
           shell,
           ["-c", `export PATH="$PWD:$PATH" HOME="$PWD/${home}"; ${commands[i + (cli ? 3 : 0)]}`],
-          { cwd, env: { ...process.env, OS_NAME: system }, encoding: "utf8" },
+          { cwd, env: { ...process.env, OS_NAME: system, SCENARIO: scenario }, encoding: "utf8" },
         );
       fixture(name, cli, true);
       assert.match(run().stderr, /Checksum mismatch/);
       assert.ok(!existsSync(target));
       fixture(name, cli);
+      if (!cli && platform === "linux-x64") {
+        assert.equal(run("offline").status, 22);
+        const concurrent = run("race");
+        assert.notEqual(concurrent.status, 0);
+        assert.equal(readFileSync(target, "utf8").trim(), "existing");
+        unlinkSync(target);
+      }
       const result = run();
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(target, "utf8"), "fixture");
