@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { platform } from "../../src/main/registry.ts";
-import { workspaceWindow } from "../../../../e2e/fixtures/desktop-window.ts";
+import { findCommand, workspaceWindow } from "../../../../e2e/fixtures/desktop-window.ts";
 import { desktopOptions } from "../../../../e2e/fixtures/scripted-workspace.ts";
 import { peer } from "@tuki/testing/paths";
 import type { RunningWebHost } from "@tuki/protocol";
@@ -129,9 +129,8 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
       (await openOptions(card(version)))(name).click();
     const open = async () => {
       await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
-      await button("Thread menu").click();
       for (const name of ["Session setup", "Agent account"])
-        await expect(page.getByRole("menuitem", { name, exact: true })).toBeDisabled();
+        await expect(await findCommand(page, name)).toBeDisabled();
       await page.keyboard.press("Escape");
       await page.keyboard.press("Control+Comma");
       await button("Providers & accounts").click();

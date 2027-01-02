@@ -1,6 +1,6 @@
 import { useSessionDialog } from "../app/dialogs";
 import { SessionDialogs } from "../app/SessionDialogs";
-import { expect, within, waitFor } from "storybook/test";
+import { expect, fireEvent, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { App } from "../app/App";
 import { AgentSessions, SessionSetup } from "./SessionDialogs";
@@ -53,8 +53,13 @@ export const PendingSessionSetup = meta.story({
       pendingSession: { type: "forkAt", sessionId: "previous", cursorId: "point" },
     };
     const ui = within(document.body);
-    const menu = () => canvas.getByRole("button", { name: "Thread menu" });
     const item = { name: "Session setup" };
+    const commands = async () => {
+      await userEvent.keyboard("{Control>}k{/Control}");
+      const input = await ui.findByRole("combobox");
+      await fireEvent.change(input, { target: { value: item.name } });
+      await expect(input).toHaveValue(item.name);
+    };
     useChats.setState({
       threads: {
         demo: {
@@ -76,9 +81,11 @@ export const PendingSessionSetup = meta.story({
       threads: { demo: pending },
       chats: { demo: { ...chat, status: "idle", entries: [] } },
     });
-    await userEvent.click(menu());
-    await expect(await ui.findByRole("menuitem", { name: "Agent account" })).toBeVisible();
-    await expect(ui.queryByRole("menuitem", item)).toBeNull();
+    await commands();
+    await expect(await ui.findByText("No matching commands or threads")).toBeVisible();
+    await expect(ui.queryByRole("option", item)).toBeNull();
+    await fireEvent.change(ui.getByRole("combobox"), { target: { value: "Agent account" } });
+    await expect(await ui.findByRole("option", { name: "Agent account" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     useChats.setState({
       threads: {
@@ -92,8 +99,8 @@ export const PendingSessionSetup = meta.story({
         },
       },
     });
-    await userEvent.click(menu());
-    await userEvent.click(await ui.findByRole("menuitem", item));
+    await commands();
+    await userEvent.click(await ui.findByRole("option", item));
     await expect(await ui.findByLabelText("Additional instructions")).toHaveValue(
       "Keep the review notes.",
     );
