@@ -190,6 +190,14 @@ test("desktop prompt links use the web host even when the socket listens elsewhe
   await assert.rejects(bare.promptOrigin(), /web host/i);
 });
 
+test("only the desktop shell presents Settings as a dialog", () => {
+  const endpoint = async () => ({ url: "mock", token: "test" });
+  assert.equal(platform(endpoint, {} as Native).settingsDialog, true);
+  assert.equal(platform(endpoint).settingsDialog, false);
+  const phone = platform(endpoint, undefined, { cookie: false, closed: () => {} });
+  assert.equal(phone.settingsDialog, false);
+});
+
 test("paired viewers keep the same restrictions with browser and native authentication", () => {
   const endpoint = async () => ({ url: "mock", token: "test" });
   const local = platform(endpoint);

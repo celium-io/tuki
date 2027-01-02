@@ -99,7 +99,10 @@ export function LinkedHosts({
   }
   const changed = name.trim() !== (info?.name ?? "");
   return (
-    <section className="prefs-section linked-settings">
+    <section
+      className="prefs-section linked-settings"
+      data-unsaved-setting={changed || invitation ? "" : undefined}
+    >
       <h2>Linked hosts</h2>
       {info && (
         <>

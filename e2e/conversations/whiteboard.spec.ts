@@ -251,7 +251,7 @@ test.describe("Linked boards", () => {
           .fill(invitation.replace("https://studio.example.org", studio.remote));
         await button(desktop, "Link host").click();
         await expect(button(desktop, "Unlink")).toBeVisible();
-        await desktop.getByRole("button", { name: /Back to chat/ }).click();
+        await button(desktop, "Close settings").click();
         await openBoard(desktop);
         await button(desktop, "Share").click();
         await desktop

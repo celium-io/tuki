@@ -75,7 +75,7 @@ test("Send now preserves neighbors, shortcuts invert the default and Clear revie
   await field.screenshot({
     path: test.info().outputPath("queue-settings.png"),
   });
-  await desktop.getByRole("button", { name: /Back to chat/ }).click();
+  await button(desktop, "Close settings").click();
   await box.fill("Follow the guide");
   await expect(button(desktop, "Steer")).toHaveAttribute(
     "data-tooltip",
@@ -370,7 +370,7 @@ test("the running action follows the draft and the configured shortcuts", async 
   await expect(button(desktop, "About delivery shortcuts")).toHaveAccessibleDescription(
     `Press ${modified} to queue. Use ${shifted} or the button to steer when available.`,
   );
-  await desktop.getByRole("button", { name: /Back to chat/ }).click();
+  await button(desktop, "Close settings").click();
   await box.fill("Check the examples");
   await expect(steer).toHaveAttribute(
     "data-tooltip",

@@ -120,10 +120,10 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await expect(desktop.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await desktop.keyboard.press("Control+Comma");
   await desktop.getByRole("button", { name: "Lab", exact: true }).click();
-  await expect(desktop.getByRole("button", { name: /^Back to Scheduled tasks/ })).toBeVisible();
+  await expect(desktop.locator(".workspace-view .topbar h1")).toHaveText("Scheduled tasks");
   await expect(desktop.getByRole("switch", { name: "Thread profiler" })).toBeChecked();
   await feature("Scheduled tasks").tap();
-  await expect(desktop.getByRole("button", { name: /^Back to chat/ })).toBeVisible();
+  await expect(desktop.locator(".workspace-view")).toHaveCount(0);
   await feature("Scheduled tasks").tap();
   await expect(desktop.getByRole("switch", { name: "Scheduled tasks" })).toBeChecked();
   await desktop.keyboard.press("Escape");

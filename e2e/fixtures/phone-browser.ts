@@ -110,7 +110,7 @@ export async function openPhone(workspace: Pick<ScriptedWorkspace, "open">, phon
     await expect(phone).toHaveURL(origin + "/");
     await button(phone, "Pair device").click();
     await expect(button(phone, "Threads")).toBeVisible();
-    await desktop.getByRole("button", { name: /Back to chat/ }).click();
+    await button(desktop, "Close settings").click();
     return { desktop, origin, close };
   } catch (e) {
     await close();
