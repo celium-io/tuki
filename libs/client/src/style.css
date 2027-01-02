@@ -1221,3 +1221,21 @@ svg.agent-icon {
   overflow: hidden;
   white-space: nowrap;
 }
+
+.thread-count {
+  position: relative;
+}
+.thread-count b {
+  position: absolute;
+  inset: 0 0 auto auto;
+  min-width: 16px;
+  line-height: 16px;
+  border-radius: 10px;
+  font-size: 11px;
+  color: var(--surface);
+  background: var(--accent);
+}
+.thread-line .turn-failed,
+.automation-history .turn-failed {
+  color: var(--accent);
+}

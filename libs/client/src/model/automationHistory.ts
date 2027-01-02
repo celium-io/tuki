@@ -1,5 +1,5 @@
 import type { ScheduledTask, Workflow, WorkflowRun, WorkflowStatus } from "@tuki/protocol";
-import { isQueued } from "./attention.ts";
+import { isQueued, needsAttention } from "./attention.ts";
 import type { Thread } from "./model";
 
 export type HistoryRow = { thread: Thread; depth: number; label?: string };
@@ -47,7 +47,7 @@ export function scheduleRows(
   const rows: ScheduleRow[] = [];
   const groups = new Map<string, Thread[]>();
   for (const t of threads) {
-    if (!t.scheduleId || t.waiting) {
+    if (!t.scheduleId || needsAttention(t)) {
       rows.push(t);
       continue;
     }

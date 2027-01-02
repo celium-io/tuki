@@ -93,88 +93,26 @@ export function attentionItems(
   for (const { id, threadId, title, host, requested } of boards)
     items.push({ board: id, threadId, title, host, updated: requested });
   items.sort((a, b) => b.updated - a.updated);
-  return { items, workflowCount: approvals.length };
+  return items;
 }
 
-interface OtherRequest {
-  computer: string;
-  workspace: string;
-  name: string;
-  control?: string;
-  id: string;
-  title: string;
-  updated: number;
-  sideChat?: boolean;
+export function failed(t: Thread) {
+  return (!!t.agentFailure || !!t.turnFailed) && !t.busy && !t.waiting && !t.quotaPause?.scheduled;
 }
 
-export type InboxItem = AttentionItem | OtherRequest;
+export function needsAttention(t: Thread) {
+  return !t.archived && !t.transient && (t.waiting || (!t.organization && failed(t)));
+}
 
-export function inboxItems(
-  threads: Record<string, Thread> | undefined,
-  workflows: Workflow[] | undefined,
-  {
-    active,
-    disconnected,
-    directory,
-    hidden,
-    original,
-    boards,
-  }: {
-    active: string;
-    boards?: PendingBoard[];
-    disconnected?: boolean;
-    directory?: HostDirectory;
-    hidden?: ReadonlySet<string>;
-    original?: Record<string, Thread>;
-  },
+export function linkedWaiting(
+  directory: HostDirectory | undefined,
+  active: string,
+  hidden?: ReadonlySet<string>,
 ) {
-  // The directory and the active viewer reconnect independently.
-  const connected =
-    !active || (!disconnected && directory?.linked.get(active)?.status === "connected");
-  const local = connected ? attentionItems(threads ?? {}, workflows, boards) : attentionItems({});
-  const items: InboxItem[] = local.items;
-  const offline: string[] = [];
-  if (!threads || !directory?.linked.size)
-    return { items, offline, workflowCount: local.workflowCount };
-  if (active && original) {
-    for (const t of waitingThreads(original)) {
-      items.push({
-        computer: "",
-        workspace: t.workspace,
-        name: directory.name || "Original host",
-        id: t.id,
-        title: t.title,
-        updated: t.updated,
-        sideChat: t.sideChat,
-      });
-    }
+  let count = 0;
+  for (const [id, host] of directory?.linked ?? []) {
+    if (id === active || hidden?.has(id) || host.status !== "connected") continue;
+    for (const t of host.threads.values()) if (t.waiting && !t.archived) count++;
   }
-  for (const [computer, row] of directory.linked) {
-    if (hidden?.has(computer)) continue;
-    if (row.status !== "connected") {
-      if (row.status === "offline" || row.status === "connecting") offline.push(row.name);
-      continue;
-    }
-    if (computer === active) {
-      if (disconnected) offline.push(row.name);
-      continue;
-    }
-    const labels = sideChatLabels(row.threads);
-    for (const [id, t] of row.threads) {
-      if (!t.waiting || t.archived) continue;
-      items.push({
-        computer,
-        workspace: t.workspace,
-        name: row.name,
-        control: row.control,
-        id,
-        title: labels.get(id) ?? t.title,
-        updated: t.updated,
-        sideChat: t.sideChat,
-      });
-    }
-  }
-  items.sort((a, b) => b.updated - a.updated);
-  const currentName = active ? directory.linked.get(active)?.name : directory.name;
-  return { items, offline, currentName, workflowCount: local.workflowCount };
+  return count;
 }

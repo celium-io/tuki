@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Workflow, WorkflowStatus } from "@tuki/protocol";
-import { inboxItems, isWaiting, nextWaiting } from "./attention.ts";
+import {
+  attentionItems,
+  linkedWaiting,
+  needsAttention,
+  isWaiting,
+  nextWaiting,
+} from "./attention.ts";
 import { patchHosts } from "./linkedHosts.ts";
 
 const request = {
@@ -31,112 +37,32 @@ const studio = {
 };
 const directory = patchHosts(undefined, { name: "Desk", linked: { studio } });
 
-test("Inbox uses all live side chats on each computer before filtering and sorting", () => {
-  const side = { ...request, sideChat: true, title: "Review", draft: "Private notes" };
-  const first = { ...side, id: "abcd1" };
-  const second = { ...side, id: "abcd2", updated: 2 };
-  const threads = { abcd1: first, abcd2: second };
-  const titles = (items: ReturnType<typeof inboxItems>["items"]) => items.map((t) => t.title);
-  assert.deepEqual(titles(inboxItems(threads, [], { active: "" }).items), [
-    "#abcd2 Review",
-    "#abcd1 Review",
-  ]);
-  const reordered = { abcd2: second, abcd1: { ...first, updated: 3 } };
-  assert.deepEqual(titles(inboxItems(reordered, [], { active: "" }).items), [
-    "#abcd1 Review",
-    "#abcd2 Review",
-  ]);
-  const remaining = { ...threads, abcd2: { ...second, waiting: false } };
-  const linked = patchHosts(undefined, { linked: { studio: { ...studio, threads: remaining } } });
-  assert.deepEqual(titles(inboxItems({}, [], { active: "", directory: linked }).items), [
-    "#abcd1 Review",
-  ]);
-  assert.deepEqual(
-    titles(inboxItems({}, [], { active: "studio", directory: linked, original: remaining }).items),
-    ["#abcd1 Review"],
-  );
-  assert.deepEqual(
-    titles(inboxItems({ abcd1: first }, [], { active: "", directory: linked }).items),
-    ["Review", "#abcd1 Review"],
-  );
-  assert.equal(first.title, "Review");
+test("only active failures and requests draw attention", () => {
+  const broken = {
+    ...request,
+    busy: false,
+    waiting: false,
+    agentFailure: { kind: "other" as const, text: "Try again" },
+  };
+  assert.equal(needsAttention(broken), true);
+  for (const state of [
+    { busy: true },
+    { transient: true },
+    { archived: true },
+    { organization: { type: "settled" as const } },
+    { quotaPause: { id: "retry", scheduled: true } },
+  ])
+    assert.equal(needsAttention({ ...broken, ...state }), false);
+  assert.equal(needsAttention({ ...request, organization: { type: "settled" } }), true);
 });
 
-test("Inbox keeps identical IDs on different computers separate and uses the active viewer once", () => {
-  const before = inboxItems(local, [], { active: "", directory });
-  assert.deepEqual(
-    before.items.map((t) => t.title),
-    ["Shared", "Local"],
-  );
-  assert.equal(before.currentName, "Desk");
-  const switched = inboxItems({ one: { ...request, title: "Live", updated: 3 } }, [], {
-    active: "studio",
-    directory,
-    original: local,
-  });
-  assert.equal(switched.currentName, "Studio");
-  assert.deepEqual(
-    switched.items.map((t) => t.title),
-    ["Live", "Local"],
-  );
-  assert.deepEqual(
-    switched.items.map((t) => ("computer" in t ? t.computer : null)),
-    [null, ""],
-  );
-  assert.deepEqual(
-    inboxItems({}, [], { active: "studio", directory, original: local }).items.map((t) => t.title),
-    ["Local"],
-  );
-});
-
-test("Inbox lists whiteboard requests by age and hides them while the viewer is disconnected", () => {
-  const boards = [
-    { id: "ask", threadId: "one", title: "Trail map", host: "Orchard", requested: 5 },
-  ];
-  const { items } = inboxItems(local, [], { active: "", boards });
-  assert.deepEqual(
-    items.map((t) => t.title),
-    ["Trail map", "Local"],
-  );
-  assert.deepEqual(items[0], {
-    board: "ask",
-    threadId: "one",
-    title: "Trail map",
-    host: "Orchard",
-    updated: 5,
-  });
-  const away = { active: "studio", disconnected: true, directory, boards };
-  assert.deepEqual(inboxItems({}, [], away).items, []);
-});
-
-test("a disconnected active viewer hides its cached request but keeps the original computer live", () => {
-  const inbox = inboxItems(local, [], {
-    active: "studio",
-    disconnected: true,
-    directory,
-    original: local,
-  });
-  assert.deepEqual(inbox.offline, ["Studio"]);
-  assert.deepEqual(
-    inbox.items.map((t) => t.title),
-    ["Local"],
-  );
-  assert.equal("computer" in inbox.items[0]! && inbox.items[0].computer, "");
-});
-
-test("Inbox omits hidden and ended links and never counts cached offline requests", () => {
-  const hidden = new Set(["studio"]);
-  assert.deepEqual(inboxItems({}, [], { active: "", directory, hidden }).items, []);
+test("linked counts skip the active computer, hidden links and cached offline requests", () => {
+  assert.equal(linkedWaiting(directory, ""), 1);
+  assert.equal(linkedWaiting(directory, "studio"), 0);
+  assert.equal(linkedWaiting(directory, "", new Set(["studio"])), 0);
   for (const status of ["offline", "connecting", "ended", "replaced", "update"] as const) {
     const stale = patchHosts(directory, { linked: { studio: { origin: studio.origin, status } } });
-    const inbox = inboxItems({}, [], { active: "", directory: stale });
-    assert.deepEqual(inbox.items, []);
-    assert.deepEqual(
-      inbox.offline,
-      status === "offline" || status === "connecting" ? ["Studio"] : [],
-    );
-    assert.deepEqual(inboxItems({}, [], { active: "", directory: stale, hidden }).offline, []);
-    assert.deepEqual(inboxItems(local, [], { active: "studio", directory: stale }).items, []);
+    assert.equal(linkedWaiting(stale, ""), 0);
   }
 });
 
@@ -152,10 +78,9 @@ test("a paused workflow asks for attention with its reason until it runs or resu
     pendingDeliveries: [],
     runs: [{ id: "run", source: "Signed webhook", startedAt: 1, status, steps: [] }],
   });
-  const inbox = (workflow: Workflow) => inboxItems({}, [workflow], { active: "" });
+  const requests = (workflow: Workflow) => attentionItems({}, [workflow]);
   const gate = { workflowId: "nightly", runId: "run", stepId: "start" };
-  const { items, workflowCount } = inbox(flow("interrupted", "Tuki restarted."));
-  assert.equal(workflowCount, 1);
+  const items = requests(flow("interrupted", "Tuki restarted."));
   assert.deepEqual(items, [
     {
       gate,
@@ -169,13 +94,13 @@ test("a paused workflow asks for attention with its reason until it runs or resu
   // A one-time run whose moment has passed offers nothing to resume.
   const past = flow("interrupted", "Tuki restarted.");
   past.definition.trigger = { type: "schedule", timing: { type: "once", at: 1 } };
-  assert.partialDeepStrictEqual(inbox(past).items, [{ gate, review: "Review stopped run" }]);
+  assert.partialDeepStrictEqual(requests(past), [{ gate, review: "Review stopped run" }]);
   assert.ok(isWaiting([flow("interrupted", "Tuki restarted.")], gate));
-  assert.deepEqual(inbox(flow("interrupted")).items, []);
-  assert.deepEqual(inbox(flow("running", "Tuki restarted.")).items, []);
+  assert.deepEqual(requests(flow("interrupted")), []);
+  assert.deepEqual(requests(flow("running", "Tuki restarted.")), []);
 });
 
-test("Next waiting wraps in Inbox order and skips completed, hidden and current requests", () => {
+test("Next waiting wraps by recency and skips completed, hidden and current requests", () => {
   const threads = {
     ...local,
     done: { ...request, id: "done", updated: 5, waiting: false, unread: true },

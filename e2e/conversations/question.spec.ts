@@ -14,6 +14,23 @@ for (const version of ["1", "2"]) {
       await input.fill("Prepare reports");
       await input.press("Enter");
       const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+      await expect(web.getByText("First report")).toBeVisible();
+      await web
+        .locator(".shortcuts")
+        .getByRole("button", { name: /^New thread/ })
+        .click();
+      const waiting = web
+        .locator(".thread-name")
+        .filter({ has: web.getByLabel("Needs attention") });
+      await expect(waiting).toBeVisible();
+      const fold = web.locator(".project-list .project button:has(.project-label)").last();
+      await fold.click();
+      await expect(fold).toContainText("1");
+      await button(web, "Toggle sidebar").click();
+      await expect(button(web, "Toggle sidebar")).toContainText("1");
+      await button(web, "Toggle sidebar").click();
+      await fold.click();
+      await waiting.click();
       for (const [page, title, batch, count] of [
         [desktop, "First report", "9007199254740993", "9223372036854775807"],
         [web, "Second report", "-9223372036854775808", "9007199254740995"],

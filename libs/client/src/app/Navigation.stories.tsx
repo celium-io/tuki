@@ -73,11 +73,6 @@ export const Navigation = meta.story({
       await userEvent.click(button);
       await expect(switchPage).toHaveBeenLastCalledWith(page);
     }
-    const inbox = canvas.getByRole("button", { name: /^Inbox/ });
-    await userEvent.click(inbox);
-    await expect(inbox).toHaveAttribute("aria-pressed", "true");
-    await userEvent.keyboard("{Escape}");
-    await expect(inbox).toHaveAttribute("aria-pressed", "false");
     const folders = useChats.getState().projectFolders;
     useChats.setState({
       projectFolders: [

@@ -22,7 +22,7 @@ test("the same side chat code identifies each approval and each answer", async (
     phone,
   );
   const main = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
-  const inbox = (page: Page) => page.getByRole("region", { name: "Needs attention" });
+  const rows = (page: Page) => page.locator(".sidebar .thread-name, .phone-threads button");
   const parent = "Revise the garden twice";
   try {
     // The Windows caption buttons follow the native window, even in a wider emulated viewport.
@@ -58,13 +58,10 @@ test("the same side chat code identifies each approval and each answer", async (
       await expect(phone.getByRole("button", { name: label })).toBeVisible();
     await button(desktop, "Close panel").click();
     for (const page of [desktop, web, phone]) {
-      await button(page, "Inbox 2").click();
-      await expect(inbox(page).getByRole("button")).toHaveCount(2);
-
       for (const label of labels) {
-        const row = inbox(page).getByRole("button", { name: label });
-        await expect(row.locator("strong")).toHaveText(label);
-        await expect(row).toContainText("Atlas");
+        const row = rows(page).filter({ hasText: label });
+        await expect(row).toBeVisible();
+        await expect(row).toHaveAccessibleName(/Needs attention/);
       }
     }
     const pending = "Needs attention " + labels[1]!;
@@ -72,13 +69,13 @@ test("the same side chat code identifies each approval and each answer", async (
     await desktop.getByRole("menuitem", { name: pending, exact: true }).click();
     const selected = desktop.getByRole("tab", { selected: true, name: pending, exact: true });
     await expect(selected).toBeInViewport();
-    await inbox(web).getByRole("button", { name: labels[0]! }).click();
+    await rows(web).filter({ hasText: labels[0]! }).click();
     await expect(web.locator(".crumb strong")).toHaveText(labels[0]!);
     await expect(button(web, "Allow once")).toBeVisible();
     await button(web, "Open parent thread, " + parent).click();
     await expect(web.locator(".crumb strong")).toHaveText(parent);
     for (const i of [1, 0]) {
-      await inbox(phone).getByRole("button", { name: labels[i]! }).tap();
+      await rows(phone).filter({ hasText: labels[i]! }).tap();
       await expect(button(phone, "Allow once")).toBeVisible();
       await expect(phone.getByText("Read index.html", { exact: true })).toBeVisible();
 
@@ -89,15 +86,15 @@ test("the same side chat code identifies each approval and each answer", async (
         await expect(heading).toBeInViewport();
         expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
         await button(phone, "Threads").tap();
-        await button(phone, "Inbox 2").tap();
-        await expect(inbox(phone).getByRole("button", { name: labels[0]! })).toBeInViewport();
+
+        await expect(rows(phone).filter({ hasText: labels[0]! })).toBeInViewport();
         await phone.setViewportSize({ width: 390, height: 844 });
       }
     }
     await button(phone, "Deny").tap();
     await expect(phone.locator(".message.agent")).toContainText("Permission: deny");
-    await expect(inbox(web).getByRole("button")).toHaveCount(1);
-    await expect(inbox(web).getByRole("button", { name: labels[1]! })).toBeVisible();
+    await expect(rows(web).filter({ hasText: labels[0]! })).toHaveCount(0);
+    await expect(rows(web).filter({ hasText: labels[1]! })).toBeVisible();
     await expect(selected).toBeInViewport();
     await selected.click();
     await button(desktop, "Allow once").click();

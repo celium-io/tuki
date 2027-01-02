@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 
-test("Escape leaves Inbox without stopping the turn and still stops from Message", async ({
+test("Escape in the sidebar without stopping the turn and still stops from Message", async ({
   workspace,
   page: web,
 }) => {
@@ -15,13 +15,8 @@ test("Escape leaves Inbox without stopping the turn and still stops from Message
     await message.press("Enter");
     const allow = page.getByRole("button", { name: "Allow once" });
     await expect(allow).toBeVisible();
-    const inbox = page.locator(".inbox-toggle");
-    await inbox.click();
-    await expect(inbox).toHaveAttribute("aria-pressed", "true");
-    await page.keyboard.press("Escape");
-    await expect(inbox).toHaveAttribute("aria-pressed", "false");
-    await expect(allow).toBeVisible();
-    await inbox.press("Escape");
+    const row = page.locator(".thread-name").filter({ has: page.getByLabel("Needs attention") });
+    await row.press("Escape");
     await expect(allow).toBeVisible();
     await message.press("Escape");
     await expect(allow).toHaveCount(0);

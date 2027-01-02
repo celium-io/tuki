@@ -24,9 +24,10 @@ test("open the same side chat request from desktop, web and the paired phone", a
     await desktop.setViewportSize({ width: 1280, height: 720 });
     await button(phone, "Threads").click();
     for (const page of [web, desktop, phone]) {
-      await button(page, "Inbox 1").click();
-      const row = page.getByRole("region", { name: "Needs attention" }).getByRole("button");
-      await expect(row).toContainText("Side chat");
+      const row = page
+        .locator(".sidebar .thread-name, .phone-threads button")
+        .filter({ hasText: "approval" });
+      await expect(row).toHaveAccessibleName(/Needs attention/);
       await row.click();
       await expect(page.locator(".side-origin")).toContainText("Started from");
       await expect(button(page, "Allow once")).toBeVisible();
@@ -50,7 +51,10 @@ test("answer one project from a phone and keep the other request live across rel
   const phone = await context.newPage();
   await phone.setViewportSize({ width: 320, height: 640 });
   const { desktop, close } = await openPhone(workspace, phone);
-  const inbox = (page: Page) => page.getByRole("region", { name: "Needs attention" });
+  const pending = (page: Page) =>
+    page
+      .getByRole("button", { name: /Needs attention/ })
+      .and(page.locator(".sidebar .thread-name, .phone-threads button"));
   const request = async () => {
     await desktop.getByRole("textbox", { name: "Message", exact: true }).fill("approval");
     await button(desktop, "Send message").click();
@@ -80,13 +84,14 @@ test("answer one project from a phone and keep the other request live across rel
     await request();
     await button(phone, "Threads").click();
     for (const page of [desktop, web, phone]) {
-      await button(page, "Inbox 2").click();
-      await expect(inbox(page).getByRole("button")).toHaveCount(2);
-      await expect(inbox(page)).toContainText(basename(workspace.dir));
+      await expect(pending(page)).toHaveCount(2);
+      await expect(page.locator(".project-list, .phone-list").first()).toContainText(
+        basename(workspace.dir),
+      );
     }
     await button(desktop, "Mark all as read").click();
     await expect(button(phone, "Mark all as read")).toHaveCount(0);
-    await expect(inbox(desktop).getByRole("button")).toHaveCount(2);
+    await expect(pending(desktop)).toHaveCount(2);
     await desktop.keyboard.press("Control+Shift+Period");
     await expect(desktop.locator(".center .crumb span")).toHaveText(basename(workspace.dir));
     await desktop.keyboard.press("Control+Shift+Period");
@@ -105,27 +110,27 @@ test("answer one project from a phone and keep the other request live across rel
     await expect(desktop.locator(".center .crumb span")).toHaveText(basename(workspace.dir));
     await desktop.keyboard.press("Control+Shift+KeyA");
     await expect(desktop.locator(".center .crumb span")).toHaveText("Notebook");
-    await inbox(phone).getByRole("button").filter({ hasText: "Notebook" }).click();
+    await pending(phone).filter({ hasText: "Notebook" }).click();
     await expect(phone.locator(".phone-title small")).toHaveText("Notebook");
     await expect(button(desktop, "Allow once")).toBeVisible();
     await button(phone, "Allow once").click();
     await expect(desktop.locator(".message.agent").last()).toContainText("Permission: once");
     await button(phone, "Threads").click();
     await expect(phone.getByRole("searchbox")).toBeVisible();
-    await button(phone, "Inbox 1").click();
     for (const page of [desktop, web, phone]) {
-      await expect(inbox(page).getByRole("button")).toHaveCount(1);
-      await expect(inbox(page)).toContainText(basename(workspace.dir));
+      await expect(pending(page)).toHaveCount(1);
+      await expect(page.locator(".project-list, .phone-list").first()).toContainText(
+        basename(workspace.dir),
+      );
     }
     await phone.reload();
     await button(phone, "Threads").click();
-    await button(phone, "Inbox 1").click();
-    await expect(inbox(phone)).toContainText(basename(workspace.dir));
-    await inbox(desktop).getByRole("button").click();
+    await expect(pending(phone)).toContainText(basename(workspace.dir));
+    await pending(desktop).click();
     await expect(button(desktop, "Allow once")).toBeVisible();
     await button(web, "Allow once").click();
     for (const page of [desktop, web, phone]) {
-      await expect(inbox(page)).toHaveText("Nothing needs your attention.");
+      await expect(pending(page)).toHaveCount(0);
       await expect(button(page, "Allow once")).toHaveCount(0);
     }
   } finally {

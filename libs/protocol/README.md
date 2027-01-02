@@ -26,7 +26,7 @@ Run these from the repository root.
 | --- | --- |
 | `src/lib.rs` | Client and server messages, private launcher descriptors (`RunningServer`, `RunningWebHost`), the web child's `WebHostReady` reply, profile directory names, protocol versions and the agent and browser types |
 | [src/workspace/project.rs](src/workspace/project.rs) | Optional project action resource class and local job summaries. Omit unchanged jobs from workspace patches and send an empty list when the last job exits. |
-| `src/workspace/boards.rs` | On-demand drawing reads and revision-checked saves. Viewer actions manage grants. `PendingBoard` lists open requests for the owner’s Inbox. `BoardLoss` tells a guest whether to wait, and never distinguishes a deleted, archived or revoked board. Peer actions only request, read, save or leave a board on the original server. |
+| `src/workspace/boards.rs` | On-demand drawing reads and revision-checked saves. Viewer actions manage grants. `PendingBoard` lists open requests for the owner’s project list. `BoardLoss` tells a guest whether to wait, and never distinguishes a deleted, archived or revoked board. Peer actions only request, read, save or leave a board on the original server. |
 | `src/workspace.rs`, `src/workspace/` | Named workspace commands for thread organization, projects, GitHub, workflows, phone access, push registration, transcript paging and on-demand activity timelines controlled by the shared Thread profiler setting |
 | [src/workspace/replies.rs](src/workspace/replies.rs) | Typed socket results and the generated reply lookup for workspace commands and nested actions |
 | `src/workspace/viewer.rs` | Viewer credentials, selection, phone pairing and workspace patches |

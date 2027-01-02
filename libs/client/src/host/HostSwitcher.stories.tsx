@@ -1,4 +1,4 @@
-import { expect, fn, spyOn, waitFor, within } from "storybook/test";
+import { expect, fn, spyOn, waitFor } from "storybook/test";
 import { setupWorkspace, thread } from "../../.storybook/workspace";
 import { Sidebar } from "../app/Sidebar";
 import { chatActions, useChats } from "../chat/store";
@@ -211,17 +211,14 @@ export const ActiveHost = meta.story({
       projects: [thread.workspace],
       threads: { ...resolved, survey: { ...resolved.survey!, waiting: true } },
     });
-    await userEvent.click(await canvas.findByRole("button", { name: "Inbox 1" }));
-    const inbox = canvas.getByRole("region", { name: "Needs attention" });
-    await expect(within(inbox).queryByRole("button")).toBeVisible();
+    await expect(
+      await canvas.findByRole("button", { name: /Needs attention Survey/ }),
+    ).toBeVisible();
     studio.chats.setState({ disconnected: true });
-    await waitFor(() => expect(inbox).toHaveTextContent(/Offline.*Studio/));
-    await expect(within(inbox).queryByRole("button")).toBeNull();
-    await expect(canvas.getByRole("button", { name: "Inbox" })).toBeVisible();
+    await waitFor(() =>
+      expect(canvas.queryByRole("button", { name: /Needs attention Survey/ })).toBeNull(),
+    );
     studio.chats.setState({ disconnected: false, threads: resolved });
-    await waitFor(() => expect(inbox).not.toHaveTextContent("Studio"));
-    await expect(within(inbox).queryByRole("button")).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: "Inbox" }));
     select.mockClear();
     select.mockResolvedValueOnce(undefined);
     const detour = { name: /^Check the diversion/ };

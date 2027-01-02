@@ -70,6 +70,7 @@ import {
   type ThreadStart,
 } from "./Sidebar";
 import { workspaceCommands } from "./commands";
+import { useAttentionCount } from "./AttentionList";
 import { nextWaiting } from "../model/attention";
 import { Palette, type Action } from "./Palette";
 import { SessionDialogs } from "./SessionDialogs";
@@ -158,6 +159,23 @@ function BrowserStartup() {
       {status}
     </div>
   ) : null;
+}
+
+function SidebarToggle({ visible, toggle }: { visible: boolean; toggle: () => void }) {
+  const count = useAttentionCount(!visible);
+  const Icon = toolIcons.sidebar;
+  return (
+    <button
+      className="icon thread-count"
+      title="Toggle sidebar"
+      aria-label="Toggle sidebar"
+      aria-description={!visible && count ? count + " need attention" : undefined}
+      onClick={toggle}
+    >
+      <Icon />
+      {!visible && count > 0 && <b>{count}</b>}
+    </button>
+  );
 }
 
 export function App() {
@@ -982,11 +1000,7 @@ function ConnectedWorkspace({
                 {view && (
                   <main className="workspace-view" key={view.id}>
                     <header className="topbar">
-                      <IconButton
-                        icon={toolIcons.sidebar}
-                        title="Toggle sidebar"
-                        run={toggleSidebar}
-                      />
+                      <SidebarToggle visible={showSidebar} toggle={toggleSidebar} />
                       <h1 tabIndex={-1} ref={heading}>
                         {view.title}
                       </h1>
@@ -1057,11 +1071,7 @@ function ConnectedWorkspace({
                   onPointerDownCapture={markMain}
                 >
                   <header className="topbar">
-                    <IconButton
-                      icon={toolIcons.sidebar}
-                      title="Toggle sidebar"
-                      run={toggleSidebar}
-                    />
+                    <SidebarToggle visible={showSidebar} toggle={toggleSidebar} />
                     {view?.id !== "home" && <HostPicker />}
                     <Breadcrumbs
                       thread={thread}

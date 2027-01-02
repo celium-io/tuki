@@ -1,15 +1,19 @@
 import { ScheduleRuns } from "./ScheduleRuns";
 import { runLabel, type ScheduleRow } from "../model/automationHistory";
-import { useMemo } from "react";
 import { useStore } from "zustand";
-import type { Workflow as WorkflowRecord } from "@tuki/protocol";
-import { Eye, LoaderCircle, PenLine, ShieldQuestion, Workflow } from "lucide-react";
+import { MailCheck, LoaderCircle, PenLine, ShieldQuestion, Workflow } from "lucide-react";
 import { AgentIcon } from "../agents/AgentIcon";
 import { useChats, useChatActions } from "../chat/store";
 import { useSwitcher } from "../host/HostSwitcher";
-import { inboxItems, isWaiting, type InboxItem, type WorkflowGate } from "../model/attention";
+import {
+  waitingWorkflows,
+  linkedWaiting,
+  needsAttention,
+  isWaiting,
+  type AttentionItem,
+  type WorkflowGate,
+} from "../model/attention";
 import { hasDraft, threadUpdated, type Thread } from "../model/model";
-import { projectLabels } from "../model/projects";
 import { useProjectLabel } from "../preferences/store";
 import "./attention-list.css";
 import { type Host, useHost } from "../host/host";
@@ -21,126 +25,43 @@ export function openWorkflowApproval(host: Host, gate: WorkflowGate) {
     host.chats.setState({ openWorkflow: gate });
 }
 
-export function useInbox(
-  threads: Record<string, Thread> | undefined,
-  workflows?: WorkflowRecord[],
-) {
+export function useAttentionCount(enabled: boolean, selected?: string) {
   const host = useHost();
   const switcher = useSwitcher();
   const home = switcher?.home ?? host;
-  const disconnected = useChats((s) => s.disconnected);
-  const original = useStore(home.chats, (s) => (threads && host.id ? s.threads : undefined));
-  const directory = useStore(home.chats, (s) => (threads && !s.disconnected ? s.hosts : undefined));
-  const boards = useChats((s) => s.pendingBoards);
-  const hidden = switcher?.hidden;
-  return useMemo(
-    () =>
-      inboxItems(threads, workflows, {
-        boards,
-        active: host.id,
-        disconnected,
-        directory,
-        hidden,
-        original,
-      }),
-    [threads, workflows, boards, host.id, disconnected, directory, hidden, original],
+  const other = useStore(home.chats, (s) => {
+    if (!enabled || s.disconnected) return 0;
+    let count = linkedWaiting(s.hosts, host.id, switcher?.hidden);
+    if (host.id) for (const t of Object.values(s.threads)) if (needsAttention(t)) count++;
+    return count;
+  });
+  const connected = useStore(
+    home.chats,
+    (s) => !host.id || (!s.disconnected && s.hosts?.linked.get(host.id)?.status === "connected"),
   );
+  const local = useChats((s) => {
+    if (!enabled || !connected || s.disconnected) return 0;
+    let count = (s.pendingBoards?.length ?? 0) + waitingWorkflows(s.workflows).length;
+    for (const id in s.threads) if (id !== selected && needsAttention(s.threads[id]!)) count++;
+    return count;
+  });
+  return local + other;
 }
 
-function ComputerRequest({
-  item,
-  project,
-}: {
-  item: Extract<InboxItem, { computer: string }>;
-  project?: string;
-}) {
-  const switcher = useSwitcher();
-  const { computer, control, name, id, title, sideChat } = item;
-  const readOnly = !!computer && !control;
-  const body = (
-    <>
-      {readOnly ? (
-        <Eye aria-hidden="true" />
-      ) : (
-        <ShieldQuestion className="needs-review" aria-hidden="true" />
-      )}
-      <span>
-        <strong dir="auto" title={title}>
-          {title || "New thread"}
-        </strong>
-        <small>
-          {readOnly && "View only · "}
-          <bdi>{name}</bdi>
-          {project && (
-            <>
-              {" "}
-              · <bdi>{project}</bdi>
-            </>
-          )}
-          {sideChat && " · Side chat"}
-        </small>
-      </span>
-    </>
-  );
-  if (readOnly) return <div className="inbox-read-only">{body}</div>;
-  return (
-    <button
-      onClick={() => {
-        if (!switcher || switcher.hidden.has(computer)) return;
-        const state = switcher.home.chats.getState();
-        if (state.disconnected) return;
-        const link = state.hosts?.linked.get(computer);
-        if (computer && (link?.status !== "connected" || link.control !== control)) return;
-        const current = computer ? link?.threads.get(id) : state.threads[id];
-        if (!current?.waiting || current.archived) return;
-        switcher.open(computer, id);
-      }}
-    >
-      {body}
-    </button>
-  );
-}
-
-/** Use each computer’s own folders and display names, even for matching paths. */
 export function ThreadList({
   label,
   empty,
   items,
-  currentName,
-  offline,
   onOpen,
 }: {
   label: string;
   empty: string;
-  items: (InboxItem | ScheduleRow)[];
-  currentName?: string;
-  offline?: string[];
+  items: (AttentionItem | ScheduleRow)[];
   onOpen?: (id: string) => void;
 }) {
   const host = useHost();
   const { selectThread } = useChatActions();
   const project = useProjectLabel("distinct");
-  const home = useSwitcher()?.home ?? host;
-  const phone = host.platform.phone;
-  const directory = useStore(home.chats, (s) => (phone ? s.hosts : undefined));
-  const folders = useStore(home.chats, (s) => (phone && host.id ? s.projectFolders : undefined));
-  const titles = useStore(home.preferences, (s) =>
-    phone && host.id ? s.projectTitles : undefined,
-  );
-  const otherProjects = useMemo(() => {
-    const labels = new Map<string, ReturnType<typeof projectLabels>>();
-    if (!directory) return labels;
-    for (const item of items) {
-      if (!("computer" in item) || labels.has(item.computer)) continue;
-      const projects = item.computer ? directory.linked.get(item.computer)?.projects : folders;
-      if (projects)
-        labels.set(
-          item.computer,
-          projectLabels(projects, item.computer ? {} : (titles ?? {}), "compact"),
-        );
-    }
-    return labels;
-  }, [directory, folders, titles, items]);
   const selected = useChats((s) => s.selected);
   const threadButton = (t: Thread, run = false) => (
     <button
@@ -169,11 +90,6 @@ export function ThreadList({
         </strong>
         {run && <small>{runLabel(t)}</small>}
         <small>
-          {currentName && (
-            <>
-              <bdi>{currentName}</bdi> ·{" "}
-            </>
-          )}
           <bdi>{project(t.workspace)}</bdi>
           {t.sideChat && " · Side chat"}
           {!t.waiting && !t.busy && hasDraft(t) && " · Draft"}
@@ -185,15 +101,9 @@ export function ThreadList({
   );
   return (
     <section className="attention-list" aria-label={label}>
-      {!items.length && !offline?.length && <p role="status">{empty}</p>}
+      {!items.length && <p role="status">{empty}</p>}
       {items.map((t) =>
-        "computer" in t ? (
-          <ComputerRequest
-            key={JSON.stringify([t.computer, t.id])}
-            item={t}
-            project={otherProjects.get(t.computer)?.(t.workspace)}
-          />
-        ) : "board" in t ? (
+        "board" in t ? (
           <button
             key={t.board}
             onClick={() => {
@@ -222,11 +132,6 @@ export function ThreadList({
                 {t.title}
               </strong>
               <small>
-                {currentName && (
-                  <>
-                    <bdi>{currentName}</bdi> ·{" "}
-                  </>
-                )}
                 {t.paused ? t.review : "Workflow approval"} · <bdi>{project(t.workspace)}</bdi>
               </small>
               {t.paused && (
@@ -248,12 +153,11 @@ export function ThreadList({
           threadButton(t)
         ),
       )}
-      {offline?.length ? <p role="status">Offline · {offline.join(", ")}</p> : null}
     </section>
   );
 }
 
-export function InboxReads() {
+export function MarkAllRead() {
   const { markAllRead } = useChatActions();
   const disconnected = useChats((s) => s.disconnected);
   const unread = useChats((s) =>
@@ -262,21 +166,13 @@ export function InboxReads() {
   if (!unread) return null;
   return (
     <button
-      className="text-action"
+      className="icon"
+      aria-label="Mark all as read"
       title="Mark all as read on this host"
       disabled={disconnected}
       onClick={() => void markAllRead()}
     >
-      Mark all as read
+      <MailCheck />
     </button>
   );
-}
-
-export function AttentionList(props: {
-  items: InboxItem[];
-  currentName?: string;
-  offline?: string[];
-  onOpen?: (id: string) => void;
-}) {
-  return <ThreadList label="Needs attention" empty="Nothing needs your attention." {...props} />;
 }
