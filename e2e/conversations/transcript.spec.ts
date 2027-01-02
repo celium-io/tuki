@@ -7,6 +7,10 @@ import { button, openPhone } from "../fixtures/phone-browser.ts";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 780 } });
 
+// The row preview can arrive before selection and already contain the last reply.
+const latestMessage = (page: Page) =>
+  page.locator(".chat").getByText("Field log 9999", { exact: true });
+
 async function seed(desktop: Page, dir: string, sparse = false) {
   const threadId = crypto.randomUUID();
   await desktop.evaluate(
@@ -99,7 +103,7 @@ test("10,000 messages stay navigable and searchable from desktop and touch", asy
         }),
       threadId,
     );
-    const latest = page.getByText("Field log 9999", { exact: true });
+    const latest = latestMessage(page);
     await expect(latest).toBeInViewport();
     const rendered = await page.locator(".message").count();
     console.log(
@@ -269,8 +273,8 @@ test.describe("paired phone", () => {
         threadId,
       );
       await button(phone, "Threads").tap();
-      await phone.getByRole("button", { name: /Field logs/ }).tap();
-      await expect(phone.getByText("Field log 9999", { exact: true })).toBeInViewport();
+      await phone.getByRole("button", { name: /^Field logs\b/ }).tap();
+      await expect(latestMessage(phone)).toBeInViewport();
       const box = phone.getByRole("textbox", { name: "Message", exact: true });
       const other = desktop.getByRole("textbox", { name: "Message", exact: true });
       await box.fill("first\nsecond");
@@ -335,7 +339,7 @@ test.describe("paired phone", () => {
     try {
       const threadId = await seed(desktop, workspace.dir);
       await button(phone, "Threads").tap();
-      await phone.getByRole("button", { name: /Field logs/ }).tap();
+      await phone.getByRole("button", { name: /^Field logs\b/ }).tap();
       const earlier = button(phone, "Load earlier messages");
       const share = button(phone, "Share conversation");
       const find = button(phone, "Find in thread");
@@ -344,7 +348,7 @@ test.describe("paired phone", () => {
       let downloads = 0;
       phone.on("download", () => downloads++);
       for (const first of [earlier, share, find]) {
-        await expect(phone.getByText("Field log 9999")).toBeInViewport();
+        await expect(latestMessage(phone)).toBeInViewport();
         if (first === earlier)
           await phone.locator(".transcript-scroll").evaluate((el) => el.scrollTo(0, 0));
         else await button(phone, "Thread options").tap();
@@ -430,8 +434,8 @@ test.describe("paired phone", () => {
     try {
       const id = await seed(desktop, workspace.dir);
       await button(phone, "Threads").tap();
-      await phone.getByRole("button", { name: /Field logs/ }).tap();
-      const latest = phone.getByText("Field log 9999", { exact: true });
+      await phone.getByRole("button", { name: /^Field logs\b/ }).tap();
+      const latest = latestMessage(phone);
       await expect(latest).toBeInViewport();
       const scroll = phone.locator(".transcript-scroll");
       const place = () =>
@@ -487,7 +491,7 @@ test.describe("paired phone", () => {
           }),
         id,
       );
-      await expect(desktop.getByText("Field log 9999", { exact: true })).toBeInViewport();
+      await expect(latestMessage(desktop)).toBeInViewport();
       await scroll.evaluate((el) => el.scrollTo(0, 0));
       await read(9800);
       offline = true;
@@ -565,11 +569,11 @@ test.describe("paired phone", () => {
     try {
       await seed(desktop, workspace.dir);
       await button(phone, "Threads").tap();
-      const logs = phone.getByRole("button", { name: /Field logs/ });
+      const logs = phone.getByRole("button", { name: /^Field logs\b/ });
       await expect(logs).toBeVisible();
       const start = performance.now();
       await logs.tap();
-      const latest = phone.getByText("Field log 9999", { exact: true });
+      const latest = latestMessage(phone);
       await expect(latest).toBeInViewport();
       const rendered = await phone.locator(".message").count();
       console.log(
@@ -757,7 +761,7 @@ test.describe("Thread search", () => {
         await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
         if (page === phone) {
           await button(phone, "Jump to latest").tap();
-          await expect(phone.getByText("Field log 9999", { exact: true })).toBeInViewport();
+          await expect(latestMessage(phone)).toBeInViewport();
         }
       }
     } finally {
@@ -814,7 +818,7 @@ test("Local sends follow attachments and bring a scrolled reader back", async ({
       window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
     id,
   );
-  await expect(page.getByText("Field log 9999")).toBeInViewport();
+  await expect(latestMessage(page)).toBeInViewport();
   const input = page.getByRole("textbox", { name: "Message", exact: true });
   const scroll = page.locator(".transcript-scroll");
   for (const text of ["Reading earlier", "Attached one", "Attached two", "Attached three"]) {
@@ -848,7 +852,7 @@ test("A resize that clamps the end keeps following unless the reader scrolls", a
       window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
     id,
   );
-  await expect(page.getByText("Field log 9999")).toBeInViewport();
+  await expect(latestMessage(page)).toBeInViewport();
   const scroll = page.locator(".transcript-scroll");
   const jump = page.getByRole("button", { name: "Jump to latest" });
   const gap = () => scroll.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
@@ -897,7 +901,7 @@ test("A shorter measured row preserves follow across attachments and appends", a
       window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
     id,
   );
-  const latest = page.getByText("Field log 9999");
+  const latest = latestMessage(page);
   await expect(latest).toBeInViewport();
   const scroll = page.locator(".transcript-scroll");
   const jump = button(page, "Jump to latest");
@@ -950,7 +954,7 @@ test("Sending from a search result follows the delayed reply", async ({ workspac
       window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
     id,
   );
-  await expect(page.getByText("Field log 9999")).toBeInViewport();
+  await expect(latestMessage(page)).toBeInViewport();
   await page.locator(".transcript-scroll").evaluate((el) => el.scrollBy(0, -800));
   await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible();
   await page.keyboard.press("Control+f");
@@ -1003,7 +1007,7 @@ async function openFieldLogs(page: Page, dir: string) {
       window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
     id,
   );
-  await expect(page.getByText("Field log 9999")).toBeInViewport();
+  await expect(latestMessage(page)).toBeInViewport();
 }
 
 test("Adding a line to 10,000 messages stays fast with 300 sidebar threads", async ({
