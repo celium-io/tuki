@@ -923,7 +923,7 @@ impl Transcript {
                         model: None,
                         preview: None,
                     };
-                    if let Ok(child) = d.task_target(&t.meta.id, &summary.child_id) {
+                    if let Ok(child) = d.receipt_target(&t.meta.id, &summary.child_id) {
                         child.describe_task(&t.meta.id, &mut summary, hint);
                     }
                     Some(summary)

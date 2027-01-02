@@ -155,6 +155,39 @@ pub(crate) const MAX_TITLE_CHARS: usize = 120;
 pub(crate) const MAX_TASK_CHARS: usize = 32_000;
 pub(crate) const MAX_MODEL_CHARS: usize = 128;
 
+#[test]
+fn project_task_receipt_is_bound_to_one_project_and_cannot_authorize_a_follow_up() {
+    let mut data = Data::default();
+    data.projects.extend(["source".into(), "checkout".into()]);
+    data.managed_worktrees.insert("checkout".into());
+    data.folders.push(
+        serde_json::from_value(json!({
+            "id":"destination","name":"Billing","root":"checkout","primary":false,"kind":"worktree"
+        }))
+        .unwrap(),
+    );
+    let parent = Thread::new(
+        json!({"id":"parent","provider":"example","workspace":"source"}),
+        vec![],
+        Value::Null,
+    )
+    .unwrap();
+    let child = Thread::new(
+        json!({"id":"child","provider":"example","workspace":"checkout","parentId":"parent",
+            "isolatedTask":true,"delegatedProjectId":"destination"}),
+        vec![json!({"position":0,"type":"agent","text":"Done",
+            "delegatedRun":{"id":"child:1","owner":"parent","state":"completed"}})],
+        Value::Null,
+    )
+    .unwrap();
+    data.threads.insert("parent".into(), parent);
+    data.threads.insert("child".into(), child);
+    assert!(data.receipt_target("parent", "child").is_ok());
+    assert!(data.task_target("parent", "child").is_err());
+    data.folders[0].id = Some("replacement".into());
+    assert!(data.receipt_target("parent", "child").is_err());
+}
+
 pub(in crate::runtime) fn valid_message(message: &str) -> bool {
     !message.trim().is_empty() && message.chars().count() <= MAX_TASK_CHARS
 }
@@ -233,6 +266,14 @@ impl Data {
     // An isolated child is outside ordinary workspace scope. Only its originating
     // thread can access its receipts and follow up across the checkout boundary.
     pub(in crate::runtime) fn task_target(&self, owner: &str, id: &str) -> Result<&Thread> {
+        let child = self.receipt_target(owner, id)?;
+        if child.meta.fields["delegatedProjectId"].is_string() {
+            return Err("Unknown task thread in this project.".into());
+        }
+        Ok(child)
+    }
+
+    pub(in crate::runtime) fn receipt_target(&self, owner: &str, id: &str) -> Result<&Thread> {
         let child = self.task_link(owner, id)?;
         if self.threads[owner].meta.fields["archived"] == true
             || child.meta.fields["archived"] == true
@@ -248,8 +289,12 @@ impl Data {
         let child = self.threads.get(id).ok_or("Unknown task thread.")?;
         self.check(&parent.meta.workspace)?;
         self.check(&child.meta.workspace)?;
+        let destination = child.meta.fields["delegatedProjectId"].as_str();
         if child.meta.fields["sideChat"] == true
-            || (child.meta.workspace != parent.meta.workspace
+            || (destination.is_some_and(|project| {
+                self.worktree_project(&child.meta.workspace).ok() != Some(project)
+            }))
+            || ((destination.is_some() || child.meta.workspace != parent.meta.workspace)
                 && !(self.managed_worktrees.contains(&child.meta.workspace)
                     && child.meta.fields["isolatedTask"] == true
                     && child.meta.fields["parentId"] == owner
@@ -261,8 +306,15 @@ impl Data {
     }
 
     pub(in crate::runtime) fn task_status(&self, owner: &str, id: &str) -> Result<Value> {
-        self.task_target(owner, task_thread(id)?)?
-            .task_status(owner, id)
+        let child = self.receipt_target(owner, task_thread(id)?)?;
+        let mut status = child.task_status(owner, id)?;
+        if child.meta.fields["delegatedProjectId"].is_string() {
+            status.as_object_mut().unwrap().remove("question");
+            if status["error"].is_string() {
+                status["error"] = json!("Review the task in the destination project.");
+            }
+        }
+        Ok(status)
     }
 
     // Only a final reply to the parent counts as delivery. Watchers and

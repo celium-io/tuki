@@ -507,6 +507,7 @@ pub(super) async fn call(
         }
         TaskStatus { task_id } => d.task_reply(owner, &task_id),
         TaskCancel { task_id } => {
+            caller.check_write(&d)?;
             let id = task_thread(&task_id)?;
             d.task_status(owner, &task_id)?;
             let t = d.thread(id)?;
