@@ -682,7 +682,10 @@ test("packaged desktop starts and stops its bundled browser with the server", as
   second.stdout.on("data", (chunk) => (output += chunk));
   await closed;
   assert.equal(second.exitCode, 0);
-  assert.ok(output.includes(browserOrigin + "/#"));
+  const lines = output.trim().split(/\r?\n/);
+  assert.equal(lines.length, 2);
+  assert.ok(lines[0]?.endsWith("tuki pair --local"));
+  assert.ok(lines[1] === browserOrigin + "/", "Print the local address without a credential");
   assert.notEqual(new URL(browserOrigin).port, new URL(url).port);
   assert.equal(await (await fetch(browserOrigin)).text(), "<title>Example</title>");
   process.kill(address.pid, "SIGKILL");

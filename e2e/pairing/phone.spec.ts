@@ -348,6 +348,7 @@ test.describe("New thread on a narrow phone", () => {
       phone,
     );
     try {
+      await openBrowserViewer(web, join(workspace.dir, "profile"));
       const prompts = async () =>
         (await readFile(log, "utf8"))
           .trim()
@@ -470,7 +471,6 @@ test.describe("New thread on a narrow phone", () => {
 
   test("paired threads distinguish same-name projects before sending and approving", async ({
     workspace,
-    page,
     context,
   }) => {
     const phone = await context.newPage();
@@ -485,11 +485,10 @@ test.describe("New thread on a narrow phone", () => {
         const root = join(workspace.dir, region, "Orchard");
         await mkdir(root, { recursive: true });
         await writeFile(join(root, "index.html"), region + " apples");
-        await page.keyboard.press("Control+o");
-        const path = page.getByLabel("Folder path");
-        await path.fill(root);
-        await path.press("Enter");
-        await expect(path).toBeHidden();
+        await desktop.evaluate(
+          (root) => window.tuki.remote.request({ type: "addRoot", root }),
+          root,
+        );
       }
       for (const region of regions) {
         await button(phone, "Threads").tap();

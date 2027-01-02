@@ -283,6 +283,11 @@ test("two side chats keep independent live replies, drafts and focus on reconnec
   await page.evaluate(() =>
     localStorage.setItem("tuki.shortcuts", JSON.stringify({ focus: "Ctrl+Shift+X" })),
   );
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))),
+    )
+    .toBe(true);
   await page.reload();
   await expect(first).toHaveValue("Coast notes");
   await expect(second).toHaveValue("Hill notes");
