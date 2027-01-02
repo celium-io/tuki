@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempDisposableSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { mutationSuites } from "./mutations.ts";
 import { hostedPlan, plan, localMutations, localPlan, packageAffected } from "./plan.ts";
@@ -294,7 +295,7 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
     licenses: false,
     reuse: true,
   };
-  for (const name of ["capture", "capture-workspace", "compose-workspace"])
+  for (const name of ["capture", "capture-apex", "capture-workspace", "compose-workspace"])
     assert.deepEqual(change(scripts + name + ".ts"), staticOnly);
   const sites = ["docs", "website"];
   for (const site of sites)
@@ -415,13 +416,51 @@ test("dependency and policy changes keep both license checks", () => {
   }
 });
 
+// Import just the named files and return the new commit ID in one Git process.
+// These comparisons use commits and the files on disk, not the staging index.
+function commitPaths(root: string, base: string, paths: string[], text: string) {
+  const data = (value: string) => ["data " + Buffer.byteLength(value), value];
+  const input = [
+    "commit refs/heads/feature",
+    "mark :1",
+    "committer Example <test@example.org> now",
+    ...data("fixture"),
+    "from " + base,
+    ...paths.flatMap((path) => ["M 100644 inline " + JSON.stringify(path), ...data(text)]),
+    "",
+    "get-mark :1",
+    "done",
+    "",
+  ].join("\n");
+  return execFileSync("git", ["fast-import", "--quiet", "--date-format=now"], {
+    cwd: root,
+    input,
+    encoding: "utf8",
+    windowsHide: true,
+  }).trim();
+}
+
 test("Moon selects the required checks from the actual PR diff", (t) => {
   using repo = mkdtempDisposableSync(join(tmpdir(), "quality-plan-"));
   const { git, file, commit, initial } = workspace(repo.path);
+  // Git for Windows normally starts a wrapper for every Git call, including Moon's.
+  const env = process.env;
+  const path = env.PATH;
+  if (process.platform === "win32" && path && !env.GIT_EXEC_PATH) {
+    const dir = git("--exec-path");
+    if (isAbsolute(dir) && !dir.includes(";") && existsSync(join(dir, "git.exe"))) {
+      t.after(() => {
+        env.PATH = path;
+      });
+      env.PATH = dir + ";" + path;
+    }
+  }
   let base = initial;
+  let useIndex = false;
   function selection(...paths: string[]) {
-    for (const path of paths) writeFileSync(file(path), "change after " + base + "\n");
-    const head = commit();
+    const text = "change after " + base + "\n";
+    for (const path of paths) writeFileSync(file(path), text);
+    const head = useIndex ? commit() : commitPaths(repo.path, base, paths, text);
     const result = plan(base, head, repo.path);
     base = head;
     return result;
@@ -464,9 +503,8 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   assert.deepEqual(change("apps/website/src/pages/index.astro"), site);
   assert.deepEqual(change("apps/website/public/_headers", "apps/website/wrangler.jsonc"), site);
   assert.deepEqual(change("apps/docs/public/images/workspace-review.png"), docs);
-  assert.deepEqual(change("apps/website/src/assets/board.png"), site);
-  // The website draws the same birds as the client.
-  assert.deepEqual(change("libs/client/src/parrot/parrot.ts").sites, ["website"]);
+  assert.deepEqual(change("apps/website/src/assets/apex.png"), site);
+  assert.deepEqual(change("libs/client/src/parrot/parrot.ts").sites, []);
   assert.deepEqual(change("libs/client/src/parrot/parrot-scene.css").sites, []);
   assert.deepEqual(
     change("apps/docs/sidebar.ts", "apps/docs/src/content/docs/guides/another.mdx"),
@@ -1175,6 +1213,12 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     ]);
   assert.deepEqual(change("apps/server/tests/websocket/providers.rs").mutations, ["providers"]);
   assert.deepEqual(change("apps/server/tests/browser.rs").mutations, []);
+  // From here on, local planning inspects the index and commits must include
+  // edits outside the named paths, including the uncommitted file below.
+  assert.equal(git("rev-parse", "HEAD"), base);
+  git("read-tree", "HEAD");
+  assert.equal(git("status", "--porcelain"), "");
+  useIndex = true;
   git("update-ref", "refs/remotes/origin/main", base);
   const combination = change(
     "apps/server/tests/integration/conversations/prompt.test.ts",

@@ -82,10 +82,11 @@ export const ApplyingModel = meta.story({
     const before = useChats.getState().chats.demo!;
     useChats.setState({ chats: { demo: { ...before, applyingModel: true } } });
     await waitFor(() => expect(trigger).toBeDisabled());
-    for (const label of ["Reset", "Low", "Fast", "Plan"]) {
+    await expect(picker.getByRole("combobox", { name: "Access" })).toBeDisabled();
+    for (const label of ["Reset", "Low", "Fast"]) {
       await expect(picker.getByRole("button", { name: label })).toBeDisabled();
     }
-    for (const row of picker.getAllByRole("option")) {
+    for (const row of within(picker.getByRole("listbox")).getAllByRole("option")) {
       await expect(row).toHaveAttribute("aria-disabled", "true");
     }
     await userEvent.click(picker.getByRole("button", { name: "Done" }));
@@ -160,11 +161,11 @@ export const ApprovalReview = meta.story({
     await expect(request).toHaveBeenCalledWith(
       threadCommand({ type: "setOption", configId: "fast", value: "true" }),
     );
-    const full = canvas.getByRole("button", { name: "Full access" });
+    const full = canvas.getByRole("option", { name: "Full access" });
     await expect(full).toBeDisabled();
     useChats.setState({ chats: { demo: { ...chat, approvalRevision: "first" } } });
     await waitFor(() => expect(full).toBeEnabled());
-    await userEvent.click(full);
+    await userEvent.selectOptions(canvas.getByRole("combobox", { name: "Access" }), full);
     const review = within(
       await within(document.body).findByRole("dialog", { name: "Allow full access?" }),
     );
@@ -174,7 +175,8 @@ export const ApprovalReview = meta.story({
     await expect(await review.findByRole("alert")).toHaveTextContent("Settings changed");
     await expect(confirm).toBeDisabled();
     await userEvent.click(review.getByRole("button", { name: "Cancel" }));
-    await expect(canvas.getByRole("button", { name: "Plan", pressed: true })).toBeVisible();
+    await waitFor(() => expect(canvas.getByRole("combobox", { name: "Access" })).toHaveFocus());
+    await expect(canvas.getByRole("combobox", { name: "Access" })).toHaveValue("plan");
     await expect(request).toHaveBeenCalledTimes(1);
   },
 });
@@ -185,7 +187,7 @@ export const FullAccessConfirmation = meta.story({
   beforeEach: allowReview,
   render: () => <ApprovalSettings />,
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Full access" }));
+    await userEvent.selectOptions(canvas.getByRole("combobox", { name: "Access" }), "full-access");
     const review = await within(document.body).findByRole("dialog", { name: "Allow full access?" });
     await expect(review).toHaveTextContent("without asking");
     await waitFor(() => expect(within(review).getByText("Cancel")).toHaveFocus());
@@ -197,7 +199,7 @@ export const StaleApprovalReview = meta.story({
   beforeEach: allowReview,
   render: () => <ApprovalSettings />,
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Full access" }));
+    await userEvent.selectOptions(canvas.getByRole("combobox", { name: "Access" }), "full-access");
     const review = within(
       await within(document.body).findByRole("dialog", { name: "Allow full access?" }),
     );
@@ -321,8 +323,12 @@ export const SessionControls = meta.story({
     await expect(canvas.queryByText("Manual")).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Approvals: Manual" })).toBeNull();
     await expect(trigger).toHaveTextContent(/^Meadow 7\.2 High$/);
-    await expect(trigger.querySelector(".effort-bars")).toBeVisible();
-    await userEvent.click(trigger);
+    const icon = trigger.querySelector("svg.agent-icon")!;
+    await expect(icon).toBeVisible();
+    await expect(icon).toHaveAttribute("aria-hidden", "true");
+    await expect(trigger.querySelectorAll("svg, img")).toHaveLength(1);
+    await expect(trigger.children).toHaveLength(3);
+    await userEvent.click(icon);
     const picker = within(
       await within(document.body).findByRole("dialog", { name: "Select model" }),
     );
@@ -338,10 +344,10 @@ export const SessionControls = meta.story({
       getComputedStyle(models[1]!).fontWeight,
     );
     await expect(
-      picker.getByRole("combobox").getBoundingClientRect().height,
+      picker.getByPlaceholderText("Search models").getBoundingClientRect().height,
     ).toBeGreaterThanOrEqual(24);
     await expect(models[0]?.querySelector(".agent-icon")).toBeVisible();
-    await userEvent.click(picker.getByRole("combobox"));
+    await userEvent.click(picker.getByPlaceholderText("Search models"));
     await userEvent.keyboard("{ArrowDown}");
     await expect(models[1]).toHaveAttribute("aria-selected", "true");
     await expect(models[0]?.querySelector(".model-check")).toBeVisible();
@@ -364,9 +370,10 @@ export const SessionControls = meta.story({
     );
     await expect(trigger).toHaveTextContent("High");
     await expect(picker.getByRole("button", { name: "Standard", pressed: true })).toBeVisible();
-    const approvals = within(picker.getByRole("group", { name: "Approvals" }));
-    await expect(approvals.getByRole("button", { name: "Manual", pressed: true })).toBeVisible();
-    await userEvent.click(approvals.getByRole("button", { name: "Plan" }));
+    const access = picker.getByRole("combobox", { name: "Access" });
+    await expect(access).toHaveDisplayValue("Manual");
+    await expect(picker.queryByText(/Set as default|Clear default/)).toBeNull();
+    await userEvent.selectOptions(access, "plan");
     await expect(request).toHaveBeenLastCalledWith(
       threadCommand({ type: "setOption", configId: "mode", value: "plan" }),
     );

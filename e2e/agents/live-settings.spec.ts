@@ -39,10 +39,8 @@ async function closePicker(page: Page) {
 }
 
 const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
-const mode = (page: Page) => page.getByRole("group", { name: "Approvals", exact: true });
+const mode = (page: Page) => page.getByRole("combobox", { name: "Access", exact: true });
 const fast = (page: Page) => page.getByRole("group", { name: "Speed", exact: true });
-const approval = (page: Page, name: string) =>
-  mode(page).getByRole("button", { name, exact: true });
 const speed = (page: Page, name: string) => fast(page).getByRole("button", { name, exact: true });
 async function review(page: Page, confirm: boolean, full = false) {
   const action = full ? "Allow full access" : "Change approvals";
@@ -62,28 +60,28 @@ test("ACP v1 keeps legacy approvals and current settings across both pickers", a
   for (const viewer of [desktop, web]) {
     await expect(picker(viewer)).toHaveAccessibleName("Select model, Claude Code, Basic");
     await picker(viewer).click();
-    await expect(approval(viewer, "plan")).toHaveAttribute("aria-pressed", "true");
+    await expect(mode(viewer).locator("option:checked")).toHaveText("plan");
   }
   await speed(web, "Fast").click();
   await expect(speed(desktop, "Fast")).toHaveAttribute("aria-pressed", "true");
-  await expect(approval(desktop, "plan")).toHaveAttribute("aria-pressed", "true");
-  await approval(desktop, "project-review").click();
+  await expect(mode(desktop).locator("option:checked")).toHaveText("plan");
+  await mode(desktop).selectOption({ label: "project-review" });
   await review(desktop, true);
-  await expect(approval(web, "project-review")).toHaveAttribute("aria-pressed", "true");
+  await expect(mode(web).locator("option:checked")).toHaveText("project-review");
   await expect(speed(web, "Fast")).toHaveAttribute("aria-pressed", "true");
   await web.reload();
   await picker(web).click();
-  await expect(approval(web, "project-review")).toHaveAttribute("aria-pressed", "true");
+  await expect(mode(web).locator("option:checked")).toHaveText("project-review");
   await expect(speed(web, "Fast")).toHaveAttribute("aria-pressed", "true");
-  await approval(web, "Full access").click();
+  await mode(web).selectOption({ label: "Full access" });
   await review(web, true, true);
-  await expect(approval(desktop, "Full access")).toHaveAttribute("aria-pressed", "true");
+  await expect(mode(desktop).locator("option:checked")).toHaveText("Full access");
   await closePicker(web);
   const message = web.getByRole("textbox", { name: "Message", exact: true });
   await message.fill("Update options");
   await message.press("Enter");
   await expect(picker(desktop)).toHaveAccessibleName("Select model, Claude Code, Plus");
-  await expect(approval(desktop, "plan")).toHaveAttribute("aria-pressed", "true");
+  await expect(mode(desktop).locator("option:checked")).toHaveText("plan");
   await expect(speed(desktop, "Fast")).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -175,54 +173,56 @@ for (const version of ["v1", "v2"]) {
       for (const viewer of [page, observer]) {
         await expect(picker(viewer)).toHaveAccessibleName("Select model, Claude Code, Basic");
         await picker(viewer).click();
-        await expect(approval(viewer, "Plan")).toHaveAttribute("aria-pressed", "true");
+        await expect(mode(viewer).locator("option:checked")).toHaveText("Plan");
 
-        await expect(mode(viewer).getByRole("button", { name: "Bypass review" })).toHaveCount(0);
+        await expect(mode(viewer).getByRole("option", { name: "Bypass review" })).toHaveCount(0);
         await expect(speed(viewer, "Standard")).toHaveAttribute("aria-pressed", "true");
       }
-      await approval(page, "Project review").click();
+      await mode(page).selectOption({ label: "Project review" });
       await review(page, false);
-      await approval(page, "Full access").click();
+      await mode(page).selectOption({ label: "Full access" });
       await review(page, false, true);
-      await expect(approval(page, "Plan")).toHaveAttribute("aria-pressed", "true");
+      await expect(mode(page).locator("option:checked")).toHaveText("Plan");
       // Use the next acknowledged write as a barrier for the cancelled change.
       await speed(page, "Fast").click();
       await expect(speed(observer, "Fast")).toHaveAttribute("aria-pressed", "true");
-      await expect(approval(observer, "Plan")).toHaveAttribute("aria-pressed", "true");
+      await expect(mode(observer).locator("option:checked")).toHaveText("Plan");
       expect(await writes()).toEqual([write("fast", true)]);
 
       const hold = join(workspace.dir, "hold");
       await writeFile(hold, "");
       try {
-        await approval(page, "Project review").click();
+        await mode(page).selectOption({ label: "Project review" });
         await review(page, true);
         await expect.poll(writes).toEqual([write("fast", true), write("mode", "custom-review")]);
         for (const viewer of [page, observer]) {
-          await expect(approval(viewer, "Plan")).toHaveAttribute("aria-pressed", "true");
+          await expect(mode(viewer).locator("option:checked")).toHaveText("Plan");
         }
       } finally {
         await unlink(hold);
       }
       for (const viewer of [page, observer]) {
-        await expect(approval(viewer, "Project review")).toHaveAttribute("aria-pressed", "true");
+        await expect(mode(viewer).locator("option:checked")).toHaveText("Project review");
 
         await expect(speed(viewer, "Fast")).toHaveAttribute("aria-pressed", "true");
       }
       await observer.reload();
       await expect(picker(observer)).toHaveAccessibleName("Select model, Claude Code, Basic");
       await picker(observer).click();
-      await expect(approval(observer, "Project review")).toHaveAttribute("aria-pressed", "true");
+      await expect(mode(observer).locator("option:checked")).toHaveText("Project review");
 
       await expect(speed(observer, "Fast")).toHaveAttribute("aria-pressed", "true");
-      await approval(page, "Full access").click();
+      await mode(page).selectOption({ label: "Full access" });
       await review(page, true, true);
       for (const viewer of [page, observer]) {
-        await expect(approval(viewer, "Full access")).toHaveAttribute("aria-pressed", "true");
+        await expect(mode(viewer).locator("option:checked")).toHaveText("Full access");
         await expect(picker(viewer)).toHaveAccessibleName(/Full access$/);
-        await expect(picker(viewer).locator(".model-access-warning")).toBeVisible();
+        await expect(picker(viewer).locator(".agent-icon")).toBeVisible();
+        await expect(picker(viewer)).toHaveText("Basic");
+        await expect(mode(viewer)).toHaveClass(/full-access/);
       }
-      await approval(page, "Plan").click();
-      await expect(approval(observer, "Plan")).toHaveAttribute("aria-pressed", "true");
+      await mode(page).selectOption({ label: "Plan" });
+      await expect(mode(observer).locator("option:checked")).toHaveText("Plan");
       await expect(picker(observer)).not.toHaveAccessibleName(/Full access/);
 
       // A picker left open must lose its live controls when the other window starts work.
@@ -258,10 +258,10 @@ for (const version of ["v1", "v2"]) {
         await unlink(hold);
       }
       await expect(mode(page)).toBeEnabled();
-      await expect(approval(page, "Plan")).toHaveAttribute("aria-pressed", "true");
+      await expect(mode(page).locator("option:checked")).toHaveText("Plan");
       await expect(fast(page)).toBeEnabled();
       await expect(speed(page, "Fast")).toHaveAttribute("aria-pressed", "true");
-      await approval(page, "Default").click();
+      await mode(page).selectOption({ label: "Default" });
       for (const viewer of [page, observer]) {
         await expect(
           viewer.getByText(

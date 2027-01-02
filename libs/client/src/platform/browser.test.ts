@@ -155,6 +155,13 @@ test("the Mac menu keeps its own keys and leaves the rest to the page", () => {
     assert.ok(!press(key, code, held), held + key);
 });
 
+test("a saved address still fits the URL limit after encoding", () => {
+  const base = "https://example.org/";
+  const exact = base + "a".repeat(16_384 - base.length);
+  assert.equal(addressUrl(exact), exact);
+  assert.equal(addressUrl(base + "é".repeat(3000)), null);
+});
+
 test("browser URL fuzzing only accepts canonical HTTP(S) destinations without credentials", async () => {
   const chars = fc.string({ unit: "grapheme", maxLength: 80 });
   const url = fc.oneof(

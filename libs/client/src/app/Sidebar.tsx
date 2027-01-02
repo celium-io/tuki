@@ -7,6 +7,7 @@ import {
 import { failed, needsAttention, waitingWorkflows } from "../model/attention";
 import { MarkAllRead, ThreadList, openWorkflowApproval } from "./AttentionList";
 import { FileItems } from "../workspace/FileActions";
+import type { BookmarkMenu } from "./useBookmarks";
 import { ariaKeys, menuKeys } from "../platform/keys";
 import { useBindings } from "./bindings";
 import type { Action } from "./Palette";
@@ -25,6 +26,8 @@ import { useAgents, useProviderName } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  Bookmark,
+  Globe,
   TriangleAlert,
   Archive,
   ArchiveRestore,
@@ -75,6 +78,8 @@ import { IconButton } from "./IconButton";
 import { RemoveProject, type ProjectRemoval } from "../projects/RemoveProject";
 import { ProjectResources } from "../projects/ProjectResources";
 import type { Page } from "./Navigation";
+import { Tags } from "lucide-react";
+import { LabelDots } from "./Labels";
 import { ProjectSnoozeDialog, type ProjectTarget, type Selection } from "./ThreadDialog";
 import { snoozeOptions } from "./snooze";
 import { ThreadViews } from "./ThreadViews";
@@ -89,6 +94,7 @@ type WaitingWorkflow = ReturnType<typeof waitingWorkflows>[number];
 interface SidebarProps {
   folds?: readonly [string[], (next: string[]) => void];
   view?: WorkspaceView;
+  bookmarks?: BookmarkMenu;
   onProjectSettings?: (id: string) => void;
   onActivity?: (id: string) => void;
   onChat?: () => void;
@@ -206,6 +212,7 @@ const ThreadItem = memo(function ThreadItem({
             </small>
           )}
         </span>
+        {!!t.labelIds?.length && <LabelDots ids={t.labelIds} />}
         {t.wokeAt && !t.organization && <small className="wake-label">Woke</small>}
         {t.unread && <i aria-label="Unread" />}
         {t.organization?.type === "snoozed" ? (
@@ -393,6 +400,11 @@ export function organizationActions(
     { disabled: disconnected },
   );
   if (t.sideChat) return actions;
+  if (
+    !t.archived &&
+    (host.platform.capabilities.manageHost || host.chats.getState().selected === t.id)
+  )
+    add("Labels…", Tags, () => onEdit({ type: "labels", thread: t }), { disabled: disconnected });
   const blocked = t.busy || t.waiting;
   add(t.pinned ? "Unpin" : "Pin", t.pinned ? PinOff : Pin, () => void setPinned(t.id, !t.pinned));
   if (!t.archived) {
@@ -599,12 +611,13 @@ function RunHistory({
 }
 
 function SidebarActions({
+  bookmarks,
   features,
   view,
   onPage,
   onSearch,
   workflowCount,
-}: Pick<SidebarProps, "view" | "onPage" | "onSearch"> & {
+}: Pick<SidebarProps, "view" | "onPage" | "onSearch" | "bookmarks"> & {
   features: ReturnType<typeof useEnabledFeatures>;
   workflowCount: number;
 }) {
@@ -612,18 +625,19 @@ function SidebarActions({
   const bindings = useBindings();
   const bar = useRef<HTMLDivElement>(null);
   const [capacity, setCapacity] = useState(Infinity);
+  const fixed = bookmarks ? 3 : 2;
   useLayoutEffect(() => {
     const row = bar.current!;
     const button = row.querySelector("button")!;
     function measure() {
-      if (button.offsetWidth) setCapacity(Math.floor(row.clientWidth / button.offsetWidth) - 2);
+      if (button.offsetWidth) setCapacity(Math.floor(row.clientWidth / button.offsetWidth) - fixed);
     }
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(row);
     observer.observe(button);
     return () => observer.disconnect();
-  }, []);
+  }, [fixed]);
   const visible = features.length > capacity ? Math.max(0, capacity - 1) : features.length;
   const extra = features.slice(visible);
   const count = workflowCount > 0 ? <b className="workflow-count">{workflowCount}</b> : null;
@@ -652,6 +666,21 @@ function SidebarActions({
       >
         <Search />
       </button>
+      {bookmarks && (
+        <button
+          aria-label="Bookmarks"
+          aria-haspopup="dialog"
+          data-tooltip={
+            bindings.bookmarks
+              ? "Bookmarks · Switch to last site " + menuKeys(bindings.bookmarks)
+              : "Bookmarks"
+          }
+          aria-current={bookmarks.active ? "page" : undefined}
+          onClick={bookmarks.show}
+        >
+          <Bookmark />
+        </button>
+      )}
       {shortcuts}
       {extra.length > 0 && (
         <Menu.Root>
@@ -700,6 +729,7 @@ function SidebarActions({
 }
 
 export const Sidebar = memo(function Sidebar({
+  bookmarks,
   folds,
   view,
   onChat,
@@ -1148,12 +1178,31 @@ export const Sidebar = memo(function Sidebar({
         {onClose && <IconButton icon={X} title="Close sidebar" run={onClose} />}
       </div>
       <SidebarActions
+        bookmarks={bookmarks}
         features={features}
         view={view}
         onPage={onPage}
         onSearch={onSearch}
         workflowCount={gates.size}
       />
+      {bookmarks && bookmarks.items.some((item) => item.pinned) && (
+        <div className="pinned-sites" role="group" aria-label="Pinned bookmarks">
+          {bookmarks.items
+            .filter((item) => item.pinned)
+            .map((item) => (
+              <button
+                key={item.id}
+                className="icon"
+                aria-label={item.name}
+                title={item.name}
+                aria-current={bookmarks.active === item.id ? "page" : undefined}
+                onClick={() => bookmarks.launch(item.id)}
+              >
+                {item.icon ? <img width="18" height="18" alt="" src={item.icon} /> : <Globe />}
+              </button>
+            ))}
+        </div>
+      )}
       <div className="viewer-edits">
         <ViewerEdits />
       </div>

@@ -55,6 +55,9 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- Browser and Bookmarks share [native page setup](src/main/native-page.ts), including permission checks, popup activation and viewport sizing. Set the initial bounds before attaching the view to the window. Attaching a hidden view first left background controls outside its viewport. The [navigation test](tests/browser/navigation.spec.ts) fills and clicks an agent page before displaying it.
+- [Bookmarks](src/main/bookmarks.ts) use one persistent session per bookmark. Keep these views outside the shared Browser tab map and debugger relay. In the [desktop test](tests/browser/bookmarks.spec.ts), check the same site in two bookmarks, reload the profile and verify that the cached icon appears without a site request. A scripted navigation without user activation can skip its history entry. Exercise Back after activating the link as a user. Check the icon after a redirect and the live origin after an unusually long navigation. Comparing with the saved hostname dropped redirected icons, and reusing the external link length limit could mislabel the current site.
+
 - Opening Settings once read every conversation in today's backup. Reuse a successful daily review only while the same file appears unchanged. File metadata can miss edits. Keep startup, hourly checks, manual review and restore independent of this shortcut. The [backup IPC tests](tests/backup-ipc.test.ts) count helper calls, replace a file during review and check that a damaged restore leaves no partial profile.
 
 - [Editor actions](src/main/editors.ts) use a project path resolved by the server. Pass the line number and path as one argument to an installed editor. The [file actions test](../../e2e/conversations/file-actions.spec.ts) keeps the test profile outside the project so it exercises the real path checks.

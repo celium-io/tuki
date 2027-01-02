@@ -255,20 +255,10 @@
 }
 .phone-model-name {
   display: flex;
+  gap: 3px;
   min-width: 0;
   justify-content: flex-end;
   align-items: center;
-}
-.phone-model :is(.model-access, .model-access-warning) {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  font-size: 12px;
-}
-.model-access {
-  color: var(--muted);
 }
 .phone .ws-row,
 .phone .ws-action {

@@ -657,29 +657,6 @@ button.attachment:hover {
   padding: 12px;
   overflow: visible;
 }
-.approval-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  flex: 0 1 auto;
-  font-size: 12px;
-  color: var(--muted);
-}
-.compose-tools .approval-mode {
-  color: var(--muted);
-}
-.approval-mode svg {
-  flex: none;
-}
-.approval-mode span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.compose-tools .approval-mode.full-access {
-  color: var(--orange);
-}
 .quota-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1732,13 +1709,22 @@ details.queued pre {
   color: var(--fg);
   font-size: 13px;
   font-weight: 550;
+}
+.prefs .text-action.provider {
   border-radius: 9px;
   background: var(--raised);
   border: 1px solid var(--panel-line);
 }
-.text-action.provider:hover:enabled,
-.text-action.provider[data-state="open"] {
+.prefs .text-action.provider:hover:enabled,
+.prefs .text-action.provider[data-state="open"] {
   background: var(--line);
+}
+.text-action[data-model-trigger]:hover:enabled {
+  background: transparent;
+  color: color-mix(in srgb, var(--accent) 30%, var(--fg));
+}
+[data-model-trigger]:focus-visible {
+  outline: 2px solid var(--accent);
 }
 .provider .model-chevron {
   width: 14px;
@@ -1752,18 +1738,11 @@ details.queued pre {
     transition: transform 150ms ease;
   }
 }
-.compose-tools .provider .agent-icon,
-.model-picker .agent-icon {
+.model-picker .agent-icon,
+[data-model-trigger] .agent-icon,
+.phone-model-name .agent-icon {
   width: 13px;
   height: 13px;
-}
-.model-next {
-  font-size: 11px;
-  color: color-mix(in srgb, var(--accent) 70%, var(--fg));
-}
-.model-access-warning {
-  flex: none;
-  color: var(--orange);
 }
 .model-effort {
   display: inline-flex;
@@ -1780,13 +1759,11 @@ details.queued pre {
   max-width: 55%;
   overflow: hidden;
 }
-.model-effort .effort-bars,
 .model-options .effort-bars {
   width: 14px;
   height: 14px;
   color: inherit;
 }
-.model-effort .effort-bars,
 .model-options [aria-pressed="true"] .effort-bars,
 .model-picker .model-check {
   color: color-mix(in srgb, var(--accent) 75%, var(--fg));
@@ -1796,9 +1773,6 @@ details.queued pre {
     padding-inline: 4px;
     gap: 3px;
     font-size: 12px;
-  }
-  .model-effort .effort-bars {
-    display: none;
   }
 }
 .model-label {

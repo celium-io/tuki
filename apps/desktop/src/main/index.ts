@@ -33,6 +33,8 @@ import { agentReviewer } from "./agent-review";
 import { installed, setAutomatic } from "./registry";
 
 import { recoverRenderer } from "./renderer-recovery";
+import { pageShortcuts } from "./native-page";
+import { installBookmarks } from "./bookmarks";
 import { installBrowserHost } from "./browser-host";
 import { configureProfile, devUrl, runtime, startServer, takeContextReview } from "./server";
 import { ProfileError } from "./launcher";
@@ -213,7 +215,9 @@ async function main() {
     win.on("close", () => placement.remember?.(win));
     const host = win.webContents;
     host.setWindowOpenHandler(() => ({ action: "deny" }));
-    const tabs = installBrowserHost(win);
+    const shortcuts = pageShortcuts(host);
+    const tabs = installBrowserHost(win, shortcuts);
+    installBookmarks(win, shortcuts);
     browser = tabs;
     if (server.native) tabs.connect(server.hostUrl);
     win.once("closed", () => {

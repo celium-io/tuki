@@ -12,6 +12,7 @@ import { focusPrompt } from "./focusPrompt";
 
 export type Page = "settings" | "usage" | SettingsPage;
 
+const bookmarkView = { id: "bookmarks", title: "Bookmarks" } as const;
 const activityView = { id: "activity", title: "Project activity" } as const;
 export function useNavigation(selected: string, manageHost: boolean) {
   const host = useHost();
@@ -31,7 +32,7 @@ export function useNavigation(selected: string, manageHost: boolean) {
     else proceed();
   }, []);
   const features = useEnabledFeatures();
-  const [destination, setView] = useState<WorkspaceView | WorkflowGate>();
+  const [destination, setView] = useState<WorkspaceView | WorkflowGate | "bookmarks">();
   const gate = typeof destination === "object" ? destination : undefined;
   const requestedView = typeof destination === "object" ? "workflows" : destination;
   const openWorkflow = useChats((s) => s.openWorkflow);
@@ -39,7 +40,9 @@ export function useNavigation(selected: string, manageHost: boolean) {
   const view =
     activity === selected && manageHost
       ? activityView
-      : features.find(({ id }) => id === requestedView);
+      : requestedView === "bookmarks" && host.platform?.bookmarks
+        ? bookmarkView
+        : features.find(({ id }) => id === requestedView);
   const heading = useRef<HTMLHeadingElement>(null);
   const [showProjects, setShowProjects] = useState(false);
   const showChat = useCallback(() => {
@@ -65,9 +68,10 @@ export function useNavigation(selected: string, manageHost: boolean) {
     return () => window.removeEventListener("tuki:notification", click);
   }, [host, selectThread, showChat, setPage]);
   const navigate = useCallback(
-    (target: Page | WorkspaceView) => {
+    (target: Page | WorkspaceView | "bookmarks") => {
       setShowProjects(false);
       if (
+        target === "bookmarks" ||
         target === "home" ||
         target === "contexts" ||
         target === "workflows" ||

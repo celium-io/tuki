@@ -41,6 +41,7 @@ export type HostWarning =
   | { kind: "web"; message: string; retrying?: boolean };
 
 export interface Native {
+  bookmarks?: import("./bookmarks").BookmarkHost;
   zoom?: import("./platform").Platform["zoom"];
   runningWork?(running: boolean): void;
   updates?: import("./platform").Platform["updates"];

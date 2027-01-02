@@ -1,11 +1,18 @@
-import { defaults, readBindings, shortcutIndex } from "@tuki/client/shared/keys";
+import {
+  hideOnHostExit,
+  nativePage,
+  pageBounds,
+  pageSlot,
+  restrictSession,
+  type PageShortcuts,
+} from "./native-page";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { websiteDialogs } from "./browser-dialogs";
 import { mainFrameHandler } from "./main-frame";
-import { session, WebContentsView, type BrowserWindow } from "electron";
+import { session, type WebContentsView, type BrowserWindow } from "electron";
 import { z } from "zod";
-import { browserShortcut, macMenuKey, webUrl } from "@tuki/client/shared/browser";
+import { webUrl } from "@tuki/client/shared/browser";
 
 /**
  * Hosts the server's browser tabs as native views so the desktop app shows them
@@ -54,15 +61,7 @@ const createTab = z.object({
   context: z.string().max(200),
   html: z.string().max(2_097_152).nullish(),
 });
-const bounds = z
-  .object({
-    zoom: z.number().min(0.25).max(2),
-    x: z.number().finite(),
-    y: z.number().finite(),
-    width: z.number().positive(),
-    height: z.number().positive(),
-  })
-  .nullable();
+const bounds = pageSlot.extend({ zoom: z.number().min(0.25).max(2) }).nullable();
 
 interface Tab {
   view: WebContentsView;
@@ -75,27 +74,13 @@ interface Tab {
 
 function privateSession(blocked?: (source: Electron.WebContents) => void) {
   const partition = session.fromPartition(randomUUID(), { cache: false });
-  partition.setPermissionCheckHandler(() => false);
-  partition.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
-  partition.setDevicePermissionHandler(() => false);
-  partition.setDisplayMediaRequestHandler((_request, reply) => reply(null));
-  partition.on("will-download", (event, _item, source) => {
-    event.preventDefault();
-    blocked?.(source);
-  });
+  restrictSession(partition, blocked);
   return partition;
 }
 
-export function installBrowserHost(win: BrowserWindow) {
+export function installBrowserHost(win: BrowserWindow, shortcuts: PageShortcuts) {
   const host = win.webContents;
   const nativeKey = randomUUID();
-  let bindings = defaults;
-  let workspaceShortcut = shortcutIndex(bindings);
-  host.ipc.on("tuki:bindings", (event, value: unknown) => {
-    if (event.senderFrame !== host.mainFrame) return;
-    bindings = readBindings(value);
-    workspaceShortcut = shortcutIndex(bindings);
-  });
   const handle = mainFrameHandler(host);
   handle("browser:native", () => nativeKey);
   const tabs = new Map<string, Tab>();
@@ -138,109 +123,76 @@ export function installBrowserHost(win: BrowserWindow) {
   ) {
     if (tabs.has(id)) throw new Error("This tab already exists.");
     const preview = kind === "html";
-    const webPreferences: Electron.WebPreferences = {
+    const view = nativePage(win, {
       session: preview ? offline : webSession(context),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      webviewTag: false,
-      webSecurity: true,
-      disableDialogs: true,
-      ...(!preview && { preload: join(__dirname, "../preload/browser-dialogs.js") }),
-    };
-    const view = new WebContentsView({
-      ...(child && { webContents: child }),
-      webPreferences,
+      child,
+      preload: preview ? undefined : join(__dirname, "../preload/browser-dialogs.js"),
+      gesture() {
+        if (shown === id) emit("Tuki.gesture", {}, id);
+      },
+      canOpen: () => !preview && tabs.size < 24,
+      open(webContents, url) {
+        const childId = randomUUID();
+        const guest = create({ tabId: childId, context, kind: "web" }, webContents);
+        guest.once("did-stop-loading", () => {
+          const tab = tabs.get(childId);
+          if (tab) tab.popupLoaded = true;
+        });
+        if (context === "personal") {
+          // The first response can arrive before the debugger is attached.
+          // Handle only this popup navigation until Fetch takes over.
+          const tab = tabs.get(childId)!;
+          const login = (
+            event: Electron.Event,
+            details: Electron.AuthenticationResponseDetails,
+            auth: Electron.AuthInfo,
+            callback: (user?: string, secret?: string) => void,
+          ) => {
+            if (
+              !details.isRequestForNavigation ||
+              details.url !== url ||
+              auth.isProxy ||
+              auth.scheme !== "basic" ||
+              tab.popupLogin
+            )
+              return;
+            event.preventDefault();
+            const request = randomUUID();
+            const start = () => emit("Tuki.popupLogin", { url, request }, childId);
+            const reply = (user?: string, secret?: string) => {
+              if (tab.popupLogin?.id !== request) return;
+              tab.popupLogin = undefined;
+              clearTimeout(timeout);
+              if (!guest.isDestroyed()) callback(user, secret);
+            };
+            const timeout = setTimeout(reply, 65000);
+            tab.popupLogin = { id: request, start, reply };
+            if (tab.popupReady) start();
+          };
+          guest.on("login", login);
+          guest.once("did-navigate", () => {
+            guest.off("login", login);
+            tab.popupLogin?.reply();
+          });
+          guest.once("destroyed", () => tab.popupLogin?.reply());
+        }
+        setImmediate(() => {
+          if (guest.isDestroyed()) return;
+          // A page target shares its ID with its main frame. The server can't ask
+          // the page, because Chromium holds that reply until the site responds.
+          const frameId = guest.getOrCreateDevToolsTargetId();
+          emit("Tuki.popup", { tabId: id, childId, frameId, url });
+        });
+        return guest;
+      },
     });
     const contents = view.webContents;
     const tab: Tab = { view, html: preview ? (html ?? "") : undefined };
     if (!preview)
       tab.dialogs = websiteDialogs(contents, (params) => emit("Tuki.dialog", params, id));
     tabs.set(id, tab);
-    view.setVisible(false);
-    // Agents can capture a tab before the panel has ever laid it out.
-    view.setBounds({ x: 0, y: 0, width: 960, height: 640 });
-    win.contentView.addChildView(view);
     if (preview) contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
 
-    let activation = 0;
-    contents.on("did-navigate", () => {
-      activation = 0;
-    });
-    function activate() {
-      activation = Date.now();
-      if (shown === id) emit("Tuki.gesture", {}, id);
-    }
-    contents.on("before-mouse-event", (_event, input) => {
-      if (input.type === "mouseDown") activate();
-    });
-    contents.setWindowOpenHandler(({ url, postBody }) => {
-      if (preview || postBody || !webUrl(url) || tabs.size >= 24 || Date.now() - activation > 1500)
-        return { action: "deny" };
-      activation = 0;
-      return {
-        action: "allow",
-        outlivesOpener: true,
-        overrideBrowserWindowOptions: { webPreferences },
-        createWindow: (options) => {
-          const childId = randomUUID();
-          const { webContents } = options as Electron.BrowserWindowConstructorOptions & {
-            webContents: Electron.WebContents;
-          };
-          const guest = create({ tabId: childId, context, kind: "web" }, webContents);
-          guest.once("did-stop-loading", () => {
-            const tab = tabs.get(childId);
-            if (tab) tab.popupLoaded = true;
-          });
-          if (context === "personal") {
-            // The first response can arrive before the debugger is attached.
-            // Handle only this popup navigation until Fetch takes over.
-            const tab = tabs.get(childId)!;
-            const login = (
-              event: Electron.Event,
-              details: Electron.AuthenticationResponseDetails,
-              auth: Electron.AuthInfo,
-              callback: (user?: string, secret?: string) => void,
-            ) => {
-              if (
-                !details.isRequestForNavigation ||
-                details.url !== url ||
-                auth.isProxy ||
-                auth.scheme !== "basic" ||
-                tab.popupLogin
-              )
-                return;
-              event.preventDefault();
-              const request = randomUUID();
-              const start = () => emit("Tuki.popupLogin", { url, request }, childId);
-              const reply = (user?: string, secret?: string) => {
-                if (tab.popupLogin?.id !== request) return;
-                tab.popupLogin = undefined;
-                clearTimeout(timeout);
-                if (!guest.isDestroyed()) callback(user, secret);
-              };
-              const timeout = setTimeout(reply, 65000);
-              tab.popupLogin = { id: request, start, reply };
-              if (tab.popupReady) start();
-            };
-            guest.on("login", login);
-            guest.once("did-navigate", () => {
-              guest.off("login", login);
-              tab.popupLogin?.reply();
-            });
-            guest.once("destroyed", () => tab.popupLogin?.reply());
-          }
-          setImmediate(() => {
-            if (guest.isDestroyed()) return;
-            // A page target shares its ID with its main frame. The server can't ask
-            // the page, because Chromium holds that reply until the site responds.
-            const frameId = guest.getOrCreateDevToolsTargetId();
-            emit("Tuki.popup", { tabId: id, childId, frameId, url });
-          });
-          return guest;
-        },
-      };
-    });
     contents.on("will-frame-navigate", (event) => {
       if (preview ? !event.url.startsWith(PREVIEW_SCHEME + "://" + id) : !webUrl(event.url))
         event.preventDefault();
@@ -249,29 +201,19 @@ export function installBrowserHost(win: BrowserWindow) {
       if (preview || !webUrl(event.url)) event.preventDefault();
     });
     contents.on("before-input-event", (event, input) => {
-      if (input.type !== "keyDown" || input.isComposing) return;
-      const { key, code, meta: metaKey, control: ctrlKey, alt: altKey, shift: shiftKey } = input;
-      if (macMenuKey({ key, code, metaKey, ctrlKey, altKey, shiftKey })) return;
-      const workspace = workspaceShortcut(code, ctrlKey || metaKey, altKey, shiftKey);
-      const action = browserShortcut(
-        input.code,
-        input.control || input.meta,
-        input.alt,
-        input.shift,
-        workspace,
-      );
+      const match = shortcuts(input);
+      if (!match) return;
+      const { workspace, action } = match;
       if (input.isAutoRepeat) {
         // The Mac menu acts on a held key unless the panel claims it.
         if (action || workspace) event.preventDefault();
         return;
       }
-      if (input.key === "Enter" || input.key === " ") activate();
       if (shown !== id) return;
       if (!action) {
         if (!workspace) return;
         event.preventDefault();
-        host.focus();
-        host.send("tuki:workspace:shortcut", workspace, code, bindings[workspace]);
+        match.forward();
         return;
       }
       event.preventDefault();
@@ -398,16 +340,9 @@ export function installBrowserHost(win: BrowserWindow) {
       hide(tabId);
       return;
     }
-    const scale = host.getZoomFactor();
-    const { width, height } = win.getContentBounds();
-    // Fit uses the rounded panel width. Rounding a half-pixel left edge up
-    // as well would push the tab past the window and clip a pixel off it.
-    const slotWidth = Math.round(slot.width * scale);
-    const x = Math.max(0, Math.round((slot.x + slot.width) * scale) - slotWidth);
-    const y = Math.max(0, Math.round(slot.y * scale));
-    const w = Math.min(width - x, slotWidth);
-    const h = Math.min(height - y, Math.round(slot.height * scale));
-    if (w < 1 || h < 1) return hide(tabId);
+    const rect = pageBounds(win, slot);
+    if (!rect) return hide(tabId);
+    const { width: w, height: h } = rect;
     const previous = tab.view.getBounds();
     const resize =
       shown !== tabId ||
@@ -416,7 +351,7 @@ export function installBrowserHost(win: BrowserWindow) {
       (slot.zoom !== 1 && h !== previous.height);
     shownZoom = slot.zoom;
     if (shown !== tabId) emit("Tuki.visibility", { visible: true }, tabId);
-    tab.view.setBounds({ x, y, width: w, height: h });
+    tab.view.setBounds(rect);
     tab.view.setVisible(true);
     shown = tabId;
     if (!resize) return;
@@ -432,11 +367,8 @@ export function installBrowserHost(win: BrowserWindow) {
       dontSetVisibleSize: true,
     });
   });
-  host.on("render-process-gone", () => {
+  hideOnHostExit(host, () => {
     if (shown) hide(shown);
-  });
-  host.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
-    if (isMainFrame && !isSameDocument && shown) hide(shown);
   });
 
   return {

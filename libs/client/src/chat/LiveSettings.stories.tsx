@@ -60,40 +60,34 @@ export const LiveSettings = meta.story({
     const picker = within(
       await within(document.body).findByRole("dialog", { name: "Select model" }),
     );
-    const approvals = { name: "Approvals" };
+    const approvals = { name: "Access" };
     const responses = { name: "Speed" };
-    await expect(picker.getByRole("button", { name: "Plan" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    await expect(picker.getByRole("combobox", approvals)).toHaveValue("plan");
     await expect(picker.getByRole("button", { name: "Standard" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     useChats.setState({ chats: { demo: { ...chat, status: "working" } } });
-    await waitFor(() => expect(picker.queryByRole("group", approvals)).toBeNull());
+    await waitFor(() => expect(picker.queryByRole("combobox", approvals)).toBeNull());
     await expect(picker.queryByRole("group", responses)).toBeNull();
     await expect(settings).toBeEnabled();
     useChats.setState({ chats: { demo: chat } });
-    const mode = within(await picker.findByRole("group", approvals));
+    const mode = await picker.findByRole("combobox", approvals);
     const fast = within(picker.getByRole("group", responses));
     const page = within(document.body);
-    await userEvent.click(mode.getByRole("button", { name: "Project review" }));
+    await userEvent.selectOptions(mode, "custom-review");
     await expect(await page.findByRole("dialog", { name: "Change approvals?" })).toHaveTextContent(
       "custom-review",
     );
     await userEvent.click(page.getByRole("button", { name: "Cancel" }));
     await expect(request).not.toHaveBeenCalled();
-    await expect(mode.getByRole("button", { name: "Plan" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await userEvent.click(mode.getByRole("button", { name: "Project review" }));
+    await expect(picker.getByRole("combobox", approvals)).toHaveValue("plan");
+    await userEvent.selectOptions(mode, "custom-review");
     await userEvent.click(await page.findByRole("button", { name: "Change approvals" }));
     await expect(request).toHaveBeenLastCalledWith(
       threadCommand({ type: "confirmApproval", value: "custom-review", revision: "live-revision" }),
     );
-    await userEvent.click(mode.getByRole("button", { name: "Manual" }));
+    await userEvent.selectOptions(mode, "default");
     await expect(request).toHaveBeenLastCalledWith(
       threadCommand({ type: "setOption", configId: "mode", value: "default" }),
     );
@@ -101,7 +95,7 @@ export const LiveSettings = meta.story({
     await expect(request).toHaveBeenLastCalledWith(
       threadCommand({ type: "setOption", configId: "fast", value: "true" }),
     );
-    await userEvent.click(mode.getByRole("button", { name: "Full access" }));
+    await userEvent.selectOptions(mode, "bypassPermissions");
     await expect(await page.findByRole("dialog", { name: "Allow full access?" })).toHaveTextContent(
       "this session",
     );
