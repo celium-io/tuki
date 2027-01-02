@@ -62,9 +62,9 @@ export async function checkWorkspace(img: Locator, expected: string, built: bool
   assert.equal(await img.getAttribute("fetchpriority"), "high");
   if (built) assert.ok(src.endsWith(".webp"), src);
   const reserved = await img.evaluate((el: HTMLImageElement) => {
-    const source = el.parentElement?.querySelector("source");
-    if (!source) return false;
-    const active = matchMedia(source.media).matches ? source : el;
+    const sources = el.parentElement?.querySelectorAll("source");
+    if (!sources?.length) return false;
+    const active = [...sources].find((source) => matchMedia(source.media).matches) ?? el;
     return (
       Number(active.getAttribute("width")) === el.naturalWidth &&
       Number(active.getAttribute("height")) === el.naturalHeight
@@ -119,6 +119,7 @@ async function serveBuilt(site: "docs" | "website") {
     ".css": "text/css",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".gif": "image/gif",
     ".json": "application/json",
     ".wasm": "application/wasm",
     ".xml": "application/xml",

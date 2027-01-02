@@ -75,6 +75,10 @@ async function checkWebsite(browser: Browser, origin: string) {
     assert.deepEqual(joined, [], "Keep a space around each link");
     const social = await page.locator('meta[property="og:image"]').getAttribute("content");
     assert.match(social ?? "", /^https:\/\/tuki\.run\/_astro\/social\..+\.png$/);
+    const subtitle =
+      "Tuki brings your coding harnesses into one unified agentic development environment. Instead of being the bottleneck, you maximize the potential of your AI agents.";
+    assert.equal(await page.locator(".intro").innerText(), subtitle);
+    assert.equal(await page.locator('meta[name="description"]').getAttribute("content"), subtitle);
     const img = page.locator("main picture img");
     const alt = (await img.getAttribute("alt")) ?? "";
     assert.match(alt, /Four pinned bookmarks/);
@@ -82,7 +86,7 @@ async function checkWebsite(browser: Browser, origin: string) {
     await checkWorkspace(img, "/apex.", true);
     assert.equal(
       await img.evaluate((el: HTMLImageElement) => el.naturalWidth),
-      width < 640 ? 515 : 1030,
+      width < 640 ? 618 : 1160,
     );
     if (width === 1440) {
       const chart = page.frameLocator(".workspace iframe");
@@ -112,13 +116,29 @@ async function checkWebsite(browser: Browser, origin: string) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await other.click();
     await page.getByRole("heading", { name: "Download Tuki", exact: true }).waitFor();
-    assert.equal(await page.locator(".switch svg:visible").count(), 3);
-    for (const radio of await page.getByRole("radio").all()) {
-      await radio.check();
-      for (const headless of [true, false]) {
-        await page.getByRole("checkbox").setChecked(headless);
-        assert.equal(await page.locator(".command:visible").count(), 1);
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await page.getByRole("radio").count(), 0);
+    assert.equal(await page.locator(".platform svg:visible").count(), 2);
+    await page.locator("#linux img").evaluate((el: HTMLImageElement) => el.decode());
+    assert.ok(await page.getByRole("link", { name: "Tux by Larry Ewing" }).isVisible());
+    for (const headless of [true, false]) {
+      await page.getByRole("checkbox").setChecked(headless);
+      assert.equal(await page.locator(".command:visible").count(), 3);
+      assert.equal(await page.locator(".package .primary:visible").count(), 3);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (width === 1440) {
+        const heights = await page
+          .locator(".files a:visible")
+          .evaluateAll((links) => links.map((link) => link.getBoundingClientRect().height));
+        assert.ok(
+          Math.max(...heights) - Math.min(...heights) < 4,
+          "Keep the download buttons on one line",
+        );
+        assert.ok(
+          await page
+            .locator(".package")
+            .last()
+            .evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+        );
       }
     }
     await page.goto(origin);
@@ -141,6 +161,32 @@ async function checkWebsite(browser: Browser, origin: string) {
   await page.emulateMedia({ colorScheme: "light" });
   assert.equal(await background(), light);
   await page.close();
+  const retina = await browser.newPage({ deviceScaleFactor: 2 });
+  for (const [width, expected] of [
+    [390, 1030],
+    [1440, 2060],
+  ] as const) {
+    await retina.setViewportSize({ width, height: 940 });
+    await retina.goto(origin);
+    const image = retina.locator("picture img");
+    await checkWorkspace(image, "/apex.", true);
+    assert.equal(await image.evaluate((el: HTMLImageElement) => el.naturalWidth), expected);
+    if (width === 1440) {
+      const frame = retina.locator(".workspace iframe");
+      await frame.waitFor();
+      const box = await image.boundingBox();
+      const chart = await frame.boundingBox();
+      assert.ok(box && chart);
+      const scale = box.width / 1030;
+      assert.deepEqual(
+        [chart.x - box.x, chart.y - box.y, chart.width, chart.height].map((value) =>
+          Math.round(value / scale),
+        ),
+        [277, 222, 726, 380],
+      );
+    }
+  }
+  await retina.close();
   const license = await fetch(origin + "/fonts/schibsted-grotesk-OFL.txt");
   assert.match(await license.text(), /SIL OPEN FONT LICENSE/i, "Publish the font’s license");
   await checkDownloads(browser, origin);
@@ -208,17 +254,16 @@ async function checkDownloads(browser: Browser, origin: string) {
     const target = page.waitForRequest(releases + "/download/**");
     if (file === deb) {
       await primary.click();
-      await page.getByRole("radio", { name: "Linux" }).check();
       await page.getByRole("link", { name: /\.deb/ }).click();
     } else await primary.click();
     assert.equal((await target).url(), releases + "/download/v" + version + "/" + file);
     assert.equal(requests, 1);
     if (file !== deb) await page.getByRole("link", { name: "Other platforms" }).click();
-    await page.locator(".command button:visible").waitFor();
-    assert.ok(
-      await page.getByRole("radio", { name: file === deb ? "Linux" : platform }).isChecked(),
-      platform,
-    );
+    await page.locator(".command button:visible").first().waitFor();
+    const rows = await page.locator(".package h2").allInnerTexts();
+    assert.equal(rows[0], file === deb ? "Windows" : platform);
+    assert.deepEqual(rows.sort(), ["Linux", "Windows", "macOS"]);
+    assert.equal(await page.locator(".detected").count(), file === deb ? 0 : 1);
     if (platform === "Windows") {
       await page.evaluate(
         () =>
@@ -233,12 +278,8 @@ async function checkDownloads(browser: Browser, origin: string) {
       for (const isCli of [false, true]) {
         await page.getByRole("checkbox").setChecked(isCli);
         for (const [i, id] of ["windows", "mac", "linux"].entries()) {
-          await page.locator("#" + id).check();
-          assert.equal(
-            await page.locator("[data-platform=deb]").isVisible(),
-            !isCli && id === "linux",
-          );
-          const row = page.locator("." + id);
+          assert.equal(await page.locator("[data-platform=deb]").isVisible(), !isCli);
+          const row = page.locator("#" + id);
           const download = page.waitForRequest(releases + "/download/**");
           await row.locator(".primary:visible").first().click();
           assert.equal(
@@ -256,7 +297,7 @@ async function checkDownloads(browser: Browser, origin: string) {
               : `curl -fsSL https://tuki.run/${script}.sh | sh`,
           );
           assert.match(
-            (await row.locator(".meta a").last().getAttribute("href")) ?? "",
+            (await row.locator(".script a").first().getAttribute("href")) ?? "",
             /\/blob\/(main|[0-9a-f]{40})\/apps\/website\/public\/install\.(ps1|sh)$/,
           );
           if (isCli)
@@ -277,10 +318,10 @@ async function checkDownloads(browser: Browser, origin: string) {
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", { value: undefined });
   });
-  await page.locator(".command button:visible").click();
+  await page.locator("#windows .command button:visible").click();
   assert.equal(
     await page.evaluate(() => window.getSelection()?.toString()),
-    await page.locator("code:visible").innerText(),
+    await page.locator("#windows code:visible").innerText(),
   );
   for (const reply of [
     { status: 403 },
@@ -290,8 +331,7 @@ async function checkDownloads(browser: Browser, origin: string) {
   ]) {
     await page.route(api, (route) => route.fulfill(reply));
     await page.goto(origin + "/downloads");
-    await page.locator("#windows").check();
-    await page.locator(".primary:visible").click();
+    await page.locator("#windows .primary:visible").click();
     assert.equal(
       await page.getByRole("status").first().getByRole("link").getAttribute("href"),
       releases,
@@ -300,7 +340,7 @@ async function checkDownloads(browser: Browser, origin: string) {
   }
   await page.route(api, (route) => route.fulfill({ json: [{ ...nightly, body: null }] }));
   await page.route(releases + "/download/**", (route) => route.fulfill({ status: 204 }));
-  await page.locator(".primary:visible").click();
+  await page.locator("#windows .primary:visible").click();
   await page
     .getByRole("status")
     .filter({ hasText: /earlier nightly/ })
@@ -310,11 +350,11 @@ async function checkDownloads(browser: Browser, origin: string) {
   await plain.goto(origin);
   assert.ok(await plain.locator("picture img").isVisible());
   await plain.locator(".primary").click();
-  await plain.getByRole("radio", { name: "macOS" }).check();
+  assert.equal(await plain.locator(".package:visible").count(), 3);
   await plain.getByRole("checkbox").check();
   assert.equal(await plain.locator("button:visible").count(), 0);
-  assert.equal(await plain.locator("code.cli:visible").innerText(), commands[4]);
-  assert.equal(await plain.locator(".primary:visible").getAttribute("href"), releases);
+  assert.equal(await plain.locator("#mac code.cli:visible").innerText(), commands[4]);
+  assert.equal(await plain.locator("#mac .primary:visible").getAttribute("href"), releases);
   await plain.close();
   for (const path of ["install.ps1", "install.sh", "headless.ps1", "headless.sh"]) {
     const response = await fetch(origin + "/" + path);

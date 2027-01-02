@@ -77,7 +77,9 @@ async function download(link: HTMLAnchorElement, platform: Platform | "deb") {
 
 const detected = detect();
 if (detected && !primary) {
-  document.querySelector<HTMLInputElement>("#" + detected)!.checked = true;
+  const row = document.getElementById(detected)!;
+  row.classList.add("detected");
+  row.parentElement!.prepend(row);
 }
 if (detected && primary) {
   primary.querySelector("span")!.textContent = "Download for " + platforms[detected].label;

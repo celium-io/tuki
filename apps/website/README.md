@@ -40,7 +40,11 @@ Keep the filenames in the [shell](public/install.sh) and [PowerShell](public/ins
 
 Use the short pipelines only for interactive installs. They execute remote code. An empty response can make a pipeline return success, so download and check the script separately in automation. Keep the shell installer inside one subshell so a truncated script cannot start an installation. Generate the headless endpoints from the same scripts and test the actual copied commands. Reserve new destinations when writing the files, since a second install can finish during the download. The preview check runs the copied commands against fixtures for both failures.
 
-Astro renders two WebP sizes from the same PNG. Check both sides of the 640 px breakpoint. Run `moon run website:performance --force` on an idle machine for browser checks and the three-run Lighthouse CI medians. See [setup, budgets and reports](../../DEVELOPMENT.md#site-performance).
+A 1030 px export stretched across the desktop looked blurry beside the live chart. Astro renders four WebP sizes from the same PNG. Keep the full 2060 px source available for high-density desktops. The [preview check](tests/preview.ts) verifies image selection, reserved dimensions and chart alignment. Check both sides of the 640 px breakpoint. Run `moon run website:performance --force` on an idle machine for browser checks and the three-run Lighthouse CI medians. See [setup, budgets and reports](../../DEVELOPMENT.md#site-performance).
+
+## Platform artwork
+
+The Windows and Mac illustrations are original device icons. The [Linux penguin](https://kernel.org/doc/Documentation/images/logo.gif) is Tux by Larry Ewing. Keep the [required credit](https://kernel.org/doc/Documentation/images/COPYING-logo) on the download page.
 
 ## Font
 

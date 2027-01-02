@@ -7,9 +7,11 @@ import lap from "../lap.html?raw";
 
 const docs = "https://docs.tuki.run";
 const source = "https://github.com/celium-io/tuki";
-const mobile = await getImage({ src: apex, width: 515, quality: 80, format: "webp" });
-const desktop = await getImage({ src: apex, width: 1030, quality: 88, format: "webp" });
-const description = "Tuki brings your coding harnesses into one open-source agentic development environment (ADE). Instead of being the bottleneck, you maximize the potential of your AI agents.";
+const workspace = (width: number, quality: number) => getImage({ src: apex, width, quality, format: "webp" });
+const [mobile, phoneHD, desktop, desktopHD] = await Promise.all([
+  workspace(618, 74), workspace(1030, 90), workspace(1160, 89), workspace(apex.width, 94),
+]);
+const description = "Tuki brings your coding harnesses into one unified agentic development environment. Instead of being the bottleneck, you maximize the potential of your AI agents.";
 const features = [
   ["Multiple agents", "Run agents in parallel or hand a thread to another harness with the conversation intact.", "handoffs", "M3 7h6l4 10h8m-4-4 4 4-4 4M3 17h5m5-10h8m-4-4 4 4-4 4"],
   ["Projects & threads", "Group threads by project. Delegate a subthread, snooze it until later or settle it when you’re done.", "organize-threads", "M4 4h6v5H4zM7 9v10h6M7 13h6m1-2h6v4h-6zm0 6h6v4h-6z"],
@@ -38,8 +40,10 @@ const features = [
     <figure>
       <div class="workspace">
         <picture>
-          <source media="(max-width: 639px)" srcset={mobile.src} width="515" height="365" />
-          <img src={desktop.src} width="1030" height="730" fetchpriority="high" alt="Apex Lab in Tuki. Four pinned bookmarks sit above the projects. Three nested agent threads run both setups, compare telemetry and check tire wear. Setup B gains 18 km/h at Turn 7." />
+          <source media="(max-width: 639px) and (min-resolution: 2dppx)" srcset={phoneHD.src} width="1030" height="730" />
+          <source media="(max-width: 639px)" srcset={mobile.src} width="618" height="438" />
+          <source media="(min-resolution: 1.1dppx)" srcset={desktopHD.src} width={apex.width} height={apex.height} />
+          <img src={desktop.src} width={desktop.attributes.width} height={desktop.attributes.height} fetchpriority="high" alt="Apex Lab in Tuki. Four pinned bookmarks sit above the projects. Three nested agent threads run both setups, compare telemetry and check tire wear. Setup B gains 18 km/h at Turn 7." />
         </picture>
         <template>
           <iframe title="Compare lap speeds at Kestrel Circuit" sandbox="allow-scripts" srcdoc={lap}></iframe>
