@@ -6,7 +6,7 @@ import { startPhoneHost } from "@tuki/testing/phone-host";
 
 useServer();
 
-test("a phone sees organization across reconnect without receiving edit authority", async (t) => {
+test("a phone sees organization across reconnect without gaining snooze authority", async (t) => {
   const { desktop, phone, url, device, stop } = await startPhoneHost();
   t.after(stop);
   const id = desktop.views[0].selected;
@@ -29,13 +29,13 @@ test("a phone sees organization across reconnect without receiving edit authorit
   const saved = reopened.views[0].threads[id]!;
   assert.equal(saved.pinned, true);
   assert.deepEqual(saved.organization, state);
-  assert.equal(saved.organizationRevision, undefined);
+  assert.equal(saved.organizationRevision, await snapshot());
   const latest = () => phone.views.findLast((v) => v.threads?.[id])?.threads?.[id];
   await t.waitFor(() => assert.deepEqual(latest()?.organization, state));
   assert.equal(latest()?.pinned, true);
-  assert.equal(latest()?.organizationRevision, undefined);
+  assert.equal(latest()?.organizationRevision, saved.organizationRevision);
   await assert.rejects(
-    phone.request({ type: "threadImpact", threadId: id, settle: true }),
+    phone.request({ type: "threadImpact", threadId: id, archive: true }),
     /unavailable on a paired phone/,
   );
   const projectId = desktop.views[0].projectFolders.find((f) => f.primary && f.id)!.id!;
@@ -70,7 +70,22 @@ test("a phone sees organization across reconnect without receiving edit authorit
   await assert.rejects(mobile({ type: "pin", pinned: false }), /unavailable on a paired phone/);
   await assert.rejects(
     mobile({ type: "setOrganization", revision, state: { type: "active" } }),
-    /unavailable on a paired phone/,
+    /paired phone/,
+  );
+  await assert.rejects(mobile({ type: "setOrganization", revision, state }), /unavailable/);
+  const review = await phone.request({
+    type: "threadImpact",
+    threadId: id,
+    settle: true,
+  });
+  await assert.rejects(
+    mobile({
+      type: "setOrganization",
+      revision,
+      state: { type: "settled" },
+      review: review.settlement!.revision,
+    }),
+    /paired phone/,
   );
   assert.equal(await snapshot(), revision);
   await owner({
@@ -85,4 +100,105 @@ test("a phone sees organization across reconnect without receiving edit authorit
   });
   await t.waitFor(() => assert.equal(latest()?.organization, undefined));
   assert.equal(latest()?.pinned, true);
+});
+
+test("a companion can settle reviewed work, undo its own action and reopen without snooze access", async (t) => {
+  const { desktop, phone, stop } = await startPhoneHost();
+  t.after(stop);
+  const id = desktop.views[0].selected;
+  const act = thread(phone, id).act;
+  const owner = thread(desktop, id).act;
+  const latest = () => phone.views.findLast((v) => v.threads?.[id])!.threads![id]!;
+  await owner({ type: "setDraft", draft: "Keep this note" });
+  await t.waitFor(() => assert.equal(latest().draft, "Keep this note"));
+  const inspect = async () =>
+    (await phone.request({ type: "threadImpact", threadId: id, settle: true })).settlement!;
+  const first = await inspect();
+  assert.equal(first.needsReview, false);
+  const revision = latest().organizationRevision!;
+  const action = {
+    type: "setOrganization",
+    revision,
+    state: { type: "settled" },
+    undoId: crypto.randomUUID(),
+  } as const;
+  await assert.rejects(act(action), /unavailable/);
+  await owner({ type: "setDraft", draft: "New note" });
+  await assert.rejects(act({ ...action, review: first.revision }), /changed/i);
+  const review = (await inspect()).revision;
+  await act({ ...action, review });
+  await t.waitFor(() => assert.equal(latest().organization?.type, "settled"));
+  const settled = latest().organizationRevision!;
+  const undo = { type: "undoThreadAction", undoId: action.undoId } as const;
+  await assert.rejects(owner(undo), /no longer available/);
+  await act(undo);
+  await t.waitFor(() => assert.equal(latest().organization, undefined));
+  await act({
+    ...action,
+    revision: latest().organizationRevision!,
+    review: (await inspect()).revision,
+  });
+  await t.waitFor(() => assert.equal(latest().organization?.type, "settled"));
+  await assert.rejects(
+    act({
+      type: "setOrganization",
+      revision: settled,
+      state: { type: "active" },
+    }),
+    /changed/i,
+  );
+  await act({
+    type: "setOrganization",
+    revision: latest().organizationRevision!,
+    state: { type: "active" },
+  });
+  await t.waitFor(() => assert.equal(latest().organization, undefined));
+  const fresh = await connect(id);
+  t.after(() => fresh.close());
+  assert.equal(fresh.views[0].threads[id]!.draft, "New note");
+  assert.equal(fresh.views[0].threads[id]!.organization, undefined);
+});
+
+test("settlement checks unfinished work without exposing host evidence to phones", async (t) => {
+  const { desktop, phone, stop } = await startPhoneHost();
+  t.after(stop);
+  const threadId = desktop.views[0].selected;
+  const scope = { threadId, root: desktop.views[0].threads[threadId]!.workspace };
+  await thread(desktop, threadId).act({ type: "setDraft", draft: "Review changes" });
+  const create = async (title: string) =>
+    desktop.request({
+      type: "editWork",
+      ...scope,
+      ownerId: threadId,
+      revision: (await desktop.request({ type: "taskGraph", ...scope })).revision,
+      edit: { action: "create", title },
+    });
+  await create("Private work item");
+  const cmd = { type: "threadImpact", threadId, settle: true } as const;
+  const local = await desktop.request(cmd);
+  assert.ok(local.settlement?.tasks.some((task) => task.title === "Private work item"));
+  const impact = await phone.request(cmd);
+  assert.equal(impact.tasks + impact.unfinished + impact.remoteTasks, 0);
+  const review = impact.settlement!;
+  assert.ok(review.needsReview && review.unknown);
+  assert.deepEqual(review.tasks, []);
+  assert.deepEqual(review.repositories, []);
+  assert.deepEqual(review.pulls, []);
+  assert.doesNotMatch(JSON.stringify(impact), /Private work item/);
+  const act = thread(phone, threadId).act;
+  const action = {
+    type: "setOrganization",
+    state: { type: "settled" },
+    revision: phone.views.findLast((v) => v.threads?.[threadId])!.threads![threadId]!
+      .organizationRevision!,
+  } as const;
+  await create("New task");
+  await assert.rejects(act({ ...action, review: review.revision }), /changed/i);
+  await act({ ...action, review: (await phone.request(cmd)).settlement!.revision });
+  await t.waitFor(() =>
+    assert.equal(
+      desktop.views.findLast((v) => v.threads?.[threadId])!.threads![threadId]!.organization?.type,
+      "settled",
+    ),
+  );
 });

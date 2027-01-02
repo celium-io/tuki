@@ -1,3 +1,6 @@
+import { ThreadViews, type ThreadView } from "../app/ThreadViews";
+import { ThreadDialog, ThreadUndo } from "../app/ThreadDialog";
+import { SwipeSettle } from "./SwipeSettle";
 import { projectActivity } from "../model/activity";
 import { DeviceNotifications } from "../preferences/DeviceNotifications";
 import { conversationTitle, sideChatLabels } from "../model/chatLabels";
@@ -372,8 +375,15 @@ function PhoneWorkspace({
   browser = false,
 }: Omit<PhoneProps, "forget"> & { disconnect: ReturnType<typeof useDisconnect> }) {
   const host = useHost();
-  const { cancelHistoryAction, dismissError, onNavigate, withHistory, setUnread } =
-    useChatActions();
+  const {
+    cancelHistoryAction,
+    dismissError,
+    onNavigate,
+    withHistory,
+    setUnread,
+    setOrganization,
+    newScratch,
+  } = useChatActions();
   useAppearance();
   useButtonTooltips();
   const profiler = usePreferences((s) => s.labThreadProfiler);
@@ -399,6 +409,7 @@ function PhoneWorkspace({
   const visits = useThreadVisits(screen === "chat", openChat);
   const home = usePreferences((s) => s.labHome);
   if ((!profiler && screen === "timeline") || (!home && screen === "home")) setScreen("chat");
+  const [settling, setSettling] = useState<Thread>();
   const [finding, find] = useState(false);
   const [jump, setJump] = useState<TranscriptJump>();
   const clearJump = useCallback(() => setJump(undefined), []);
@@ -503,6 +514,19 @@ function PhoneWorkspace({
           )}
           <strong dir="auto">{labels[screen]}</strong>
         </div>
+        {screen === "threads" && (
+          <>
+            {home && (
+              <button className="icon" aria-label="Home" onClick={openHome}>
+                <House />
+              </button>
+            )}
+            <MarkAllRead />
+            <button className="icon" aria-label="New thread" onClick={() => newScratch()}>
+              <Plus />
+            </button>
+          </>
+        )}
         {inChat && (
           <>
             {folder?.kind !== "scratch" && (
@@ -529,7 +553,24 @@ function PhoneWorkspace({
           </div>
         )}
       </div>
-      {showThreads && <ThreadList onHome={openHome} onChat={openChat} onJump={jumpToEntry} />}
+      {settling && (
+        <ThreadDialog
+          key={settling.id}
+          selection={{ type: "settle", thread: settling }}
+          close={() => setSettling(undefined)}
+        />
+      )}
+      {showThreads && (
+        <ThreadList
+          onHome={openHome}
+          split={split}
+          onChat={openChat}
+          onJump={jumpToEntry}
+          onSettle={setSettling}
+          pending={!!settling}
+        />
+      )}
+      {!showThreads && <ThreadUndo />}
       {screen === "home" && (
         <Suspense fallback={<p className="empty-hint">Opening Home…</p>}>
           <Home onChat={action("chat")} />
@@ -542,6 +583,32 @@ function PhoneWorkspace({
               {thread.unread ? "Mark as read" : "Mark as unread"}
             </button>
           )}
+          {!thread.sideChat &&
+            !thread.transient &&
+            !thread.archived &&
+            thread.organizationRevision &&
+            (thread.organization?.type === "settled" ? (
+              <button
+                disabled={disconnected}
+                onClick={() =>
+                  void setOrganization(thread, { type: "active" }).then(openChat, host.report)
+                }
+              >
+                Reopen
+              </button>
+            ) : (
+              !thread.organization && (
+                <button
+                  disabled={disconnected || thread.busy || thread.waiting || !!settling}
+                  onClick={() => {
+                    setSettling(thread);
+                    openChat();
+                  }}
+                >
+                  Settle
+                </button>
+              )
+            ))}
           {visits.previous && <button onClick={visits.previous}>Previous thread</button>}
           <button
             disabled={historyDisabled}
@@ -633,11 +700,17 @@ function PhoneWorkspace({
 const ThreadList = memo(function ThreadList({
   onChat,
   onHome,
+  split,
+  onSettle,
+  pending,
   onJump,
 }: {
   onJump: (target: TranscriptJump) => void;
   onChat: () => void;
   onHome: () => void;
+  split: boolean;
+  onSettle: (thread: Thread) => void;
+  pending: boolean;
 }) {
   const { newScratch, newThread, revealThread, selectMessage, selectThread } = useChatActions();
   const providerName = useProviderName();
@@ -646,6 +719,8 @@ const ThreadList = memo(function ThreadList({
   const projects = useProjectChoices();
   const projectFolders = useChats((s) => s.projectFolders);
   const threads = useChats((s) => s.threads);
+  const [view, setView] = useState<ThreadView>();
+  const offline = useChats((s) => s.disconnected);
   const [search, setSearch] = useState("");
   const [messages, setMessages] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -690,6 +765,35 @@ const ThreadList = memo(function ThreadList({
             threadUpdated(b) - threadUpdated(a),
         )
     : [];
+  const rowsByView: { active: Thread[]; snoozed: Thread[]; settled: Thread[] } = {
+    active: [],
+    snoozed: [],
+    settled: [],
+  };
+  const sleeping = new Set(
+    projectFolders
+      ?.filter(
+        (f) =>
+          f.primary &&
+          f.id &&
+          snoozes?.[f.id]?.type === "snoozed" &&
+          project(f.root).toLowerCase().includes(search.toLowerCase()),
+      )
+      .map((f) => f.id),
+  );
+  let snoozed = 0;
+  for (const t of visible) {
+    const inherited = sleepByRoot.get(t.workspace)?.type === "snoozed";
+    const group = attention(t)
+      ? "active"
+      : (t.organization?.type ?? (inherited ? "snoozed" : "active"));
+    rowsByView[group].push(t);
+    if (group === "snoozed" && !inherited) snoozed++;
+  }
+  const count = snoozed + sleeping.size;
+  const selectedView = search || messages ? undefined : view;
+  if (selectedView && !(selectedView === "snoozed" ? count : rowsByView.settled.length))
+    setView(undefined);
   const threadButton = (t: Thread, run = false) => (
     <button
       key={t.id}
@@ -733,7 +837,24 @@ const ThreadList = memo(function ThreadList({
   );
   const family = (t: Thread, run = false) => {
     const chats = groups.get(t.id);
-    const parent = threadButton(t, run);
+    const button = threadButton(t, run);
+    const canSettle =
+      !offline &&
+      !t.archived &&
+      !t.sideChat &&
+      !t.transient &&
+      !t.busy &&
+      !attention(t) &&
+      !t.organization &&
+      !!t.organizationRevision &&
+      sleepByRoot.get(t.workspace)?.type !== "snoozed";
+    const parent = canSettle ? (
+      <SwipeSettle key={t.id} settle={pending ? undefined : () => onSettle(t)}>
+        {button}
+      </SwipeSettle>
+    ) : (
+      button
+    );
     if (!chats) return parent;
     const shown = matches(t) ? chats : chats.filter(matches);
     return (
@@ -750,136 +871,146 @@ const ThreadList = memo(function ThreadList({
     );
   };
   return (
-    <nav className="phone-list" aria-label="Threads">
-      <div className="phone-actions">
-        <button onClick={() => newScratch()}>
-          <Plus />
-          New thread
-        </button>
-        {home && (
-          <button onClick={onHome}>
-            <House />
-            Home
-          </button>
+    <nav className="phone-directory" aria-label="Threads">
+      <div className="phone-list">
+        {split && (
+          <div className="phone-actions">
+            <button onClick={() => newScratch()}>
+              <Plus />
+              New thread
+            </button>
+            {home && (
+              <button onClick={onHome}>
+                <House />
+                Home
+              </button>
+            )}
+            <MarkAllRead />
+          </div>
         )}
-        <MarkAllRead />
+        <ViewerEdits />
+        <Command shouldFilter={false} label="Search threads" className="phone-search">
+          <div className="row">
+            {messages ? (
+              <Command.Input
+                ref={input}
+                dir="auto"
+                aria-label="Search threads and messages"
+                placeholder="Search messages…"
+                value={search}
+                onValueChange={setSearch}
+              />
+            ) : (
+              <input
+                ref={input}
+                dir="auto"
+                type="search"
+                aria-label="Search threads"
+                placeholder="Search threads"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            )}
+            <button
+              className="soft-btn message-filter"
+              disabled={!current && !messages}
+              aria-pressed={messages}
+              onKeyDown={(event) => event.stopPropagation()}
+              onClick={() => {
+                setMessages(!messages);
+                requestAnimationFrame(() => input.current?.focus());
+              }}
+            >
+              Messages
+            </button>
+          </div>
+          {messages && current && (
+            <MessageSearch
+              threadId={selected}
+              root={current.workspace}
+              query={search}
+              choose={(match) => void selectMessage(match, onJump)}
+              openThread={(id) => void selectThread(id, onChat)}
+            />
+          )}
+        </Command>
+        {!messages && (
+          <>
+            {!selectedView && projects.length > 0 && (
+              <label>
+                New thread in project
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) newThread(e.target.value);
+                  }}
+                >
+                  <option value="">Choose a project</option>
+                  {projects.map((p) => (
+                    <option dir="auto" key={p} value={p}>
+                      {project(p)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <LocalHostLabel search={search} />
+            {projectFolders?.map((f) => {
+              const state = f.primary && f.id ? snoozes?.[f.id] : undefined;
+              return state &&
+                (search ||
+                  (state.type === "snoozed" ? selectedView === "snoozed" : !selectedView)) &&
+                project(f.root).toLowerCase().includes(search.toLowerCase()) ? (
+                <div key={f.root} className="project-wake">
+                  <span>
+                    {project(f.root)} · {state.type === "woke" ? "Woke" : "Project snoozed"}
+                  </span>
+                  {state.type === "snoozed" && <WakeTime until={state.until} />}
+                </div>
+              ) : null;
+            })}
+            {(["active", "snoozed", "settled"] as const).map((group) => {
+              if (!search && group !== (selectedView ?? "active")) return null;
+              const rows = rowsByView[group];
+              if (!rows.length) return null;
+              return (
+                <div className="phone-threads" key={group}>
+                  {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
+                  {scheduleRows(
+                    rows,
+                    (root) => primaryRoot(projectFolders, root),
+                    (t) =>
+                      selectedParent === t.id ||
+                      (!!search && groups.has(t.id)) ||
+                      !!groups.get(t.id)?.some(needsAttention),
+                  ).map((t) =>
+                    t.scheduleRuns && t.scheduleRuns.length > 1 ? (
+                      <ScheduleRuns
+                        key={t.id}
+                        title={t.title}
+                        runs={t.scheduleRuns}
+                        project={project(t.workspace)}
+                        renderRun={(thread) => family(thread, true)}
+                      />
+                    ) : (
+                      family(t)
+                    ),
+                  )}
+                </div>
+              );
+            })}
+            {!selectedView && <LinkedProjects search={search} />}
+          </>
+        )}
       </div>
-      <ViewerEdits />
-      <Command shouldFilter={false} label="Search threads" className="phone-search">
-        <div className="row">
-          {messages ? (
-            <Command.Input
-              ref={input}
-              dir="auto"
-              aria-label="Search threads and messages"
-              placeholder="Search messages…"
-              value={search}
-              onValueChange={setSearch}
-            />
-          ) : (
-            <input
-              ref={input}
-              dir="auto"
-              type="search"
-              aria-label="Search threads"
-              placeholder="Search threads"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          )}
-          <button
-            className="soft-btn message-filter"
-            disabled={!current && !messages}
-            aria-pressed={messages}
-            onKeyDown={(event) => event.stopPropagation()}
-            onClick={() => {
-              setMessages(!messages);
-              requestAnimationFrame(() => input.current?.focus());
-            }}
-          >
-            Messages
-          </button>
-        </div>
-        {messages && current && (
-          <MessageSearch
-            threadId={selected}
-            root={current.workspace}
-            query={search}
-            choose={(match) => void selectMessage(match, onJump)}
-            openThread={(id) => void selectThread(id, onChat)}
-          />
-        )}
-      </Command>
-      {!messages && (
-        <>
-          {projects.length > 0 && (
-            <label>
-              New thread in project
-              <select
-                value=""
-                onChange={(e) => {
-                  if (e.target.value) newThread(e.target.value);
-                }}
-              >
-                <option value="">Choose a project</option>
-                {projects.map((p) => (
-                  <option dir="auto" key={p} value={p}>
-                    {project(p)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <LocalHostLabel search={search} />
-          {projectFolders?.map((f) => {
-            const state = f.primary && f.id ? snoozes?.[f.id] : undefined;
-            return state && project(f.root).toLowerCase().includes(search.toLowerCase()) ? (
-              <div key={f.root} className="project-wake">
-                <span>
-                  {project(f.root)} · {state.type === "woke" ? "Woke" : "Project snoozed"}
-                </span>
-                {state.type === "snoozed" && <WakeTime until={state.until} />}
-              </div>
-            ) : null;
-          })}
-          {(["active", "snoozed", "settled"] as const).map((group) => {
-            const rows = visible.filter(
-              (t) =>
-                (attention(t)
-                  ? "active"
-                  : (t.organization?.type ??
-                    (sleepByRoot.get(t.workspace)?.type === "snoozed" ? "snoozed" : "active"))) ===
-                group,
-            );
-            if (!rows.length) return null;
-            return (
-              <div className="phone-threads" key={group}>
-                {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
-                {scheduleRows(
-                  rows,
-                  (root) => primaryRoot(projectFolders, root),
-                  (t) =>
-                    selectedParent === t.id ||
-                    (!!search && groups.has(t.id)) ||
-                    !!groups.get(t.id)?.some(needsAttention),
-                ).map((t) =>
-                  t.scheduleRuns && t.scheduleRuns.length > 1 ? (
-                    <ScheduleRuns
-                      key={t.id}
-                      title={t.title}
-                      runs={t.scheduleRuns}
-                      project={project(t.workspace)}
-                      renderRun={(thread) => family(thread, true)}
-                    />
-                  ) : (
-                    family(t)
-                  ),
-                )}
-              </div>
-            );
-          })}
-          <LinkedProjects search={search} />
-        </>
+      <ThreadUndo />
+      {!messages && !search && (
+        <ThreadViews
+          snoozed={count}
+          settled={rowsByView.settled.length}
+          selected={selectedView}
+          toggle={(v) => setView(v === view ? undefined : v)}
+        />
       )}
     </nav>
   );

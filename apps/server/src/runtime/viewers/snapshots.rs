@@ -239,6 +239,7 @@ impl Hub {
         let prev = &mut v.previous;
         let phone = v.role.phone().is_some();
         let workspace = v.role.phone().is_some_and(phones::Grant::workspace);
+        let can_settle = workspace || v.role.phone().is_none_or(|g| g.host.is_none());
         let visible_composer = |id: &str| id == v.selected || v.dictation_drafts.contains(id);
         let (projects, folders) = d.visible_projects(visible_composer);
         // Phones and viewers with Lab features off don't receive automation definitions.
@@ -483,7 +484,7 @@ impl Hub {
                 && meta.fields.get("quotaPause").is_none()
                 && !meta.fields["forkOrigin"].is_object()
                 && (phone || sent.value["worktreeBranch"].as_str() == branch.map(String::as_str))
-                && ((phone && !workspace)
+                && (!can_settle
                     || sent.value["organizationRevision"] == thread.organization_revision)
                 && (workspace
                     || sent.value["completedTurn"].as_str() == thread.completed_turn.as_deref())
@@ -628,7 +629,7 @@ impl Hub {
             if revision.background {
                 summary["backgroundWork"] = json!(true);
             }
-            if !phone || workspace {
+            if can_settle {
                 summary["organizationRevision"] = json!(thread.organization_revision);
             }
             if !workspace && let Some(marker) = &thread.completed_turn {

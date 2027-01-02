@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { snoozeOptions } from "./snooze";
 import { Modal } from "./Modal";
 import { WebLink } from "../WebLink";
@@ -304,6 +305,25 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
     </Modal>
   );
 }
+export function ThreadUndo() {
+  const undo = useChats((s) => s.threadUndo);
+  const { finishUndo } = useChatActions();
+  if (!undo) return null;
+  return (
+    <div className="thread-undo row">
+      <span role="status">
+        {undo.message} · <bdi>{undo.title}</bdi>
+      </span>
+      <button className="text-action" onClick={() => void finishUndo(true)}>
+        Undo
+      </button>
+      <button className="icon" aria-label="Dismiss undo" onClick={() => void finishUndo(false)}>
+        <X />
+      </button>
+    </div>
+  );
+}
+
 function SettleDialog({ thread, close }: { thread: Thread; close: () => void }) {
   const { settleThread, selectThread } = useChatActions();
   const host = useHost();
@@ -344,6 +364,17 @@ function SettleDialog({ thread, close }: { thread: Thread; close: () => void }) 
     };
   }, [host, thread.id, retry]);
 
+  const commitClean = useEffectEvent(() => confirm());
+  const started = useRef(false);
+  const clean =
+    review?.needsReview === false && !changed && !error && !retry && !thread.organization;
+  useEffect(() => {
+    if (clean && !started.current) {
+      started.current = true;
+      commitClean();
+    }
+  }, [clean]);
+
   function confirm() {
     if (!review || saving || changed || error) return;
     setSaving(true);
@@ -352,6 +383,12 @@ function SettleDialog({ thread, close }: { thread: Thread; close: () => void }) 
       setError(reason instanceof Error ? reason.message : "Couldn’t settle this thread.");
     });
   }
+  if (((!impact && !changed) || clean || (saving && !review?.needsReview)) && !error && !retry)
+    return (
+      <div role="status" className="settle-progress">
+        Checking work…
+      </div>
+    );
   return (
     <Modal className="settle-dialog" onDismiss={saving ? undefined : close}>
       <Dialog.Title>
@@ -421,7 +458,7 @@ function SettleDialog({ thread, close }: { thread: Thread; close: () => void }) 
         </div>
       )}
       <div className="row">
-        <Dialog.Close disabled={saving} className="soft-btn">
+        <Dialog.Close autoFocus disabled={saving} className="soft-btn">
           {thread.organization ? "Cancel" : "Keep active"}
         </Dialog.Close>
         <button
