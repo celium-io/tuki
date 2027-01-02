@@ -5,75 +5,75 @@ description: "Open your running app beside the chat, test it at phone width or s
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-1. Choose **New browser page** from **+** in the panel, follow a chat or [terminal](/guides/terminal) link, or press **Ctrl+T**. Enter `3000` for `http://localhost:3000/`. Type `example` and press **Ctrl+Enter** for `https://www.example.com/`.
-2. Switch between **Use phone width** and **Use full width**.
-3. [Comment on elements or mark an area](/guides/browser-feedback) or use **Attach screenshot to draft**. Check for private details first. The camera immediately shares the visible page.
+1. Press **Ctrl+T**, choose **+ → New browser page** or follow a chat or [terminal](/guides/terminal) link. Enter `3000` for `http://localhost:3000/`. Type `example` and press **Ctrl+Enter** for `https://www.example.com/`.
+2. Choose **Use phone width** or **Use full width**.
+3. [Comment on elements or mark an area](/guides/browser-feedback). Check for private details before **Attach screenshot to draft** shares the visible page.
 
 <GuideShot src="/images/browser.png" width={1236} height={740} alt="A narrow page below the Weekly visits tab. The camera and screen width buttons sit beside the address bar." caption="The width button changes the page inside Tuki. Use the camera to add the visible area to your draft." />
 
-Each page has a tab beside your side chats and tools. Drag it to reorder it or use **Tab actions** to move it to the bottom or right. You can keep one page visible beside a chat or tool. When the strip fills up, scroll it or pick a title from **Tab actions**.
+Pages share a tab strip with side chats and tools. Drag to reorder. Scroll to find tabs. Use **Tab actions** to select a title or move a tab to the right or bottom panel. Each window can show one page beside a chat or tool.
 
-**Connected viewers share tabs and edits.** Click the close button or middle-click a page tab to close it for everyone. **Close panel** hides the panel only in your window. Paired phones can’t open Browser.
+**Connected viewers share tabs and edits.** Click × or middle-click a page tab to close it for everyone. **Close panel** hides the panel only in your window. Paired phones can’t open Browser.
 
 For downloads, choose **Open in external browser** or [always open links there](/guides/settings#choose-where-links-open). You may need to sign in again.
 
 ## Fit a wide page
 
-**Page zoom → Fit to width** shrinks the page to 25% if needed. Still scrolling sideways? Widen the panel.
+**Page zoom → Fit to width** shrinks pages down to 25%. Widen the panel if needed.
 
 <GuideShot src="/images/browser-zoom.png" width={1236} height={256} alt="Page zoom controls with Fit to width selected and the page at 50%." caption="Select the percentage to return to 100%." />
 
 ## Read a PDF
 
-Enter a page number or use the arrows. Zoom with **+** or **−**. Select the percentage to fit. Each window remembers its page and zoom. Choose **Open in external browser** for downloads, password-protected PDFs or files over 12 MiB.
+Type a page number or use the arrows. Zoom with **+** or **−**. Select the percentage to fit. Each window remembers both settings. Open password-protected PDFs and files over 12 MiB externally.
 
 <GuideShot src="/images/garden-document.png" width={536} height={430} alt="Page number, arrows and zoom controls above the garden club schedule." />
 
 ## Sign in to a website
 
-Closing the active tab selects its right neighbour, otherwise its left. Sign-in popups take focus only in your window. Closing one returns to its opener. Cancel with **Stop loading**.
+Closing the active tab selects its right neighbour if available, otherwise its left. Sign-in popups take focus only in your window. Closing one returns to its opener. Cancel with **Stop loading**.
 
-A speech bubble marks pending requests. **Check the address before entering a password. Everyone sharing the tab can use the signed-in page.**
+A speech bubble marks requests. **Check the address before entering passwords. Everyone sharing the tab can use the signed-in page.**
 
-- **Sign in to website** is the site's own password prompt. It needs HTTPS, except on `localhost` or a loopback address. Use a test account there, because plain HTTP isn't encrypted.
-- **Allow connection** appears only for an untrusted certificate on those local addresses. Choose **Cancel** unless you know the server, because another program could be posing as it. Other tabs can reuse the connection until it closes.
+- **Sign in to website** requires HTTPS except on `localhost` or loopback addresses. Use test accounts there. HTTP is unencrypted.
+- **Allow connection** appears for untrusted certificates on those local addresses. Choose **Cancel** unless you recognise the server. Another program could impersonate it. Other tabs can reuse the connection until it closes.
 
-Only the window that started the request can answer. Agents can't.
+Only the requesting window can answer. Agents can't.
 
 ## Compare two screenshots
 
-1. Choose **Save before** beside the address. In a narrow panel, open **Page tools** first.
-2. Make your change and reload the same tab.
-3. Choose **Compare with current**. Check for private details before **Attach both** adds the images to your shared draft.
+1. Choose **Save before** beside the address or under **Page tools** in narrow panels.
+2. Make changes and reload that tab.
+3. Choose **Compare with current**. Check for private details before **Attach both** shares the images.
 
 <GuideShot src="/images/browser-comparison.png" width={1236} height={916} alt="Before and After show a checkout button that now fits the panel but has changed from green to blue." caption="The button fits after the change. Compare the color too." />
 
-Match the address, width, zoom and scroll position. **Before** stays private to this window through switches to **Files** or **Changes**. Closing the tab, switching threads or reloading Tuki clears it.
+Match the address, width, zoom and scroll position. **Before** stays private to this window across tool switches. Closing the tab, switching threads or reloading Tuki clears it.
 
 ## Let an agent use a site
 
-Choose **Thread details → Agent access → Browser control**. Change the default for new threads in **Settings → Permissions**.
+Choose **Thread details → Agent access → Browser control**. Set new thread defaults under **Settings → Permissions**.
 
-**Use test data.** The agent can reach local services, fill in forms, run JavaScript and upload project files. Its tabs are marked **Agent** and don't share your sign-ins. You can also ask it to take screenshots or record a clip of up to 30 seconds.
+**Use test data.** Agents can access local services, fill forms, run JavaScript, upload project files, take screenshots and record up to 30 seconds. **Agent** tabs have separate sign-ins.
 
-Clear **This session** to take the browser away. **Stop** only interrupts the current action.
+Clear **This session** to revoke access. **Stop** interrupts only the current action.
 
 ## Preview HTML
 
-Follow an HTML file link in chat or choose **Open HTML** in [Files](/guides/files).
+Follow an HTML link in chat or choose **Open HTML** in [Files](/guides/files).
 
 - **View source** shows the file without running scripts. Line links go straight there.
 - **Offline preview** (2 MiB maximum) runs inline scripts even with browser control off. It blocks linked files, network requests and storage. Editing **HTML source** leaves the original untouched.
-- **Run project** lets you enter a port and choose **Open local app**. To start a server, [add a local action](/guides/project-actions) with its preview address. Check the command and folder before **Trust command**, then **Run**.
+- **Run project** accepts a port for **Open local app**. To start a server, [add a local action](/guides/project-actions) with its preview address. Check command and folder before **Trust command**, then **Run**.
 
 <GuideShot src="/images/open-html.png" width={440} height={322} alt="Open HTML offers View source, Offline preview and Run project" />
 
-Hover over trusted code and choose **Run HTML**. In a new tab, use **Paste HTML**. Check link addresses before leaving a preview. Interactive visuals stay in chat.
+Choose **Run HTML** on trusted code or **Paste HTML** in a new tab. Check links before leaving previews. Interactive visuals stay in chat.
 
 <GuideShot src="/images/html.png" width={1160} height={658} alt="A slider you can try directly in chat" />
 
-This window reuses unchanged previews. Edits open numbered tabs. **Render in new tab** always creates a copy.
+Each window reuses unchanged previews. Edits open numbered tabs. **Render in new tab** always creates a copy.
 
-Browser starts empty after a desktop restart. Choose **Review** for an open HTML file, then **Open HTML**.
+Browser starts empty after a desktop restart. For an open HTML file, choose **Review**, then **Open HTML**.
 
 <GuideShot src="/images/review-preview.png" width={600} height={440} alt="Empty Browser with a Review spring.html in Files button below Paste HTML." caption="Review opens the file without running its scripts." />
