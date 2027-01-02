@@ -11,9 +11,9 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 <GuideShot src="/images/browser.png" width={1236} height={740} alt="A narrow page below the Weekly visits tab. The camera and screen width buttons sit beside the address bar." caption="The width button changes the page inside Tuki. Use the camera to add the visible area to your draft." />
 
-Pages share a tab strip with side chats and tools. Drag to reorder. Scroll to find tabs. Use **Tab actions** to select a title or move a tab to the right or bottom panel. Each window can show one page beside a chat or tool.
+Drag tabs to reorder. Use **Tab actions** to select a page or move it beside a chat or tool. Each window shows one page.
 
-**Connected viewers share pages.** Hover and click × in place of the icon, middle-click or choose **Tab actions (…) → Close tab** to close for everyone. **Close panel** hides it locally. Paired phones can’t open Browser. [Bookmarks](/guides/bookmarks) are personal.
+**Viewers share pages.** ?, middle-click and **Close tab** close for everyone. **Close panel** hides locally. Paired phones can?t open Browser. [Bookmarks](/guides/bookmarks) are personal.
 
 For downloads, choose **Open in external browser** or [always open links there](/guides/settings#choose-where-links-open). You may need to sign in again.
 
@@ -31,7 +31,7 @@ Type a page number or use the arrows. Zoom with **+** or **−**. Select the per
 
 ## Sign in to a website
 
-Closing the active tab selects its right neighbour if available, otherwise its left. Sign-in popups take focus only in your window. Closing one returns to its opener. Cancel with **Stop loading**.
+Closing selects the next tab or the previous one at the end. Sign-in popups focus locally and return to their opener. **Stop loading** cancels.
 
 A speech bubble marks requests. **Check the address before entering passwords. Everyone sharing the tab can use the signed-in page.**
 
@@ -40,13 +40,7 @@ A speech bubble marks requests. **Check the address before entering passwords. E
 
 Only the requesting window can answer. Agents can't.
 
-## Review browser errors
-
-Choose **Browser errors → Collect errors** and reproduce the problem. The tab shows up to 12 distinct errors. Check the error type, file and line when available. **Add to draft** appends one entry without sending it.
-
-Viewers share the list. Navigation clears it. **Stop and clear** ends collection. Agents can see errors on their own tabs while browser control is on.
-
-<GuideShot src="/images/browser-errors.png" width={537} height={89} alt="An uncaught TypeError on line two of failure.html with an Add to draft button." caption="Choose the error you want to share." />
+To share a failure, [collect browser errors](/guides/browser-feedback#review-browser-errors).
 
 ## Compare two screenshots
 
@@ -66,7 +60,7 @@ Choose **Thread details → Agent access → Browser control**. Set new thread d
 
 Clear **This session** to revoke access. **Stop** interrupts only the current action.
 
-Localhost and loopback pages open directly. For other sites, check the exact address in the requesting thread. Redirects and frames can prompt separately. Choose **Allow once**, **Decline**, **Always allow in this project** or **Block in this project**. Uploads need separate approval. Revoke a saved choice in **Settings → Permissions → Saved approvals**.
+Loopback pages open directly. Otherwise check the address, including redirects and frames. Choose **Allow once**, **Decline**, **Always allow in this project** or **Block in this project**. Uploads need separate approval. Revoke in **Settings ? Permissions ? Saved approvals**.
 
 ## Preview HTML
 
@@ -82,7 +76,7 @@ Choose **Run HTML** on trusted code or **Paste HTML** in a new tab. Check links 
 
 <GuideShot src="/images/html.png" width={1160} height={658} alt="A slider you can try directly in chat" />
 
-Each window reuses unchanged previews. Edits open numbered tabs. **Render in new tab** always creates a copy.
+Unchanged previews reopen locally. Edits get numbered tabs. **Render in new tab** creates a copy.
 
 Browser starts empty after a desktop restart. For an open HTML file, choose **Review**, then **Open HTML**.
 

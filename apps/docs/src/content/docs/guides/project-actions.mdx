@@ -5,13 +5,13 @@ description: "Save commands as buttons and hold heavy jobs until there’s room.
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Four agents building at once can use up your whole CPU. Run builds through Tuki and new ones wait while the computer is busy, across all your projects.
+When your computer is busy, Tuki queues builds across projects.
 
 ## Save a command as a button
 
 You need a [project](/guides/projects) and the desktop app.
 
-1. Open **Project actions** (the play icon) above the conversation and choose **Add local action**.
+1. Above the conversation, choose **Project actions ? Add local action**.
 2. Enter `check` as the **Action ID**, `Check` as the **Button label** and your **Command**. Keep secrets out of it. Choose **Save action**.
 3. Read the command and any scripts it calls, then choose **Trust command**. It runs with your own account’s permissions.
 4. Choose **Run Check** and watch the output in the [terminal](/guides/terminal).
@@ -33,20 +33,20 @@ Add `tuki.json` at the project root, commit it and choose **Refresh project acti
 }
 ```
 
-Optional fields are `resource` (`light`, `heavy` or `performance`), `hook` (`setup` or `cleanup`) and `preview` (a local address such as `http://localhost:3000`). You can have 32 actions across this file and your local ones. Each ID must be unique.
+Optional fields include `resource` (`light`, `heavy` or `performance`), `hook` (`setup` or `cleanup`) and `preview` (local address). Limit all actions, including local ones, to 32 unique IDs.
 
 </details>
 
 <details>
 <summary>Open a development server when it’s ready</summary>
 
-Set **Optional preview** to a local address like `http://localhost:3000`. Tuki waits up to a minute for the server before opening a [browser tab](/guides/browser).
+For **Optional preview**, enter `http://localhost:3000`. Tuki waits a minute at most before opening a [browser tab](/guides/browser).
 
-For a command that reads `PORT`, use `http://127.0.0.1:0`. Tuki picks a free port for each launch. Fixed ports still work.
+Use `http://127.0.0.1:0` for a free port per launch if your command reads `PORT`.
 
-Choose **Servers** in **Project actions** to find local listeners in this window’s terminals for the thread. **Open** checks the owner again. **Stop terminal** ends other work in that terminal too. Enable the browser check suggestion to see **Check changes in the browser** after edits in this window.
+**Project actions ? Servers** lists servers in this window?s thread terminals. **Open** rechecks ownership. **Stop terminal** ends all its work. To see **Check changes in the browser** after edits, select **Offer to check changes in the browser after edits in this window**.
 
-If the port is busy, the command still runs. Tuki keeps **Terminal** open so you can see errors. Stop the other server or change the port in both the command and preview address, then try again.
+A busy port won?t prevent launch. Check **Terminal** for errors. Stop the conflicting server or change both ports before retrying.
 
 <GuideShot src="/images/action-port.png" width={536} height={190} alt="Terminal shows the occupied port, the startup error and exit code 1." />
 
