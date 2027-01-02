@@ -154,20 +154,42 @@ impl Data {
         store: &Store,
         provider: String,
         root: String,
-        patch: Value,
+        mut patch: Value,
     ) -> Result<()> {
         if self.provider_revision(&provider) == "removed" {
             return Ok(());
         }
+        agent_tools::secrets::redact(&mut patch);
+        let time = now();
+        let owner = patch
+            .as_object_mut()
+            .and_then(|map| map.remove("limitOwner"))
+            .filter(Value::is_string);
+        let changed = owner.as_ref().is_some_and(|id| {
+            let last = self
+                .accounts
+                .iter()
+                .filter(|((key, _), a)| key == &provider && a["limitOwner"].is_string())
+                .map(|(_, a)| a)
+                .max_by_key(|a| a["ownerChecked"].as_u64());
+            id == "signed-out" || last.is_some_and(|a| a["limitOwner"] != *id)
+        });
+        let meters = patch.as_object_mut().and_then(|map| map.remove("meters"));
         let key = (provider, root);
         let mut account = self.accounts.get(&key).cloned().unwrap_or_default();
         merge(&mut account, &patch);
-        account["checked"] = json!(now());
+        if let Some(id) = owner {
+            account["limitOwner"] = id;
+            account["ownerChecked"] = json!(time);
+        }
+        account["checked"] = json!(time);
         store
             .run(SaveAccount {
                 provider: key.0.clone(),
                 root: key.1.clone(),
                 account: account.clone(),
+                meters,
+                changed,
             })
             .await?;
         let provider = key.0.clone();
@@ -384,12 +406,13 @@ impl Hub {
             || (t.chat.status == tuki_protocol::ThreadStatus::Rewinding
                 && matches!(&event, Event::Error { .. }));
         let account = match &event {
-            Event::AccountState { state } => Some(json!({"state":state})),
-            Event::Quota { lines } => Some(json!({"quota":lines})),
+            Event::AccountState { state, limit_owner } => {
+                Some(json!({"state":state,"limitOwner":limit_owner}))
+            }
+            Event::Quota { lines, meters } => Some(json!({"quota":lines,"meters":meters})),
             _ => None,
         };
-        if let Some(mut patch) = account {
-            agent_tools::secrets::redact(&mut patch);
+        if let Some(patch) = account {
             let provider = t.meta.provider.clone();
             let root = t.meta.workspace.clone();
             d.update_account(&self.store, provider, root, patch).await?;

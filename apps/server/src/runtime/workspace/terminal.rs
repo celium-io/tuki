@@ -834,6 +834,8 @@ pub(in crate::runtime) async fn account(
                 tuki_protocol::ServerMessage::Account {
                     state,
                     quota,
+                    meters,
+                    limit_owner,
                     methods,
                     terminals,
                     can_logout,
@@ -846,7 +848,7 @@ pub(in crate::runtime) async fn account(
                         &h.store,
                         provider.clone(),
                         root.clone(),
-                        json!({"state":state,"quota":quota}),
+                        json!({"state":state,"quota":quota,"meters":meters,"limitOwner":limit_owner}),
                     )
                     .await?;
                     drop(d);
@@ -883,10 +885,12 @@ pub(in crate::runtime) async fn account(
                         );
                         choices.push(json!({"name":terminal.name,"id":id}));
                     }
-                    return Ok(json!({
+                    let mut reply=json!({
                         "type":"account","state":state,"quota":quota,"canLogout":can_logout,
                         "methods":methods,"terminals":choices
-                    }));
+                    });
+                    crate::runtime::agent_tools::secrets::redact(&mut reply);
+                    return Ok(reply);
                 }
                 tuki_protocol::ServerMessage::Error { message, .. } => return Err(message.into()),
                 _ => (),

@@ -45,6 +45,22 @@ test("preview login questions are scoped to their account dialog and answered on
   assert.equal(result.state, "authenticated / Work (active)");
   assert.ok(result.quota[0]);
   assert.match(result.quota[0], /89%/);
+  const history = await request({ type: "usageLimits" });
+  const last = history.findLast((row) => row.provider === "codex");
+  assert.ok(last && last.time > 0);
+  assert.deepEqual(last.meters, [
+    {
+      pool: "work",
+      id: "requests",
+      label: "work · requests",
+      status: null,
+      percent: 89,
+      remaining: null,
+      unit: null,
+      resetsAt: null,
+    },
+  ]);
+  assert.deepEqual(Object.keys(last).sort(), ["meters", "provider", "time"]);
   await assert.rejects(account(input, response), /expired/);
 });
 

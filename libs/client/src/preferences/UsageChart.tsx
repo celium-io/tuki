@@ -1,156 +1,110 @@
-import { useId, useState } from "react";
-import type { aggregate } from "./aggregate";
-import { useProviderColor, useProviderName } from "../agents/agents";
+import { useState } from "react";
+import type { readings } from "./aggregate";
 
-type Summary = ReturnType<typeof aggregate>;
-type ChartProps = Pick<Summary, "bins" | "providers"> & {
-  format: (value: number) => string;
-  cost: boolean;
-};
-
-const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-export const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-export const hour = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-
-// Only measured values anchor the curve. Horizontal tangents keep it within each pair's range.
-function plot(values: (number | undefined)[], scale: number) {
-  let first;
-  let last;
-  let path = "";
-  for (const [i, value] of values.entries()) {
-    if (value === undefined) continue;
-    const x = (100 * i) / (values.length - 1);
-    const y = 100 - value * scale;
-    if (last) {
-      const dx = (x - last.x) * 0.42;
-      path += ` C${last.x + dx} ${last.y} ${x - dx} ${y} ${x} ${y}`;
-    } else {
-      first = x;
-      path = `M${x} ${y}`;
-    }
-    last = { x, y };
-  }
-  if (!last || first === last.x) return { single: last };
-  return { path, area: `${path} V100 H${first} Z` };
+const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const hour = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+export function percent(value: number) {
+  return value > 0 && value < 0.01 ? "<0.01%" : number.format(value) + "%";
 }
+type Bins = ReturnType<typeof readings>;
 
-export function UsageChart({ bins, providers, format, cost }: ChartProps) {
-  const providerColor = useProviderColor();
-  const providerName = useProviderName();
+export function UsageChart({ bins, color }: { bins: Bins; color: string }) {
   const [selected, setSelected] = useState<number>();
-  const gradient = useId();
-  const hourly = bins.length === 24;
-  const label = hourly ? hour : day;
-  const peak = Math.max(...providers.flatMap(({ values }) => values.map((v) => v ?? 0))) || 1;
-  const unit = 10 ** Math.floor(Math.log10(peak / 3));
-  const step = Math.max(cost ? 0.000001 : 1, Math.ceil(peak / 3 / unit) * unit);
-  const scale = 100 / (step * 3);
-  const lines = providers.map(({ id, values }, i) => ({
-    id,
-    color: providerColor(id),
-    gradientId: `${gradient}-${i}`,
-    ...plot(values, scale),
-  }));
-  const index = selected ?? bins.findLastIndex((bin) => bin.count > 0);
+  const label = bins.length === 24 ? hour : day;
+  const last = bins.length - 1;
+  const position = (i: number) => (100 * i) / last;
+  const index = selected ?? last;
   const current = bins[index]!;
   const detail =
-    label.format(current.date) + ", " + (current.count ? format(current.value) : "No report");
-  const breakdown =
-    current.count && providers.length > 1
-      ? providers.map(({ id, values }) => ({
-          id,
-          text:
-            providerName(id) +
-            " " +
-            (values[index] === undefined ? "No report" : format(values[index])),
-        }))
-      : [];
-  const x = (100 * index) / (bins.length - 1);
+    label.format(current.date) +
+    ", " +
+    (current.value === null ? "No report" : percent(current.value) + " used");
+  const x = position(index);
+  // The reference spans the full range. Start a new measured path after every gap.
+  let path = "";
+  const points = [];
+  for (const [i, { value }] of bins.entries()) {
+    if (value === null) continue;
+    const y = 100 - Math.min(value, 100);
+    const start = bins[i - 1]?.value == null;
+    const end = bins[i + 1]?.value == null;
+    if (start && end)
+      points.push(
+        <span
+          key={i}
+          className="usage-point"
+          style={{ left: position(i) + "%", top: y + "%", background: color }}
+        />,
+      );
+    else {
+      const left = position(Math.max(0, i - 0.5));
+      const right = position(Math.min(last, i + 0.5));
+      path += (start ? "M" + left + " " + y : "V" + y) + "H" + right;
+    }
+  }
   return (
-    <figure className="usage-chart">
-      <figcaption>
-        {hourly ? "Hourly" : "Daily"} {cost ? "cost" : "tokens"}
-      </figcaption>
-      <div className="usage-plot">
-        <div className="usage-ticks" aria-hidden="true">
-          {[3, 2, 1, 0].map((n) => (
-            <span key={n}>{cost ? format(n * step) : compact.format(n * step)}</span>
-          ))}
-        </div>
-        <div className="usage-lines">
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            {lines.map(
-              ({ id, area, color, gradientId }) =>
-                area && (
-                  <g key={id}>
-                    <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                      <stop stopColor={color} stopOpacity="0.14" />
-                      <stop offset="1" stopColor={color} stopOpacity="0.015" />
-                    </linearGradient>
-                    <path d={area} fill={`url(#${gradientId})`} />
-                  </g>
-                ),
-            )}
-            {lines.map(
-              ({ id, path, color }) =>
-                path && (
-                  <path
-                    key={id}
-                    d={path}
-                    stroke={color}
-                    strokeWidth="2"
-                    vectorEffect="non-scaling-stroke"
-                    fill="none"
-                  />
-                ),
-            )}
-          </svg>
-          {lines.map(
-            ({ id, single, color }) =>
-              single && (
-                <span
-                  key={id}
-                  aria-hidden
-                  className="usage-single"
-                  style={{ left: single.x + "%", top: single.y + "%", background: color }}
-                />
-              ),
-          )}
-          <input
-            type="range"
-            aria-label="Explore usage by time"
-            aria-valuetext={[detail, ...breakdown.map(({ text }) => text)].join(", ")}
-            min={0}
-            max={bins.length - 1}
-            value={index}
-            onChange={(event) => setSelected(event.target.valueAsNumber)}
-            onPointerMove={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              const offset = (event.clientX - rect.left) / rect.width;
-              setSelected(Math.round(Math.max(0, Math.min(1, offset)) * (bins.length - 1)));
-            }}
-            onPointerLeave={(event) => {
-              if (!event.currentTarget.matches(":focus-visible")) setSelected(undefined);
-            }}
-            onBlur={() => setSelected(undefined)}
+    <div className="usage-plot">
+      <div className="usage-ticks" aria-hidden="true">
+        <span>100%</span>
+        <span>50%</span>
+        <span>0%</span>
+      </div>
+      <div className="usage-lines">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <path
+            d="M0 100H100"
+            stroke="var(--muted)"
+            strokeWidth="2"
+            vectorEffect="non-scaling-stroke"
           />
-          <div className="usage-cursor" style={{ left: x + "%" }}>
-            <output style={{ transform: `translateX(-${x}%)` }}>
-              {detail}
-              {breakdown.map(({ id, text }) => (
-                <span key={id} style={{ color: providerColor(id) }}>
-                  {text}
-                </span>
-              ))}
-            </output>
-          </div>
-        </div>
-        <div className="usage-axis">
-          {[0, Math.floor(bins.length / 2), bins.length - 1].map((i) => (
-            <span key={i}>{label.format(bins[i]!.date)}</span>
-          ))}
+          {path && (
+            <path
+              d={path}
+              stroke={color}
+              strokeWidth="2.5"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+              fill="none"
+            />
+          )}
+        </svg>
+        {points}
+        <input
+          type="range"
+          aria-label="Explore limit by time"
+          aria-valuetext={detail}
+          min={0}
+          max={last}
+          value={index}
+          onChange={(e) => setSelected(e.target.valueAsNumber)}
+          onPointerMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            setSelected(
+              Math.round(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * last),
+            );
+          }}
+          onPointerLeave={(e) => {
+            if (!e.currentTarget.matches(":focus-visible")) setSelected(undefined);
+          }}
+          onBlur={() => setSelected(undefined)}
+        />
+        <div className="usage-cursor" style={{ left: x + "%" }}>
+          <output style={{ transform: "translateX(-" + x + "%)" }}>{detail}</output>
         </div>
       </div>
-    </figure>
+      <div className="usage-axis">
+        {[0, Math.floor(last / 2), last].map((i) => (
+          <span key={i}>{label.format(bins[i]!.date)}</span>
+        ))}
+      </div>
+      {bins.some((b) => b.value === null) && (
+        <p className="usage-key">
+          {bins.every((b) => b.value === null)
+            ? "No reports in this range"
+            : "Gray baseline · No report"}
+        </p>
+      )}
+    </div>
   );
 }
