@@ -1,6 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { BrowserWindow, Rectangle, Screen } from "electron";
+import type { BrowserWindow, BrowserWindowConstructorOptions, Rectangle, Screen } from "electron";
 import { z } from "zod";
 
 const savedWindow = z.object({
@@ -24,9 +24,13 @@ export function windowPlacement(
   dir: string,
   background: boolean,
   screen: Pick<Screen, "getPrimaryDisplay" | "getDisplayMatching">,
-) {
+): {
+  options: BrowserWindowConstructorOptions;
+  maximized: boolean;
+  remember?: (win: Pick<BrowserWindow, "getNormalBounds" | "isMaximized">) => void;
+} {
   if (background)
-    return { options: { ...defaults, x: -20000, y: -20000, skipTaskbar: true }, maximized: false };
+    return { options: { ...defaults, focusable: false, skipTaskbar: true }, maximized: false };
   const file = join(dir, "window.json");
   const saved = read(file);
   // Electron reports both the work area and normal bounds in device-independent pixels.

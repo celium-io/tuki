@@ -83,6 +83,8 @@ export async function openLocalFile(
   )
     throw Error("Choose a local project file.");
   if (action === "reveal") return reveal(path);
+  if (process.env.TUKI_BACKGROUND_WINDOW === "1")
+    throw Error("External editors are disabled in background mode.");
   const program = await installed(action);
   if (!program) throw Error("This editor is no longer available.");
   await new Promise<void>((resolve, reject) => {

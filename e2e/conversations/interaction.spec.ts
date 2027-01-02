@@ -142,7 +142,6 @@ test.describe("short phone", () => {
       await desktop.keyboard.press("Escape");
       await expect(button(phone, "Review directions")).toBeVisible();
       await checkSendSize(phone, "Send message");
-      await phone.bringToFront();
       const live = phone.locator(".turn-announcements");
       await expect(live).toHaveAttribute("aria-live", "polite");
       await send(desktop, "approval");

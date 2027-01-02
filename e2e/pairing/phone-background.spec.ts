@@ -91,14 +91,14 @@ test("closing a phone host keeps a pending turn alive until tray Quit", async ({
     const win = await app.browserWindow(desktop);
     const pid = async () => JSON.parse(await readFile(descriptor, "utf8")).pid;
     const initial = await pid();
-    // Electron has no tray menu getter. Keep the real menu installed on first close.
-    const tray = await app.evaluateHandle(({ Tray }) => {
-      const original = Tray.prototype.setContextMenu;
+    // Exercise the real menu callbacks without installing an OS tray icon.
+    const tray = await app.evaluateHandle(({ Menu }) => {
+      const original = Menu.buildFromTemplate;
       let observed: Electron.Menu | null = null;
-      Tray.prototype.setContextMenu = function (menu) {
-        Tray.prototype.setContextMenu = original;
-        original.call(this, menu);
-        observed = menu;
+      Menu.buildFromTemplate = (items) => {
+        Menu.buildFromTemplate = original;
+        observed = original(items);
+        return observed;
       };
       return {
         click(label: string) {
@@ -121,7 +121,7 @@ test("closing a phone host keeps a pending turn alive until tray Quit", async ({
     await button(phone, "Allow once").click();
     await expect(phone.locator(".message.agent").last()).toContainText("Permission: once");
     await tray.evaluate((tray) => tray.click("Open"));
-    await expect.poll(() => win.evaluate((win) => win.isVisible())).toBe(true);
+    expect(await win.evaluate((win) => win.isVisible() || win.isFocused())).toBe(false);
     await expect(desktop.locator(".message.agent").last()).toContainText("Permission: once");
     expect(await pid()).toBe(initial);
     await hide();
@@ -149,9 +149,9 @@ for (const reason of ["query-session-end", "shutdown", "unavailable tray"]) {
   test("a phone host allows close on " + reason, async ({ page: phone }) => {
     const { desktop, close } = await openPhone({ open }, phone);
     try {
-      await app.evaluate(({ BrowserWindow, powerMonitor, Tray }, reason) => {
+      await app.evaluate(({ BrowserWindow, powerMonitor, Menu }, reason) => {
         if (reason === "unavailable tray") {
-          Tray.prototype.setContextMenu = () => {
+          Menu.buildFromTemplate = () => {
             throw new Error("Tray unavailable");
           };
           return;

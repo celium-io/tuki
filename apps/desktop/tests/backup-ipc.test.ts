@@ -313,7 +313,7 @@ describe("native backup commands", () => {
       Tuki_Remote_Port: "39817",
       Tuki_Push_Relay_File: join(dataDir, "test-relay.json"),
     };
-    for (const [key, value] of Object.entries(source)) {
+    for (const [key, value] of Object.entries({ ...source, TUKI_BACKGROUND_WINDOW: "1" })) {
       const original = process.env[key];
       t.after(() => {
         if (original === undefined) delete process.env[key];
@@ -348,6 +348,7 @@ describe("native backup commands", () => {
     child.emit("spawn");
     await retry;
     for (const launch of launches) {
+      assert.equal(launch.options.env.TUKI_BACKGROUND_WINDOW, "1");
       const names = Object.keys(launch.options.env).map((name) => name.toUpperCase());
       for (const [key, value] of Object.entries(source)) {
         assert.equal(names.includes(key.toUpperCase()), false, "restored profile inherited " + key);

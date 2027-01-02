@@ -9,15 +9,12 @@ const input = (page: Page) => page.getByRole("textbox", { name: "Message", exact
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 function openProject(workspace: ScriptedWorkspace) {
-  execFileSync("git", ["init", "-q", "-b", "main", workspace.dir]);
-  execFileSync("git", [
-    "-C",
-    workspace.dir,
-    "remote",
-    "add",
-    "origin",
-    "git@github.com:example/project.git",
-  ]);
+  execFileSync("git", ["init", "-q", "-b", "main", workspace.dir], { windowsHide: true });
+  execFileSync(
+    "git",
+    ["-C", workspace.dir, "remote", "add", "origin", "git@github.com:example/project.git"],
+    { windowsHide: true },
+  );
   return workspace.open(peer, {
     TUKI_TEST_GH_COMMAND: JSON.stringify([process.execPath, githubPeer, workspace.dir]),
   });
@@ -129,14 +126,18 @@ test("changing origin invalidates a recent pull before lookup or selection", asy
 }) => {
   const desktop = await openProject(workspace);
   const setOrigin = (repo: string) =>
-    execFileSync("git", [
-      "-C",
-      workspace.dir,
-      "remote",
-      "set-url",
-      "origin",
-      "git@github.com:example/" + repo + ".git",
-    ]);
+    execFileSync(
+      "git",
+      [
+        "-C",
+        workspace.dir,
+        "remote",
+        "set-url",
+        "origin",
+        "git@github.com:example/" + repo + ".git",
+      ],
+      { windowsHide: true },
+    );
   const recent = web.getByRole("option", { name: /#12 Fix search/ });
   for (const action of ["prefix", "exact", "click", "enter", "title"]) {
     setOrigin("project");
