@@ -486,6 +486,8 @@ export class BrowserClient {
   source = async (id: string) => (await this.request({ type: "source", id })) ?? "";
   capture = async (id: string) => (await this.request({ type: "capture", id })) ?? "";
   navigate = (id: string, url: string) => this.request({ type: "navigate", id, url });
+  diagnostics = (id: string, enabled: boolean) =>
+    this.request({ type: "setDiagnostics", id, enabled });
   find = (id: string, text: string, forward?: boolean) =>
     this.request({ type: "find", id, text, forward });
   action = (type: Action, id: string) => this.request({ type, id });

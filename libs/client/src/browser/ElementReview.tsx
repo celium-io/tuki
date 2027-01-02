@@ -8,10 +8,12 @@ import type {
 } from "@tuki/protocol";
 import { useDiscard } from "../host/editorDrafts";
 import { browser } from "./client";
+import { adjustment, changes, StyleReview, type Adjustment } from "./StyleReview";
 
 type Point = { x: number; y: number };
 export type AddFeedback = (text: string, images: PromptImage[]) => Promise<void>;
 type Selection = {
+  style?: Adjustment;
   text?: string;
   selector?: string;
   number: number;
@@ -114,7 +116,7 @@ export function ElementReview({
   const input = useRef<HTMLTextAreaElement>(null);
   // A native modal makes portals outside it inert.
   const guard = useDiscard(
-    comments.some((item) => item.note.length > 0),
+    comments.some((item) => item.note.length > 0 || changes(item.style).length > 0),
     false,
     { container: dialog, returnFocus: input },
   );
@@ -197,7 +199,8 @@ export function ElementReview({
         setError("No verified " + kind + " available for this element.");
         return;
       }
-      update({ [kind]: hit.detail });
+      if (kind === "style") update({ style: adjustment(hit.detail) });
+      else update({ [kind]: hit.detail });
     } catch {
       setError("Could not check the element. Try again.");
     } finally {
@@ -210,7 +213,8 @@ export function ElementReview({
     const lines = [prefix(item) + describe(item)];
     if (item.text) lines.push("Page text (quoted): " + JSON.stringify(item.text));
     if (item.selector) lines.push("Selector: " + item.selector);
-    lines.push(item.note.trim());
+    lines.push(...changes(item.style));
+    if (item.note.trim()) lines.push(item.note.trim());
     return lines.join("\n");
   }
   async function share() {
@@ -361,6 +365,18 @@ export function ElementReview({
           {choice.element.kind !== "Area" && (
             <div className="bp-details">
               <p>Optional page details are read only when you choose them.</p>
+              {choice.style ? (
+                <StyleReview
+                  review={choice.style}
+                  sample={choice.text ?? choice.element.kind}
+                  disabled={busy || outdated}
+                  update={(style) => update({ style })}
+                />
+              ) : (
+                <button disabled={busy || outdated} onClick={() => void preview(choice, "style")}>
+                  Adjust
+                </button>
+              )}
               {(["text", "selector"] as const).map((kind) => (
                 <div key={kind}>
                   <button disabled={busy || outdated} onClick={() => void preview(choice, kind)}>
@@ -503,14 +519,22 @@ export function ElementReview({
           </button>
         )}
         {choice && remaining > 0 && (
-          <button disabled={busy || outdated || !note.trim()} onClick={() => choose()}>
+          <button
+            disabled={busy || outdated || (!note.trim() && !changes(choice?.style).length)}
+            onClick={() => choose()}
+          >
             Add another
           </button>
         )}
         {choice && (
           <button
             className="bp-add"
-            disabled={busy || outdated || tooLarge || comments.some((item) => !item.note.trim())}
+            disabled={
+              busy ||
+              outdated ||
+              tooLarge ||
+              comments.some((item) => !item.note.trim() && !changes(item.style).length)
+            }
             onClick={() => void share()}
           >
             Add to shared draft

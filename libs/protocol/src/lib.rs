@@ -930,6 +930,8 @@ pub enum BlockedTransfer {
 #[serde(rename_all = "camelCase")]
 pub struct BrowserTab {
     #[ts(optional)]
+    pub diagnostics: Option<Vec<String>>,
+    #[ts(optional)]
     pub pdf: Option<String>,
     #[ts(optional)]
     pub preview_warning: Option<String>,
@@ -1017,6 +1019,10 @@ pub enum KeyAction {
 )]
 #[ts(optional_fields)]
 pub enum BrowserCommand {
+    SetDiagnostics {
+        id: String,
+        enabled: bool,
+    },
     NativeViewer {
         key: String,
     },
@@ -1175,6 +1181,7 @@ pub struct BrowserDetailRequest {
 pub enum BrowserDetailKind {
     Text,
     Selector,
+    Style,
 }
 
 /// Opaque page revision plus an optional visible hit. Only explicit requests can return a detail.

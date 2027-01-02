@@ -6,6 +6,10 @@ Desktop packaging sets `TUKI_BUILD_VERSION` at compile time so a second launch c
 
 It accepts viewers on `/client`, runs ACP sessions and provides project files, Git, terminals, browser control, MCP workspace tools and SQLite storage. A viewer can reload or disconnect while a session keeps running. The [web host](../web/README.md) serves the browser UI on a different port.
 
+An agent tab must wait for Chromium to confirm document interception before it navigates. Sending the request alone left a gap during initialization. Bootstrap native agent tabs on a blank page, pause each redirect and frame, and recheck the stored decision before later actions. Exercise both hosts in [agent pages](../../e2e/browser/agent-pages.spec.ts). Site review governs document navigation and explicit transfers. It does not filter every network request a page or an agent process can make.
+
+The Windows terminal library can report a failed stop after the process has exited. Use the original child handle and check the wait result. Removing the terminal early loses its exit frame. In the [project action tests](tests/integration/projects/project-actions.test.ts), verify the exit frame, the closed port, rejection of stale commands and the surviving checkout.
+
 ## Where it fits
 
 - **Depends on:** [`libs/protocol`](../../libs/protocol/README.md) for every wire type.

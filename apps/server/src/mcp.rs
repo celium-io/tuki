@@ -38,6 +38,7 @@ struct Visual {
 }
 
 struct Grant {
+    browser: OnceLock<Browser>,
     session: OnceLock<agent_tools::Session>,
     workspace: PathBuf,
     /// Private ID that marks this thread's tabs.
@@ -92,6 +93,9 @@ impl Access {
         self.grant
             .web
             .send_if_modified(|on| std::mem::replace(on, enabled) != enabled);
+        if !enabled && let Some(browser) = self.grant.browser.get() {
+            browser.retire_web_tabs(&self.grant.owner);
+        }
     }
 }
 
@@ -117,6 +121,7 @@ impl Tools {
     ) -> (Access, mpsc::UnboundedReceiver<ServerMessage>) {
         let (events, receiver) = mpsc::unbounded_channel();
         let grant = Arc::new(Grant {
+            browser: OnceLock::new(),
             session: OnceLock::new(),
             workspace,
             owner: uuid::Uuid::new_v4().to_string(),
@@ -542,19 +547,27 @@ async fn call(
         "preview_status" => {
             let enabled = *grant.web.borrow();
             let previews = grant.previews.lock().expect("lock poisoned").clone();
-            let tabs: Vec<_> = browser
-                .list()
-                .tabs
-                .into_iter()
-                .filter(|t| {
-                    previews.contains_key(&t.id) || (enabled && browser.owns(&t.id, &grant.owner))
-                })
-                .collect();
+            let mut tabs = Vec::new();
+            for mut tab in browser.list().tabs {
+                if previews.contains_key(&tab.id) {
+                    tabs.push(tab);
+                } else if enabled
+                    && browser.owns(&tab.id, &grant.owner)
+                    && browser.check_visits(&tab.id).await.is_ok()
+                {
+                    tab.url
+                        .truncate(tab.url.find(['?', '#']).unwrap_or(tab.url.len()));
+                    tab.dialog = None;
+                    tab.pdf = None;
+                    tabs.push(tab);
+                }
+            }
             Ok(vec![json_block(
                 &json!({ "enabled": enabled, "tabs": tabs }),
             )])
         }
         "preview_open" => {
+            grant.browser.get_or_init(|| browser.clone());
             let mut stopped = browser_turn(grant)?;
             let mut allowed = grant.web.subscribe();
             require_web(grant)?;
@@ -563,11 +576,12 @@ async fn call(
                 .and_then(web_url)
                 .ok_or("Use a full HTTP(S) URL")?;
             let id = create_tab(browser, grant, None, &mut stopped).await?;
+            browser.bind_agent(&id, grant.session.get().cloned());
             let result = tokio::select! {
                 biased;
                 _=stopped.changed()=>Err(STOPPED.into()),
                 _=allowed.changed()=>Err("Browser control was turned off.".into()),
-                result=browser.navigate(&id,&url)=>result,
+                result=browser.navigate_agent(&id,&url)=>result,
             };
             if let Err(error) = result {
                 browser.close(&id).await;
@@ -578,6 +592,9 @@ async fn call(
         "preview_snapshot" => {
             let args: TabArgs = parse(arguments)?;
             let preview = check(browser, grant, &args.tab_id)?;
+            if !preview {
+                browser.check_visits(&args.tab_id).await?;
+            }
             let snapshot = guarded(grant, preview, browser.snapshot(&args.tab_id)).await?;
             let mut result = json!({ "title": snapshot.title, "url": snapshot.url });
             if let (Some(result), Value::Object(page)) = (result.as_object_mut(), snapshot.page) {
@@ -588,6 +605,9 @@ async fn call(
         "preview_screenshot" => {
             let args: TabArgs = parse(arguments)?;
             let preview = check(browser, grant, &args.tab_id)?;
+            if !preview {
+                browser.check_visits(&args.tab_id).await?;
+            }
             let png = guarded(grant, preview, browser.screenshot(&args.tab_id)).await?;
             Ok(vec![image_block(png)])
         }
@@ -598,6 +618,9 @@ async fn call(
                 .to_owned();
             let preview = check(browser, grant, &id)?;
             let name = arguments["action"].clone();
+            if !preview && name != "close" {
+                browser.check_visits(&id).await?;
+            }
             let action = parse::<crate::browser::Action>(arguments)?;
             let result = guarded(
                 grant,

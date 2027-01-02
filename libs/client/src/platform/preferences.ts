@@ -98,6 +98,39 @@ const settings = z.object({
 });
 
 const shared = settings.extend({
+  projectGrants: z
+    .array(
+      z
+        .object({
+          id: z.string(),
+          allowed: z.boolean().catch(false),
+          scope: z
+            .object({
+              project: z.string(),
+              provider: z.string(),
+              operation: z
+                .discriminatedUnion("kind", [
+                  z.object({
+                    kind: z.literal("message"),
+                    target: z.string(),
+                    recipient: z.string(),
+                  }),
+                  z.object({
+                    kind: z.literal("site"),
+                    origin: z.string(),
+                    action: z.enum(["visit", "upload", "download"]),
+                  }),
+                ])
+                .nullable()
+                .catch(null),
+            })
+            .catch({ project: "", provider: "", operation: null }),
+        })
+        .nullable()
+        .catch(null),
+    )
+    .catch([])
+    .transform((rows) => rows.filter((row) => row !== null)),
   agentChanges: z
     .array(
       z.object({

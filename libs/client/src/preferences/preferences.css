@@ -264,6 +264,15 @@
 .prefs-field :where(span, label) {
   font-weight: 500;
 }
+[data-setting="saved-approvals"] :is(select, .prefs-field span) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+[data-setting="saved-approvals"] button {
+  flex: none;
+  white-space: nowrap;
+}
 .prefs-field small {
   display: block;
   font-weight: 400;

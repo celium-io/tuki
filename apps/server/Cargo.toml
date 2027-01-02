@@ -15,6 +15,7 @@ keyring = "4.2.0"
 trash.workspace = true
 process-wrap.workspace = true
 sysinfo.workspace = true
+listeners.workspace = true
 jiff.workspace = true
 icu_casemap.workspace = true
 icu_normalizer.workspace = true

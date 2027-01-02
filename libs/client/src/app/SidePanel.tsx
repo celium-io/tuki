@@ -1151,6 +1151,11 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
                 )}
                 <X className="tab-close-hint" aria-hidden="true" />
                 <span dir="auto">{label}</span>
+                {!!page?.diagnostics?.length && (
+                  <small aria-label={page.diagnostics.length + " browser errors"}>
+                    {page.diagnostics.length}
+                  </small>
+                )}
                 {page && id !== active && <PageNotice id={page.id} dialog={!!page.dialog} />}
               </button>
             );

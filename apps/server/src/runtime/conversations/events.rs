@@ -475,6 +475,7 @@ impl Thread {
                 let result = self.profile.edit_result(failed || outcome != "end_turn");
                 self.profile.finish(failed || self.outbox.pending.is_some());
                 self.message_approval = None;
+                self.clear_site_request();
                 self.github_approval = None;
                 self.secret = None;
                 self.turn += 1;

@@ -11,13 +11,13 @@ Read the full command or path before choosing **Allow once** or **Deny**. **Canc
 
 <GuideShot src="/images/approval.png" width={801} height={157} alt="A command review shows A beside Yes and Shift+A beside the option to allow similar commands in future." />
 
-From chat, press **Ctrl+Shift+,** (**⇧⌘,** on Mac) to focus the request. **A** focuses one-time approval. **Shift+A** focuses approval for similar future actions. Check the scope before confirming with **Enter** or **Space**. [All shortcuts](/reference/shortcuts#approval-requests)
+Focus requests with **Ctrl+Shift+,** (**⇧⌘,** on Mac). **A** focuses one-time approval. **Shift+A** focuses approval for similar future actions. Check scope before pressing **Enter** or **Space**. [All shortcuts](/reference/shortcuts#approval-requests)
 
-**N** opens **Deny with a note**. Sending denies first. The agent receives your note this turn if supported, otherwise next turn.
+**N** opens **Deny with a note**. Tuki denies first. Agents receive notes this turn if supported, otherwise next turn.
 
 <GuideShot src="/images/deny-note.png" width={801} height={251} alt="A note asks the agent to use sample data. Back and Deny and send note appear below it." />
 
-For **Replace project file**, review the diff. **Deny** preserves the file. Ask the agent to retry if the file changes.
+For **Replace project file**, review the diff. Denying preserves the file. Request a retry after changes.
 
 <GuideShot src="/images/replace-file.png" width={1240} height={534} alt="Replace project file shows Lake removed and Garden added in routes.txt, with Deny and Allow once below." />
 
@@ -37,11 +37,11 @@ Set **Access** in the [model picker](/agents/models#change-speed-and-approvals).
 
 ## Answer a question
 
-**Expand questions** gives more room. Answers survive thread switches in this window until reload or resolution.
+**Expand questions** gives more room. Answers persist locally until reload or resolution.
 
 Press **1–9** within a choice group. Paste screenshots or attach files to text answers. The agent receives their paths. Another viewer answering first discards your draft.
 
-Check the count and choose **Send answers**. **Skip 1 and send** leaves an optional question blank. **Decline** skips the form.
+Check the count. **Skip 1 and send** omits an optional answer. **Decline** skips the form.
 
 <GuideShot src="/images/question-review.png" width={390} height={437} alt="The expanded form shows one unanswered route question and the option to skip it and send." />
 
@@ -53,24 +53,25 @@ Check the count and choose **Send answers**. **Skip 1 and send** leaves an optio
 
 Grant access only to trusted agents. They can read other chats in the folder, start tasks, change shared settings and [schedule work](/guides/scheduled-tasks) when enabled.
 
-1. In the main view, open **Thread details** in the thread sidebar.
-2. Check the thread name, then select **Workspace tools** under **Agent access**. Everyone viewing the thread shares the change.
+Check the thread name. In its sidebar, choose **Thread details → Agent access → Workspace tools** for everyone viewing it.
 
 <GuideShot src="/images/workspace-tools.png" width={840} height={648} alt="Agent access in Thread details with Workspace tools enabled." />
 
-Change defaults for future chats under **Settings → Permissions**. Existing threads keep their access. Workspace tools and [browser control](/guides/browser#let-an-agent-use-a-site) start on for new main chats you create. Handoffs, delegated tasks and automated runs start with both off.
+**Settings → Permissions** affects future chats. Workspace tools and [browser control](/guides/browser#let-an-agent-use-a-site) default on for main chats you create, off for handoffs, delegation and automation.
 
-Clear **Workspace tools** in **Thread details** to stop new requests. Disconnecting the agent ends access too, but reloading the window doesn't. [Scheduled tasks](/guides/scheduled-tasks) and [delegated work](/agents/delegation) can continue, and a [shared board](/guides/attachments#share-a-board) remembers its own permission. Check them separately.
+Clear **Workspace tools** or disconnect the agent to stop new requests. Reloading keeps access. Check [schedules](/guides/scheduled-tasks), [delegated work](/agents/delegation) and [board permissions](/guides/attachments#share-a-board) separately.
 
 ## Control agent messages
 
-Update the sending server first. **Settings → Permissions → Agent messages** controls messages to existing threads for every agent there.
+Update the sending server first. **Settings → Permissions → Agent messages** governs all its agents.
 
 - **Off** blocks them, including follow-ups to a delegated task.
-- **On request** asks you before each one. This is the default.
+- **On request** asks unless you saved an approval. This is the default.
 - **Automatic** sends them without asking, but only where the agent already has workspace access. The other thread has to be idle, with an empty queue, no extra permissions and no custom setup.
 
-On desktop or web, choose **Review message** in the sending thread. Check destination, text and files. **Send once** starts a turn there. **Decline** cancels. Requests expire after 45 seconds or on settings changes. Started turns can finish.
+On desktop or web, **Review message** in the sending thread shows destination, text and files. **Send once** starts a turn there. **Decline** cancels. Pending requests expire after 45 seconds or a settings change. Started turns can finish.
+
+On desktop, **Always allow** lets that account send text to this destination in this project. Files still need review. **Settings → Permissions → Saved approvals → Revoke** restores prompts.
 
 <GuideShot src="/images/agent-message.png" width={1032} height={576} alt="A request to send a message and a text file to the Search report thread, with Decline and Send once buttons." />
 

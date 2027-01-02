@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { basename } from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Page } from "@playwright/test";
@@ -28,7 +29,83 @@ async function send(page: Page, text: string) {
   await prompt.press("Enter");
 }
 
+test("revoking a site in a second viewer blocks the next read of the same tab", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
+  await desktop.getByRole("button", { name: "Open thread sidebar" }).click();
+  const control = desktop.getByLabel("Browser control for this session");
+  if (!(await control.isChecked())) await control.click();
+  await expect(control).toBeChecked();
+  await desktop.getByRole("button", { name: "Close thread sidebar" }).click();
+  await localPage(async (url, loads) => {
+    const address = url.replace("127.0.0.1", "trails.localhost");
+    await send(desktop, "review site " + address);
+    const prompt = desktop.getByRole("group", { name: "Site permission" });
+    await expect(prompt).toContainText(new URL(address).origin);
+    expect(loads).toEqual([]);
+    await prompt.getByRole("button", { name: "Always allow in this project" }).click();
+    await expect(desktop.getByText("Agent tab opened", { exact: true })).toBeVisible();
+    expect(loads).toContain("/map");
+    await page
+      .getByRole("button", { name: "Project actions for " + basename(workspace.dir) })
+      .click();
+    await page.getByRole("menuitem", { name: "Project settings", exact: true }).click();
+    await page.getByRole("button", { name: "Permissions", exact: true }).click();
+    const revoke = page.getByRole("button", { name: /Revoke .*trails\.localhost/ });
+    await revoke.click();
+    await expect(revoke).toHaveCount(0);
+    await send(desktop, "read reviewed site");
+    await expect(desktop.getByText(/Site access expired or was revoked/)).toBeVisible();
+  });
+});
+
 for (const mode of ["native", "headless"]) {
+  test(`review each ${mode} agent redirect and frame before sending it`, async ({ workspace }) => {
+    const desktop = await workspace.open(peer, { TUKI_BROWSER_HOST: mode });
+    await desktop.getByRole("button", { name: "Open thread sidebar" }).click();
+    const control = desktop.getByLabel("Browser control for this session");
+    if (!(await control.isChecked())) await control.click();
+    await expect(control).toBeChecked();
+    await desktop.getByRole("button", { name: "Close thread sidebar" }).click();
+    const site = createServer((request, response) => {
+      if (request.url === "/redirect") {
+        response.writeHead(302, {
+          Location: "https://redirect.example.invalid:8443/page?token=hidden",
+        });
+        response.end();
+      } else {
+        response.writeHead(200, { "Content-Type": "text/html" });
+        response.end(
+          '<iframe src="https://frame.example.invalid:8443/page?token=hidden"></iframe>',
+        );
+      }
+    });
+    site.listen(0, "127.0.0.1");
+    await once(site, "listening");
+    try {
+      for (const path of ["redirect", "frame"]) {
+        await send(
+          desktop,
+          `review site http://127.0.0.1:${(site.address() as AddressInfo).port}/${path}`,
+        );
+        const approval = desktop.getByRole("group", { name: "Site permission" });
+        await expect(approval).toContainText(`https://${path}.example.invalid:8443`);
+        await expect(approval).not.toContainText("hidden");
+        await approval.getByRole("button", { name: "Decline" }).click();
+        await expect(approval).toHaveCount(0);
+        await expect(desktop.getByText("Agent web access blocked", { exact: true })).toHaveCount(
+          path === "redirect" ? 1 : 2,
+        );
+        await expect(desktop.getByRole("button", { name: "Stop", exact: true })).toBeHidden();
+      }
+    } finally {
+      site.close();
+      site.closeAllConnections();
+    }
+  });
+
   test(`Stop releases a pending ${mode} browser wait and keeps the agent connected`, async ({
     workspace,
   }) => {

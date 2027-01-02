@@ -272,6 +272,7 @@ impl Thread {
             || (!phone
                 && (self.github_approval.is_some()
                     || self.message_approval.is_some()
+                    || self.site_request.is_some()
                     || self.secret.as_ref().is_some_and(|s| s.pending().is_some())))
             || self.chat.fields["workState"]["state"] == "requires_action"
     }

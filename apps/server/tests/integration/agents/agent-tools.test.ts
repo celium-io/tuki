@@ -230,6 +230,48 @@ test("agent messages need one live review and refusals never reach the destinati
   );
 });
 
+test("a saved text approval follows the destination and can be revoked from another window", async (t) => {
+  const p = await workspace(t);
+  const other = await connect(p.threadId, true);
+  const { threadId, taskId } = await p.call(t, "tuki_thread_launch", {
+    title: "Review",
+    message: "first",
+  });
+  const wait = async (taskId: string, message: string) => {
+    assert.equal((await p.call(t, "task_wait", { taskId })).result, "Received: " + message);
+  };
+  await wait(taskId, "first");
+  const send = (message: string) => p.call(t, "tuki_thread_send", { threadId, message });
+  const review = async (message: string) => {
+    const pending = () => requiredChat(other, p.threadId).agentMessageRequest;
+    await t.waitFor(() => assert.equal(pending()?.message, message));
+    assert.equal(pending()!.rememberFor, "claude");
+    return {
+      type: "answerAgentMessage" as const,
+      threadId: p.threadId,
+      requestId: pending()!.requestId,
+    };
+  };
+  const first = send("review this");
+  const ticket = await review("review this");
+  await assert.rejects(other.request({ ...ticket, approve: false, remember: true }));
+  await other.request({ ...ticket, approve: true, remember: true });
+  await wait((await first).taskId, "review this");
+  const grant = (await connect()).views[0].preferences.projectGrants[0];
+  assert.ok(grant?.scope.operation?.kind === "message");
+  assert.equal(grant.scope.operation.target, threadId);
+  assert.ok(!JSON.stringify(grant).includes("review this"));
+  await wait((await send("already reviewed")).taskId, "already reviewed");
+  const revoke = { type: "revokeProjectGrant" as const, id: grant.id };
+  await p.client.request(revoke);
+  await assert.rejects(other.request(revoke));
+  const last = send("ask again");
+  await other.request({ ...(await review("ask again")), approve: false });
+  assert.match((await last).error, /declined/i);
+  const history = await p.call(t, "tuki_thread_read", { threadId });
+  assert.ok(!JSON.stringify(history.messages).includes("ask again"));
+});
+
 test("agent message preferences persist but pending sends do not survive a restart", async (t) => {
   const profile = createRpcProfile();
   t.after(async () => {

@@ -250,6 +250,25 @@ pub enum FileAction {
     },
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DevelopmentServer {
+    pub terminal: String,
+    pub run: String,
+    pub address: String,
+    pub process: u32,
+    pub started: String,
+    pub root: String,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ServerAction {
+    List,
+    Open { server: DevelopmentServer },
+    Stop { server: DevelopmentServer },
+}
+
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum TerminalCommand {

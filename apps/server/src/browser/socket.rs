@@ -305,6 +305,7 @@ async fn run(
             Ok(None)
         }
         Capture { id } => browser.screenshot(&id).await.map(Some),
+        SetDiagnostics { id, enabled } => browser.set_diagnostics(&id, enabled).map(|_| None),
         Viewport { .. }
         | Watch { .. }
         | InspectElement { .. }

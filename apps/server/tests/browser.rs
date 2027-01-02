@@ -43,7 +43,20 @@ async fn start() -> Fixture {
     let site = TcpListener::bind("127.0.0.1:0").await.expect("bind site");
     let page = format!("http://{}/", site.local_addr().expect("site addr"));
     tokio::spawn(async move {
-        let app = axum::Router::new().route("/", axum::routing::get(|| async { Html(PAGE) }));
+        let app = axum::Router::new()
+            .route("/", axum::routing::get(|| async { Html(PAGE) }))
+            .route(
+                "/errors.html",
+                axum::routing::get(|| async {
+                    Html(
+                        r#"<!doctype html><title>Errors</title>
+<script>setTimeout(() => { throw new TypeError("private-value") }, 10)</script>
+<img src="/missing.png?secret=private-query">
+<meta http-equiv="Content-Security-Policy" content="script-src 'none'">
+<script src="/blocked.js?token=private-query"></script>"#,
+                    )
+                }),
+            );
         axum::serve(site, app).await.expect("serve site");
     });
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -300,6 +313,48 @@ async fn agents_preview_and_drive_their_own_tabs() {
             .await,
     );
     assert_eq!(status["tabs"], json!([]));
+    let diagnostic = parse(
+        &fixture
+            .call(
+                token,
+                "preview_open",
+                json!({
+                    "url": format!("{}errors.html?token=private-query",fixture.page)
+                }),
+            )
+            .await,
+    );
+    let diagnostic_id = &diagnostic["id"];
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let status = parse(&fixture.call(token, "preview_status", json!({})).await);
+            assert!(!status.to_string().contains("private-query"));
+            let rows = &status["tabs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["id"] == *diagnostic_id)
+                .unwrap()["diagnostics"];
+            let rows = rows.to_string();
+            assert!(!rows.contains("private-"), "{rows}");
+            if rows.contains("TypeError in errors.html:2")
+                && rows.contains("Request failed")
+                && rows.contains("Browser blocked a resource")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("agent should receive sanitized script, network and policy failures");
+    fixture
+        .call(
+            token,
+            "preview_action",
+            json!({"action":"close","tabId":diagnostic_id}),
+        )
+        .await;
     let file = fixture
         .try_call(
             token,

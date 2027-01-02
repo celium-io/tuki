@@ -508,6 +508,53 @@
   max-width: min(76vw, 52ch);
   margin-bottom: 12px;
 }
+.bp-errors {
+  max-height: min(30vh, 220px);
+  overflow: auto;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.bp-errors :is(header, div) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 4px;
+}
+.bp-errors :is(strong, code) {
+  overflow-wrap: anywhere;
+  flex: 1 1 140px;
+}
+.bp-adjust {
+  min-width: 0;
+  border: 1px solid var(--line);
+  padding: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: 8px;
+}
+.bp-adjust :is(p, ul, .bp-style-sample) {
+  grid-column: 1 / -1;
+}
+.bp-style-sample {
+  max-height: 128px;
+  overflow: auto;
+  padding: 12px;
+  background: var(--hover);
+}
+.bp-style-sample span {
+  display: inline-block;
+  overflow-wrap: anywhere;
+}
+.bp-adjust label {
+  display: grid;
+  gap: 4px;
+}
+.bp-adjust input {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+}
 .bp-details code {
   display: block;
   max-height: 6em;

@@ -48,6 +48,7 @@ import { browser, type BrowserSession } from "../browser/client";
 import { restoreFiles } from "../workspace/fileTabs";
 import { WorkspacePanel } from "../workspace";
 import { AgentMessageApproval } from "../workspace/AgentMessageApproval";
+import { SiteApproval } from "../workspace/SiteApproval";
 import { GithubApproval } from "../workspace/GithubApproval";
 import { PreferencesPage, usePreferences } from "../preferences";
 import { useAppearance } from "../preferences/appearance";
@@ -817,7 +818,13 @@ function ConnectedWorkspace({
   const canRunActions = manageHost && canCreate && !scratch && !thread.worktreeProposal;
   const onRunProject =
     canRunActions && !host.id && host.platform.capabilities.openLinks
-      ? () => setProjectActions({ threadId: selected, root: thread.workspace, launch: true })
+      ? (mode?: "browser") =>
+          setProjectActions({
+            threadId: selected,
+            root: thread.workspace,
+            launch: true,
+            checkBrowser: mode === "browser",
+          })
       : undefined;
   const showActions = () => setProjectActions({ threadId: selected, root: thread.workspace });
   const renderPanel = (dock: "right" | "bottom", side: string) => {
@@ -874,6 +881,20 @@ function ConnectedWorkspace({
               }
               attachments={chat.images}
               onCapture={(...images) => attachImages(thread, images)}
+              onDiagnostic={
+                thread.archived || thread.draftGeneration === undefined
+                  ? undefined
+                  : async (line) => {
+                      await host.platform.remote.syncDraft(thread.id);
+                      await requestThread(host, thread, {
+                        type: "insertDraftText",
+                        insertion: { draft: thread.draft, at: thread.draft.length },
+                        draftGeneration: thread.draftGeneration!,
+                        draftFiles: thread.draftFiles ?? [],
+                        text: (thread.draft ? "\n" : "") + "Browser error — " + line,
+                      });
+                    }
+              }
               onFeedback={
                 thread.archived || thread.draftGeneration === undefined
                   ? undefined
@@ -1189,6 +1210,13 @@ function ConnectedWorkspace({
                     </div>
                   )}
                   {manageHost && <BrowserStartup />}
+                  {manageHost && chat?.siteRequest && (
+                    <SiteApproval
+                      key={chat.siteRequest.requestId}
+                      threadId={selected}
+                      request={chat.siteRequest}
+                    />
+                  )}
                   {manageHost && chat?.agentMessageRequest && (
                     <AgentMessageApproval
                       key={chat.agentMessageRequest.requestId}

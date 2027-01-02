@@ -97,7 +97,7 @@ fn validate(actions: &[ProjectAction]) -> Result<()> {
                         && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
                         && url.username().is_empty()
                         && url.password().is_none()
-                        && url.port().is_some_and(|port| port != 0)
+                        && url.port().is_some()
                         && url.query().is_none()
                         && url.fragment().is_none()
                 });
@@ -381,7 +381,7 @@ pub(in crate::runtime) struct Owner<'a> {
 }
 
 enum Launch {
-    Started(terminal::Run),
+    Started(Box<terminal::Run>),
     Waiting(Ticket, String),
 }
 
@@ -475,7 +475,7 @@ impl Hub {
         let caller = Caller::Workflow(job);
         let launch = self.prepare_action(root, id, caller, None).await?;
         match launch {
-            Launch::Started(run) => Ok(run),
+            Launch::Started(run) => Ok(*run),
             Launch::Waiting(mut ticket, grant) => {
                 // Only interrupt the slot wait. Polling a second data.lock() while
                 // validation is already in the mutex queue could block both forever.
@@ -534,7 +534,7 @@ impl Hub {
             .prepare_action(root, id, caller, Some((ticket, grant)))
             .await?
         {
-            Launch::Started(run) => Ok(run),
+            Launch::Started(run) => Ok(*run),
             Launch::Waiting(..) => unreachable!(),
         }
     }
@@ -727,7 +727,7 @@ impl Hub {
         if let Some(check) = verification {
             check.observe(self, &mut run);
         }
-        Ok(Launch::Started(run))
+        Ok(Launch::Started(Box::new(run)))
     }
 
     pub(in crate::runtime) async fn project_actions(
@@ -764,7 +764,7 @@ impl Hub {
             match launch {
                 Launch::Started(mut run) => {
                     run.terminal.thread = Some(viewer.selected.clone());
-                    viewer.attach_terminal(terminal_id, run);
+                    viewer.attach_terminal(terminal_id, *run);
                 }
                 Launch::Waiting(ticket, grant) => {
                     viewer.pending_actions.insert(

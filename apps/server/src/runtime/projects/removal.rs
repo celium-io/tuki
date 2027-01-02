@@ -294,6 +294,9 @@ impl Hub {
             if let Some(allowed) = prefs["unattendedActions"].as_object_mut() {
                 allowed.retain(|root, _| !roots.contains(root));
             }
+            if let Some(grants) = prefs["projectGrants"].as_array_mut() {
+                grants.retain(|row| row["scope"]["project"] != project);
+            }
             d.pause_project(&self.store, prefs, &roots).await?;
             d.hide_project(root, &roots);
             Ok(())

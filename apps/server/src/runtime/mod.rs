@@ -13,6 +13,7 @@ mod labels;
 mod legacy_import;
 mod phrases;
 pub(crate) mod preferences;
+mod project_grants;
 mod projects;
 mod startup;
 mod tracked;

@@ -13,9 +13,11 @@ mod queue;
 mod scheduling;
 pub(crate) mod secrets;
 mod settings;
+pub(crate) mod sites;
 mod threads;
 pub(in crate::runtime) use threads::MessageApproval;
 
+#[derive(Clone)]
 pub(crate) struct Session {
     hub: Weak<Hub>,
     id: String,

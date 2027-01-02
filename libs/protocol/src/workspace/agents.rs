@@ -98,7 +98,34 @@ pub struct SecretRequest {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct SiteRequest {
+    pub request_id: String,
+    pub origin: String,
+    pub operation: SiteOperation,
+    pub can_remember: bool,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SiteOperation {
+    Visit,
+    Upload,
+    Download,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SiteDecision {
+    AllowOnce,
+    AlwaysAllow,
+    Decline,
+    Block,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentMessageRequest {
+    pub remember_for: Option<String>,
     pub request_id: String,
     pub target_id: String,
     pub title: String,

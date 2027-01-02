@@ -11,9 +11,9 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 <GuideShot src="/images/browser.png" width={1236} height={740} alt="A narrow page below the Weekly visits tab. The camera and screen width buttons sit beside the address bar." caption="The width button changes the page inside Tuki. Use the camera to add the visible area to your draft." />
 
-Pages share a tab strip with side chats and tools. Drag to reorder. Scroll to find tabs. Use **Tab actions** to select a title or move a tab to the right or bottom panel. Each window can show one page beside a chat or tool.
+Drag tabs to reorder. Use **Tab actions** to select a page or move it beside a chat or tool. Each window shows one page.
 
-**Connected viewers share pages.** Hover and click × in place of the icon, middle-click or choose **Tab actions (…) → Close tab** to close for everyone. **Close panel** hides it locally. Paired phones can’t open Browser. [Bookmarks](/guides/bookmarks) are personal.
+**Viewers share pages.** ×, middle-click and **Close tab** close for everyone. **Close panel** hides locally. Paired phones can’t open Browser. [Bookmarks](/guides/bookmarks) are personal.
 
 For downloads, choose **Open in external browser** or [always open links there](/guides/settings#choose-where-links-open). You may need to sign in again.
 
@@ -31,7 +31,7 @@ Type a page number or use the arrows. Zoom with **+** or **−**. Select the per
 
 ## Sign in to a website
 
-Closing the active tab selects its right neighbour if available, otherwise its left. Sign-in popups take focus only in your window. Closing one returns to its opener. Cancel with **Stop loading**.
+Closing selects the next tab or the previous one at the end. Sign-in popups focus locally and return to their opener. **Stop loading** cancels.
 
 A speech bubble marks requests. **Check the address before entering passwords. Everyone sharing the tab can use the signed-in page.**
 
@@ -39,6 +39,8 @@ A speech bubble marks requests. **Check the address before entering passwords. E
 - **Allow connection** appears for untrusted certificates on those local addresses. Choose **Cancel** unless you recognise the server. Another program could impersonate it. Other tabs can reuse the connection until it closes.
 
 Only the requesting window can answer. Agents can't.
+
+To share a failure, [collect browser errors](/guides/browser-feedback#review-browser-errors).
 
 ## Compare two screenshots
 
@@ -58,6 +60,8 @@ Choose **Thread details → Agent access → Browser control**. Set new thread d
 
 Clear **This session** to revoke access. **Stop** interrupts only the current action.
 
+Loopback pages open directly. Otherwise check the address, including redirects and frames. Choose **Allow once**, **Decline**, **Always allow in this project** or **Block in this project**. Uploads need separate approval. Revoke in **Settings → Permissions → Saved approvals**.
+
 ## Preview HTML
 
 Follow an HTML link in chat or choose **Open HTML** in [Files](/guides/files).
@@ -72,7 +76,7 @@ Choose **Run HTML** on trusted code or **Paste HTML** in a new tab. Check links 
 
 <GuideShot src="/images/html.png" width={1160} height={658} alt="A slider you can try directly in chat" />
 
-Each window reuses unchanged previews. Edits open numbered tabs. **Render in new tab** always creates a copy.
+Unchanged previews reopen locally. Edits get numbered tabs. **Render in new tab** creates a copy.
 
 Browser starts empty after a desktop restart. For an open HTML file, choose **Review**, then **Open HTML**.
 

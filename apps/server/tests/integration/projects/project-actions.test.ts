@@ -113,6 +113,92 @@ async function outcome(t: TestContext, viewer: RpcClient, id: string) {
       .join(""),
   };
 }
+test("development servers open only the reviewed run and use independent allocated preview ports", async (t) => {
+  const { root, git } = project(t);
+  writeFileSync(
+    join(root, "serve.cjs"),
+    [
+      'const http = require("node:http");',
+      "const server = http.createServer((_,reply) => reply.end(process.cwd()));",
+      'server.listen(Number(process.env.PORT), "127.0.0.1");',
+      "setTimeout(() => process.exit(), 45000).unref();",
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(root, "tuki.json"),
+    JSON.stringify({
+      actions: [
+        {
+          ...action,
+          preview: "http://127.0.0.1:0",
+          command: "node serve.cjs",
+        },
+      ],
+    }),
+  );
+  git("add", ".");
+  git("commit", "-qm", "Serve the checkout");
+  const checkout = join(root, "..", "second");
+  git("worktree", "add", "-q", "-b", "second", checkout);
+  const launch = async (path: string) => {
+    const { viewer, actions, scope } = await open(path);
+    const { revision } = await actions(trust((await actions(inspect)).revision));
+    const start = run(revision);
+    await actions(start);
+    const command = { type: "developmentServers" as const, threadId: scope.threadId };
+    const url = await t.waitFor(
+      () => {
+        const event = viewer.terminals.find(
+          (item) => item.terminal === start.terminalId && "preview" in item.event,
+        )?.event;
+        assert.ok(event && "preview" in event);
+        return event.preview;
+      },
+      { timeout: 15000 },
+    );
+    const rows = await viewer.request({ ...command, action: { type: "list" } });
+    const server = rows.find((row) => row.address === url);
+    assert.ok(server);
+    const stale = { ...server, run: crypto.randomUUID() };
+    await assert.rejects(
+      viewer.request({ ...command, action: { type: "stop", server: stale } }),
+      /server changed/i,
+    );
+    assert.equal(server.terminal, start.terminalId);
+    assert.equal(
+      (await viewer.request({ ...command, action: { type: "open", server } }))[0]?.address,
+      url,
+    );
+    const read = async () => (await fetch(url)).text();
+    assert.equal(await read(), path);
+    return {
+      url,
+      read,
+      stop: async () => {
+        await viewer.request({ ...command, action: { type: "stop", server } });
+        await t.waitFor(
+          () =>
+            assert.ok(
+              viewer.terminals.some(
+                (frame) => frame.terminal === server.terminal && "exitCode" in frame.event,
+              ),
+            ),
+          { timeout: 5000 },
+        );
+      },
+    };
+  };
+  const first = await launch(root);
+  const second = await launch(checkout);
+  assert.notEqual(first.url, second.url);
+  await first.stop();
+  await assert.rejects(first.stop(), /server changed/i);
+  await t.waitFor(async () => assert.rejects(first.read()), { timeout: 5000 });
+  assert.equal(await second.read(), checkout);
+  await second.stop();
+  await t.waitFor(async () => assert.rejects(second.read()), { timeout: 5000 });
+});
+
 test("a preview never opens an occupied port or hides a failed start", async (t) => {
   const { root } = project(t);
   await using other = createServer((socket) => socket.end());

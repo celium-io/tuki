@@ -1,6 +1,7 @@
 //! A viewer can release one live MCP call. The call keeps the arguments and
 //! rechecks its original grant under the mutation lock before staging anything.
 use super::{Arc, Caller, Contract, Data, Hub, Result, Task, Thread, Value, check_target, start};
+use crate::runtime::project_grants::Operation;
 use crate::runtime::{Duration, delegation, uuid};
 use serde::Deserialize;
 use tokio::{sync::oneshot, time::Instant};
@@ -23,7 +24,12 @@ pub(super) struct Send {
 pub(in crate::runtime) struct Approval {
     pub(in crate::runtime) request: AgentMessageRequest,
     deadline: Instant,
-    reply: Option<oneshot::Sender<bool>>,
+    reply: Option<oneshot::Sender<Answer>>,
+}
+
+struct Answer {
+    approve: bool,
+    saved: Option<oneshot::Sender<bool>>,
 }
 
 impl Thread {
@@ -37,18 +43,27 @@ impl Thread {
         &mut self,
         id: &str,
         approve: bool,
-    ) -> Result<()> {
+        remember: bool,
+    ) -> Result<Option<oneshot::Receiver<bool>>> {
         let pending = self
             .message_approval
             .as_mut()
             .filter(|a| a.request.request_id == id && a.deadline > Instant::now())
             .ok_or(EXPIRED)?;
+        if remember && (!approve || pending.request.remember_for.is_none()) {
+            return Err("This action cannot be remembered.".into());
+        }
+        let (saved, result) = oneshot::channel();
         pending
             .reply
             .take()
             .ok_or(EXPIRED)?
-            .send(approve)
-            .map_err(|_| EXPIRED.into())
+            .send(Answer {
+                approve,
+                saved: remember.then_some(saved),
+            })
+            .map_err(|_| EXPIRED)?;
+        Ok(remember.then_some(result))
     }
 }
 
@@ -91,10 +106,28 @@ impl Send {
     pub(super) async fn run(self, hub: &Arc<Hub>, caller: &Caller) -> Result<Value> {
         let mut d = hub.data.lock().await;
         let owner = &caller.id;
+        let mut save = None;
         let t = self.target(hub, &d, caller)?;
+        let source = &d.threads[owner];
+        let scope = if self.attachment_ids.is_empty()
+            && self.output_schema.is_none()
+            && source.meta.workspace == t.meta.workspace
+        {
+            d.project_scope(
+                source,
+                Operation::Message {
+                    target: self.thread_id.clone(),
+                    recipient: t.meta.provider.clone(),
+                    installation: d.account_revision(&t.meta.provider),
+                },
+            )
+        } else {
+            None
+        };
         match crate::runtime::preferences::agent_messages(&d.preferences) {
             AgentMessages::Off => return Err("Agent messages are off on this host.".into()),
             AgentMessages::Automatic => {}
+            AgentMessages::OnRequest if scope.as_ref().is_some_and(|s| d.has_grant(s)) => {}
             AgentMessages::OnRequest => {
                 let destination = |t: &Thread| {
                     (
@@ -114,6 +147,7 @@ impl Send {
                     return Err("Finish the pending agent message first.".into());
                 }
                 let request = AgentMessageRequest {
+                    remember_for: scope.as_ref().map(|_| source.meta.provider.clone()),
                     request_id: id.clone(),
                     target_id: self.thread_id.clone(),
                     title: t.meta.fields["title"]
@@ -191,11 +225,19 @@ impl Send {
                 if Instant::now() >= deadline {
                     return Err(EXPIRED.into());
                 }
-                if !answer.map_err(|_| EXPIRED)? {
+                let answer = answer.map_err(|_| EXPIRED)?;
+                if !answer.approve {
                     return Err("Agent message declined.".into());
                 }
                 if destination(self.target(hub, &d, caller)?) != expected {
                     return Err("The destination changed. Review a new request.".into());
+                }
+                if let Some(saved) = answer.saved {
+                    let scope = scope.ok_or(EXPIRED)?;
+                    if !scope.matches(&d, &d.threads[owner]) {
+                        return Err(EXPIRED.into());
+                    }
+                    save = Some((scope, saved));
                 }
             }
         }
@@ -229,6 +271,18 @@ impl Send {
                 None,
             )
             .await?;
+        // A failed send must never leave a reusable authorization. Once staged,
+        // keep the approved message even if saving future access fails.
+        if let Some((scope, saved)) = save {
+            let ok = d.remember_grant(&hub.store, scope, true).await.is_ok();
+            if !ok {
+                d.thread(owner)?.notice(
+                    "Message accepted once. Tuki could not save the approval for future messages.",
+                );
+            }
+            let _ = saved.send(ok);
+            hub.notify();
+        }
         d.thread(owner)?
             .uploads
             .retain(|file| !self.attachment_ids.contains(&file.id));

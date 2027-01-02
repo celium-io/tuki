@@ -39,6 +39,7 @@ fn export_bindings() {
 
     // Only standalone exports need an entry here. ts-rs follows typed fields.
     types.visit::<AgentMessageRequest>();
+    types.visit::<SiteRequest>();
     types.visit::<BoardLoss>();
     types.visit::<BoardPeer>();
     types.visit::<BoardRequest>();

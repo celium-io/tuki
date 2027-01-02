@@ -9,12 +9,14 @@ pub(crate) use automation::{Action, action_schema};
 pub mod cdp;
 mod chromium;
 pub use chromium::dependency_check;
+mod diagnostics;
 mod dialogs;
 mod documents;
 mod events;
 mod input;
 mod interaction;
 mod recording;
+mod sites;
 pub mod socket;
 mod stream;
 
@@ -74,6 +76,9 @@ pub struct Frame {
 }
 
 struct Tab {
+    diagnostics: Option<Vec<String>>,
+    diagnostics_since: f64,
+    sites: sites::Visits,
     id: String,
     /// CDP session: the tab ID for desktop tabs, an attach session for headless ones.
     session: String,
@@ -158,6 +163,7 @@ impl Tab {
 
     fn view(&self) -> BrowserTab {
         BrowserTab {
+            diagnostics: self.diagnostics.clone(),
             id: self.id.clone(),
             pdf: self
                 .pdf
@@ -631,6 +637,17 @@ impl Browser {
                 (session, Some(target))
             }
         };
+        // Do not expose an actionable tab ID while interception is unconfirmed.
+        if kind == TabKind::Web && owner.is_some() {
+            let patterns =
+                json!({"patterns":[{"resourceType":"Document","requestStage":"Request"}]});
+            if let Err(error) = cdp.call(Some(&session), "Fetch.enable", patterns).await {
+                if self.kind() == BrowserHost::Desktop {
+                    cdp.send(None, "Tuki.closeTab", json!({"tabId":id}));
+                }
+                return Err(error);
+            }
+        }
         // An adopted popup may have finished navigating before Page.enable.
         // Seed its frame before publication so downloads and hash changes can
         // be attributed immediately. Later frameNavigated events replace it.
@@ -656,6 +673,9 @@ impl Browser {
             tabs.tabs.insert(
                 id.clone(),
                 Tab {
+                    diagnostics: (owner.is_some() && kind == TabKind::Web).then(Vec::new),
+                    diagnostics_since: 0.0,
+                    sites: sites::Visits::default(),
                     id: id.clone(),
                     session: session.clone(),
                     target,
@@ -700,7 +720,13 @@ impl Browser {
         let prepared = async {
             // Chromium replays buffered diagnostics when these domains are enabled.
             // Register the tab first so an exception during Electron's initial load is visible.
-            if kind == TabKind::Html {
+            if kind == TabKind::Html
+                || self
+                    .tabs()
+                    .tabs
+                    .get(&id)
+                    .is_some_and(|t| t.diagnostics.is_some())
+            {
                 cdp.send(Some(&session), "Runtime.enable", json!({}));
                 cdp.send(Some(&session), "Log.enable", json!({}));
             }

@@ -101,6 +101,13 @@ pub(crate) fn migrate_theme(prefs: &mut Value) -> bool {
 }
 
 pub(super) fn drop_account_models(prefs: &mut Value, gone: impl Fn(&str) -> bool) {
+    if let Some(rows) = prefs["projectGrants"].as_array_mut() {
+        rows.retain(|row| {
+            let scope = &row["scope"];
+            !scope["provider"].as_str().is_some_and(&gone)
+                && !scope["operation"]["recipient"].as_str().is_some_and(&gone)
+        });
+    }
     if prefs["provider"].as_str().is_some_and(&gone) {
         prefs.as_object_mut().unwrap().remove("defaultModel");
     }
