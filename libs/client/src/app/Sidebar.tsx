@@ -15,6 +15,8 @@ import { actionList } from "./commands";
 import type { InstalledAgent } from "../platform/session";
 import { chatActions } from "../chat/store";
 import { threadUpdated, hasDraft } from "../model/model";
+import { ArrangeSidebar } from "./ArrangeSidebar";
+import { orderPins } from "../model/sidebarOrder";
 import { sidebarThreads } from "./sidebarThreads";
 import { sideChatLabels } from "../model/chatLabels";
 import { sideChatParent, sideChatsByParent } from "../model/sideChats";
@@ -26,6 +28,7 @@ import { useAgents, useProviderName } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  ArrowUpDown,
   Bookmark,
   Globe,
   TriangleAlert,
@@ -755,6 +758,9 @@ export const Sidebar = memo(function Sidebar({
   const { newScratch, newThread } = useChatActions();
   const dictations = useStore(dictationReviews(host).store);
   const selectedThread = useChats((s) => s.selected);
+  const layout = useChats((s) => s.sidebar);
+  const canArrange = useChats((s) => s.canArrange);
+  const [arranging, setArranging] = useState(false);
   const [resources, setResources] = useState<string>();
   const [projectMenu, setProjectMenu] = useState<string>();
   const projectFocus = useMenuFocus();
@@ -850,6 +856,15 @@ export const Sidebar = memo(function Sidebar({
     for (const root of projects) groups.set(root, { root, title: projectLabel(root), items: [] });
   for (const item of list)
     groups.get(owners.get(item.workspace) ?? item.workspace)?.items.push(item);
+  if (layout) {
+    for (const id of layout.projects) {
+      const group = groups.get(id);
+      if (group) {
+        groups.delete(id);
+        groups.set(id, group);
+      }
+    }
+  }
   const projectFlows = new Map<string, typeof workflows>();
   if (features.some((feature) => feature.id === "workflows")) {
     for (const flow of workflows) {
@@ -926,6 +941,7 @@ export const Sidebar = memo(function Sidebar({
         )}
         {Array.from(groups, ([id, { root, title, items }]) => {
           const rows = items.filter((t) => section(t) === group);
+          if (!grouped) orderPins(rows, (t) => t.parentId ?? "");
           const sleep = snoozes?.[id];
           const sleeping = sleep?.type === "snoozed";
           const showSleep = sleeping && group === "snoozed";
@@ -1159,6 +1175,18 @@ export const Sidebar = memo(function Sidebar({
         else onClose?.();
       }}
     >
+      {arranging && canArrange && layout && (
+        <ArrangeSidebar
+          layout={layout}
+          threads={threads}
+          close={() => setArranging(false)}
+          projects={Array.from(groups, ([id, { title, items }]) => {
+            const ordered = items.slice();
+            orderPins(ordered, (t) => t.parentId ?? "");
+            return { id, title, items: ordered };
+          })}
+        />
+      )}
       {snoozing && <ProjectSnoozeDialog project={snoozing} close={() => setSnoozing(undefined)} />}
       {removal && <RemoveProject project={removal} close={() => setRemoval(undefined)} />}
       {resources && groups.has(resources) && (
@@ -1208,6 +1236,9 @@ export const Sidebar = memo(function Sidebar({
       </div>
       <div className="projects-head">
         <span>Projects</span>
+        {canArrange && (
+          <IconButton icon={ArrowUpDown} title="Arrange sidebar" run={() => setArranging(true)} />
+        )}
         <MarkAllRead />
         {onNewProject && <IconButton icon={FolderPlus} title="New project" run={onNewProject} />}
         {host.platform.capabilities.manageHost && (

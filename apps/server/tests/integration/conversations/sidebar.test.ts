@@ -1,0 +1,93 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createThread, startPhoneHost } from "@tuki/testing/phone-host";
+import {
+  useServer,
+  connect,
+  primary,
+  restartAfter,
+  thread,
+  createRpcProfile,
+} from "@tuki/testing/workspace-rpc";
+
+useServer();
+
+test("sidebar order survives activity, a stale second window, unpin and restart", async (t) => {
+  const { desktop, phone, stop } = await startPhoneHost();
+  t.after(stop);
+  const a = await createThread(t, desktop, "Review");
+  const b = await createThread(t, desktop, "Build");
+  const c = await createThread(t, desktop, "Ship");
+  const pin = (id: string, pinned = true) => thread(desktop, id).act({ type: "pin", pinned });
+  await pin(a);
+  await pin(b);
+  const other = await connect(a);
+  const revision = other.views[0].sidebar.revision;
+  const order = (ids: string[]) =>
+    ({
+      type: "changeSidebar",
+      revision,
+      change: { type: "orderPins", ids },
+    }) as const;
+  assert.equal(other.views[0].canArrange, true);
+  assert.equal(phone.views[0].canArrange, false);
+  await assert.rejects(phone.request(order([a, b])), /unavailable/);
+  await assert.rejects(desktop.request(order([a, a])), /changed/);
+  await assert.rejects(desktop.request(order([a, c])), /changed/);
+  await desktop.request(order([a, b]));
+  await t.waitFor(() =>
+    assert.ok(
+      other.views.some((v) => v.threads?.[a]?.pinRank === 0 && v.threads?.[b]?.pinRank === 1),
+    ),
+  );
+  await assert.rejects(other.request(order([b, a])), /changed/);
+  await pin(c);
+  await thread(other, a).act({ type: "setDraft", draft: "Later activity" });
+  const snapshot = async () => (await connect()).views[0];
+  const ranks = async () => {
+    const { threads } = await snapshot();
+    return [a, b, c].map((id) => threads[id]?.pinRank);
+  };
+  assert.deepEqual(await ranks(), [0, 1, 2]);
+  const beforeRepin = (await snapshot()).sidebar.revision;
+  await pin(b, false);
+  await pin(b);
+  await assert.rejects(desktop.request({ ...order([a, b, c]), revision: beforeRepin }), /changed/);
+  assert.deepEqual(await ranks(), [0, 3, 2]);
+  await restartAfter(Date.now());
+  assert.deepEqual(await ranks(), [0, 3, 2]);
+});
+
+test("pinning publishes a private empty composer", async () => {
+  const { root } = await primary.request({ type: "projects" });
+  const id = await primary.request({
+    type: "newThread",
+    root,
+    provider: "claude",
+    parentId: null,
+    draft: "",
+  });
+  await thread(primary, id).act({ type: "pin", pinned: true });
+  assert.equal((await connect()).views[0].threads[id]?.pinned, true);
+});
+
+test("project order changes no registrations and rejects a stale membership", async () => {
+  using folder = createRpcProfile();
+  const root = folder.path;
+  await primary.request({ type: "addRoot", root });
+  const before = (await connect()).views[0];
+  const ids = before.sidebar.projects.toReversed();
+  assert.ok(ids.length >= 2);
+  const save = (projects: string[]) =>
+    primary.request({
+      type: "changeSidebar",
+      revision: before.sidebar.revision,
+      change: { type: "orderProjects", ids: projects },
+    });
+  await assert.rejects(save(ids.slice(1)), /changed/);
+  await save(ids);
+  await restartAfter(Date.now());
+  const after = (await connect()).views[0];
+  assert.deepEqual(after.sidebar.projects, ids);
+  assert.deepEqual(after.projectFolders, before.projectFolders);
+});

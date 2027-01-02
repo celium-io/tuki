@@ -41,6 +41,7 @@ test("a draft cannot hide a changed project, order, row, badge or membership", (
     { workspace: "orchard" },
     { updated: 2 },
     { pinned: true },
+    { pinRank: 2 },
     { labelIds: ["feedback"] },
     { title: "Seeds" },
     { parentId: second.id },

@@ -338,6 +338,8 @@ pub struct WorkspacePatch<Row> {
     pub side: Option<ChatPatch<Row>>,
     pub other_side: Option<ChatPatch<Row>>,
     pub projects: Option<Vec<String>>,
+    pub sidebar: Option<super::SidebarLayout>,
+    pub can_arrange: Option<bool>,
     pub project_snoozes: Option<std::collections::HashMap<String, super::ProjectSnooze>>,
     pub project_folders: Option<Vec<ProjectFolder>>,
     // Visible folders that could not be opened. Never persisted in project metadata.

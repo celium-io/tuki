@@ -289,6 +289,7 @@ workspace_replies! {
     RemoveWorktree: (),
     DiscardUnusedSideChat: (),
     ContinueThread: (),
+    ChangeSidebar: (),
     ChangeLabels: (),
     SetProjectSnooze: (),
     RemoveProject: (),

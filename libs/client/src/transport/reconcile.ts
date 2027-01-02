@@ -153,6 +153,8 @@ export function reconcileViews(
       changes.managedProjects = view.managedProjects;
     if (initial || view.unavailableFolders)
       changes.unavailableFolders = new Set(view.unavailableFolders);
+    if (view.sidebar || initial) changes.sidebar = view.sidebar;
+    if (view.canArrange !== undefined || initial) changes.canArrange = view.canArrange;
     if (view.projectSnoozes || initial) changes.projectSnoozes = view.projectSnoozes;
     if (view.projectFolders) {
       changes.projectFolders = view.projectFolders;

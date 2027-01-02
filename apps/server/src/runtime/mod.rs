@@ -14,6 +14,7 @@ mod legacy_import;
 mod phrases;
 pub(crate) mod preferences;
 mod projects;
+mod sidebar;
 mod startup;
 mod tracked;
 mod unifier;
@@ -117,6 +118,7 @@ impl Drop for RemoteTask {
 #[derive(Default)]
 struct Data {
     jobs: Arc<Jobs>,
+    sidebar_revision: String,
     resource_revision: String,
     git_revisions: HashMap<String, String>,
     startup_thread: Option<StartupThread>,

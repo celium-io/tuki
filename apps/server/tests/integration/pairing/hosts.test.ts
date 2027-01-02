@@ -895,6 +895,15 @@ test("a phone may arrange Home directly but never through a control link", async
   for (const viewer of [relay, desk]) {
     assert.equal(viewer.views[0].remoteAccess?.host, link.id);
     assert.deepEqual(viewer.views[0].preferences.homeLayout, remote);
+    assert.equal(viewer.views[0].canArrange, false);
+    await assert.rejects(
+      viewer.request({
+        type: "changeSidebar",
+        revision: "",
+        change: { type: "orderProjects", ids: [] },
+      }),
+      /unavailable/,
+    );
     await assert.rejects(
       viewer.request({
         type: "preferences",

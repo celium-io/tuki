@@ -119,6 +119,8 @@ export interface State {
   gitRevisions?: Partial<Record<string, string>>;
   taskGraphRevision?: string;
   managedProjects?: string;
+  sidebar?: import("@tuki/protocol").SidebarLayout;
+  canArrange?: boolean;
   projectSnoozes?: Record<string, import("@tuki/protocol").ProjectSnooze>;
   projectFolders?: import("@tuki/protocol").ProjectFolder[];
   automatedWorktrees?: string[];

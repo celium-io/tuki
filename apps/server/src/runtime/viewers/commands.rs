@@ -1019,6 +1019,14 @@ impl Hub {
                 store.run(MarkImported { source }).await?;
                 Reply::Empty
             }
+            Cmd::ChangeSidebar { revision, change } => {
+                self.data
+                    .lock()
+                    .await
+                    .change_sidebar(store, &revision, change)
+                    .await?;
+                self.publish_change()
+            }
             Cmd::ChangeLabels { change } => {
                 if !matches!(change, tuki_protocol::LabelChange::Assign { .. }) {
                     v.require_local_review()?;

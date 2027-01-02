@@ -46,6 +46,7 @@ pub(in crate::runtime) struct Previous {
     hosts: Option<super::hosts::Sent>,
     projects: Option<Vec<String>>,
     folders: Option<Vec<ProjectFolder>>,
+    sidebar: Option<tuki_protocol::SidebarLayout>,
     project_snoozes: Option<HashMap<String, tuki_protocol::ProjectSnooze>>,
     unavailable_folders: Option<Vec<String>>,
     automated_worktrees: Option<Vec<String>>,
@@ -278,6 +279,19 @@ impl Hub {
             ),
             automated_worktrees: changed(&mut prev.automated_worktrees, automated),
             projects: changed(&mut prev.projects, projects.into_iter().cloned().collect()),
+            can_arrange: prev.sidebar.is_none().then(|| {
+                v.role
+                    .phone()
+                    .is_none_or(|g| g.host.is_none() && g.workspace())
+            }),
+            sidebar: changed(
+                &mut prev.sidebar,
+                if v.role.phone().is_some_and(|g| g.host.is_some()) {
+                    Default::default()
+                } else {
+                    d.sidebar_for(&folders, phone)
+                },
+            ),
             project_snoozes: changed(
                 &mut prev.project_snoozes,
                 folders
@@ -379,6 +393,7 @@ impl Hub {
             phones::filter_preferences(&mut preferences);
         } else {
             let fields = preferences.as_object_mut().unwrap();
+            fields.remove("sidebar");
             fields.remove("projectSnoozes");
             fields.remove("projectActions");
             fields.remove("unattendedActions");

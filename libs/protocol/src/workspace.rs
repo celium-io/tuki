@@ -460,6 +460,10 @@ pub enum WorkspaceCommand {
         draft: String,
         parent_id: Option<String>,
     },
+    ChangeSidebar {
+        revision: String,
+        change: SidebarChange,
+    },
     ChangeLabels {
         change: LabelChange,
     },
