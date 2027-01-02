@@ -239,9 +239,7 @@ export function ModelPicker({
         aria-label={[activeAgent && "Select model", label, activeAgent && summary, warning]
           .filter(Boolean)
           .join(", ")}
-        title={[label, next && "Next message", current, level, warning, account]
-          .filter(Boolean)
-          .join(" / ")}
+        data-tooltip=""
         disabled={applying || (busy(chat) && !working && !preparing(chat))}
       >
         <AgentIcon provider={provider} />
@@ -434,6 +432,7 @@ export function ModelPicker({
             )}
           </>
         )}
+        {account && <small className="handoff-note">{account}</small>}
       </ModelMenuContent>
     </Popover.Root>
   );

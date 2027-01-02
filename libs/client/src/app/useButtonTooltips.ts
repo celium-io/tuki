@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 
+const buttons = 'button, [role="button"]';
+
 // Delegate once so buttons in portals and virtualized rows need no wrappers or listeners.
 export function useButtonTooltips() {
   useEffect(() => {
@@ -9,32 +11,96 @@ export function useButtonTooltips() {
     const content = document.createElement("span");
     tooltip.append(content);
     let owner: HTMLElement | undefined;
-    let title = "";
     let timer: number | undefined;
     const size = new ResizeObserver(() => {
       if (!owner?.getClientRects().length) hide();
     });
 
+    // Native hints can start before our delay and come back after Escape. Block
+    // them for the pointer's whole stay, independently of keyboard focus.
+    const titles = new Map<Element, string | null>();
+    let hover: { button: Element; target: Element } | undefined;
+    const changes = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.attributeName === "title" && record.target instanceof Element)
+          titles.delete(record.target);
+      }
+      if (hover && !hover.button.contains(hover.target)) hover.target = hover.button;
+      observe();
+      if (owner && tooltip.isConnected) show(owner);
+    });
+    function observe() {
+      changes.disconnect();
+      if (hover) {
+        const { button, target } = hover;
+        // A nested label can have its own hint. An empty title on the
+        // button also cuts off an inherited title without changing its parent.
+        for (let node: Element | null = target; node; node = node.parentElement) {
+          const value = node.getAttribute("title");
+          if (
+            value ||
+            (node === button && value === null && node.parentElement?.closest("[title]"))
+          ) {
+            titles.set(node, value);
+            node.setAttribute("title", "");
+          }
+          if (node === button) break;
+        }
+        changes.observe(button, { subtree: true, childList: true, attributeFilter: ["title"] });
+        if (!button.hasAttribute("title")) {
+          for (let parent = button.parentElement; parent; parent = parent.parentElement)
+            changes.observe(parent, { attributeFilter: ["title"] });
+        }
+      }
+      if (owner) {
+        changes.observe(owner, {
+          subtree: true,
+          attributeFilter: ["title", "data-tooltip", "aria-label"],
+          childList: true,
+          characterData: true,
+        });
+      }
+    }
+    function release() {
+      changes.disconnect();
+      for (const [node, title] of titles) {
+        if (node.getAttribute("title") !== "") continue;
+        if (title === null) node.removeAttribute("title");
+        else node.setAttribute("title", title);
+      }
+      titles.clear();
+      hover = undefined;
+      observe();
+    }
+    function over(event: PointerEvent) {
+      if (event.pointerType === "touch" || !(event.target instanceof Element)) return;
+      if (hover) release();
+      const button = event.target.closest(buttons);
+      if (!button) return;
+      hover = { button, target: event.target };
+      observe();
+      if (owner === button && tooltip.isConnected) show(owner);
+    }
     function hide() {
       if (!owner) return;
       window.clearTimeout(timer);
       size.disconnect();
       tooltip.remove();
-      if (title && owner.title === "") owner.title = title;
       if (owner.getAttribute("aria-describedby") === tooltip.id) {
         owner.removeAttribute("aria-describedby");
       }
       owner = undefined;
-      title = "";
+      observe();
     }
-    function show(button: HTMLElement, quick = false) {
+    function show(button: HTMLElement) {
       if (!button.getClientRects().length) return hide();
       const label = button.getAttribute("aria-label") || button.innerText;
-      title = button.title;
+      const child = hover?.button === button && hover.target.closest("[title]");
+      const title = (child && titles.get(child)) || titles.get(button) || button.title;
       const text = (button.dataset.tooltip ?? (title || label)).trim();
       if (!text) return hide();
-      // Suppress the native tooltip only while ours is showing.
-      if (title) button.title = "";
+      if (text === label && button.getAttribute("aria-describedby") === tooltip.id)
+        button.removeAttribute("aria-describedby");
       if (
         text !== label &&
         !button.hasAttribute("aria-describedby") &&
@@ -43,7 +109,7 @@ export function useButtonTooltips() {
         button.setAttribute("aria-describedby", tooltip.id);
       }
       content.textContent = text;
-      tooltip.classList.toggle("quick", quick);
+      tooltip.classList.toggle("quick", button.hasAttribute("data-quick-tooltip"));
       // Everything outside a modal dialog is inert, including a hint in the body.
       (button.closest("dialog[open]") ?? document.body).append(tooltip);
       // A column sets this so a hint does not cover the next button.
@@ -68,12 +134,13 @@ export function useButtonTooltips() {
       if (!button) return;
       hide();
       owner = button;
+      observe();
       show(button);
     }
     function enter(event: PointerEvent | FocusEvent) {
       if ("pointerType" in event && (event.pointerType === "touch" || event.buttons)) return;
       if (!(event.target instanceof Element)) return;
-      const button = event.target.closest<HTMLElement>('button, [role="button"]');
+      const button = event.target.closest<HTMLElement>(buttons);
       if (!button || button === owner) return;
       if (event.type === "focusin") {
         if (!button.matches(":focus-visible")) return;
@@ -89,12 +156,15 @@ export function useButtonTooltips() {
         }
       }
       hide();
+      if (button.dataset.tooltip === "") return;
       owner = button;
+      observe();
       const quick = button.hasAttribute("data-quick-tooltip");
-      timer = window.setTimeout(() => show(button, quick), quick ? 150 : 400);
+      timer = window.setTimeout(() => show(button), quick ? 150 : 400);
     }
     function leave(event: PointerEvent | FocusEvent) {
       const target = event.target;
+      if (event.type === "pointerout" && hover) release();
       if (!(target instanceof Node) || !(owner?.contains(target) || tooltip.contains(target)))
         return;
       const next = event.relatedTarget;
@@ -110,6 +180,7 @@ export function useButtonTooltips() {
     }
     const controller = new AbortController();
     const options = { capture: true, signal: controller.signal };
+    document.addEventListener("pointerover", over, options);
     // Removing a tooltip fires pointerover on whatever was underneath it, even when the
     // pointer has not moved. Only a deliberate move should replace a keyboard hint.
     document.addEventListener("pointermove", enter, options);
@@ -125,6 +196,7 @@ export function useButtonTooltips() {
     return () => {
       controller.abort();
       hide();
+      release();
     };
   }, []);
 }

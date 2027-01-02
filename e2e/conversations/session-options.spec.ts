@@ -91,11 +91,31 @@ test("new local Claude threads request Auto without changing effort or sending",
   const trigger = page.getByRole("button", { name: /^Select model, Claude Code, Basic/ });
   await expect(trigger).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(trigger).toHaveCSS("border-width", "0px");
-  await trigger.hover();
+  const colors = () =>
+    trigger
+      .locator(".agent-icon, .model-label, .model-effort")
+      .evaluateAll((parts) => parts.map((part) => getComputedStyle(part).color));
+  const resting = await colors();
+  expect(resting.length).toBeGreaterThanOrEqual(2);
+  await expect(trigger).not.toHaveAttribute("title");
+  await expect(trigger.locator("[title], svg title")).toHaveCount(0);
+  const hint = page.getByRole("tooltip");
+  await page.clock.install();
+  await trigger.locator(".agent-icon").hover();
   await trigger.evaluate((button) => Promise.all(button.getAnimations().map((a) => a.finished)));
-  await expect(trigger).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(trigger).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  expect(await colors()).toEqual(resting);
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await expect(hint).toHaveCount(0);
+  await trigger.locator(".model-label").hover();
+  await page.clock.runFor(2000);
+  await expect(hint).toHaveCount(0);
+  await page.mouse.move(1, 1);
   await trigger.press("Tab");
   await page.keyboard.press("Shift+Tab");
+  await page.clock.runFor(1000);
+  await expect(hint).toHaveCount(0);
+  await page.clock.resume();
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveCSS("outline-style", "solid");
   await expect(trigger).toHaveCSS("outline-width", "2px");
