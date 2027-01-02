@@ -108,8 +108,8 @@ jobs:
       - run: moon run root:test-quality --force
       - &cancel-run
         if: failure() && !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-        run: gh run cancel ${{ github.run_id }}
-        env:
+        run: &cancel-command gh run cancel ${{ github.run_id }}
+        env: &cancel-env
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
 
@@ -145,14 +145,15 @@ jobs:
 
   cancel-sites:
     needs: sites
-    if: failure() && needs.sites.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    if: ${{ !cancelled() && needs.sites.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write
       contents: read
     steps:
-      - *cancel-run
+      - run: *cancel-command
+        env: *cancel-env
 
   licenses:
     needs: plan

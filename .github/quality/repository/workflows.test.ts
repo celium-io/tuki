@@ -180,8 +180,12 @@ test("quality jobs own their checks and install only the tools they use", async 
   // Let both sites upload their evidence before cancelling a failed candidate.
   const cancel = workflow.jobs["cancel-sites"];
   assert.equal(cancel.needs, "sites");
-  assert.equal(cancel.if, "failure() && needs.sites.result == 'failure' && (" + candidate + ")");
-  assert.deepEqual(cancel.steps, [repository.steps.at(-1)]);
+  assert.equal(
+    cancel.if,
+    "${{ !cancelled() && needs.sites.result == 'failure' && (" + candidate + ") }}",
+  );
+  const { run, env } = repository.steps.at(-1)!;
+  assert.deepEqual(cancel.steps, [{ run, env }], "The new job has no failed step of its own");
   const reports = sites.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
   assert.ok(reports);
   assert.equal(reports.if, "${{ !cancelled() }}");
@@ -1065,6 +1069,7 @@ test("workers stop failed PR and merge group runs while main and publication run
       continue;
     }
     assert.deepEqual(job.permissions, { actions: "write", contents: "read" }, name);
+    if (name === "cancel-sites") continue; // The job condition checks the matrix result.
     assert.deepEqual(
       job.steps.at(-1),
       {
