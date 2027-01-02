@@ -619,7 +619,10 @@ test("Dependabot proposes weekly, grouped and delayed updates for every ecosyste
       schedule: { interval: string; day: string };
       cooldown: { "default-days": number };
       "commit-message": { prefix: string; include: string };
-      groups: Record<string, { patterns?: string[]; "update-types"?: string[] }>;
+      groups: Record<
+        string,
+        { patterns?: string[]; "update-types"?: string[]; "exclude-patterns"?: string[] }
+      >;
       directories?: string[];
     }[];
   }>(".github/dependabot.yml");
@@ -639,7 +642,9 @@ test("Dependabot proposes weekly, grouped and delayed updates for every ecosyste
       update.groups,
       ecosystem === "github-actions"
         ? { actions: { patterns: ["*"] } }
-        : { [ecosystem]: { "update-types": ["minor", "patch"] } },
+        : ecosystem === "npm"
+          ? { npm: { "update-types": ["minor", "patch"], "exclude-patterns": ["electron"] } }
+          : { cargo: { "update-types": ["minor", "patch"] } },
     );
   }
   assert.deepEqual(updates.find((u) => u["package-ecosystem"] === "npm")?.directories, [

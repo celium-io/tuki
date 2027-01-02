@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
-import { desktopPin, newer } from "../browser-updates.ts";
+import { desktopPin, newer, shellDigest, verifyElectronArchive } from "../browser-updates.ts";
 import { root, readYaml, type Job } from "./config.ts";
 
 test("an Electron-only dependency bump cannot strand nightly packaging", async () => {
@@ -18,6 +18,19 @@ test("browser proposals advance numeric stable pins without accepting release ca
   assert.ok(!newer("45.9.9", "45.10.0"));
   for (const value of ["47.0.0-beta.1", "47.0.0-beta", "47.0", "47..0", "47.0.0/../"])
     assert.throws(() => newer(value, "45.9.9"));
+});
+
+test("archive verification rejects changed bytes, a different asset and missing metadata", () => {
+  const bytes = Buffer.from("abc");
+  const changed = Buffer.from("abd");
+  const sums = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad *media.zip";
+  verifyElectronArchive("media.zip", bytes, sums);
+  assert.throws(() => verifyElectronArchive("media.zip", changed, sums));
+  assert.throws(() => verifyElectronArchive("other.zip", bytes, sums));
+  const metadata = "crc32c=Nks/tw==, md5=kAFQmDzST7DWlj99KOF/cg==";
+  assert.equal(shellDigest(bytes, metadata), "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0");
+  assert.throws(() => shellDigest(changed, metadata));
+  assert.throws(() => shellDigest(bytes, null));
 });
 
 test("daily browser patches require checks and cannot publish or push", async () => {

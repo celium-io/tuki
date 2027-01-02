@@ -549,11 +549,17 @@ mod tests {
     }
 
     async fn agent_tab() -> (Browser, Cdp, UnboundedReceiver<String>, String) {
+        headless_tab(Some("agent".into())).await
+    }
+
+    async fn headless_tab(
+        owner: Option<String>,
+    ) -> (Browser, Cdp, UnboundedReceiver<String>, String) {
         let browser = Browser::new(BrowserHost::Headless);
         let (cdp, _, mut out) = browser.attach_desktop().await.unwrap();
         let opening = tokio::spawn({
             let browser = browser.clone();
-            async move { browser.open(None, Some("agent".into())).await }
+            async move { browser.open(None, owner).await }
         });
         for (method, result) in [
             (
@@ -783,7 +789,21 @@ mod tests {
 
     #[tokio::test]
     async fn whatsapp_only_changes_the_headless_product_on_document_requests() {
-        let (browser, cdp, mut out, tab) = agent_tab().await;
+        let (browser, cdp, mut out, tab) = headless_tab(None).await;
+        let (viewer, _events) = tokio::sync::mpsc::channel(8);
+        browser.bind_viewer(&tab, viewer, false);
+        let fetch = command(out.try_recv().unwrap(), "Fetch.enable");
+        assert!(
+            fetch["params"]["patterns"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"resourceType":"Document", "requestStage":"Request"}))
+        );
+        command(out.try_recv().unwrap(), "Security.enable");
+        command(
+            out.try_recv().unwrap(),
+            "Security.setOverrideCertificateErrors",
+        );
         browser.update(&tab, |t| t.frame = Some("main".into()));
         let mut resume = |params: &Value| {
             browser.handle(

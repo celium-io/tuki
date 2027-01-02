@@ -41,6 +41,24 @@ export function desktopPin(manifest: string, source: string) {
   return current;
 }
 
+export function verifyElectronArchive(file: string, zip: Buffer, sums: string) {
+  const checksum = digest(zip).digest("hex");
+  assert.ok(
+    sums.split(/\r?\n/).some((line) => line.replace(/\s+\*?/, " ") === checksum + " " + file),
+    file,
+  );
+}
+
+export function shellDigest(bytes: Buffer, metadata: string | null) {
+  assert.ok(bytes.length && bytes.length <= 160 * 1024 * 1024);
+  const md5 = createHash("md5").update(bytes).digest("base64");
+  assert.ok(
+    metadata?.split(/,\s*/).includes("md5=" + md5),
+    "Archive does not match storage metadata",
+  );
+  return digest(bytes).digest("base64url");
+}
+
 async function electronUpdate() {
   const manifest = read(desktop);
   let source = read(media);
@@ -77,11 +95,7 @@ async function electronUpdate() {
   ] as const) {
     const file = "ffmpeg-v" + version + "-" + platform + ".zip";
     const zip = Buffer.from(await (await download(base + file)).arrayBuffer());
-    const checksum = digest(zip).digest("hex");
-    assert.ok(
-      sums.split(/\r?\n/).some((line) => line.replace(/\s+\*?/, " ") === checksum + " " + file),
-      file,
-    );
+    verifyElectronArchive(file, zip, sums);
     using dir = mkdtempDisposableSync(join(tmpdir(), "tuki-browser-"));
     const archive = join(dir.path, file);
     writeFileSync(archive, zip);
@@ -127,10 +141,7 @@ async function shellUpdate() {
         ".zip",
     );
     const bytes = Buffer.from(await response.arrayBuffer());
-    assert.ok(bytes.length && bytes.length <= 160 * 1024 * 1024);
-    const md5 = createHash("md5").update(bytes).digest("base64");
-    assert.ok(response.headers.get("x-goog-hash")?.includes("md5=" + md5));
-    source = source.replace(old!, digest(bytes).digest("base64url"));
+    source = source.replace(old!, shellDigest(bytes, response.headers.get("x-goog-hash")));
   }
   console.log("Chrome for Testing", current, "->", version);
   return source.replace(current, version);
