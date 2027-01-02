@@ -64,6 +64,34 @@ export function mergeTimes(merges: Merge[]) {
   };
 }
 
+const minutes = (ms: number) => Math.round(ms / 6000) / 10;
+
+export function runnerTotals(
+  runs: { event: string; branch: string; result: string; runner: number }[],
+) {
+  let total = 0;
+  let cancelled = 0;
+  let mainCancelled = 0;
+  let mainWithTime = 0;
+  let mainWithoutTime = 0;
+  for (const run of runs) {
+    total += run.runner;
+    if (run.result !== "cancelled") continue;
+    cancelled += run.runner;
+    if (run.event !== "push" || run.branch !== "main") continue;
+    mainCancelled += run.runner;
+    if (run.runner > 0) mainWithTime++;
+    else mainWithoutTime++;
+  }
+  return {
+    total: minutes(total),
+    cancelled: minutes(cancelled),
+    mainCancelled: minutes(mainCancelled),
+    mainWithTime,
+    mainWithoutTime,
+  };
+}
+
 function get(path: string) {
   return JSON.parse(
     execFileSync("gh", ["api", "repos/{owner}/{repo}/actions/" + path], {
@@ -95,9 +123,6 @@ if (import.meta.main) {
     mergeTimes(data.repository.pullRequests.nodes),
   );
   const { workflow_runs } = get("workflows/quality.yml/runs?status=completed&per_page=20");
-  const minutes = (ms: number) => Math.round(ms / 6000) / 10;
-  let total = 0;
-  let cancelled = 0;
   const rows = [];
   for (const run of workflow_runs) {
     const jobs: Job[] = [];
@@ -115,15 +140,14 @@ if (import.meta.main) {
         job.name === worker &&
         Date.parse(job.completed_at) - Date.parse(job.started_at) === longest,
     );
-    total += runner;
-    if (run.conclusion === "cancelled") cancelled += runner;
     rows.push({
       run: run.run_number,
       event: run.event,
+      branch: run.head_branch,
       result: run.conclusion,
       attempts: run.run_attempt,
       elapsed: minutes(Date.parse(run.updated_at) - Date.parse(run.created_at)),
-      runner: minutes(runner),
+      runner,
       maxWait: minutes(queue),
       gateWait: minutes(gates),
       longest: minutes(longest),
@@ -131,6 +155,17 @@ if (import.meta.main) {
       ...(critical && stepTimes(critical)),
     });
   }
-  console.table(rows);
-  console.log("Runner minutes", minutes(total), "in cancelled runs", minutes(cancelled));
+  console.table(
+    rows.map(({ branch: _branch, ...row }) => ({
+      ...row,
+      runner: minutes(row.runner),
+    })),
+  );
+  const totals = runnerTotals(rows);
+  console.log("Runner minutes", totals.total, "in cancelled runs", totals.cancelled);
+  console.log("Cancelled main pushes", {
+    runnerMinutes: totals.mainCancelled,
+    withRunnerTime: totals.mainWithTime,
+    withoutRunnerTime: totals.mainWithoutTime,
+  });
 }

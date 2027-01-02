@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { plan as qualityPlan } from "../plan.ts";
-import { measure, mergeTimes, stepTimes } from "../ci-report.ts";
+import { measure, mergeTimes, runnerTotals, stepTimes } from "../ci-report.ts";
 import { retirePull, retireQueue } from "../retire-queue.ts";
 import {
   isParentMoonSetting,
@@ -645,6 +645,33 @@ test("runner time excludes never-started jobs and copied results on retry", () =
   );
 });
 
+test("cancelled main pushes distinguish zero runner time and sum before rounding", () => {
+  const push = {
+    event: "push",
+    branch: "main",
+    result: "cancelled",
+    runner: 2000,
+  };
+  assert.deepEqual(
+    runnerTotals([
+      push,
+      push,
+      { ...push, runner: 0 },
+      { ...push, event: "pull_request", runner: 60000 },
+      { ...push, branch: "other", runner: 60000 },
+      { ...push, result: "failure", runner: 60000 },
+      { ...push, result: "success", runner: 60000 },
+    ]),
+    {
+      total: 4.1,
+      cancelled: 2.1,
+      mainCancelled: 0.1,
+      mainWithTime: 2,
+      mainWithoutTime: 1,
+    },
+  );
+});
+
 test("same-repository PR closure runs cleanup from the trusted base without a policy exception", async () => {
   const { on, jobs } = await readYaml<{ on: unknown; jobs: { closed: Job } }>(
     ".github/workflows/retire-queue.yml",
@@ -907,7 +934,7 @@ test("a completed queue run does not stop cleanup or hide a real cancellation fa
   }
 });
 
-test("new commits supersede only their own Quality run and Dependabot runs take turns", async () => {
+test("main finishes active Quality work and keeps one pending push while PRs replace stale runs", async () => {
   const { concurrency } = await readYaml<Workflow>(".github/workflows/quality.yml");
   function resolve(event_name: string, author: string, ref: string) {
     // Whoever pushed or reran the commit must not move a Dependabot run out of its queue.
@@ -931,7 +958,7 @@ test("new commits supersede only their own Quality run and Dependabot runs take 
   const bot = "dependabot[bot]";
   for (const [event, author, ref, expected] of [
     ["pull_request", "demo", "refs/pull/1/merge", ["refs/pull/1/merge", true, "single"]],
-    ["push", "demo", "refs/heads/main", ["refs/heads/main", true, "single"]],
+    ["push", "demo", "refs/heads/main", ["refs/heads/main", false, "single"]],
     [
       "merge_group",
       "demo",

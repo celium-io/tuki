@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: quality-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot' || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' }}
+  cancel-in-progress: ${{ github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' }}
   queue: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && 'max' || 'single' }}
 
 env:
