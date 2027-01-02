@@ -9,6 +9,13 @@ html:is([data-mac-titlebar], [data-windows-titlebar]) {
     :is(button, select, .crumb, .thread-account, .panel-tabs) {
     app-region: no-drag;
   }
+  --settings-top: var(--bar-height);
+  .settings-shade::before {
+    content: "";
+    display: block;
+    height: var(--bar-height);
+    app-region: drag;
+  }
   .brand {
     height: var(--bar-height);
     position: sticky;
@@ -23,17 +30,6 @@ html[data-mac-titlebar] {
   .desk[data-only] .panel-head,
   #root > p {
     padding-left: calc(88px / var(--app-scale, 1));
-  }
-  .prefs > .settings-header {
-    position: relative;
-    padding-top: var(--bar-height);
-  }
-  .prefs > .settings-header::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto;
-    height: var(--bar-height);
-    app-region: drag;
   }
 }
 
@@ -86,24 +82,5 @@ html[data-windows-titlebar] {
     .desk:not(:has(#tools)) .center .topbar .spacer {
       flex: none;
     }
-  }
-  #root > .prefs {
-    padding-top: var(--bar-height);
-    position: relative;
-  }
-  /* Extend the sidebar through the caption without moving its controls. */
-  #root > .prefs > .settings-header {
-    margin-top: calc(-1 * var(--bar-height));
-    padding-top: calc(var(--bar-height) + 8px);
-    @container settings (width < 720px) {
-      padding-top: calc(var(--bar-height) + 4px);
-    }
-  }
-  #root > .prefs::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto;
-    height: var(--bar-height);
-    app-region: drag;
   }
 }

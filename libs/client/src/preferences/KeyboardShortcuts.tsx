@@ -183,6 +183,7 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
                 className="key-edit"
                 role="group"
                 aria-label={"Edit " + name}
+                data-unsaved-setting={edit.key ? "" : undefined}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
                     e.preventDefault();

@@ -502,6 +502,34 @@
   border-radius: 8px;
   background: var(--surface);
 }
+.shade.settings-shade {
+  z-index: 17;
+}
+.settings-window {
+  position: fixed;
+  inset: var(--settings-top, 0px) 0 0;
+  margin: auto;
+  z-index: 18;
+  width: clamp(min(736px, 100% - 24px), 88vw, 1060px);
+  height: min(800px, 84dvh, 100dvh - var(--settings-top, 0px) - 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  box-shadow: 0 18px 64px #0005;
+  overflow: hidden;
+  outline: none;
+}
+.settings-window .settings-header h2 {
+  margin: 0;
+  padding: 6px;
+  font-size: 15px;
+}
+.settings-window .settings-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  color: var(--muted);
+  background: var(--bg);
+}
 .settings-shell {
   container: settings / inline-size;
   grid-template-columns: min(202px, 100%) minmax(0, 1fr);
@@ -580,6 +608,14 @@
   outline-offset: 3px;
   border-radius: 6px;
 }
+@container settings (width >= 720px) {
+  .settings-window .settings-back {
+    display: none;
+  }
+  .settings-window .settings-shell .prefs-body {
+    padding-right: 52px;
+  }
+}
 .settings-back {
   display: none;
 }
@@ -623,6 +659,7 @@
   .settings-shell[data-index="true"] .settings-detail,
   .settings-shell[data-index="false"] nav,
   .settings-shell[data-search="true"] nav,
+  .settings-window .settings-header h2,
   .settings-header kbd {
     display: none;
   }
@@ -633,6 +670,10 @@
     padding: 4px 10px;
     border: 0;
     border-bottom: 1px solid var(--line);
+  }
+  .settings-window .settings-header {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 8px 54px 8px 10px;
   }
   .settings-shell .prefs-body {
     padding-top: 8px;

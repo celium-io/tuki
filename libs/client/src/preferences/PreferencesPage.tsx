@@ -12,7 +12,10 @@ import {
   RefreshCw,
   FlaskConical,
   Search,
+  X,
 } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { useDiscard } from "../host/editorDrafts";
 import { settingsPages, type SettingsPage } from "./settingsPages";
 import { usePreferences } from "./store";
 import { labFeatures } from "./lab";
@@ -120,6 +123,10 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
   const heading = useRef<HTMLHeadingElement>(null);
   const nav = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const modal = platform?.settingsDialog;
+  const content = useRef<HTMLDivElement>(null);
+  const [opener] = useState(() => document.activeElement);
+  const discard = useDiscard(false);
   const phones = !!platform?.managePhones;
   const hosts = linking && !!platform?.manageHosts;
   function available(id: SettingsPage) {
@@ -137,6 +144,10 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
   }
   useEffect(() => {
     if (page === "usage") return;
+    if (modal && page === "settings") {
+      search.current?.focus();
+      return;
+    }
     const node = heading.current;
     if (!node) return;
     if (page === "settings" && !node.getClientRects().length) {
@@ -153,9 +164,9 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
       field.focus({ preventScroll: true });
       field.scrollIntoView({ block: "center" });
     } else node.focus();
-  }, [page, destination]);
+  }, [page, destination, modal]);
   useEffect(() => {
-    if (page === "usage") return;
+    if (page === "usage" || modal) return;
     function close(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (query) {
@@ -165,7 +176,7 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
     }
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
-  }, [onClose, page, query]);
+  }, [onClose, page, query, modal]);
   if (page === "usage") return <UsageHistory onClose={onClose} onChat={onChat} />;
   const entries: Destination[] = [
     {
@@ -338,14 +349,18 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
         return tokens.every((word) => text.includes(word));
       })
     : [];
-  return (
+  const settings = (
     <div className="prefs settings-shell" data-index={page === "settings"} data-search={!!words}>
       <header className="settings-header">
-        <button className="text-action" onClick={onClose}>
-          <ArrowLeft />
-          Back to {returnTo ?? "chat"}
-          <kbd>Esc</kbd>
-        </button>
+        {modal ? (
+          <Dialog.Title>Settings</Dialog.Title>
+        ) : (
+          <button className="text-action" onClick={onClose}>
+            <ArrowLeft />
+            Back to {returnTo ?? "chat"}
+            <kbd>Esc</kbd>
+          </button>
+        )}
         <label>
           <Search />
           <input
@@ -441,5 +456,61 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
         </div>
       </main>
     </div>
+  );
+  if (!modal) return settings;
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (open) return;
+        // Commit fields that save on blur before unmounting the editor.
+        if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+        discard.confirm(onClose, !!content.current?.querySelector("[data-unsaved-setting]"));
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade settings-shade" />
+        <Dialog.Content
+          ref={content}
+          className="settings-window"
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            if (page === "settings") search.current?.focus();
+            else heading.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (document.activeElement !== document.body) return;
+            if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body)
+              opener.focus({ preventScroll: true });
+            else document.querySelector<HTMLElement>(".settings-link")?.focus();
+          }}
+          onEscapeKeyDown={(event) => {
+            const target = event.target;
+            if (
+              target instanceof Element &&
+              (target.closest(".key-edit") ||
+                (target instanceof HTMLInputElement &&
+                  target.type === "search" &&
+                  target.value &&
+                  (target === search.current || target.closest(".key-settings"))))
+            ) {
+              event.preventDefault();
+            } else if (query) {
+              event.preventDefault();
+              setQuery("");
+              search.current?.focus();
+            }
+          }}
+        >
+          {settings}
+          <Dialog.Close className="icon settings-close" aria-label="Close settings">
+            <X />
+          </Dialog.Close>
+          {discard.dialog}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

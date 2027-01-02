@@ -950,7 +950,7 @@ function ConnectedWorkspace({
         className="desk"
         data-compact={compact}
         data-only={view ? undefined : panel.only}
-        hidden={!!page && page !== "usage"}
+        hidden={!!page && page !== "usage" && !host.platform.settingsDialog}
       >
         <Group id="desk" {...layout}>
           {showSidebar && (
