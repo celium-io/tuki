@@ -205,8 +205,24 @@ const review = {
 export const EditApproval = meta.story({
   tags: ["phone"],
   render: function Review() {
-    const [edit, showEdit] = useState(false);
-    if (!edit)
+    const [step, setStep] = useState<"partial" | "preview" | "edit">("partial");
+    if (step === "partial")
+      return (
+        <Approval
+          key="partial"
+          request={{
+            ...review,
+            options: [...review.options],
+            presentation: "tool",
+            detail: JSON.stringify({
+              description: "Ask another agent to review the report?",
+              subject: { type: "tool_call", toolCall: { kind: "execute", toolCallId: "report" } },
+            }),
+          }}
+          onAnswer={() => setStep("preview")}
+        />
+      );
+    if (step === "preview")
       return (
         <Approval
           request={{
@@ -223,7 +239,7 @@ export const EditApproval = meta.story({
               },
             }),
           }}
-          onAnswer={() => showEdit(true)}
+          onAnswer={() => setStep("edit")}
         />
       );
     return (
@@ -239,6 +255,11 @@ export const EditApproval = meta.story({
     );
   },
   play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText("Ask another agent to review the report?")).toBeVisible();
+    await expect(canvas.getByText(/didn’t include the tool arguments/)).toBeVisible();
+    await userEvent.click(canvas.getByText("Details"));
+    await expect(canvas.getByText(/"toolCallId"/)).toBeVisible();
+    await userEvent.click(canvas.getByText("Deny"));
     await expect(canvas.getByText("Preview HTML")).toBeVisible();
     await expect(canvas.getByText("<h1>Report</h1>")).toBeVisible();
     await expect(canvas.queryByRole("heading")).toBeNull();

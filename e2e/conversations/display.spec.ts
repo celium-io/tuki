@@ -3,6 +3,71 @@ import { test } from "../fixtures/scripted-workspace.ts";
 
 test.use({ hasTouch: true });
 
+test("Allow answers only the requesting agent and never enables workspace tools", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(`${import.meta.dirname}/../fixtures/display.ts`, {
+    TUKI_TEST_DELEGATION: "1",
+  });
+  const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Ask a helper to review the first wave.");
+  await input.press("Enter");
+  const card = web.getByRole("group", { name: "Approval required" });
+  await desktop.getByRole("button", { name: "Open thread sidebar" }).click();
+  const grant = desktop.getByRole("checkbox", { name: "Workspace tools for this session" });
+  await expect(grant).toBeEnabled();
+  await expect(grant).not.toBeChecked();
+  for (const viewport of [
+    { width: 390, height: 750 },
+    { width: 568, height: 320 },
+  ]) {
+    await web.setViewportSize(viewport);
+    await expect(
+      card.getByText('Allow the tuki MCP server to run tool "delegate_tasks"?', { exact: true }),
+    ).toBeInViewport();
+    await expect(card.getByText(/didn’t include the tool arguments/)).toBeInViewport();
+    await expect(card.getByText("Delegate tasks", { exact: true })).toHaveCount(0);
+    await expect(card.getByText(/Workspace tools/)).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Allow once" })).toBeInViewport();
+  }
+  await web.setViewportSize({ width: 390, height: 750 });
+  const details = card.getByText("Details", { exact: true });
+  await details.focus();
+  await details.press("Enter");
+  await expect(card.locator("details pre")).toContainText('"toolCallId":"partial"');
+  await details.press("Space");
+  await expect(card.locator("details pre")).toBeHidden();
+  await card.getByRole("button", { name: "Allow once" }).click();
+  const notice = /Tuki blocked this request.*Thread details → Workspace tools/;
+  for (const viewer of [desktop, web]) {
+    await expect(viewer.getByText(notice)).toHaveCount(1);
+    await expect(viewer.getByText("Delegate tasks", { exact: true })).toBeVisible();
+    await expect(viewer.getByText(/Review levels/).first()).toBeVisible();
+  }
+  const warning = card.getByText(/Allowing this request won’t enable them/);
+  await expect(warning).toBeVisible();
+  await grant.click();
+  await expect(grant).toBeChecked();
+  await expect(warning).toHaveCount(0);
+  await grant.click();
+  await expect(grant).not.toBeChecked();
+  await expect(warning).toBeVisible();
+  await card.getByRole("button", { name: "Deny", exact: true }).click();
+  for (const viewer of [desktop, web]) {
+    await expect(viewer.getByText("Helper request declined.", { exact: true })).toHaveCount(1);
+  }
+  await expect(card).toHaveCount(0);
+  await expect(grant).not.toBeChecked();
+  await expect(desktop.locator(".thread-name")).toHaveCount(1);
+  await desktop.keyboard.press("Control+n");
+  await expect(desktop.getByText(notice)).toHaveCount(0);
+  await web.reload();
+  await expect(web.getByText(notice)).toHaveCount(1);
+  await expect(web.getByText("Helper request declined.", { exact: true })).toHaveCount(1);
+  await expect(card).toHaveCount(0);
+});
+
 test("command, patch and plan approvals retain the action and the result", async ({
   workspace,
   page: web,

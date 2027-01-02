@@ -19,12 +19,14 @@ const Answer = recoverable(() => import("./Answer"));
 type Request = Extract<ServerMessage, { type: "permission" }>;
 export function Approval({
   request,
+  workspaceToolsEnabled,
   workspace = "",
   onAnswer,
   onDeny,
   onComment,
 }: {
   request: Request;
+  workspaceToolsEnabled?: boolean;
   workspace?: string;
   onComment?: (step: import("./planComments").Step) => void;
   onDeny?: (note: string) => Promise<unknown>;
@@ -176,33 +178,46 @@ export function Approval({
         </strong>
         {tool ? (
           <>
-            <small dir="ltr">{tool.name}</small>
+            {tool.name && <small dir="ltr">{tool.name}</small>}
             {tool.title !== request.title &&
               request.title &&
               request.title !== tool.name.replace(/^mcp__([^_]+)__/, "$1: ") && (
                 <div dir="auto">{request.title}</div>
               )}
             {tool.callTitle && <div dir="auto">{tool.callTitle}</div>}
-            {tool.description && <p dir="auto">{tool.description}</p>}
-            <dl className="approval-fields">
-              {tool.fields.map(({ key, text, source }) => (
-                <div key={key}>
-                  <dt dir="auto">{key}</dt>
-                  <dd dir="ltr">
-                    {source ? (
-                      <details open={text.length <= 256}>
-                        <summary>HTML source ({text.length} characters)</summary>
-                        <pre>{text}</pre>
-                      </details>
-                    ) : (
-                      text
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            {tool.description && (
+              <div>
+                <bdi>{tool.description}</bdi>{" "}
+                {tool.missing && <span>The agent didn’t include the tool arguments.</span>}
+              </div>
+            )}
+            {request.presentation === "workspaceTool" && workspaceToolsEnabled === false && (
+              <p>
+                Workspace tools are off for this thread. Allowing this request won’t enable them.
+                Review access in Thread details → Workspace tools.
+              </p>
+            )}
+            {!tool.missing && (
+              <dl className="approval-fields">
+                {tool.fields.map(({ key, text, source }) => (
+                  <div key={key}>
+                    <dt dir="auto">{key}</dt>
+                    <dd dir="ltr">
+                      {source ? (
+                        <details open={text.length <= 256}>
+                          <summary>HTML source ({text.length} characters)</summary>
+                          <pre>{text}</pre>
+                        </details>
+                      ) : (
+                        text
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             <details>
-              <summary>Full input</summary>
+              <summary>{tool.missing ? "Details" : "Full input"}</summary>
               <pre dir="ltr">{request.detail}</pre>
             </details>
           </>
