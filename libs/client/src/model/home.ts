@@ -31,7 +31,7 @@ export function moveSection(layout: readonly HomePlacement[], from: number, to: 
 
 const recentLimit = 8;
 
-/** Sorts the summaries this viewer already has. Waiting threads belong to the inbox instead. */
+/** Sorts the summaries this viewer already has. Waiting threads appear under Needs attention. */
 export function homeThreads(threads: Record<string, Thread>, project?: (root: string) => string) {
   const listed = Object.values(threads)
     .filter((thread) => isListed(thread) && !thread.waiting && hasWork(thread))

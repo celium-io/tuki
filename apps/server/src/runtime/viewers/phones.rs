@@ -544,6 +544,7 @@ pub(in crate::runtime) fn filter_thread(summary: &mut Value) {
                 | "restoredThrough"
                 | "quotaPause"
                 | "agentFailure"
+                | "turnFailed"
                 | "parentId"
                 | "forkOrigin"
                 | "sideChat"

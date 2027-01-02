@@ -20,6 +20,8 @@ import { EventChoices, PreviewChoice, Toggle } from "./NotificationControls";
 import { defaultOptions } from "./notificationOptions";
 import { ProjectSettings } from "./ProjectSettings";
 import { Backups } from "./Backups";
+import { WarningDetail } from "./WarningDetail";
+import { reportBackupWarning } from "../host/warnings";
 import { usePreferences } from "./store";
 import { useModelPreviews } from "../chat/modelPreviews";
 import { useChats } from "../chat/state";
@@ -931,6 +933,10 @@ export const BackupFailed = meta.story({
     <Backups
       api={{
         ...backups,
+        onDailyError: () => () => {},
+        daily: async () => {
+          throw new Error("Unable to reach the backup service.");
+        },
         review: async () => {
           throw new Error("This backup is incomplete.");
         },
@@ -938,6 +944,9 @@ export const BackupFailed = meta.story({
     />
   ),
   play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Could not check daily backups.",
+    );
     const review = canvas.getByRole("button", { name: "Review backup" });
     await waitFor(() => expect(review).toBeEnabled());
     await userEvent.click(review);
@@ -948,10 +957,25 @@ export const BackupFailed = meta.story({
 });
 
 export const BackupReview = meta.story({
-  render: () => <Backups api={backups} />,
+  beforeEach() {
+    useChats.setState({
+      backupWarning: { kind: "backup", reason: "review", message: "Daily backup failed." },
+    });
+    return () => reportBackupWarning(localHost);
+  },
+  render: function BackupReview() {
+    const warning = useChats((s) => s.backupWarning);
+    return warning ? <WarningDetail warning={warning} /> : <Backups api={backups} />;
+  },
   play: async ({ canvas, userEvent }) => {
     const button = (name: string) => canvas.getByRole("button", { name });
-    const daily = canvas.getByRole("checkbox", { name: /Daily local backup/ });
+    await userEvent.click(button("Dismiss from chat"));
+    await expect(useChats.getState().backupWarning?.acknowledged).toBe(true);
+    await expect(canvas.queryByRole("button", { name: "Dismiss from chat" })).toBeNull();
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Daily backup failed.");
+    await expect(canvas.getByText(/Keep the existing copy/)).toBeVisible();
+    reportBackupWarning(localHost);
+    const daily = await canvas.findByRole("checkbox", { name: /Daily local backup/ });
     await waitFor(() => expect(daily).toBeEnabled());
     await expect(daily).not.toBeChecked();
     await userEvent.click(daily);

@@ -38,6 +38,11 @@ export type BackupReview = {
   entries: number;
 };
 export type DailyBackup = { enabled: boolean; directory: string; saved?: string; error?: string };
+export type BackupWarning = {
+  kind: "backup";
+  reason: "preference" | "folder" | "export" | "review";
+  message: string;
+};
 export type SpeechModel = "parakeet" | "base" | "small" | "large-v3-turbo-q5_0";
 export type SpeechActivity =
   | { type: "level"; value: number }
@@ -142,7 +147,7 @@ export interface Platform {
     ): () => void;
   };
   backups?: {
-    onDailyError?(handler: (message?: string) => void): () => void;
+    onDailyError?(handler: (warning?: BackupWarning) => void): () => void;
     daily(enabled?: boolean): Promise<DailyBackup>;
     export(): Promise<string | undefined>;
     review(): Promise<BackupReview | undefined>;

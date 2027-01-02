@@ -281,6 +281,8 @@ pub struct HostThread {
     pub unread: bool,
     pub busy: bool,
     pub waiting: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<bool>,
 }
 
 /// The ID groups a project with its worktrees. A scratch folder has none.

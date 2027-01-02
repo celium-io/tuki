@@ -19,17 +19,18 @@ const e2e = ["verify-e2e-1", "verify-e2e-2", "verify-e2e-3", "verify-e2e-4", "ve
 const frontend = ["verify-static", "verify-storybook"];
 const clientShards = [
   "agent-tools context-unifier project-context",
-  "accounts phones-workspace",
+  "accounts phones-workspace project-actions",
   "steering phones",
   "prompt checkpoints merge predictions",
   "delegation worktrees session-options",
   "hosts boards failures session-actions phrases",
-  "workflows home project-actions reply-suggestions",
+  "workflows home reply-suggestions",
   "queue projects diff-comments github",
 ];
 const rustShards = [
   "status providers " + clientShards[0],
-  "sessions app-storage " + clientShards[1],
+  "sessions app-storage",
+  clientShards[1]!,
   "browser-security " + clientShards[2],
   ...clientShards.slice(3),
 ];
@@ -596,12 +597,20 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     [[sharedSpec, "e2e/fixtures/desktop.ts"], ""],
     [[desktopSpec, "apps/web/main.tsx"], ""],
   ] as const) {
-    assert.deepEqual(
-      selection(...paths)
-        .groups.filter(({ name }) => e2e.includes(name))
-        .map(({ targets }) => targets),
-      [1, 2, 3, 4, 5].map((shard) => "e2e:run -- --shard=" + shard + "/5" + filter),
-    );
+    const before = base;
+    const ordinary = selection(...paths);
+    for (const count of [5, 7] as const) {
+      const selected = count === 5 ? ordinary : plan(before, base, repo.path, count);
+      assert.deepEqual(
+        selected.groups
+          .filter(({ name }) => name.startsWith("verify-e2e-"))
+          .map(({ targets }) => targets),
+        Array.from(
+          { length: count },
+          (_, i) => "e2e:run -- --shard=" + (i + 1) + "/" + count + filter,
+        ),
+      );
+    }
   }
   for (const name of ["transcript", "side-tabs"])
     assert.deepEqual(change("e2e/conversations/" + name + ".spec.ts"), {
@@ -1500,15 +1509,21 @@ test("only a confirmed queue on a main PR defers verification", () => {
     admission.groups.map((g) => g.name),
     ["verify-static"],
   );
+  const staticChecks = plan(undefined, undefined).groups.find((g) => g.name === "verify-static")!;
+  assert.equal(
+    admission.groups[0]!.targets,
+    "desktop:test client:test web:test mobile:test push-relay:test testing:test e2e:test " +
+      staticChecks.targets,
+  );
   assert.equal(admission.licenses, true);
   assert.equal(admission.coverage, "none");
   assert.deepEqual(admission.mutations, []);
   for (const override of [
     { GITHUB_BASE_REF: "other" },
     { QUEUE_REQUIRED: "" },
-    ...["push", "schedule", "merge_group", "workflow_dispatch", "release"].map(
-      (GITHUB_EVENT_NAME) => ({ GITHUB_EVENT_NAME }),
-    ),
+    ...["push", "schedule", "workflow_dispatch", "release"].map((GITHUB_EVENT_NAME) => ({
+      GITHUB_EVENT_NAME,
+    })),
   ]) {
     const selected = hostedPlan({ ...env, ...override });
     const local = plan(undefined, undefined);
@@ -1522,4 +1537,20 @@ test("only a confirmed queue on a main PR defers verification", () => {
       ],
     });
   }
+});
+
+test("merge groups run the full verification plan with seven journey shards", () => {
+  const queue = hostedPlan({ GITHUB_EVENT_NAME: "merge_group", QUEUE_REQUIRED: "true" });
+  const push = hostedPlan({ GITHUB_EVENT_NAME: "push" });
+  const rest = push.groups.filter((g) => !g.name.startsWith("verify-e2e-"));
+  assert.deepEqual(queue, {
+    ...push,
+    groups: [
+      ...rest,
+      ...Array.from({ length: 7 }, (_, i) => ({
+        name: "verify-e2e-" + (i + 1),
+        targets: "e2e:run -- --shard=" + (i + 1) + "/7",
+      })),
+    ],
+  });
 });

@@ -12,6 +12,7 @@ import {
   RefreshCw,
   FlaskConical,
   Search,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -126,6 +127,8 @@ export function PreferencesPage({
   const host = useHost();
   const platform = host.platform;
   const linking = useChats((s) => !!s.hosts);
+  const devicesWarning = useChats((s) => !!s.hostWarning);
+  const backupWarning = useChats((s) => !!s.backupWarning);
   const themes = usePreferences((s) => s.customThemes);
   const [query, setQuery] = useState("");
   const [destination, setDestination] = useState<Destination>();
@@ -407,14 +410,17 @@ export function PreferencesPage({
             {pages.map((id) => {
               if (!available(id)) return null;
               const Icon = icons[id];
+              const warning =
+                (id === "devices" && devicesWarning) || (id === "backups" && backupWarning);
               return (
                 <button
                   key={id}
                   aria-label={settingsPages[id]}
+                  aria-description={warning ? "Unresolved warning" : undefined}
                   aria-current={!words && id === active ? "page" : undefined}
                   onClick={() => select({ page: id, label: settingsPages[id] })}
                 >
-                  <Icon />
+                  {warning ? <TriangleAlert aria-hidden className="settings-warning" /> : <Icon />}
                   {settingsPages[id]}
                 </button>
               );

@@ -6,6 +6,7 @@ import { localCapabilities, type Platform, type Reply } from "../platform/platfo
 import { agentCommands } from "../agents/installation";
 import type { TerminalEvent } from "../platform/workspace";
 import { createHost, hostKey, localHost, reportTo } from "../host/host";
+import { reportHostWarning } from "../host/warnings";
 import { webDictation } from "../chat/dictation";
 import { savedSelection } from "./selection";
 import { viewerConnection, type Phone, type Link } from "./connection";
@@ -33,7 +34,7 @@ export function platform(
 ): Platform {
   const report = (error: unknown) => reportTo(host, error);
   const limited = !!(phone || link);
-  native?.onHostWarning?.((hostWarning) => host.chats.setState({ hostWarning }));
+  if (!limited) native?.onHostWarning?.((warning) => reportHostWarning(host, warning));
   const capabilities: Platform["capabilities"] = limited
     ? {}
     : native && !native.dictation

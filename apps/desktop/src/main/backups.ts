@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { app, dialog, type BrowserWindow } from "electron";
 import { z } from "zod";
-import type { DailyBackup } from "@tuki/client/shared/platform";
+import type { BackupWarning, DailyBackup } from "@tuki/client/shared/platform";
 import { runtime } from "./server";
 import { mainFrameHandler } from "./main-frame.ts";
 
@@ -88,11 +88,13 @@ export function startBackups(dataDir: string) {
   const preference = join(dataDir, "daily-backup");
   let pending: Promise<DailyBackup> | undefined;
   let reviewed: string | undefined;
-  let warning: string | undefined;
+  let warning: BackupWarning | undefined;
+  let checked = false;
   const viewers = new Set<Electron.WebContents>();
-  function publish(message?: string) {
-    warning = message;
-    for (const viewer of viewers) viewer.send("backup:warning", message);
+  function publish(next?: BackupWarning) {
+    checked = true;
+    warning = next;
+    for (const viewer of viewers) viewer.send("backup:warning", next);
   }
   async function check(change?: boolean | "scheduled"): Promise<DailyBackup> {
     const previous = change === undefined ? reviewed : undefined;
@@ -107,29 +109,38 @@ export function startBackups(dataDir: string) {
       },
     );
     const path = join(directory, today() + ".tuki");
-    if (!enabled) return { enabled, directory };
+    if (!enabled) {
+      publish();
+      return { enabled, directory };
+    }
+    let operation: BackupWarning["reason"] = "folder";
     try {
       const stamp = await dailyStamp(path);
       if (!stamp) {
         await mkdir(directory, { recursive: true, mode: 0o700 });
         // Export verifies a temporary file. Only a review of the published path
         // can establish a stable stamp for subsequent Settings reads.
+        operation = "export";
         await run(dataDir, "export", path);
       } else {
         if (stamp !== previous) {
+          operation = "review";
           await run(dataDir, "review", path);
           if ((await dailyStamp(path)) !== stamp)
             throw new Error("The daily backup changed during review. Try again.");
         }
         reviewed = stamp;
       }
+      publish();
       return { enabled, directory, saved: path };
     } catch (error) {
       const reason =
         error instanceof Error && !("code" in error)
           ? error.message
           : "Tuki cannot open the backups folder. Check its permissions.";
-      return { enabled, directory, error: "Daily backup failed. " + reason };
+      const message = "Daily backup failed. " + reason;
+      publish({ kind: "backup", reason: operation, message });
+      return { enabled, directory, error: message };
     }
   }
   function daily(change?: boolean | "scheduled"): Promise<DailyBackup> {
@@ -138,17 +149,11 @@ export function startBackups(dataDir: string) {
     const begin = () => check(change);
     const work = pending ? pending.then(begin, begin) : begin();
     const result = work
-      .then(
-        (result) => {
-          publish(result.error);
-          return result;
-        },
-        () => {
-          const message = "Daily backup failed. Tuki cannot access the daily backup preference.";
-          publish(message);
-          throw new Error(message);
-        },
-      )
+      .catch(() => {
+        const message = "Daily backup failed. Tuki cannot access the daily backup preference.";
+        publish({ kind: "backup", reason: "preference", message });
+        throw new Error(message);
+      })
       .finally(() => {
         if (pending === result) pending = undefined;
       });
@@ -164,7 +169,8 @@ export function startBackups(dataDir: string) {
       viewers.add(viewer);
       viewer.once("destroyed", () => viewers.delete(viewer));
     }
-    viewer.send("backup:warning", warning);
+    // A pending startup check is not confirmation that the last failure cleared.
+    if (checked) viewer.send("backup:warning", warning);
   }
   return { dataDir, daily, watch };
 }

@@ -585,6 +585,16 @@ impl Thread {
                     }
                     self.chat.paused = !self.outbox.queue.is_empty();
                 }
+                // A mid-turn failure can leave only a transcript notice. Background
+                // viewers need the outcome without loading the notice or its text.
+                if working
+                    && !normal
+                    && !matches!(outcome.as_str(), "cancelled" | "canceled")
+                    && self.meta.fields["agentFailure"].is_null()
+                    && self.meta.fields["quotaPause"].is_null()
+                {
+                    self.meta.fields["turnFailed"] = json!(true);
+                }
                 // Include any failure notice, but never attach results to the next queued prompt.
                 let changes = self.turn_changes.take();
                 if (changes.is_some() || result.is_some())
