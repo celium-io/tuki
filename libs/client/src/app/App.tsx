@@ -971,6 +971,8 @@ function ConnectedWorkspace({
                 onOpenProject={openProject}
                 onNewProject={manageHost ? createProject : undefined}
                 onOpenBeside={openBeside}
+                onSideChat={panel.reopen}
+                activeSide={side}
                 onSearch={openSidebarSearch}
                 onProjectSettings={manageHost ? openProjectSettings : undefined}
                 onPage={navigate}

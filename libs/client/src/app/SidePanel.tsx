@@ -1,3 +1,4 @@
+import { sideChatParent } from "../model/sideChats";
 import { recoverable } from "../host/recovery";
 import { revealTab } from "../revealTab";
 import { middleClickClose } from "../middleClickClose";
@@ -122,7 +123,8 @@ function untilInteraction() {
 
 export function useSidePanel(selected: string, startInChat = false, compact = false) {
   const host = useHost();
-  const { discardUnusedSideChat, newSideChat, watchThread, onNavigate } = useChatActions();
+  const { discardUnusedSideChat, newSideChat, watchThread, onNavigate, selectThread } =
+    useChatActions();
   const threads = useChats((s) => s.threads);
   const scratch = useFolder(threads[selected]?.workspace)?.kind === "scratch";
   const profiler = usePreferences((s) => s.labThreadProfiler);
@@ -253,14 +255,21 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     },
     [host, selected, cancel],
   );
+  const reopen = useCallback(
+    (parentId: string, id: string) => {
+      const intent = untilInteraction();
+      void selectThread(parentId, () => {
+        const { threads } = host.chats.getState();
+        if (!intent.signal.aborted && sideChatParent(threads, threads[id])?.id === parentId)
+          open(id, parentId);
+      }).finally(() => intent.abort());
+    },
+    [host, selectThread, open],
+  );
   const notice = useChats((s) => s.sideChatNotices?.get(selected));
   const created = notice?.created;
   const child = created ? threads[created] : undefined;
-  const ready =
-    child?.sideChat &&
-    child.parentId === selected &&
-    !child.archived &&
-    child.workspace === threads[selected]?.workspace;
+  const ready = sideChatParent(threads, child)?.id === selected;
   useLayoutEffect(() => {
     const pending = creating.current;
     if (ready && created && pending && !pending.intent.signal.aborted)
@@ -362,6 +371,7 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     watching,
     other,
     open,
+    reopen,
     close,
     create,
     focusSidePrompt,

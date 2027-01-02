@@ -1,6 +1,8 @@
+import { sideChatsByParent, sideChatParent } from "../model/sideChats";
+import { SideChatGroup } from "../app/SideChatGroup";
 import { sideChatLabels } from "../model/chatLabels";
 import { RelativeTime } from "../app/RelativeTime";
-import { memo } from "react";
+import { memo, useCallback } from "react";
 import { useStore } from "zustand";
 import { useHost, type Host } from "./host";
 import { useSwitcher } from "./HostSwitcher";
@@ -29,17 +31,31 @@ function projectGroups(host: LinkedHost, search: string) {
       groups.set(project.id, { title: label(project.root), rows: [] });
   const labels = sideChatLabels(host.threads);
   const query = search.trim().toLowerCase();
-  for (const [id, thread] of host.threads) {
-    const title = labels.get(id) ?? thread.title;
+  const threads: Record<string, HostThread & { id: string }> = Object.fromEntries(
+    Array.from(
+      host.threads,
+      ([id, t]) => [id, { ...t, id, title: labels.get(id) ?? t.title }] as const,
+    ),
+  );
+  const children = sideChatsByParent(threads);
+  for (const thread of Object.values(threads)) {
+    if (sideChatParent(threads, thread)) continue;
+    const { id, title } = thread;
     const key = folders.get(thread.workspace) ?? thread.workspace;
     const project = key ? label(thread.workspace) : "No Project";
     const group = groups.get(key) ?? { title: project, rows: [] };
-    if (query && ![host.name, project, title].some((text) => text.toLowerCase().includes(query)))
-      continue;
-    group.rows.push([id, title === thread.title ? thread : { ...thread, title }, project]);
+    if (query && ![host.name, project, title].some((text) => text.toLowerCase().includes(query))) {
+      const matches = children.get(id)?.filter((t) => t.title.toLowerCase().includes(query));
+      if (!matches?.length) continue;
+      children.set(id, matches);
+    }
+    group.rows.push([id, thread, project]);
     groups.set(key, group);
   }
-  return Array.from(groups).filter(([, group]) => !query || group.rows.length);
+  return {
+    groups: Array.from(groups).filter(([, group]) => !query || group.rows.length),
+    children,
+  };
 }
 
 const HostProjects = memo(function HostProjects({
@@ -52,7 +68,13 @@ const HostProjects = memo(function HostProjects({
   search: string;
 }) {
   const switcher = useSwitcher();
-  const groups = projectGroups(host, search);
+  const { groups, children } = projectGroups(host, search);
+  const revealMatch = useCallback(
+    (project: HTMLDetailsElement | null) => {
+      if (project && search.trim()) project.open = true;
+    },
+    [search],
+  );
   if (search && !groups.length) return null;
   const connected = host.status === "connected";
   const control = !hostId || !!host.control;
@@ -64,6 +86,54 @@ const HostProjects = memo(function HostProjects({
     : switcher?.home.platform.capabilities.manageHost
       ? "This computer"
       : "Original host";
+  function threadRow(id: string, t: HostThread, project: string, title: string) {
+    const label = t.archived
+      ? "Archived"
+      : connected && t.waiting
+        ? "Needs attention"
+        : connected && t.busy
+          ? "Working"
+          : t.organization?.type === "settled"
+            ? "Settled"
+            : t.organization?.type === "snoozed"
+              ? "Snoozed"
+              : "";
+    const time = t.updated > 0 && Number.isFinite(new Date(t.updated).getTime()) && (
+      <RelativeTime timestamp={t.updated} />
+    );
+    return canOpen ? (
+      <button
+        className="linked-thread"
+        aria-description={host.name + " · " + project}
+        key={id}
+        onClick={() => switcher.open(hostId, id)}
+      >
+        <bdi title={t.title}>
+          {t.sideChat && "Side chat · "}
+          {t.title || "New thread"}
+          {project !== title && <small>{project}</small>}
+        </bdi>
+        {t.unread && <i aria-label="Unread" />}
+        <small>
+          {label && <span>{label}</span>}
+          {time}
+        </small>
+      </button>
+    ) : (
+      <div className="linked-thread" key={id}>
+        <bdi title={t.title}>
+          {t.sideChat && "Side chat · "}
+          {t.title || "New thread"}
+          {project !== title && <small>{project}</small>}
+        </bdi>
+        {t.unread && <i aria-label="Unread" />}
+        <small>
+          {label && <span>{label}</span>}
+          {time}
+        </small>
+      </div>
+    );
+  }
   return (
     <section className="linked-projects" aria-label={host.name + " · " + access}>
       <div className="linked-heading">
@@ -76,7 +146,7 @@ const HostProjects = memo(function HostProjects({
       )}
       {connected && !groups.length && <small>No shared projects or threads</small>}
       {groups.map(([key, { title, rows }]) => (
-        <details key={key} open>
+        <details key={key} ref={revealMatch} open>
           <summary>
             <ChevronDown aria-hidden="true" />
             <Folder aria-hidden="true" />
@@ -86,51 +156,19 @@ const HostProjects = memo(function HostProjects({
           {rows
             .sort(([, a], [, b]) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated)
             .map(([id, t, project]) => {
-              const label = t.archived
-                ? "Archived"
-                : connected && t.waiting
-                  ? "Needs attention"
-                  : connected && t.busy
-                    ? "Working"
-                    : t.organization?.type === "settled"
-                      ? "Settled"
-                      : t.organization?.type === "snoozed"
-                        ? "Snoozed"
-                        : "";
-              const time = t.updated > 0 && Number.isFinite(new Date(t.updated).getTime()) && (
-                <RelativeTime timestamp={t.updated} />
-              );
-              return canOpen ? (
-                <button
-                  className="linked-thread"
-                  aria-description={host.name + " · " + project}
+              const parent = threadRow(id, t, project, title);
+              const chats = children.get(id);
+              if (!chats) return parent;
+              return (
+                <SideChatGroup
                   key={id}
-                  onClick={() => switcher.open(hostId, id)}
+                  title={t.title}
+                  parent={parent}
+                  count={chats.length}
+                  current={search}
                 >
-                  <bdi title={t.title}>
-                    {t.sideChat && "Side chat · "}
-                    {t.title || "New thread"}
-                    {project !== title && <small>{project}</small>}
-                  </bdi>
-                  {t.unread && <i aria-label="Unread" />}
-                  <small>
-                    {label && <span>{label}</span>}
-                    {time}
-                  </small>
-                </button>
-              ) : (
-                <div className="linked-thread" key={id}>
-                  <bdi title={t.title}>
-                    {t.sideChat && "Side chat · "}
-                    {t.title || "New thread"}
-                    {project !== title && <small>{project}</small>}
-                  </bdi>
-                  {t.unread && <i aria-label="Unread" />}
-                  <small>
-                    {label && <span>{label}</span>}
-                    {time}
-                  </small>
-                </div>
+                  {chats.map((chat) => threadRow(chat.id, chat, project, title))}
+                </SideChatGroup>
               );
             })}
         </details>
@@ -167,6 +205,7 @@ function HomeProjects({ home, name, search }: { home: Host; name: string; search
             organization: t.organization,
             busy: !!t.busy,
             waiting: !!t.waiting,
+            parentId: t.parentId,
             sideChat: !!t.sideChat,
             pinned: !!t.pinned,
             archived: !!t.archived,

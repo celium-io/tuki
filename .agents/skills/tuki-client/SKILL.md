@@ -127,6 +127,8 @@ For the project board, keep creation order separate from elapsed time. Starting 
 
 An agent once changed a shared shortcut and created recurring work without a visible source. In [agent changes](../../../e2e/conversations/agent-changes.spec.ts), undo one setting from the second viewer, pause the schedule and reload. Check the server’s [workspace tool tests](../../../apps/server/tests/integration/agents/agent-tools.test.ts) for intervening edits and durable attribution. Derive the creator’s title from visible threads so a deleted thread never exposes its old title.
 
+Side chats once disappeared from navigation when a panel closed because the sidebar filtered them out. Group live side chats by parent on each host, independently of open tabs and delegated tasks. In [side tabs](../../../e2e/conversations/side-tabs.spec.ts), switch between two parents, close a tab and restart. Check the parent, message and draft together. In [Threads](../../../e2e/pairing/phone.spec.ts), search for a child under a collapsed parent and open both by touch.
+
 ## Protect unfinished edits
 
 A stale Rename dialog once overwrote a newer title. Pass the reviewed thread to the command and compare its title in Rust before contacting the agent. In the [rename journey](../../../e2e/conversations/rename.spec.ts), deliver and delay title changes, keep the attempted text, then check the exact agent requests after cancellation and a reviewed retry. The [thread action tests](../../../apps/server/tests/integration/conversations/thread-actions.test.ts) check both matching threads after restart.

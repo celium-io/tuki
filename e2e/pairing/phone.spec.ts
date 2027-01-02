@@ -161,6 +161,52 @@ test("paired tablet keeps threads beside the chat across rotation and resize", a
   }
 });
 
+test("Threads reveals a matching side chat under its parent and reopens its own draft", async ({
+  workspace,
+  page,
+  browser,
+}) => {
+  const phone = await browser.newPage({
+    ignoreHTTPSErrors: true,
+    hasTouch: true,
+    viewport: { width: 320, height: 720 },
+  });
+  const { close } = await openPhone(workspace, phone);
+  try {
+    await prompt(page).fill("Coastal walk");
+    await prompt(page).press("Enter");
+    await expect(page.getByText("Received: Coastal walk", { exact: true })).toBeVisible();
+    await button(page, "Side chats").click();
+    await page.getByRole("menuitem", { name: /New side chat/ }).click();
+    const side = page.getByRole("textbox", { name: "Side message" });
+    await side.fill("Tide times");
+    await side.press("Enter");
+    await expect(page.getByRole("tab", { name: "Tide times" })).toBeVisible();
+    await side.fill("Check Sunday too.");
+    await button(phone, "Threads").tap();
+    const group = phone.getByRole("group", { name: "Side chats for Coastal walk" });
+    const child = group.getByText("Tide times", { exact: true });
+    await expect(child).toBeInViewport();
+    await button(phone, "Side chats for Coastal walk (1)").tap();
+    await expect(child).toBeHidden();
+    await phone.getByRole("searchbox", { name: "Search threads" }).fill("Tide");
+    await expect(
+      phone.locator(".phone-threads").getByText("Coastal walk", { exact: true }),
+    ).toBeVisible();
+    await expect(child).toBeInViewport();
+    await child.tap();
+    await expect(phone.locator(".phone-title")).toContainText("Coastal walk");
+    await expect(prompt(phone)).toHaveValue("Check Sunday too.");
+    await button(phone, "Threads").tap();
+    await phone.locator(".phone-threads").getByText("Coastal walk", { exact: true }).tap();
+    await expect(prompt(phone)).toHaveValue("");
+    await expect(phone.getByText("Received: Coastal walk", { exact: true })).toBeVisible();
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
+
 test("a disconnected phone cannot answer a pending approval", async ({ workspace, page }) => {
   let offline = false;
   let drop = () => {};

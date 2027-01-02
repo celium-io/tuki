@@ -576,9 +576,12 @@ export const LinkedComputers = meta.story({
     await expect(canvas.getByText("Offline")).toBeVisible();
     await expect(canvas.getByText("Trail map")).toBeVisible();
     const search = canvas.getByRole("searchbox", { name: "Search threads" });
+    const studioRows = within(canvas.getByRole("region", { name: "Studio · View only" }));
+    await userEvent.click(studioRows.getByText("Trails"));
+    await expect(studioRows.getByText("Survey the east trail")).not.toBeVisible();
     await userEvent.type(search, "detour");
     await expect(canvas.getByText("Side chat · Detour options")).toBeVisible();
-    await expect(canvas.queryByText("Survey the east trail")).toBeNull();
+    await expect(canvas.getByText("Survey the east trail")).toBeVisible();
     await userEvent.clear(search);
     await userEvent.type(search, "survey");
     await expect(canvas.queryByText("Winter route")).toBeNull();

@@ -102,6 +102,13 @@
   }
 }
 
+.linked-projects .side-chat-group .linked-thread {
+  padding-inline-start: 4px;
+}
+.phone-list .linked-projects .side-chat-toggle {
+  border-bottom: 0;
+  min-width: 44px;
+}
 .host-picker {
   display: flex;
   align-items: center;

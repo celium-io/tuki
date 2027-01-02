@@ -103,7 +103,7 @@ test("the same side chat code identifies each approval and each answer", async (
     await button(desktop, "Allow once").click();
     await expect(desktop.locator(".side-view .message.agent")).toContainText("Permission: once");
     await button(phone, "Threads").tap();
-    await phone.getByRole("button", { name: parent }).tap();
+    await phone.locator(".phone-threads").getByText(parent, { exact: true }).tap();
     for (const [index, page] of [web, desktop].entries()) {
       await main(page).fill("@appro");
       const options = page.getByRole("option", { name: /Append last answer/ });

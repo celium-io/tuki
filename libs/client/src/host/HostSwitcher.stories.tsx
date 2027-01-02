@@ -109,7 +109,7 @@ export const ActiveHost = meta.story({
     await expect(canvas.getByText("Opening…")).toBeVisible();
     const fresh = fn(connect);
     home.openLink = fresh;
-    await userEvent.click(canvas.getByRole("button", { name: /Survey the east trail/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Survey the east trail/ }));
     deleted();
     await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
     await expect(fresh).toHaveBeenCalledWith(
@@ -155,7 +155,7 @@ export const ActiveHost = meta.story({
       end = args[2];
       return { ...connect(...args), ready };
     };
-    await userEvent.click(canvas.getByRole("button", { name: /Survey the east trail/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Survey the east trail/ }));
     await expect(canvas.getByText("Opening…")).toBeVisible();
     home.chats.setState({ threads: { survey: { ...thread, id: "survey" } } });
     const local = chatActions(home).selectThread("survey");
@@ -174,7 +174,7 @@ export const ActiveHost = meta.story({
       finish = resolve;
     });
     home.openLink = (...args) => ({ ...connect(...args), ready: opening });
-    await userEvent.click(canvas.getByRole("button", { name: /Survey the east trail/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Survey the east trail/ }));
     await expect(canvas.getByText("Opening\u2026")).toBeVisible();
     home.chats.setState({ selected: "survey" });
     await oldClick;
@@ -192,7 +192,7 @@ export const ActiveHost = meta.story({
     select.mockResolvedValueOnce(undefined);
     await userEvent.click(canvas.getByRole("button", { name: /Detour options/ }));
     await waitFor(() => expect(select).toHaveBeenCalledTimes(1));
-    await userEvent.click(canvas.getByRole("button", { name: /Survey the east trail/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Survey the east trail/ }));
     studio.chats.setState({ selected: "detour" });
     await waitFor(() => expect(canvas.getByRole("combobox")).toHaveValue("studio"));
     await expect(studio.chats.getState().selected).toBe("survey");
@@ -232,7 +232,7 @@ export const ActiveHost = meta.story({
     await expect(select).toHaveBeenCalledTimes(1);
     await userEvent.selectOptions(canvas.getByRole("combobox"), "");
     await waitFor(() => expect(canvas.getByRole("combobox")).toHaveValue(""));
-    await userEvent.click(canvas.getByRole("button", { name: /Survey the east trail/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Survey the east trail/ }));
     await expect(canvas.getByRole("combobox")).toHaveValue("");
     studio.chats.setState({ selected: "detour", projects: [] });
     await waitFor(() => expect(canvas.getByRole("combobox")).toHaveValue("studio"));
@@ -316,7 +316,7 @@ export const ActiveHost = meta.story({
           confirm = resolve;
         }),
     );
-    await userEvent.click(canvas.getByRole("button", { name: /Survey the east trail/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Survey the east trail/ }));
     await expect(select).toHaveBeenLastCalledWith(
       expect.objectContaining({
         threadId: "survey",
@@ -342,7 +342,7 @@ export const ActiveHost = meta.story({
     } finally {
       clock.mockRestore();
     }
-    await userEvent.click(canvas.getByRole("button", { name: /Survey the east trail/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Survey the east trail/ }));
     await expect(canvas.getByRole("combobox")).toHaveValue("");
     studio.chats.setState({ selected: "detour" });
     await waitFor(() => expect(canvas.getByRole("combobox")).toHaveValue("studio"));
@@ -356,7 +356,7 @@ export const ActiveHost = meta.story({
     select.mockResolvedValueOnce(undefined);
     await userEvent.click(canvas.getByRole("button", { name: /Detour options/ }));
     await expect(canvas.getByText("Opening…")).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: /Survey the east trail/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Survey the east trail/ }));
     await expect(canvas.getByRole("combobox")).toHaveValue("");
     studio.chats.setState({ threads: { survey: { ...thread, id: "survey" } } });
     await expect(await canvas.findByText("Studio · https://studio.example")).toBeVisible();
@@ -366,7 +366,7 @@ export const ActiveHost = meta.story({
     await waitFor(() => expect(canvas.queryByRole("combobox")).toBeNull());
     home.chats.setState({ disconnected: false, hosts });
     await expect(await canvas.findByRole("combobox")).toHaveValue("");
-    await userEvent.click(canvas.getByRole("button", { name: /Survey the east trail/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Survey the east trail/ }));
     await expect(await canvas.findByText("Studio · https://studio.example")).toBeVisible();
   },
 });
@@ -394,7 +394,7 @@ export const ViewOnly = meta.story({
     home.chats.setState({ hosts });
     await waitFor(() => expect(canvas.getAllByRole("time")).toHaveLength(3));
     await expect(canvas.getByRole("option", { name: /Studio/ })).toBeDisabled();
-    await expect(canvas.queryByRole("button", { name: /Survey/ })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: /^Survey/ })).toBeNull();
     await userEvent.click(canvas.getByText("Show hosts"));
     await userEvent.click(canvas.getByRole("checkbox", { name: "Studio" }));
     await expect(canvas.queryByText("Survey the east trail")).toBeNull();

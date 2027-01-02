@@ -64,6 +64,33 @@ const meta = preview.meta({
   ],
 });
 
+const openSideChat = fn();
+export const NestedSideChats = meta.story({
+  args: { onSideChat: openSideChat, activeSide: "tide" },
+  beforeEach() {
+    openSideChat.mockClear();
+    const child = { ...thread, parentId: thread.id };
+    useChats.setState({
+      threads: {
+        map: thread,
+        tide: { ...child, id: "tide", sideChat: true, title: "Tide times" },
+        lunch: { ...child, id: "lunch", sideChat: true, title: "Lunch stops", unread: true },
+        work: { ...child, id: "work", title: "Check trail closures" },
+      },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const toggle = canvas.getByRole("button", { name: "Side chats for Check crossings (2)" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(toggle);
+    await waitFor(() => expect(canvas.queryByText("Tide times")).toBeNull());
+    await expect(canvas.getByText("Check trail closures")).toBeVisible();
+    await userEvent.click(toggle);
+    await userEvent.click(await canvas.findByText("Lunch stops"));
+    await expect(openSideChat).toHaveBeenCalledExactlyOnceWith("map", "lunch");
+  },
+});
+
 export const LinkedComputers = meta.story({
   beforeEach() {
     useChats.setState({ hosts: sampleHosts(thread.id, thread.workspace) });
@@ -71,6 +98,11 @@ export const LinkedComputers = meta.story({
   play: async ({ canvas, userEvent }) => {
     const studio = canvas.getByRole("region", { name: "Studio · View only" });
     const cabin = canvas.getByRole("region", { name: "Cabin · View only" });
+    const chats = within(studio).getByRole("group", {
+      name: "Side chats for Survey the east trail",
+    });
+    await expect(chats).toHaveTextContent("Detour options");
+    await expect(within(chats).queryByRole("button")).toBeNull();
     await expect(studio).toHaveTextContent("Needs attention");
     await expect(studio.querySelector("time")).toHaveTextContent("5m");
     await expect(cabin).toHaveTextContent("Offline");
