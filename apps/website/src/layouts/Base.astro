@@ -6,11 +6,10 @@ import preview from "../assets/social.png";
 interface Props {
   title: string;
   description: string;
-  /** The color browsers use around the page. Match the top of the page. */
-  theme?: string;
+  appearance?: boolean;
 }
 
-const { title, description, theme = "#080b16" } = Astro.props;
+const { title, description, appearance = false } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const image = new URL(preview.src, Astro.site);
 ---
@@ -20,8 +19,9 @@ const image = new URL(preview.src, Astro.site);
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content={theme === "#fff8ec" ? "light" : "dark"} />
-    <meta name="theme-color" content={theme} />
+    <meta name="color-scheme" content={appearance ? "light dark" : "dark"} />
+    <meta name="theme-color" content="#080b16" />
+    {appearance && <script is:inline src="/theme.js"></script>}
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />

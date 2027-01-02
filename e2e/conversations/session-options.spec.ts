@@ -1,3 +1,4 @@
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { type Page, expect } from "@playwright/test";
 import { peersDir } from "@tuki/testing/paths";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
@@ -291,10 +292,7 @@ test("a refused selection cannot fall back to the previous model", async ({ work
 });
 
 async function setup(page: Page) {
-  await page.getByRole("button", { name: "Thread menu" }).click();
-  const item = page.getByRole("menuitem", { name: "Session setup", exact: true });
-  await expect(item).toBeEnabled();
-  await item.click();
+  await runCommand(page, "Session setup");
   return page.getByRole("dialog", { name: "Session setup" });
 }
 

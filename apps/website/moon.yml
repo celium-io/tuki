@@ -41,6 +41,7 @@ tasks:
     inputs: &preview-inputs
       - "@group(sources)"
       - "tests/**/*.ts"
+      - "/.github/quality/clean.ts"
       - "/.github/quality/site-preview.ts"
       - "/.github/quality/site-performance.ts"
     options:
