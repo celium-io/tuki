@@ -987,6 +987,17 @@ impl Hub {
                 {
                     return Err("Review this draft before steering.".into());
                 }
+                let opening = (t.entries.is_empty()
+                    && t.outbox.queue.is_empty()
+                    && suggested_draft_id.is_none()
+                    && !t.meta.fields["parentId"].is_string()
+                    && !text.trim_start().starts_with('/'))
+                .then(|| {
+                    (
+                        t.meta.workspace.clone(),
+                        text.chars().take(256).collect::<String>(),
+                    )
+                });
                 if let Some(confirmation) = t
                     .submit(
                         self,
@@ -1000,6 +1011,9 @@ impl Hub {
                 {
                     v.steering = Some(confirmation);
                     self.notify();
+                }
+                if let Some((workspace, subject)) = opening {
+                    self.refine_project(&d, &workspace, &subject);
                 }
                 if ignored {
                     d.predictions.unused();

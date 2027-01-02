@@ -95,6 +95,8 @@ Chromium can keep moving its native validation message after page animations sto
 
 ## Icon search
 
+A preselected automatic swatch can also be a manual choice. A change event alone missed clicks on the checked radio. Handle explicit activation and verify that resetting one field leaves the other unchanged in the [project display journey](../../../e2e/settings/project-display.spec.ts).
+
 While the catalog loaded, a query could leave a suggested icon selected. Enter picked that icon, and a grid cell reused by position could change meaning during a click. Keep suggestions out of pending searches and key cells by icon name. Check Find by meaning and the delayed catalog test in the pinned phrases journey. Enter must leave the picker open until a match is available.
 
 ## Usage charts

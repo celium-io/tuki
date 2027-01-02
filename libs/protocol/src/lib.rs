@@ -1325,7 +1325,11 @@ mod tests {
                  export const PROTOCOL_VERSION = {PROTOCOL_VERSION};\n\
                  export const PHONE_PROTOCOL_VERSION = {PHONE_PROTOCOL_VERSION};\n\
                  export const PROFILE_VENDOR = {PROFILE_VENDOR:?};\n\
-                 export const PROFILE_NAME = {PROFILE_NAME:?};\n"
+                 export const PROFILE_NAME = {PROFILE_NAME:?};\n\
+                 export const PROJECT_ICONS = {} as const;\n\
+                 export const PROJECT_ICON_MODIFIERS: readonly string[] = {};\n",
+                serde_json::to_string(PROJECT_ICONS).unwrap(),
+                serde_json::to_string(PROJECT_ICON_MODIFIERS).unwrap()
             ),
         )
         .unwrap();

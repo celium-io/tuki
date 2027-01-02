@@ -113,7 +113,7 @@ const icons = {
   lab: FlaskConical,
 };
 
-type Destination = { page: SettingsPage; target?: string };
+type Destination = { root?: string; page: SettingsPage; target?: string };
 
 function setting(page: SettingsPage, target: string | undefined, label: string, terms: string) {
   return { page, target, label, text: [settingsPages[page], label, terms].join(" ").toLowerCase() };
@@ -169,7 +169,12 @@ const settingsIndex = [
     "Dictation",
     "voice microphone speech spoken language recognizer model download vocabulary tidy",
   ),
-  setting("projects", "display", "Project name and icon", "display rename reopen removed projects"),
+  setting(
+    "projects",
+    "display",
+    "Project name and icon",
+    "display rename reopen removed projects color",
+  ),
   setting(
     "threads",
     "model",
@@ -263,9 +268,9 @@ export function PreferencesPage({
   const active = page === "settings" || page === "usage" ? "general" : page;
   const words = query.trim().toLowerCase();
   const tokens = words.split(/\s+/);
-  function select({ page: next, target }: Destination) {
+  function select({ page: next, target, root }: Destination) {
     setQuery("");
-    setDestination({ page: next, target });
+    setDestination({ page: next, target, root });
     if (next !== page) onPage(next);
   }
   useEffect(() => {
@@ -289,8 +294,14 @@ export function PreferencesPage({
       if (field.tabIndex < 0) field.tabIndex = -1;
       field.focus({ preventScroll: true });
       field.scrollIntoView({ block: "center" });
+    } else if (page === "projects" && project) {
+      (
+        node.parentElement?.querySelector<HTMLElement>(
+          ".project-display[data-current] .project-rename",
+        ) ?? node
+      ).focus();
     } else node.focus();
-  }, [page, destination, modal]);
+  }, [page, destination, modal, project]);
   useEffect(() => {
     if (page === "usage" || modal) return;
     function close(event: KeyboardEvent) {
@@ -421,7 +432,12 @@ export function PreferencesPage({
             <AgentAccess />
           ) : (
             <>
-              <Settings page={active} project={project} />
+              <Settings
+                page={active}
+                project={project}
+                defaults={(root) => select({ page: "threads", target: "model", root })}
+                initialRoot={destination?.page === "threads" ? destination.root : undefined}
+              />
               {active === "providers" && (
                 <>
                   <Agents />
@@ -464,7 +480,7 @@ export function PreferencesPage({
             const target = event.target;
             if (
               target instanceof Element &&
-              (target.closest(".key-edit") ||
+              (target.closest(".key-edit, .project-display input") ||
                 (target instanceof HTMLInputElement &&
                   target.type === "search" &&
                   target.value &&

@@ -1,5 +1,7 @@
 //! A folder always scopes execution. Project membership only shares instructions
 //! and defaults. Scratch folders deliberately have no common project identity.
+pub(in crate::runtime) mod appearance;
+use tuki_protocol::ProjectAppearanceEdit;
 pub(in crate::runtime) mod project_actions;
 pub(in crate::runtime) mod project_context;
 pub(in crate::runtime) mod removal;
@@ -299,17 +301,23 @@ impl Data {
         store: &Store,
         folder: ProjectFolder,
         thread: Option<Thread>,
+        appearance: ProjectAppearanceEdit,
     ) -> Result<()> {
         self.check_removal(&folder.root)?;
         if self.removed_folder(&folder.root) {
             return Err("Reopen this project first.".into());
         }
+        let preferences = self.project_preferences(&folder, appearance)?;
         store
             .run(RegisterFolder {
+                preferences: preferences.clone(),
                 folder: folder.clone(),
                 thread: thread.as_ref().map(|t| json!(t.meta)),
             })
             .await?;
+        if let Some(value) = preferences {
+            self.apply_preferences(value);
+        }
         self.publish_folder(folder, thread);
         Ok(())
     }
@@ -323,7 +331,8 @@ impl Data {
     }
 
     pub(super) async fn register_external(&mut self, store: &Store, root: String) -> Result<()> {
-        self.register(store, external_folder(root), None).await
+        self.register(store, external_folder(root), None, Default::default())
+            .await
     }
 
     pub(super) async fn register_conversation(
@@ -332,6 +341,7 @@ impl Data {
         folder: ProjectFolder,
         provider: Option<String>,
         draft: String,
+        appearance: ProjectAppearanceEdit,
     ) -> Result<String> {
         let mut t = self.compose_thread(
             folder.root.clone(),
@@ -343,7 +353,7 @@ impl Data {
                 json!(self.draft_preference(&folder.root, "checkout") == "worktree");
         }
         let id = t.id();
-        self.register(store, folder, Some(t)).await?;
+        self.register(store, folder, Some(t), appearance).await?;
         Ok(id)
     }
 
@@ -352,6 +362,7 @@ impl Data {
         store: &Store,
         folder: ProjectFolder,
         provider: Option<String>,
+        appearance: ProjectAppearanceEdit,
     ) -> Result<String> {
         if let Some(id) = &provider {
             agent_tools::validate_provider(self, id)?;
@@ -365,7 +376,7 @@ impl Data {
                 .create(store, folder.root, provider, json!({"mainDraft":true}))
                 .await;
         }
-        self.register_conversation(store, folder, provider, String::new())
+        self.register_conversation(store, folder, provider, String::new(), appearance)
             .await
     }
 }
@@ -397,7 +408,12 @@ impl Hub {
             }
         }
         v.selected = d
-            .open_folder(&self.store, external_folder(root.clone()), provider)
+            .open_folder(
+                &self.store,
+                external_folder(root.clone()),
+                provider,
+                Default::default(),
+            )
             .await?;
         if !reopen {
             self.refresh_worktree_branches(&d, Some(&root));
@@ -474,7 +490,8 @@ impl Hub {
             primary: false,
             ..parent.clone()
         };
-        d.register(&self.store, folder, None).await?;
+        d.register(&self.store, folder, None, Default::default())
+            .await?;
         self.refresh_worktree_branches(&d, Some(&root));
         Ok(())
     }
@@ -485,6 +502,7 @@ impl Hub {
         connection: &Arc<()>,
         thread: &str,
         name: &str,
+        appearance: ProjectAppearanceEdit,
     ) -> Result<()> {
         let (id, name) = new_id(name)?;
         let mut d = self.data.lock().await;
@@ -508,11 +526,16 @@ impl Hub {
         d.thread(thread)?
             .retain_composer(&self.store, connection)
             .await?;
+        let preferences = d.project_preferences(&folder, appearance)?;
         self.store
             .run(PromoteScratch {
+                preferences: preferences.clone(),
                 folder: folder.clone(),
             })
             .await?;
+        if let Some(value) = preferences {
+            d.apply_preferences(value);
+        }
         for t in d.threads.values_mut().filter(|t| t.meta.workspace == root) {
             t.disconnect();
         }

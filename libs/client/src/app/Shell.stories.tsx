@@ -604,7 +604,8 @@ export const CreatingProject = meta.story({
       git: false,
     });
     await expect(name).toBeDisabled();
-    await expect(ui.getByLabelText("Initialize Git")).toBeDisabled();
+    await expect(ui.getByRole("button", { name: "Options" })).toBeDisabled();
+    await expect(ui.getByRole("button", { name: "Icon and color for Guidebook" })).toBeDisabled();
     await expect(ui.getByRole("button", { name: /Creating/ })).toBeDisabled();
     await expect(ui.getByRole("button", { name: "Cancel" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");

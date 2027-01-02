@@ -1,3 +1,4 @@
+import { useProjectSymbol } from "../projects/ProjectIconPicker";
 import { DeviceNotifications } from "../preferences/DeviceNotifications";
 import { conversationTitle, sideChatLabels } from "../model/chatLabels";
 import { recoverable } from "../host/recovery";
@@ -38,12 +39,7 @@ import { activity, activityTitle } from "../model/activity";
 import { useChats, useChatActions } from "../chat/store";
 import { basename, exportMarkdown } from "../chat/history";
 import { useAppearance } from "../preferences/appearance";
-import {
-  usePreferences,
-  useProjectIcon,
-  useProjectChoices,
-  useProjectLabel,
-} from "../preferences/store";
+import { usePreferences, useProjectChoices, useProjectLabel } from "../preferences/store";
 import { useButtonTooltips } from "../app/useButtonTooltips";
 import { useThreadVisits } from "../app/useThreadVisits";
 import { browserName } from "./browserName";
@@ -422,8 +418,12 @@ function PhoneWorkspace({
   const disconnected = useChats((s) => s.disconnected);
   const folder = projectFolders?.find((f) => f.root === thread?.workspace);
   const label = useProjectLabel("compact");
-  const icon = useProjectIcon();
-  const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
+  const symbol = useProjectSymbol();
+  const project = (root: string) => (
+    <>
+      {symbol(root)} {label(root)}
+    </>
+  );
   useEffect(() => {
     setScreen((current) => (current === "home" || current === "forget" ? current : "chat"));
     find(false);
@@ -647,8 +647,12 @@ const ThreadList = memo(function ThreadList({
   const input = useRef<HTMLInputElement>(null);
   const current = threads[selected];
   const label = useProjectLabel("compact");
-  const icon = useProjectIcon();
-  const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
+  const symbol = useProjectSymbol();
+  const project = (root: string) => (
+    <>
+      {symbol(root)} {label(root)}
+    </>
+  );
   const labels = sideChatLabels(Object.entries(threads));
   const title = (t: Thread) => labels.get(t.id) ?? phoneTitle(t);
   const groups = sideChatsByParent(threads);
@@ -815,7 +819,7 @@ const ThreadList = memo(function ThreadList({
                 <option value="">Choose a project</option>
                 {projects.map((p) => (
                   <option dir="auto" key={p} value={p}>
-                    {project(p)}
+                    {label(p)}
                   </option>
                 ))}
               </select>

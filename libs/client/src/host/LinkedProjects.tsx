@@ -8,7 +8,8 @@ import { useStore } from "zustand";
 import { useHost, type Host } from "./host";
 import { useSwitcher } from "./HostSwitcher";
 import { ChevronDown, Folder, Monitor } from "lucide-react";
-import type { HostStatus, HostThread } from "@tuki/protocol";
+import { projectSymbol } from "../projects/ProjectIconPicker";
+import type { HostStatus, HostThread, HostProject } from "@tuki/protocol";
 import { useChats } from "../chat/store";
 import { projectLabels } from "../model/projects";
 import type { LinkedHost } from "../model/linkedHosts";
@@ -26,10 +27,13 @@ export const hostStatus = {
 function projectGroups(host: LinkedHost, search: string) {
   const label = projectLabels(host.projects, {});
   const folders = new Map(host.projects.map((p) => [p.root, p.id ?? ""]));
-  const groups = new Map<string, { title: string; rows: [string, HostThread, string][] }>();
+  const groups = new Map<
+    string,
+    { project?: HostProject; title: string; rows: [string, HostThread, string][] }
+  >();
   for (const project of host.projects)
     if (project.primary && project.id)
-      groups.set(project.id, { title: label(project.root), rows: [] });
+      groups.set(project.id, { project, title: label(project.root), rows: [] });
   const labels = sideChatLabels(host.threads);
   const query = search.trim().toLowerCase();
   const threads: Record<string, HostThread & { id: string }> = Object.fromEntries(
@@ -149,7 +153,7 @@ const HostProjects = memo(function HostProjects({
         <small>Last connected {new Date(host.seen).toLocaleString()}</small>
       )}
       {connected && !groups.length && <small>No shared projects or threads</small>}
-      {groups.map(([key, { title, rows }]) => {
+      {groups.map(([key, { project: owner, title, rows }]) => {
         const count = connected
           ? rows.reduce(
               (total, [id, t]) =>
@@ -163,7 +167,11 @@ const HostProjects = memo(function HostProjects({
           <details key={key} ref={revealMatch} open>
             <summary aria-description={count ? count + " need attention" : undefined}>
               <ChevronDown aria-hidden="true" />
-              <Folder aria-hidden="true" />
+              {owner ? (
+                projectSymbol(owner.symbol ?? "folder", owner.color ?? "default", owner.icon)
+              ) : (
+                <Folder aria-hidden="true" />
+              )}
               <bdi>{title}</bdi>
               {count > 0 && (
                 <b className="workflow-count" aria-hidden="true">
@@ -202,6 +210,8 @@ function HomeProjects({ home, name, search }: { home: Host; name: string; search
   const threads = useStore(home.chats, (s) => s.threads);
   const folders = useStore(home.chats, (s) => s.projectFolders);
   const titles = useStore(home.preferences, (s) => s.projectTitles);
+  const appearances = useStore(home.preferences, (s) => s.projectAppearances);
+  const icons = useStore(home.preferences, (s) => s.projectIcons);
   const host: LinkedHost = {
     name,
     origin: "",
@@ -212,6 +222,9 @@ function HomeProjects({ home, name, search }: { home: Host; name: string; search
       name,
       primary,
       title: titles[root],
+      icon: icons[root],
+      symbol: appearances[root]?.icon ?? appearances[root]?.suggestedIcon,
+      color: appearances[root]?.color ?? appearances[root]?.suggestedColor,
     })),
     threads: new Map(
       Object.entries(threads)

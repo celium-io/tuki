@@ -166,6 +166,7 @@ fn migrated_roots_keep_their_identity_and_restore_gets_fresh_private_contexts() 
     linked.kind = ProjectFolderKind::Linked;
     linked.root = dir.0.join("second").to_string_lossy().into_owned();
     source.execute(RegisterFolder {
+        preferences: None,
         folder: linked,
         thread: None,
     })?;
