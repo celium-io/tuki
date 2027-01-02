@@ -203,7 +203,7 @@ export function publish(
       changes +
         "Preview of " +
         sha +
-        ". Check downloads against SHA256SUMS. The desktop uses FFmpeg under LGPL 2.1 or later. Download its matching source in FFmpeg-source.tar.gz.",
+        ". Check downloads against SHA256SUMS. Desktop includes the Tuki CLI. The desktop uses FFmpeg under LGPL 2.1 or later. Download its matching source in FFmpeg-source.tar.gz.",
       ...files,
       "SHA256SUMS",
     ),

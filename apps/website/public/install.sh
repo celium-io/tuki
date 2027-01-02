@@ -43,16 +43,18 @@ install_tuki() {
     curl -fLsS --proto '=https' --connect-timeout 15 -o "$work/$1" "$2"
   }
   fetch releases 'https://api.github.com/repos/celium-io/tuki/releases?per_page=10'
-  tag=$(python3 -I -c '
+  release=$(python3 -I -c '
 import json, re, sys
 for r in json.load(sys.stdin):
     if (r.get("draft") is False and r.get("prerelease") is True and r.get("immutable") is True
             and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+(?:\.[0-9]+)?", r["tag_name"])):
-        print(r["tag_name"])
+        bundled = "Desktop includes the Tuki CLI." in (r.get("body") or "")
+        print(r["tag_name"], "bundled" if bundled else "legacy")
         break
 else:
     sys.exit("No immutable Tuki nightly found.")
 ' < "$work/releases")
+  tag=${release% *}
   version=${tag#v}
   case "$kind:$platform" in
     cli:*) name="Tuki-CLI-$version-$platform.zip" ;;
@@ -95,6 +97,10 @@ else:
   esac
   echo "Installed $command"
   if [ "$kind" = desktop ]; then
+    if [ "${release#* }" = legacy ]; then
+      echo "This earlier desktop nightly needs a separate CLI. See https://tuki.run/downloads"
+      return
+    fi
     mkdir -p "$bin"
     if [ -e "$bin/tuki" ] || [ -L "$bin/tuki" ]; then
       echo "Keeping your existing $bin/tuki."

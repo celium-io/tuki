@@ -14,6 +14,7 @@ function detect(): Platform | undefined {
 }
 
 type Release = {
+  body?: string;
   draft: boolean;
   prerelease: boolean;
   immutable: boolean;
@@ -44,7 +45,10 @@ async function resolveInstaller(platform: Platform | "deb", cli: boolean) {
   const uploaded = (file: string) =>
     release.assets.some((a) => a.name === file && a.state === "uploaded");
   if (!uploaded(name) || !uploaded("SHA256SUMS")) throw Error("Incomplete release");
-  return releases + "/download/" + release.tag_name + "/" + name;
+  return {
+    url: releases + "/download/" + release.tag_name + "/" + name,
+    legacy: !cli && !release.body?.includes("Desktop includes the Tuki CLI."),
+  };
 }
 
 const primary = document.querySelector<HTMLAnchorElement>(".choices .primary");
@@ -56,8 +60,11 @@ async function download(link: HTMLAnchorElement, platform: Platform | "deb") {
   pending = true;
   message.textContent = "Finding the latest nightly…";
   try {
-    location.assign(await resolveInstaller(platform, link.classList.contains("cli")));
-    message.textContent = "";
+    const { url, legacy } = await resolveInstaller(platform, link.classList.contains("cli"));
+    location.assign(url);
+    message.textContent = legacy
+      ? "This earlier nightly needs a separate CLI. Choose Get headless Tuki on the download page."
+      : "";
   } catch {
     const link = document.createElement("a");
     link.href = releases;

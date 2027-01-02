@@ -61,7 +61,11 @@
             $setup = Start-Process -FilePath $file -PassThru
             $setup.WaitForExit()
             if ($setup.ExitCode -ne 0) { throw "Setup exited with code $($setup.ExitCode)." }
-        Write-Host 'To run tuki from the terminal, add resources\bin inside your Tuki installation to your user PATH.'
+            if ($nightly.body -like '*Desktop includes the Tuki CLI.*') {
+                Write-Host 'To run tuki from the terminal, add resources\bin inside your Tuki installation to your user PATH.'
+            } else {
+                Write-Host 'This earlier desktop nightly needs a separate CLI. See https://tuki.run/downloads'
+            }
         }
     } finally {
         Remove-Item -LiteralPath $work -Recurse -Force

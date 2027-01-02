@@ -163,6 +163,7 @@ async function checkDownloads(browser: Browser, origin: string) {
     state: "uploaded",
   }));
   const nightly = {
+    body: "Desktop includes the Tuki CLI.",
     tag_name: "v" + version,
     draft: false,
     prerelease: true,
@@ -255,9 +256,14 @@ async function checkDownloads(browser: Browser, origin: string) {
               : `curl -fsSL https://tuki.run/${script}.sh | sh`,
           );
           assert.match(
-            (await row.locator(".meta a").getAttribute("href")) ?? "",
+            (await row.locator(".meta a").last().getAttribute("href")) ?? "",
             /\/blob\/(main|[0-9a-f]{40})\/apps\/website\/public\/install\.(ps1|sh)$/,
           );
+          if (isCli)
+            assert.equal(
+              await row.getByRole("link", { name: "Headless script" }).getAttribute("href"),
+              id === "windows" ? "/headless.ps1" : "/headless.sh",
+            );
           commands.push(line!);
         }
       }
@@ -292,6 +298,13 @@ async function checkDownloads(browser: Browser, origin: string) {
     );
     await page.unroute(api);
   }
+  await page.route(api, (route) => route.fulfill({ json: [{ ...nightly, body: null }] }));
+  await page.route(releases + "/download/**", (route) => route.fulfill({ status: 204 }));
+  await page.locator(".primary:visible").click();
+  await page
+    .getByRole("status")
+    .filter({ hasText: /earlier nightly/ })
+    .waitFor();
   await page.close();
   const plain = await browser.newPage({ javaScriptEnabled: false });
   await plain.goto(origin);
@@ -319,7 +332,13 @@ function checkInstallers(commands: string[], version: string) {
   using tmp = mkdtempDisposableSync(join(taskTemp(), "site installer "));
   const cwd = tmp.path;
   const put = (name: string, text: string) => writeFileSync(join(cwd, name), text, { mode: 0o755 });
-  const release = { immutable: true, draft: false, prerelease: true, tag_name: "v" + version };
+  const release = {
+    body: "Desktop includes the Tuki CLI.",
+    immutable: true,
+    draft: false,
+    prerelease: true,
+    tag_name: "v" + version,
+  };
   put(
     "releases",
     JSON.stringify([
@@ -422,6 +441,14 @@ esac
         assert.notEqual(concurrent.status, 0);
         assert.equal(readFileSync(target, "utf8").trim(), "existing");
         unlinkSync(target);
+        const releases = readFileSync(join(cwd, "releases"), "utf8");
+        put("releases", JSON.stringify([{ ...release, body: null }]));
+        const legacy = run();
+        assert.equal(legacy.status, 0, legacy.stderr);
+        assert.match(legacy.stdout, /separate CLI/);
+        assert.ok(!existsSync(join(cwd, home, ".local/bin/tuki")));
+        unlinkSync(target);
+        put("releases", releases);
       }
       const result = run();
       assert.equal(result.status, 0, result.stderr);
@@ -479,6 +506,7 @@ function Start-Process($FilePath,[switch]$PassThru) {
   put("SHA256SUMS", desktopSum + readFileSync(sums, "utf8"));
   const result = run(commands[0] + "\n" + commands[3]);
   assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /resources\\bin/);
   for (const flag of ["-Headless", "-Cli"])
     assert.match(run("& ./install.ps1 " + flag).stderr, /already exists/);
   for (const file of ["launched", "Programs/Tuki CLI/tuki.exe"])
