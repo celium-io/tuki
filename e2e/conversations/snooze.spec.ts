@@ -262,13 +262,15 @@ test("a project snooze keeps individual wake choices and exposes only the approv
   await button(phone, "Snoozed").tap();
   await expect(phone.getByText(/Project snoozed/)).toBeVisible();
   await expect(button(phone, "Wake now")).toHaveCount(0);
-  await snoozed.locator(".project").hover();
-  await snoozed.locator(".project-more").click();
-  await desktop.getByRole("menuitem", { name: "New thread", exact: true }).click();
-  await expect(desktop.locator(".center .crumb strong")).toHaveText("New thread");
-  await send(desktop, "Check signs");
-  await expect(snoozed.getByText("Check signs")).toBeVisible();
-  await expect(projects.getByText("Check signs")).toHaveCount(0);
+  await test.step("A new thread inherits the project snooze", async () => {
+    await snoozed.locator(".project").hover();
+    await snoozed.locator(".project-more").click();
+    await desktop.getByRole("menuitem", { name: "New thread", exact: true }).click();
+    await expect(desktop.locator(".center .crumb strong")).toHaveText("New thread");
+    await send(desktop, "Check signs");
+    await expect(snoozed.getByText("Check signs")).toBeVisible();
+    await expect(projects.getByText("Check signs")).toHaveCount(0);
+  });
   const prompt = desktop.getByRole("textbox", { name: "Message", exact: true });
   await prompt.fill("approval");
   await prompt.press("Enter");
