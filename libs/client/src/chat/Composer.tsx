@@ -53,7 +53,7 @@ import { questionDrafts } from "./questionDrafts";
 import { Approval } from "./Approval";
 import { AgentAccount } from "./AgentAccount";
 import { AgentFailure } from "./AgentFailure";
-import { isFullAccess } from "./SessionOption";
+import { approvalName, isFullAccess } from "./SessionOption";
 import { preview } from "./MessageActions";
 import { usePromptSuggestions } from "./usePromptSuggestions";
 import { usePromptEditor } from "./usePromptEditor";
@@ -79,8 +79,7 @@ function WhiteboardItem({ id, open }: { id: string; open: () => void }) {
 }
 
 function composerApproval(mode: Conversation["options"][number]) {
-  if (isFullAccess(mode.value)) return "Full access";
-  const name = mode.choices.find((choice) => choice.id === mode.value)?.name || mode.value;
+  const name = approvalName(mode);
   return name.trim().toLowerCase() === "manual" ? undefined : name;
 }
 
