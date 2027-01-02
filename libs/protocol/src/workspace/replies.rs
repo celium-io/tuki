@@ -289,6 +289,7 @@ workspace_replies! {
     RemoveWorktree: (),
     DiscardUnusedSideChat: (),
     ContinueThread: (),
+    SetProjectSnooze: (),
     RemoveProject: (),
     AddRoot: (),
     PreloadModels: (),

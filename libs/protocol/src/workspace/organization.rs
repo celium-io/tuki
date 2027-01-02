@@ -82,5 +82,31 @@ pub enum ThreadStatus {
 pub enum ThreadOrganization {
     Active,
     Settled,
-    Snoozed { until: u64 },
+    Snoozed {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        until: Option<u64>,
+    },
+}
+
+/// Null means manual wake. A missing deadline is a malformed command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ProjectSnoozeChange {
+    Wake,
+    Snooze {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        until: Option<u64>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ProjectSnooze {
+    Snoozed {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        until: Option<u64>,
+    },
+    Woke {
+        at: u64,
+    },
 }

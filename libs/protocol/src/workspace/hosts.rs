@@ -289,6 +289,7 @@ pub struct HostThread {
     pub busy: bool,
     pub waiting: bool,
     pub failed: Option<bool>,
+    pub quiet_completion: Option<bool>,
 }
 
 /// The ID groups a project with its worktrees. A scratch folder has none.
@@ -296,6 +297,7 @@ pub struct HostThread {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(optional_fields)]
 pub struct HostProject {
+    pub snoozed: Option<bool>,
     pub id: Option<String>,
     pub name: String,
     pub root: String,

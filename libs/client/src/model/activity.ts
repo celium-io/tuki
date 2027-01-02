@@ -64,3 +64,20 @@ export function activity<T extends ActivitySource>(threads: Record<string, T>) {
   );
   return { ...counts(recent), recent };
 }
+
+// Filter only the activity feed. The conversation store keeps every draft,
+// selection and independent thread snooze when the project is hidden.
+export function projectActivity<T extends { workspace: string; waiting?: boolean }>(
+  threads: Record<string, T>,
+  folders?: import("@tuki/protocol").ProjectFolder[],
+  snoozes?: Record<string, import("@tuki/protocol").ProjectSnooze>,
+) {
+  if (!snoozes || !Object.keys(snoozes).length || !folders) return threads;
+  const sleeping = new Set(
+    folders.filter((f) => f.id && snoozes[f.id]?.type === "snoozed").map((f) => f.root),
+  );
+  if (!sleeping.size) return threads;
+  return Object.fromEntries(
+    Object.entries(threads).filter(([, t]) => t.waiting || !sleeping.has(t.workspace)),
+  );
+}

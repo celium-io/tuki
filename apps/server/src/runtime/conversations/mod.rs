@@ -342,6 +342,7 @@ pub(super) struct Thread {
     pub turn: u64,
     steering: Option<crate::agent::steering::Offer>,
     // Only live viewers compare this marker. Never replay alerts from storage.
+    pub quiet_completion: bool,
     pub completed_turn: Option<String>,
     pub organization_revision: String,
     pub publish_retry: Option<[u8; 32]>,
@@ -444,6 +445,7 @@ impl Thread {
             github_approval: None,
             turn: 0,
             steering: None,
+            quiet_completion: false,
             completed_turn: None,
             organization_revision: uuid(),
             publish_retry: None,
@@ -840,7 +842,10 @@ impl Thread {
         }
     }
     pub fn add(&mut self, e: Value) {
-        if matches!(e["type"].as_str(), Some("user" | "agent")) {
+        let manual = e["type"] == "user" && e["automated"] != true && e["wakeId"].is_null();
+        if matches!(e["type"].as_str(), Some("user" | "agent"))
+            && (manual || self.meta.fields["organization"]["type"] != "snoozed")
+        {
             self.clear_organization();
             self.organization_revision = uuid();
         }

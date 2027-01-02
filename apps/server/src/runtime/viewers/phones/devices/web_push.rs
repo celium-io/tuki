@@ -141,7 +141,9 @@ fn payload(
     options: &NotificationOptions,
 ) -> Option<Vec<u8>> {
     let t = data.threads.get(&event.thread_id)?;
-    if !t.accepts_alert(event) || !enabled(options, event.kind, t.meta.fields["sideChat"] == true) {
+    if !data.accepts_alert(event)
+        || !enabled(options, event.kind, t.meta.fields["sideChat"] == true)
+    {
         return None;
     }
     let project = data.preferences["projectTitles"][&t.meta.workspace]
@@ -266,14 +268,7 @@ impl Registry {
             .headers(parts.headers)
             .body(body);
         // A reply or withdrawal may have arrived while encrypting.
-        if !hub
-            .data
-            .lock()
-            .await
-            .threads
-            .get(&event.thread_id)
-            .is_some_and(|t| t.accepts_alert(event))
-        {
+        if !hub.data.lock().await.accepts_alert(event) {
             return Ok(());
         }
         let mut revoked = target.revoked.clone();

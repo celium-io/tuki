@@ -1032,3 +1032,28 @@ for (const version of [1, 2]) {
     },
   );
 }
+
+test("routine agent output keeps an indefinite snooze and manual wake preserves the answer", async (t) => {
+  const w = await start(t);
+  const release = w.hold("prompt");
+  await w.submit("Suggest a route");
+  await waitForPrompts(t, w, ["Suggest a route"]);
+  const state = { type: "snoozed", until: null } as const;
+  await w.request({ type: "setOrganization", revision: w.thread()!.organizationRevision!, state });
+  await w.wait(() => w.thread()?.organization?.type === "snoozed");
+  release();
+  await w.wait((c) => c.status === "ready" && !!w.thread()?.completedTurn);
+  const viewer = await w.otherViewer();
+  t.after(viewer.close);
+  const row = viewer.initial.threads[w.selected()]!;
+  assert.deepEqual(row.organization, state);
+  assert.equal(row.quietCompletion, true);
+  await viewer.request({
+    type: "setOrganization",
+    revision: row.organizationRevision!,
+    state: { type: "active" },
+  });
+  await w.wait(() => !w.thread()?.organization);
+  assert.ok(w.entries().some((e) => e.type === "agent" && e.text.includes("Follow the river")));
+  assert.equal(w.thread()?.wokeAt, undefined);
+});

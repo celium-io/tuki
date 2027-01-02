@@ -67,9 +67,19 @@ fn import(
         }
         put_folder(&tx, &folder)?;
     }
+    let mut preferences = backup.preferences;
+    if let Some(rows) = preferences
+        .get_mut("projectSnoozes")
+        .and_then(Value::as_object_mut)
+    {
+        for (old, state) in std::mem::take(rows) {
+            let id = identities.get(&old).ok_or("Invalid project snooze")?;
+            rows.insert(id.clone(), state);
+        }
+    }
     tx.execute(
         "INSERT INTO preferences VALUES(1,?)",
-        [backup.preferences.to_string()],
+        [preferences.to_string()],
     )?;
     for task in backup.schedules {
         tx.execute(

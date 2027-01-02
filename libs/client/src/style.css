@@ -1142,6 +1142,55 @@ kbd {
   overflow: auto;
   overflow-wrap: anywhere;
 }
+.snooze-dialog form {
+  display: contents;
+}
+.snooze-dialog form .row {
+  position: sticky;
+  bottom: 0;
+  background: var(--raised);
+}
+.snooze-dialog {
+  scroll-padding-bottom: calc(var(--touch) + var(--gutter));
+}
+.snooze-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(148px, 100%), 1fr));
+  gap: 6px;
+  margin-block: 12px;
+}
+.snooze-options button:last-child {
+  grid-column: 1/-1;
+}
+.snooze-options button {
+  min-height: 36px;
+}
+.project-wake {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-inline: 24px 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.project-wake button,
+.wake-label {
+  color: var(--accent);
+  font-size: 12px;
+}
+.project-wake button {
+  min-height: 28px;
+}
+.project-wake button:hover {
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .project-wake button,
+  .snooze-options button {
+    min-height: var(--touch);
+  }
+}
 .disconnect-dialog,
 .snooze-dialog,
 .settle-dialog {
