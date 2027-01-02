@@ -396,7 +396,7 @@ export const ThreadProfiler = meta.story({
 });
 
 const atlas = "D:/projects/atlas";
-const launch = { projectTitles: { [atlas]: "Launch map" }, projectIcons: { [atlas]: "🚀" } };
+const launch = { projectTitles: { [atlas]: "Launch map" }, projectIcons: { [atlas]: "map" } };
 
 function projectDisplay(state: "new" | "custom" | "pending" | "rejected" | "offline" | "empty") {
   return () => {
@@ -521,9 +521,15 @@ export const ProjectDisplayCleared = meta.story({
     const form = within(canvas.getByRole("region", { name: "Projects" }));
     await userEvent.click(form.getByRole("button", { name: "Launch map" }));
     await userEvent.clear(form.getByLabelText("Display name"));
-    await userEvent.click(form.getByRole("button", { name: "Icon and color for Launch map · 🚀" }));
+    await userEvent.click(
+      form.getByRole("button", { name: "Icon and color for Launch map · map" }),
+    );
     const ui = within(document.body);
-    await userEvent.click(await ui.findByRole("button", { name: "Automatic icon" }));
+    // A legacy text marker and a catalog icon can have the exact same spelling.
+    await userEvent.type(await ui.findByRole("combobox", { name: "Search icons" }), "map");
+    await userEvent.click(await ui.findByRole("gridcell", { name: "Map" }));
+    await expect(form.getByRole("button", { name: "Icon and color for Launch map" })).toBeVisible();
+    await userEvent.click(await ui.findByRole("button", { name: "Use automatic icon" }));
     await userEvent.click(ui.getByRole("button", { name: "Done" }));
     await userEvent.click(form.getByRole("button", { name: "Save changes" }));
     await expect(window.tuki.remote.request).toHaveBeenCalledExactlyOnceWith({

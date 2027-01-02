@@ -140,7 +140,7 @@ async function resetIcon(page: Page, project?: string) {
       ? ui.getByRole("button", { name: "Icon and color for " + project, exact: true })
       : ui.locator(".icon-trigger")
   ).click();
-  await page.getByRole("button", { name: "Automatic icon" }).click();
+  await page.getByRole("button", { name: "Use automatic icon", exact: true }).click();
   await page.getByRole("button", { name: "Done", exact: true }).click();
 }
 for (const client of ["Electron", "web"]) {
@@ -312,7 +312,9 @@ test("creation previews the name and can pin even the suggested color", async ({
   await expect(trigger.locator(".lucide-cloud-rain")).toHaveAttribute("data-color", "blue");
   await trigger.click();
   await page.getByRole("radio", { name: "Blue", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Automatic color" })).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Use automatic color", exact: true }),
+  ).toBeEnabled();
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await name.fill("Podcast");
   await expect(trigger.locator(".lucide-headphones")).toHaveAttribute("data-color", "blue");

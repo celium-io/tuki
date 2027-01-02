@@ -188,7 +188,7 @@ function Picker({ icon, color, onIcon, onColor, project }: Props) {
             type="button"
             disabled={project.autoColor}
             onClick={project.resetColor}
-            aria-label="Automatic color"
+            aria-label={project.autoColor ? "Automatic color" : "Use automatic color"}
           >
             {project.autoColor ? "✓ Automatic" : "Use automatic"}
           </button>
@@ -216,7 +216,7 @@ function Picker({ icon, color, onIcon, onColor, project }: Props) {
             type="button"
             disabled={project.autoIcon}
             onClick={project.resetIcon}
-            aria-label="Automatic icon"
+            aria-label={project.autoIcon ? "Automatic icon" : "Use automatic icon"}
           >
             {project.autoIcon ? "✓ Automatic" : "Use automatic"}
           </button>

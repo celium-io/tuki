@@ -85,9 +85,8 @@ function ProjectDisplay({
 }) {
   const host = useHost();
   const saved = usePreferences((s) => s.projectTitles[project.root] ?? "");
-  const savedIcon = usePreferences(
-    (s) => s.projectIcons[project.root] ?? s.projectAppearances[project.root]?.icon,
-  );
+  const legacyIcon = usePreferences((s) => s.projectIcons[project.root]);
+  const savedIcon = usePreferences((s) => s.projectAppearances[project.root]?.icon);
   const savedColor = usePreferences((s) => s.projectAppearances[project.root]?.color);
   const offline = useChats((s) => s.disconnected);
   const [draft, setDraft] = useEdit(project.id);
@@ -101,7 +100,7 @@ function ProjectDisplay({
     if (appearance) {
       const { icon, color } = appearance;
       appearance = {
-        ...(icon !== undefined && icon !== (savedIcon ?? null) && { icon }),
+        ...(icon !== undefined && (legacyIcon || icon !== (savedIcon ?? null)) && { icon }),
         ...(color !== undefined && color !== (savedColor ?? null) && { color }),
       };
       if (!Object.keys(appearance).length) appearance = undefined;

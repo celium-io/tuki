@@ -316,17 +316,18 @@ export const ProjectPicker = meta.story({
     const color = await ui.findByRole("radio", { name: "Green" });
     await expect(color).toBeChecked();
     await userEvent.click(color);
-    const reset = ui.getByRole("button", { name: "Automatic color" });
+    const reset = ui.getByRole("button", { name: "Use automatic color" });
     await expect(reset).toBeEnabled();
     await expect(ui.getByRole("button", { name: "Automatic icon" })).toBeDisabled();
     await userEvent.click(reset);
     await expect(reset).toBeDisabled();
+    await expect(reset).toHaveAccessibleName("Automatic color");
     const sprout = await ui.findByRole("gridcell", { name: "Sprout" });
     const plane = ui.getByRole("gridcell", { name: "Plane" });
     await userEvent.click(plane);
     await expect(plane).toHaveAttribute("aria-current", "true");
     await expect(sprout).toBeVisible();
-    await userEvent.click(ui.getByRole("button", { name: "Automatic icon" }));
+    await userEvent.click(ui.getByRole("button", { name: "Use automatic icon" }));
     await expect(sprout).toHaveAttribute("aria-current", "true");
   },
 });
