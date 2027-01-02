@@ -13,6 +13,8 @@ import { serverEnvironment } from "./server-environment.ts";
 import { createRpcProfile } from "./server.ts";
 import { connectViewer, type RpcClient, type View } from "./viewer.ts";
 
+type Invitation = Extract<HostAction, { action: "invite" | "inviteControl" | "inviteManager" }>;
+
 type Host = Omit<LinkedHostPatch, "threads"> & {
   threads: Record<string, HostThread>;
 };
@@ -118,8 +120,8 @@ export async function openLinkedHost(
     },
     manage: (action: HostAction) => host.owner.request({ type: "hosts", ...action }),
     /** An invitation that reaches this host without a certificate. */
-    async invite() {
-      const { invitation } = await host.manage({ action: "invite" });
+    async invite(action: Invitation = { action: "invite" }) {
+      const { invitation } = await host.manage(action);
       const address = `https://${name}.example.org`;
       assert.ok(invitation && invitation.startsWith(address + "/#host-link="));
       return invitation.replace(address, host.remote);
@@ -127,4 +129,15 @@ export async function openLinkedHost(
   };
   await host.start();
   return host;
+}
+
+type TestHost = Awaited<ReturnType<typeof openLinkedHost>>;
+
+/** Redeem a new invitation and identify its link even if the viewer already has others. */
+export async function linkHost(viewer: TestHost, host: TestHost, action: Invitation) {
+  const invitation = await host.invite(action);
+  const { links } = await viewer.manage({ action: "link", invitation });
+  const link = links.find((item) => item.origin === host.remote);
+  assert.ok(link, "The invitation must link the requested host");
+  return link;
 }

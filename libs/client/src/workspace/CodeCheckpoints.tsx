@@ -1,5 +1,5 @@
 import { useHost } from "../host/host";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { History, X } from "lucide-react";
 import { PatchExcerpt } from "./PatchExcerpt";
 import { useState } from "react";
@@ -93,82 +93,79 @@ export function CodeCheckpoints({
       >
         <History size={15} />
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog ws-confirm ws-repo ws-checkpoints"
-          onKeyDown={(event) => event.stopPropagation()}
+      <Dialog.Surface
+        className="dialog ws-confirm ws-repo ws-checkpoints"
+        onKeyDown={Dialog.containKeys}
+      >
+        <Dialog.Title>Code checkpoints</Dialog.Title>
+        <Dialog.Close
+          className="ws-action ws-repo-close"
+          aria-label="Close checkpoints"
+          disabled={busy}
         >
-          <Dialog.Title>Code checkpoints</Dialog.Title>
-          <Dialog.Close
-            className="ws-action ws-repo-close"
-            aria-label="Close checkpoints"
-            disabled={busy}
-          >
-            <X size={16} />
-          </Dialog.Close>
-          <Dialog.Description>
-            {selected
-              ? "Review the changes below. Restoring replaces only this file and keeps the conversation."
-              : "When an agent asks Tuki to replace a Git-tracked text file up to 64 KiB, Tuki keeps the last edit for up to eight files in this thread until the server stops."}
-          </Dialog.Description>
-          {error && <p role="alert">{error}</p>}
-          {busy && <p role="status">{selected ? "Restoring file…" : "Checking files…"}</p>}
-          {selected ? (
-            <>
-              <strong>
-                <bdi>{selected.path}</bdi>
-              </strong>
-              {selected.lineEndings && <p>{selected.lineEndings}</p>}
-              {selected.patch !== undefined ? (
-                <PatchExcerpt text={selected.patch} label="Restore preview" />
-              ) : (
-                <>
-                  <p>Line comparison unavailable. Review both full versions before restoring.</p>
-                  <FileVersion label="Current file" text={selected.current} />
-                  <FileVersion label="After restore" text={selected.restored} />
-                </>
-              )}
-              <div className="row">
-                <button className="soft-btn" disabled={busy} onClick={() => setSelected(undefined)}>
-                  Cancel
-                </button>
-                <button
-                  className="primary-btn"
-                  disabled={busy}
-                  onClick={() => void run(() => restore(selected))}
-                >
-                  Restore file
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              {!items.length && !busy && !error && (
-                <p>
-                  No eligible edits yet. Direct agent edits, shell commands and new files do not
-                  create checkpoints. Review those edits in Changes.
-                </p>
-              )}
-              {items.map((item) => (
-                <button
-                  key={item.id}
-                  className="ws-checkpoint"
-                  disabled={busy}
-                  onClick={() => void run(() => preview(item))}
-                >
-                  <bdi>{item.path}</bdi> <span>Preview</span>
-                </button>
-              ))}
-              {error && (
-                <button className="soft-btn" disabled={busy} onClick={load}>
-                  Refresh checkpoints
-                </button>
-              )}
-            </>
-          )}
-        </Dialog.Content>
-      </Dialog.Portal>
+          <X size={16} />
+        </Dialog.Close>
+        <Dialog.Description>
+          {selected
+            ? "Review the changes below. Restoring replaces only this file and keeps the conversation."
+            : "When an agent asks Tuki to replace a Git-tracked text file up to 64 KiB, Tuki keeps the last edit for up to eight files in this thread until the server stops."}
+        </Dialog.Description>
+        {error && <p role="alert">{error}</p>}
+        {busy && <p role="status">{selected ? "Restoring file…" : "Checking files…"}</p>}
+        {selected ? (
+          <>
+            <strong>
+              <bdi>{selected.path}</bdi>
+            </strong>
+            {selected.lineEndings && <p>{selected.lineEndings}</p>}
+            {selected.patch !== undefined ? (
+              <PatchExcerpt text={selected.patch} label="Restore preview" />
+            ) : (
+              <>
+                <p>Line comparison unavailable. Review both full versions before restoring.</p>
+                <FileVersion label="Current file" text={selected.current} />
+                <FileVersion label="After restore" text={selected.restored} />
+              </>
+            )}
+            <div className="row">
+              <button className="soft-btn" disabled={busy} onClick={() => setSelected(undefined)}>
+                Cancel
+              </button>
+              <button
+                className="primary-btn"
+                disabled={busy}
+                onClick={() => void run(() => restore(selected))}
+              >
+                Restore file
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {!items.length && !busy && !error && (
+              <p>
+                No eligible edits yet. Direct agent edits, shell commands and new files do not
+                create checkpoints. Review those edits in Changes.
+              </p>
+            )}
+            {items.map((item) => (
+              <button
+                key={item.id}
+                className="ws-checkpoint"
+                disabled={busy}
+                onClick={() => void run(() => preview(item))}
+              >
+                <bdi>{item.path}</bdi> <span>Preview</span>
+              </button>
+            ))}
+            {error && (
+              <button className="soft-btn" disabled={busy} onClick={load}>
+                Refresh checkpoints
+              </button>
+            )}
+          </>
+        )}
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

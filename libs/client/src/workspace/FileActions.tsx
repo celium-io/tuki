@@ -8,7 +8,7 @@ import {
   SquareArrowOutUpRight,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { useHost } from "../host/host";
+import { requestThread, useHost } from "../host/host";
 import { readParts } from "./parts";
 import type { Platform } from "../platform/platform";
 
@@ -91,20 +91,15 @@ export function FileItems({ root, path, line, folder, deleted, staged, origin, l
       await host.platform.remote.syncDraft(selected);
       if (origin ? !live?.() : host.chats.getState().selected !== selected)
         throw Error("Reopen the intended conversation.");
-      await host.platform.remote.request({
-        type: "thread",
-        threadId: selected,
-        handoffPosition: thread.handoffPosition,
-        action: {
-          type: "setDraft",
-          draft: withReference(thread.draft, result.path),
-          draftGeneration: thread.draftGeneration,
-          reviewed: {
-            draft: thread.draft,
-            provider: thread.provider,
-            files: thread.draftFiles ?? [],
-            attachmentIds: thread.draftAttachmentIds ?? [],
-          },
+      await requestThread(host, thread, {
+        type: "setDraft",
+        draft: withReference(thread.draft, result.path),
+        draftGeneration: thread.draftGeneration,
+        reviewed: {
+          draft: thread.draft,
+          provider: thread.provider,
+          files: thread.draftFiles ?? [],
+          attachmentIds: thread.draftAttachmentIds ?? [],
         },
       });
       return;

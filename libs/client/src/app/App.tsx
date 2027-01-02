@@ -35,7 +35,7 @@ import {
   Settings2,
   X,
 } from "lucide-react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { disconnectWarning, useDisconnect } from "../phone/useDisconnect";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { FilePicker } from "../FilePicker";
@@ -98,7 +98,7 @@ import { ProjectActions, type ActionTab } from "../projects/ProjectActions";
 import { ContextsPanel } from "../contexts/ContextsPanel";
 import { RemoteThread } from "../host/RemoteThread";
 import { HostSwitcher, HostPicker } from "../host/HostSwitcher";
-import { useHost } from "../host/host";
+import { requestThread, useHost } from "../host/host";
 
 const Home = recoverable(async () => ({ default: (await import("./Home")).Home }));
 const ProjectActivity = recoverable(async () => ({
@@ -258,44 +258,41 @@ function DisconnectWorkspace({
   return (
     <Dialog.Root onOpenChange={disconnect.reset}>
       {children}
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog disconnect-dialog"
-          onKeyDown={(e) => e.stopPropagation()}
-          onEscapeKeyDown={(e) => disconnect.pending && e.preventDefault()}
-          onInteractOutside={(e) => disconnect.pending && e.preventDefault()}
-        >
-          <Dialog.Title>Disconnect this device?</Dialog.Title>
-          <Dialog.Description>
-            {disconnectWarning} You’ll need a new pairing link to reconnect to {origin}.
-            {expires &&
-              " Browser access expires " + new Date(expires).toLocaleString() + ". " + renewal}
-          </Dialog.Description>
-          {(disconnect.pending || disconnect.error) && (
-            <p
-              key={disconnect.pending ? "pending" : "failed"}
-              role={disconnect.pending ? "status" : "alert"}
-              tabIndex={disconnect.pending ? 0 : -1}
-              ref={focusDisconnectStatus}
-            >
-              {disconnect.error ?? "Waiting for your computer to confirm."}
-            </p>
-          )}
-          <div className="row">
-            <Dialog.Close className="soft-btn" disabled={disconnect.pending}>
-              Cancel
-            </Dialog.Close>
-            <button
-              className="primary-btn"
-              disabled={disconnect.pending}
-              onClick={disconnect.confirm}
-            >
-              {disconnect.label}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
+      <Dialog.Surface
+        className="dialog disconnect-dialog"
+        onKeyDown={Dialog.containKeys}
+        onEscapeKeyDown={(e) => disconnect.pending && e.preventDefault()}
+        onInteractOutside={(e) => disconnect.pending && e.preventDefault()}
+      >
+        <Dialog.Title>Disconnect this device?</Dialog.Title>
+        <Dialog.Description>
+          {disconnectWarning} You’ll need a new pairing link to reconnect to {origin}.
+          {expires &&
+            " Browser access expires " + new Date(expires).toLocaleString() + ". " + renewal}
+        </Dialog.Description>
+        {(disconnect.pending || disconnect.error) && (
+          <p
+            key={disconnect.pending ? "pending" : "failed"}
+            role={disconnect.pending ? "status" : "alert"}
+            tabIndex={disconnect.pending ? 0 : -1}
+            ref={focusDisconnectStatus}
+          >
+            {disconnect.error ?? "Waiting for your computer to confirm."}
+          </p>
+        )}
+        <div className="row">
+          <Dialog.Close className="soft-btn" disabled={disconnect.pending}>
+            Cancel
+          </Dialog.Close>
+          <button
+            className="primary-btn"
+            disabled={disconnect.pending}
+            onClick={disconnect.confirm}
+          >
+            {disconnect.label}
+          </button>
+        </div>
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }
@@ -866,19 +863,14 @@ function ConnectedWorkspace({
                 thread.archived || thread.draftGeneration === undefined
                   ? undefined
                   : async (feedback, images) => {
-                      await host.platform.remote.request({
-                        type: "thread",
-                        threadId: thread.id,
-                        handoffPosition: thread.handoffPosition,
-                        action: {
-                          type: "appendBrowserFeedback",
-                          expectedProvider: thread.provider,
-                          draft: thread.draft,
-                          draftGeneration: thread.draftGeneration!,
-                          attachmentIds: chat.images.map((file) => file.id),
-                          feedback,
-                          images,
-                        },
+                      await requestThread(host, thread, {
+                        type: "appendBrowserFeedback",
+                        expectedProvider: thread.provider,
+                        draft: thread.draft,
+                        draftGeneration: thread.draftGeneration!,
+                        attachmentIds: chat.images.map((file) => file.id),
+                        feedback,
+                        images,
                       });
                     }
               }

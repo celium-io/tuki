@@ -2,7 +2,7 @@ import { BranchHistory } from "./BranchHistory";
 import { Conflicts } from "./Conflicts";
 import "./workspace.css";
 import { useGitJob } from "./useGitJob";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { ArrowDownToLine, ArrowUpFromLine, GitBranch, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type {
@@ -66,38 +66,32 @@ export function Repository({
         <GitBranch size={14} />{" "}
         {initial ? "Resolve conflict" : from ? "Review merge" : cloneOnly ? "Clone" : "Repository"}
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog ws-confirm ws-repo"
-          onKeyDown={(e) => e.stopPropagation()}
+      <Dialog.Surface className="dialog ws-confirm ws-repo" onKeyDown={Dialog.containKeys}>
+        <Dialog.Title>Git repository</Dialog.Title>
+        <Dialog.Close
+          className="ws-action ws-repo-close"
+          aria-label="Close repository"
+          disabled={running}
         >
-          <Dialog.Title>Git repository</Dialog.Title>
-          <Dialog.Close
-            className="ws-action ws-repo-close"
-            aria-label="Close repository"
-            disabled={running}
-          >
-            <X size={16} />
-          </Dialog.Close>
-          <Dialog.Description>{root}</Dialog.Description>
-          <RepositoryActions
-            key={JSON.stringify([root, target?.id, target?.threadId, initial])}
-            initial={initial}
-            from={from}
-            threadId={threadId}
-            target={target}
-            root={root}
-            cloneOnly={cloneOnly}
-            running={running}
-            setRunning={setRunning}
-            done={(text) => {
-              setOpen(false);
-              changed(text);
-            }}
-          />
-        </Dialog.Content>
-      </Dialog.Portal>
+          <X size={16} />
+        </Dialog.Close>
+        <Dialog.Description>{root}</Dialog.Description>
+        <RepositoryActions
+          key={JSON.stringify([root, target?.id, target?.threadId, initial])}
+          initial={initial}
+          from={from}
+          threadId={threadId}
+          target={target}
+          root={root}
+          cloneOnly={cloneOnly}
+          running={running}
+          setRunning={setRunning}
+          done={(text) => {
+            setOpen(false);
+            changed(text);
+          }}
+        />
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

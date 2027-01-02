@@ -10,7 +10,14 @@ import type {
   ThreadAction,
 } from "@tuki/protocol";
 import { moveFile } from "./promptText";
-import { hasWorkspaceCode, perHost, reportTo, useHost, type Host } from "../host/host";
+import {
+  requestThread,
+  hasWorkspaceCode,
+  perHost,
+  reportTo,
+  useHost,
+  type Host,
+} from "../host/host";
 export { useChats } from "./state";
 export { anchorFor, busy, isCodex, type Conversation } from "../model/state";
 export const setupTarget = (thread: Thread) => ({
@@ -166,15 +173,9 @@ export const chatActions = perHost((host: Host) => {
     }
   }
   function requestAction(target: string | Thread, action: ThreadAction) {
-    // A send or delayed file read belongs to the agent shown when it began.
-    const threadId = typeof target === "string" ? target : target.id;
-    const thread = typeof target === "string" ? host.chats.getState().threads[target] : target;
-    return host.platform.remote.request({
-      type: "thread",
-      threadId,
-      action,
-      handoffPosition: thread?.handoffPosition,
-    });
+    if (typeof target !== "string") return requestThread(host, target, action);
+    const handoffPosition = host.chats.getState().threads[target]?.handoffPosition;
+    return requestThread(host, { id: target, handoffPosition }, action);
   }
   function reportAction(error: unknown) {
     // A direct model selection can race the send. The thread's pendingModel
@@ -273,14 +274,12 @@ export const chatActions = perHost((host: Host) => {
   const setPinned = (id: string, pinned: boolean) =>
     undoable(id, { type: "pin", pinned }, pinned ? "Pinned" : "Unpinned").catch(report);
   const setSetup = (thread: Thread, setup: Thread["setup"]) =>
-    host.platform.remote.request({
-      type: "thread",
-      threadId: thread.id,
-      handoffPosition: thread.handoffPosition,
-      action: setup
+    requestAction(
+      thread,
+      setup
         ? { type: "setSetup", target: setupTarget(thread), setup }
         : { type: "clearSetup", target: setupTarget(thread) },
-    });
+    );
   function newActiveThread() {
     const { selected, threads, projectFolders } = host.chats.getState();
     const root = threads[selected]?.workspace;

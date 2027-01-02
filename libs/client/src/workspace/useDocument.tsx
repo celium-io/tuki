@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { recoverable } from "../host/recovery";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { CodeXml, FileCode2, Paperclip, Pencil, Play, Quote, Search, X } from "lucide-react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
@@ -278,92 +278,89 @@ function EditDocument({
       <Dialog.Trigger className="ws-action" aria-label="Edit file" title="Edit file">
         <Pencil size={15} />
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog ws-edit"
-          data-conflict={stale || undefined}
-          onEscapeKeyDown={(event) => {
-            const view = editor.current;
-            if (view && searchPanelOpen(view.state)) {
-              event.preventDefault();
-              closeSearchPanel(view);
-              view.focus();
-            }
-          }}
-          onInteractOutside={(e) => e.preventDefault()}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") {
-              e.preventDefault();
-              void save();
-            }
-          }}
-        >
-          {guard.dialog}
-          <Dialog.Title>Edit file</Dialog.Title>
-          <Dialog.Description>{path}</Dialog.Description>
-          <div className="ws-edit-body" inert={busy}>
-            <div className="ws-draft">
-              {stale && compare && !warning && <strong>Your changes</strong>}
-              <CodeView
-                key={reloadId}
-                text={text}
-                filename={path}
-                editor={editor}
-                editable
-                changed={changed}
-              />
-            </div>
-            {stale && compare && !warning && (
-              <section className="ws-latest" aria-label="Latest on disk" tabIndex={0}>
-                <strong>Latest on disk</strong>
-                <pre dir="ltr">{latest}</pre>
-              </section>
-            )}
+      <Dialog.Surface
+        className="dialog ws-edit"
+        data-conflict={stale || undefined}
+        onEscapeKeyDown={(event) => {
+          const view = editor.current;
+          if (view && searchPanelOpen(view.state)) {
+            event.preventDefault();
+            closeSearchPanel(view);
+            view.focus();
+          }
+        }}
+        onInteractOutside={(e) => e.preventDefault()}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") {
+            e.preventDefault();
+            void save();
+          }
+        }}
+      >
+        {guard.dialog}
+        <Dialog.Title>Edit file</Dialog.Title>
+        <Dialog.Description>{path}</Dialog.Description>
+        <div className="ws-edit-body" inert={busy}>
+          <div className="ws-draft">
+            {stale && compare && !warning && <strong>Your changes</strong>}
+            <CodeView
+              key={reloadId}
+              text={text}
+              filename={path}
+              editor={editor}
+              editable
+              changed={changed}
+            />
           </div>
-          {stale ? (
-            <>
-              <p role="alert">
-                {warning || error || "The file changed on disk. Your edits are still here."}
-              </p>
-              <div className="row ws-recovery">
-                {!warning && (
-                  <button
-                    className="soft-btn"
-                    disabled={busy}
-                    aria-pressed={compare}
-                    onClick={() => setCompare(!compare)}
-                  >
-                    {compare ? "Hide comparison" : "Compare"}
-                  </button>
-                )}
-                <button className="soft-btn" disabled={busy} onClick={() => void copy()}>
-                  Copy my changes
-                </button>
+          {stale && compare && !warning && (
+            <section className="ws-latest" aria-label="Latest on disk" tabIndex={0}>
+              <strong>Latest on disk</strong>
+              <pre dir="ltr">{latest}</pre>
+            </section>
+          )}
+        </div>
+        {stale ? (
+          <>
+            <p role="alert">
+              {warning || error || "The file changed on disk. Your edits are still here."}
+            </p>
+            <div className="row ws-recovery">
+              {!warning && (
                 <button
                   className="soft-btn"
                   disabled={busy}
-                  onClick={() => guard.confirm(() => void reloadLatest())}
+                  aria-pressed={compare}
+                  onClick={() => setCompare(!compare)}
                 >
-                  {reloading ? "Reloading..." : "Reload latest"}
+                  {compare ? "Hide comparison" : "Compare"}
                 </button>
-              </div>
-              {copyStatus && <small role="status">{copyStatus}</small>}
-            </>
-          ) : (
-            error && <p role="alert">{error}</p>
-          )}
-          <div className="row">
-            <Dialog.Close className="soft-btn" disabled={busy}>
-              Cancel
-            </Dialog.Close>
-            <button className="primary-btn" disabled={busy || stale} onClick={() => void save()}>
-              {saving ? "Saving…" : "Save changes"}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
+              )}
+              <button className="soft-btn" disabled={busy} onClick={() => void copy()}>
+                Copy my changes
+              </button>
+              <button
+                className="soft-btn"
+                disabled={busy}
+                onClick={() => guard.confirm(() => void reloadLatest())}
+              >
+                {reloading ? "Reloading..." : "Reload latest"}
+              </button>
+            </div>
+            {copyStatus && <small role="status">{copyStatus}</small>}
+          </>
+        ) : (
+          error && <p role="alert">{error}</p>
+        )}
+        <div className="row">
+          <Dialog.Close className="soft-btn" disabled={busy}>
+            Cancel
+          </Dialog.Close>
+          <button className="primary-btn" disabled={busy || stale} onClick={() => void save()}>
+            {saving ? "Saving…" : "Save changes"}
+          </button>
+        </div>
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }
@@ -419,57 +416,49 @@ export function useDocument(
     page?.type === "document" &&
     htmlFile.test(page.path) && (
       <Dialog.Root open onOpenChange={setChoosing}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="shade" />
-          <Dialog.Content
-            className="dialog html-options"
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            <div className="row">
-              <Dialog.Title>Open HTML</Dialog.Title>
-              <span className="spacer" />
-              <Dialog.Close className="icon" aria-label="Close HTML options">
-                <X size={16} />
-              </Dialog.Close>
-            </div>
-            <Dialog.Description dir="auto">{page.path}</Dialog.Description>
-            <Dialog.Close className="soft-btn">
-              <CodeXml size={17} />
-              <span>
-                View source<small>Inspect the file without running scripts.</small>
-              </span>
+        <Dialog.Surface className="dialog html-options" onKeyDown={Dialog.containKeys}>
+          <div className="row">
+            <Dialog.Title>Open HTML</Dialog.Title>
+            <span className="spacer" />
+            <Dialog.Close className="icon" aria-label="Close HTML options">
+              <X size={16} />
             </Dialog.Close>
+          </div>
+          <Dialog.Description dir="auto">{page.path}</Dialog.Description>
+          <Dialog.Close className="soft-btn">
+            <CodeXml size={17} />
+            <span>
+              View source<small>Inspect the file without running scripts.</small>
+            </span>
+          </Dialog.Close>
+          <button
+            className="soft-btn"
+            onClick={() => {
+              setChoosing(false);
+              onPreview(page.text, page.path);
+            }}
+          >
+            <FileCode2 size={17} />
+            <span>
+              Offline preview
+              <small>Run inline scripts only. Linked files, network and storage are blocked.</small>
+            </span>
+          </button>
+          {onRunProject && (
             <button
               className="soft-btn"
               onClick={() => {
                 setChoosing(false);
-                onPreview(page.text, page.path);
+                onRunProject();
               }}
             >
-              <FileCode2 size={17} />
+              <Play size={17} />
               <span>
-                Offline preview
-                <small>
-                  Run inline scripts only. Linked files, network and storage are blocked.
-                </small>
+                Run project<small>Open a local app or review a command to start it.</small>
               </span>
             </button>
-            {onRunProject && (
-              <button
-                className="soft-btn"
-                onClick={() => {
-                  setChoosing(false);
-                  onRunProject();
-                }}
-              >
-                <Play size={17} />
-                <span>
-                  Run project<small>Open a local app or review a command to start it.</small>
-                </span>
-              </button>
-            )}
-          </Dialog.Content>
-        </Dialog.Portal>
+          )}
+        </Dialog.Surface>
       </Dialog.Root>
     );
   const tools = (

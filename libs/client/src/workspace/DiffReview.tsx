@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { Decoration, WidgetType, EditorView, lineNumbers } from "@codemirror/view";
 import type { Text } from "@codemirror/state";
 import { MessagesSquare, Pencil, Trash2 } from "lucide-react";
@@ -18,7 +18,7 @@ import {
   type DiffComment,
 } from "./diffComments";
 import { checkoutDescription, checkoutDestination } from "./checkoutPath";
-import { hasWorkspaceCode, useHost } from "../host/host";
+import { requestThread, hasWorkspaceCode, useHost } from "../host/host";
 import { editSource, useDiffDraft } from "../host/UnsavedEdits";
 import { CommentForm, focusScrollableQuote, useCommentForm } from "../chat/CommentForm";
 import { useChats } from "../chat/state";
@@ -213,16 +213,11 @@ export function useDiffReview(
         return;
       }
       saving = true;
-      await host.platform.remote.request({
-        type: "thread",
-        threadId,
-        handoffPosition: original.handoffPosition,
-        action: {
-          type: "appendDiffComments",
-          ...(repository && { trackedId: repository.id }),
-          draft: original.draft,
-          feedback: { repository: folder, comments: submission.comments },
-        },
+      await requestThread(host, original, {
+        type: "appendDiffComments",
+        ...(repository && { trackedId: repository.id }),
+        draft: original.draft,
+        feedback: { repository: folder, comments: submission.comments },
       });
       write(undefined, pending);
       if (mounted.current) {
@@ -292,166 +287,158 @@ export function useDiffReview(
           }}
         >
           {open && (
-            <Dialog.Portal>
-              <Dialog.Overlay className="shade" />
-              <Dialog.Content
-                className="dialog ws-confirm ws-review ws-diff-review"
-                onEscapeKeyDown={(event) => {
-                  if (removal) {
-                    event.preventDefault();
-                    setRemoval(undefined);
-                  }
-                }}
-                onOpenAutoFocus={(event) => {
-                  origin.current =
-                    document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                  if (review) {
-                    event.preventDefault();
-                    heading.current?.focus();
-                  }
-                }}
-                onCloseAutoFocus={(event) => {
+            <Dialog.Surface
+              className="dialog ws-confirm ws-review ws-diff-review"
+              onEscapeKeyDown={(event) => {
+                if (removal) {
                   event.preventDefault();
-                  // Saving rebuilds the diff widgets. The last removal also drops Review.
-                  if (origin.current?.isConnected) origin.current.focus();
-                  else (reviewButton.current ?? panel.current)?.focus();
-                }}
-                onKeyDown={(event) => event.stopPropagation()}
-                onInteractOutside={(event) => event.preventDefault()}
-              >
-                <Dialog.Title ref={heading} tabIndex={-1}>
-                  {review ? "Review comments" : editing ? "Edit comment" : "Add a comment"}
-                </Dialog.Title>
-                <Dialog.Description>
-                  {review
-                    ? "Check the latest diff and append these comments to your message. You decide when to send it."
-                    : `${open.path} · ${open.revision} · ${lineLabel(open)}`}
-                </Dialog.Description>
-                {review ? (
-                  <>
-                    {notes.map((note, index) => (
-                      <div className="ws-review-note" key={index}>
-                        <button
-                          className="ws-action"
-                          disabled={checking}
-                          aria-label={"Remove " + commentTarget(note, index)}
-                          aria-description={shorten(note.comment, 160)}
-                          aria-haspopup="dialog"
-                          onClick={(event) => setRemoval({ note, trigger: event.currentTarget })}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                        <button
-                          className="ws-action"
-                          disabled={checking}
-                          aria-label={"Edit " + commentTarget(note, index)}
-                          aria-description={shorten(note.comment, 160)}
-                          autoFocus={editIndex === index}
-                          onClick={() => {
-                            setEditIndex(index);
-                            setOpen(note);
-                          }}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <small>
-                          {note.path} · {note.revision} · {lineLabel(note)}
-                        </small>
-                        <code ref={focusScrollableQuote}>{note.text}</code>
-                        <div dir="auto">{note.comment}</div>
-                        {stale.has(note) && (
-                          <p role="alert">
-                            This change is out of date. Remove the comment and review the latest
-                            diff.
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                    {removal && removalIndex >= 0 && (
-                      <Dialog.Root open onOpenChange={() => setRemoval(undefined)}>
-                        <Dialog.Portal>
-                          <Dialog.Overlay className="shade discard-shade" />
-                          <Dialog.Content
-                            className="dialog ws-confirm ws-review discard-changes"
-                            onOpenAutoFocus={(event) => {
-                              event.preventDefault();
-                              keep.current?.focus();
-                            }}
-                            onCloseAutoFocus={(event) => {
-                              event.preventDefault();
-                              if (current()?.notes.includes(removal.note)) removal.trigger.focus();
-                              else heading.current?.focus();
-                            }}
-                          >
-                            <Dialog.Title>
-                              Remove {commentTarget(removal.note, removalIndex)}?
-                            </Dialog.Title>
-                            <Dialog.Description hidden>
-                              {shorten(removal.note.comment, 160)}
-                            </Dialog.Description>
-                            <code dir="auto" tabIndex={0}>
-                              {removal.note.comment}
-                            </code>
-                            <div className="row">
-                              <Dialog.Close className="soft-btn" ref={keep}>
-                                Keep comment
-                              </Dialog.Close>
-                              <Dialog.Close
-                                className="primary-btn"
-                                disabled={checking}
-                                onClick={() =>
-                                  update(notes.filter((note) => note !== removal.note))
-                                }
-                              >
-                                Remove comment
-                              </Dialog.Close>
-                            </div>
-                          </Dialog.Content>
-                        </Dialog.Portal>
-                      </Dialog.Root>
-                    )}
-                    {error && <p role="alert">{error}</p>}
-                    {sizeError && <p role="alert">{sizeError}</p>}
-                    <div className="row">
-                      <Dialog.Close className="soft-btn" disabled={checking}>
-                        Back
-                      </Dialog.Close>
+                  setRemoval(undefined);
+                }
+              }}
+              onOpenAutoFocus={(event) => {
+                origin.current =
+                  document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                if (review) {
+                  event.preventDefault();
+                  heading.current?.focus();
+                }
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                // Saving rebuilds the diff widgets. The last removal also drops Review.
+                if (origin.current?.isConnected) origin.current.focus();
+                else (reviewButton.current ?? panel.current)?.focus();
+              }}
+              onKeyDown={Dialog.containKeys}
+              onInteractOutside={(event) => event.preventDefault()}
+            >
+              <Dialog.Title ref={heading} tabIndex={-1}>
+                {review ? "Review comments" : editing ? "Edit comment" : "Add a comment"}
+              </Dialog.Title>
+              <Dialog.Description>
+                {review
+                  ? "Check the latest diff and append these comments to your message. You decide when to send it."
+                  : `${open.path} · ${open.revision} · ${lineLabel(open)}`}
+              </Dialog.Description>
+              {review ? (
+                <>
+                  {notes.map((note, index) => (
+                    <div className="ws-review-note" key={index}>
                       <button
-                        className="primary-btn"
-                        disabled={checking || !!sizeError}
-                        onClick={() => void append()}
+                        className="ws-action"
+                        disabled={checking}
+                        aria-label={"Remove " + commentTarget(note, index)}
+                        aria-description={shorten(note.comment, 160)}
+                        aria-haspopup="dialog"
+                        onClick={(event) => setRemoval({ note, trigger: event.currentTarget })}
                       >
-                        {checking ? "Checking…" : "Add to draft"}
+                        <Trash2 size={15} />
                       </button>
+                      <button
+                        className="ws-action"
+                        disabled={checking}
+                        aria-label={"Edit " + commentTarget(note, index)}
+                        aria-description={shorten(note.comment, 160)}
+                        autoFocus={editIndex === index}
+                        onClick={() => {
+                          setEditIndex(index);
+                          setOpen(note);
+                        }}
+                      >
+                        <Pencil size={15} />
+                      </button>
+                      <small>
+                        {note.path} · {note.revision} · {lineLabel(note)}
+                      </small>
+                      <code ref={focusScrollableQuote}>{note.text}</code>
+                      <div dir="auto">{note.comment}</div>
+                      {stale.has(note) && (
+                        <p role="alert">
+                          This change is out of date. Remove the comment and review the latest diff.
+                        </p>
+                      )}
                     </div>
-                  </>
-                ) : (
-                  <CommentForm
-                    form={discard.form}
-                    threadId={threadId}
-                    detail={root + " · " + open.path + " · " + lineLabel(open)}
-                    initial={editing?.comment}
-                    quote={open.text}
-                    validate={validateDiffComment(message, notes, open, folder)}
-                    save={(comment) => {
-                      if (editing) {
-                        const next =
-                          editing.comment === comment
-                            ? editing
-                            : { ...editing, ...identity(), uncertain: false, comment };
-                        if (stale.has(editing))
-                          setStale(new Set([...stale].map((n) => (n === editing ? next : n))));
-                        update(notes.map((n) => (n === editing ? next : n)));
-                        setOpen("review");
-                        return;
-                      }
-                      update([...notes, { ...open, ...identity(), comment }]);
-                      setOpen(undefined);
-                    }}
-                  />
-                )}
-              </Dialog.Content>
-            </Dialog.Portal>
+                  ))}
+                  {removal && removalIndex >= 0 && (
+                    <Dialog.Root open onOpenChange={() => setRemoval(undefined)}>
+                      <Dialog.Surface
+                        overlay="shade discard-shade"
+                        className="dialog ws-confirm ws-review discard-changes"
+                        onOpenAutoFocus={(event) => {
+                          event.preventDefault();
+                          keep.current?.focus();
+                        }}
+                        onCloseAutoFocus={(event) => {
+                          event.preventDefault();
+                          if (current()?.notes.includes(removal.note)) removal.trigger.focus();
+                          else heading.current?.focus();
+                        }}
+                      >
+                        <Dialog.Title>
+                          Remove {commentTarget(removal.note, removalIndex)}?
+                        </Dialog.Title>
+                        <Dialog.Description hidden>
+                          {shorten(removal.note.comment, 160)}
+                        </Dialog.Description>
+                        <code dir="auto" tabIndex={0}>
+                          {removal.note.comment}
+                        </code>
+                        <div className="row">
+                          <Dialog.Close className="soft-btn" ref={keep}>
+                            Keep comment
+                          </Dialog.Close>
+                          <Dialog.Close
+                            className="primary-btn"
+                            disabled={checking}
+                            onClick={() => update(notes.filter((note) => note !== removal.note))}
+                          >
+                            Remove comment
+                          </Dialog.Close>
+                        </div>
+                      </Dialog.Surface>
+                    </Dialog.Root>
+                  )}
+                  {error && <p role="alert">{error}</p>}
+                  {sizeError && <p role="alert">{sizeError}</p>}
+                  <div className="row">
+                    <Dialog.Close className="soft-btn" disabled={checking}>
+                      Back
+                    </Dialog.Close>
+                    <button
+                      className="primary-btn"
+                      disabled={checking || !!sizeError}
+                      onClick={() => void append()}
+                    >
+                      {checking ? "Checking…" : "Add to draft"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <CommentForm
+                  form={discard.form}
+                  threadId={threadId}
+                  detail={root + " · " + open.path + " · " + lineLabel(open)}
+                  initial={editing?.comment}
+                  quote={open.text}
+                  validate={validateDiffComment(message, notes, open, folder)}
+                  save={(comment) => {
+                    if (editing) {
+                      const next =
+                        editing.comment === comment
+                          ? editing
+                          : { ...editing, ...identity(), uncertain: false, comment };
+                      if (stale.has(editing))
+                        setStale(new Set([...stale].map((n) => (n === editing ? next : n))));
+                      update(notes.map((n) => (n === editing ? next : n)));
+                      setOpen("review");
+                      return;
+                    }
+                    update([...notes, { ...open, ...identity(), comment }]);
+                    setOpen(undefined);
+                  }}
+                />
+              )}
+            </Dialog.Surface>
           )}
         </Dialog.Root>
       </>

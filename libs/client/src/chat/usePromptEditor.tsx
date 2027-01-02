@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { spacedText, write } from "./insertText";
-import { useHost } from "../host/host";
+import { requestThread, useHost } from "../host/host";
 import { dictationReviews, sameDraft, type Words } from "./dictationReview";
 import { moveFile, promptText } from "./promptText";
 import { type Conversation, useChatActions } from "./store";
@@ -101,17 +101,12 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
         data,
         original: spacedText(editor.value, offset, words.original).data,
       };
-      await host.platform.remote.request({
-        type: "thread",
-        threadId: id,
-        handoffPosition: expected.handoffPosition,
-        action: {
-          type: "insertDraftText",
-          insertion: { draft, at, before: beforeFile },
-          draftGeneration: expected.draftGeneration,
-          draftFiles: draftFiles ?? [],
-          text: data,
-        },
+      await requestThread(host, expected, {
+        type: "insertDraftText",
+        insertion: { draft, at, before: beforeFile },
+        draftGeneration: expected.draftGeneration,
+        draftFiles: draftFiles ?? [],
+        text: data,
       });
       // A new local edit can mask the server patch while the insertion is in flight.
       const saved = host.chats.getState().threads[id];

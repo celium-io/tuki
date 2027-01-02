@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useState } from "react";
 import type { GitSuggestion, GitSuggestionReview } from "@tuki/protocol";
 import { useHost } from "../host/host";
@@ -63,67 +63,59 @@ export function GitSuggest({
       <Dialog.Trigger className="soft-btn" disabled={disabled || busy}>
         Suggest
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog ws-confirm git-suggest"
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          <Dialog.Title>
-            {kind === "commit" ? "Suggest a commit message" : "Suggest pull request text"}
-          </Dialog.Title>
-          <Dialog.Description>
-            {suggestion
-              ? "Using this suggestion replaces the current text."
-              : "Check for private data before sending. The model receives this context in a separate session with tools off."}
-          </Dialog.Description>
-          {busy && (
-            <p role="status">{review ? "Writing suggestion…" : "Reading staged changes…"}</p>
-          )}
-          {error && <p role="alert">{error}</p>}
-          {review && !suggestion && (
-            <>
-              <strong>
-                {providerName(review.provider)} · {review.model}
-              </strong>
-              <pre tabIndex={0}>{review.context}</pre>
-            </>
-          )}
-          {suggestion && (
-            <pre tabIndex={0}>
-              {suggestion.kind === "commit"
-                ? suggestion.message
-                : [suggestion.title, suggestion.body].join("\n\n")}
-            </pre>
-          )}
-          <div className="row">
-            <Dialog.Close className="soft-btn">{busy && review ? "Close" : "Cancel"}</Dialog.Close>
-            {suggestion ? (
+      <Dialog.Surface className="dialog ws-confirm git-suggest" onKeyDown={Dialog.containKeys}>
+        <Dialog.Title>
+          {kind === "commit" ? "Suggest a commit message" : "Suggest pull request text"}
+        </Dialog.Title>
+        <Dialog.Description>
+          {suggestion
+            ? "Using this suggestion replaces the current text."
+            : "Check for private data before sending. The model receives this context in a separate session with tools off."}
+        </Dialog.Description>
+        {busy && <p role="status">{review ? "Writing suggestion…" : "Reading staged changes…"}</p>}
+        {error && <p role="alert">{error}</p>}
+        {review && !suggestion && (
+          <>
+            <strong>
+              {providerName(review.provider)} · {review.model}
+            </strong>
+            <pre tabIndex={0}>{review.context}</pre>
+          </>
+        )}
+        {suggestion && (
+          <pre tabIndex={0}>
+            {suggestion.kind === "commit"
+              ? suggestion.message
+              : [suggestion.title, suggestion.body].join("\n\n")}
+          </pre>
+        )}
+        <div className="row">
+          <Dialog.Close className="soft-btn">{busy && review ? "Close" : "Cancel"}</Dialog.Close>
+          {suggestion ? (
+            <button
+              className="primary-btn"
+              disabled={disabled}
+              onClick={() => {
+                apply(suggestion);
+                setOpen(false);
+              }}
+            >
+              Use suggestion
+            </button>
+          ) : (
+            review &&
+            !error && (
               <button
                 className="primary-btn"
-                disabled={disabled}
-                onClick={() => {
-                  apply(suggestion);
-                  setOpen(false);
-                }}
+                disabled={busy || disabled}
+                onClick={() => void send(review.revision)}
               >
-                Use suggestion
+                Send to model
               </button>
-            ) : (
-              review &&
-              !error && (
-                <button
-                  className="primary-btn"
-                  disabled={busy || disabled}
-                  onClick={() => void send(review.revision)}
-                >
-                  Send to model
-                </button>
-              )
-            )}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
+            )
+          )}
+        </div>
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
-import { linkedHosts, startHost } from "@tuki/testing/linked-hosts";
+import { linkedHosts, linkHost, startHost } from "@tuki/testing/linked-hosts";
 import { WebSocket } from "ws";
 import { exchange } from "@tuki/testing/phone-host";
 import { thread, latestChat, connectViewer } from "@tuki/testing/workspace-rpc";
@@ -33,12 +33,7 @@ test("two viewers joining one thread leave exactly one request across both owner
     const threadId = host.owner.views[0].selected;
     const board = (action: BoardAction) => host.owner.request({ type: "board", threadId, action });
     await board({ type: "publish", elements: [box(x)] });
-    const { invitation } = await host.manage({ action: "inviteControl" });
-    const { links } = await guest.manage({
-      action: "link",
-      invitation: invitation!.replace("https://" + name + ".example.org", host.remote),
-    });
-    const link = links.find((item) => item.origin === host.remote)!;
+    const link = await linkHost(guest, host, { action: "inviteControl" });
     await t.waitFor(() => assert.ok(linkedHosts(guest.owner.views)[link.id]?.threads[threadId]), {
       timeout: 10000,
     });
@@ -131,13 +126,7 @@ test("one board across servers requires a control link, a specific thread and cu
     id: list.id,
     revision: list.revision,
   });
-  const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
-  const link = (
-    await laptop.manage({
-      action: "link",
-      invitation: invitation.replace("https://studio.example.org", studio.remote),
-    })
-  ).links[0]!;
+  const link = await linkHost(laptop, studio, { action: "inviteControl" });
   await t.waitFor(() => assert.ok(linkedHosts(laptop.owner.views)[link.id]?.threads[source]), {
     timeout: 10000,
   });
@@ -346,12 +335,7 @@ async function linkedBoard(t: TestContext, publish = true) {
     laptop.owner.request({ type: "board", threadId, action });
   if (publish) await owner({ type: "publish", elements: [box(10)] });
   async function link(from = laptop) {
-    const { invitation } = await studio.manage({ action: "inviteControl" });
-    const { links } = await from.manage({
-      action: "link",
-      invitation: invitation!.replace("https://studio.example.org", studio.remote),
-    });
-    const current = links[0]!;
+    const current = await linkHost(from, studio, { action: "inviteControl" });
     await t.waitFor(() => assert.ok(linkedHosts(from.owner.views)[current.id]?.threads[source]), {
       timeout: 10000,
     });
@@ -721,12 +705,7 @@ test("missing shared board explains how to publish without exposing other boards
   const dir = await mkdtempDisposable(join(tmpdir(), "tuki-guest-"));
   t.after(() => dir.remove());
   const cabin = await startHost(t, "cabin", dir.path);
-  const { invitation } = await laptop.manage({ action: "inviteControl" });
-  const { links } = await cabin.manage({
-    action: "link",
-    invitation: invitation!.replace("https://laptop.example.org", laptop.remote),
-  });
-  const to = links[0]!;
+  const to = await linkHost(cabin, laptop, { action: "inviteControl" });
   await t.waitFor(() => assert.ok(linkedHosts(cabin.owner.views)[to.id]?.threads[dest]), {
     timeout: 10000,
   });
