@@ -13,6 +13,8 @@ For [thread labels](../../../apps/server/tests/integration/conversations/labels.
 
 ## 1. Choose the evidence before writing code
 
+In the [workflow capacity test](../../../apps/server/tests/integration/workflows/capacity.test.ts), checking a blocked task immediately can pass before the scheduler has tried to run it. Fixed sleeps also gave no proof that the scheduler ran under load. Use `restartAfter(at, { reportSchedulerPasses: true })` only for this debug fixture. A stop can acknowledge while the agent still holds a place. Wait for the viewer to see it finish, then count complete passes that started after the change and check the queue, revisions and capacity. Keep the real overdue restart and the default one-second schedule in the [scheduled task tests](../../../apps/server/tests/integration/workflows/schedules.test.ts).
+
 1. Name the observable effect and the state owner, as in [keep changes simple](../../../AGENTS.md#keep-changes-simple).
 2. Find the row for the flow in the [regression cases](../../../AGENTS.md#regression-cases) table and extend that test file. Add a new file only when no row fits.
 3. An acknowledgement alone can hide a missing write. Read the state back on a fresh read or from a second viewer, check an unchanged neighbour and cover the stale, denied and malformed paths. See [test the effect of an action](../../../AGENTS.md#test-the-effect-of-an-action).
