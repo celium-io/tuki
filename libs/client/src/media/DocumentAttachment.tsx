@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { Suspense } from "react";
 import { X } from "lucide-react";
 import type { PromptImage } from "@tuki/protocol";
@@ -15,20 +15,21 @@ export function DocumentAttachment({ file }: { file: PromptImage }) {
       <Dialog.Trigger className="soft-btn" aria-label={"Preview " + name}>
         Preview
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="media-shade" />
-        <Dialog.Content className="media-viewer attachment-preview" aria-describedby={undefined}>
-          <div className="media-bar">
-            <Dialog.Title>{name}</Dialog.Title>
-            <Dialog.Close aria-label="Close preview">
-              <X />
-            </Dialog.Close>
-          </div>
-          <Suspense fallback={<p role="status">Opening…</p>}>
-            <Contents file={file} />
-          </Suspense>
-        </Dialog.Content>
-      </Dialog.Portal>
+      <Dialog.Surface
+        overlay="media-shade"
+        className="media-viewer attachment-preview"
+        aria-describedby={undefined}
+      >
+        <div className="media-bar">
+          <Dialog.Title>{name}</Dialog.Title>
+          <Dialog.Close aria-label="Close preview">
+            <X />
+          </Dialog.Close>
+        </div>
+        <Suspense fallback={<p role="status">Opening…</p>}>
+          <Contents file={file} />
+        </Suspense>
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

@@ -243,12 +243,10 @@ test.describe("Linked boards", () => {
           elements: [{ id: "start", type: "rectangle", x: 90, y: 120, width: 100, height: 50 }],
         });
         await addThreads(workspace, desktop, [desktop]);
-        const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
+        const invitation = await studio.invite({ action: "inviteControl" });
         await button(desktop, "Settings").click();
         await desktop.getByRole("button", { name: "Clients", exact: true }).click();
-        await desktop
-          .getByLabel("Private host link")
-          .fill(invitation.replace("https://studio.example.org", studio.remote));
+        await desktop.getByLabel("Private host link").fill(invitation);
         await button(desktop, "Link host").click();
         await expect(button(desktop, "Unlink")).toBeVisible();
         await button(desktop, "Close settings").click();
@@ -387,11 +385,11 @@ test.describe("Linked boards", () => {
         type: "publish",
         elements: [{ id: "start", type: "rectangle", x: 90, y: 120, width: 100, height: 50 }],
       });
-      const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
+      const invitation = await studio.invite({ action: "inviteControl" });
       await desktop.evaluate(() => window.tuki.manageHosts!({ action: "rename", name: "Desk" }));
       const { links } = await desktop.evaluate(
         (invitation) => window.tuki.manageHosts!({ action: "link", invitation }),
-        invitation.replace("https://studio.example.org", studio.remote),
+        invitation,
       );
       const { id: host, revision } = links[0]!;
       await expect

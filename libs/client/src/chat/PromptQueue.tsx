@@ -1,6 +1,6 @@
 import { useViewerPreferences } from "../preferences/store";
 import { startingFirstSend } from "../model/state";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { createStore, useStore } from "zustand";
 import { ReplyLost } from "../platform/platform";
 import {
@@ -20,7 +20,7 @@ import { effortOption, modelName } from "./modelChoices";
 import { useEditStart } from "./usePromptEditor";
 import { attachmentSize, moveFile } from "./promptText";
 import "./prompt-queue.css";
-import { perHost, useHost } from "../host/host";
+import { requestThread, perHost, useHost } from "../host/host";
 import { editSource, useQueueEdit, useShareNote, type QueueEdit } from "../host/UnsavedEdits";
 import { useDiscard } from "../host/editorDrafts";
 import { destinationName, ThreadDestination, useDestination } from "./ThreadDestination";
@@ -65,7 +65,7 @@ function useCommand(threadId: string) {
     setPending(true);
     setError("");
     try {
-      await host.platform.remote.request({ type: "thread", threadId, handoffPosition, action });
+      await requestThread(host, { id: threadId, handoffPosition }, action);
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -204,32 +204,29 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
       <Dialog.Trigger className="text-action queue-toggle" disabled={locked || !!edit}>
         Clear queue
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade approval-shade" />
-        <Dialog.Content className="dialog approval-review">
-          <Dialog.Title>Clear queue?</Dialog.Title>
-          <Dialog.Description>
-            {clearing?.revision === chat.queueRevision
-              ? "Remove all waiting messages and their files for everyone? The current turn and draft will stay as they are."
-              : "The queue changed. Close this dialog and review the messages again."}
-          </Dialog.Description>
-          <div className="row">
-            <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
-            <button
-              className="soft-btn"
-              disabled={locked || clearing?.revision !== chat.queueRevision}
-              onClick={() => {
-                if (clearing)
-                  void run({ type: "clearQueue", revision: clearing.revision }).then(() =>
-                    setClearing(undefined),
-                  );
-              }}
-            >
-              Remove {clearing?.count} {clearing?.count === 1 ? "message" : "messages"}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
+      <Dialog.Surface overlay="shade approval-shade" className="dialog approval-review">
+        <Dialog.Title>Clear queue?</Dialog.Title>
+        <Dialog.Description>
+          {clearing?.revision === chat.queueRevision
+            ? "Remove all waiting messages and their files for everyone? The current turn and draft will stay as they are."
+            : "The queue changed. Close this dialog and review the messages again."}
+        </Dialog.Description>
+        <div className="row">
+          <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+          <button
+            className="soft-btn"
+            disabled={locked || clearing?.revision !== chat.queueRevision}
+            onClick={() => {
+              if (clearing)
+                void run({ type: "clearQueue", revision: clearing.revision }).then(() =>
+                  setClearing(undefined),
+                );
+            }}
+          >
+            Remove {clearing?.count} {clearing?.count === 1 ? "message" : "messages"}
+          </button>
+        </div>
+      </Dialog.Surface>
     </Dialog.Root>
   );
   function close() {
@@ -603,12 +600,11 @@ export function ShareAttachments({
     setError("");
     store.setState({ [thread.id]: { ...next, pending: true } });
     try {
-      await host.platform.remote.request({
-        type: "thread",
-        threadId: thread.id,
-        handoffPosition: next.handoffPosition,
-        action: next.action,
-      });
+      await requestThread(
+        host,
+        { id: thread.id, handoffPosition: next.handoffPosition },
+        next.action,
+      );
     } catch (e) {
       const lost = e instanceof ReplyLost;
       store.setState({

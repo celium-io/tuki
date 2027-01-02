@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useState } from "react";
 import type { ConfigOption } from "@tuki/protocol";
 import { usePreferences } from "../preferences/store";
@@ -99,33 +99,30 @@ function AccessDefault({
       )}
       {review && (
         <Dialog.Root open onOpenChange={() => setReview(undefined)}>
-          <Dialog.Portal>
-            <Dialog.Overlay className="shade approval-shade" />
-            <Dialog.Content className="dialog approval-review">
-              <Dialog.Title>
-                Use {approvalName({ ...option, value: review.value })} by default?
-              </Dialog.Title>
-              <Dialog.Description>
-                New main threads on this computer using {agent.name} will request this mode
-                automatically. Explicit thread and project settings take priority. Existing
-                conversations stay unchanged.
-                {isFullAccess(review.value) &&
-                  " The agent may run commands, change files outside your project and use the network without asking. This applies to everyone in those sessions until you change modes or disconnect."}
-              </Dialog.Description>
-              {changed && <p role="alert">Settings changed. Review this choice again.</p>}
-              <div className="row">
-                <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
-                <button
-                  type="button"
-                  className={full ? "soft-btn danger" : "soft-btn"}
-                  disabled={pending || saving || changed}
-                  onClick={() => save(review.value)}
-                >
-                  Save default
-                </button>
-              </div>
-            </Dialog.Content>
-          </Dialog.Portal>
+          <Dialog.Surface overlay="shade approval-shade" className="dialog approval-review">
+            <Dialog.Title>
+              Use {approvalName({ ...option, value: review.value })} by default?
+            </Dialog.Title>
+            <Dialog.Description>
+              New main threads on this computer using {agent.name} will request this mode
+              automatically. Explicit thread and project settings take priority. Existing
+              conversations stay unchanged.
+              {isFullAccess(review.value) &&
+                " The agent may run commands, change files outside your project and use the network without asking. This applies to everyone in those sessions until you change modes or disconnect."}
+            </Dialog.Description>
+            {changed && <p role="alert">Settings changed. Review this choice again.</p>}
+            <div className="row">
+              <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+              <button
+                type="button"
+                className={full ? "soft-btn danger" : "soft-btn"}
+                disabled={pending || saving || changed}
+                onClick={() => save(review.value)}
+              >
+                Save default
+              </button>
+            </div>
+          </Dialog.Surface>
         </Dialog.Root>
       )}
     </>
@@ -197,39 +194,35 @@ export function SessionOption({
       )}
       {review && reviewed && (
         <Dialog.Root open onOpenChange={() => setReview(undefined)}>
-          <Dialog.Portal>
-            <Dialog.Overlay className="shade approval-shade" />
-            <Dialog.Content className="dialog approval-review">
-              <Dialog.Title>{full ? "Allow full access?" : "Change approvals?"}</Dialog.Title>
-              <Dialog.Description>
-                {full
-                  ? "The agent may run commands, change files outside your project and use the network without asking. This applies to everyone in this session until you change modes or disconnect."
-                  : "Switch to “" +
-                    reviewed.name +
-                    "” (" +
-                    review.value +
-                    ")? This may change which actions require approval."}
-              </Dialog.Description>
-              {review.revision !== revision && (
-                <p role="alert">Settings changed. Review this choice again.</p>
-              )}
-              <div className="row">
-                <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
-                <button
-                  type="button"
-                  className="soft-btn danger"
-                  disabled={pending || !review.revision || review.revision !== revision}
-                  onClick={() => {
-                    if (review.revision)
-                      void confirmApproval(thread, review.value, review.revision);
-                    setReview(undefined);
-                  }}
-                >
-                  {full ? "Allow full access" : "Change approvals"}
-                </button>
-              </div>
-            </Dialog.Content>
-          </Dialog.Portal>
+          <Dialog.Surface overlay="shade approval-shade" className="dialog approval-review">
+            <Dialog.Title>{full ? "Allow full access?" : "Change approvals?"}</Dialog.Title>
+            <Dialog.Description>
+              {full
+                ? "The agent may run commands, change files outside your project and use the network without asking. This applies to everyone in this session until you change modes or disconnect."
+                : "Switch to “" +
+                  reviewed.name +
+                  "” (" +
+                  review.value +
+                  ")? This may change which actions require approval."}
+            </Dialog.Description>
+            {review.revision !== revision && (
+              <p role="alert">Settings changed. Review this choice again.</p>
+            )}
+            <div className="row">
+              <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+              <button
+                type="button"
+                className="soft-btn danger"
+                disabled={pending || !review.revision || review.revision !== revision}
+                onClick={() => {
+                  if (review.revision) void confirmApproval(thread, review.value, review.revision);
+                  setReview(undefined);
+                }}
+              >
+                {full ? "Allow full access" : "Change approvals"}
+              </button>
+            </div>
+          </Dialog.Surface>
         </Dialog.Root>
       )}
     </div>

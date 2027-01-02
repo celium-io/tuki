@@ -357,12 +357,7 @@ export async function serve(
     const current = await discoverWebHost(file, api);
     if (current) {
       await checkOwner();
-      return {
-        port: current.port,
-        phoneUnavailable: current.phoneUnavailable,
-        clientToken,
-        close: undefined,
-      };
+      return { port: current.port, phoneUnavailable: current.phoneUnavailable, close: undefined };
     }
   }
   let local: Awaited<ReturnType<typeof listen>> | undefined;
@@ -410,7 +405,7 @@ export async function serve(
     };
     await checkOwner();
     await writeFile(file, JSON.stringify(descriptor), { mode: 0o600 });
-    return { port: local.port, clientToken, close, checkOwner, phoneUnavailable };
+    return { port: local.port, close, checkOwner, phoneUnavailable };
   } catch (error) {
     await close();
     throw error;

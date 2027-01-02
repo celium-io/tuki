@@ -101,64 +101,89 @@ impl Browser {
         release.send().await
     }
 
-    /// Forwards pointer input to a tab. Input is sent in order and not awaited.
-    pub fn mouse(&self, id: &str, input: MouseInput) {
-        let Some(session) = self.tabs().tabs.get(id).map(|tab| tab.session.clone()) else {
-            return;
+    /// Translate watched input directly to CDP. Keep presses, releases and pastes in wire order.
+    pub(super) async fn viewer_input(
+        &self,
+        command: tuki_protocol::BrowserCommand,
+        viewer: &documents::Viewer,
+    ) -> Option<tuki_protocol::BrowserEvent> {
+        use tuki_protocol::BrowserCommand::{InsertText, Key, Mouse};
+        let (id, method, params) = match command {
+            Mouse {
+                id,
+                action,
+                x,
+                y,
+                button,
+                buttons,
+                click_count,
+                modifiers,
+                delta_x,
+                delta_y,
+            } => {
+                if action == MouseAction::Down {
+                    self.bind_viewer(&id, viewer.clone(), true);
+                    if button == "left"
+                        && let Some(event) = self.picker(&id, Some((x, y))).await
+                    {
+                        return Some(event);
+                    }
+                }
+                let kind = match action {
+                    MouseAction::Down => "mousePressed",
+                    MouseAction::Up => "mouseReleased",
+                    MouseAction::Move => "mouseMoved",
+                    MouseAction::Wheel => "mouseWheel",
+                };
+                let button = match button.as_str() {
+                    "left" | "middle" | "right" => button.as_str(),
+                    _ => "none",
+                };
+                let params = json!({
+                    "type": kind, "x": x, "y": y, "button": button, "buttons": buttons,
+                    "clickCount": click_count, "modifiers": modifiers, "deltaX": delta_x, "deltaY": delta_y,
+                });
+                (id, "Input.dispatchMouseEvent", params)
+            }
+            Key {
+                id,
+                action,
+                key,
+                code,
+                key_code,
+                modifiers,
+                text,
+            } => {
+                if action == KeyAction::Down {
+                    self.bind_viewer(&id, viewer.clone(), true);
+                    if matches!(key.as_str(), "Enter" | " " | "F4")
+                        && let Some(event) = self.picker(&id, None).await
+                    {
+                        return Some(event);
+                    }
+                }
+                let text = text.filter(|t| !t.is_empty() && t.chars().count() <= 4);
+                let kind = match (action, &text) {
+                    (KeyAction::Up, _) => "keyUp",
+                    (KeyAction::Down, Some(_)) => "keyDown",
+                    (KeyAction::Down, None) => "rawKeyDown",
+                };
+                let mut params = json!({
+                    "type": kind, "key": key, "code": code, "modifiers": modifiers,
+                    "windowsVirtualKeyCode": key_code, "nativeVirtualKeyCode": key_code,
+                });
+                if let Some(text) = text {
+                    params["text"] = text.clone().into();
+                    params["unmodifiedText"] = text.into();
+                }
+                (id, "Input.dispatchKeyEvent", params)
+            }
+            InsertText { id, text } => (id, "Input.insertText", json!({ "text": text })),
+            _ => unreachable!("only watched input is forwarded"),
         };
-        let Some(cdp) = self.cdp_now() else { return };
-        let kind = match input.action {
-            MouseAction::Down => "mousePressed",
-            MouseAction::Up => "mouseReleased",
-            MouseAction::Move => "mouseMoved",
-            MouseAction::Wheel => "mouseWheel",
-        };
-        let button = match input.button.as_str() {
-            "left" | "middle" | "right" => input.button.as_str(),
-            _ => "none",
-        };
-        cdp.send(
-            Some(&session),
-            "Input.dispatchMouseEvent",
-            json!({
-                "type": kind, "x": input.x, "y": input.y, "button": button,
-                "buttons": input.buttons, "clickCount": input.click_count,
-                "modifiers": input.modifiers, "deltaX": input.delta_x, "deltaY": input.delta_y,
-            }),
-        );
-    }
-
-    pub fn key(&self, id: &str, input: KeyInput) {
-        let Some(session) = self.tabs().tabs.get(id).map(|tab| tab.session.clone()) else {
-            return;
-        };
-        let Some(cdp) = self.cdp_now() else { return };
-        let text = input
-            .text
-            .filter(|t| !t.is_empty() && t.chars().count() <= 4);
-        let kind = match (input.action, &text) {
-            (KeyAction::Up, _) => "keyUp",
-            (KeyAction::Down, Some(_)) => "keyDown",
-            (KeyAction::Down, None) => "rawKeyDown",
-        };
-        let mut params = json!({
-            "type": kind, "key": input.key, "code": input.code, "modifiers": input.modifiers,
-            "windowsVirtualKeyCode": input.key_code, "nativeVirtualKeyCode": input.key_code,
-        });
-        if let Some(text) = text {
-            params["text"] = text.clone().into();
-            params["unmodifiedText"] = text.into();
-        }
-        cdp.send(Some(&session), "Input.dispatchKeyEvent", params);
-    }
-
-    pub fn insert_text(&self, id: &str, text: &str) {
-        let Some(session) = self.tabs().tabs.get(id).map(|tab| tab.session.clone()) else {
-            return;
-        };
-        if let Some(cdp) = self.cdp_now() {
-            cdp.send(Some(&session), "Input.insertText", json!({ "text": text }));
-        }
+        let session = self.tabs().tabs.get(&id)?.session.clone();
+        self.cdp_now()?.send(Some(&session), method, params);
+        None
     }
 
     /// The live connection, without starting a browser.

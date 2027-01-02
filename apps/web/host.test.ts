@@ -49,6 +49,10 @@ test("concurrent callers attaching to an independent API replace a stale address
   const sites = await Promise.all(Array.from({ length: 8 }, start));
   try {
     assert.equal(sites.filter((site) => site.close).length, 1, "only one caller may own the site");
+    assert.ok(
+      sites.every((site) => !("clientToken" in site)),
+      "neither launch nor reuse returns credentials",
+    );
     const descriptor = JSON.parse(await readFile(address, "utf8"));
     assert.ok(sites.every((site) => site.port === descriptor.port));
     assert.ok((await fetch("http://127.0.0.1:" + descriptor.port)).ok);

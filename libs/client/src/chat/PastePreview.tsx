@@ -1,6 +1,6 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useState } from "react";
-import { useHost } from "../host/host";
+import { requestThread, useHost } from "../host/host";
 import type { Thread } from "./history";
 import type { Conversation } from "./store";
 import { attachmentSize } from "./promptText";
@@ -51,18 +51,17 @@ export function PastePreview({
         current.draftGeneration !== review.thread.draftGeneration
       )
         throw new Error("The draft changed. Review the attachment again.");
-      await host.platform.remote.request({
-        type: "thread",
-        threadId: thread.id,
-        handoffPosition: review.thread.handoffPosition,
-        action: {
+      await requestThread(
+        host,
+        { id: thread.id, handoffPosition: review.thread.handoffPosition },
+        {
           type: "insertTextFile",
           id: review.id,
           revision: current.draftRevision,
           generation: current.draftGeneration,
           files: review.thread.draftFiles ?? [],
         },
-      });
+      );
       setReview(undefined);
     } catch (error) {
       host.report(error);
@@ -91,31 +90,31 @@ export function PastePreview({
         ))}
       </div>
       {selected && (
-        <Dialog.Portal>
-          <Dialog.Overlay className="shade approval-shade" />
-          <Dialog.Content className="dialog approval-review paste-review">
-            <Dialog.Title>Pasted text · {attachmentSize(selected.data)}</Dialog.Title>
-            <pre dir="auto">{excerpt(selected.data)}</pre>
-            <Dialog.Description>
-              Inserting the entire file replaces the attachment and may slow down typing.
-            </Dialog.Description>
-            <div className="row">
-              <Dialog.Close asChild>
-                <button type="button" className="soft-btn">
-                  Keep file
-                </button>
-              </Dialog.Close>
-              <button
-                type="button"
-                className="soft-btn"
-                disabled={busy}
-                onClick={() => void insert()}
-              >
-                Insert as text
+        <Dialog.Surface
+          overlay="shade approval-shade"
+          className="dialog approval-review paste-review"
+        >
+          <Dialog.Title>Pasted text · {attachmentSize(selected.data)}</Dialog.Title>
+          <pre dir="auto">{excerpt(selected.data)}</pre>
+          <Dialog.Description>
+            Inserting the entire file replaces the attachment and may slow down typing.
+          </Dialog.Description>
+          <div className="row">
+            <Dialog.Close asChild>
+              <button type="button" className="soft-btn">
+                Keep file
               </button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
+            </Dialog.Close>
+            <button
+              type="button"
+              className="soft-btn"
+              disabled={busy}
+              onClick={() => void insert()}
+            >
+              Insert as text
+            </button>
+          </div>
+        </Dialog.Surface>
       )}
     </Dialog.Root>
   );
