@@ -136,13 +136,12 @@ pub enum WorkspaceCommand {
         blocked: bool,
         revision: String,
     },
+    #[ts(optional_fields)]
     LoadProfile {
         thread_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         before_turn: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         turn: Option<String>,
         limit: u32,
     },
@@ -195,12 +194,11 @@ pub enum WorkspaceCommand {
         #[serde(flatten)]
         edit: ProjectEdit,
     },
+    #[ts(optional_fields)]
     ProjectActions {
-        #[ts(optional)]
         tracked_id: Option<String>,
         thread_id: String,
         root: String,
-        #[ts(optional)]
         checkout: Option<WorktreeTarget>,
         operation: ProjectActionCommand,
     },
@@ -270,12 +268,11 @@ pub enum WorkspaceCommand {
         tracked_id: Option<String>,
         snapshot: String,
     },
+    #[ts(optional_fields)]
     Publish {
         thread_id: String,
-        #[ts(optional)]
         tracked_id: Option<String>,
         plan: Box<PublishPlan>,
-        #[ts(optional)]
         job: Option<String>,
     },
     Github {
@@ -401,11 +398,10 @@ pub enum WorkspaceCommand {
         #[ts(optional)]
         other_thread_id: Option<String>,
     },
+    #[ts(optional_fields)]
     ThreadImpact {
         thread_id: String,
-        #[ts(optional)]
         settle: Option<bool>,
-        #[ts(optional)]
         archive: Option<bool>,
     },
     Worktrees {
@@ -414,13 +410,12 @@ pub enum WorkspaceCommand {
         thread_id: String,
         root: String,
     },
+    #[ts(optional_fields)]
     PrepareDraftWorktree {
         thread_id: String,
         root: String,
         draft_revision: u32,
-        #[ts(optional)]
         branch: Option<String>,
-        #[ts(optional)]
         review: Option<String>,
     },
     CreateWorktree {
@@ -516,6 +511,7 @@ pub enum WorkspaceCommand {
         undo: bool,
     },
     ResetPreferences,
+    #[ts(optional_fields)]
     SetProjectDisplay {
         project_id: String,
         #[serde(
@@ -523,14 +519,12 @@ pub enum WorkspaceCommand {
             deserialize_with = "project_override",
             skip_serializing_if = "Option::is_none"
         )]
-        #[ts(optional)]
         title: Option<Option<String>>,
         #[serde(
             default,
             deserialize_with = "project_override",
             skip_serializing_if = "Option::is_none"
         )]
-        #[ts(optional)]
         icon: Option<Option<String>>,
     },
     PinPhrase {

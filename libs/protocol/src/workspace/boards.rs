@@ -65,6 +65,7 @@ pub struct BoardRequest {
     pub requested: u64,
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
@@ -77,9 +78,7 @@ pub struct BoardView {
     pub access: BoardAccess,
     pub agent: BoardAccess,
     pub requests: Vec<BoardRequest>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lost: Option<BoardLoss>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "unknown[]")]
     pub elements: Option<Vec<Value>>,
 }

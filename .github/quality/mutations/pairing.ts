@@ -244,8 +244,8 @@ export const home: MutationSuite = {
     {
       spec: homeClientTest,
       file: shared.commands,
-      from: "return Ok(Reply::OpenHomeDraft(v.selected.clone()));",
-      to: "return Ok(Reply::OpenHomeDraft(String::new()));",
+      from: "Reply::OpenHomeDraft(v.selected.clone())",
+      to: "Reply::OpenHomeDraft(String::new())",
       pattern: "^a prompt from Home opens as a draft",
       messages: ["The reply identifies this draft"],
     },
