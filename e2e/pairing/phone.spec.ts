@@ -182,6 +182,7 @@ test("Threads reveals a matching side chat under its parent and reopens its own 
   });
   const { close } = await openPhone(workspace, phone);
   try {
+    await openBrowserViewer(page, join(workspace.dir, "profile"));
     await prompt(page).fill("Coastal walk");
     await prompt(page).press("Enter");
     await expect(page.getByText("Received: Coastal walk", { exact: true })).toBeVisible();
