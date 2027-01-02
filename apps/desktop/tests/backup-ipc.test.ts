@@ -1,6 +1,5 @@
 import type { Platform } from "@tuki/client/shared/platform";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
   existsSync,
@@ -211,25 +210,9 @@ describe("native backup commands", () => {
 
   test("daily checks keep the first copy and report damage without overwriting it", async (t) => {
     assert.equal((await invoke("daily")).enabled, false);
-    const id = randomUUID();
-    const draft = {
-      format: 1,
-      name: "Library",
-      collections: [
-        {
-          id: "books",
-          fields: [{ id: "title", label: "Title", required: true, kind: { type: "text" } }],
-        },
-      ],
-      views: [{ id: "shelf", collection: "books", layout: "list", fields: ["title"], actions: [] }],
-    };
-    using source = new DatabaseSync(join(dataDir, "tuki.sqlite3"));
-    source
-      .prepare("INSERT INTO apps(id,name,revision,draft) VALUES(?,?,1,?)")
-      .run(id, draft.name, JSON.stringify(draft));
+    await request({ type: "preferences", changes: { fontSize: 17 } });
     const { saved } = await invoke("daily", true);
     assert.ok(saved);
-    source.prepare("DELETE FROM apps WHERE id=?").run(id);
     const bytes = readFileSync(saved);
     await request({ type: "preferences", changes: { fontSize: 19 } });
     assert.equal((await invoke("daily")).saved, saved);
@@ -246,8 +229,8 @@ describe("native backup commands", () => {
     const restored = await invoke("restore", review.id);
     assert.ok(restored);
     using copy = new DatabaseSync(join(restored, "tuki.sqlite3"), { readOnly: true });
-    const row = copy.prepare("SELECT draft FROM apps WHERE id=?").get(id);
-    assert.deepEqual(JSON.parse(String(row?.draft)), draft);
+    const row = copy.prepare("SELECT data FROM preferences").get();
+    assert.equal(JSON.parse(String(row?.data)).fontSize, 17);
     const again = await invoke("review");
     assert.ok(again);
     const profiles = () => readdirSync(dataDir).filter((name) => /^\.?Tuki-/.test(name));

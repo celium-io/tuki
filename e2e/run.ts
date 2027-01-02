@@ -5,7 +5,7 @@ import { availableParallelism } from "node:os";
 
 // Rounded seconds per file from hosted Windows runs. Short and new specs
 // get the same default weight. Discovery, never the timing sample, owns coverage.
-const seconds: Record<string, number> = {
+export const estimatedSeconds: Readonly<Record<string, number>> = {
   "apps/desktop/tests/agents/permissions": 30,
   "apps/desktop/tests/agents/sessions": 35,
   "apps/desktop/tests/browser/stream": 41,
@@ -17,7 +17,6 @@ const seconds: Record<string, number> = {
   "e2e/browser/documents": 97,
   "e2e/browser/interaction": 106,
   "e2e/browser/panel-state": 38,
-  "e2e/conversations/apps": 164,
   "e2e/conversations/attachment-replies": 40,
   "e2e/conversations/code-checkpoints": 64,
   "e2e/conversations/composer": 79,
@@ -64,7 +63,7 @@ const seconds: Record<string, number> = {
 
 export function partitions(files: string[], timed: RegExp, count = 5) {
   const bins = Array.from({ length: count }, (): string[] => []);
-  const weight = (path: string) => seconds[path.slice(0, -8)] ?? 14;
+  const weight = (path: string) => estimatedSeconds[path.slice(0, -8)] ?? 14;
   for (const serial of [true, false]) {
     const loads = bins.map(() => 0);
     for (const path of files

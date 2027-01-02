@@ -202,14 +202,10 @@ mod tests {
     use crate::runtime::conversations::{
         Attachment, Input, PromptImage, Store, ThreadStatus, json, mpsc,
     };
-    use crate::storage::{AppOperation, AppResult, Operation, Storage};
+    use crate::storage::{Operation, Storage};
 
     pub(super) struct Reject;
     impl Storage for Reject {
-        fn app(&mut self, _: AppOperation) -> Result<AppResult> {
-            unreachable!()
-        }
-
         fn execute(&mut self, _: Operation) -> Result<serde_json::Value> {
             Err("Write failed".into())
         }

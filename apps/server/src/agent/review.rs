@@ -1,4 +1,4 @@
-//! A single app prompt over ACP v1. No host file or terminal handlers, history,
+//! A single diff review over ACP v1. No host file or terminal handlers, history,
 //! additional directories, project instructions or user-configured MCP servers.
 use super::*;
 use agent_client_protocol::JsonRpcMessage;
@@ -75,13 +75,12 @@ async fn send(
 
 // A configured server can share a fixed name. Require the exact, single server
 // created for this request, and refuse partial, failed and unknown reports.
-fn confirmed(report: &str, name: &str, tools: usize) -> bool {
+fn confirmed(report: &str, name: &str) -> bool {
     let mut lines = report.lines().filter(|line| !line.trim().is_empty());
     lines.next() == Some("**MCP servers:** 1 (1 connected)")
         && lines.next() == Some("**Connected**")
         && lines.next().is_some_and(|line| {
-            (tools == 1 && line == format!("- `{name}`: 1 tool"))
-                || line == format!("- `{name}`: {tools} tools")
+            line == format!("- `{name}`: 1 tool") || line == format!("- `{name}`: 1 tools")
         })
         && lines.next().is_none()
 }
@@ -129,7 +128,6 @@ pub(crate) async fn ask<T: Send>(
     prompt: String,
     ready: impl Future<Output = Result<T, &'static str>> + Send,
     refused: Arc<AtomicBool>,
-    tools: usize,
     instructions: &'static str,
 ) -> Result<String, Error> {
     let config = isolated::config(&mut launch, &[])?;
@@ -177,7 +175,7 @@ pub(crate) async fn ask<T: Send>(
                 if !init.agent_capabilities.mcp_capabilities.http {
                     return Err(Error::invalid_params());
                 }
-                let name = format!("app_{}", uuid::Uuid::new_v4().simple());
+                let name = format!("review_{}", uuid::Uuid::new_v4().simple());
                 let server =
                     acp::McpServerHttp::new(name.clone(), url).headers(vec![acp::HttpHeader::new(
                         "Authorization",
@@ -204,7 +202,7 @@ pub(crate) async fn ask<T: Send>(
                     return Err(unsafe_mode());
                 }
                 // A displayed choice is not proof that this session supports it.
-                // Confirm any switch before discovery or app data access.
+                // Confirm any switch before discovery or diff access.
                 let current = options
                     .iter()
                     .find(|o| o.id == "model")
@@ -216,7 +214,7 @@ pub(crate) async fn ask<T: Send>(
                     switch_model(&cx, &id, model, &options).await?;
                 }
                 if !launch.claude
-                    && !confirmed(&send(&cx, &reply, &id, "/mcp".into()).await?, &name, tools)
+                    && !confirmed(&send(&cx, &reply, &id, "/mcp".into()).await?, &name)
                 {
                     return Err(Error::invalid_params());
                 }

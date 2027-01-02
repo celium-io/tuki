@@ -7,6 +7,8 @@ import {
   connect,
   createRpcProfile,
   primary,
+  profileDir,
+  requestRaw,
   request,
   restartAfter,
   upgradeFromBeforeLab,
@@ -15,7 +17,6 @@ import {
 useServer();
 
 const disabled = {
-  labApps: false,
   labContexts: false,
   labWorkflows: false,
   labScheduledTasks: false,
@@ -24,7 +25,6 @@ const disabled = {
   labHome: false,
 };
 const allEnabled = {
-  labApps: true,
   labContexts: true,
   labWorkflows: true,
   labScheduledTasks: true,
@@ -64,8 +64,28 @@ test("Lab upgrades preserve only enabled automation and approvals, then respect 
     type: "importPreferences",
     value: { fontSize: 17, agentMessages: "automatic", ...allEnabled },
   });
-  await restartAfter(0);
+  await restartAfter(0, {}, () => {
+    using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"));
+    assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='apps'").get(), undefined);
+    db.exec(`
+      UPDATE preferences SET data=json_set(data,'$.labApps',json('true'));
+      CREATE TABLE apps(id TEXT PRIMARY KEY);
+      INSERT INTO apps VALUES('notes');
+      CREATE TABLE app_sources(due INTEGER);
+      INSERT INTO app_sources VALUES(1);
+    `);
+  });
   checkLab();
+  assert.equal("appsRevision" in primary.views[0], false);
+  await assert.rejects(
+    requestRaw({ type: "apps", action: { type: "list", after: null } }),
+    /Invalid workspace command/,
+  );
+  await assert.rejects(
+    requestRaw({ type: "preferences", changes: { labApps: true } }),
+    /Invalid workspace command/,
+  );
+  assert.ok((await request({ type: "projects" })).root);
   assert.equal(primary.views[0].preferences.fontSize, 17);
   assert.equal(primary.views[0].preferences.agentMessages, "onRequest");
   const { task, target } = await createAutomations();

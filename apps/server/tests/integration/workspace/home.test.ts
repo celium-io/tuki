@@ -105,7 +105,7 @@ test("a phone arranges Home without gaining another setting and loses that on re
   const before = await preferences();
   const others: PreferencePatch[] = [
     {},
-    { labApps: true },
+    { labContexts: true },
     { fontSize: 20 },
     { theme: "tuki" },
     { sendKey: "mod-enter" },

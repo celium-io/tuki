@@ -1,6 +1,9 @@
-//! A disposable reviewer has no workspace or app grant. Its only tool can
+//! A disposable reviewer has no workspace access. Its only tool can
 //! annotate the lines supplied in this request until the prompt completes.
-use super::{AppState, Folder, Scope, Selection, Tools, agent, json_block};
+use super::{Scope, Tools, json_block};
+use crate::{AppState, agent};
+mod agents;
+pub(crate) use agents::{Selection, agents};
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
 use std::sync::{
@@ -147,13 +150,12 @@ pub(crate) async fn run(
     };
     let answer = tokio::time::timeout(
         std::time::Duration::from_secs(120),
-        agent::apps::ask(
+        agent::review::ask(
             launch,
             &selection.model,
             prompt,
             ready,
             grant.refused.clone(),
-            1,
             INSTRUCTIONS,
         ),
     )
@@ -165,4 +167,19 @@ pub(crate) async fn run(
     }
     let findings = std::mem::take(&mut *grant.findings.lock().expect("review findings"));
     Ok((answer, findings))
+}
+
+// Never point a provider at a project or at a preceding request's directory.
+struct Folder(std::path::PathBuf);
+impl Folder {
+    fn new() -> Result<Self, &'static str> {
+        let path = std::env::temp_dir().join(format!("tuki-turn-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&path).map_err(|_| DENIED)?;
+        Ok(Self(path))
+    }
+}
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }

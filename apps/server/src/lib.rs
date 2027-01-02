@@ -1,7 +1,6 @@
 //! HTTP and WebSocket surface of the tuki server.
 
 mod agent;
-pub mod app_definition;
 pub mod backups;
 pub mod browser;
 mod host;
