@@ -224,7 +224,18 @@ test("quality jobs own their checks and install only the tools they use", async 
     assert.ok(checkout);
     assert.equal(checkout.with["fetch-depth"], 0);
     const commands = job.steps.filter((step) => step.run?.startsWith("moon run"));
-    assert.equal(commands.length, scope ? 2 : 1);
+    assert.equal(commands.length, scope || job === groups ? 2 : 1);
+    if (job === groups) {
+      const [checks, units] = commands;
+      assert.equal(
+        checks!.env.MOON_CONCURRENCY,
+        "${{ matrix.name == 'verify-static' && '3' || '1' }}",
+      );
+      assert.equal(units!.if, "needs.plan.outputs.stage == 'admission'");
+      assert.equal(units!.run, "moon run ${{ matrix.units }} --force");
+      assert.equal(units!.shell, "bash");
+      assert.deepEqual(units!.env, checks!.env);
+    }
     assert.ok(commands[0]);
     assert.equal(commands[0].run, command);
     if (scope) assert.equal(commands[1], job.steps.at(-2));

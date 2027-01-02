@@ -1480,11 +1480,12 @@ test("only a confirmed queue on a main PR defers verification", () => {
     ["verify-static"],
   );
   const staticChecks = plan(undefined, undefined).groups.find((g) => g.name === "verify-static")!;
-  assert.equal(
-    admission.groups[0]!.targets,
-    "desktop:test client:test web:test mobile:test push-relay:test testing:test e2e:test " +
-      staticChecks.targets,
-  );
+  assert.deepEqual(admission.groups, [
+    {
+      ...staticChecks,
+      units: "desktop:test client:test web:test mobile:test push-relay:test testing:test e2e:test",
+    },
+  ]);
   assert.equal(admission.licenses, true);
   assert.equal(admission.coverage, "none");
   assert.deepEqual(admission.mutations, []);
