@@ -127,6 +127,17 @@ const shared = settings.extend({
     )
     .catch({}),
   projectIcons: z.record(z.string(), z.string().min(1).max(8)).catch({}),
+  threadLabels: z
+    .array(
+      z.object({
+        id: z.string(),
+        revision: z.string(),
+        name: z.string(),
+        color,
+        description: z.string(),
+      }),
+    )
+    .catch([]),
   pinnedPhrases: z.array(pinnedPhrase).catch([]),
 });
 
