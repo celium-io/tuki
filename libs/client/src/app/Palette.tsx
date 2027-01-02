@@ -47,7 +47,6 @@ export function Palette({
   actions,
   close,
   onNavigate,
-  onAction,
   inline,
   onExpand,
   onDismiss = close,
@@ -56,7 +55,6 @@ export function Palette({
   inline?: HTMLElement | null;
   onExpand?: () => void;
   onDismiss?: () => void;
-  onAction?: (title: string) => void;
   onMessage?: (match: MessageMatch) => void;
   actions: Action[];
   close: () => void;
@@ -82,7 +80,9 @@ export function Palette({
   const options = {
     shouldFilter: !messages || !canSearch,
     filter: (value: string, search: string, keywords?: string[]) =>
-      defaultFilter(keywords?.length ? keywords.join(" ") : value, search),
+      keywords?.length
+        ? defaultFilter(keywords.join(" "), search)
+        : Number(value.toLowerCase() === search.trim().toLowerCase()),
     label: "Commands and threads",
   };
   const field = (
@@ -157,28 +157,29 @@ export function Palette({
             )}
           </Command.Empty>
           <Command.List>
-            <Command.Group heading="Actions">
-              {actions.map(({ title, key, icon: Icon, run, disabled, danger }) => (
-                <Command.Item
-                  value={title}
-                  disabled={disabled}
-                  className={danger ? "danger" : undefined}
-                  key={title}
-                  onSelect={() => {
-                    close();
-                    onNavigate?.();
-                    onAction?.(title);
-                    run();
-                  }}
-                >
-                  <Icon />
-                  <span>
-                    <MatchedText text={title} />
-                  </span>
-                  {key && <ShortcutLabel>{menuKeys(key)}</ShortcutLabel>}
-                </Command.Item>
-              ))}
-            </Command.Group>
+            {query.trim() && (
+              <Command.Group heading="Actions">
+                {actions.map(({ title, key, icon: Icon, run, disabled, danger }) => (
+                  <Command.Item
+                    value={title}
+                    disabled={disabled}
+                    className={danger ? "danger" : undefined}
+                    key={title}
+                    onSelect={() => {
+                      close();
+                      onNavigate?.();
+                      run();
+                    }}
+                  >
+                    <Icon />
+                    <span>
+                      <MatchedText text={title} />
+                    </span>
+                    {key && <ShortcutLabel>{menuKeys(key)}</ShortcutLabel>}
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
             <Command.Group heading="Threads">
               {scheduleRows(
                 Object.values(threads)

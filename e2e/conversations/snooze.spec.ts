@@ -210,10 +210,12 @@ test("the palette and menu agree, and snooze and Undo reach another viewer", asy
   await desktop.keyboard.press("Control+k");
   const palette = desktop.getByRole("dialog", { name: "Commands and threads" });
   for (const item of menu) {
+    await palette.getByRole("combobox").fill(item.name);
     const action = palette.getByRole("option").filter({ hasText: item.name }).first();
     if (item.disabled) await expect(action).toHaveAttribute("aria-disabled", "true");
     else await expect(action).toBeEnabled();
   }
+  await palette.getByRole("combobox").fill("Snooze for 1 hour");
   await palette.getByRole("option", { name: "Snooze for 1 hour", exact: true }).click();
   const wake = page.locator(".thread-name time[title]").first();
   await expect(desktop.getByRole("button", { name: "Undo", exact: true })).toBeVisible();

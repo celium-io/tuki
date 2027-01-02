@@ -40,6 +40,7 @@ test("command, patch and plan approvals retain the action and the result", async
     await expect(card.getByRole("button", { name: "Allow once" })).toBeInViewport({ ratio: 1 });
     await expect(viewer.getByText("echo Hello", { exact: true })).toHaveCount(1);
     await expect(viewer.locator(".tool-row")).toHaveCount(1);
+    await expect(viewer.getByRole("button", { name: "Ran 2 commands" })).toBeVisible();
     await expect(viewer.getByRole("img", { name: "Exit code 0 · Tool in progress" })).toBeVisible();
     await expect(viewer.getByText("Run check", { exact: true })).toHaveCount(0);
   }
@@ -63,12 +64,30 @@ test("command, patch and plan approvals retain the action and the result", async
   }
   await web.setViewportSize({ width: 390, height: 750 });
   await web.getByRole("button", { name: "Allow once" }).click();
-  for (const viewer of [desktop, web]) {
-    await expect(viewer.getByRole("heading", { name: "Next steps" })).toBeVisible();
+  async function checkCommands(viewer: typeof web) {
+    const group = viewer.getByRole("button", { name: "Ran 3 commands · 1 failed", exact: true });
+    await expect(group).toHaveAttribute("aria-expanded", "false");
+    await expect(group.locator("svg.danger")).toBeVisible();
+    await expect(viewer.locator(".command-group")).toHaveCount(1);
+    await expect(viewer.getByText("echo Hello", { exact: true })).toHaveCount(0);
+    await expect(
+      viewer.getByText("I’ll review the results before updating the guide."),
+    ).toBeVisible();
+    await group.click();
+    await expect(viewer.locator(".group-member .tool-title")).toHaveText([
+      "echo river",
+      "echo forest",
+      "echo Hello",
+    ]);
     await viewer.getByText("echo Hello", { exact: true }).click();
     await expect(viewer.getByText("Exit code 0 · Tool failed", { exact: true })).toBeVisible();
     await expect(viewer.getByText("Hello", { exact: true })).toBeVisible();
     await expect(viewer.getByText("Terminal term")).toHaveCount(0);
+    await group.click();
+  }
+  for (const viewer of [desktop, web]) {
+    await expect(viewer.getByRole("heading", { name: "Next steps" })).toBeVisible();
+    await checkCommands(viewer);
     await viewer.getByText("Update guide", { exact: true }).click();
     await expect(viewer.getByRole("region", { name: "Changes", exact: true })).toContainText(
       "-old",
@@ -124,6 +143,7 @@ test("command, patch and plan approvals retain the action and the result", async
     await expect(viewer.getByRole("button", { name: "Comment on plan line 3" })).toBeVisible();
   }
   await web.reload();
+  await checkCommands(web);
   await expect(web.getByText("Plan declined", { exact: true })).toBeVisible();
   await expect(web.getByRole("heading", { name: "Next steps" })).toBeVisible();
   await expect(web.getByRole("button", { name: "No, keep planning" })).toHaveCount(0);

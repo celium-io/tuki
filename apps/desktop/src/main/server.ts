@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { lstat, mkdir, realpath, rmdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { app, dialog } from "electron";
+import type { HostWarning } from "@tuki/client/shared/view";
 import { executable } from "./registry";
 import {
   existingServer,
@@ -70,7 +71,7 @@ export const devUrl = rendererUrl();
 export async function startServer(
   dataDir: string,
   reason: "launch" | "restart" = "launch",
-  onWarning?: (message?: string) => void,
+  onWarning?: (warning?: HostWarning) => void,
   onProgress?: (completed: number, total: number) => void,
 ) {
   const version = app.isPackaged ? app.getVersion() : undefined;

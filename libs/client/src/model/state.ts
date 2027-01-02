@@ -104,13 +104,14 @@ export interface State {
   disconnected?: boolean;
   loadingHistory?: ReadonlySet<string>;
   supportsVisibility?: boolean;
-  hostWarning?: string;
+  hostWarning?: import("../platform/view").HostWarning & { acknowledged?: boolean };
+  backupWarning?: import("../platform/platform").BackupWarning & { acknowledged?: boolean };
   expiredDrafts?: { id: string; title: string; draft: string }[];
   openWorkflow?: import("./attention").WorkflowGate;
   workflows: import("@tuki/protocol").Workflow[];
   schedules: import("@tuki/protocol").ScheduledTask[];
   pendingBoards?: import("@tuki/protocol").PendingBoard[];
-  /** The thread whose whiteboard access an Inbox row asked to open. */
+  /** The thread whose whiteboard access a request asked to open. */
   openBoard?: string;
   projects: string[];
   jobs?: import("@tuki/protocol").ManagedJob[];

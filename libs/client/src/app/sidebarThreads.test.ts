@@ -50,6 +50,9 @@ test("a draft cannot hide a changed project, order, row, badge or membership", (
     { unread: true },
     { busy: true },
     { waiting: true },
+    { turnFailed: true },
+    { agentFailure: { kind: "other", text: "Retry" } },
+    { quotaPause: { id: "one", scheduled: true } },
     { workflowRunId: "run" },
     { organization: { type: "settled" } },
   ] satisfies Partial<Thread>[]) {

@@ -46,11 +46,8 @@ export function stepTimes(job: Job) {
   return { slowest: slowest?.name.slice(0, 72), seconds: slowest?.seconds, cache };
 }
 
-type Merge = { createdAt: string; mergedAt: string };
-export function mergeTimes(merges: Merge[]) {
-  const elapsed = merges
-    .map((m) => Date.parse(m.mergedAt) - Date.parse(m.createdAt))
-    .sort((a, b) => a - b);
+function latency(elapsed: number[], budget: number) {
+  elapsed.sort((a, b) => a - b);
   if (elapsed.some((ms) => !Number.isFinite(ms) || ms < 0)) throw Error("Invalid merge timestamps");
   const percentile = (fraction: number) =>
     elapsed.length
@@ -60,7 +57,55 @@ export function mergeTimes(merges: Merge[]) {
     sample: elapsed.length,
     median: percentile(0.5),
     p95: percentile(0.95),
-    under30: elapsed.filter((ms) => ms < 1800000).length,
+    under: elapsed.filter((ms) => ms < budget * 60000).length,
+  };
+}
+
+type Merge = { createdAt: string; mergedAt: string };
+export function mergeTimes(merges: Merge[]) {
+  const { under, ...stats } = latency(
+    merges.map((m) => Date.parse(m.mergedAt) - Date.parse(m.createdAt)),
+    30,
+  );
+  return { ...stats, under30: under };
+}
+
+type Run = { event: string; conclusion: string; created_at: string; updated_at: string };
+export function verificationTimes(runs: Run[]) {
+  const groups = runs.filter((run) => run.event === "merge_group");
+  const successful = groups.filter((run) => run.conclusion === "success");
+  const { under, ...stats } = latency(
+    successful.map((run) => Date.parse(run.updated_at) - Date.parse(run.created_at)),
+    15,
+  );
+  return { ...stats, under15: under, unsuccessful: groups.length - successful.length };
+}
+
+const minutes = (ms: number) => Math.round(ms / 6000) / 10;
+
+export function runnerTotals(
+  runs: { event: string; branch: string; result: string; runner: number }[],
+) {
+  let total = 0;
+  let cancelled = 0;
+  let mainCancelled = 0;
+  let mainWithTime = 0;
+  let mainWithoutTime = 0;
+  for (const run of runs) {
+    total += run.runner;
+    if (run.result !== "cancelled") continue;
+    cancelled += run.runner;
+    if (run.event !== "push" || run.branch !== "main") continue;
+    mainCancelled += run.runner;
+    if (run.runner > 0) mainWithTime++;
+    else mainWithoutTime++;
+  }
+  return {
+    total: minutes(total),
+    cancelled: minutes(cancelled),
+    mainCancelled: minutes(mainCancelled),
+    mainWithTime,
+    mainWithoutTime,
   };
 }
 
@@ -95,9 +140,7 @@ if (import.meta.main) {
     mergeTimes(data.repository.pullRequests.nodes),
   );
   const { workflow_runs } = get("workflows/quality.yml/runs?status=completed&per_page=20");
-  const minutes = (ms: number) => Math.round(ms / 6000) / 10;
-  let total = 0;
-  let cancelled = 0;
+  console.log("Successful merge group minutes", verificationTimes(workflow_runs));
   const rows = [];
   for (const run of workflow_runs) {
     const jobs: Job[] = [];
@@ -115,15 +158,14 @@ if (import.meta.main) {
         job.name === worker &&
         Date.parse(job.completed_at) - Date.parse(job.started_at) === longest,
     );
-    total += runner;
-    if (run.conclusion === "cancelled") cancelled += runner;
     rows.push({
       run: run.run_number,
       event: run.event,
+      branch: run.head_branch,
       result: run.conclusion,
       attempts: run.run_attempt,
       elapsed: minutes(Date.parse(run.updated_at) - Date.parse(run.created_at)),
-      runner: minutes(runner),
+      runner,
       maxWait: minutes(queue),
       gateWait: minutes(gates),
       longest: minutes(longest),
@@ -131,6 +173,17 @@ if (import.meta.main) {
       ...(critical && stepTimes(critical)),
     });
   }
-  console.table(rows);
-  console.log("Runner minutes", minutes(total), "in cancelled runs", minutes(cancelled));
+  console.table(
+    rows.map(({ branch: _branch, ...row }) => ({
+      ...row,
+      runner: minutes(row.runner),
+    })),
+  );
+  const totals = runnerTotals(rows);
+  console.log("Runner minutes", totals.total, "in cancelled runs", totals.cancelled);
+  console.log("Cancelled main pushes", {
+    runnerMinutes: totals.mainCancelled,
+    withRunnerTime: totals.mainWithTime,
+    withoutRunnerTime: totals.mainWithoutTime,
+  });
 }

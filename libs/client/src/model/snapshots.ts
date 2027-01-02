@@ -5,12 +5,16 @@ import { groupCommands, patchEntries } from "./transcript.ts";
 export function patchChat(
   previous: Conversation | undefined,
   { chat, outbox, entries, activity }: ChatView,
+  sessionId?: string,
 ): Conversation | undefined {
-  if (!chat && !outbox && !entries && !activity) return previous;
+  const groups = previous?.commandGroups;
+  const ownerChanged = groups && groups.sessionId !== sessionId;
+  if (!chat && !outbox && !entries && !activity && !ownerChanged) return previous;
   const state = chat ?? previous;
   const files = outbox ?? previous;
   if (!state || !files) return;
   const patch = entries && patchEntries(previous, entries);
+  const rows = patch?.entries ?? previous?.entries ?? [];
   return {
     ...state,
     activity: activity ?? previous?.activity,
@@ -27,8 +31,8 @@ export function patchChat(
     queue: files.queue,
     queueRevision: files.queueRevision,
     stash: files.stash,
-    entries: patch?.entries ?? previous?.entries ?? [],
-    commandGroups: patch?.regroup ? groupCommands(patch.entries) : previous?.commandGroups,
+    entries: rows,
+    commandGroups: patch?.regroup || ownerChanged ? groupCommands(rows, sessionId) : groups,
     historyStart: patch ? patch.historyStart : previous?.historyStart,
     historyLater: entries ? entries.later : previous?.historyLater,
   };

@@ -20,7 +20,7 @@
 .phone[data-split="true"] > .topbar {
   grid-area: 1 / 2;
 }
-.phone[data-split="true"] > .error-strip {
+.phone[data-split="true"] > .phone-alerts {
   grid-area: 2 / 2;
 }
 .phone[data-split="true"] > .phone-chat {
@@ -63,19 +63,6 @@
     /* The heading and the denial actions each wrap onto a second line. */
     min-height: 228px;
   }
-}
-.phone-inbox {
-  position: relative;
-}
-.phone-inbox b {
-  position: absolute;
-  inset: 2px 1px auto auto;
-  min-width: 17px;
-  line-height: 17px;
-  border-radius: 10px;
-  font-size: 11px;
-  color: var(--surface);
-  background: var(--accent);
 }
 .phone .topbar {
   min-height: 52px;
@@ -162,7 +149,6 @@
 .phone-list button[aria-current="true"] {
   color: var(--accent);
 }
-.phone-list .attention-list small,
 .phone-list .linked-projects summary bdi,
 .phone-list .linked-projects .linked-thread bdi,
 .phone-list .linked-thread bdi small,
@@ -173,11 +159,6 @@
 .phone-actions {
   display: flex;
   justify-content: space-between;
-}
-.phone-actions .inbox-toggle {
-  border-radius: var(--control-radius);
-  padding-inline: 12px;
-  gap: 6px;
 }
 .phone-threads button {
   width: 100%;

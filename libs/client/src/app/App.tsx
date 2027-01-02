@@ -3,6 +3,7 @@ import { badgeKey, preferenceChange, readOption } from "../preferences/notificat
 import { OpenSettings } from "../preferences/SettingsLink";
 import { recoverable } from "../host/recovery";
 import { WorkspaceAccess, useWorkspaceAlerts } from "./WorkspaceAlerts";
+import { renewal } from "../phone/Expiry";
 import {
   Suspense,
   type ReactNode,
@@ -70,6 +71,7 @@ import {
   type ThreadStart,
 } from "./Sidebar";
 import { workspaceCommands } from "./commands";
+import { useAttentionCount } from "./AttentionList";
 import { nextWaiting } from "../model/attention";
 import { Palette, type Action } from "./Palette";
 import { SessionDialogs } from "./SessionDialogs";
@@ -158,6 +160,23 @@ function BrowserStartup() {
       {status}
     </div>
   ) : null;
+}
+
+function SidebarToggle({ visible, toggle }: { visible: boolean; toggle: () => void }) {
+  const count = useAttentionCount(!visible);
+  const Icon = toolIcons.sidebar;
+  return (
+    <button
+      className="icon thread-count"
+      title="Toggle sidebar"
+      aria-label="Toggle sidebar"
+      aria-description={!visible && count ? count + " need attention" : undefined}
+      onClick={toggle}
+    >
+      <Icon />
+      {!visible && count > 0 && <b>{count}</b>}
+    </button>
+  );
 }
 
 export function App() {
@@ -249,7 +268,8 @@ function DisconnectWorkspace({
           <Dialog.Title>Disconnect this device?</Dialog.Title>
           <Dialog.Description>
             {disconnectWarning} You’ll need a new pairing link to reconnect to {origin}.
-            {expires && " Browser access expires " + new Date(expires).toLocaleString() + "."}
+            {expires &&
+              " Browser access expires " + new Date(expires).toLocaleString() + ". " + renewal}
           </Dialog.Description>
           {(disconnect.pending || disconnect.error) && (
             <p
@@ -354,7 +374,7 @@ function ConnectedWorkspace({
     },
     [navigate],
   );
-  const { error, errorStrip } = useWorkspaceAlerts(() => setPage("backups"));
+  const { error, errorStrip } = useWorkspaceAlerts();
   const size = useSyncExternalStore(subscribeLayout, layoutSize);
   const compact = size === "compact";
   const panel = useSidePanel(selected, compact && !!host.id, compact);
@@ -487,7 +507,6 @@ function ConnectedWorkspace({
     });
     return () => showTerminal();
   }, [host, canOpenTerminal, terminal, thread?.workspace, actionTab, panel.hide, showTerminal]);
-  const [recent, setRecent] = useState<string[]>([]);
   const [threadMenuOpen, setThreadMenuOpen] = useState(false);
   const [palette, setPalette] = useState<"commands" | "open" | "attach">();
   const [inlineTarget, setInlineTarget] = useState<HTMLElement | null>(null);
@@ -998,11 +1017,7 @@ function ConnectedWorkspace({
                 {view && (
                   <main className="workspace-view" key={view.id}>
                     <header className="topbar">
-                      <IconButton
-                        icon={toolIcons.sidebar}
-                        title="Toggle sidebar"
-                        run={toggleSidebar}
-                      />
+                      <SidebarToggle visible={showSidebar} toggle={toggleSidebar} />
                       <h1 tabIndex={-1} ref={heading}>
                         {view.title}
                       </h1>
@@ -1073,11 +1088,7 @@ function ConnectedWorkspace({
                   onPointerDownCapture={markMain}
                 >
                   <header className="topbar">
-                    <IconButton
-                      icon={toolIcons.sidebar}
-                      title="Toggle sidebar"
-                      run={toggleSidebar}
-                    />
+                    <SidebarToggle visible={showSidebar} toggle={toggleSidebar} />
                     {view?.id !== "home" && <HostPicker />}
                     <Breadcrumbs
                       thread={thread}
@@ -1319,33 +1330,27 @@ function ConnectedWorkspace({
           }}
           key={selected}
           onMessage={(match) => void selectMessage(match, jumpToEntry)}
-          actions={workspaceCommands(
-            {
-              bindings,
-              host,
-              threadActions: [...threadActions(), ...organize()],
-              agents,
-              navigation,
-              panel,
-              scratch,
-              showActions: canRunActions ? showActions : undefined,
-              createProject,
-              openProject,
-              openTab,
-              openFile: () => setPalette("open"),
-              toggle,
-              toggleTerminal,
-              toggleSidebar,
-            },
-            recent,
-          )}
+          actions={workspaceCommands({
+            bindings,
+            host,
+            threadActions: [...threadActions(), ...organize()],
+            agents,
+            navigation,
+            panel,
+            scratch,
+            showActions: canRunActions ? showActions : undefined,
+            createProject,
+            openProject,
+            openTab,
+            openFile: () => setPalette("open"),
+            toggle,
+            toggleTerminal,
+            toggleSidebar,
+          })}
           onNavigate={() => {
             setPage(undefined);
             showChat();
           }}
-          onAction={(title) =>
-            setRecent((previous) => [...previous.filter((item) => item !== title).slice(-4), title])
-          }
           close={() => {
             setPalette(undefined);
             setInlineTarget(null);

@@ -58,7 +58,7 @@ export const LightShortcuts = meta.story({
     const input = await canvas.findByRole("combobox", { name: "Commands and threads" });
     await expect(input).toHaveFocus();
     await userEvent.type(input, "Settings");
-    await expect(canvas.getByRole("option", { name: /^Settings/ })).toBeVisible();
+    await waitFor(() => expect(canvas.getByRole("option", { name: /^Settings/ })).toBeVisible());
     await expect(page.queryByRole("dialog")).toBeNull();
   },
 });
@@ -88,11 +88,6 @@ export const Navigation = meta.story({
       await userEvent.click(button);
       await expect(switchPage).toHaveBeenLastCalledWith(page);
     }
-    const inbox = canvas.getByRole("button", { name: /^Inbox/ });
-    await userEvent.click(inbox);
-    await expect(inbox).toHaveAttribute("aria-pressed", "true");
-    await userEvent.keyboard("{Escape}");
-    await expect(inbox).toHaveAttribute("aria-pressed", "false");
     const folders = useChats.getState().projectFolders;
     useChats.setState({
       projectFolders: [

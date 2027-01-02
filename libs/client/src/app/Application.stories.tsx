@@ -187,13 +187,34 @@ export const Application = meta.story({
     await expect(updateRun).toHaveBeenCalledWith("dismiss", "0.1.0-nightly.20261002.2");
     delete window.tuki.updates;
     const status = spyOn(browser, "startup").mockReturnValue("Downloading browser… 5 of 126 MiB");
-    useChats.setState({ hostWarning: "Preparing workspace" });
+    useChats.setState({ hostWarning: { kind: "web", message: "Preparing workspace" } });
+    await expect(await canvas.findByText("Preparing workspace")).toBeVisible();
     await expect(await canvas.findByText("Downloading browser… 5 of 126 MiB")).toHaveAttribute(
       "role",
       "status",
     );
     status.mockRestore();
+    useChats.setState({
+      hostWarning: { kind: "phone", reason: "invalidOrigin", message: "Check the HTTPS address." },
+    });
+    await expect(await canvas.findByRole("link", { name: "Connected devices" })).toHaveAttribute(
+      "href",
+      "#settings/devices",
+    );
+    await expect(canvas.queryByText("Check the HTTPS address.")).toBeNull();
+    useChats.setState({
+      backupWarning: { kind: "backup", reason: "folder", message: "Check folder permissions." },
+    });
+    await expect(await canvas.findByText("2 warnings")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss both warnings" }));
+    await expect(canvas.queryByText("2 warnings")).toBeNull();
+    await expect(useChats.getState().hostWarning?.acknowledged).toBe(true);
+    await expect(useChats.getState().backupWarning?.acknowledged).toBe(true);
+    useChats.setState({ backupWarning: undefined });
     useChats.setState({ hostWarning: undefined });
+    await waitFor(() =>
+      expect(canvas.queryByRole("link", { name: "Connected devices" })).toBeNull(),
+    );
     await waitFor(() => expect(canvas.queryByText(/Downloading browser/)).toBeNull());
     setInstalled(localHost, [], []);
     window.tuki.agents.detect = async () => [

@@ -99,14 +99,12 @@ test("No Project groups separate scratch folders in Usage", async ({ workspace, 
   }
 });
 
-test("settings search and recent commands are local to each viewer", async ({
-  page: web,
-  workspace,
-}) => {
+test("settings search and exact commands in each viewer", async ({ page: web, workspace }) => {
   const desktop = await workspace.open(peer);
   for (const page of [desktop, web]) {
     await page.keyboard.press("Control+k");
-    await expect(page.getByRole("option").first()).not.toContainText("Settings");
+    await expect(page.getByRole("combobox", { name: "Commands and threads" })).toBeFocused();
+    await expect(page.getByRole("option", { name: /Settings/ })).toHaveCount(0);
     await page.getByRole("combobox").fill("Settings");
     const option = page.getByRole("option", { name: /Settings/ }).first();
     await expect(option.locator("mark")).toHaveText("Settings");
@@ -136,21 +134,18 @@ test("settings search and recent commands are local to each viewer", async ({
     await expect(page.getByRole("heading", { name: "Your agents" })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+k");
-    await expect(page.getByRole("option").first()).toContainText("Settings");
+    await expect(page.getByRole("combobox", { name: "Commands and threads" })).toBeFocused();
+    await expect(page.getByRole("option", { name: /Settings/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
   }
   await web.keyboard.press("Control+k");
   await web.getByRole("combobox").fill("Toggle browser");
   await web.getByRole("option", { name: /Toggle browser/ }).click();
   await expect(web.getByLabel("Browser tabs")).toBeVisible();
-  for (const [page, name] of [
-    [web, "Toggle browser"],
-    [desktop, "Settings"],
-  ] as const) {
-    await page.keyboard.press("Control+k");
-    await expect(page.getByRole("option").first()).toContainText(name);
-    await page.keyboard.press("Escape");
-  }
+  await web.keyboard.press("Control+k");
+  await expect(web.getByRole("combobox", { name: "Commands and threads" })).toBeFocused();
+  await expect(web.getByRole("option", { name: /Toggle browser/ })).toHaveCount(0);
+  await web.keyboard.press("Escape");
 });
 
 async function paste(page: Page, at?: number) {
@@ -587,7 +582,7 @@ test("a typed first prompt sends once and both clients can inspect the next turn
   await input(desktop).fill("group command output");
   await input(desktop).press("Enter");
   for (const viewer of [desktop, web]) {
-    const group = button(viewer, "Ran 2 commands");
+    const group = button(viewer, "Ran 3 commands · 1 failed");
     await expect(group).toHaveAttribute("aria-expanded", "false");
     const copy = viewer
       .locator(".message.user")
@@ -599,13 +594,20 @@ test("a typed first prompt sends once and both clients can inspect the next turn
     );
     await group.click({ trial: true, position: { x: 8, y: 2 } });
     await expect(viewer.getByText("Check files", { exact: true })).toHaveCount(0);
-    await expect(viewer.getByText("Compile files", { exact: true })).toBeVisible();
+    await expect(viewer.getByText("Compile files", { exact: true })).toHaveCount(0);
+    await group.click();
+    await expect(viewer.locator(".group-member .tool-title")).toHaveText([
+      "Prepare files",
+      "Check files",
+      "Compile files",
+    ]);
     await expect(
       viewer.locator(".tool summary").filter({ hasText: "Compile files" }),
     ).toContainText("Failed");
-    await group.click();
     await viewer.getByText("Check files", { exact: true }).click();
     await expect(viewer.getByText(/Output 1/)).toBeVisible();
+    await viewer.getByText("Compile files", { exact: true }).click();
+    await expect(viewer.getByText(/Output 2/)).toBeVisible();
     await group.click();
     await expect(viewer.getByText("Check files", { exact: true })).toHaveCount(0);
   }

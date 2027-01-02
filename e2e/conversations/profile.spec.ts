@@ -12,7 +12,7 @@ async function expectSelectedCommand(page: Page) {
   const row = page.locator(".transcript-row[data-timeline-entry]");
   await expect(row).toBeInViewport();
   await expect(row).toContainText("Check files");
-  await expect(button(page, "Ran 2 commands")).toHaveAttribute("aria-expanded", "true");
+  await expect(button(page, "Ran 3 commands · 1 failed")).toHaveAttribute("aria-expanded", "true");
 }
 
 async function setProfiler(page: Page, enabled: boolean) {

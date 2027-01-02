@@ -132,6 +132,45 @@ test("a first-step approval joins older runs without inventing threads in other 
   assert.deepEqual(automationHistory([], index), []);
 });
 
+test("a paused workflow still opens from Projects after its task threads leave the section", () => {
+  const flow: Workflow = {
+    root: "demo",
+    id: "daily",
+    revision: "1",
+    enabled: false,
+    paused: "Interrupted",
+    nextRunAt: null,
+    definition: {
+      name: "Daily",
+      trigger: { type: "webhook" },
+      steps: [
+        { id: "check", run: { type: "agents", agents: [{ provider: "demo", prompt: "Go" }] } },
+      ],
+    },
+    pendingDeliveries: [],
+    runs: [
+      {
+        id: "new",
+        source: "Webhook",
+        startedAt: 20,
+        status: "interrupted",
+        steps: [
+          {
+            id: "check",
+            status: "interrupted",
+            tasks: [{ threadId: "archived", taskId: "task", status: "interrupted" }],
+          },
+        ],
+      },
+    ],
+  };
+  const index = automationIndex([], [flow]);
+  const [group] = automationHistory([], index, [flow]);
+  assert.ok(group && "runs" in group);
+  assert.deepEqual(group.runs, [{ id: "new", started: 20, status: "interrupted", rows: [] }]);
+  assert.deepEqual(automationHistory([], index, [{ ...flow, paused: undefined }]), []);
+});
+
 test("a run that waits for a free place is queued until its agents start", () => {
   const flow: Workflow = {
     root: "demo",
