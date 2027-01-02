@@ -143,14 +143,6 @@ tasks:
       - "pnpm-lock.yaml"
     options:
       runInCI: false
-  retire-pull:
-    command: "node .github/quality/retire-queue.ts"
-    toolchains: ["system"]
-    inputs: [".github/quality/retire-queue.ts"]
-    options:
-      runInCI: false
-      cache: false
-      shell: false
   ci-report:
     command: "node .github/quality/ci-report.ts"
     toolchains: ["system"]

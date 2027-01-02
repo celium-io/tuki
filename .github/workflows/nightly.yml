@@ -1,46 +1,16 @@
-name: Package previews
+name: Nightly
 
 on:
-  workflow_call:
-    inputs:
-      publish:
-        type: boolean
-        required: true
-    secrets:
-      TUKI_UPDATE_SIGNING_KEY:
-        required: true
-  pull_request:
-    branches: [main]
-    paths:
-      - "Cargo.lock"
-      - "**/Cargo.toml"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "apps/cli/package.ts"
-      - "apps/cli/tests/package.test.ts"
-      - "apps/cli/src/host.rs"
-      - "apps/cli/src/main.rs"
-      - "apps/cli/src/service.rs"
-      - "apps/cli/src/service/unix.rs"
-      - "apps/cli/src/service/windows.rs"
-      - "apps/cli/src/update.rs"
-      - "libs/packaging/*.ts"
-      - "apps/desktop/packaging/**"
-      - "apps/desktop/package.json"
-      - "apps/desktop/src/main/launcher.ts"
-      - "apps/desktop/src/main/updates.ts"
-      - "apps/web/host.ts"
-      - ".github/quality/nightly.ts"
-      - ".github/actions/install-workspace/action.yml"
-      - ".github/workflows/nightly.yml"
+  schedule:
+    - cron: "17 2 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-${{ inputs.publish && 'publish' || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: never
@@ -49,7 +19,16 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
+  quality:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/quality.yml
+
   plan:
+    needs: quality
+    if: vars.PAUSE_NIGHTLY != 'true'
     name: package-plan
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -67,11 +46,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
-          PUBLISH: ${{ inputs.publish }}
         run: node .github/quality/nightly.ts plan
-      - if: steps.plan.outputs.publish == 'true' || !inputs.publish
+      - if: steps.plan.outputs.publish == 'true'
         run: moon run desktop:ffmpeg-source --force
-      - if: steps.plan.outputs.publish == 'true' || !inputs.publish
+      - if: steps.plan.outputs.publish == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-source
@@ -81,7 +59,7 @@ jobs:
 
   package:
     needs: plan
-    if: needs.plan.outputs.publish == 'true' || !inputs.publish
+    if: needs.plan.outputs.publish == 'true'
     name: package-${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -106,7 +84,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: nightly-${{ matrix.name }}
-          save-if: ${{ inputs.publish }}
       - uses: ./.github/actions/install-workspace
         with:
           include-sites: "true"
@@ -138,7 +115,7 @@ jobs:
   publish:
     needs: [plan, package]
     environment: nightly-signing
-    if: inputs.publish && github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

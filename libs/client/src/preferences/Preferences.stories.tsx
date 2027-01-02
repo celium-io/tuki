@@ -324,6 +324,8 @@ export const SearchSettings = meta.story({
       ["Suggest next prompt", "Suggest next prompt"],
       ["Git suggestions", "Suggest commit and pull request text"],
       ["waiting thread badge", "Notifications"],
+      // Selecting the same destination again should still transfer focus.
+      ["lock screen privacy", "Notifications"],
       ["announcements", "Screen reader"],
       ["paragraphs", "Streaming mode"],
       ["Font size", "Chat font size"],

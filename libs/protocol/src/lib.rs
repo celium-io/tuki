@@ -45,24 +45,19 @@ pub enum ClientMessage {
     },
     /// Prepare the agent before the first prompt to discover session settings.
     Start,
+    #[ts(optional_fields)]
     StartConfigured {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         servers: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         initial: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         protocol: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         operation: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         source_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         cursor_id: Option<String>,
         instructions: String,
         replace: bool,
@@ -177,15 +172,14 @@ pub struct StoredFile {
 }
 
 /// Inline content. A display name is optional, including on old drafts and screenshots.
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct PromptImage {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stored: Option<StoredFile>,
     pub mime_type: String,
     pub data: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 }
 
@@ -315,46 +309,34 @@ pub enum UsageField {
 }
 
 /// A partial update. Context and cost are snapshots, token counts are per turn.
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct Usage {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<MetadataPatch>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleared: Option<Vec<UsageField>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(
         optional,
         type = "Usage & { models?: { model: string, usage: Usage }[] }"
     )]
     pub cumulative: Option<Box<SessionTotals>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub clear_cumulative: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<f64>")]
     pub used: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<f64>")]
     pub size: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub cost: Option<Cost>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<f64>")]
     pub input_tokens: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<f64>")]
     pub output_tokens: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<f64>")]
     pub total_tokens: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<f64>")]
     pub thought_tokens: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<f64>")]
     pub cached_read_tokens: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<f64>")]
     pub cached_write_tokens: Option<u64>,
 }
@@ -439,25 +421,21 @@ pub enum ServerMessage {
         cursor_id: String,
     },
     RewindComplete,
+    #[ts(optional_fields)]
     Work {
         // Used only while aggregating this turn. Never add raw paths to viewer data.
         #[serde(skip)]
         #[ts(skip)]
         changed_paths: Vec<std::path::PathBuf>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         terminal_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         has_input: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         has_diff: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         tool_kind: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         metadata: Option<MetadataPatch>,
         owner: String,
         kind: String,
@@ -571,21 +549,17 @@ pub enum ServerMessage {
         #[ts(type = "Record<string, unknown>")]
         fields: serde_json::Map<String, serde_json::Value>,
     },
+    #[ts(optional_fields)]
     Activity {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         plan_entries: Option<Vec<PlanEntry>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         compaction_status: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         owner: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         attachments: Option<Vec<PromptImage>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         metadata: Option<MetadataPatch>,
         id: String,
         title: String,
@@ -661,39 +635,34 @@ pub enum ServerMessage {
         description: Option<String>,
     },
     /// The provider requires an explicit decision before proceeding.
+    #[ts(optional_fields)]
     Permission {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         can_deny_with_note: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         presentation: Option<PermissionPresentation>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         tool_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         owner: Option<String>,
         request_id: String,
         title: String,
         detail: String,
         // False when only output, content or locations describe the tool. Older hosts omit it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         has_input: Option<bool>,
         options: Vec<PermissionOption>,
     },
     /// Replace any previous progress for this tool call.
+    #[ts(optional_fields)]
     Tool {
         // Used only while aggregating this turn. Never add raw paths to viewer data.
         #[serde(skip)]
         #[ts(skip)]
         changed_paths: Vec<std::path::PathBuf>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         kind: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         attachments: Option<Vec<PromptImage>>,
         id: String,
         title: String,
@@ -705,15 +674,14 @@ pub enum ServerMessage {
         entries: Vec<PlanEntry>,
     },
     /// Replace the available session settings.
+    #[ts(optional_fields)]
     Config {
         options: Vec<ConfigOption>,
         // Unsolicited updates cannot release a prompt waiting on a settings RPC.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         confirmed_config: Option<String>,
         // Only a successful mode command can confirm the pending change.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         confirmed_mode: Option<String>,
     },
     /// A model change was rejected. Keep the last confirmed settings.
@@ -983,14 +951,13 @@ pub enum BlockedTransfer {
 }
 
 /// One browser tab as clients display it.
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub struct BrowserTab {
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pdf: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub preview_warning: Option<String>,
     pub id: String,
@@ -998,21 +965,16 @@ pub struct BrowserTab {
     pub title: String,
     pub url: String,
     pub loading: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub agent_owned: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub desktop_visible: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub blocked_transfer: Option<BlockedTransfer>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub dialog: Option<BrowserDialog>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub matches: Option<FindMatches>,
 }
 
@@ -1078,6 +1040,7 @@ pub enum KeyAction {
 }
 
 /// A browser command from a client. Tab IDs come from [`BrowserState`].
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(
     tag = "type",
@@ -1102,13 +1065,11 @@ pub enum BrowserCommand {
     },
     /// Open a tab, optionally at an HTTP(S) address. Replies with the tab ID.
     Open {
-        #[serde(skip_serializing_if = "Option::is_none")]
         url: Option<String>,
     },
     /// Render self-contained HTML offline in a new tab. Replies with the tab ID.
     Render {
         html: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
     Navigate {
@@ -1149,7 +1110,6 @@ pub enum BrowserCommand {
     Find {
         id: String,
         text: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
         forward: Option<bool>,
     },
     /// Preferred CSS width for fitting the current page, including its scrollbar.
@@ -1169,7 +1129,6 @@ pub enum BrowserCommand {
         id: String,
         #[serde(default)]
         prepare: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
         detail: Option<BrowserDetailRequest>,
         x: f64,
         y: f64,
@@ -1180,7 +1139,6 @@ pub enum BrowserCommand {
     },
     /// Stream this tab's frames to the sender, or stop streaming with `None`.
     Watch {
-        #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<String>,
     },
     /// Size a streamed tab's viewport to the viewer, in CSS pixels.
@@ -1213,7 +1171,6 @@ pub enum BrowserCommand {
         code: String,
         key_code: u32,
         modifiers: u32,
-        #[serde(skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
     /// Insert text at the focus, as a paste or IME commit does.
@@ -1297,6 +1254,7 @@ pub struct BrowserElement {
 ///
 /// Streamed frames arrive as binary messages instead: a big-endian `u16` header
 /// length, a JSON [`FrameHeader`], then the JPEG bytes.
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(
     tag = "type",
@@ -1336,9 +1294,7 @@ pub enum BrowserEvent {
     },
     Reply {
         id: u32,
-        #[serde(skip_serializing_if = "Option::is_none")]
         value: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
 }
@@ -1373,6 +1329,17 @@ mod tests {
             ),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn sparse_changes_omit_absent_fields_and_preserve_false() {
+        let prefs = json!({"defaultBrowserAccess": false, "homeLayout": []});
+        let patch: PreferencePatch = serde_json::from_value(prefs.clone()).unwrap();
+        assert_eq!(json!(patch), prefs);
+
+        let merge = json!({"type": "completeMerge", "allowMarkers": false});
+        let operation: GitOperation = serde_json::from_value(merge.clone()).unwrap();
+        assert_eq!(json!(operation), merge);
     }
 
     #[test]

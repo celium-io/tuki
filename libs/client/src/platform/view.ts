@@ -76,6 +76,6 @@ export interface Native {
   automatic(installId: string, enabled?: boolean): Promise<boolean | null>;
   browser: Pick<
     import("./platform").Platform["browser"],
-    "layout" | "onShortcut" | "setBindings" | "onWorkspaceShortcut"
+    "layout" | "nativeKey" | "onShortcut" | "setBindings" | "onWorkspaceShortcut"
   >;
 }

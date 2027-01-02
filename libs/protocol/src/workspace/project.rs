@@ -53,6 +53,7 @@ pub enum ResourceSource {
     Agent,
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
@@ -63,9 +64,7 @@ pub struct ProjectResource {
     pub title: String,
     pub description: String,
     pub source: ResourceSource,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
 }
 
@@ -146,6 +145,7 @@ pub struct ProjectAction {
     pub preview: Option<String>,
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Serialize, TS)]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct ProjectActions {
@@ -162,13 +162,12 @@ pub struct ProjectActions {
     /// reviews them or that state returns.
     #[serde(rename = "unattendedChanged")]
     pub unattended_changed: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub conflict: Option<String>,
     /// Why tuki.json supplies no actions. Local actions remain available.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Serialize, Deserialize, TS)]
 #[serde(
     tag = "type",
@@ -193,7 +192,6 @@ pub enum ProjectActionCommand {
         trusted: bool,
     },
     Unattended {
-        #[serde(skip_serializing_if = "Option::is_none")]
         setup: Option<bool>,
         revision: String,
         id: String,
@@ -203,7 +201,6 @@ pub enum ProjectActionCommand {
         revision: String,
         id: String,
         terminal_id: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
         verification: Option<VerificationTarget>,
     },
 }

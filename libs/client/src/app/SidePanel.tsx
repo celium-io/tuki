@@ -171,8 +171,8 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
   const pages = useSyncExternalStore(browser.onList, () =>
     hasPages ? (reviewTabs ?? browser.state?.tabs) : undefined,
   );
-  const layout =
-    pages && !browser.pendingPage ? syncPages(saved, pages, browser.closedOpener) : saved;
+  const pending = browser.pendingPage;
+  const layout = pages && !pending ? syncPages(saved, pages, browser.closedOpener) : saved;
   if (layout !== saved) setLayouts({ ...layouts, [selected]: layout });
   const pageMap = new Map(pages?.map((t) => [pageKey(t.id), t]));
   const edits = usePageEdits(host.report);
@@ -187,7 +187,14 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
           threads[id]?.workspace === threads[selected]?.workspace);
   const [drag, setDrag] = useState<{ thread: string; id: string }>();
   const [zoom, setZoom] = useState<{ thread: string; id: string }>();
-  const current = filterLayout(layout, visible);
+  const previousPage = browser.mountedPage;
+  const current = filterLayout(
+    layout,
+    visible,
+    pending && previousPage
+      ? { pending: pageKey(pending), previous: pageKey(previousPage) }
+      : undefined,
+  );
   const panes = groups(current);
   const tabs = [...panes.right.tabs, ...panes.bottom.tabs];
   const front: Dock =
@@ -338,9 +345,10 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     [host, selected, cancel, blankSource, readBlank],
   );
   const visiblePage = visibleTabs.find(isPage);
+  const selectedPage = visiblePage && groups(layout)[location(layout, visiblePage)].active;
   useLayoutEffect(() => {
-    if (visiblePage && visiblePage !== "browser") browser.select(visiblePage.slice(5));
-  }, [visiblePage]);
+    if (selectedPage && selectedPage !== "browser") browser.select(selectedPage.slice(5));
+  }, [selectedPage]);
 
   function labelFor(id: string) {
     if (id === "browser") return "New page";
@@ -402,15 +410,18 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
   );
   const hide = useCallback(
     (id: string) => {
+      // While the tab list catches up, dismiss the selection that owns this pane.
+      const target = id === visiblePage ? selectedPage : id;
+      if (!target) return;
       cancel();
       setLayouts((all) => {
         const layout = all[selected] ?? empty;
-        const dock = location(layout, id);
-        if (groups(layout)[dock].active !== id) return all;
+        const dock = location(layout, target);
+        if (groups(layout)[dock].active !== target) return all;
         return { ...all, [selected]: compact ? openTab(layout) : dismissGroup(layout, dock) };
       });
     },
-    [cancel, selected, compact],
+    [cancel, selected, compact, visiblePage, selectedPage],
   );
   function dismiss(dock: Dock = front) {
     returnFocus.current = selected;

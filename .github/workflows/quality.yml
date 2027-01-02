@@ -8,8 +8,7 @@ on:
     branches: [main]
   push:
     branches: [main]
-  schedule:
-    - cron: "17 2 * * *"
+  workflow_call:
   release:
     types: [published]
   workflow_dispatch:
@@ -487,17 +486,3 @@ jobs:
             (needs.plan.outputs.mutations != '[]' && needs['mutation-cases'].result == 'success')) &&
             (needs.mutations.result == 'skipped' || needs.mutations.result == 'success') }}
         run: test "$READY" = true
-
-  nightly:
-    needs: [verify, coverage, mutations]
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-      vars.PAUSE_NIGHTLY != 'true'
-    permissions:
-      contents: write
-    uses: ./.github/workflows/nightly.yml
-    with:
-      publish: true
-    secrets:
-      TUKI_UPDATE_SIGNING_KEY: ${{ secrets.TUKI_UPDATE_SIGNING_KEY }}

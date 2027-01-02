@@ -40,8 +40,7 @@ function published(gh: Gh) {
     .sort((a, b) => b.published_at.localeCompare(a.published_at));
 }
 
-export function shouldPublish(requested: boolean, sha: string, gh: Gh, cwd = process.cwd()) {
-  if (!requested) return false;
+export function shouldPublish(sha: string, gh: Gh, cwd = process.cwd()) {
   const releases = published(gh);
   if (releases.some((r) => r.target_commitish === sha)) return false;
   const latest = releases[0];
@@ -215,8 +214,7 @@ export function publish(
 }
 
 if (import.meta.main) {
-  const { SHA, VERSION, GITHUB_OUTPUT, PUBLISH, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT } =
-    process.env;
+  const { SHA, VERSION, GITHUB_OUTPUT, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT } = process.env;
   const signingKey = process.env.TUKI_UPDATE_SIGNING_KEY;
   delete process.env.TUKI_UPDATE_SIGNING_KEY;
   const action = process.argv[2];
@@ -235,7 +233,7 @@ if (import.meta.main) {
     const manifest = readFileSync("apps/desktop/package.json", "utf8");
     const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
     const version = plan(JSON.parse(manifest).version, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT, date);
-    const release = shouldPublish(PUBLISH === "true", SHA, gh);
+    const release = shouldPublish(SHA, gh);
     console.log("Nightly", version, SHA, { publish: release });
     appendFileSync(GITHUB_OUTPUT, "version=" + version + "\npublish=" + release + "\n");
   } else if (action === "assets") {

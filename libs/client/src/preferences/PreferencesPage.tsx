@@ -113,7 +113,121 @@ const icons = {
   lab: FlaskConical,
 };
 
-type Destination = { page: SettingsPage; label: string; target?: string; terms?: string };
+type Destination = { page: SettingsPage; target?: string };
+
+function setting(page: SettingsPage, target: string | undefined, label: string, terms: string) {
+  return { page, target, label, text: [settingsPages[page], label, terms].join(" ").toLowerCase() };
+}
+
+const settingsIndex = [
+  setting(
+    "shortcuts",
+    undefined,
+    "Keyboard shortcuts",
+    "bindings hotkeys keys ctrl / change reset shortcuts",
+  ),
+  setting("general", "theme", "Theme", "appearance tuki dark light system"),
+  setting("general", "zoom", "App zoom", "appearance scale size actual reset this device"),
+  setting("general", "size", "Chat font size", "appearance preview"),
+  setting(
+    "general",
+    "streaming",
+    "Streaming mode",
+    "chat agent responses tokens paragraphs messages this device",
+  ),
+  setting("general", "links", "Open web links in", "external sidebar browser"),
+  setting(
+    "general",
+    "announcements",
+    "Screen reader",
+    "announcements status only messages everything thread window title",
+  ),
+  setting(
+    "general",
+    "alerts",
+    "Notifications",
+    "send alerts off needs attention finished turns approvals questions failures include side chats sound waiting thread badge lock screen privacy notification details private project name title this device",
+  ),
+  setting(
+    "chat",
+    "send",
+    "Send message",
+    "composer keyboard shortcut shift ctrl + enter cmd command",
+  ),
+  setting("chat", "delivery", "While the agent works", "composer queue steer follow-up shortcut"),
+  setting("chat", "suggest", "Suggest next prompt", "composer suggestions model tab"),
+  setting(
+    "chat",
+    "gitSuggestions",
+    "Suggest commit and pull request text",
+    "git github pr suggestions model staged changes",
+  ),
+  setting(
+    "threads",
+    "settlement",
+    "Settle threads automatically",
+    "automatic settlement idle days pull request merges merged closes closed",
+  ),
+  setting("threads", "threads", "Resume interrupted threads", "automatically restart"),
+  setting(
+    "chat",
+    "dictation",
+    "Dictation",
+    "voice microphone speech spoken language recognizer model download vocabulary tidy",
+  ),
+  setting("projects", "display", "Project name and icon", "display rename reopen removed projects"),
+  setting(
+    "threads",
+    "model",
+    "Default model",
+    "apply to override inherit project new threads folder worktree agent account provider server",
+  ),
+  setting(
+    "providers",
+    "accounts",
+    "Your agents",
+    "accounts sign in login update enable disable manage",
+  ),
+  setting(
+    "providers",
+    "install",
+    "Add an agent",
+    "install download registry refresh clean up old versions",
+  ),
+  setting("providers", "idle", "Idle agents", "disconnect review"),
+  setting(
+    "permissions",
+    "browser-default",
+    "Browser control · New threads",
+    "agent access default permissions",
+  ),
+  setting(
+    "permissions",
+    "tools-default",
+    "Workspace tools · New threads",
+    "agent access default permissions",
+  ),
+  setting("permissions", "messages", "Agent messages", "automatic on request"),
+  setting("sharing", undefined, "Context Unifier", "skills instructions memories sync"),
+  setting(
+    "devices",
+    "phones",
+    "Paired clients",
+    "web browser localhost phone access connected devices pair a phone paired devices revoke refresh copy private link",
+  ),
+  setting("devices", "hosts", "Linked hosts", "link computer private access share revoke refresh"),
+  setting("backups", "backup", "Backup and restore", "export import daily schedule"),
+  setting("backups", "reset", "Restore defaults", "reset shared settings"),
+  setting(
+    "updates",
+    undefined,
+    "App updates",
+    "nightly version release notes download automatically",
+  ),
+  ...labFeatures.map((f) =>
+    setting("lab", f.setting, f.title, "experimental " + f.description + " " + f.details),
+  ),
+];
 
 export function PreferencesPage({
   page,
@@ -155,10 +269,10 @@ export function PreferencesPage({
   const active = page === "settings" || page === "usage" ? "general" : page;
   const words = query.trim().toLowerCase();
   const tokens = words.split(/\s+/);
-  function select(item: Destination) {
+  function select({ page: next, target }: Destination) {
     setQuery("");
-    setDestination(item);
-    if (item.page !== page) onPage(item.page);
+    setDestination({ page: next, target });
+    if (next !== page) onPage(next);
   }
   useEffect(() => {
     if (page === "usage") return;
@@ -196,181 +310,18 @@ export function PreferencesPage({
     return () => window.removeEventListener("keydown", close);
   }, [onClose, page, query, modal]);
   if (page === "usage") return <UsageHistory onClose={onClose} onChat={onChat} />;
-  const entries: Destination[] = [
-    {
-      page: "shortcuts",
-      label: "Keyboard shortcuts",
-      terms: "bindings hotkeys keys ctrl / change reset shortcuts",
-    },
-    {
-      page: "general",
-      label: "Theme",
-      target: "theme",
-      terms: "appearance tuki dark light system " + Object.keys(themes).join(" "),
-    },
-    ...(platform?.zoom
-      ? [
-          {
-            page: "general" as const,
-            label: "App zoom",
-            target: "zoom",
-            terms: "appearance scale size actual reset this device",
-          },
-        ]
-      : []),
-    { page: "general", label: "Chat font size", target: "size", terms: "appearance preview" },
-    {
-      page: "general",
-      label: "Streaming mode",
-      target: "streaming",
-      terms: "chat agent responses tokens paragraphs messages this device",
-    },
-    {
-      page: "general",
-      label: "Open web links in",
-      target: "links",
-      terms: "external sidebar browser",
-    },
-    {
-      page: "general",
-      label: "Screen reader",
-      target: "announcements",
-      terms: "announcements status only messages everything thread window title",
-    },
-    {
-      page: "general",
-      label: "Notifications",
-      target: "alerts",
-      terms:
-        "send alerts off needs attention finished turns approvals questions failures include side chats sound waiting thread badge lock screen privacy notification details private project name title this device",
-    },
-    {
-      page: "chat",
-      label: "Send message",
-      target: "send",
-      terms: "composer keyboard shortcut shift ctrl + enter cmd command",
-    },
-    {
-      page: "chat",
-      label: "While the agent works",
-      target: "delivery",
-      terms: "composer queue steer follow-up shortcut",
-    },
-    {
-      page: "chat",
-      label: "Suggest next prompt",
-      target: "suggest",
-      terms: "composer suggestions model tab",
-    },
-    {
-      page: "chat",
-      label: "Suggest commit and pull request text",
-      target: "gitSuggestions",
-      terms: "git github pr suggestions model staged changes",
-    },
-    {
-      page: "threads",
-      label: "Settle threads automatically",
-      target: "settlement",
-      terms: "automatic settlement idle days pull request merges merged closes closed",
-    },
-    {
-      page: "threads",
-      label: "Resume interrupted threads",
-      target: "threads",
-      terms: "automatically restart",
-    },
-    {
-      page: "chat",
-      label: "Dictation",
-      target: "dictation",
-      terms: "voice microphone speech spoken language recognizer model download vocabulary tidy",
-    },
-    {
-      page: "projects",
-      label: "Project name and icon",
-      target: "display",
-      terms: "display rename reopen removed projects",
-    },
-    {
-      page: "threads",
-      label: "Default model",
-      target: "model",
-      terms:
-        "apply to override inherit project new threads folder worktree agent account provider server",
-    },
-    {
-      page: "providers",
-      label: "Your agents",
-      target: "accounts",
-      terms: "accounts sign in login update enable disable manage",
-    },
-    {
-      page: "providers",
-      label: "Add an agent",
-      target: "install",
-      terms: "install download registry refresh clean up old versions",
-    },
-    { page: "providers", label: "Idle agents", target: "idle", terms: "disconnect review" },
-    ...[
-      ["Browser control", "browser"],
-      ["Workspace tools", "tools"],
-    ].map(([label, id]) => ({
-      page: "permissions" as const,
-      label: label + " · New threads",
-      target: id + "-default",
-      terms: "agent access default permissions",
-    })),
-    {
-      page: "permissions",
-      label: "Agent messages",
-      target: "messages",
-      terms: "automatic on request",
-    },
-    { page: "sharing", label: "Context Unifier", terms: "skills instructions memories sync" },
-    {
-      page: "devices",
-      label: "Paired clients",
-      target: "phones",
-      terms:
-        "web browser localhost phone access connected devices pair a phone paired devices revoke refresh copy private link",
-    },
-    {
-      page: "devices",
-      label: "Linked hosts",
-      target: "hosts",
-      terms: "link computer private access share revoke refresh",
-    },
-    {
-      page: "backups",
-      label: "Backup and restore",
-      target: "backup",
-      terms: "export import daily schedule",
-    },
-    { page: "backups", label: "Restore defaults", target: "reset", terms: "reset shared settings" },
-    {
-      page: "updates",
-      label: "App updates",
-      terms: "nightly version release notes download automatically",
-    },
-    ...labFeatures.map((f) => ({
-      page: "lab" as const,
-      label: f.title,
-      target: f.setting,
-      terms: "experimental " + f.description + " " + f.details,
-    })),
-  ];
   const results = words
-    ? entries.filter(({ page, label, target, terms }) => {
+    ? settingsIndex.filter(({ page, target, text }) => {
         if (
           !available(page) ||
+          (target === "zoom" && !platform?.zoom) ||
           (target === "install" && platform?.agents?.canInstall === false) ||
           (target === "phones" && !phones) ||
           (target === "hosts" && !hosts) ||
           (target === "links" && platform && !platform.capabilities.openLinks)
         )
           return false;
-        const text = [settingsPages[page], label, terms].join(" ").toLowerCase();
+        if (target === "theme") text += " " + Object.keys(themes).join(" ").toLowerCase();
         return tokens.every((word) => text.includes(word));
       })
     : [];
@@ -425,7 +376,7 @@ export function PreferencesPage({
                   aria-label={settingsPages[id]}
                   aria-description={warning ? "Unresolved warning" : undefined}
                   aria-current={!words && id === active ? "page" : undefined}
-                  onClick={() => select({ page: id, label: settingsPages[id] })}
+                  onClick={() => select({ page: id })}
                 >
                   {warning ? <TriangleAlert aria-hidden className="settings-warning" /> : <Icon />}
                   {settingsPages[id]}
