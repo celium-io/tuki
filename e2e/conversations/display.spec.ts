@@ -20,6 +20,8 @@ test("command, patch and plan approvals retain the action and the result", async
     server.onMessage((frame) => socket.send(frame));
   });
   const desktop = await workspace.open(`${import.meta.dirname}/../fixtures/display.ts`);
+  const progress = "I’ll review the results before updating the guide.";
+  const unfinished = "The next step is";
   await web.setViewportSize({ width: 390, height: 750 });
   const input = desktop.getByRole("textbox", { name: "Message", exact: true });
   await input.fill("Review changes");
@@ -43,6 +45,7 @@ test("command, patch and plan approvals retain the action and the result", async
     await expect(viewer.getByRole("button", { name: "Ran 2 commands" })).toBeVisible();
     await expect(viewer.getByRole("img", { name: "Exit code 0 · Tool in progress" })).toBeVisible();
     await expect(viewer.getByText("Run check", { exact: true })).toHaveCount(0);
+    await expect(viewer.getByText(progress)).toHaveCount(0);
   }
   for (const viewport of [
     { width: 320, height: 800 },
@@ -70,9 +73,7 @@ test("command, patch and plan approvals retain the action and the result", async
     await expect(group.locator("svg.danger")).toBeVisible();
     await expect(viewer.locator(".command-group")).toHaveCount(1);
     await expect(viewer.getByText("echo Hello", { exact: true })).toHaveCount(0);
-    await expect(
-      viewer.getByText("I’ll review the results before updating the guide."),
-    ).toBeVisible();
+    await expect(viewer.getByText(progress, { exact: true })).toBeVisible();
     await group.click();
     await expect(viewer.locator(".group-member .tool-title")).toHaveText([
       "echo river",
@@ -88,6 +89,7 @@ test("command, patch and plan approvals retain the action and the result", async
   for (const viewer of [desktop, web]) {
     await expect(viewer.getByRole("heading", { name: "Next steps" })).toBeVisible();
     await checkCommands(viewer);
+    await expect(viewer.getByText(unfinished)).toHaveCount(0);
     await viewer.getByText("Update guide", { exact: true }).click();
     await expect(viewer.getByRole("region", { name: "Changes", exact: true })).toContainText(
       "-old",
@@ -137,6 +139,7 @@ test("command, patch and plan approvals retain the action and the result", async
   await card.getByRole("button", { name: "Allow once" }).click();
   for (const viewer of [desktop, web]) {
     await expect(viewer.getByText("Stopped", { exact: true })).toBeVisible();
+    await expect(viewer.locator(".message.agent p")).toHaveText([progress, unfinished]);
     await expect(viewer.getByText("Plan declined", { exact: true })).toBeVisible();
     await expect(viewer.getByRole("heading", { name: "Next steps" })).toBeVisible();
     await expect(viewer.getByText("Internal rejection details")).not.toBeVisible();
@@ -144,6 +147,7 @@ test("command, patch and plan approvals retain the action and the result", async
   }
   await web.reload();
   await checkCommands(web);
+  await expect(web.locator(".message.agent p")).toHaveText([progress, unfinished]);
   await expect(web.getByText("Plan declined", { exact: true })).toBeVisible();
   await expect(web.getByRole("heading", { name: "Next steps" })).toBeVisible();
   await expect(web.getByRole("button", { name: "No, keep planning" })).toHaveCount(0);

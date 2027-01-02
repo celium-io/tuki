@@ -1081,7 +1081,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       // This adapter reads session/cancel only after its browser request returns.
       await delay(300);
-      say("Waiting for the page");
+      say("Waiting for the page\n\n");
       const result = await waiting;
       if (result.isError && toolText(result).includes("stopped")) interruptedTab = tabId;
       pending = id;
