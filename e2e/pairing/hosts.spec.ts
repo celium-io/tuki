@@ -552,9 +552,12 @@ test("an offline host keeps its own review comments available for recovery", asy
         updated: Date.now(),
       },
     );
-    await desktop.locator(".thread-name").filter({ hasText: "Local work" }).click();
+    const localThread = desktop.locator(".thread-name").filter({ hasText: "Local work" });
+    await localThread.click();
+    await expect(localThread).toHaveAttribute("aria-current", "page");
     const local = desktop.getByRole("textbox", { name: "Message", exact: true });
     await local.fill("publish checklist");
+    await expect(button(desktop, "Send message")).toBeEnabled();
     await local.press("Enter");
     const comment = async (text: string) => {
       await button(desktop, "Comment on step 2").click();
