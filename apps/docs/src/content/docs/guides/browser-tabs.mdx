@@ -1,0 +1,36 @@
+---
+title: "Browser tabs and history"
+description: "Open a page beside your chat, reopen a closed tab after a restart or clear local history."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+Press **Ctrl+T**, choose **+ → New browser page** or follow a chat or [terminal](/guides/terminal) link. Enter `3000` for `http://localhost:3000/`. Type `example` and press **Ctrl+Enter** for `https://www.example.com/`.
+
+**Connected viewers share pages.** Paired phones can’t open Browser. [Bookmarks](/guides/bookmarks) are personal.
+
+## Search from the address bar
+
+Type a phrase and press **Enter** to search DuckDuckGo. Start with `?` to search a single word, such as `?basil`. A single name without `?` still opens a site on your network. Search results open in a shared browser tab.
+
+Tuki checks recent addresses locally as you type. Use the arrow keys and **Enter** to open a match. **Escape** dismisses suggestions and keeps your text.
+
+## Manage tabs
+
+Pages share a tab strip with side chats and tools. Drag to reorder or scroll to find a tab. Use **Tab actions** to select a title or move a tab to the right or bottom panel. Each window can show one page beside a chat or tool.
+
+Middle-click a tab, hover and click **×** or choose **Tab actions (…) → Close tab** to close it for everyone. **Close panel** hides it in your window only.
+
+## Reopen a closed page
+
+Choose **History → Reopen closed tab** or press **Ctrl+Shift+T** (**⌘⇧T** on Mac) in the desktop app, even after restarting. To open a specific page, select its address in **History**.
+
+<GuideShot src="/images/browser-history.png" width={603} height={135} alt="History shows Reopen closed tab, Clear browsing history and recently visited addresses." caption="Select the clock beside the address bar to open History." />
+
+Reopening loads the address in a new shared tab. Unsaved forms and the old Back list are gone. Tuki skips sensitive addresses and drops query strings and fragments, so you may lose filters or your scroll position.
+
+## Clear browsing history
+
+Each viewer keeps up to 500 distinct addresses and 20 closed pages locally for 30 days. Agent pages, popups and offline previews stay out.
+
+Choose **History → Clear browsing history** to remove both lists. Open pages, bookmarks and website sign-ins stay in place.
