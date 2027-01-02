@@ -214,8 +214,11 @@ test("an unstaged commit message can be recovered after another viewer deletes i
 test("HTML source survives preview, Files and a second browser tab", async ({ workspace }) => {
   writeFileSync(join(workspace.dir, "index.html"), "<h1>Original</h1>");
   const p = await workspace.open(peer);
-  const newTab = p.getByRole("button", { name: /^New browser tab/ });
-  const click = (name: string) => (name === "New tab" ? newTab : button(p, name)).click();
+  const click = async (name: string) => {
+    if (name !== "New tab") return button(p, name).click();
+    await button(p, "Add tab").click();
+    await p.getByRole("menuitem", { name: /New browser page/ }).click();
+  };
   await click("Files");
   await p.getByTitle("index.html", { exact: true }).click();
   await click("Open HTML");
@@ -229,7 +232,7 @@ test("HTML source survives preview, Files and a second browser tab", async ({ wo
     if (action.startsWith("New")) {
       await p.getByLabel("Browser address").waitFor();
       await p
-        .locator(".bp-tab")
+        .locator(".panel-tab[data-page]")
         .filter({ hasText: /index|Original|preview/i })
         .first()
         .click();

@@ -52,7 +52,7 @@ test("Mac labels name keys that work in the app and in a browser", async ({ work
     await expect(tab("Files")).toBeVisible();
     await viewer.getByRole("button", { name: "Add tab" }).click();
     const menu = viewer.getByRole("menu");
-    await expect(menu.locator("kbd")).toHaveText([newChat, "⇧⌘E", "⇧⌘G", "⇧⌘B", "⌃`"]);
+    await expect(menu.locator("kbd")).toHaveText([newChat, "⇧⌘E", "⇧⌘G", newTab, "⌃`"]);
     // The usual label font draws ⌃ and ` only a few pixels wide.
     await expect(menu.locator("kbd").last()).toHaveCSS("font-size", "12px");
     await expect(menu.locator("kbd span")).toHaveText("`");
@@ -70,7 +70,7 @@ test("Mac labels name keys that work in the app and in a browser", async ({ work
     await keys.press("Escape");
 
     await keys.press(control + "+t");
-    await expect(tab("Browser")).toBeVisible();
+    await expect(tab("New page")).toBeVisible();
     await keys.press(control + "+Shift+N");
     await expect(tab("Side chat")).toBeVisible();
     await keys.press("Control+Backquote");

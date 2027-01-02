@@ -532,7 +532,7 @@ test("clicking a tool in another panel keeps the last chat as the phrase target"
   await expect(sent(page, sentence)).toHaveCount(0);
 });
 
-test("middle-clicking a background tab keeps shortcuts with the focused chat", async ({
+test("closing a background tab keeps shortcuts with the focused chat", async ({
   workspace,
   page,
 }) => {
@@ -540,6 +540,8 @@ test("middle-clicking a background tab keeps shortcuts with the focused chat", a
   await enable(page);
   await pin(page, sentence, undefined, "2");
   await button(page, "Files").click();
+  await page.keyboard.press("Control+t");
+  await expect(page.getByLabel("Browser address")).toBeFocused();
   await button(page, "Add tab").click();
   await page.getByRole("menuitem", { name: "New side chat" }).click();
   const side = page.getByRole("textbox", { name: "Side message" });
@@ -548,6 +550,10 @@ test("middle-clicking a background tab keeps shortcuts with the focused chat", a
   const files = page.getByRole("tab", { name: "Files", exact: true });
   await files.click({ button: "middle" });
   await expect(files).toHaveCount(0);
+  await expect(message(page)).toBeFocused();
+  const browserPage = page.locator(".panel-tab[data-page]");
+  await button(page, "Close New page tab").click();
+  await expect(browserPage).toHaveCount(0);
   await expect(message(page)).toBeFocused();
   await page.keyboard.press("Alt+2");
   await expect(message(page)).toHaveValue("Main " + sentence);

@@ -67,10 +67,16 @@ test("active tabs stay inside the strip when the panel narrows", async ({ worksp
       )
       .toBe(true);
   await page.keyboard.press("Control+Shift+g");
-  for (const label of ["Files", "Terminal", "Browser", "Thread details", "New side chat"]) {
+  for (const label of [
+    "Files",
+    "Terminal",
+    "New browser page",
+    "Thread details",
+    "New side chat",
+  ]) {
     await page.getByRole("button", { name: "Add tab", exact: true }).click();
     const item = page.getByRole("menuitem", { name: new RegExp("^" + label) });
-    if (label === "Browser") {
+    if (label === "New browser page") {
       await expect(page.getByText("Opening terminal…")).toBeVisible();
       await item.hover();
       await expect(item).toBeFocused();
@@ -82,7 +88,12 @@ test("active tabs stay inside the strip when the panel narrows", async ({ worksp
     await expect(
       page.getByRole("tab", {
         selected: true,
-        name: label === "New side chat" ? "Side chat" : label,
+        name:
+          label === "New side chat"
+            ? "Side chat"
+            : label === "New browser page"
+              ? "New page"
+              : label,
       }),
     ).toBeVisible();
     await insideStrip();

@@ -24,7 +24,7 @@ for (const client of ["desktop", "web"]) {
       await button("Files").click();
       await p.getByTitle("Fern.html", { exact: true }).click();
       await previewFile(p);
-      await expect(p.locator(".bp-select")).toHaveText("Fern.html");
+      await expect(p.locator(".panel-tab[data-page]")).toHaveText("Fern.html");
       await p.getByRole("tab", { name: "Files" }).click();
       await button("Browse files").click();
       await p.getByTitle("Rose.html", { exact: true }).click();
@@ -34,7 +34,7 @@ for (const client of ["desktop", "web"]) {
       await expect(fern).toHaveCount(0);
       await expect(rose).toHaveAttribute("aria-pressed", "true");
       await previewFile(p);
-      const pages = p.locator(".bp-select");
+      const pages = p.locator(".panel-tab[data-page]");
       await expect(pages).toHaveCount(2);
       await button("HTML source").click();
       const source = p.getByRole("textbox", { name: "HTML source" });
@@ -50,7 +50,7 @@ for (const client of ["desktop", "web"]) {
       await pages.click({ button: "middle" });
       await button("Discard changes").click();
       await expect(pages).toHaveCount(0);
-      await button("Files").click();
+      await expect(p.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
       await rose.click({ button: "middle" });
       await expect(rose).toHaveCount(0);
       await expect(p.getByTitle("Rose.html", { exact: true })).toBeVisible();
@@ -74,7 +74,7 @@ for (const client of ["desktop", "web"]) {
       await click("Files");
       await p.getByTitle(file, { exact: true }).click();
       await previewFile(p);
-      const tabs = p.locator(".bp-tab");
+      const tabs = p.locator(".panel-tab[data-page]");
       await expect(tabs).toHaveCount(1);
       await click("Files");
       await previewFile(p);
@@ -87,7 +87,7 @@ for (const client of ["desktop", "web"]) {
         await previewFile(p);
         await expect(tabs).toHaveCount(i);
       }
-      const active = tabs.locator('[aria-current="page"]');
+      const active = p.locator(".panel-tab[data-page][aria-selected=true]");
       await expect(active).toHaveAccessibleName(/5/);
       await click("Save before");
       await expect(p.getByRole("button", { name: "Compare with current" })).toBeEnabled();
@@ -95,9 +95,9 @@ for (const client of ["desktop", "web"]) {
         await p.setViewportSize({ width, height: 800 });
         await expect
           .poll(() =>
-            p.locator(".bp-tab[data-active=true]").evaluate((el) => {
+            p.locator(".panel-tab[data-page][aria-selected=true]").evaluate((el) => {
               const tab = el.getBoundingClientRect(),
-                strip = el.parentElement!.getBoundingClientRect();
+                strip = el.closest(".panel-tabs")!.getBoundingClientRect();
               return tab.left >= strip.left - 1 && tab.right <= strip.right + 1;
             }),
           )
@@ -106,9 +106,9 @@ for (const client of ["desktop", "web"]) {
       writeFileSync(path, html);
       await click("Files");
       await previewFile(p);
-      await expect(tabs.first().locator(".bp-select")).toHaveAttribute("aria-current", "page");
+      await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
       await expect(tabs).toHaveCount(5);
-      await tabs.last().locator(".bp-select").click();
+      await tabs.last().click();
       await click("HTML source");
       await expect(p.getByRole("textbox", { name: "HTML source" })).toHaveValue(
         html + "<p>Edition 5</p>",
@@ -162,14 +162,13 @@ for (const client of ["desktop", "web"]) {
       } else {
         await page.reload();
       }
-      await expect(restored.getByRole("tab", { name: "Browser" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
-      await expect(restored.locator(".bp-tabs")).toBeVisible();
+      await expect(
+        restored.getByRole("tab", { name: client === "desktop" ? "New page" : /spring.html/ }),
+      ).toHaveAttribute("aria-selected", "true");
+      await expect(restored.locator(".tuki-browser")).toBeVisible();
       if (client === "desktop") {
         await expect(restored.getByRole("tab", { name: "Terminal" })).toHaveCount(0);
-        await expect(restored.locator(".bp-tab")).toHaveCount(0);
+        await expect(restored.locator(".panel-tab[data-page]")).toHaveCount(0);
         await restored.getByRole("button", { name: "Review spring.html in Files" }).click();
       } else {
         await expect(restored.getByRole("button", { name: "Save before" })).toBeEnabled();
@@ -184,12 +183,19 @@ for (const client of ["desktop", "web"]) {
         .toBeCloseTo(1700, 0);
       await expect(restored.getByLabel("File contents", { exact: true })).toContainText("Flower");
       await previewFile(restored);
-      await expect(restored.locator(".bp-tab")).toHaveCount(client === "desktop" ? 1 : 2);
+      await expect(restored.locator(".panel-tab[data-page]")).toHaveCount(
+        client === "desktop" ? 1 : 2,
+      );
       await restored.getByRole("button", { name: "Save before" }).click();
       await expect(restored.getByRole("button", { name: "Compare with current" })).toBeEnabled();
-      await restored.getByRole("button", { name: "Close Browser tab", exact: true }).click();
-      await expect(restored.getByRole("tab", { name: "Browser" })).toHaveCount(0);
-      await restored.getByRole("button", { name: "Browser", exact: true }).click();
+      await restored
+        .getByRole("button", { name: /Close .*spring.html tab/ })
+        .last()
+        .click();
+      await expect(restored.locator(".panel-tab[data-page]")).toHaveCount(
+        client === "desktop" ? 0 : 1,
+      );
+      if (client === "desktop") await previewFile(restored);
       await expect(restored.getByRole("button", { name: "Save before" })).toBeEnabled();
     },
   );
@@ -211,13 +217,13 @@ test("desktop keeps the current conversation when limiting saved layouts", async
   await desktop.reload();
   await expect(desktop.locator(".ws-panel")).toBeVisible();
   await desktop.getByRole("button", { name: "Browser", exact: true }).click();
-  await expect(desktop.locator(".bp-tabs")).toBeVisible();
+  await expect(desktop.locator(".tuki-browser")).toBeVisible();
   const layouts = await desktop.evaluate(() => JSON.parse(localStorage.getItem("panelTabs")!));
   expect(Object.keys(layouts)).toHaveLength(100);
   expect(layouts[selected]?.active).toBe("browser");
   await workspace.close();
   const restored = await workspace.open(peer);
-  await expect(restored.locator(".bp-tabs")).toBeVisible();
+  await expect(restored.locator(".tuki-browser")).toBeVisible();
 });
 
 test("a reload keeps the Terminal tab inactive until it is requested", async ({

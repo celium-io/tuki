@@ -142,7 +142,7 @@ test("settings search and recent commands are local to each viewer", async ({
   await web.keyboard.press("Control+k");
   await web.getByRole("combobox").fill("Toggle browser");
   await web.getByRole("option", { name: /Toggle browser/ }).click();
-  await expect(web.getByLabel("Browser tabs")).toBeVisible();
+  await expect(web.locator(".tuki-browser")).toBeVisible();
   for (const [page, name] of [
     [web, "Toggle browser"],
     [desktop, "Settings"],

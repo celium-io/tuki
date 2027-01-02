@@ -59,7 +59,9 @@ function ReopenBrowser() {
   const [open, setOpen] = useState(true);
   return open ? (
     <>
-      {!browser.state && <button onClick={() => setOpen(false)}>Close while connecting</button>}
+      <button onClick={() => setOpen(false)}>
+        {browser.state ? "Close panel" : "Close while connecting"}
+      </button>
       <BrowserPanel onCapture={noop} onClose={() => setOpen(false)} />
     </>
   ) : (
@@ -99,7 +101,7 @@ export const StreamedBrowser = meta.story({
     await expect(canvas.getByRole("button", { name: "Go forward" })).toBeDisabled();
     const stops = stopWatch.mock.calls.length;
     const removals = unsubscribe.mock.calls.length;
-    await userEvent.click(canvas.getByRole("button", { name: "Hide browser" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Close panel" }));
     await checked(expect(stopWatch).toHaveBeenCalledTimes(stops + 1), {
       stopped: stopWatch.mock.calls.length - stops,
     });

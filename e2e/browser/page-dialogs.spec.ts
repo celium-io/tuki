@@ -92,15 +92,12 @@ for (const mode of ["desktop", "headless"]) {
           await expect(second).toHaveCount(0);
           await visit("/again");
           await expect(dialog).toContainText("Another message");
-          await page
-            .getByLabel("Browser tabs")
-            .getByRole("button", { name: /^Close / })
-            .click();
-          await expect(page.getByLabel("Browser tabs").getByRole("button")).toHaveCount(0);
+          await page.locator(".panel-tab-close button").click();
+          await expect(page.getByRole("tab")).toHaveCount(0);
           await expect(chat(page)).toHaveValue("Keep this draft");
         } else {
           await visit("/edit");
-          await expect(page.getByRole("button", { name: "Workshop", exact: true })).toBeVisible();
+          await expect(page.getByRole("tab", { name: "Workshop", exact: true })).toBeVisible();
           if (page === desktop) {
             await workspace.application.evaluate(({ BrowserWindow, WebContentsView }) => {
               const view = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) =>
@@ -139,12 +136,12 @@ for (const mode of ["desktop", "headless"]) {
           await expect(dialog).toHaveCount(0);
           await expect(page.getByText("Page unavailable")).toHaveCount(0);
           await expect(page.getByLabel("Browser address")).toHaveValue(origin + "/edit");
-          await page.getByRole("button", { name: "Close Workshop", exact: true }).click();
+          await page.getByRole("button", { name: "Close Workshop tab", exact: true }).click();
           await expect(dialog).toContainText("Unsaved changes");
           await answer("Stay");
           await expect(dialog).toHaveCount(0);
           await page
-            .getByRole("button", { name: "Workshop", exact: true })
+            .getByRole("tab", { name: "Workshop", exact: true })
             .click({ button: "middle" });
           await expect(dialog).toContainText("Unsaved changes");
           await answer("Stay");
@@ -153,15 +150,11 @@ for (const mode of ["desktop", "headless"]) {
           await visit("/next");
           await expect(dialog).toContainText("Unsaved changes");
           await answer("Leave");
-          await expect(
-            page.getByRole("button", { name: "Destination", exact: true }),
-          ).toBeVisible();
+          await expect(page.getByRole("tab", { name: "Destination", exact: true })).toBeVisible();
           expect(observed.filter((p) => p === "/edit")).toHaveLength(1);
           expect(observed.filter((p) => p === "/next")).toHaveLength(1);
-          await page.getByRole("button", { name: "Close Destination", exact: true }).click();
-          await expect(page.getByRole("button", { name: "Destination", exact: true })).toHaveCount(
-            0,
-          );
+          await page.getByRole("button", { name: "Close Destination tab", exact: true }).click();
+          await expect(page.getByRole("tab", { name: "Destination", exact: true })).toHaveCount(0);
         }
       } finally {
         site.close();

@@ -43,8 +43,14 @@
   height: 2px;
   background: var(--accent);
 }
-.panel-tab:hover {
-  background: var(--surface);
+.panel-head .panel-tab:hover {
+  background: transparent;
+}
+.panel-tab:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.panel-tab-close .icon:hover {
+  background: var(--hover);
 }
 .panel-tab-close {
   grid-row: 1;

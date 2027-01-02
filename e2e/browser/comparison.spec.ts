@@ -38,7 +38,9 @@ for (const client of ["desktop", "web"]) {
         const address = page.getByLabel("Browser address");
         await address.fill(url);
         await address.press("Enter");
-        await expect(button(page, "Checkout original")).toBeVisible();
+        await expect(
+          page.getByRole("tab", { name: "Checkout original", exact: true }),
+        ).toBeVisible();
         await expect(other.getByLabel("Browser address")).toHaveCount(0);
         await expect(composer(other)).toBeVisible();
         await button(page, "Save before").click();
@@ -47,7 +49,7 @@ for (const client of ["desktop", "web"]) {
         for (const panel of ["Files", "Changes"]) {
           await button(page, panel).click();
           await expect(page.locator(".ws-panel")).toBeVisible();
-          await button(page, "Browser").click();
+          await page.getByRole("tab", { name: "Checkout original", exact: true }).click();
           await expect(compare).toBeEnabled();
         }
         // A second streamed viewer can take over the shared tab's viewport.
@@ -78,7 +80,7 @@ for (const client of ["desktop", "web"]) {
         }
         await address.fill(url + "other");
         await address.press("Enter");
-        await expect(button(page, "Checkout other")).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Checkout other", exact: true })).toBeVisible();
         await expect(address).toHaveValue(url + "other");
         await compare.click();
         await expect(page.locator(".bp-error")).toContainText("scroll position");
@@ -86,7 +88,9 @@ for (const client of ["desktop", "web"]) {
         changed = true;
         await address.fill(url);
         await address.press("Enter");
-        await expect(button(page, "Checkout updated")).toBeVisible();
+        await expect(
+          page.getByRole("tab", { name: "Checkout updated", exact: true }),
+        ).toBeVisible();
         await compare.click();
         const attach = button(page, "Attach both");
         await expect(attach).toBeEnabled();

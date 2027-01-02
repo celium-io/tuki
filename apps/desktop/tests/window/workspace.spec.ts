@@ -35,8 +35,8 @@ test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
   await button("Paste HTML").click();
   await page.getByRole("textbox", { name: "HTML source" }).fill("<h1>Browser smoke test</h1>");
   await button("Render in new tab").click();
-  await expect(page.locator(".bp-tab")).toHaveCount(3);
-  await button("Hide browser").click();
+  await expect(page.locator(".panel-tab[data-page]")).toHaveCount(3);
+  await button("Close panel").click();
   await button("Changes").click();
   await expect(
     page.getByLabel("Git changes").getByText("index.html", { exact: true }),
@@ -61,7 +61,7 @@ test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
   await page.keyboard.press("Escape");
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(790, 580));
   await page.keyboard.press("Control+Shift+b");
-  await expect(page.getByLabel("Browser tabs")).toBeVisible();
+  await expect(page.locator(".tuki-browser")).toBeVisible();
   await expect(prompt()).toBeVisible();
 });
 
