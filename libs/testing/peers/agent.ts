@@ -635,6 +635,30 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
+    if (text === "Choose a trail") {
+      pending = id;
+      send({
+        id: "trail",
+        method: "elicitation/create",
+        params: {
+          sessionId,
+          mode: "form",
+          message: "Which trail?",
+          requestedSchema: {
+            type: "object",
+            properties: { trail: { type: "string", minLength: 2 } },
+            required: ["trail"],
+          },
+        },
+      });
+      continue;
+    }
+    if (text === "Check the path") {
+      say("Looking at the map");
+      while (existsSync(join(cwd, ".hold-map"))) await delay(20);
+      reply(id, { stopReason: "end_turn" });
+      continue;
+    }
     if (text === "questions" || text === "request form") {
       pending = id;
       send({
@@ -1272,6 +1296,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   if ((id === "ask" || id === "read-project-file") && result?.outcome?.outcome === "cancelled") {
     say("Permission cancelled");
+    reply(pending, { stopReason: "end_turn" });
+  }
+  if (id === "trail" && result) {
+    traceSide({ answer: result });
+    say("Route recorded");
     reply(pending, { stopReason: "end_turn" });
   }
   if (id === "form" && result) {

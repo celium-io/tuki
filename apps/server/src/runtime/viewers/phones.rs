@@ -566,6 +566,7 @@ pub(in crate::runtime) fn allowed(
                 | SelectMessage { .. }
                 | SetDraft { .. }
                 | CancelUpload { .. }
+                | QuickReply { .. }
                 | SetUnread { .. },
             ..
         } => true,

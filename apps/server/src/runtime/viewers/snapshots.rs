@@ -75,6 +75,7 @@ struct SummaryRevision {
     busy: bool,
     waiting: bool,
     request: Option<String>,
+    reply_state: (u64, u64, u64, bool, usize),
     reply: Option<Arc<str>>,
     background: bool,
     transient: bool,
@@ -456,6 +457,13 @@ impl Hub {
                 });
             let request = thread.chat.permissions.first();
             let revision = SummaryRevision {
+                reply_state: (
+                    thread.instance,
+                    thread.generation,
+                    thread.turn,
+                    thread.chat.paused,
+                    thread.chat.permissions.len(),
+                ),
                 request: request.map(|p| p.alert_id.clone()),
                 reply: thread.row_reply.as_ref().map(|(_, text)| text.clone()),
                 metadata: meta.revision(),
@@ -632,6 +640,14 @@ impl Hub {
             summary["busy"] = json!(busy);
             summary["waiting"] = json!(waiting);
             summary.as_object_mut().unwrap().remove("rowPreview");
+            summary.as_object_mut().unwrap().remove("replyTarget");
+            summary.as_object_mut().unwrap().remove("replyHint");
+            if let Some((target, field)) = thread.row_target() {
+                if let Some(question) = field {
+                    summary["replyHint"] = Value::String(question.hint);
+                }
+                summary["replyTarget"] = Value::String(target);
+            }
             if !revision.transient && meta.fields["archived"] != true {
                 let excerpt = if waiting {
                     request.map(|p| {

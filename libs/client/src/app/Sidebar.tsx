@@ -5,6 +5,7 @@ import {
   type HistoryRow,
 } from "../model/automationHistory";
 import { failed, needsAttention, waitingWorkflows } from "../model/attention";
+import { ReplyRow } from "./ReplyRow";
 import { MarkAllRead, ThreadList, openWorkflowApproval } from "./AttentionList";
 import { FileItems } from "../workspace/FileActions";
 import type { BookmarkMenu } from "./useBookmarks";
@@ -165,7 +166,7 @@ const ThreadItem = memo(function ThreadItem({
           : side
             ? MessagesSquare
             : null;
-  return (
+  const row = (
     <div
       className={side ? "thread-line side-chat-row" : "thread-line"}
       data-menu-open={menu || undefined}
@@ -284,6 +285,7 @@ const ThreadItem = memo(function ThreadItem({
         )}
     </div>
   );
+  return active ? row : <ReplyRow thread={t}>{row}</ReplyRow>;
 });
 
 export type ThreadStart = {

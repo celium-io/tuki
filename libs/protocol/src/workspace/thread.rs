@@ -384,6 +384,12 @@ pub enum ThreadAction {
     Connect,
     Disconnect,
     Stop,
+    // Only a live target issued in the viewer's thread summary can receive this text.
+    QuickReply {
+        target: String,
+        expected_provider: String,
+        text: String,
+    },
     // Sends text beside the shared draft, attachments and staged model.
     SendIndependent {
         #[serde(default, skip_serializing_if = "Option::is_none")]

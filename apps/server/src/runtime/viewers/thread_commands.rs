@@ -68,6 +68,7 @@ impl Hub {
                 | UseCurrentCheckout { .. }
                 | Submit { .. }
                 | SendIndependent { .. }
+                | QuickReply { .. }
                 | SendAttachments { .. }
                 | Steer { .. }
                 | SteerQueued { .. }
@@ -125,6 +126,7 @@ impl Hub {
                 | Steer { .. }
                 | SteerQueued { .. }
                 | SendIndependent { .. }
+                | QuickReply { .. }
         ) && let Some(thread) = d.threads.get(&id)
         {
             agent_tools::validate_provider(&d, &thread.meta.provider)?;
@@ -258,6 +260,31 @@ impl Hub {
         // Keep the draft and queue until someone restores the conversation.
         if t.meta.fields["archived"] == true && needs_agent(&action) {
             return Err("Restore this conversation before continuing.".into());
+        }
+        if let QuickReply {
+            target,
+            expected_provider,
+            text,
+        } = &action
+        {
+            let Some((current, field)) = t.row_target() else {
+                return Err("Open the conversation to review this request.".into());
+            };
+            if &current != target || expected_provider != &t.meta.provider {
+                return Err("The conversation changed. Review it before replying.".into());
+            }
+            if text.trim().is_empty() || text.len() > 32000 {
+                return Err("Write a reply of up to 32,000 bytes.".into());
+            }
+            if let Some(field) = field {
+                let request = field.request_id;
+                t.answer_question(
+                    request,
+                    "accept".into(),
+                    Some(serde_json::to_string(&json!({(field.field):text}))?),
+                )?;
+                return t.save(store).await;
+            }
         }
         let forget = matches!(action, ForgetThreadAction { .. });
         match action {
@@ -758,7 +785,12 @@ impl Hub {
                 t.stop()?;
                 t.meta.fields["githubFollowups"] = serde_json::Value::Null;
             }
-            SendIndependent {
+            QuickReply {
+                target: _,
+                expected_provider,
+                text,
+            }
+            | SendIndependent {
                 expected_provider,
                 text,
                 ..
@@ -1243,6 +1275,7 @@ fn needs_agent(action: &ThreadAction) -> bool {
             | DenyWithNote { .. }
             | Submit { .. }
             | SendIndependent { .. }
+            | QuickReply { .. }
             | Steer { .. }
             | SteerQueued { .. }
             | ClearQueue { .. }

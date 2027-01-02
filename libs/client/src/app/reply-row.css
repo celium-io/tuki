@@ -1,0 +1,64 @@
+.reply-row {
+  min-width: 0;
+}
+.reply-line > :first-child {
+  min-width: 0;
+  flex: 1;
+}
+.reply-line > .thread-line {
+  width: 0;
+}
+.reply-line {
+  display: flex;
+  align-items: center;
+}
+.reply-line > .reply-toggle,
+.row-editor button.icon {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  justify-content: center;
+}
+.reply-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+.row-editor {
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  overflow-wrap: anywhere;
+}
+.row-editor :is(strong, small)[dir],
+.row-editor small[role] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.row-editor textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  font: inherit;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--bg);
+  color: var(--fg);
+}
+.row-editor .row {
+  justify-content: flex-end;
+}
+.row-editor button.soft-btn {
+  width: auto;
+}
+@media (pointer: coarse) {
+  .reply-line > .reply-toggle,
+  .row-editor button.icon {
+    width: 44px;
+    height: 44px;
+  }
+  .row-editor textarea {
+    font-size: 16px;
+  }
+}

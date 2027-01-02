@@ -1,3 +1,4 @@
+import { ReplyRow } from "./ReplyRow";
 import { ScheduleRuns } from "./ScheduleRuns";
 import { runLabel, type ScheduleRow } from "../model/automationHistory";
 import { useStore } from "zustand";
@@ -64,41 +65,42 @@ export function ThreadList({
   const project = useProjectLabel("distinct");
   const selected = useChats((s) => s.selected);
   const threadButton = (t: Thread, run = false) => (
-    <button
-      key={t.id}
-      aria-current={t.id === selected}
-      onClick={() => {
-        // Another viewer can answer the request while the pointer is down.
-        const current = host.chats.getState().threads[t.id];
-        if (!current || (t.waiting && !current.waiting)) return;
-        onOpen?.(t.id);
-        // A previous command can already have changed the server's selection.
-        // Even the row still marked current must supersede that command.
-        void selectThread(t.id);
-      }}
-    >
-      {t.waiting ? (
-        <ShieldQuestion className="needs-review" />
-      ) : t.busy ? (
-        <LoaderCircle className="spin" />
-      ) : (
-        <AgentIcon provider={t.provider} />
-      )}
-      <span>
-        <strong dir="auto" title={t.title}>
-          {t.title}
-        </strong>
-        {t.rowPreview && <small dir="auto">{t.rowPreview}</small>}
-        {run && <small>{runLabel(t)}</small>}
-        <small>
-          <bdi>{project(t.workspace)}</bdi>
-          {t.sideChat && " · Side chat"}
-          {!t.waiting && !t.busy && hasDraft(t) && " · Draft"}
-          {!t.waiting && t.unread && " · Unread"}
-        </small>
-      </span>
-      {!t.waiting && !run && <RelativeTime timestamp={threadUpdated(t)} />}
-    </button>
+    <ReplyRow key={t.id} thread={t}>
+      <button
+        aria-current={t.id === selected}
+        onClick={() => {
+          // Another viewer can answer the request while the pointer is down.
+          const current = host.chats.getState().threads[t.id];
+          if (!current || (t.waiting && !current.waiting)) return;
+          onOpen?.(t.id);
+          // A previous command can already have changed the server's selection.
+          // Even the row still marked current must supersede that command.
+          void selectThread(t.id);
+        }}
+      >
+        {t.waiting ? (
+          <ShieldQuestion className="needs-review" />
+        ) : t.busy ? (
+          <LoaderCircle className="spin" />
+        ) : (
+          <AgentIcon provider={t.provider} />
+        )}
+        <span>
+          <strong dir="auto" title={t.title}>
+            {t.title}
+          </strong>
+          {t.rowPreview && <small dir="auto">{t.rowPreview}</small>}
+          {run && <small>{runLabel(t)}</small>}
+          <small>
+            <bdi>{project(t.workspace)}</bdi>
+            {t.sideChat && " · Side chat"}
+            {!t.waiting && !t.busy && hasDraft(t) && " · Draft"}
+            {!t.waiting && t.unread && " · Unread"}
+          </small>
+        </span>
+        {!t.waiting && !run && <RelativeTime timestamp={threadUpdated(t)} />}
+      </button>
+    </ReplyRow>
   );
   return (
     <section className="attention-list" aria-label={label}>

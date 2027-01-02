@@ -75,6 +75,8 @@ export interface Thread extends SavedMetadata {
   customTitle?: boolean;
   promptPreview?: string;
   rowPreview?: string;
+  replyTarget?: string;
+  replyHint?: string;
   title: string;
   updated: number;
   archived?: boolean;

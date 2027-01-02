@@ -388,6 +388,8 @@ When an agent supplied only a tool call ID and description, the approval showed 
 
 ## Evaluate performance
 
+Two viewers can submit the same background reply before the busy turn changes. Bind the action to the question or queue revision. In the [phone tests](../../../apps/server/tests/integration/pairing/phones.test.ts), repeat the old command and check one queued item. In the [quick reply journey](../../../e2e/conversations/quick-replies.spec.ts), drop the receipt and check the local copy and agent delivery count after reconnection.
+
 A row preview once satisfied the [transcript journey](../../../e2e/conversations/transcript.spec.ts) before any messages mounted. Scope reply assertions to the transcript and match the thread title at the start of the navigation button’s name. Verify the mounted row count and the search result after selection.
 
 Checking a neighboring title missed a full sidebar sort and regroup on every draft edit. Keep the list subscription and its parent props stable while typing. Round-trip the [draft echo](../../../libs/client/src/app/sidebarThreads.test.ts) through JSON because fresh usage and organization objects once invalidated the list. Read the current thread when opening row actions so Archive reviews the latest draft. In the [Application story](../../../libs/client/src/app/Application.stories.tsx), check the neighboring timestamp and parent reads, then change the draft during review. Run the [streaming composer test](../../../e2e/conversations/transcript.spec.ts) with 300 sidebar threads and 10,000 messages. The separate paragraph append measures layout alone.
