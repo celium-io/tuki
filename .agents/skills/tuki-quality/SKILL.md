@@ -15,6 +15,8 @@ Removing thread links from Usage also removed the callback that Labels needed to
 
 ## 1. Choose the evidence before writing code
 
+In the [workflow capacity test](../../../apps/server/tests/integration/workflows/capacity.test.ts), checking a blocked task immediately can pass before the scheduler has tried to run it. Fixed sleeps also gave no proof that the scheduler ran under load. Use `restartAfter(at, { reportSchedulerPasses: true })` only for this debug fixture. A stop can acknowledge while the agent still holds a place. Wait for the viewer to see it finish, then count complete passes that started after the change and check the queue, revisions and capacity. Keep the real overdue restart and the default one-second schedule in the [scheduled task tests](../../../apps/server/tests/integration/workflows/schedules.test.ts).
+
 1. Name the observable effect and the state owner, as in [keep changes simple](../../../AGENTS.md#keep-changes-simple).
 2. Find the row for the flow in the [regression cases](../../../AGENTS.md#regression-cases) table and extend that test file. Add a new file only when no row fits.
 3. An acknowledgement alone can hide a missing write. Read the state back on a fresh read or from a second viewer, check an unchanged neighbour and cover the stale, denied and malformed paths. See [test the effect of an action](../../../AGENTS.md#test-the-effect-of-an-action).
@@ -45,7 +47,7 @@ To reproduce CI locally, follow [run the checks](../../../DEVELOPMENT.md#run-the
 - Keep mutation source copies under the marked temporary folder. A killed Node test used to leave copies inside the package. Link the package dependencies into the copy and run the [cleanup tests](../../../.github/quality/clean.test.ts) to verify the location and dependency lookup. Apply the same link and Git checks to recovered output as to fresh output. A linked cache once exposed another checkout's files to cleanup.
 - Pass `--force` when you run a stage directly. For a [resumed run](../../../DEVELOPMENT.md#resuming-checks), verify the planned targets and distinguish executed checks from restored results. Never reuse integration, performance, screenshot, coverage or mutation results.
 - Reserve pull 404 for missing lookups in the [GitHub peer](../../../libs/testing/peers/github.ts). Adding a live pull for settlement changed a missing lookup into a success. Run [lookup](../../../apps/server/tests/integration/projects/github.test.ts), [settlement](../../../apps/server/tests/integration/projects/automatic-settlement.test.ts) and the [two-viewer journey](../../../e2e/conversations/github-history.spec.ts) when changing pull fixtures.
-- Match **Settle** by its full accessible name in the [touch menu journey](../../../e2e/conversations/menus.spec.ts). A substring also matched **Never settle automatically**. Verify each action independently.
+- Match **Settle** by its full accessible name in the [touch menu journey](../../../e2e/conversations/menus.spec.ts). Check **Never settle automatically** and its inverse in search after reload. Checking the menu alone missed whether commands were available. In [No Project](../../../e2e/conversations/shared.spec.ts), wait for the empty search result before asserting that **Git worktrees** is absent.
 - Declare the module type in CLI fixtures with extensionless Node scripts. The Moon stub inherited an ES module parent and failed on `require` before recording any arguments. Run the CLI test in `check.test.ts` and check the recorded calls with and without `--force`.
 
 ## 3. Read a failure
@@ -358,6 +360,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 - Run `moon run cli:test-startup`. Compare the [CLI pairing journey](../../../apps/cli/tests/journey.ts) grant and deadline with both device lists. In the [phone browser journey](../../../e2e/pairing/phone.spec.ts), store only the offline deadline. Keep cookies inaccessible to scripts and clear the deadline on expiry or revocation.
 
 ### Sidebar order
+
+Counting pins across a project hid the hint when a parent and its only reply were pinned. Derive the hint from the lists that can actually move. The [Project Groups story](../../../libs/client/src/app/Navigation.stories.tsx) checks this case.
 
 Pinning an empty composer once failed because a metadata update could only change existing rows. Keep the first save on the thread persistence path. In the [sidebar tests](../../../apps/server/tests/integration/conversations/sidebar.test.ts), check a second viewer sees the new pin and that an old reorder fails after an unpin and repin. Restore can bring back an occupied position. Break ties by stable identity in [pin ordering](../../../libs/client/src/model/sidebarOrder.test.ts) so activity cannot move restored rows. Check focus, drag and tap in the [shared journey](../../../e2e/conversations/sidebar-order.spec.ts).
 

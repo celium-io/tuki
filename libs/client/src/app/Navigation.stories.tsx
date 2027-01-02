@@ -1,5 +1,5 @@
 import type { ProjectResource, Workflow } from "@tuki/protocol";
-import { expect, within, waitFor } from "storybook/test";
+import { expect, fireEvent, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { App } from "./App";
 import { ArrangeSidebar } from "./ArrangeSidebar";
@@ -354,14 +354,19 @@ export const ProjectGroups = meta.story({
   },
   play: async ({ mount, userEvent }) => {
     const layout = { revision: "one", projects: ["atlas", "garden"], groups: [], views: [] };
+    const parent = { ...thread, pinned: true };
+    const reply = { ...parent, id: "reply", parentId: parent.id };
     const projects = [
-      { id: "atlas", title: "Atlas", items: [] },
+      { id: "atlas", title: "Atlas", items: [parent, reply] },
       { id: "garden", title: "Garden", items: [] },
     ];
     await mount(<ArrangeSidebar layout={layout} projects={projects} threads={{}} close={noop} />);
     const dialog = within(
       await within(document.body).findByRole("dialog", { name: "Arrange sidebar" }),
     );
+    await expect(
+      dialog.getByText("Pin two threads in the same list to arrange them."),
+    ).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Move up: Atlas" })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -420,9 +425,13 @@ export const ProjectGroups = meta.story({
     await expect(request).toHaveBeenCalledWith({ type: "newScratch", draft: "", provider: null });
     const close = canvas.queryByRole("button", { name: "Close sidebar" });
     if (close) await userEvent.click(close);
-    await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
     const ui = within(document.body);
-    await expect(ui.queryByRole("menuitem", { name: "Git worktrees" })).toBeNull();
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await fireEvent.change(await ui.findByRole("combobox"), { target: { value: "Git worktrees" } });
+    await expect(await ui.findByText("No matching commands or threads")).toBeVisible();
+    await expect(ui.queryByRole("option", { name: "Git worktrees" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
     await userEvent.click(await ui.findByRole("menuitem", { name: "Turn into project" }));
     await userEvent.type(await ui.findByLabelText("Project name"), "Sketches");
     await userEvent.click(ui.getByRole("button", { name: "Create project" }));

@@ -6,15 +6,19 @@ description: "Install a preview on Windows, macOS or Linux, or build it from sou
 import GuideShot from "../../components/GuideShot.astro";
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-From [GitHub Releases](https://github.com/celium-io/tuki/releases), download the latest **Nightly** for your computer and `SHA256SUMS`.
+[Download Tuki](https://tuki.run/#downloads) or [build from source](#run-from-source). Previews can break and lack a verified publisher signature.
 
-You can also [build from source](#run-from-source) or [run without a display](/guides/headless).
+## One-line install
 
-Previews can break, and they don’t have a verified publisher signature yet.
+Copy the **Desktop app** or **CLI** command from Downloads. Both [PowerShell](https://tuki.run/install.ps1) and [shell](https://tuki.run/install.sh) scripts verify checksums.
+
+- Windows opens Setup. If scripts are blocked, install manually.
+- macOS and Linux need Python 3. Find Tuki in `~/Applications` or `~/.local/bin/tuki-desktop`, respectively.
+- [CLI](/guides/headless) users need `unzip` outside Windows. Add the printed folder to `PATH`.
 
 ## Check and install
 
-Open a terminal in an empty folder containing both files. Compare the checksum with `SHA256SUMS`. **Stop if they differ.**
+Download the package and matching `SHA256SUMS` from [GitHub Releases](https://github.com/celium-io/tuki/releases). Check them in an empty folder. **Stop if checksums differ.**
 
 <Tabs>
   <TabItem label="Windows">
@@ -67,7 +71,7 @@ Next, [connect an agent](/agents/setup).
 
 ## Update or uninstall
 
-Nightlies check at startup and every six hours. Select the sidebar update icon or open **Settings → Updates** to check now or reopen a dismissed update. Choose **Release notes** to see what changed.
+Nightlies check at startup and every six hours. Open **Settings → Updates** to check now, reopen a dismissed update or read **Release notes**.
 
 <GuideShot src="/images/nightly-update.png" width={498} height={136} alt="Restart arrow after Usage in the sidebar footer." caption="Example nightly ready to install." />
 

@@ -267,6 +267,28 @@ export function ArrangeSidebar({
   const named = projects.filter((p) => p.id);
   const groups = layout.groups ?? [];
   const memberships = new Map(groups.flatMap((g) => g.projects.map((id) => [id, g.id] as const)));
+  const pinLists = projects.flatMap((project) => {
+    const pins = new Map<string, Thread[]>();
+    for (const t of project.items) {
+      if (!t.pinned || t.sideChat || t.archived || t.transient) continue;
+      const key = t.parentId ?? "";
+      const siblings = pins.get(key) ?? [];
+      siblings.push(t);
+      pins.set(key, siblings);
+    }
+    return [...pins]
+      .filter(([, items]) => items.length > 1)
+      .map(([parent, items]) => (
+        <OrderList
+          key={JSON.stringify([project.id, parent])}
+          title={"Pinned in " + (threads[parent]?.title ?? project.title)}
+          type="orderPins"
+          items={items}
+          move={move}
+          busy={busy}
+        />
+      ));
+  });
   return (
     <Modal className="arrange-sidebar" onDismiss={close}>
       <div className="row">
@@ -312,32 +334,7 @@ export function ArrangeSidebar({
             />
           );
         })}
-        {projects.map((project) => {
-          const pins = new Map<string, Thread[]>();
-          for (const t of project.items) {
-            if (!t.pinned || t.sideChat || t.archived || t.transient) continue;
-            const key = t.parentId ?? "";
-            const siblings = pins.get(key) ?? [];
-            siblings.push(t);
-            pins.set(key, siblings);
-          }
-          return [...pins].map(
-            ([parent, items]) =>
-              items.length > 1 && (
-                <OrderList
-                  key={parent}
-                  title={"Pinned in " + (threads[parent]?.title ?? project.title)}
-                  type="orderPins"
-                  items={items}
-                  move={move}
-                  busy={busy}
-                />
-              ),
-          );
-        })}
-        {!projects.some((p) => p.items.filter((t) => t.pinned && !t.archived).length > 1) && (
-          <p>Pin two threads in the same list to arrange them.</p>
-        )}
+        {pinLists.length ? pinLists : <p>Pin two threads in the same list to arrange them.</p>}
       </div>
       {error && <p role="alert">{error}</p>}
       <div role="status">{offline ? "Offline" : status}</div>

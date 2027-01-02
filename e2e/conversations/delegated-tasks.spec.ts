@@ -1,3 +1,4 @@
+import { runCommand } from "../fixtures/desktop-window.ts";
 import { expect, type Page } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
@@ -229,8 +230,7 @@ test("a delegated model and live task stay visible to the parent while another v
   await search.fill("Tuki delegation finished");
   await expect(desktop.locator(".thread-find output")).toHaveText("1 of 1");
   await search.press("Escape");
-  await desktop.getByRole("button", { name: "Thread menu" }).click();
-  await desktop.getByRole("menuitem", { name: "Conversation checkpoints" }).click();
+  await runCommand(desktop, "Conversation checkpoints");
   const checkpoints = desktop.getByRole("dialog", { name: "Conversation checkpoints" });
   await expect(checkpoints.getByText("1 delegated task finished", { exact: true })).toBeVisible();
   await expect(checkpoints).not.toContainText("Tuki delegation finished");
