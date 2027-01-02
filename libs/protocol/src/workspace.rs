@@ -580,6 +580,7 @@ pub enum WorkspaceCommand {
         revision: String,
     },
     CleanAgentFiles,
+    UsageLimits,
     AgentAccounts,
     ListChatImports {
         root: String,

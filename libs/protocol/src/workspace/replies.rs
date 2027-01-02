@@ -240,6 +240,7 @@ workspace_replies! {
     ImportChat: bool,
     Visual: String,
     CleanAgentFiles: Cleanup,
+    UsageLimits: Vec<LimitSnapshot>,
     AgentAccounts: Vec<AgentAccountStatus>,
     AddAgentAccount: String,
     #[ts(as = "String")]

@@ -123,6 +123,11 @@ test("bulk assignments preserve other labels and merge or delete across threads"
   await page.getByText("Match all", { exact: true }).click();
   await expect(results).toHaveCount(2);
   await page.keyboard.press("Escape");
+  await page.evaluate(() =>
+    window.tuki.remote.request({ type: "preferences", changes: { labHome: true } }),
+  );
+  await page.locator(".shortcuts").getByRole("button", { name: "Home" }).click();
+  await expect(page.locator(".home")).toBeVisible();
   await page.keyboard.press("Control+,");
   await page.locator(".settings-shell").getByText("Labels", { exact: true }).first().click();
   const settings = page.locator(".label-settings");
@@ -132,7 +137,11 @@ test("bulk assignments preserve other labels and merge or delete across threads"
   await settings.getByRole("button", { name: "Confirm merge" }).click();
   await expect(settings.getByText("Feedback", { exact: true })).toHaveCount(0);
   await settings.getByRole("button", { name: "2 threads" }).click();
-  await expect(settings.getByText("Review feedback", { exact: false })).toBeVisible();
+  await settings.getByRole("button", { name: /Review feedback/ }).click();
+  await expect(settings).toBeHidden();
+  await expect(page.getByText("Received: Review feedback", { exact: true })).toBeVisible();
+  await page.keyboard.press("Control+,");
+  await page.locator(".settings-shell").getByText("Labels", { exact: true }).first().click();
   await settings.getByRole("button", { name: "Edit Audit" }).click();
   await settings.getByRole("button", { name: "Delete", exact: true }).click();
   await settings.getByRole("button", { name: "Confirm deletion" }).click();
