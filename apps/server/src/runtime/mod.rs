@@ -113,7 +113,7 @@ impl Drop for RemoteTask {
     }
 }
 
-#[cfg_attr(test, derive(Default))]
+#[derive(Default)]
 struct Data {
     jobs: Arc<Jobs>,
     resource_revision: String,

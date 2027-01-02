@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useRef, useState } from "react";
 import type { ConfigOption } from "@tuki/protocol";
 import { Choices } from "../Choices";
@@ -123,46 +123,43 @@ export function SessionOption({
       )}
       {review && reviewed && (
         <Dialog.Root open onOpenChange={() => setReview(undefined)}>
-          <Dialog.Portal>
-            <Dialog.Overlay className="shade approval-shade" />
-            <Dialog.Content
-              className="dialog approval-review"
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                const control = access.current;
-                (control?.disabled ? control.parentElement : control)?.focus();
-              }}
-            >
-              <Dialog.Title>{full ? "Allow full access?" : "Change approvals?"}</Dialog.Title>
-              <Dialog.Description>
-                {full
-                  ? "The agent may run commands, change files outside your project and use the network without asking. This applies to everyone in this session until you change modes or disconnect."
-                  : "Switch to “" +
-                    reviewed.name +
-                    "” (" +
-                    review.value +
-                    ")? This may change which actions require approval."}
-              </Dialog.Description>
-              {review.revision !== revision && (
-                <p role="alert">Settings changed. Review this choice again.</p>
-              )}
-              <div className="row">
-                <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
-                <button
-                  type="button"
-                  className="soft-btn danger"
-                  disabled={pending || !review.revision || review.revision !== revision}
-                  onClick={() => {
-                    if (review.revision)
-                      void confirmApproval(thread, review.value, review.revision);
-                    setReview(undefined);
-                  }}
-                >
-                  {full ? "Allow full access" : "Change approvals"}
-                </button>
-              </div>
-            </Dialog.Content>
-          </Dialog.Portal>
+          <Dialog.Surface
+            overlay="shade approval-shade"
+            className="dialog approval-review"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const control = access.current;
+              (control?.disabled ? control.parentElement : control)?.focus();
+            }}
+          >
+            <Dialog.Title>{full ? "Allow full access?" : "Change approvals?"}</Dialog.Title>
+            <Dialog.Description>
+              {full
+                ? "The agent may run commands, change files outside your project and use the network without asking. This applies to everyone in this session until you change modes or disconnect."
+                : "Switch to “" +
+                  reviewed.name +
+                  "” (" +
+                  review.value +
+                  ")? This may change which actions require approval."}
+            </Dialog.Description>
+            {review.revision !== revision && (
+              <p role="alert">Settings changed. Review this choice again.</p>
+            )}
+            <div className="row">
+              <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+              <button
+                type="button"
+                className="soft-btn danger"
+                disabled={pending || !review.revision || review.revision !== revision}
+                onClick={() => {
+                  if (review.revision) void confirmApproval(thread, review.value, review.revision);
+                  setReview(undefined);
+                }}
+              >
+                {full ? "Allow full access" : "Change approvals"}
+              </button>
+            </div>
+          </Dialog.Surface>
         </Dialog.Root>
       )}
     </div>

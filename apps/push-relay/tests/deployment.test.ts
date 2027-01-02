@@ -23,7 +23,11 @@ test("a locked production copy starts on loopback and removes its private file o
     assert.match(pkg.resolved, /^https:\/\/registry\.npmjs\.org\//);
     assert.match(pkg.integrity, /^sha512-/);
   }
-  execSync("npm ci --omit=dev --ignore-scripts --no-audit --no-fund", { cwd, timeout: 120000 });
+  execSync("npm ci --omit=dev --ignore-scripts --no-audit --no-fund", {
+    cwd,
+    timeout: 120000,
+    windowsHide: true,
+  });
 
   const file = join(cwd, "relay.json");
   const env = {
@@ -40,10 +44,11 @@ test("a locked production copy starts on loopback and removes its private file o
       "-e",
       'import { ApnsClient, Notification } from "apns2"; import { getMessaging } from "firebase-admin/messaging"; import { initializeApp, applicationDefault } from "firebase-admin/app";',
     ],
-    { cwd, env },
+    { cwd, env, windowsHide: true },
   );
   const failed = spawnSync(process.execPath, ["relay.ts"], {
     cwd,
+    windowsHide: true,
     env,
     encoding: "utf8",
     timeout: 10000,
@@ -59,6 +64,7 @@ test("a locked production copy starts on loopback and removes its private file o
   const windows = process.platform === "win32";
   const relay = fork("relay.ts", [], {
     cwd,
+    windowsHide: true,
     env: { ...env, FCM_PROJECT_ID: "example-project" },
     silent: true,
     execArgv: windows

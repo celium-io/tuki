@@ -17,7 +17,9 @@ test("restore normal bounds and maximization only on the visible desktop", (t) =
   assert.equal(first.options.width, 1440);
   first.remember!({ getNormalBounds: () => normal, isMaximized: () => true });
   const hidden = windowPlacement(dir, true, screen);
-  assert.equal(hidden.options.x, -20000);
+  assert.equal(hidden.options.focusable, false);
+  assert.equal(hidden.options.skipTaskbar, true);
+  assert.equal(hidden.options.x, undefined);
   assert.equal(hidden.maximized, false);
   assert.equal(hidden.remember, undefined);
   const restored = windowPlacement(dir, false, screen);

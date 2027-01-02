@@ -40,6 +40,10 @@ test("a lost renderer recovers once and asks before a second reload", async ({
   await crash();
   await expect.poll(events).toBe("loaded\nRetry / Quit Tuki\nloaded\n");
   await expect(prompt()).toHaveValue("Keep this edit");
+  // A full-page screenshot can work even when clipped captures stall after reload.
+  await prompt().screenshot();
+  const win = await app.browserWindow(page);
+  expect(await win.evaluate((win) => win.isVisible() || win.isFocused())).toBe(false);
   await app.evaluate(({ BrowserWindow }) => {
     const host = BrowserWindow.getAllWindows()[0]!.webContents;
     host.emit("unresponsive");
@@ -59,8 +63,10 @@ test("a real renderer crash restores the latest unsent text in a new process", a
     TUKI_DATA_DIR: profile,
     TUKI_CLAUDE_ADAPTER: peer,
     TUKI_CODEX_ADAPTER: peer,
-    TUKI_BACKGROUND_WINDOW: "1",
+    TUKI_BACKGROUND_WINDOW: "0",
   });
+  // Even a direct launch with inherited interactive settings must stay hidden.
+  expect(launch.env.TUKI_BACKGROUND_WINDOW).toBe("1");
   delete launch.env.ELECTRON_RUN_AS_NODE;
   delete launch.env.ELECTRON_RENDERER_URL;
   const main = join(dir.path, "crash.cjs");
@@ -68,11 +74,13 @@ test("a real renderer crash restores the latest unsent text in a new process", a
   await writeFile(
     main,
     `
- const {app,dialog}=require("electron");
+ const {app}=require("electron");
  const desktop=${JSON.stringify(desktopDir)};
  app.setAppPath(desktop);
- dialog.showErrorBox=()=>app.exit(1);
- dialog.showMessageBox=async()=>({response:1});
+ app.on("browser-window-created",(_,win)=>{
+   if(win.isVisible()||win.isFocused()) app.exit(2);
+   for(const event of ["show","focus","restore"]) win.on(event,()=>app.exit(2));
+ });
  app.once("browser-window-created",(_,win)=>{
    const host=win.webContents;
    let first;
@@ -111,7 +119,7 @@ test("a real renderer crash restores the latest unsent text in a new process", a
     stdio: "ignore",
   });
   try {
-    await once(app, "exit", { signal: AbortSignal.timeout(40000) });
+    expect(await once(app, "exit", { signal: AbortSignal.timeout(40000) })).toEqual([0, null]);
     expect(JSON.parse(await readFile(result, "utf8"))).toEqual([true, "Orchard"]);
   } finally {
     if (app.exitCode === null) app.kill();

@@ -1,5 +1,5 @@
 import { GitSuggest, type GitTarget } from "./GitSuggest";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { GitCommitHorizontal, Minus, Plus } from "lucide-react";
 import { useHost } from "../host/host";
 import type { Change, GitAction, WorkspacePage } from "../platform/workspace";
@@ -95,38 +95,32 @@ export function Commit({ target, page, message, setMessage, busy, run }: CommitP
           <GitCommitHorizontal size={16} />
           Commit staged ({staged.length})
         </Dialog.Trigger>
-        <Dialog.Portal>
-          <Dialog.Overlay className="shade" />
-          <Dialog.Content
-            className="dialog ws-confirm"
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            <Dialog.Title>Commit staged changes?</Dialog.Title>
-            <Dialog.Description>
-              Create a local commit with {staged.length} staged{" "}
-              {staged.length === 1 ? "file" : "files"}. Git will run your configured commit hooks.
-            </Dialog.Description>
-            <div className="ws-commit-details">
-              <strong>{branch}</strong>
-              <p>{message.trim()}</p>
-              <ul>
-                {staged.map(({ path }) => (
-                  <li key={path}>{path}</li>
-                ))}
-              </ul>
-            </div>
-            <div className="row">
-              <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
-              <Dialog.Close
-                className="primary-btn"
-                disabled={busy}
-                onClick={() => run({ type: "commit", message, snapshot })}
-              >
-                Confirm commit
-              </Dialog.Close>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
+        <Dialog.Surface className="dialog ws-confirm" onKeyDown={Dialog.containKeys}>
+          <Dialog.Title>Commit staged changes?</Dialog.Title>
+          <Dialog.Description>
+            Create a local commit with {staged.length} staged{" "}
+            {staged.length === 1 ? "file" : "files"}. Git will run your configured commit hooks.
+          </Dialog.Description>
+          <div className="ws-commit-details">
+            <strong>{branch}</strong>
+            <p>{message.trim()}</p>
+            <ul>
+              {staged.map(({ path }) => (
+                <li key={path}>{path}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="row">
+            <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+            <Dialog.Close
+              className="primary-btn"
+              disabled={busy}
+              onClick={() => run({ type: "commit", message, snapshot })}
+            >
+              Confirm commit
+            </Dialog.Close>
+          </div>
+        </Dialog.Surface>
       </Dialog.Root>
     </div>
   );

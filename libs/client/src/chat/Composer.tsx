@@ -60,7 +60,7 @@ import { PastePreview, pasteThreshold } from "./PastePreview";
 import { PastedText } from "./upload";
 import { PromptTools, type PromptPanel } from "./PromptTools";
 import { pastedPromptHash, promptPrefix } from "./promptLink";
-import { useHost } from "../host/host";
+import { requestThread, useHost } from "../host/host";
 import { Whiteboard } from "../whiteboard/Whiteboard";
 import { hasSketch } from "../whiteboard/sketches";
 
@@ -867,14 +867,10 @@ export function Composer({
                   type="button"
                   className="text-action"
                   onClick={() =>
-                    void host.platform.remote
-                      .request({
-                        type: "thread",
-                        threadId: id,
-                        handoffPosition: thread.handoffPosition,
-                        action: { type: "useAgentSettings", revision: chat.defaultRevision! },
-                      })
-                      .catch(host.report)
+                    void requestThread(host, thread, {
+                      type: "useAgentSettings",
+                      revision: chat.defaultRevision!,
+                    }).catch(host.report)
                   }
                 >
                   Use current settings

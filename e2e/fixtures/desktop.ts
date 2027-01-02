@@ -71,12 +71,15 @@ export const test = base.extend<{ desktop: Desktop; registryAgent: boolean }>({
       app = undefined;
     }
     function git(...args: string[]) {
-      return execFileSync("git", ["-C", workspace, ...args], { encoding: "utf8" }).trim();
+      return execFileSync("git", ["-C", workspace, ...args], {
+        windowsHide: true,
+        encoding: "utf8",
+      }).trim();
     }
     const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
     const prompt = () => page.getByRole("textbox", { name: "Message", exact: true });
     try {
-      execFileSync("git", ["init", "--quiet", workspace]);
+      execFileSync("git", ["init", "--quiet", workspace], { windowsHide: true });
       git("config", "user.name", "Tuki Tests");
       git("config", "user.email", "tests@example.invalid");
       git("config", "core.hooksPath", join(root, "disabled"));

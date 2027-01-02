@@ -224,9 +224,7 @@ test("a delegated model and live task stay visible to the parent while another v
   await expect(
     desktop.locator("article.agent").filter({ hasText: "Received: Tuki delegation finished" }),
   ).toBeVisible();
-  await desktop.bringToFront();
-  await input.focus();
-  await desktop.keyboard.press("Control+f");
+  await input.press("Control+f");
   const search = desktop.getByRole("searchbox", { name: "Find in thread" });
   await search.fill("Tuki delegation finished");
   await expect(desktop.locator(".thread-find output")).toHaveText("1 of 1");

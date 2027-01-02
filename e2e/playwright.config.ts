@@ -7,11 +7,11 @@ clearPhoneHostSettings(process.env);
 for (const key of Object.keys(process.env))
   if (key.toUpperCase() === "PSMODULEPATH") delete process.env[key];
 
-// Workers inherit this, so every launched app stays off-screen and unfocused.
-// Set TUKI_BACKGROUND_WINDOW=0 to watch a run.
-process.env.TUKI_BACKGROUND_WINDOW ??= "1";
+// Also cover helpers started before the first Electron fixture.
+process.env.TUKI_BACKGROUND_WINDOW = "1";
 
 export default defineConfig({
+  use: { headless: true },
   projects: [
     { name: "shared", testDir: "." },
     { name: "desktop", testDir: "../apps/desktop/tests" },

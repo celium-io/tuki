@@ -20,5 +20,5 @@ execFileSync(
     "--reporter=json-summary",
     "--reporter=lcovonly",
   ],
-  { cwd: new URL("../../../", import.meta.url), stdio: "inherit" },
+  { windowsHide: true, cwd: new URL("../../../", import.meta.url), stdio: "inherit" },
 );

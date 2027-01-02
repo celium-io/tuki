@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { LoaderCircle } from "lucide-react";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Thread } from "../chat/history";
@@ -364,273 +364,265 @@ export function Whiteboard({
 
   return (
     <Dialog.Root open>
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content
-          className="dialog whiteboard"
-          // Escape clears a selection here. In the workspace it would stop the agent.
-          onEscapeKeyDown={(event) => event.preventDefault()}
-          onPointerDownOutside={(event) => event.preventDefault()}
-          onKeyDown={(event) => event.stopPropagation()}
-          onPointerDownCapture={(event) => {
-            if (event.target instanceof HTMLCanvasElement) setDrawing(true);
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            returnFocus();
-          }}
-        >
-          <Steady hold={drawing}>
-            <header className="row" inert={sharing}>
-              <div>
-                <Dialog.Title>Whiteboard</Dialog.Title>
-                <Dialog.Description>{description}</Dialog.Description>
-              </div>
-              <div className="spacer" />
-              {canShare && (
-                <button
-                  type="button"
-                  className="soft-btn"
-                  disabled={attaching || shared.saving || dirty}
-                  onClick={() => setSharing(true)}
-                >
-                  {onShared ? "Access" : "Share"}
-                </button>
-              )}
-              {onShared ? (
-                <button
-                  type="button"
-                  className="soft-btn"
-                  disabled={attaching || shared.saving || dirty}
-                  onClick={showPrivate}
-                >
-                  Private sketch
-                </button>
-              ) : (
-                (open || state === "unavailable") && (
-                  <button
-                    type="button"
-                    className={requested ? "primary-btn" : "soft-btn"}
-                    disabled={attaching}
-                    onClick={showShared}
-                  >
-                    Open shared board
-                  </button>
-                )
-              )}
-              {onShared &&
-                (dirty || open?.access === "edit") &&
-                saveButton("Save changes", "primary-btn")}
+      <Dialog.Surface
+        className="dialog whiteboard"
+        // Escape clears a selection here. In the workspace it would stop the agent.
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        onPointerDownOutside={(event) => event.preventDefault()}
+        onKeyDown={Dialog.containKeys}
+        onPointerDownCapture={(event) => {
+          if (event.target instanceof HTMLCanvasElement) setDrawing(true);
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus();
+        }}
+      >
+        <Steady hold={drawing}>
+          <header className="row" inert={sharing}>
+            <div>
+              <Dialog.Title>Whiteboard</Dialog.Title>
+              <Dialog.Description>{description}</Dialog.Description>
+            </div>
+            <div className="spacer" />
+            {canShare && (
               <button
                 type="button"
                 className="soft-btn"
-                disabled={!editor || empty || attaching || locked || sharing}
-                onClick={(event) => {
-                  if (board.current && editor) {
-                    editor.clearBoard(board.current);
-                    event.currentTarget
-                      .closest(".whiteboard")
-                      ?.querySelector<HTMLElement>(".excalidraw")
-                      ?.focus();
-                  }
-                }}
+                disabled={attaching || shared.saving || dirty}
+                onClick={() => setSharing(true)}
               >
-                Clear
+                {onShared ? "Access" : "Share"}
               </button>
-              <button type="button" className="soft-btn" disabled={uploading} onClick={leave}>
-                {attaching && !uploading ? "Cancel" : "Close"}
+            )}
+            {onShared ? (
+              <button
+                type="button"
+                className="soft-btn"
+                disabled={attaching || shared.saving || dirty}
+                onClick={showPrivate}
+              >
+                Private sketch
+              </button>
+            ) : (
+              (open || state === "unavailable") && (
+                <button
+                  type="button"
+                  className={requested ? "primary-btn" : "soft-btn"}
+                  disabled={attaching}
+                  onClick={showShared}
+                >
+                  Open shared board
+                </button>
+              )
+            )}
+            {onShared &&
+              (dirty || open?.access === "edit") &&
+              saveButton("Save changes", "primary-btn")}
+            <button
+              type="button"
+              className="soft-btn"
+              disabled={!editor || empty || attaching || locked || sharing}
+              onClick={(event) => {
+                if (board.current && editor) {
+                  editor.clearBoard(board.current);
+                  event.currentTarget
+                    .closest(".whiteboard")
+                    ?.querySelector<HTMLElement>(".excalidraw")
+                    ?.focus();
+                }
+              }}
+            >
+              Clear
+            </button>
+            <button type="button" className="soft-btn" disabled={uploading} onClick={leave}>
+              {attaching && !uploading ? "Cancel" : "Close"}
+            </button>
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={!editor || empty || attaching || shared.saving}
+              onClick={() => void attachSnapshot()}
+            >
+              {attaching ? "Attaching…" : "Attach to message"}
+            </button>
+          </header>
+        </Steady>
+        {sharing && (
+          <Sharing server={server} state={shared} local={sketch.elements} done={closeAccess} />
+        )}
+        <Steady hold={drawing}>
+          {notice && (
+            <div className="whiteboard-notice row" role="alert">
+              {notice}
+              {copyStatus === "failed" && (
+                <span>
+                  Could not copy your changes. Choose Copy my changes to retry or Keep in private
+                  sketch.
+                </span>
+              )}
+            </div>
+          )}
+          {discard && dirty && (
+            <div className="whiteboard-notice row" role="alert">
+              {discard === "attached" && "Picture attached to the draft. "}Close without saving
+              shared edits?
+              <button type="button" className="soft-btn" onClick={() => setDiscard(undefined)}>
+                Keep editing
               </button>
               <button
                 type="button"
-                className="primary-btn"
-                disabled={!editor || empty || attaching || shared.saving}
-                onClick={() => void attachSnapshot()}
+                className="soft-btn"
+                disabled={shared.saving}
+                onClick={() => {
+                  server.discard();
+                  finish(discard);
+                }}
               >
-                {attaching ? "Attaching…" : "Attach to message"}
+                Discard and close
               </button>
-            </header>
-          </Steady>
-          {sharing && (
-            <Sharing server={server} state={shared} local={sketch.elements} done={closeAccess} />
+            </div>
           )}
-          <Steady hold={drawing}>
-            {notice && (
-              <div className="whiteboard-notice row" role="alert">
-                {notice}
-                {copyStatus === "failed" && (
+          {onShared && dirty && shared.unstored && (
+            <div className="whiteboard-notice row" role="alert">
+              {shared.unstored === "changed"
+                ? "Another window has unsaved changes on this board. Save yours before you close it or open another thread."
+                : "This browser’s storage is full or blocked. Save your changes before you close this board or open another thread."}
+            </div>
+          )}
+          {problem && (
+            <div className="whiteboard-notice row" role="alert">
+              {discard === "attached" && !dirty && "Picture attached to the draft. "}
+              {problem === "changed" ? (
+                <>
                   <span>
-                    Could not copy your changes. Choose Copy my changes to retry or Keep in private
-                    sketch.
+                    {onShared
+                      ? "Your private sketch changed in another window. Choose which private version to keep."
+                      : "This sketch changed in another window. Discarding keeps that version."}
                   </span>
-                )}
-              </div>
-            )}
-            {discard && dirty && (
-              <div className="whiteboard-notice row" role="alert">
-                {discard === "attached" && "Picture attached to the draft. "}Close without saving
-                shared edits?
-                <button type="button" className="soft-btn" onClick={() => setDiscard(undefined)}>
-                  Keep editing
-                </button>
-                <button
-                  type="button"
-                  className="soft-btn"
-                  disabled={shared.saving}
-                  onClick={() => {
-                    server.discard();
-                    finish(discard);
-                  }}
-                >
-                  Discard and close
-                </button>
-              </div>
-            )}
-            {onShared && dirty && shared.unstored && (
-              <div className="whiteboard-notice row" role="alert">
-                {shared.unstored === "changed"
-                  ? "Another window has unsaved changes on this board. Save yours before you close it or open another thread."
-                  : "This browser’s storage is full or blocked. Save your changes before you close this board or open another thread."}
-              </div>
-            )}
-            {problem && (
-              <div className="whiteboard-notice row" role="alert">
-                {discard === "attached" && !dirty && "Picture attached to the draft. "}
-                {problem === "changed" ? (
-                  <>
-                    <span>
-                      {onShared
-                        ? "Your private sketch changed in another window. Choose which private version to keep."
-                        : "This sketch changed in another window. Discarding keeps that version."}
-                    </span>
-                    <button
-                      type="button"
-                      className="soft-btn"
-                      onClick={() => {
-                        if (sketch.reload()) {
-                          setDiscard(undefined);
-                          openSketchAgain();
-                        }
-                      }}
-                    >
-                      {onShared ? "Discard my private edits" : "Open that version"}
-                    </button>
-                    <button type="button" className="soft-btn" onClick={sketch.keep}>
-                      {onShared ? "Replace saved private sketch" : "Keep this one"}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <span>
-                      Your private sketch is not saved because this browser’s storage is full or
-                      blocked.
-                      {!onShared && !localEmpty && " Attach the sketch to keep a copy."}
-                    </span>
-                    <button type="button" className="soft-btn" onClick={sketch.flush}>
-                      Retry save
-                    </button>
-                  </>
-                )}
-                {discard && !dirty && !attaching && (
-                  <>
-                    <button
-                      type="button"
-                      className="soft-btn"
-                      onClick={() => setDiscard(undefined)}
-                    >
-                      Keep editing
-                    </button>
-                    <button
-                      type="button"
-                      className="soft-btn"
-                      onClick={() => {
-                        sketch.discard();
-                        close();
-                      }}
-                    >
-                      Discard private edits and close
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-            {failure === "draw" && (
-              <div className="whiteboard-notice row" role="alert">
-                Could not create the picture. Your sketch is unchanged. Try again.
-              </div>
-            )}
-            {failure === "upload" && (
-              <div className="whiteboard-notice row" role="alert">
-                Could not confirm the attachment. Check the draft before retrying. Your edits are
-                still here.
-              </div>
-            )}
-            {failure === "full" && (
-              <div className="whiteboard-notice row" role="alert">
-                The message has no room for the picture. Close the whiteboard and remove a file
-                first.
-              </div>
-            )}
-            {failure === "keep" && dirty && (
-              <div className="whiteboard-notice row" role="alert">
-                Could not save the private sketch. Your changes are still on the shared board here.
-              </div>
-            )}
-            {(failure === "picture" || failure === "changed" || failure === "unsupported") && (
-              <div className="whiteboard-notice row" role="alert">
-                {refusals[failure]}
-              </div>
-            )}
-          </Steady>
-          {onShared && !open ? (
-            <div className="whiteboard-opening" role={lost ? "alert" : "status"}>
-              {lost ? (
-                <p>{lostText[lost]}</p>
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    onClick={() => {
+                      if (sketch.reload()) {
+                        setDiscard(undefined);
+                        openSketchAgain();
+                      }
+                    }}
+                  >
+                    {onShared ? "Discard my private edits" : "Open that version"}
+                  </button>
+                  <button type="button" className="soft-btn" onClick={sketch.keep}>
+                    {onShared ? "Replace saved private sketch" : "Keep this one"}
+                  </button>
+                </>
               ) : (
                 <>
-                  <LoaderCircle className="spin" />
-                  Opening shared board…
+                  <span>
+                    Your private sketch is not saved because this browser’s storage is full or
+                    blocked.
+                    {!onShared && !localEmpty && " Attach the sketch to keep a copy."}
+                  </span>
+                  <button type="button" className="soft-btn" onClick={sketch.flush}>
+                    Retry save
+                  </button>
+                </>
+              )}
+              {discard && !dirty && !attaching && (
+                <>
+                  <button type="button" className="soft-btn" onClick={() => setDiscard(undefined)}>
+                    Keep editing
+                  </button>
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    onClick={() => {
+                      sketch.discard();
+                      close();
+                    }}
+                  >
+                    Discard private edits and close
+                  </button>
                 </>
               )}
             </div>
-          ) : editor ? (
-            <editor.Editor
-              key={onShared ? "shared-" + shared.opened : version}
-              readOnly={locked || sharing}
-              elements={onShared ? shared.scene : sketch.elements}
-              incoming={onShared ? shared.incoming : undefined}
-              onLoad={onShared ? server.loaded : undefined}
-              onReady={(ready) => (board.current = ready)}
-              onRefuse={setFailure}
-              onChange={(elements) => {
-                setFailure(undefined);
-                setCopy(undefined);
-                if (onShared) {
-                  if (!locked && !sharing) {
-                    setDiscard(undefined);
-                    server.edit(elements);
-                  }
-                  return;
-                }
-                setDiscard(undefined);
-                sketch.change(elements);
-                setEmpty(!elements.length);
-              }}
-            />
-          ) : failure === "open" ? (
-            <div className="whiteboard-opening" role="alert">
-              <p>Could not open the whiteboard. Check your connection to Tuki.</p>
-              <button type="button" className="soft-btn" onClick={load}>
-                Try again
-              </button>
-            </div>
-          ) : (
-            <p className="whiteboard-opening" role="status">
-              <LoaderCircle className="spin" />
-              Opening whiteboard…
-            </p>
           )}
-        </Dialog.Content>
-      </Dialog.Portal>
+          {failure === "draw" && (
+            <div className="whiteboard-notice row" role="alert">
+              Could not create the picture. Your sketch is unchanged. Try again.
+            </div>
+          )}
+          {failure === "upload" && (
+            <div className="whiteboard-notice row" role="alert">
+              Could not confirm the attachment. Check the draft before retrying. Your edits are
+              still here.
+            </div>
+          )}
+          {failure === "full" && (
+            <div className="whiteboard-notice row" role="alert">
+              The message has no room for the picture. Close the whiteboard and remove a file first.
+            </div>
+          )}
+          {failure === "keep" && dirty && (
+            <div className="whiteboard-notice row" role="alert">
+              Could not save the private sketch. Your changes are still on the shared board here.
+            </div>
+          )}
+          {(failure === "picture" || failure === "changed" || failure === "unsupported") && (
+            <div className="whiteboard-notice row" role="alert">
+              {refusals[failure]}
+            </div>
+          )}
+        </Steady>
+        {onShared && !open ? (
+          <div className="whiteboard-opening" role={lost ? "alert" : "status"}>
+            {lost ? (
+              <p>{lostText[lost]}</p>
+            ) : (
+              <>
+                <LoaderCircle className="spin" />
+                Opening shared board…
+              </>
+            )}
+          </div>
+        ) : editor ? (
+          <editor.Editor
+            key={onShared ? "shared-" + shared.opened : version}
+            readOnly={locked || sharing}
+            elements={onShared ? shared.scene : sketch.elements}
+            incoming={onShared ? shared.incoming : undefined}
+            onLoad={onShared ? server.loaded : undefined}
+            onReady={(ready) => (board.current = ready)}
+            onRefuse={setFailure}
+            onChange={(elements) => {
+              setFailure(undefined);
+              setCopy(undefined);
+              if (onShared) {
+                if (!locked && !sharing) {
+                  setDiscard(undefined);
+                  server.edit(elements);
+                }
+                return;
+              }
+              setDiscard(undefined);
+              sketch.change(elements);
+              setEmpty(!elements.length);
+            }}
+          />
+        ) : failure === "open" ? (
+          <div className="whiteboard-opening" role="alert">
+            <p>Could not open the whiteboard. Check your connection to Tuki.</p>
+            <button type="button" className="soft-btn" onClick={load}>
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p className="whiteboard-opening" role="status">
+            <LoaderCircle className="spin" />
+            Opening whiteboard…
+          </p>
+        )}
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

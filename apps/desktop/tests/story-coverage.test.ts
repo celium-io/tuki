@@ -129,6 +129,7 @@ test("a matching Windows image cannot substitute for another renderer's baseline
 
 test("CI refuses a request to record new visual baselines", () => {
   const result = spawnSync(process.execPath, ["visuals.ts"], {
+    windowsHide: true,
     cwd: import.meta.dirname,
     env: { ...process.env, CI: "true", TUKI_UPDATE_VISUALS: "1" },
     encoding: "utf8",

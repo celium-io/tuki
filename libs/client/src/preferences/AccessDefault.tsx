@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useRef, useState } from "react";
 import type { ConfigOption } from "@tuki/protocol";
 import { usePreferences } from "./store";
@@ -145,42 +145,39 @@ function AccessDefault({
       )}
       {review && (
         <Dialog.Root open onOpenChange={() => setReview(undefined)}>
-          <Dialog.Portal>
-            <Dialog.Overlay className="shade approval-shade" />
-            <Dialog.Content
-              className="dialog approval-review"
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                const control = button.current;
-                if (control && !control.disabled) control.focus();
-                else
-                  document.querySelector<HTMLElement>('[data-setting="account-access"]')?.focus();
-              }}
-            >
-              <Dialog.Title>
-                Use {approvalName({ ...option, value: review.value })} by default?
-              </Dialog.Title>
-              <Dialog.Description>
-                New main threads on this computer using {agent.name} will request this mode
-                automatically. Explicit thread and project settings take priority. Existing
-                conversations stay unchanged.
-                {isFullAccess(review.value) &&
-                  " The agent may run commands, change files outside your project and use the network without asking. This applies to everyone in those sessions until you change modes or disconnect."}
-              </Dialog.Description>
-              {changed && <p role="alert">Settings changed. Review this choice again.</p>}
-              <div className="row">
-                <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
-                <button
-                  type="button"
-                  className={full ? "soft-btn danger" : "soft-btn"}
-                  disabled={pending || saving || changed}
-                  onClick={save}
-                >
-                  Save default
-                </button>
-              </div>
-            </Dialog.Content>
-          </Dialog.Portal>
+          <Dialog.Surface
+            overlay="shade approval-shade"
+            className="dialog approval-review"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const control = button.current;
+              if (control && !control.disabled) control.focus();
+              else document.querySelector<HTMLElement>('[data-setting="account-access"]')?.focus();
+            }}
+          >
+            <Dialog.Title>
+              Use {approvalName({ ...option, value: review.value })} by default?
+            </Dialog.Title>
+            <Dialog.Description>
+              New main threads on this computer using {agent.name} will request this mode
+              automatically. Explicit thread and project settings take priority. Existing
+              conversations stay unchanged.
+              {isFullAccess(review.value) &&
+                " The agent may run commands, change files outside your project and use the network without asking. This applies to everyone in those sessions until you change modes or disconnect."}
+            </Dialog.Description>
+            {changed && <p role="alert">Settings changed. Review this choice again.</p>}
+            <div className="row">
+              <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+              <button
+                type="button"
+                className={full ? "soft-btn danger" : "soft-btn"}
+                disabled={pending || saving || changed}
+                onClick={save}
+              >
+                Save default
+              </button>
+            </div>
+          </Dialog.Surface>
         </Dialog.Root>
       )}
     </>

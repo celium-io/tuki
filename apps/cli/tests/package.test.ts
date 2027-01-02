@@ -11,7 +11,10 @@ test("the extracted CLI works without Electron", { timeout: 120000 }, async () =
   const version =
     process.env.TUKI_VERSION ??
     JSON.parse(
-      execFileSync("cargo", ["metadata", "--no-deps", "--format-version=1"], { encoding: "utf8" }),
+      execFileSync("cargo", ["metadata", "--no-deps", "--format-version=1"], {
+        encoding: "utf8",
+        windowsHide: true,
+      }),
     ).packages.find((p: { name: string }) => p.name === "tuki-cli").version;
   const archive = resolve(
     import.meta.dirname,
@@ -21,6 +24,7 @@ test("the extracted CLI works without Electron", { timeout: 120000 }, async () =
   if (process.platform === "win32")
     execFileSync(join(process.env.SystemRoot!, "System32/tar.exe"), ["-xf", archive], {
       cwd: dir.path,
+      windowsHide: true,
     });
   else execFileSync("unzip", ["-q", archive], { cwd: dir.path });
   assert.match(readFileSync(join(dir.path, "LICENSE"), "utf8"), /Apache License/);

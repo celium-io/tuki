@@ -368,14 +368,12 @@ test("Home keeps drafts on the chosen host through a switch and revocation", asy
     await studio.owner.request({ type: "preferences", changes: { labHome: true } });
     const desktop = await workspace.open(peer, { TUKI_LINKED_HOSTS: "1" });
     await enable(desktop);
-    const { invitation } = await studio.manage({ action: "inviteControl" });
+    const invitation = await studio.invite({ action: "inviteControl" });
     await button(desktop, "Settings").click();
     await desktop.getByRole("button", { name: "Clients", exact: true }).click();
     await desktop.getByLabel("This host’s name").fill("Desk");
     await button(desktop, "Save name").click();
-    await desktop
-      .getByLabel("Private host link")
-      .fill(invitation!.replace("https://studio.example.org", studio.remote));
+    await desktop.getByLabel("Private host link").fill(invitation);
     await button(desktop, "Link host").click();
     await expect(button(desktop, "Unlink")).toBeVisible();
     await desktop.keyboard.press("Escape");
@@ -691,8 +689,10 @@ test("workflow requests open the exact approval from project history, Home and d
       Reflect.get(globalThis, "workflowAlerts").map((alert: { body: string }) => alert.body),
     );
   const clickAlert = (index = 0) =>
-    workspace.application.evaluate((_electron, index) => {
+    workspace.application.evaluate(({ BrowserWindow }, index) => {
       Reflect.get(globalThis, "workflowAlerts")[index].emit("click");
+      if (BrowserWindow.getAllWindows().some((win) => win.isVisible() || win.isFocused()))
+        throw new Error("An alert exposed the background workspace");
     }, index);
   await home(desktop).click();
   await button(web, "Workflows").click();

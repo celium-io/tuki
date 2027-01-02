@@ -160,7 +160,7 @@ pub(super) struct PendingRequest {
     #[serde(flatten)]
     pub fields: Value,
 }
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub(super) struct ConversationState {
     #[serde(skip)]
     pub activity: live::Activity,
@@ -233,42 +233,11 @@ pub(super) struct ConversationState {
     pub fields: Value,
 }
 impl ConversationState {
-    fn new(paused: bool) -> Self {
+    fn new(outbox: &Outbox) -> Self {
         Self {
-            activity: Default::default(),
-            editing: None,
-            configured: false,
-            new_session: false,
-            remembered_choice: false,
-            options: vec![],
-            next_model: None,
-            applying: None,
-            pending_settings: 0,
-            initial_change: None,
-            defaults_ready: false,
-            access_default: None,
-            auto_access: None,
-            default_error: None,
-            pending_model: None,
-            selected_model: false,
-            model_error: None,
-            dispatch_after_save: false,
-            skills: None,
-            suggestions: Default::default(),
-            prediction: Default::default(),
-            automated_turn: false,
-            approval_revision: None,
-            pending_mode: None,
-            pending_providers: None,
-            pending_listing: None,
-            pending_session_changes: Default::default(),
-            status: ThreadStatus::Idle,
-            workspace_tools: None,
-            pending_workspace_tools: None,
-            resume_without_history: false,
-            permissions: vec![],
-            paused,
+            paused: !outbox.queue.is_empty(),
             fields: json!({"commands":[],"browserAccess":false}),
+            ..Self::default()
         }
     }
 }
@@ -473,7 +442,7 @@ impl Thread {
             preparing_checkout: std::sync::Weak::new(),
             warm_until: None,
             meta: serde_json::from_value(meta)?,
-            chat: ConversationState::new(!outbox.queue.is_empty()),
+            chat: ConversationState::new(&outbox),
             entries: entries
                 .into_iter()
                 .map(serde_json::from_value)
@@ -804,7 +773,7 @@ impl Thread {
         self.prompt_receipts = false;
         self.retrying = false;
         self.generation += 1;
-        self.chat = ConversationState::new(!self.outbox.queue.is_empty());
+        self.chat = ConversationState::new(&self.outbox);
         self.recover_delivery();
         self.meta.fields["running"] = json!(false);
         self.replay.clear();
@@ -1177,6 +1146,31 @@ impl Thread {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reopening_and_disconnecting_keep_the_queue_paused_and_drop_session_grants() {
+        let mut thread = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"agent"}),
+            vec![],
+            json!({"queue":[{"text":"later"}]}),
+        )
+        .unwrap();
+        assert!(thread.chat.paused);
+        thread.chat.paused = false;
+        thread.chat.configured = true;
+        thread.chat.fields = json!({"commands":["old"],"browserAccess":true});
+        thread.disconnect();
+        assert!(thread.chat.paused);
+        assert!(!thread.chat.configured);
+        assert_eq!(thread.chat.status, ThreadStatus::Idle);
+        assert_eq!(
+            thread.chat.fields,
+            json!({"commands":[],"browserAccess":false})
+        );
+        thread.outbox_mut().queue.clear();
+        thread.disconnect();
+        assert!(!thread.chat.paused);
+    }
+
     #[tokio::test]
     async fn confirmed_model_label_is_bounded_masked_and_cleared_on_handoff() {
         let store = Store::in_memory();

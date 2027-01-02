@@ -2018,6 +2018,16 @@ test("offline edits survive a failed send and reconnect without resubmitting", a
   ws.receive({ id: ws.last.id, error: "Rejected" });
   await result;
   assert.equal(displayedThread().draft, "latest");
+  // A new action by ID uses the current agent, unlike the delayed submit.
+  const stopping = chatActions(localHost).stop("id");
+  assert.deepEqual(ws.last.command, {
+    type: "thread",
+    threadId: "id",
+    handoffPosition: 8,
+    action: { type: "stop" },
+  });
+  ws.receive({ id: ws.last.id, value: null });
+  await stopping;
 });
 
 test("a lost draft receipt cannot replay typing over saved plan feedback", async (t) => {

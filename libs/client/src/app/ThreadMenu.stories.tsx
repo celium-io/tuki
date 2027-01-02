@@ -1,6 +1,6 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import { Close, Description, Root, Surface, Title, containKeys } from "../Dialog";
 import { Modal } from "./Modal";
-import { expect, fireEvent, within, waitFor } from "storybook/test";
+import { expect, fireEvent, fn, within, waitFor } from "storybook/test";
 import { useState } from "react";
 import preview from "../../.storybook/preview";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -67,8 +67,8 @@ export const RemoveFromList = meta.story({
           <button onClick={() => setOpen(true)}>Review removal</button>
           {open && (
             <Modal onDismiss={pending ? undefined : () => setOpen(false)}>
-              <Dialog.Title>Project actions</Dialog.Title>
-              <Dialog.Description>Review project changes.</Dialog.Description>
+              <Title>Project actions</Title>
+              <Description>Review project changes.</Description>
               <button onClick={() => setPending(false)} disabled={!pending}>
                 Cancel operation
               </button>
@@ -88,6 +88,26 @@ export const RemoveFromList = meta.story({
     await userEvent.click(cancel);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(opener).toHaveFocus());
+
+    // Portal events still reach the project list unless the surface contains them.
+    const shortcut = fn();
+    await mount(
+      <div onKeyDown={shortcut}>
+        <Root defaultOpen>
+          <Surface className="dialog" onKeyDown={containKeys}>
+            <Title>Remove project?</Title>
+            <Description>Remove Trails from the project list?</Description>
+            <Close>Cancel</Close>
+          </Surface>
+        </Root>
+      </div>,
+    );
+    const dialog = await ui.findByRole("dialog", { name: "Remove project?" });
+    await expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    await expect(shortcut).not.toHaveBeenCalled();
+
     await mount(removal);
     const modal = within(await ui.findByRole("dialog"));
     await expect(modal.getByRole("button", { name: "Cancel" })).toHaveFocus();

@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "../Dialog";
 import { useState } from "react";
 import type { BoardAccess, BoardAction } from "@tuki/protocol";
 import { useChats } from "../chat/state";
@@ -69,208 +69,205 @@ export function Sharing({
         if (!open && !busy) done();
       }}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog board-sharing" aria-describedby={undefined}>
-          <div className="row">
-            <Dialog.Title>Shared whiteboard</Dialog.Title>
-            <div className="spacer" />
-            <button type="button" className="soft-btn" disabled={busy} onClick={done}>
-              Done
-            </button>
-          </div>
-          <fieldset disabled={busy || dirty}>
-            {view?.state === "private" &&
-              (owner ? (
-                <>
-                  <p>
-                    Save an editable copy on this server. Your private sketch stays separate. Agents
-                    and other servers start with no access.
-                  </p>
-                  {issue && <p role="alert">{issue.message}</p>}
-                  <button
-                    className="primary-btn"
-                    type="button"
-                    disabled={issue && !issue.removable}
-                    onClick={() =>
-                      void run({ type: "publish", elements: structuredClone([...plain(local)]) })
-                    }
-                  >
-                    {issue?.removable ? "Create without these items" : "Create shared board"}
-                  </button>
-                  {options.length > 0 && (
-                    <>
-                      <label>
-                        Request a board from another server
-                        <select value={target} onChange={(e) => setTarget(e.target.value)}>
-                          <option value="">Choose a linked thread</option>
-                          {options.map((o) => (
-                            <option key={key(o)} value={key(o)}>
-                              {o.title}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <p>
-                        Choose a thread where the owner created a shared board. The owner sees this
-                        server and thread name. Your sketch stays here.
-                      </p>
-                      <button
-                        className="soft-btn"
-                        type="button"
-                        disabled={!selected}
-                        onClick={() =>
-                          selected &&
-                          void run({
-                            type: "join",
-                            host: selected.host,
-                            thread: selected.thread,
-                            revision: selected.revision,
-                          })
-                        }
-                      >
-                        Request access
-                      </button>
-                    </>
-                  )}
-                </>
-              ) : (
-                <p>Create or join a board from the desktop app.</p>
-              ))}
-            {view?.state === "owner" && owner && (
+      <Dialog.Surface className="dialog board-sharing" aria-describedby={undefined}>
+        <div className="row">
+          <Dialog.Title>Shared whiteboard</Dialog.Title>
+          <div className="spacer" />
+          <button type="button" className="soft-btn" disabled={busy} onClick={done}>
+            Done
+          </button>
+        </div>
+        <fieldset disabled={busy || dirty}>
+          {view?.state === "private" &&
+            (owner ? (
               <>
                 <p>
-                  On another computer, open the destination thread and request this board through a
-                  control link. Only approve requests you recognize.
+                  Save an editable copy on this server. Your private sketch stays separate. Agents
+                  and other servers start with no access.
                 </p>
-                {view.requests.map((r) => (
-                  <div key={r.id} className="board-access">
-                    <div>
-                      <strong dir="auto">{r.title || "Untitled"}</strong>
-                      <p>
-                        <bdi>{r.host}</bdi>
-                        {r.requested > 0 && (
-                          <> · Requested {new Date(r.requested).toLocaleString()}</>
-                        )}
-                      </p>
-                    </div>
-                    {access("Access for " + r.title, r.access, (a) => ({
-                      type: "grant",
-                      revision: view.revision,
-                      id: r.id,
-                      access: a,
-                    }))}
-                    {r.access === "off" && (
-                      <button
-                        type="button"
-                        className="soft-btn"
-                        onClick={() =>
-                          void run({
-                            type: "grant",
-                            revision: view.revision,
-                            id: r.id,
-                            access: "off",
-                          })
-                        }
-                      >
-                        Deny
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </>
-            )}
-            {view?.state === "unavailable" && (
-              <>
-                <p>{lostText[lost ?? "unknown"]}</p>
-                {owner && view.agent !== "off" && (
-                  <button
-                    type="button"
-                    className="soft-btn"
-                    onClick={() =>
-                      void run({ type: "agent", access: "off", revision: view.revision })
-                    }
-                  >
-                    Turn off agent access
-                  </button>
-                )}
-              </>
-            )}
-            {view?.state === "pending" && (
-              <p>
-                Waiting for the board owner to approve this thread. You can close this. The
-                whiteboard shows the answer when you come back.
-              </p>
-            )}
-            {view && shared && !owner && (
-              <p>
-                {view.access === "edit" ? "You can edit this board." : "You can view this board."}{" "}
-                Manage access on the desktop app.
-              </p>
-            )}
-            {view && shared && owner && (
-              <label>
-                Agent in this thread
-                {access(
-                  "Agent in this thread",
-                  view.agent,
-                  (a) => ({ type: "agent", revision: view.revision, access: a }),
-                  view.access === "edit",
-                )}
-              </label>
-            )}
-            {view?.state === "owner" &&
-              owner &&
-              (view.requests.length > 0 || view.agent !== "off") &&
-              (stopping ? (
-                <div className="board-access">
-                  <p>
-                    Every linked thread and the agent in this thread lose access. The drawing stays
-                    on this server.
-                  </p>
-                  <button
-                    type="button"
-                    className="primary-btn"
-                    onClick={() => {
-                      setStopping(false);
-                      void run({ type: "stopSharing" });
-                    }}
-                  >
-                    Stop sharing
-                  </button>
-                  <button type="button" className="soft-btn" onClick={() => setStopping(false)}>
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button type="button" className="soft-btn" onClick={() => setStopping(true)}>
-                  Stop sharing…
+                {issue && <p role="alert">{issue.message}</p>}
+                <button
+                  className="primary-btn"
+                  type="button"
+                  disabled={issue && !issue.removable}
+                  onClick={() =>
+                    void run({ type: "publish", elements: structuredClone([...plain(local)]) })
+                  }
+                >
+                  {issue?.removable ? "Create without these items" : "Create shared board"}
                 </button>
+                {options.length > 0 && (
+                  <>
+                    <label>
+                      Request a board from another server
+                      <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                        <option value="">Choose a linked thread</option>
+                        {options.map((o) => (
+                          <option key={key(o)} value={key(o)}>
+                            {o.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <p>
+                      Choose a thread where the owner created a shared board. The owner sees this
+                      server and thread name. Your sketch stays here.
+                    </p>
+                    <button
+                      className="soft-btn"
+                      type="button"
+                      disabled={!selected}
+                      onClick={() =>
+                        selected &&
+                        void run({
+                          type: "join",
+                          host: selected.host,
+                          thread: selected.thread,
+                          revision: selected.revision,
+                        })
+                      }
+                    >
+                      Request access
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              <p>Create or join a board from the desktop app.</p>
+            ))}
+          {view?.state === "owner" && owner && (
+            <>
+              <p>
+                On another computer, open the destination thread and request this board through a
+                control link. Only approve requests you recognize.
+              </p>
+              {view.requests.map((r) => (
+                <div key={r.id} className="board-access">
+                  <div>
+                    <strong dir="auto">{r.title || "Untitled"}</strong>
+                    <p>
+                      <bdi>{r.host}</bdi>
+                      {r.requested > 0 && (
+                        <> · Requested {new Date(r.requested).toLocaleString()}</>
+                      )}
+                    </p>
+                  </div>
+                  {access("Access for " + r.title, r.access, (a) => ({
+                    type: "grant",
+                    revision: view.revision,
+                    id: r.id,
+                    access: a,
+                  }))}
+                  {r.access === "off" && (
+                    <button
+                      type="button"
+                      className="soft-btn"
+                      onClick={() =>
+                        void run({
+                          type: "grant",
+                          revision: view.revision,
+                          id: r.id,
+                          access: "off",
+                        })
+                      }
+                    >
+                      Deny
+                    </button>
+                  )}
+                </div>
               ))}
-            {owner &&
-              view &&
-              (view.state === "pending" ||
-                view.state === "shared" ||
-                view.state === "unavailable") && (
+            </>
+          )}
+          {view?.state === "unavailable" && (
+            <>
+              <p>{lostText[lost ?? "unknown"]}</p>
+              {owner && view.agent !== "off" && (
                 <button
                   type="button"
                   className="soft-btn"
-                  onClick={() => void run({ type: "leave", revision: view.revision })}
+                  onClick={() =>
+                    void run({ type: "agent", access: "off", revision: view.revision })
+                  }
                 >
-                  Leave board
+                  Turn off agent access
                 </button>
               )}
-          </fieldset>
-          {busy && <p role="status">Updating…</p>}
-          {problem && <p role="alert">{problem}</p>}
-          {!problem && lost === "connection" && <p role="alert">{lostText.connection}</p>}
-          {problem && (
-            <button type="button" className="soft-btn" onClick={() => void run({ type: "read" })}>
-              Check again
-            </button>
+            </>
           )}
-        </Dialog.Content>
-      </Dialog.Portal>
+          {view?.state === "pending" && (
+            <p>
+              Waiting for the board owner to approve this thread. You can close this. The whiteboard
+              shows the answer when you come back.
+            </p>
+          )}
+          {view && shared && !owner && (
+            <p>
+              {view.access === "edit" ? "You can edit this board." : "You can view this board."}{" "}
+              Manage access on the desktop app.
+            </p>
+          )}
+          {view && shared && owner && (
+            <label>
+              Agent in this thread
+              {access(
+                "Agent in this thread",
+                view.agent,
+                (a) => ({ type: "agent", revision: view.revision, access: a }),
+                view.access === "edit",
+              )}
+            </label>
+          )}
+          {view?.state === "owner" &&
+            owner &&
+            (view.requests.length > 0 || view.agent !== "off") &&
+            (stopping ? (
+              <div className="board-access">
+                <p>
+                  Every linked thread and the agent in this thread lose access. The drawing stays on
+                  this server.
+                </p>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  onClick={() => {
+                    setStopping(false);
+                    void run({ type: "stopSharing" });
+                  }}
+                >
+                  Stop sharing
+                </button>
+                <button type="button" className="soft-btn" onClick={() => setStopping(false)}>
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="soft-btn" onClick={() => setStopping(true)}>
+                Stop sharing…
+              </button>
+            ))}
+          {owner &&
+            view &&
+            (view.state === "pending" ||
+              view.state === "shared" ||
+              view.state === "unavailable") && (
+              <button
+                type="button"
+                className="soft-btn"
+                onClick={() => void run({ type: "leave", revision: view.revision })}
+              >
+                Leave board
+              </button>
+            )}
+        </fieldset>
+        {busy && <p role="status">Updating…</p>}
+        {problem && <p role="alert">{problem}</p>}
+        {!problem && lost === "connection" && <p role="alert">{lostText.connection}</p>}
+        {problem && (
+          <button type="button" className="soft-btn" onClick={() => void run({ type: "read" })}>
+            Check again
+          </button>
+        )}
+      </Dialog.Surface>
     </Dialog.Root>
   );
 }

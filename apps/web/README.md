@@ -58,6 +58,7 @@ Run these from the repository root.
 - Keep the preferred loopback port in `web.port` under that lock. Changing ports on every restart put browser sketches out of reach because local storage belongs to one origin. Only the active address goes in `web.json`. If the preferred port is busy, warn the local browser and leave the saved port intact. Bind the configured phone listener first and never move it. The [host tests](host.test.ts) cover a busy port, recovery and a collision with the phone listener.
 - Start web twice on the same profile. The second command should print the same link and exit. With an API already running and no browser host, the web command stays open. Stopping it leaves that API running. Check both orders in the [startup tests](tests/launcher.test.ts).
 - Each browser window keeps its own selection. Desktop remembers its selection across launches.
+- Keep the API client token in the private launcher descriptor. Browser pairing made it unnecessary in the web host result. The [concurrent startup test](host.test.ts) checks both new and reused hosts omit it.
 
 ## Related docs
 

@@ -19,11 +19,12 @@ export function desktopOptions(env: Record<string, string>, cwd = desktopDir) {
   const profile = env.TUKI_DATA_DIR;
   if (!profile || !isAbsolute(profile))
     throw new Error("Set an absolute test profile before launch");
+  const launchEnv: Record<string, string> = { ...env, TUKI_BACKGROUND_WINDOW: "1" };
   return {
     executablePath: require("electron") as string,
     args: ["--user-data-dir=" + profile, desktopDir],
     cwd,
-    env,
+    env: launchEnv,
   };
 }
 
