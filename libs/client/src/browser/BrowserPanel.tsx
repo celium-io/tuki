@@ -108,10 +108,72 @@ function NativePage({
 
 /** Shows a tab running elsewhere as a stream of frames, and sends input back. */
 function StreamPage(props: Parameters<typeof useStreamPage>[0]) {
-  const { canvas, waiting } = useStreamPage(props);
+  const { canvas, waiting, menu, setMenu } = useStreamPage(props);
+  const actions = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!menu || !actions.current) return;
+    const node = actions.current;
+    const bounds = node.getBoundingClientRect();
+    node.style.left = Math.max(0, menu.x - Math.max(0, bounds.right - window.innerWidth)) + "px";
+    node.style.top = Math.max(0, menu.y - Math.max(0, bounds.bottom - window.innerHeight)) + "px";
+    node.querySelector("button")?.focus();
+  }, [menu]);
+  function close() {
+    setMenu(undefined);
+    canvas.current?.focus();
+  }
   return (
     <div className="bp-frame bp-stream">
       <canvas ref={canvas} tabIndex={0} aria-label="Page" />
+      {menu && (
+        <div
+          role="group"
+          aria-label="Page actions"
+          className="bp-context"
+          ref={actions}
+          style={{ left: menu.x, top: menu.y }}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setMenu(undefined);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              close();
+            }
+          }}
+        >
+          {menu.link && (
+            <>
+              <button
+                onClick={() => {
+                  void navigator.clipboard.writeText(menu.link!).catch(props.onError);
+                  close();
+                }}
+              >
+                Copy link
+              </button>
+              <button
+                onClick={() => {
+                  openWebLink(localHost, menu.link!, true);
+                  close();
+                }}
+              >
+                Open link externally
+              </button>
+            </>
+          )}
+          {menu.image && (
+            <button
+              onClick={() => {
+                openWebLink(localHost, menu.image!, true);
+                close();
+              }}
+            >
+              Open picture externally
+            </button>
+          )}
+        </div>
+      )}
       {waiting && <LoaderCircle className="bp-spin bp-stream-wait" size={20} />}
     </div>
   );

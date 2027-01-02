@@ -37,6 +37,8 @@ export function useStreamPage({
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef({ width: 0, height: 0 });
   const [waiting, setWaiting] = useState(true);
+  const [menu, setMenu] = useState<{ x: number; y: number; link?: string; image?: string }>();
+  useLayoutEffect(() => setMenu(undefined), [id, loading]);
 
   // A newly mounted stream can miss its first resize while a popup is pending.
   // Later headless navigations keep their size. Resizing on every load start
@@ -131,7 +133,7 @@ export function useStreamPage({
       if (!drawing) void draw();
     });
 
-    const unbind = bindInput(element, id, viewport, onError);
+    const unbind = bindInput(element, id, viewport, onError, setMenu);
     return () => {
       active = false;
       latest = undefined;
@@ -139,7 +141,7 @@ export function useStreamPage({
       unbind();
     };
   }, [id, onError]);
-  return { canvas, waiting };
+  return { canvas, waiting, menu, setMenu };
 }
 
 function bindInput(
@@ -147,6 +149,7 @@ function bindInput(
   id: string,
   viewport: React.RefObject<{ width: number; height: number }>,
   onError: (error: unknown) => void,
+  show: (menu?: { x: number; y: number; link?: string; image?: string }) => void,
 ) {
   function point(event: MouseEvent) {
     const rect = element.getBoundingClientRect();
@@ -294,8 +297,47 @@ function bindInput(
   const onCompose = (event: CompositionEvent) => {
     if (event.data) browser.input({ type: "insertText", id, text: event.data });
   };
-  const block = (event: Event) => event.preventDefault();
+  let generation = 0;
+  function invalidate() {
+    generation++;
+  }
+  const stopWatching = browser.onList(() => {
+    const tab = browser.state?.tabs.find((tab) => tab.id === id);
+    if (!tab || tab.loading) invalidate();
+  });
+  async function context(event: MouseEvent) {
+    event.preventDefault();
+    const current = ++generation;
+    show();
+    const page = browser.state?.tabs.find((tab) => tab.id === id);
+    if (!page || page.loading || page.agentOwned || page.kind !== "web") return;
+    const { x, y } = point(event);
+    if (x < 0 || y < 0 || x >= viewport.current.width || y >= viewport.current.height) return;
+    try {
+      const { link, image } = await browser.linkAt(id, x, y);
+      const latest = browser.state?.tabs.find((tab) => tab.id === id);
+      if (
+        current === generation &&
+        latest?.url === page.url &&
+        !latest.loading &&
+        document.activeElement === element &&
+        (link || image)
+      )
+        show({
+          x: event.clientX,
+          y: event.clientY,
+          link: link ?? undefined,
+          image: image ?? undefined,
+        });
+    } catch (error) {
+      if (current === generation) onError(error);
+    }
+  }
   const listeners: [string, EventListener][] = [
+    ["pointerdown", invalidate],
+    ["keydown", invalidate],
+    ["blur", invalidate],
+    ["wheel", invalidate],
     ["pointerdown", capture as EventListener],
     ["mousedown", onDown as EventListener],
     ["mouseup", onUp as EventListener],
@@ -306,11 +348,18 @@ function bindInput(
     ["keyup", onKey as EventListener],
     ["paste", onPaste as EventListener],
     ["compositionend", onCompose as EventListener],
-    ["contextmenu", block],
+    [
+      "contextmenu",
+      (event) => {
+        if (event instanceof MouseEvent) void context(event);
+      },
+    ],
   ];
   for (const [type, listener] of listeners)
     element.addEventListener(type, listener, { passive: false });
   return () => {
+    generation++;
+    stopWatching();
     moved = undefined;
 
     for (const [type, listener] of listeners) element.removeEventListener(type, listener);

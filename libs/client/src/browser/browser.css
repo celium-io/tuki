@@ -106,6 +106,19 @@
   border-bottom: 1px solid var(--line);
   font-size: 12px;
 }
+.bp-context {
+  position: fixed;
+  z-index: 5;
+  display: grid;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.tuki-browser .bp-context button {
+  padding: 7px 10px;
+  justify-content: start;
+}
 .bp-history > div {
   display: flex;
   flex-wrap: wrap;

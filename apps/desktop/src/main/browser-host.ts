@@ -10,7 +10,16 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { websiteDialogs } from "./browser-dialogs";
 import { mainFrameHandler } from "./main-frame";
-import { session, type WebContentsView, type BrowserWindow } from "electron";
+import {
+  clipboard,
+  Menu,
+  MenuItem,
+  dialog,
+  session,
+  shell,
+  type WebContentsView,
+  type BrowserWindow,
+} from "electron";
 import { z } from "zod";
 import { webUrl } from "@tuki/client/shared/browser";
 
@@ -191,6 +200,54 @@ export function installBrowserHost(win: BrowserWindow, shortcuts: PageShortcuts)
     if (!preview)
       tab.dialogs = websiteDialogs(contents, (params) => emit("Tuki.dialog", params, id));
     tabs.set(id, tab);
+    if (!preview && context === "personal") {
+      let revision = 0;
+      contents.on("did-start-navigation", () => revision++);
+      contents.on("context-menu", (event, params) => {
+        if (shown !== id || params.isEditable) return;
+        const link = webUrl(params.linkURL);
+        const image = params.mediaType === "image" ? webUrl(params.srcURL) : null;
+        if (!link && !image) return;
+        event.preventDefault();
+        const current = ++revision;
+        const menu = new Menu();
+        function add(label: string, action: () => void) {
+          menu.append(
+            new MenuItem({
+              label,
+              click: () => {
+                if (
+                  revision === current &&
+                  shown === id &&
+                  tabs.get(id) === tab &&
+                  !contents.isDestroyed()
+                )
+                  action();
+              },
+            }),
+          );
+        }
+        function external(label: string, url: string) {
+          add(
+            label,
+            () =>
+              void shell.openExternal(url).catch(() => {
+                if (!win.isDestroyed())
+                  void dialog.showMessageBox(win, {
+                    type: "error",
+                    message: "Could not open the address in your browser.",
+                  });
+              }),
+          );
+        }
+        if (link) {
+          add("Copy link", () => clipboard.writeText(link));
+          external("Open link externally", link);
+        }
+        if (image) external("Open picture externally", image);
+        menu.popup({ window: win });
+      });
+    }
     if (preview) contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
 
     contents.on("will-frame-navigate", (event) => {
