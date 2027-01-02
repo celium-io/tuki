@@ -3,6 +3,7 @@ use ts_rs::TS;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum WorktreeMode {
     Child,
     Continue,
@@ -10,12 +11,14 @@ pub enum WorktreeMode {
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct WorktreeBase {
     pub name: String,
     pub commit: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct WorktreeTarget {
     pub path: String,
     pub branch: Option<String>,
@@ -24,6 +27,7 @@ pub struct WorktreeTarget {
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct WorktreeInfo {
     #[serde(flatten)]
     pub target: WorktreeTarget,
@@ -39,6 +43,7 @@ pub struct WorktreeInfo {
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct WorktreeList {
     pub bases: Vec<WorktreeBase>,
     pub checkouts: Vec<WorktreeInfo>,
@@ -46,6 +51,7 @@ pub struct WorktreeList {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct WorktreeProposal {
     pub branch: Option<String>,
     pub base: Option<String>,
@@ -54,6 +60,7 @@ pub struct WorktreeProposal {
 /// A first-send preparation never dispatches a prompt.
 #[derive(Debug, Serialize, TS)]
 #[serde(tag = "state", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum DraftCheckout {
     Review {
         revision: String,

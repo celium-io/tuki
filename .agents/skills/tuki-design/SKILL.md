@@ -35,6 +35,10 @@ A dismissal guard alone lost unsaved host names when a command replaced the page
 
 ## Sidebar search
 
+The shortcut row once enlarged Search and New thread along with the optional actions. In the [sidebar search journey](../../../e2e/conversations/sidebar-search.spec.ts), compare the SVGs with the project controls separately from their click targets. The toggle shares a tooltip element with Search. Hover both in sequence to catch timing or animation leaking to the next button.
+
+Check the order after narrowing the sidebar. Home has first priority for space but comes immediately before New thread when tabbing. Open full search once omitted the configured shortcut. Rebind Search, use the advertised keys and unassign them to check the hint clears.
+
 The inline command list once intercepted **Ctrl+K** as a previous-result key. Leave workspace bindings available there and keep Enter on a control from running the highlighted result. In the [sidebar search journey](../../../e2e/conversations/sidebar-search.spec.ts), expand a typed query, dismiss with the keyboard and resize while the dialog is open. Keep the query, scope and focus even if the sidebar disappears.
 
 ## Dialog focus

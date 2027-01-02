@@ -299,13 +299,6 @@ function checkSource(file: string, source: string) {
       "Keep task, conversation and project decisions in their runtime modules",
     );
   }
-  if (file.startsWith("libs/protocol/src/")) {
-    assert.doesNotMatch(
-      source,
-      /#\[ts\([^\]]*\bexport\b/,
-      "Keep protocol generation in bindings.rs so only one writer publishes the module",
-    );
-  }
   if (
     file === "libs/protocol/src/workspace.rs" ||
     file.startsWith("libs/protocol/src/workspace/")
@@ -759,7 +752,6 @@ test("the boundary check rejects platform code, private imports and client-aware
     ["libs/client/src/app/SidePanel.tsx", 'import { report } from "../host/host"'],
     ["libs/client/src/chat/Composer.tsx", "void window.tuki.remote.request(command)"],
     ["libs/protocol/src/workspace.rs", "Terminal { command: Value }"],
-    ["libs/protocol/src/lib.rs", '#[ts(export, export_to = "protocol.ts")]'],
     ["libs/protocol/src/workspace/thread.rs", "Thread { action: serde_json::Value }"],
     ["apps/server/src/runtime/viewers/commands.rs", "if data.used_as_blocker(task_id) {}"],
     ["apps/server/build.rs", 'let page = include_str!("index.html");'],

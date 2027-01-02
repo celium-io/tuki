@@ -5,6 +5,7 @@ use ts_rs::TS;
 /// agent reported a skill without a local file Tuki can safely preview.
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ContextEntry {
     pub name: String,
     pub description: String,
@@ -16,6 +17,7 @@ pub struct ContextEntry {
 
 #[derive(Debug, Default, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ContextCatalog {
     pub skills: Vec<ContextEntry>,
     pub skills_reported: bool,
@@ -25,6 +27,7 @@ pub struct ContextCatalog {
 }
 
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ContextPreview {
     pub text: String,
     pub truncated: bool,
@@ -32,6 +35,7 @@ pub struct ContextPreview {
 
 /// A private review issued to one viewer. Only opaque item IDs are accepted back.
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ContextImport {
     pub id: String,
     pub name: String,
@@ -44,6 +48,7 @@ pub struct ContextImport {
 }
 
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ContextUnifier {
     pub revision: String,
     pub directory: String,

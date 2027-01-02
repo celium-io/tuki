@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct PublishReview {
     pub repo: String,
     pub branch: String,
@@ -13,6 +14,7 @@ pub struct PublishReview {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "step", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum PublishStart {
     Commit,
     Push { head: String },
@@ -21,6 +23,7 @@ pub enum PublishStart {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct PublishPlan {
     pub review: PublishReview,
     pub start: PublishStart,
@@ -33,13 +36,21 @@ pub struct PublishPlan {
 
 #[derive(Serialize, TS)]
 #[serde(tag = "state", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum PublishResult {
-    Stopped { next: PublishStart, error: String },
-    Opened { number: u64 },
+    Stopped {
+        next: PublishStart,
+        error: String,
+    },
+    Opened {
+        #[ts(type = "number")]
+        number: u64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum GitSuggestionKind {
     Commit,
     Pull,
@@ -47,6 +58,7 @@ pub enum GitSuggestionKind {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GitSuggestionReview {
     pub revision: String,
     pub provider: String,
@@ -56,6 +68,7 @@ pub struct GitSuggestionReview {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum GitSuggestion {
     Commit { message: String },
     Pull { title: String, body: String },
@@ -63,6 +76,7 @@ pub enum GitSuggestion {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubIssueDraft {
     pub thread_id: String,
     pub root: String,
@@ -77,6 +91,7 @@ pub struct GithubIssueDraft {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum GithubKind {
     Issue,
     Pull,
@@ -85,6 +100,7 @@ pub enum GithubKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum GithubLinkMode {
     Linked,
     Watching,
@@ -100,6 +116,7 @@ pub enum GithubLinkMode {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
+#[ts(export, export_to = "protocol.ts")]
 pub enum GithubAction {
     DefaultBranch,
     Project,
@@ -166,6 +183,7 @@ pub enum GithubAction {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
+#[ts(export, export_to = "protocol.ts")]
 pub enum GithubWrite {
     CreateIssue {
         title: String,
@@ -239,6 +257,7 @@ pub enum GithubWrite {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubLink {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -254,6 +273,7 @@ pub struct GithubLink {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubPullMatch {
     pub id: String,
     pub title: String,
@@ -261,6 +281,7 @@ pub struct GithubPullMatch {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubReviewLine {
     pub path: String,
     pub line: u32,
@@ -270,7 +291,7 @@ pub struct GithubReviewLine {
 
 #[serde_with::skip_serializing_none]
 #[derive(Serialize, TS)]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct GithubReviewLines {
     pub files: Option<Vec<PullPatch>>,
     pub next: Option<u32>,
@@ -280,6 +301,7 @@ pub struct GithubReviewLines {
 }
 
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct PullPatch {
     pub path: String,
     pub patch: Option<String>,
@@ -287,6 +309,7 @@ pub struct PullPatch {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubItem {
     pub id: String,
     pub title: String,
@@ -301,6 +324,7 @@ pub struct GithubItem {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubCheck {
     pub name: String,
     pub status: String,
@@ -311,6 +335,7 @@ pub struct GithubCheck {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubConversation {
     pub entries: Vec<GithubEntry>,
     #[ts(optional)]
@@ -320,6 +345,7 @@ pub struct GithubConversation {
 
 #[derive(Serialize, TS)]
 #[serde(untagged)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum GithubPatchRow {
     Context(String),
     Change(usize),
@@ -327,6 +353,7 @@ pub enum GithubPatchRow {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubEntry {
     pub id: String,
     pub author: String,
@@ -338,7 +365,7 @@ pub struct GithubEntry {
 #[serde_with::skip_serializing_none]
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct GithubDetail {
     pub conversation: Option<GithubConversation>,
     pub draft: Option<bool>,
@@ -355,6 +382,7 @@ pub struct GithubDetail {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubReviewThread {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -371,6 +399,7 @@ pub struct GithubReviewThread {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubResolution {
     pub node_id: String,
     pub revision: String,
@@ -380,6 +409,7 @@ pub struct GithubResolution {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubReviewComment {
     pub id: String,
     pub author: String,
@@ -390,6 +420,7 @@ pub struct GithubReviewComment {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubRun {
     pub id: String,
     pub workflow_id: String,
@@ -405,6 +436,7 @@ pub struct GithubRun {
 }
 
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubHistory {
     pub items: Vec<GithubRun>,
     pub more: bool,
@@ -412,6 +444,7 @@ pub struct GithubHistory {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubRequest {
     pub request_id: String,
     pub repo: String,
@@ -420,6 +453,7 @@ pub struct GithubRequest {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubTrends {
     pub previous: GithubPeriod,
     pub current: GithubPeriod,
@@ -429,6 +463,7 @@ pub struct GithubTrends {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubPeriod {
     pub start: String,
     pub runs: Vec<GithubCountedRun>,
@@ -438,6 +473,7 @@ pub struct GithubPeriod {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubCountedRun {
     pub id: String,
     pub attempt: u32,

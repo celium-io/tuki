@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum ProjectFolderKind {
     External,
     Managed,
@@ -13,6 +14,7 @@ pub enum ProjectFolderKind {
 /// The project groups conversations. The exact root still scopes file access.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ProjectFolder {
     pub id: Option<String>,
     pub name: String,
@@ -22,6 +24,7 @@ pub struct ProjectFolder {
 }
 
 #[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ProjectEdit {
     pub revision: String,
     pub instructions: String,
@@ -31,6 +34,7 @@ pub struct ProjectEdit {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum ResourceCategory {
     Issue,
     Pull,
@@ -42,6 +46,7 @@ pub enum ResourceCategory {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum ResourceSource {
     Thread,
     Created,
@@ -51,7 +56,7 @@ pub enum ResourceSource {
 #[serde_with::skip_serializing_none]
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct ProjectResource {
     pub revision: String,
     pub category: ResourceCategory,
@@ -65,6 +70,7 @@ pub struct ProjectResource {
 
 /// Private response to the requesting viewer. Never part of a workspace snapshot.
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ProjectContext {
     pub revision: String,
     pub instructions: String,
@@ -83,6 +89,7 @@ pub fn project_override<'de, D: serde::Deserializer<'de>>(
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum WorktreeHook {
     Setup,
     Cleanup,
@@ -90,6 +97,7 @@ pub enum WorktreeHook {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum JobResource {
     Light,
     Heavy,
@@ -98,6 +106,7 @@ pub enum JobResource {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum JobWait {
     Job(String),
     EarlierJobs,
@@ -109,6 +118,7 @@ pub enum JobWait {
 
 #[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ManagedJob {
     pub id: String,
     pub label: String,
@@ -123,6 +133,7 @@ pub struct ManagedJob {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ProjectAction {
     pub id: String,
     pub label: String,
@@ -136,7 +147,7 @@ pub struct ProjectAction {
 
 #[serde_with::skip_serializing_none]
 #[derive(Serialize, TS)]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct ProjectActions {
     pub revision: String,
     pub shared: Vec<ProjectAction>,
@@ -164,7 +175,7 @@ pub struct ProjectActions {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum ProjectActionCommand {
     Inspect,
     Save {
@@ -196,6 +207,7 @@ pub enum ProjectActionCommand {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct TrackedRepository {
     pub id: String,
     pub path: String,
@@ -203,6 +215,7 @@ pub struct TrackedRepository {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct RepositoryTarget {
     pub thread_id: String,
     pub id: String,
@@ -210,6 +223,7 @@ pub struct RepositoryTarget {
 
 #[derive(Clone, Copy, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum VerificationScope {
     Focused,
     Full,
@@ -217,6 +231,7 @@ pub enum VerificationScope {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct VerificationTarget {
     pub link_revision: String,
     pub scope: VerificationScope,
@@ -224,6 +239,7 @@ pub struct VerificationTarget {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum CheckoutState {
     Clean,
     Modified,
@@ -233,6 +249,7 @@ pub enum CheckoutState {
 
 #[derive(Clone, Copy, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum VerificationExit {
     Passed,
     Failed,
@@ -242,6 +259,7 @@ pub enum VerificationExit {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct LocalCheck {
     pub id: String,
     pub link_revision: String,
@@ -251,5 +269,6 @@ pub struct LocalCheck {
     pub commit: Option<String>,
     pub checkout: CheckoutState,
     pub exit: VerificationExit,
+    #[ts(type = "number")]
     pub started_at: u64,
 }

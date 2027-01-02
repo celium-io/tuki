@@ -4,6 +4,7 @@ use ts_rs::TS;
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ReviewSourceLine {
     pub file: String,
     pub side: ReviewSide,
@@ -14,6 +15,7 @@ pub struct ReviewSourceLine {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum ReviewSide {
     Added,
     Removed,
@@ -22,6 +24,7 @@ pub enum ReviewSide {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ReviewFinding {
     pub file: String,
     pub revision: String,
@@ -33,6 +36,7 @@ pub struct ReviewFinding {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum ReviewSeverity {
     High,
     Medium,
@@ -41,6 +45,7 @@ pub enum ReviewSeverity {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum CheckpointAction {
     List,
     Preview {
@@ -74,6 +79,7 @@ pub enum CheckpointAction {
 }
 
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct TurnSummary {
     pub id: String,
     pub files: u32,
@@ -81,6 +87,7 @@ pub struct TurnSummary {
 }
 
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct TurnFile {
     pub path: String,
     pub created: bool,
@@ -88,6 +95,7 @@ pub struct TurnFile {
 }
 
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct TurnFiles {
     pub changes: Vec<TurnFile>,
     pub undo: Vec<String>,
@@ -95,6 +103,7 @@ pub struct TurnFiles {
 }
 
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 #[serde(rename_all = "camelCase")]
 pub struct TurnComparison {
     pub path: String,
@@ -109,6 +118,7 @@ pub struct TurnComparison {
 }
 
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct RestoreReview {
     pub preview: String,
     pub files: Vec<TurnComparison>,
@@ -116,12 +126,14 @@ pub struct RestoreReview {
 }
 
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct CodeCheckpoint {
     pub id: String,
     pub path: String,
 }
 
 #[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct CheckpointPreview {
     pub preview: String,
     pub current: String,
@@ -133,6 +145,7 @@ pub struct CheckpointPreview {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum FileRevision {
     Working,
     Staged,
@@ -142,7 +155,7 @@ pub enum FileRevision {
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum WorkspaceQuery {
     Locate {
         path: String,
@@ -196,6 +209,7 @@ impl WorkspaceQuery {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum GitAction {
     Stage {
         path: String,
@@ -229,6 +243,7 @@ pub enum GitAction {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum FileAction {
     CreateFolder {
         path: String,
@@ -252,6 +267,7 @@ pub enum FileAction {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum TerminalCommand {
     Resume {
         id: String,
@@ -283,12 +299,14 @@ pub enum TerminalCommand {
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct FileEntry {
     pub name: String,
     pub directory: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct FileChange {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -300,7 +318,7 @@ pub struct FileChange {
 
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize, Deserialize, TS)]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct WorkspaceChanges {
     pub branch: String,
     pub changes: Vec<FileChange>,
@@ -309,6 +327,7 @@ pub struct WorkspaceChanges {
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct FileComparison {
     pub format: String,
     pub before: Option<String>,
@@ -318,7 +337,7 @@ pub struct FileComparison {
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum WorkspacePage {
     Location {
         path: String,
@@ -365,7 +384,7 @@ pub enum WorkspacePage {
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(untagged, deny_unknown_fields)]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub enum TerminalEvent {
     Queued {
         queued: bool,
@@ -382,6 +401,7 @@ pub enum TerminalEvent {
     },
     Exit {
         #[serde(rename = "exitCode")]
+        #[ts(type = "number")]
         exit_code: i64,
         error: Option<String>,
     },

@@ -5,6 +5,7 @@ use ts_rs::TS;
 /// conversation, even when another agent runs the thread.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum PromptSuggestions {
     Off,
     #[default]
@@ -17,6 +18,7 @@ pub enum PromptSuggestions {
 
 #[derive(Debug, Copy, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum AgentMessages {
     Off,
     OnRequest,
@@ -28,7 +30,7 @@ pub enum AgentMessages {
 #[serde_with::skip_serializing_none]
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct PreferencePatch {
     pub lab_workflows: Option<bool>,
     pub lab_scheduled_tasks: Option<bool>,
@@ -59,6 +61,7 @@ pub struct PreferencePatch {
 /// A part of Home. Viewers fill each one from the thread summaries they already have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum HomeSection {
     Prompt,
     Attention,
@@ -70,6 +73,7 @@ pub enum HomeSection {
 /// layout last, so an older layout never hides a newer section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct HomePlacement {
     pub section: HomeSection,
     pub hidden: bool,
@@ -78,6 +82,7 @@ pub struct HomePlacement {
 /// Named colors let each viewer keep icons readable in its own theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum IconColor {
     Default,
     Red,
@@ -93,6 +98,7 @@ pub enum IconColor {
 /// The editable part of a pinned phrase. The slot is its number key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct PhraseContent {
     pub slot: u8,
     pub text: String,
@@ -103,6 +109,7 @@ pub struct PhraseContent {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct PinnedPhrase {
     pub id: String,
     pub revision: String,
@@ -113,7 +120,7 @@ pub struct PinnedPhrase {
 #[serde_with::skip_serializing_none]
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct ThreadDefaults {
     pub effort: Option<AgentDefault>,
     pub approvals: Option<AgentDefault>,
@@ -125,6 +132,7 @@ pub struct ThreadDefaults {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct AgentDefault {
     pub provider: String,
     pub value: String,
@@ -132,6 +140,7 @@ pub struct AgentDefault {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum CheckoutDefault {
     Current,
     Worktree,

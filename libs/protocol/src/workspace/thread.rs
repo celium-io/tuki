@@ -6,8 +6,10 @@ use ts_rs::TS;
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct MessageMatch {
     pub thread_id: String,
+    #[ts(type = "number")]
     pub position: i64,
     pub excerpt: String,
 }
@@ -15,15 +17,18 @@ pub struct MessageMatch {
 /// The exact message boundary reviewed in the current conversation.
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct MessageCheckpoint {
     pub cursor_id: String,
     pub message_id: String,
+    #[ts(type = "number")]
     pub position: i64,
     pub revision: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ForkWorktree {
     pub root: String,
     pub branch: String,
@@ -32,6 +37,7 @@ pub struct ForkWorktree {
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum SearchScope {
     Project,
     All,
@@ -40,8 +46,12 @@ pub enum SearchScope {
 
 #[derive(Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum SearchSource {
-    Message { position: i64 },
+    Message {
+        #[ts(type = "number")]
+        position: i64,
+    },
     Title,
     Branch,
     PullRequest,
@@ -49,6 +59,7 @@ pub enum SearchSource {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ThreadSearchHit {
     pub thread_id: String,
     pub source: SearchSource,
@@ -56,6 +67,7 @@ pub struct ThreadSearchHit {
 }
 
 #[derive(Default, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ThreadSearchPage {
     pub hits: Vec<ThreadSearchHit>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -65,8 +77,11 @@ pub struct ThreadSearchPage {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct SuggestionLaunch {
+    #[ts(type = "number")]
     pub position: i64,
+    #[ts(type = "number")]
     pub time: u64,
     pub reply: String,
     pub line: u32,
@@ -84,6 +99,7 @@ pub struct SuggestionLaunch {
 
 /// UTF-16 offsets refer to the plain draft, without any display labels.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct DraftFile {
     pub id: String,
     pub at: u32,
@@ -92,6 +108,7 @@ pub struct DraftFile {
 /// A viewer chooses a fresh ID and the next revision of the destination.
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct AttachmentShare {
     pub id: String,
     pub revision: u32,
@@ -99,6 +116,7 @@ pub struct AttachmentShare {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ReviewedDraft {
     pub draft: String,
     pub files: Vec<DraftFile>,
@@ -108,14 +126,22 @@ pub struct ReviewedDraft {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum PlanCommentSource {
-    Pending { id: String },
-    Current { position: i64, version: String },
+    Pending {
+        id: String,
+    },
+    Current {
+        #[ts(type = "number")]
+        position: i64,
+        version: String,
+    },
     Reviewed,
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct DiffComment {
     pub id: String,
     pub revision: u32,
@@ -124,6 +150,7 @@ pub struct DiffComment {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(untagged, deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum DiffFeedback {
     // Git assistance and older viewers send one untracked string.
     Text(String),
@@ -136,6 +163,7 @@ pub enum DiffFeedback {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct PlanComment {
     pub id: String,
     pub revision: u32,
@@ -144,6 +172,7 @@ pub struct PlanComment {
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct DraftInsertion {
     pub draft: String,
     pub at: u32,
@@ -153,6 +182,7 @@ pub struct DraftInsertion {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct Prompt {
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -173,6 +203,7 @@ pub struct Prompt {
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct StashedPrompt {
     pub id: String,
     pub text: String,
@@ -180,6 +211,7 @@ pub struct StashedPrompt {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum SteeringDecision {
     Discard,
     KeepPaused,
@@ -187,6 +219,7 @@ pub enum SteeringDecision {
 
 /// A choice for a future turn, independent of the active provider configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct NextModel {
     pub model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -196,6 +229,7 @@ pub struct NextModel {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct AnswerFile {
     pub field: String,
     pub image: PromptImage,
@@ -207,6 +241,7 @@ pub struct AnswerFile {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
+#[ts(export, export_to = "protocol.ts")]
 pub enum ThreadAction {
     UploadChunk {
         upload_id: String,
@@ -238,6 +273,7 @@ pub enum ThreadAction {
     },
     SelectThread,
     SelectMessage {
+        #[ts(type = "number")]
         position: i64,
         excerpt: String,
         archived: bool,
@@ -533,7 +569,7 @@ pub enum ThreadAction {
         #[ts(optional)]
         source_files: Option<Vec<DraftFile>>,
         target_provider: String,
-        #[ts(optional)]
+        #[ts(optional, type = "number")]
         target_handoff_position: Option<i64>,
         attachment_ids: Vec<String>,
         // Null copies the files to the other draft. Text submits a separate prompt.

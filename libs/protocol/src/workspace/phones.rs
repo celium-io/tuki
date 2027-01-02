@@ -3,6 +3,7 @@ use ts_rs::TS;
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "action", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum ClientOperation {
     List,
     Pair,
@@ -12,6 +13,7 @@ pub enum ClientOperation {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "action", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum PhoneAction {
     PairLocal,
     Linked {
@@ -32,6 +34,7 @@ pub enum PhoneAction {
 
 #[derive(Clone, Copy, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum PushPlatform {
     Ios,
     Android,
@@ -39,6 +42,7 @@ pub enum PushPlatform {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum AlertKind {
     Approval,
     Question,
@@ -48,17 +52,19 @@ pub enum AlertKind {
 
 #[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ThreadAlert {
     pub id: String,
     pub thread_id: String,
     pub kind: AlertKind,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[ts(optional, type = "number")]
     pub last_position: Option<i64>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum NotificationPreview {
     Private,
     Project,
@@ -67,6 +73,7 @@ pub enum NotificationPreview {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct NotificationOptions {
     pub approvals: bool,
     pub questions: bool,
@@ -79,6 +86,7 @@ pub struct NotificationOptions {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct WebSubscription {
     pub endpoint: String,
     pub p256dh: String,
@@ -87,6 +95,7 @@ pub struct WebSubscription {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum WebPushAction {
     Status,
     Subscribe {
@@ -101,6 +110,7 @@ pub enum WebPushAction {
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct WebPushState {
     pub public_key: String,
     pub revision: Option<String>,

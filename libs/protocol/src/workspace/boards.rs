@@ -5,6 +5,7 @@ use ts_rs::TS;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum BoardAccess {
     Off,
     View,
@@ -13,6 +14,7 @@ pub enum BoardAccess {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum BoardState {
     Private,
     Owner,
@@ -25,6 +27,7 @@ pub enum BoardState {
 /// access, archived the thread or deleted it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub enum BoardLoss {
     Offline,
     Ended,
@@ -37,16 +40,19 @@ pub enum BoardLoss {
 /// A linked thread waiting for the owner's answer. Only the profile owner receives it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct PendingBoard {
     pub thread_id: String,
     pub id: String,
     pub host: String,
     pub title: String,
+    #[ts(type = "number")]
     pub requested: u64,
 }
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct BoardRequest {
     pub id: String,
     pub host: String,
@@ -55,13 +61,14 @@ pub struct BoardRequest {
     pub access: BoardAccess,
     // Requests saved by an earlier version have no time.
     #[serde(default)]
+    #[ts(type = "number")]
     pub requested: u64,
 }
 
 #[serde_with::skip_serializing_none]
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(optional_fields)]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct BoardView {
     pub state: BoardState,
     pub revision: String,
@@ -78,6 +85,7 @@ pub struct BoardView {
 
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum BoardAction {
     Read {
         #[serde(default)]
@@ -117,6 +125,7 @@ pub enum BoardAction {
 /// Only these operations can travel to the owner. No onward routing or permission changes.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
 pub enum BoardPeerAction {
     Leave,
     Request {
@@ -133,6 +142,7 @@ pub enum BoardPeerAction {
 }
 
 #[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct BoardPeer {
     pub owner: String,
     pub thread: String,

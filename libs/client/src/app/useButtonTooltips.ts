@@ -27,7 +27,7 @@ export function useButtonTooltips() {
       owner = undefined;
       title = "";
     }
-    function show(button: HTMLElement) {
+    function show(button: HTMLElement, quick = false) {
       if (!button.getClientRects().length) return hide();
       const label = button.getAttribute("aria-label") || button.innerText;
       title = button.title;
@@ -43,6 +43,7 @@ export function useButtonTooltips() {
         button.setAttribute("aria-describedby", tooltip.id);
       }
       content.textContent = text;
+      tooltip.classList.toggle("quick", quick);
       // Everything outside a modal dialog is inert, including a hint in the body.
       (button.closest("dialog[open]") ?? document.body).append(tooltip);
       // A column sets this so a hint does not cover the next button.
@@ -89,7 +90,8 @@ export function useButtonTooltips() {
       }
       hide();
       owner = button;
-      timer = window.setTimeout(() => show(button), 400);
+      const quick = button.hasAttribute("data-quick-tooltip");
+      timer = window.setTimeout(() => show(button, quick), quick ? 150 : 400);
     }
     function leave(event: PointerEvent | FocusEvent) {
       const target = event.target;
