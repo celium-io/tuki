@@ -271,7 +271,10 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
   // A newer interaction cancels only the automatic navigation and focus.
   const creating = useRef<{ request: symbol; intent: AbortController; dock?: Dock } | null>(null);
   const focusing = useRef<{ id: string; intent: AbortController } | null>(null);
+  const waitingForPage = useRef<(() => void) | undefined>(undefined);
   const cancel = useCallback(() => {
+    waitingForPage.current?.();
+    waitingForPage.current = undefined;
     creating.current?.intent.abort();
     focusing.current?.intent.abort();
   }, []);
@@ -308,8 +311,17 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
   const blankSource = edits.sources.has(null);
   const { readBlank } = edits;
   const open = useCallback(
-    (id?: string, threadId = selected, dock?: Dock) => {
+    function open(id?: string, threadId = selected, dock?: Dock) {
       cancel();
+      // Selecting an unlisted page would hide the pane and unmount its controls.
+      const pending = browser.pendingPage;
+      if (pending && id === pageKey(pending)) {
+        waitingForPage.current = browser.onList(() => {
+          cancel();
+          if (browser.state?.tabs.some((tab) => tab.id === pending)) open(id, threadId, dock);
+        });
+        return;
+      }
       setZoom(undefined);
       const blankEdited = blankSource || !!readBlank();
       if (id === "browser" && browser.state?.activeId && !blankEdited)

@@ -1497,6 +1497,36 @@ test("a late open reply cannot reveal a page that already closed", async () => {
   stop();
 });
 
+test("native registration cannot consume a pending page before its first tab list", async () => {
+  setWindow({
+    tuki: { browser: { endpoint: async () => "mock", nativeKey: async () => "fixture" } },
+  });
+  const client = new BrowserClient();
+  const stop = client.onChange(() => {});
+  await tick();
+  const socket = currentSocket();
+  socket.open();
+  const state = { host: "desktop", activeId: "old", tabs: [{ id: "old" }] };
+  socket.receive({ type: "state", state });
+  await tick();
+  const registration = socket.last.id;
+  const opening = client.open();
+  socket.receive({ type: "reply", id: socket.last.id, value: "new" });
+  await opening;
+  const lists: string[][] = [];
+  const unsubscribe = client.onList(() => lists.push(client.state!.tabs.map((tab) => tab.id)));
+  socket.receive({ type: "reply", id: registration });
+  await tick();
+  assert.equal(client.state?.awaitingNative, false);
+  assert.deepEqual(lists, []);
+  assert.equal(client.pendingPage, "new");
+  socket.receive({ type: "state", state: { ...state, tabs: [...state.tabs, { id: "new" }] } });
+  assert.deepEqual(lists, [["old", "new"]]);
+  assert.equal(client.state?.activeId, "new");
+  unsubscribe();
+  stop();
+});
+
 test("desktop pages wait for this socket's registration and keep the latest selection", async () => {
   let retry: (() => void) | undefined;
   setWindow({
