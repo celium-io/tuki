@@ -345,9 +345,10 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
     [host, selected, cancel, blankSource, readBlank],
   );
   const visiblePage = visibleTabs.find(isPage);
+  const selectedPage = visiblePage && groups(layout)[location(layout, visiblePage)].active;
   useLayoutEffect(() => {
-    if (visiblePage && visiblePage !== "browser") browser.select(visiblePage.slice(5));
-  }, [visiblePage]);
+    if (selectedPage && selectedPage !== "browser") browser.select(selectedPage.slice(5));
+  }, [selectedPage]);
 
   function labelFor(id: string) {
     if (id === "browser") return "New page";
@@ -409,15 +410,18 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
   );
   const hide = useCallback(
     (id: string) => {
+      // While the tab list catches up, dismiss the selection that owns this pane.
+      const target = id === visiblePage ? selectedPage : id;
+      if (!target) return;
       cancel();
       setLayouts((all) => {
         const layout = all[selected] ?? empty;
-        const dock = location(layout, id);
-        if (groups(layout)[dock].active !== id) return all;
+        const dock = location(layout, target);
+        if (groups(layout)[dock].active !== target) return all;
         return { ...all, [selected]: compact ? openTab(layout) : dismissGroup(layout, dock) };
       });
     },
-    [cancel, selected, compact],
+    [cancel, selected, compact, visiblePage, selectedPage],
   );
   function dismiss(dock: Dock = front) {
     returnFocus.current = selected;
