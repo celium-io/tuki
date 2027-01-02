@@ -311,6 +311,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Terminal and viewer readiness
 
+- Scope [project preview listeners](../../../apps/server/tests/integration/projects/project-actions.test.ts) with `await using`. On Windows a late command can lock the project directory. If its cleanup hook throws, Node skips later hooks and an open listener can keep the worker alive. Delay the command past its deadline and verify the worker reports the timeout, exits and releases the port.
 - Show buffered warnings before fitting the terminal to prevent Windows redraw from hiding errors. Check [Preview unavailable](../../../libs/client/src/projects/ProjectActions.stories.tsx) and repeat the [occupied preview test](../../../apps/desktop/tests/projects/actions.spec.ts) with several workers. Require warning, command error and exit code.
 - In [terminal output](../../../e2e/conversations/terminal-output.spec.ts), advance to a differently capitalized second match as Find resizes. Check **Add selection to message**, both drafts and no send.
 - Verify the original shell and input after [reconnect](../../../e2e/pairing/workspace.spec.ts). Check [expiry, revocation and second-viewer denial](../../../apps/server/tests/integration/pairing/phones-workspace.test.ts). Exclude [sign-in traffic](../../../apps/server/tests/integration/agents/account.test.ts) from recovery.
