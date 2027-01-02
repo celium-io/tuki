@@ -113,6 +113,7 @@ test("Settings returns focus and preserves the composer on dismissal", async ({
   await button("Close settings").click();
   const discard = page.getByRole("dialog", { name: "Discard changes?" });
   await expect(discard).toBeVisible();
+  await expect(discard.getByRole("button", { name: "Keep editing" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(discard).toBeHidden();
   await expect(record).not.toHaveValue("");
