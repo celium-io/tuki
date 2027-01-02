@@ -1,6 +1,7 @@
 import type { ProjectFolder, ServerMessage, WorkspaceCommand, ThreadAction } from "@tuki/protocol";
 import { PHONE_PROTOCOL_VERSION } from "@tuki/protocol/constants";
 import {
+  projectActivity,
   activity,
   activityStatus,
   activityTitle,
@@ -366,6 +367,7 @@ export function watchRelay(
   let generation = 0;
   let lastRoundTrip = 0;
   let threads: Record<string, Thread> = {};
+  let snoozes: View["projectSnoozes"];
   let folders: ProjectFolder[] | undefined;
   let titles: Record<string, string> = {};
   let selected = "";
@@ -398,6 +400,7 @@ export function watchRelay(
       clearTimeout(hangup);
       threads = {};
       folders = undefined;
+      snoozes = undefined;
       titles = {};
       publish(render().json);
       closed("revoked");
@@ -458,6 +461,7 @@ export function watchRelay(
       else delete threads[id];
     }
     folders = view.projectFolders ?? folders;
+    snoozes = view.projectSnoozes ?? snoozes;
     titles = view.preferences?.projectTitles ?? titles;
     chat = patchChat(view.selected === selected ? chat : undefined, view);
     selected = view.selected;
@@ -566,7 +570,7 @@ export function watchRelay(
 
   function render(reply?: Pick<WatchView, "reply" | "result" | "note">) {
     updatedAt = Math.max(Date.now(), updatedAt + 1);
-    const { recent, ...counts } = activity(threads);
+    const { recent, ...counts } = activity(projectActivity(threads, folders, snoozes));
     const projectLabel = projectLabels(folders, titles, "name");
     const scratch = (root: string) => folders?.find((f) => f.root === root)?.kind === "scratch";
     const view = {

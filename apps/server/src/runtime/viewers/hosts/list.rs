@@ -108,6 +108,13 @@ impl Hub {
             .map(|folder| {
                 let a = &data.preferences["projectAppearances"][&folder.root];
                 HostProject {
+                    snoozed: folder
+                        .id
+                        .as_ref()
+                        .is_some_and(|id| {
+                            data.preferences["projectSnoozes"][id]["type"] == "snoozed"
+                        })
+                        .then_some(true),
                     id: folder.id.clone(),
                     name: folder.name.clone(),
                     root: folder.root.clone(),
@@ -153,6 +160,7 @@ impl Hub {
                     busy,
                     waiting,
                     failed: failed.then_some(true),
+                    quiet_completion: thread.quiet_completion.then_some(true),
                 };
                 (id.clone(), summary)
             })

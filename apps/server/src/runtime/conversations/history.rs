@@ -278,6 +278,7 @@ impl Thread {
 
     pub(in crate::runtime) fn clear_organization(&mut self) {
         if let Some(fields) = self.meta.fields.as_object_mut() {
+            fields.remove("wokeAt");
             fields.remove("organization");
             fields.remove("organizedWith");
             fields.remove("settledReason");
@@ -426,7 +427,7 @@ impl Data {
             Settled if t.schedule_active() || jobs.contains(id) => {
                 return Err("Wait for this thread to finish.".into());
             }
-            Snoozed { until } if until <= now() || until > MAX_WAKE_TIME => {
+            Snoozed { until: Some(until) } if until <= now() || until > MAX_WAKE_TIME => {
                 return Err("Choose a future wake time.".into());
             }
             _ => (),
@@ -457,7 +458,7 @@ impl Data {
                 (key.clone(), parent)
             })
             .collect();
-        self.save_organization(store, changes, state).await
+        self.save_organization(store, changes, state, None).await
     }
 
     // A new turn may already have reopened a parent inside Thread::add.
@@ -497,8 +498,13 @@ impl Data {
             changes.push((id.to_owned(), None));
             pending.extend(links.remove(id).unwrap_or_default());
         }
-        self.save_organization(store, changes, tuki_protocol::ThreadOrganization::Active)
-            .await?;
+        self.save_organization(
+            store,
+            changes,
+            tuki_protocol::ThreadOrganization::Active,
+            Some(now),
+        )
+        .await?;
         Ok(true)
     }
 
@@ -507,6 +513,7 @@ impl Data {
         store: &Store,
         changes: Vec<(String, Option<serde_json::Value>)>,
         state: tuki_protocol::ThreadOrganization,
+        deadline: Option<u64>,
     ) -> Result<()> {
         let active = state == tuki_protocol::ThreadOrganization::Active;
         let at = now();
@@ -515,9 +522,16 @@ impl Data {
             changes
                 .into_iter()
                 .map(|(key, parent)| {
+                    let fields = &self.threads[&key].meta.fields;
+                    let woke = deadline.and_then(|now| {
+                        fields["organization"]["until"]
+                            .as_u64()
+                            .filter(|at| *at <= now && fields["organizedWith"].is_null())
+                    });
                     (
                         key,
                         json!({
+                            "wokeAt": woke,
                             "organization": (!active).then_some(&state),
                             "organizedWith": parent,
                             "settledReason": null,

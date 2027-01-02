@@ -814,6 +814,14 @@ test("organization survives restart, wakes on new work and signals a completed t
   const run = thread(reopened, id).act;
   const revision = summary(reopened)!.organizationRevision!;
   await assert.rejects(
+    reopened.requestRaw({
+      type: "thread",
+      threadId: id,
+      action: { type: "setOrganization", revision, state: { type: "snoozed" } },
+    }),
+    /Invalid/,
+  );
+  await assert.rejects(
     run({ type: "setOrganization", revision, state: { type: "snoozed", until: Date.now() - 1 } }),
     /future/,
   );
@@ -823,6 +831,7 @@ test("organization survives restart, wakes on new work and signals a completed t
     assert.deepEqual(summary(viewer)?.organization, { type: "snoozed", until }),
   );
   await t.waitFor(() => assert.equal(summary(viewer)?.organization, undefined), { timeout: 5000 });
+  assert.equal(summary(viewer)?.wokeAt, until);
   await run({
     type: "setOrganization",
     revision: summary(viewer)!.organizationRevision!,

@@ -6,6 +6,7 @@ pub(in crate::runtime) mod project_actions;
 pub(in crate::runtime) mod project_context;
 pub(in crate::runtime) mod removal;
 pub(in crate::runtime) mod resources;
+mod snooze;
 pub(crate) mod worktrees;
 use super::{
     Arc, Data, Hub, LabFeature, PathBuf, PromoteScratch, RegisterFolder, Result, Store, Thread,

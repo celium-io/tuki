@@ -650,6 +650,7 @@ pub(in crate::runtime) fn filter_thread(summary: &mut Value) {
             key.as_str(),
             "id" | "workspace"
                 | "organization"
+                | "wokeAt"
                 | "pinned"
                 | "provider"
                 | "title"

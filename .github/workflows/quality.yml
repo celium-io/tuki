@@ -107,18 +107,19 @@ jobs:
       - run: moon run root:test-quality --force
       - &cancel-run
         if: failure() && !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-        run: gh run cancel ${{ github.run_id }}
-        env:
+        run: &cancel-command gh run cancel ${{ github.run_id }}
+        env: &cancel-env
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
 
   sites:
     needs: plan
-    permissions:
-      actions: write
-      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        site: ${{ fromJSON(needs.plan.outputs.sites) }}
     concurrency:
-      group: quality-sites-${{ needs.plan.outputs.pool }}
+      group: quality-sites-${{ needs.plan.outputs.pool }}-${{ strategy.job-index }}
       queue: max
     if: needs.plan.outputs.sites != '[]'
     runs-on: ubuntu-latest
@@ -131,19 +132,27 @@ jobs:
       - run: |
           npm install --global pnpm@${{ env.PNPM_VERSION }}
           pnpm --filter tuki --filter '@tuki/docs' --filter '@tuki/website' install --frozen-lockfile --ignore-scripts --fail-if-no-match
-      - if: contains(fromJSON(needs.plan.outputs.sites), 'docs')
-        run: moon run docs:performance --force
-      - if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.sites), 'website') }}
-        run: moon run website:performance --force
+      - run: moon run ${{ matrix.site }}:performance --force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: lighthouse
+          name: lighthouse-${{ matrix.site }}
           path: test-results/lighthouse/*/*/.lighthouseci/lhr-*
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
-      - *cancel-run
+
+  cancel-sites:
+    needs: sites
+    if: ${{ !cancelled() && needs.sites.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - run: *cancel-command
+        env: *cancel-env
 
   licenses:
     needs: plan
@@ -190,7 +199,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
-      max-parallel: ${{ github.event_name == 'push' && 2 || 20 }}
+      max-parallel: ${{ github.event_name == 'push' && 6 || 20 }}
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
@@ -424,7 +433,7 @@ jobs:
     if: needs.plan.outputs.mutations != '[]'
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
-      max-parallel: ${{ github.event_name == 'push' && 2 || 20 }}
+      max-parallel: ${{ github.event_name == 'push' && 5 || 20 }}
       matrix:
         cases: ${{ fromJSON(needs.plan.outputs.mutations) }}
     runs-on: windows-2025

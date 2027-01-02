@@ -1,4 +1,5 @@
 import { useProjectSymbol } from "../projects/ProjectIconPicker";
+import { projectActivity } from "../model/activity";
 import { DeviceNotifications } from "../preferences/DeviceNotifications";
 import { conversationTitle, sideChatLabels } from "../model/chatLabels";
 import { recoverable } from "../host/recovery";
@@ -228,7 +229,10 @@ function PhoneTools({ companion }: { companion: PhoneCompanion }) {
     setError("");
     try {
       if (text === undefined) {
-        const { running, waiting, completed, recent } = activity(host.chats.getState().threads);
+        const { threads, projectFolders, projectSnoozes } = host.chats.getState();
+        const { running, waiting, completed, recent } = activity(
+          projectActivity(threads, projectFolders, projectSnoozes),
+        );
         text = [
           `${running} running. ${waiting} awaiting input. ${completed} finished.`,
           ...recent
@@ -645,6 +649,10 @@ const ThreadList = memo(function ThreadList({
   const [search, setSearch] = useState("");
   const [messages, setMessages] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const snoozes = useChats((s) => s.projectSnoozes);
+  const sleepByRoot = new Map(
+    projectFolders?.map((f) => [f.root, f.id ? snoozes?.[f.id] : undefined]),
+  );
   const current = threads[selected];
   const label = useProjectLabel("compact");
   const symbol = useProjectSymbol();
@@ -715,6 +723,7 @@ const ThreadList = memo(function ThreadList({
                 : ""}
         </small>
       </span>
+      {t.wokeAt && !t.organization && <small className="wake-label">Woke</small>}
       {t.organization?.type === "snoozed" ? (
         <WakeTime until={t.organization.until} />
       ) : (
@@ -826,9 +835,25 @@ const ThreadList = memo(function ThreadList({
             </label>
           )}
           <LocalHostLabel search={search} />
+          {projectFolders?.map((f) => {
+            const state = f.primary && f.id ? snoozes?.[f.id] : undefined;
+            return state && label(f.root).toLowerCase().includes(search.toLowerCase()) ? (
+              <div key={f.root} className="project-wake">
+                <span>
+                  {project(f.root)} · {state.type === "woke" ? "Woke" : "Project snoozed"}
+                </span>
+                {state.type === "snoozed" && <WakeTime until={state.until} />}
+              </div>
+            ) : null;
+          })}
           {(["active", "snoozed", "settled"] as const).map((group) => {
             const rows = visible.filter(
-              (t) => (attention(t) ? "active" : (t.organization?.type ?? "active")) === group,
+              (t) =>
+                (attention(t)
+                  ? "active"
+                  : (t.organization?.type ??
+                    (sleepByRoot.get(t.workspace)?.type === "snoozed" ? "snoozed" : "active"))) ===
+                group,
             );
             if (!rows.length) return null;
             return (

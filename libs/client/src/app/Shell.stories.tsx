@@ -158,6 +158,12 @@ export const LinkedComputers = meta.story({
       linked: {
         studio: {
           ...studioHost,
+          projects: studioHost.projects.map((p) => ({
+            ...p,
+            snoozed: true,
+            symbol: "mountain",
+            color: "orange",
+          })),
           threads: {
             [thread.id]: { ...remote.get(thread.id)!, waiting: false, busy: false },
             detour: { ...remote.get("detour")!, waiting: true },
@@ -167,12 +173,34 @@ export const LinkedComputers = meta.story({
     });
     useChats.setState({ hosts });
     await waitFor(() => expect(chats).toHaveTextContent("Needs attention"));
+    await expect(studio.querySelector("summary .lucide-mountain")).toHaveAttribute(
+      "data-color",
+      "orange",
+    );
     await userEvent.click(within(studio).getByText("Trails"));
     await expect(studio.querySelector("summary")).toHaveAccessibleDescription("1 need attention");
     await expect(within(studio).getByText("1")).toBeVisible();
     await userEvent.click(within(studio).getByText("Trails"));
+    const sleeping = patchHosts(prior, {
+      name: prior!.name,
+      linked: {
+        studio: {
+          ...studioHost,
+          projects: studioHost.projects.map((p) => ({ ...p, snoozed: true })),
+          threads: { [thread.id]: { ...remote.get(thread.id)!, waiting: false, busy: false } },
+        },
+      },
+    });
+    useChats.setState({ hosts: sleeping });
+    const reveal = await within(studio).findByRole("button", { name: "Show snoozed projects" });
+    await expect(studio).not.toHaveTextContent("No shared projects or threads");
+    await expect(studio).not.toHaveTextContent("Survey the east trail");
+    await userEvent.click(reveal);
+    await expect(within(studio).getByText("Survey the east trail")).toBeVisible();
+    await expect(within(studio).getByText("Survey the east trail").closest("button")).toBeNull();
+    await userEvent.click(reveal);
     useChats.setState({ hosts: prior });
-    await expect(studio).toHaveTextContent("Needs attention");
+    await waitFor(() => expect(studio).toHaveTextContent("Needs attention"));
     await expect(studio.querySelector("time")).toHaveTextContent("5m");
     await expect(cabin).toHaveTextContent("Offline");
     await expect(cabin).not.toHaveTextContent("Needs attention");
@@ -366,13 +394,7 @@ export const ApprovalActions = meta.story({
     canvas.getByRole("button", { name: /^Needs attention Survey bridge/ }).focus();
     await userEvent.click(canvas.getByRole("button", { name: "Actions for Survey bridge" }));
     const menu = within(await within(document.body).findByRole("menu"));
-    for (const name of [
-      "Settle",
-      "Snooze for 1 hour",
-      "Snooze for 24 hours",
-      "Archive",
-      "Delete",
-    ]) {
+    for (const name of ["Settle", "Snooze…", "Archive", "Delete"]) {
       await expect(menu.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
     }
     await expect(menu.getByRole("menuitem", { name: "Open in right panel" })).not.toHaveAttribute(

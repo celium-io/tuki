@@ -1016,6 +1016,19 @@ impl Hub {
                 store.run(MarkImported { source }).await?;
                 Reply::Empty
             }
+            Cmd::SetProjectSnooze {
+                project_id,
+                revision,
+                change,
+            } => {
+                v.require_local_review()?;
+                self.data
+                    .lock()
+                    .await
+                    .set_project_snooze(store, &project_id, &revision, change)
+                    .await?;
+                self.publish_change()
+            }
             Cmd::RemoveProject {
                 project_id,
                 revision,

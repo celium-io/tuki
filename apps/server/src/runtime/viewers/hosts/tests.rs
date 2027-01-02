@@ -37,6 +37,7 @@ fn thread(title: &str) -> HostThread {
         busy: false,
         waiting: false,
         failed: None,
+        quiet_completion: None,
     }
 }
 
@@ -161,6 +162,7 @@ async fn links_share_the_device_registry_without_changing_paired_devices() -> Re
 #[test]
 fn applying_changes_always_reproduces_the_other_list() {
     let project = |name: &str| HostProject {
+        snoozed: None,
         id: Some(name.into()),
         name: name.into(),
         root: format!("/projects/{name}"),

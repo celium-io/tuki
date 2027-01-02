@@ -33,6 +33,10 @@ A dismissal guard alone lost unsaved host names when a command replaced the page
 
 ## Sidebar search
 
+The shortcut row once enlarged Search and New thread along with the optional actions. In the [sidebar search journey](../../../e2e/conversations/sidebar-search.spec.ts), compare the SVGs with the project controls separately from their click targets. The toggle shares a tooltip element with Search. Hover both in sequence to catch timing or animation leaking to the next button.
+
+Check the order after narrowing the sidebar. Home has first priority for space but comes immediately before New thread when tabbing. Open full search once omitted the configured shortcut. Rebind Search, use the advertised keys and unassign them to check the hint clears.
+
 The inline command list once intercepted **Ctrl+K** as a previous-result key. Leave workspace bindings available there and keep Enter on a control from running the highlighted result. In the [sidebar search journey](../../../e2e/conversations/sidebar-search.spec.ts), expand a typed query, dismiss with the keyboard and resize while the dialog is open. Keep the query, scope and focus even if the sidebar disappears.
 
 ## Dialog focus
@@ -96,6 +100,8 @@ Chromium can keep moving its native validation message after page animations sto
 ## Icon search
 
 A preselected automatic swatch can also be a manual choice. A change event alone missed clicks on the checked radio. Handle explicit activation and verify that resetting one field leaves the other unchanged in the [project display journey](../../../e2e/settings/project-display.spec.ts).
+
+Filter on project names before rendering their icons. The phone snooze filter tried to lowercase a rendered label. Check [phone search](../../../e2e/conversations/snooze.spec.ts) and keep the project icon when a pending approval reveals a snoozed group in [Linked Computers](../../../libs/client/src/app/Shell.stories.tsx).
 
 While the catalog loaded, a query could leave a suggested icon selected. Enter picked that icon, and a grid cell reused by position could change meaning during a click. Keep suggestions out of pending searches and key cells by icon name. Check Find by meaning and the delayed catalog test in the pinned phrases journey. Enter must leave the picker open until a match is available.
 

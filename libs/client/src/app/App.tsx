@@ -169,7 +169,7 @@ function SidebarToggle({ visible, toggle }: { visible: boolean; toggle: () => vo
   return (
     <button
       className="icon thread-count"
-      title="Toggle sidebar"
+      data-quick-tooltip=""
       aria-label="Toggle sidebar"
       aria-description={!visible && count ? count + " need attention" : undefined}
       onClick={toggle}
@@ -800,7 +800,8 @@ function ConnectedWorkspace({
       });
     return actions;
   };
-  const organize = () => organizationActions(host, thread, setSelection, disconnected);
+  const organize = (palette = false) =>
+    organizationActions(host, thread, setSelection, disconnected, palette);
   const canRunActions = manageHost && canCreate && !scratch && !thread.worktreeProposal;
   const onRunProject =
     canRunActions && !host.id && host.platform.capabilities.openLinks
@@ -1285,7 +1286,8 @@ function ConnectedWorkspace({
       {(palette === "commands" || (inlineTarget && !palette)) && (
         <Palette
           inline={palette ? null : inlineTarget}
-          onExpand={() => setPalette("commands")}
+          onExpand={showCommands}
+          expandKey={bindings.search}
           onDismiss={() => {
             if (inlineTarget && palette) {
               setPalette(undefined);
@@ -1306,7 +1308,7 @@ function ConnectedWorkspace({
           actions={workspaceCommands({
             bindings,
             host,
-            threadActions: [...threadActions(), ...organize()],
+            threadActions: [...threadActions(), ...organize(true)],
             agents,
             navigation,
             panel,

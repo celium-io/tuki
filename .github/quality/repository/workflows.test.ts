@@ -168,26 +168,30 @@ test("quality jobs own their checks and install only the tools they use", async 
     ),
   );
   assert.equal(sites.if, "needs.plan.outputs.sites != '[]'");
-  // A failure on the first site must not hide the result for the second.
+  assert.deepEqual(sites.strategy, {
+    "fail-fast": false,
+    matrix: { site: "${{ fromJSON(needs.plan.outputs.sites) }}" },
+  });
   assert.deepEqual(
-    sites.steps
-      .filter((step) => step.run?.startsWith("moon run"))
-      .map((step) => [step.run, step.if]),
-    [
-      ["moon run docs:performance --force", "contains(fromJSON(needs.plan.outputs.sites), 'docs')"],
-      [
-        "moon run website:performance --force",
-        "${{ !cancelled() && contains(fromJSON(needs.plan.outputs.sites), 'website') }}",
-      ],
-    ],
+    sites.steps.filter((step) => step.run?.startsWith("moon run")),
+    [{ run: "moon run ${{ matrix.site }}:performance --force" }],
   );
+  // Let both sites upload their evidence before cancelling a failed candidate.
+  const cancel = workflow.jobs["cancel-sites"];
+  assert.equal(cancel.needs, "sites");
+  assert.equal(
+    cancel.if,
+    "${{ !cancelled() && needs.sites.result == 'failure' && (" + candidate + ") }}",
+  );
+  const { run, env } = repository.steps.at(-1)!;
+  assert.deepEqual(cancel.steps, [{ run, env }], "The new job has no failed step of its own");
   const reports = sites.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
   assert.ok(reports);
   assert.equal(reports.if, "${{ !cancelled() }}");
   assert.equal(reports.with["if-no-files-found"], "error");
   assert.equal(reports.with["include-hidden-files"], true);
   assert.equal(reports.with.path, "test-results/lighthouse/*/*/.lighthouseci/lhr-*");
-  assert.equal(reports.with.name, "lighthouse");
+  assert.equal(reports.with.name, "lighthouse-${{ matrix.site }}");
   const { tasks } = await readYaml("moon.yml");
   assert.match(tasks["test-quality"]!.command, /site-performance\.test\.ts/);
   assert.match(tasks["test-quality"]!.command, /site-preview\.test\.ts/);
@@ -784,11 +788,16 @@ test("ordinary PR workers share slots by shard while queue builds and trusted tr
     assert.ok(!Object.hasOwn(jobs[name], "concurrency"));
 });
 
-test("main push matrices leave slots for the queue without throttling merge groups", async () => {
+test("main pushes cap verification and mutations without throttling merge groups", async () => {
   const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
-  for (const job of [jobs.groups, jobs["mutation-cases"]]) {
-    assert.equal(job.strategy["max-parallel"], "${{ github.event_name == 'push' && 2 || 20 }}");
-  }
+  assert.equal(
+    jobs.groups.strategy["max-parallel"],
+    "${{ github.event_name == 'push' && 6 || 20 }}",
+  );
+  assert.equal(
+    jobs["mutation-cases"].strategy["max-parallel"],
+    "${{ github.event_name == 'push' && 5 || 20 }}",
+  );
 });
 
 test("workers stop failed PR and merge group runs while main and publication runs finish", async () => {
@@ -799,7 +808,7 @@ test("workers stop failed PR and merge group runs while main and publication run
   }
   const workers = [
     "repository",
-    "sites",
+    "cancel-sites",
     "licenses",
     "groups",
     "coverage-server",
@@ -813,6 +822,7 @@ test("workers stop failed PR and merge group runs while main and publication run
       continue;
     }
     assert.deepEqual(job.permissions, { actions: "write", contents: "read" }, name);
+    if (name === "cancel-sites") continue; // The job condition checks the matrix result.
     assert.deepEqual(
       job.steps.at(-1),
       {
