@@ -723,9 +723,9 @@ export type RunningWebHost = { pid: number, serverPid: number, launcherPid: numb
 
 export type ScheduleCreator = { threadId: string, provider: string, pending: boolean, };
 
-export type ScheduleSpec = { model?: string, name: string, root: string, provider: string, prompt: string, timing: Timing, };
+export type ScheduleSpec = { threadId?: string, maxRuns?: number, endAt?: number, stopWhenDone?: boolean, model?: string, name: string, root: string, provider: string, prompt: string, timing: Timing, };
 
-export type ScheduledTask = { createdBy?: ScheduleCreator, id: string, revision: string, editRevision?: string, spec: ScheduleSpec, enabled: boolean, nextRunAt: number | null, lastRunAt: number | null, lastThreadId: string | null, };
+export type ScheduledTask = { completionRun?: string, runCount?: number, pauseReason?: string, createdBy?: ScheduleCreator, id: string, revision: string, editRevision?: string, spec: ScheduleSpec, enabled: boolean, nextRunAt: number | null, lastRunAt: number | null, lastThreadId: string | null, };
 
 export type SearchScope = "project" | "all" | "archived";
 

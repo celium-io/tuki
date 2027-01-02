@@ -46,6 +46,11 @@ pub struct PullWake {
     pub at: u64,
 }
 
+pub enum DispatchClaim {
+    Pull(PullWake),
+    Schedule(Value),
+}
+
 pub enum Operation {
     CanWakePull(PullWake),
     ReadBoard {
@@ -81,7 +86,7 @@ pub enum Operation {
         id: String,
     },
     SaveConversation {
-        pull_wake: Option<PullWake>,
+        claim: Option<DispatchClaim>,
         folder: Option<tuki_protocol::ProjectFolder>,
         fork: Option<(Value, Option<Value>)>,
         thread: Value,
@@ -232,6 +237,7 @@ pub enum Operation {
     },
     UpdateThreadFields(Vec<(String, Value)>, Option<Value>),
     ArchiveThreads {
+        schedules: Vec<Value>,
         ids: Vec<String>,
         boards: BoardVersions,
         owner: String,

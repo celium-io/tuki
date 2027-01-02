@@ -283,7 +283,7 @@ const ThreadItem = memo(function ThreadItem({
 
 export type ThreadStart = {
   thread: Thread;
-  action: "worktrees" | "side" | "fork" | "continue";
+  action: "worktrees" | "side" | "fork" | "continue" | "schedule" | "remind";
   provider?: string;
 };
 
@@ -302,6 +302,7 @@ export function ThreadStarts({
     (s) => !!thread.hasLocalTurn || s.chats[thread.id]?.entries.some((e) => e.type === "user"),
   );
   const agents = useAgents((s) => s.all);
+  const schedules = usePreferences((s) => s.labScheduledTasks);
   return (
     <>
       {renderActions(
@@ -312,6 +313,7 @@ export function ThreadStarts({
           scratch,
           !!hasMessages,
           agents,
+          schedules,
         ),
       )}
     </>
@@ -339,11 +341,23 @@ export function startActions(
   scratch: boolean,
   hasMessages: boolean,
   agents: InstalledAgent[],
+  schedules: boolean,
   sideKey?: string,
 ) {
   const { actions, add } = actionList();
   if (thread.archived || thread.sideChat) return actions;
   add("New side chat", MessagesSquare, () => onStart({ thread, action: "side" }), { key: sideKey });
+  if (
+    manage &&
+    schedules &&
+    !scratch &&
+    hasMessages &&
+    !thread.scheduleId &&
+    !thread.workflowRunId
+  ) {
+    add("Schedule in this thread", CalendarClock, () => onStart({ thread, action: "schedule" }));
+    add("Remind me", CalendarClock, () => onStart({ thread, action: "remind" }));
+  }
   if (manage && !scratch)
     add("Git worktrees", GitBranch, () => onStart({ thread, action: "worktrees" }));
   if (manage && thread.canFork)

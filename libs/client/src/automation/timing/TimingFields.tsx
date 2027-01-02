@@ -12,7 +12,7 @@ export function defaultTiming(type: Timing["type"]): Timing {
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
 }
-function dateInput(ms: number) {
+export function dateInput(ms: number) {
   if (!Number.isFinite(ms)) return "";
   return new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }

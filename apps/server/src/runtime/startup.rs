@@ -268,6 +268,7 @@ async fn restore(
     for meta in threads {
         let id = string(&meta["id"])?;
         let t = data.thread(&id)?;
+        t.take_scheduled_turn();
         if t.meta.fields["running"] == true || t.meta.fields["scheduleStatus"] == "running" {
             if t.meta.fields["scheduleStatus"] == "running" {
                 t.meta.fields["scheduleStatus"] = json!("interrupted");

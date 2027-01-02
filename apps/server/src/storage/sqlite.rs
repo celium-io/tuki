@@ -247,6 +247,17 @@ fn can_wake_pull(db: &Connection, wake: &super::PullWake) -> Result<bool> {
     )?)
 }
 
+fn update_schedule(tx: &rusqlite::Transaction<'_>, task: &Value) -> Result<()> {
+    if tx.execute(
+        "UPDATE schedules SET data=? WHERE id=?",
+        params![task.to_string(), field(task, "id")?],
+    )? != 1
+    {
+        return Err("Schedule no longer exists.".into());
+    }
+    Ok(())
+}
+
 fn claim_pull_wake(tx: &rusqlite::Transaction<'_>, wake: super::PullWake) -> Result<()> {
     // The earlier availability check avoids starting an idle adapter. Two threads
     // can still race for the last slot, so enforce it with the prompt write.
@@ -389,7 +400,7 @@ impl Storage for Sqlite {
             }
             CanWakePull(wake) => return Ok(json!(can_wake_pull(db, &wake)?)),
             SaveConversation {
-                pull_wake,
+                claim,
                 folder,
                 fork,
                 thread,
@@ -398,8 +409,10 @@ impl Storage for Sqlite {
                 profile,
             } => {
                 let tx = db.transaction()?;
-                if let Some(wake) = pull_wake {
-                    claim_pull_wake(&tx, wake)?;
+                match claim {
+                    Some(super::DispatchClaim::Pull(wake)) => claim_pull_wake(&tx, wake)?,
+                    Some(super::DispatchClaim::Schedule(task)) => update_schedule(&tx, &task)?,
+                    None => {}
                 }
                 if let Some(folder) = folder {
                     register_folder(&tx, &folder, None)?;
@@ -813,9 +826,12 @@ impl Storage for Sqlite {
                 }
                 tx.commit()?;
             }
-            ArchiveThreads { ids, boards, owner, archived, replacement } => {
+            ArchiveThreads { ids, boards, owner, archived, replacement, schedules } => {
                 let tx = db.transaction()?;
                 check_boards(&tx, boards)?;
+                for task in schedules {
+                    update_schedule(&tx, &task)?;
+                }
                 for id in ids {
                     tx.execute(
                         "UPDATE threads SET data=json_patch(
@@ -932,7 +948,7 @@ mod tests {
         let mut db = Sqlite::open(&path)?;
         let wake = |at| crate::storage::PullWake { pull: [1; 32], at };
         let save = |thread, at| SaveConversation {
-            pull_wake: Some(wake(at)),
+            claim: Some(crate::storage::DispatchClaim::Pull(wake(at))),
             thread,
             entries: vec![],
             folder: None,
@@ -989,6 +1005,7 @@ mod tests {
         })?;
         for op in [
             ArchiveThreads {
+                schedules: vec![],
                 ids: vec!["source".into()],
                 owner: "source".into(),
                 archived: true,
@@ -1038,6 +1055,7 @@ mod tests {
         let collision = Some((folder.clone(), json!({"workspace":"sample", "id":"next"})));
         for op in [
             ArchiveThreads {
+                schedules: vec![],
                 boards: Default::default(),
                 ids: vec!["first".into()],
                 owner: "first".into(),
@@ -1114,7 +1132,7 @@ mod tests {
             }),
         ] {
             db.execute(SaveConversation {
-                pull_wake: None,
+                claim: None,
                 profile: vec![],
                 fork: None,
                 folder: None,
@@ -1147,7 +1165,7 @@ mod tests {
             db.execute(AddProject { root: root.into() })?;
         }
         db.execute(SaveConversation {
-            pull_wake: None,
+            claim: None,
             profile: vec![],
             fork: None,
             folder: None,
@@ -1208,7 +1226,7 @@ mod tests {
         let thread = json!({"id":"t"});
         store
             .run(SaveConversation {
-                pull_wake: None,
+                claim: None,
                 profile: vec![],
                 fork: None,
                 folder: None,

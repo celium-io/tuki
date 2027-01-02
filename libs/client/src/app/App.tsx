@@ -447,6 +447,11 @@ function ConnectedWorkspace({
 
   const [finding, setFinding] = useState<string>();
   const [start, setStart] = useState<ThreadStart>();
+  const schedulesEnabled = usePreferences((s) => s.labScheduledTasks);
+  const [schedule, setSchedule] = useState<{ thread: ThreadStart["thread"]; once: boolean }>();
+  useEffect(() => {
+    if (view?.id !== "schedules") setSchedule(undefined);
+  }, [view?.id]);
   const startFromMenu = useCallback(
     (next: ThreadStart) => {
       showChat();
@@ -469,6 +474,13 @@ function ConnectedWorkspace({
     )
       return;
     switch (start.action) {
+      case "schedule":
+      case "remind":
+        if (schedulesEnabled && manageHost) {
+          setSchedule({ thread, once: start.action === "remind" });
+          navigate("schedules");
+        }
+        break;
       case "worktrees":
         setWorktrees(true);
         break;
@@ -482,7 +494,17 @@ function ConnectedWorkspace({
         continueThread(chosen, start.provider);
         break;
     }
-  }, [start, thread, setWorktrees, panel.create, forkThread, continueThread]);
+  }, [
+    start,
+    thread,
+    setWorktrees,
+    panel.create,
+    forkThread,
+    continueThread,
+    navigate,
+    schedulesEnabled,
+    manageHost,
+  ]);
   const [folded, setFolded] = useState<string[]>([]);
   const folds = useMemo(() => [folded, setFolded] as const, [folded]);
   const [sidebar, setSidebar] = useState(true);
@@ -770,6 +792,7 @@ function ConnectedWorkspace({
         scratch,
         !!thread.hasLocalTurn || chat.entries.some((e) => e.type === "user"),
         agents,
+        schedulesEnabled,
         bindings.sideChat,
       ),
     );
@@ -1065,7 +1088,7 @@ function ConnectedWorkspace({
                             {view.id === "workflows" ? (
                               <Workflows onClose={showChat} focus={navigation.gate} />
                             ) : (
-                              <Schedules onClose={showChat} />
+                              <Schedules onClose={showChat} start={schedule} />
                             )}
                           </Suspense>
                         </div>

@@ -100,7 +100,7 @@ impl Caller {
                 return Ok(json!(
                     data.schedules
                         .values()
-                        .filter(|s| s.spec.root == root)
+                        .filter(|s| s.spec.root == root && s.spec.thread_id.is_none())
                         .map(|s| agent_task(json!(s)))
                         .collect::<Vec<_>>()
                 ));
@@ -116,6 +116,10 @@ impl Caller {
                 let root = self.schedule_root(&data)?;
                 let provider = data.threads[&self.id].meta.provider.clone();
                 let spec = ScheduleSpec {
+                    thread_id: None,
+                    max_runs: None,
+                    end_at: None,
+                    stop_when_done: None,
                     model: None,
                     root,
                     provider,

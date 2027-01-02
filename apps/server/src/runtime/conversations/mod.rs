@@ -336,6 +336,7 @@ pub(super) struct Thread {
     // The foreground turn ended, but its provider still owns background work.
     workflow_turn_end: Option<String>,
     pub(super) release_after_run: bool,
+    pub(super) scheduled_background: bool,
     pub(super) preparing_checkout: std::sync::Weak<()>,
     pub(super) warm_until: Option<tokio::time::Instant>,
     pub meta: ThreadMetadata,
@@ -448,6 +449,7 @@ impl Thread {
             idle_resume: None,
             prompt_receipts: false,
             release_after_run: false,
+            scheduled_background: false,
             preparing_checkout: std::sync::Weak::new(),
             warm_until: None,
             meta: serde_json::from_value(meta)?,
@@ -768,6 +770,8 @@ impl Thread {
         self.secret = None;
         self.interrupt_task("Agent disconnected.");
         self.release_after_run = false;
+        self.scheduled_background = false;
+        self.take_scheduled_turn();
         if self.meta.fields["scheduleStatus"] == "running" {
             self.meta.fields["scheduleStatus"] = json!("interrupted");
         }
@@ -867,7 +871,7 @@ impl Thread {
                 .iter()
                 .rev()
                 .find(|e| e.fields["type"] == "user")
-                .is_some_and(|e| e.fields["taskId"].is_null());
+                .is_some_and(|e| e.fields["taskId"].is_null() && e.fields["automated"] != true);
         if eligible {
             let id = uuid();
             self.meta.fields["resumeId"] = json!(id);
@@ -1039,7 +1043,7 @@ impl Thread {
         link: Option<&Entry>,
         checkout_project: Option<&str>,
         fork: Option<(Value, Option<Value>)>,
-        pull_wake: Option<crate::storage::PullWake>,
+        claim: Option<crate::storage::DispatchClaim>,
     ) -> Result<()> {
         if self.preparing() {
             Self::clear_prepared(&mut thread);
@@ -1067,7 +1071,7 @@ impl Thread {
             }
         } else {
             SaveConversation {
-                pull_wake,
+                claim,
                 profile,
                 folder: self.pending_folder.clone(),
                 fork,

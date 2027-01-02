@@ -14,6 +14,93 @@ async function enable(p: Page) {
   }
   await p.keyboard.press("Escape");
 }
+
+test("task form at desktop and narrow widths", async ({ workspace }) => {
+  const p = await workspace.open(peer);
+  await enable(p);
+  await button(p, "Scheduled tasks").click();
+  await button(p, "New task").click();
+  await expect(field(p, "Task name")).toBeVisible();
+  await p.getByText("At an interval", { exact: true }).click();
+  for (const width of [1280, 390, 640]) {
+    await p.setViewportSize({ width, height: 880 });
+    await expect(button(p, "Create task")).toBeAttached();
+    await expect(
+      p.locator(".schedule-form").evaluate((form) => form.scrollWidth <= form.clientWidth),
+    ).resolves.toBe(true);
+  }
+});
+
+test("thread menu creates a one-time reminder and a bounded repeating task in the same thread", async ({
+  workspace,
+}) => {
+  const p = await workspace.open(peer);
+  const message = field(p, "Message");
+  await message.fill("Review the route");
+  await message.press("Enter");
+  await expect(p.getByText("Received: Review the route")).toBeVisible();
+  await enable(p);
+  await button(p, "Thread menu").click();
+  await p.getByRole("menuitem", { name: "Remind me", exact: true }).click();
+  await expect(p.getByLabel("Run at")).toBeVisible();
+  await expect(
+    p.getByRole("combobox", { name: "Conversation" }).locator("option:checked"),
+  ).toContainText("Continue this thread");
+  await field(p, "Prompt").fill("Follow up on the route");
+  await button(p, "Create task").click();
+  await expect(p.locator(".schedule-summary")).toContainText("Follow up on the route");
+  const row = p.locator(".thread-name").filter({ hasText: "Review the route" });
+  await row.click({ button: "right" });
+  await p.getByRole("menuitem", { name: "Schedule in this thread", exact: true }).click();
+  await field(p, "Task name").fill("Route audit");
+  await field(p, "Prompt").fill("Check the route");
+  await p.getByText("At an interval", { exact: true }).click();
+  await p.getByLabel("Every (minutes)").fill("5");
+  await p.getByText("When to stop").click();
+  await p.getByLabel("After this many runs").fill("2");
+  await button(p, "Create task").click();
+  const audit = p.locator(".schedule-row").filter({ hasText: "Route audit" });
+  await expect(audit).toContainText("Every 5 minutes");
+  await audit.getByRole("button", { name: "Run now" }).click();
+  await expect(audit).toContainText("1 of 2 runs");
+  await row.click();
+  await expect(p.getByText("Received: Check the route")).toBeVisible();
+  await expect(p.getByText("Received: Review the route")).toBeVisible();
+});
+
+test("a first approval allows a reminder without overwriting an unfinished task", async ({
+  workspace,
+}) => {
+  const p = await workspace.open(peer);
+  await enable(p);
+  const message = field(p, "Message");
+  await message.fill("approval");
+  await message.press("Enter");
+  await expect(p.locator(".approval").first()).toBeVisible();
+  await button(p, "Scheduled tasks").click();
+  await button(p, "New task").click();
+  await field(p, "Task name").fill("Original draft");
+  await button(p, "Back to chat").click();
+  const remind = async () => {
+    await button(p, "Thread menu").click();
+    await p.getByRole("menuitem", { name: "Remind me", exact: true }).click();
+  };
+  await remind();
+  await expect(p.getByText(/You have an unfinished task/)).toBeVisible();
+  await expect(field(p, "Task name")).toHaveValue("Original draft");
+  await button(p, "Cancel").click();
+  await button(p, "Discard changes").click();
+  await button(p, "Back to chat").click();
+  await remind();
+  await field(p, "Prompt").fill("Check again");
+  await button(p, "Create task").click();
+  await expect(p.locator(".schedule-summary")).toContainText("Check again");
+  await button(p, "Back to chat").click();
+  await expect(p.locator(".approval").first()).toBeVisible();
+  await button(p, "Allow once").click();
+  await expect(p.getByText("Permission: once")).toBeVisible();
+});
+
 for (const [area, other, create, name] of [
   ["Workflows", "Scheduled tasks", "New workflow", "Workflow name"],
   ["Scheduled tasks", "Workflows", "New task", "Task name"],

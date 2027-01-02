@@ -982,6 +982,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       say("Session " + sessionId);
     } else if (
       (sideTrace && text.endsWith("approval")) ||
+      (text.startsWith("finish scheduled review\n\n") && text.includes('{"schedule":"done"}')) ||
       text === "approval" ||
       text === "approval mid-answer" ||
       text === "approval choices" ||
@@ -995,8 +996,9 @@ for await (const line of createInterface({ input: process.stdin })) {
       if (text === "approval mid-answer") say("Checking the trail. ");
       pending = id;
       send({
-        id:
-          text === "manage queue"
+        id: text.startsWith("finish scheduled review\n\n")
+          ? "finish-scheduled"
+          : text === "manage queue"
             ? "queue"
             : text === "read project file"
               ? "read-project-file"
@@ -1207,6 +1209,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       usage: { inputTokens: 80, outputTokens: 20, totalTokens: 100 },
     });
     reply(id, { stopReason: "end_turn" });
+  }
+  if (id === "finish-scheduled" && result) {
+    say(result.outcome?.optionId === "once" ? '{"schedule":"done"}' : "Review cancelled");
+    reply(pending, { stopReason: "end_turn" });
   }
   if (id === "credential-command" && result?.outcome?.optionId === "once") {
     const { url, secretRef, id: prompt } = credentialCommand;
