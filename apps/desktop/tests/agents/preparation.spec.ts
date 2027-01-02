@@ -41,6 +41,7 @@ test("Codex keeps its prepared session across a viewer reload", async ({
   desktop: { page, button, prompt },
 }) => {
   await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: "Commands and threads" }).fill("New Codex thread");
   await page.getByRole("option", { name: "New Codex thread", exact: true }).click();
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex/);
   await expect(button(/^Select model, .+, Demo$/)).toBeVisible();
@@ -60,6 +61,7 @@ test("Codex restores the first prompt after losing an empty session without auto
   desktop: { page, button, prompt, send },
 }) => {
   await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: "Commands and threads" }).fill("New Codex thread");
   await page.getByRole("option", { name: "New Codex thread", exact: true }).click();
   // Thread selection round-trips through the server. Wait for the new composer.
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex/);
