@@ -38,7 +38,12 @@ test("only a complete upload from this viewer can attach, with bounded snapshots
     data: "",
   };
   const attach = { type: "attachImages", images: [image] } as const;
-  await assert.rejects(actRaw({ ...part, size: 513 * 1024 * 1024 }), /512 MiB/);
+  assert.equal(primary.views[0].attachmentLimitMib, 2048);
+  const limit = 2 ** 31;
+  await assert.rejects(actRaw({ ...part, size: limit + 1 }), /2048 MiB/);
+  await act({ ...part, size: limit });
+  await assert.rejects(actRaw({ ...part, size: limit, offset: limit - 1 }), /expired or changed/);
+  await act({ type: "cancelUpload", uploadId });
   await assert.rejects(actRaw({ ...part, name: "../rain.xlsx" }), /Invalid attachment name/);
   await assert.rejects(actRaw({ ...part, offset: -1 }), /Invalid workspace command/);
   await act(part);

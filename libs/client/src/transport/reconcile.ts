@@ -61,6 +61,7 @@ export function reconcileViews(
     if (initial) {
       changes.disconnected = false;
       changes.supportsVisibility = view.supportsVisibility === true;
+      changes.attachmentLimitMiB = view.attachmentLimitMib;
     }
     let hidden = !initial ? state.hiddenThreadIds : undefined;
     if (view.hiddenThreadIds) hidden = new Set(view.hiddenThreadIds);

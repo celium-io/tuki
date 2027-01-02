@@ -786,6 +786,10 @@ impl Hub {
                 data,
                 request_id,
             } => {
+                let limit = v.role.attachment_limit_mib();
+                if size > limit * 1024 * 1024 {
+                    return Err(format!("Choose a file of up to {limit} MiB.").into());
+                }
                 if let Some(request) = request_id.as_deref() {
                     t.check_question(request)?;
                 }

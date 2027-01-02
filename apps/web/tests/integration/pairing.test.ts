@@ -68,6 +68,26 @@ test("Android and iOS pair through the web host and retain only phone permission
   });
   assert.ok(viewer.views[0].remoteAccess?.workspace);
   assert.equal(viewer.views[0].remoteAccess?.terminal, false);
+  assert.equal(viewer.views[0].attachmentLimitMib, 2048);
+  const uploadId = crypto.randomUUID();
+  const uploadThread = viewer.views[0].selected;
+  await viewer.request({
+    type: "thread",
+    threadId: uploadThread,
+    action: {
+      type: "uploadChunk",
+      uploadId,
+      name: "notes.csv",
+      offset: 0,
+      size: 512 * 1024 * 1024 + 1,
+      data: "YQ==",
+    },
+  });
+  await viewer.request({
+    type: "thread",
+    threadId: uploadThread,
+    action: { type: "cancelUpload", uploadId },
+  });
   await assert.rejects(viewer.request({ type: "phones", action: "pairLocal" }), /unavailable/);
   await assert.rejects(
     viewer.request({

@@ -104,6 +104,7 @@ export interface State {
   disconnected?: boolean;
   loadingHistory?: ReadonlySet<string>;
   supportsVisibility?: boolean;
+  attachmentLimitMiB?: number;
   hostWarning?: import("../platform/view").HostWarning & { acknowledged?: boolean };
   backupWarning?: import("../platform/platform").BackupWarning & { acknowledged?: boolean };
   expiredDrafts?: { id: string; title: string; draft: string }[];

@@ -334,6 +334,7 @@ pub struct WorkspacePatch<Row> {
     #[serde(flatten)]
     pub main: ChatPatch<Row>,
     pub remote_access: Option<RemoteAccess>,
+    pub attachment_limit_mib: Option<u32>,
     pub hosts: Option<HostsPatch>,
     pub side: Option<ChatPatch<Row>>,
     pub other_side: Option<ChatPatch<Row>>,

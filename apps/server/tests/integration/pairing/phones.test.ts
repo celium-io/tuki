@@ -292,6 +292,22 @@ test("phone enrollment is owner-only, versioned, single-use and separate from lo
   assert.ok(pwa.views[0].selected);
   assert.equal(pwa.views[0].remoteAccess.workspace, false);
   assert.equal(pwa.views[0].remoteAccess.terminal, false);
+  assert.equal(pwa.views[0].attachmentLimitMib, 512);
+  await assert.rejects(
+    pwa.request({
+      type: "thread",
+      threadId: pwa.views[0].selected,
+      action: {
+        type: "uploadChunk",
+        uploadId: crypto.randomUUID(),
+        name: "notes.csv",
+        size: 512 * 1024 * 1024 + 1,
+        offset: 0,
+        data: "YQ==",
+      },
+    }),
+    /512 MiB/,
+  );
   await assert.rejects(
     pwa.request({ type: "query", root: ".", query: { type: "files", path: "" } }),
     /unavailable on a paired phone/,

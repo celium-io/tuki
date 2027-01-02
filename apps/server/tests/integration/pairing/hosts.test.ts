@@ -939,6 +939,18 @@ test("control stays on the selected host and never exceeds the viewer grant", as
   assert.equal(desk.views[0].remoteAccess?.host, link.id);
   assert.equal(desk.views[0].remoteAccess?.terminal, false);
   assert.equal(desk.views[0].remoteAccess?.workspace, true);
+  assert.equal(desk.views[0].attachmentLimitMib, 512);
+  await assert.rejects(
+    thread(desk, selected).act({
+      type: "uploadChunk",
+      uploadId: crypto.randomUUID(),
+      name: "notes.csv",
+      size: 512 * 1024 * 1024 + 1,
+      offset: 0,
+      data: "YQ==",
+    }),
+    /512 MiB/,
+  );
   await thread(desk, selected).act({ type: "setDraft", draft: "Only on Studio" });
   await t.waitFor(
     () =>

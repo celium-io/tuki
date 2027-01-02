@@ -8,6 +8,38 @@ import { button, openPhone } from "../fixtures/phone-browser.ts";
 test.use({ ignoreHTTPSErrors: true, hasTouch: true });
 const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 
+test("the desktop and a paired phone reject their own first oversized byte", async ({
+  workspace,
+  page: phone,
+}) => {
+  await phone.setViewportSize({ width: 390, height: 844 });
+  const { desktop, close } = await openPhone(workspace, phone);
+  try {
+    for (const [page, limit, label] of [
+      [desktop, 2 ** 31, "2 GiB"],
+      [phone, 512 * 1024 * 1024, "512 MiB"],
+    ] as const) {
+      await page
+        .locator('input[type="file"]')
+        .first()
+        .evaluate((input, size) => {
+          const files = new DataTransfer();
+          const file = new File(["sample"], "survey.zip", { type: "application/zip" });
+          Object.defineProperty(file, "size", { value: size });
+          files.items.add(file);
+          (input as HTMLInputElement).files = files.files;
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }, limit + 1);
+      await expect(
+        page.getByText("Choose a file of up to " + label + ".", { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole("button", { name: /Remove attachment/ })).toHaveCount(0);
+    }
+  } finally {
+    await close();
+  }
+});
+
 test("a large desktop archive and a phone spreadsheet open at the adapter", async ({
   workspace,
   page: phone,

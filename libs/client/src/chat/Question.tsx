@@ -13,7 +13,7 @@ import {
   type Field,
 } from "./questionForm";
 import { useHost } from "../host/host";
-import { maxFileSize, uploadFiles } from "./upload";
+import { attachmentLimit, uploadFiles } from "./upload";
 import { useReply } from "./useReply";
 
 // Native forms omit empty names. Prefix every key so even an empty schema
@@ -189,11 +189,12 @@ export function Question({
     const next = new Map(files);
     if (items.length) next.set(name, items);
     else next.delete(name);
+    const limit = attachmentLimit(host.chats.getState().attachmentLimitMiB);
     if (
       Array.from(next.values()).flat().length > 8 ||
-      items.some((file) => file.size > maxFileSize)
+      items.some((file) => file.size > limit.bytes)
     ) {
-      setError("Attach up to eight files of up to 512 MiB each.");
+      setError("Attach up to eight files of up to " + limit.label + " each.");
       return;
     }
     draft.files = next;

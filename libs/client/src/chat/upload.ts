@@ -1,7 +1,9 @@
 import type { PromptImage, ThreadAction } from "@tuki/protocol";
 
 const chunkSize = 1024 * 1024;
-export const maxFileSize = 512 * chunkSize;
+export function attachmentLimit(mib = 512) {
+  return { bytes: mib * chunkSize, label: mib === 2048 ? "2 GiB" : mib + " MiB" };
+}
 export const inlineLimit = 9 * chunkSize;
 export class PastedText extends File {
   constructor(text: string) {
@@ -22,6 +24,25 @@ function readAttachment(file: Blob) {
     };
     reader.readAsDataURL(file);
   });
+}
+
+// Reading a data URL for each slice can retain native strings for the whole
+// transfer. Encode one buffer at a time and keep the old small-file reader.
+async function readChunk(file: File, offset: number, end: number) {
+  if (file.size <= chunkSize) return readAttachment(file);
+  try {
+    const bytes = new Uint8Array(await file.slice(offset, end).arrayBuffer());
+    if ("toBase64" in bytes && typeof bytes.toBase64 === "function")
+      return bytes.toBase64() as string;
+    // Older WebViews have a small argument limit for fromCharCode.
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    }
+    return btoa(binary);
+  } catch {
+    throw new Error("Could not read the attachment. Choose the file again.");
+  }
 }
 
 // Cancel can arrive while the host's chunk reply is missing. Queue cleanup
@@ -74,7 +95,7 @@ export async function uploadFiles(
       for (let offset = 0; offset < file.size || offset === 0; offset += chunkSize) {
         signal.throwIfAborted();
         const end = Math.min(file.size, offset + chunkSize);
-        const data = await readAttachment(file.size <= chunkSize ? file : file.slice(offset, end));
+        const data = await readChunk(file, offset, end);
         signal.throwIfAborted();
         await waitForChunk(
           send({

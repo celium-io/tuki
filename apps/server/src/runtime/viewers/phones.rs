@@ -337,10 +337,11 @@ impl Registry {
                 ViewerHandshake::Device {
                     device, selection, ..
                 },
-            ) if devices::valid_device(&device) => Ok(Login::Device(
-                self.login(format!("local:{device}"), true).await?,
-                Box::new(selection),
-            )),
+            ) if devices::valid_device(&device) => {
+                let mut grant = self.login(format!("local:{device}"), true).await?;
+                grant.loopback = true;
+                Ok(Login::Device(grant, Box::new(selection)))
+            }
             (Client::Native, ViewerHandshake::Pair(pair)) => {
                 Ok(Login::Paired(self.pair(pair.pair, pair.name, false).await?))
             }
