@@ -1,5 +1,6 @@
 export const settingsPages = {
   general: "General",
+  start: "Get started",
   shortcuts: "Keyboard shortcuts",
   threads: "Threads",
   labels: "Labels",
