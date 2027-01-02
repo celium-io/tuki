@@ -16,7 +16,6 @@ import type {
   WorkspacePage,
   WorkspaceQuery,
 } from "./workspace";
-import type { UsageRecord } from "../model/model";
 
 export type { Reply } from "./replies";
 import type { Reply } from "./replies";
@@ -234,6 +233,5 @@ export interface Platform {
     setDraft(threadId: string, draft: string, files?: import("@tuki/protocol").DraftFile[]): void;
     syncDraft(threadId: string): Promise<void>;
     request<C extends WorkspaceCommand>(command: C): Promise<Reply<C>>;
-    usage(start: number): Promise<UsageRecord[]>;
   };
 }

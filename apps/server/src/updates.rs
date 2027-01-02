@@ -1116,7 +1116,7 @@ mod tests {
         );
         let warn = acp::Notice::new(acp::NoticeSeverity::Warning, "Review this");
         assert!(
-            matches!(u.message(acp::SessionUpdate::Notice(warn)),Some(ServerMessage::Notice{message, failed_session_change: None}) if message.contains("warning"))
+            matches!(u.message(acp::SessionUpdate::Notice(warn)),Some(ServerMessage::Notice{message, failed_session_change: None}) if message == "[warning] Review this")
         );
         let markdown = acp::PlanMarkdown::new("doc", "Inspect changes")
             .path(std::path::PathBuf::from("PLAN.md"));

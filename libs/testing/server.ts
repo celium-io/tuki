@@ -28,6 +28,7 @@ interface StartOptions {
   noCodex?: boolean;
   githubChecksPass?: boolean;
   pollGithubOnStart?: boolean;
+  reportSchedulerPasses?: boolean;
   scratch?: boolean;
   contextHome?: string;
   codexHome?: string;
@@ -82,6 +83,7 @@ async function start({
   noCodex = false,
   githubChecksPass = false,
   pollGithubOnStart = false,
+  reportSchedulerPasses = false,
   scratch = false,
   contextHome,
   codexHome,
@@ -107,6 +109,7 @@ async function start({
           CLAUDE_CONFIG_DIR: join(home, ".claude"),
         }),
         TUKI_TEST_GH_POLL_ON_START: pollGithubOnStart ? "1" : undefined,
+        TUKI_TEST_SCHEDULER_PASSES: reportSchedulerPasses ? "1" : undefined,
         TUKI_TEST_GH_COMMAND: JSON.stringify([
           process.execPath,
           preparedGithub?.path ?? githubPeer,

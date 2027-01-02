@@ -41,3 +41,19 @@ export async function workspaceWindow(app: ElectronApplication, timeout = 30_000
   expect(await win.evaluate((win) => win.isVisible() || win.isFocused())).toBe(false);
   return page!;
 }
+
+export async function findCommand(page: Page, name: string) {
+  const input = page.locator(".palette").getByRole("combobox");
+  if (!(await input.isVisible())) {
+    // A focused terminal can consume the keystroke after a project action.
+    await page.getByRole("button", { name: "Thread menu" }).press("ControlOrMeta+k");
+  }
+  await input.fill(name);
+  return page.getByRole("group", { name: "Actions" }).getByRole("option", { name });
+}
+
+export async function runCommand(page: Page, name: string) {
+  const command = await findCommand(page, name);
+  await expect(command).toBeEnabled();
+  await command.click();
+}

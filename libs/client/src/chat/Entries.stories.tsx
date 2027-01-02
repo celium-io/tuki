@@ -4,6 +4,8 @@ import preview from "../../.storybook/preview";
 import { Chat } from "../app/WorkArea";
 import { BrowserPanel } from "../browser/BrowserPanel";
 import { Composer } from "./Composer";
+import { ChatWarning } from "./ChatWarning";
+import { ChatWarningDetails } from "../preferences/WarningDetail";
 import { Message, ToolCall, ToolStatus } from "./Message";
 import { threadMarkdown } from "./threadMarkdown";
 import { Approval } from "./Approval";
@@ -655,16 +657,22 @@ export const DirectedMessage = meta.story({
 });
 export const Warning = meta.story({
   decorators: [transcript],
-  render: () => (
-    <Message
-      entry={{ ...entry, type: "notice", text: "[warning] Context nearly full" }}
-      onFile={noop}
-      reuse={noop}
-    />
-  ),
-  play: async ({ canvas }) => {
-    await expect(canvas.getByText("[warning] Context nearly full")).toBeVisible();
-    await expect(canvas.queryByRole("button")).toBeNull();
+  play: async ({ mount, userEvent }) => {
+    const notice = { ...entry, type: "notice", text: "[warning] Context nearly full" } as const;
+    const preview = await mount(
+      <ChatWarning threadId={thread.id} source={{ kind: "notice", entry: notice }}>
+        {notice.text}
+      </ChatWarning>,
+    );
+    await userEvent.click(await preview.findByRole("button", { name: "Dismiss warning" }));
+    await expect(preview.queryByText(notice.text)).toBeNull();
+    const settings = await mount(<ChatWarningDetails />);
+    await expect(settings.getByText(notice.text)).toBeVisible();
+    await userEvent.click(settings.getByRole("button", { name: "Show in chat" }));
+    await expect(request).not.toHaveBeenCalled();
+    const canvas = await mount(<Message entry={notice} onFile={noop} reuse={noop} />);
+    await expect(await canvas.findByText(notice.text)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Dismiss warning" })).toBeEnabled();
   },
 });
 export const DelegatedThread = meta.story({

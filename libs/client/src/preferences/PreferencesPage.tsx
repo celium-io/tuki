@@ -25,8 +25,8 @@ import { AgentAccess, IdleAgents } from "./AgentAccess";
 import { Agents } from "./Agents";
 import type { Page } from "../app/Navigation";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import type { UsageRecord } from "../chat/history";
-import { useChats, useChatActions } from "../chat/store";
+import type { LimitSnapshot } from "@tuki/protocol";
+import { useChats } from "../chat/store";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
 import { Settings } from "./Settings";
 import { Usage } from "./Usage";
@@ -43,22 +43,16 @@ type Props = {
   onChat?: () => void;
 };
 
-function UsageHistory({ onClose, onChat }: Pick<Props, "onClose" | "onChat">) {
+function UsageHistory({ onClose }: Pick<Props, "onClose">) {
   const host = useHost();
-  const { selectThread } = useChatActions();
-  const threads = useChats((state) => state.threads);
-  const [records, setRecords] = useState<UsageRecord[]>();
+  const [records, setRecords] = useState<LimitSnapshot[]>();
   const [error, setError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    // Use the time index so opening Usage never reads transcripts or media.
-    const start = new Date();
-    start.setDate(start.getDate() - 89);
-    start.setHours(0, 0, 0, 0);
     let active = true;
     void host.platform.remote
-      .usage(+start)
+      .request({ type: "usageLimits" })
       .then((result) => {
         if (active) setRecords(result);
       })
@@ -83,17 +77,12 @@ function UsageHistory({ onClose, onChat }: Pick<Props, "onClose" | "onChat">) {
         setRefresh((n) => n + 1);
       }}
       onClose={onClose}
-      threads={threads}
-      onThread={(id) => {
-        onClose();
-        onChat?.();
-        void selectThread(id);
-      }}
     />
   );
 }
 
 import { Tags } from "lucide-react";
+import { ChatWarningDetails } from "./WarningDetail";
 import { LabelSettings } from "./LabelSettings";
 const groups = [
   ["Preferences", ["general", "threads", "labels", "chat", "shortcuts", "projects"]],
@@ -252,6 +241,7 @@ export function PreferencesPage({
   const platform = host.platform;
   const linking = useChats((s) => !!s.hosts);
   const devicesWarning = useChats((s) => !!s.hostWarning);
+  const chatWarning = useChats((s) => !!s.chatWarnings?.length);
   const backupWarning = useChats((s) => !!s.backupWarning);
   const themes = usePreferences((s) => s.customThemes);
   const [query, setQuery] = useState("");
@@ -319,7 +309,7 @@ export function PreferencesPage({
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [onClose, page, query, modal]);
-  if (page === "usage") return <UsageHistory onClose={onClose} onChat={onChat} />;
+  if (page === "usage") return <UsageHistory onClose={onClose} />;
   const results = words
     ? settingsIndex.filter(({ page, target, text }) => {
         if (
@@ -380,7 +370,9 @@ export function PreferencesPage({
               if (!available(id)) return null;
               const Icon = icons[id];
               const warning =
-                (id === "devices" && devicesWarning) || (id === "backups" && backupWarning);
+                (id === "devices" && devicesWarning) ||
+                (id === "backups" && backupWarning) ||
+                (id === "providers" && chatWarning);
               return (
                 <button
                   key={id}
@@ -445,6 +437,7 @@ export function PreferencesPage({
             <AgentAccess />
           ) : (
             <>
+              {active === "providers" && <ChatWarningDetails />}
               <Settings page={active} project={project} />
               {active === "providers" && (
                 <>

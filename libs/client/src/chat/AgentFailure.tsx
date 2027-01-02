@@ -1,4 +1,5 @@
 import { SettingsText } from "../preferences/SettingsLink";
+import { ChatWarning } from "./ChatWarning";
 import { useProviderName } from "../agents/agents";
 import { useHost } from "../host/host";
 import type { Thread } from "./history";
@@ -28,9 +29,15 @@ export function AgentFailure({
   const local = host.platform.capabilities.configureAgents;
   return (
     <section className="queued agent-failure" role="alert" aria-live="off">
-      <div>
-        <SettingsText text={failure.text} />
-      </div>
+      <ChatWarning
+        key={failure.id ?? failure.text}
+        threadId={thread.id}
+        source={{ kind: "failure", message: failure.text, id: failure.id }}
+      >
+        <div>
+          <SettingsText text={failure.text} />
+        </div>
+      </ChatWarning>
       {failure.kind === "sessionSetup" ? (
         onSetup ? (
           <div className="quota-actions">

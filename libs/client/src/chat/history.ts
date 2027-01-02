@@ -3,6 +3,18 @@ import type { PromptImage, Prompt } from "@tuki/protocol";
 import { delegationNotice, type Thread, type Entry } from "../model/model.ts";
 export * from "../model/model.ts";
 
+// Embedded terminals report output separately, sometimes after a line of input.
+export function workText(entry: Extract<Entry, { type: "work" }>) {
+  const text = entry.text ?? "";
+  const split = entry.hasInput ? text.indexOf("\n") : -1;
+  const input = entry.hasInput ? text.slice(0, split < 0 ? undefined : split) : "";
+  const output = entry.hasInput ? (split < 0 ? "" : text.slice(split + 1)) : text;
+  return {
+    input,
+    output: entry.terminalId && output === "Terminal " + entry.terminalId ? "" : output,
+  };
+}
+
 export function commandText(name: string) {
   return /^[/$]/.test(name) ? name : "/" + name;
 }

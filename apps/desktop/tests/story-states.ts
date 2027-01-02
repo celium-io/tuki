@@ -133,6 +133,7 @@ const required = new Set([
   "workspace-agent-accounts--preview-accepted",
   "workspace-agent-accounts--preview-warning",
   "workspace-agent-failures--approval-mode-changed",
+  "workspace-agent-failures--chat-warnings",
   "workspace-agent-failures--archived",
   "workspace-agent-failures--outdated-agent",
   "workspace-agent-failures--paired-archived",
@@ -175,6 +176,7 @@ const required = new Set([
   "workspace-client--first-prompt",
   "workspace-client--large-draft",
   "workspace-client--linked-resources",
+  "workspace-client--find-command",
   "workspace-client--long-code-match",
   "workspace-client--long-queue",
   "workspace-client--long-subagent-history",
@@ -815,15 +817,12 @@ export async function checkStoryResult(page: Page, id: string) {
     case "preferences-usage--missing-reports": {
       const slider = page.getByRole("slider");
       await expect(slider).toHaveAttribute("aria-valuetext", /No report/);
-      await expect(page.locator(".usage-lines path[stroke]")).toHaveAttribute(
-        "d",
-        /^M0 100 C[^C]+ 25 0 C[^C]+ 75 [\d.]+$/,
-      );
-      await expect(page.locator('.usage-lines path[fill^="url"]')).toHaveCount(1);
+      await expect(page.locator(".usage-lines path").first()).toHaveAttribute("d", "M0 100H100");
+      await expect(page.locator(".usage-point")).toHaveCount(1);
       await slider.press("ArrowRight");
       const tooltip = page.locator(".usage-cursor output");
       await expect(tooltip).toBeVisible();
-      await expect(tooltip).toHaveText(/, 2$/);
+      await expect(tooltip).toHaveText(/, 37% used$/);
       await slider.press("ArrowLeft");
       await expect(tooltip).toHaveText(/No report$/);
       return slider.blur();
@@ -1138,6 +1137,9 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(alert).toContainText("Could not update dictation");
     case "preferences-dictation--read-failed":
       return expect(alert).toContainText("Could not read dictation settings");
+    case "workspace-client--find-command":
+      await expect(page.getByRole("searchbox")).toBeFocused();
+      return expect(page.locator(".tool[open] .matched-detail")).toContainText("River crossing");
     case "preferences-settings--streaming-tokens":
       return expect(button("Tokens")).toHaveAttribute("aria-pressed", "true");
     case "preferences-settings--streaming-messages":

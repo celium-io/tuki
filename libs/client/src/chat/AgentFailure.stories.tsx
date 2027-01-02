@@ -60,6 +60,10 @@ export const SignInRequired = meta.story({
   render: () => <CurrentConversation />,
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByRole("alert")).toHaveTextContent("needs you to sign in");
+    await userEvent.click(await canvas.findByRole("button", { name: "Dismiss agent error" }));
+    await expect(request).not.toHaveBeenCalled();
+    await expect(canvas.getByRole("button", { name: /^Sign in to / })).toBeEnabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Show agent error" }));
     accountRequest.mockResolvedValueOnce({ ...unavailableAccount, state: "unauthenticated" });
     await userEvent.click(canvas.getByRole("button", { name: /^Sign in to / }));
     const dialog = within(await within(document.body).findByRole("dialog"));
@@ -247,6 +251,35 @@ const mode = (value: string) => ({
   ],
 });
 
+const warnings = [
+  "Approvals changed from Full access to Read-only when the agent reconnected. Choose the mode again if you still want it.",
+  "Ignored setting: computer_use.windows.always_allowed_app_ids",
+  "Under-development features enabled: mcp_2026_07_28",
+];
+function showWarnings() {
+  show(
+    {},
+    {
+      ...chat,
+      entries: warnings.map((text, index) => ({
+        type: "notice",
+        threadId: "demo",
+        position: index + 1,
+        time: 1,
+        text,
+      })),
+    },
+  );
+}
+
+export const ChatWarnings = meta.story({
+  beforeEach: showWarnings,
+  render: () => <CurrentConversation />,
+  play: async ({ canvas }) => {
+    for (const text of warnings) await expect(await canvas.findByText(text)).toBeVisible();
+  },
+});
+
 export const ApprovalModeChanged = meta.story({
   beforeEach: () =>
     show(
@@ -268,7 +301,7 @@ export const ApprovalModeChanged = meta.story({
     ),
   render: () => <CurrentConversation />,
   play: async ({ canvas, userEvent }) => {
-    await expect(canvas.getByText(/Approvals changed from Accept Edits/)).toBeVisible();
+    await expect(await canvas.findByText(/Approvals changed from Accept Edits/)).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: /^Select model/ }));
     await expect(
       await within(document.body).findByRole("combobox", { name: "Access" }),
