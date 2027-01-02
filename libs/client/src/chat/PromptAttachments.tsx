@@ -1,3 +1,4 @@
+import type { AttachmentShare } from "@tuki/protocol";
 import { DocumentAttachment } from "../media/DocumentAttachment";
 import { Media } from "../media/Media";
 import { FileText, LoaderCircle, X } from "lucide-react";
@@ -20,8 +21,25 @@ type Batch = {
   files: File[];
   done: Promise<boolean>;
   interrupted?: boolean;
+  provider: Thread["provider"];
+  handoff: Thread["handoffPosition"];
+  receipt?: AttachmentShare | null;
 };
-const readsFor = perHost(() => createStore<{ batches: Batch[] }>(() => ({ batches: [] })));
+const readsFor = perHost((host) => {
+  const reads = createStore<{ batches: Batch[] }>(() => ({ batches: [] }));
+  // A deletion while offline can arrive as an absence from the next snapshot.
+  host.chats.subscribe((next, previous) => {
+    const { batches } = reads.getState();
+    if (!batches.length || next.threads === previous.threads || next.disconnected) return;
+    const live = batches.filter((batch) => {
+      if (next.threads[batch.id]) return true;
+      batch.controller.abort();
+      return false;
+    });
+    if (live.length !== batches.length) reads.setState({ batches: live });
+  });
+  return reads;
+});
 const useReads = hostStore(readsFor);
 
 export function useReadingAttachments(id: string) {
@@ -52,7 +70,7 @@ export function useAttachments(thread: Thread, images: Conversation["images"]) {
   }
   const interrupted = batches.filter((b) => b.id === id && b.interrupted);
   /** Refuse invalid batches immediately. Accepted batches resolve after the server replies. */
-  function attach(list: FileList | File[], caret?: number, before?: string) {
+  function attach(list: FileList | File[], caret?: number, before?: string, retry?: Batch) {
     const files = Array.from(list);
     if (!files.length) return false;
     const prior = reads.getState().batches.filter((batch) => batch.id === id && !batch.interrupted);
@@ -73,7 +91,19 @@ export function useAttachments(thread: Thread, images: Conversation["images"]) {
       return uploadFiles(
         files,
         (action) => uploadAction(thread, action),
-        (added) => attachImages(thread, added, paste?.insertion),
+        (added) => {
+          // Assign only at commit so a queued upload sees its predecessor's receipt.
+          const last = host.chats.getState().threads[id]?.lastUpload;
+          batch.receipt =
+            retry?.receipt ??
+            (last === undefined
+              ? null
+              : {
+                  id: crypto.randomUUID(),
+                  revision: (last?.revision ?? 0) + 1,
+                });
+          return attachImages(thread, added, paste?.insertion, batch.receipt ?? undefined);
+        },
         (file, percent) => {
           if (progress.get(file) === percent) return;
           progress.set(file, percent);
@@ -88,6 +118,9 @@ export function useAttachments(thread: Thread, images: Conversation["images"]) {
       files,
       controller,
       progress,
+      provider: thread.provider,
+      handoff: thread.handoffPosition,
+      receipt: retry?.receipt,
       done: upload()
         .catch((error) => {
           if (!controller.signal.aborted) host.report(error);
@@ -108,27 +141,46 @@ export function useAttachments(thread: Thread, images: Conversation["images"]) {
     reads.setState((s) => ({ batches: [...s.batches, batch] }));
     return batch.done;
   }
-  const recovery = interrupted.map((batch, index) => (
-    <div className="attachment-recovery" key={index}>
-      <small>
-        Upload interrupted. Check for <bdi>{batch.files.map((file) => file.name).join(", ")}</bdi>{" "}
-        before retrying. Retrying adds the file at the end.
-      </small>
-      <button
-        className="soft-btn"
-        disabled={host.chats.getState().disconnected}
-        onClick={() => {
-          remove(batch);
-          if (!attach(batch.files)) reads.setState((s) => ({ batches: [...s.batches, batch] }));
-        }}
-      >
-        Retry attachment
-      </button>
-      <button className="soft-btn" onClick={() => remove(batch)}>
-        Dismiss
-      </button>
-    </div>
-  ));
+  const recovery = interrupted.map((batch, index) => {
+    const last = thread.lastUpload;
+    const saved =
+      batch.receipt && last?.id === batch.receipt.id && last.revision === batch.receipt.revision;
+    const safe =
+      batch.provider === thread.provider &&
+      batch.handoff === thread.handoffPosition &&
+      (batch.receipt === undefined ||
+        (batch.receipt &&
+          last !== undefined &&
+          (last?.revision ?? 0) + 1 === batch.receipt.revision));
+    return (
+      <div className="attachment-recovery" key={index}>
+        <small role="status">
+          {saved ? "Already attached" : "Upload interrupted"}{" "}
+          <bdi>{batch.files.map((file) => file.name).join(", ")}</bdi>{" "}
+          {!saved &&
+            (safe
+              ? "Retrying adds the files at the end."
+              : "Check the draft before attaching again.")}
+        </small>
+        {safe && (
+          <button
+            className="soft-btn"
+            disabled={host.chats.getState().disconnected}
+            onClick={() => {
+              remove(batch);
+              if (!attach(batch.files, undefined, undefined, batch))
+                reads.setState((s) => ({ batches: [...s.batches, batch] }));
+            }}
+          >
+            Retry attachment
+          </button>
+        )}
+        <button className="soft-btn" onClick={() => remove(batch)}>
+          Dismiss
+        </button>
+      </div>
+    );
+  });
   return { reading, attach, recovery };
 }
 

@@ -115,6 +115,7 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
       resolve: (value: unknown) => void;
       reject: (error: Error) => void;
       deadline?: ReturnType<typeof setTimeout>;
+      chunk?: string;
     }
   >();
   let next = 0;
@@ -134,8 +135,32 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
       // Local sockets have no heartbeat. Retire a stalled one before a retry
       // so a late selection cannot take over the next attempt.
       const deadline =
-        command.type === "openHomeDraft" ? setTimeout(() => refresh?.(), 15000) : undefined;
-      pending.set(id, { resolve: (value) => resolve(value as Reply<C>), reject, deadline });
+        command.type === "openHomeDraft"
+          ? setTimeout(() => refresh?.(), 15000)
+          : command.type === "thread" &&
+              (command.action.type === "uploadChunk" ||
+                command.action.type === "cancelUpload" ||
+                command.action.type === "attachImages" ||
+                command.action.type === "answerWithFiles")
+            ? setTimeout(() => refresh?.(), 60000)
+            : undefined;
+      const action = command.type === "thread" ? command.action : undefined;
+      if (action?.type === "cancelUpload") {
+        // Cancel now owns the deadline. A lost chunk acknowledgement must
+        // not reset an otherwise healthy socket after cancellation succeeds.
+        for (const [key, job] of pending) {
+          if (job.chunk !== action.uploadId) continue;
+          clearTimeout(job.deadline);
+          pending.delete(key);
+          job.reject(new DOMException("Upload cancelled", "AbortError"));
+        }
+      }
+      pending.set(id, {
+        resolve: (value) => resolve(value as Reply<C>),
+        reject,
+        deadline,
+        chunk: action?.type === "uploadChunk" ? action.uploadId : undefined,
+      });
     });
   }
 

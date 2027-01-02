@@ -24,6 +24,21 @@ function readAttachment(file: Blob) {
   });
 }
 
+// Cancel can arrive while the host's chunk reply is missing. Queue cleanup
+// immediately on the same ordered socket, even if that reply never arrives.
+async function waitForChunk(reply: Promise<unknown>, signal: AbortSignal) {
+  let cancel!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal.reason);
+  });
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    await Promise.race([reply, aborted]);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 // A single acknowledged chunk in flight bounds both memory and queued socket
 // writes. A new attempt gets a fresh handle, never a replayed final action.
 export async function uploadFiles(
@@ -61,15 +76,18 @@ export async function uploadFiles(
         const end = Math.min(file.size, offset + chunkSize);
         const data = await readAttachment(file.size <= chunkSize ? file : file.slice(offset, end));
         signal.throwIfAborted();
-        await send({
-          type: "uploadChunk",
-          uploadId,
-          name,
-          size: file.size,
-          offset,
-          data,
-          requestId,
-        });
+        await waitForChunk(
+          send({
+            type: "uploadChunk",
+            uploadId,
+            name,
+            size: file.size,
+            offset,
+            data,
+            requestId,
+          }),
+          signal,
+        );
         progress(file, file.size ? Math.floor((end / file.size) * 100) : 100);
       }
       images.push({
@@ -84,7 +102,6 @@ export async function uploadFiles(
     return committed;
   } finally {
     if (!committed)
-      for (const uploadId of handles)
-        await send({ type: "cancelUpload", uploadId }).catch(() => {});
+      for (const uploadId of handles) void send({ type: "cancelUpload", uploadId }).catch(() => {});
   }
 }

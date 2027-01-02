@@ -837,6 +837,7 @@ impl Hub {
                 return Ok(());
             }
             AttachImages {
+                upload,
                 expected_provider,
                 mut images,
                 insertion,
@@ -847,7 +848,7 @@ impl Hub {
                     );
                 }
                 let claims = v.uploads.claim(&id, None, &mut images).await?;
-                t.receive_files(self, images, None, insertion).await?;
+                t.receive_upload(self, images, insertion, upload).await?;
                 claims.commit();
                 return Ok(());
             }

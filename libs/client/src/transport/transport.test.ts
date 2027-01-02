@@ -3491,6 +3491,71 @@ test("an issue draft flushes the source edit before requesting a new selection",
   assert.equal(await pending, "created");
 });
 
+test("cancelling a stalled chunk clears its deadline without interrupting later work", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  setWindow({
+    tuki: platform(async () => ({ url: "local", token: "a" })),
+    localStorage: storage(),
+  });
+  const host = createHost("orchard", () => api);
+  const api = platform(async () => ({ url: "orchard", token: "b" }), undefined, undefined, host);
+  const socket = await openHost(api.remote, "Orchard");
+  const { uploadAction } = chatActions(host);
+  const target = host.chats.getState().threads.id!;
+  const uploadId = crypto.randomUUID();
+  const chunk = uploadAction(target, {
+    type: "uploadChunk",
+    uploadId,
+    name: "notes.txt",
+    size: 1,
+    offset: 0,
+    data: "YQ==",
+  });
+  const cancel = uploadAction(target, { type: "cancelUpload", uploadId });
+  socket.receive({ id: socket.last.id, value: null });
+  await assert.rejects(chunk, { name: "AbortError" });
+  await cancel;
+  t.mock.timers.tick(60000);
+  assert.equal(socket.readyState, Socket.OPEN);
+});
+
+test("a stalled upload retires the local socket without replaying the chunk", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  setWindow({
+    tuki: platform(async () => ({ url: "local", token: "a" })),
+    localStorage: storage(),
+  });
+  const host = createHost("orchard", () => api);
+  const api = platform(async () => ({ url: "orchard", token: "b" }), undefined, undefined, host);
+  const socket = await openHost(api.remote, "Orchard");
+  const pending = chatActions(host).uploadAction(host.chats.getState().threads.id!, {
+    type: "uploadChunk",
+    uploadId: crypto.randomUUID(),
+    name: "notes.txt",
+    size: 1,
+    offset: 0,
+    data: "YQ==",
+  });
+  assert.equal(socket.last.command?.type, "thread");
+  t.mock.timers.tick(60000);
+  assert.equal(socket.readyState, 3);
+  await assert.rejects(pending, ReplyLost);
+  t.mock.timers.tick(250);
+  await tick();
+  const next = currentSocket();
+  next.open();
+  next.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id" } },
+      outbox: { images: [], queue: [] },
+      chat: { permissions: [], options: [], cursors: [] },
+      entries: { length: 0, changed: [] },
+    },
+  });
+  assert.ok(!JSON.stringify(next.sent).includes("uploadChunk"));
+});
+
 test("only an unconfirmed Home draft retires the stalled socket and never replays", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   setWindow({
