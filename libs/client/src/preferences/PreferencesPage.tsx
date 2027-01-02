@@ -178,6 +178,12 @@ const settingsIndex = [
   setting("projects", "display", "Project name and icon", "display rename reopen removed projects"),
   setting(
     "threads",
+    "account-access",
+    "Account access",
+    "access approval mode auto review full access set as default clear default",
+  ),
+  setting(
+    "threads",
     "model",
     "Default model",
     "apply to override inherit project new threads folder worktree agent account provider server",
@@ -314,6 +320,7 @@ export function PreferencesPage({
     ? settingsIndex.filter(({ page, target, text }) => {
         if (
           !available(page) ||
+          (target === "account-access" && !platform?.capabilities.configureAgents) ||
           (target === "zoom" && !platform?.zoom) ||
           (target === "install" && platform?.agents?.canInstall === false) ||
           (target === "phones" && !phones) ||

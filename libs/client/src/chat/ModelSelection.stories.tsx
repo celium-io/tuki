@@ -93,7 +93,7 @@ export const ModelPreview = meta.story({
     ]);
     await expect(menu.getByRole("button", { name: "High" })).toBeDisabled();
     await expect(menu.getByRole("button", { name: "Fast" })).toBeDisabled();
-    await expect(menu.queryByRole("group", { name: "Approvals" })).toBeNull();
+    await expect(menu.queryByRole("combobox", { name: "Access" })).toBeNull();
     await expect(request).not.toHaveBeenCalled();
     await userEvent.click(menu.getByRole("option", { name: "Fable 7.1" }));
     await expect(request).toHaveBeenCalledWith(

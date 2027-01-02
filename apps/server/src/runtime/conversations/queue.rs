@@ -57,7 +57,11 @@ impl Thread {
                 "The queue changed. Review the messages and their order before resuming.".into(),
             );
         }
+        if let Some(error) = self.chat.default_error {
+            return Err(error.into());
+        }
         self.chat.paused = false;
+        self.continue_initial_access();
         self.connect(hub)
     }
 
@@ -191,6 +195,7 @@ impl Thread {
         }
         if self.outbox.queue.is_empty() {
             self.chat.paused = false;
+            self.continue_initial_access();
         }
         Ok(())
     }

@@ -54,6 +54,19 @@
   border-radius: 5px;
   padding: 5px;
 }
+.session-choice select[aria-label="Access"] {
+  text-align: end;
+  background: transparent;
+  color: var(--fg);
+  border: 0;
+  font: inherit;
+}
+.session-choice select.full-access {
+  color: var(--orange);
+}
+.session-choice select:focus-visible {
+  outline: 2px solid var(--accent);
+}
 .shade.approval-shade {
   z-index: 30;
 }

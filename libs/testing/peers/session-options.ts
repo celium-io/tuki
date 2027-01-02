@@ -78,6 +78,12 @@ const configOptions = [
   ]),
   option("mode", "Approval", "plan", [
     { value: "plan", name: "Plan" },
+    ...(feature === "automatic"
+      ? [
+          { value: "agent", name: "Auto review" },
+          { value: "auto", name: "Auto" },
+        ]
+      : []),
     ...(scenario === "full"
       ? [
           {
@@ -244,6 +250,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     });
   } else if (method === "session/new" || (scenario === "legacy" && method === "session/load")) {
     workspace = params.cwd;
+    if (feature === "automatic") await waitForRelease(params.cwd, "hold-start");
     const initial = new Map<string, string | boolean>(
       (params.configOptions ?? []).map(
         ({ configId, value }: { configId: string; value: string | boolean }) => [configId, value],

@@ -37,11 +37,14 @@ impl Thread {
     }
 
     pub(super) fn fresh_agent(&self) -> bool {
+        self.unstarted_agent() && self.outbox.queue.is_empty()
+    }
+
+    pub(super) fn unstarted_agent(&self) -> bool {
         self.meta.fields["worktreeProposal"].is_null()
             && self.meta.fields["sessionId"].is_null()
             && self.meta.fields["pendingSession"].is_null()
             && self.unsent_draft()
-            && self.outbox.queue.is_empty()
             && !self.chat.paused
     }
 
