@@ -158,3 +158,22 @@ pub enum LabelChange {
         remove: Vec<String>,
     },
 }
+
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SidebarLayout {
+    pub revision: String,
+    pub projects: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum SidebarChange {
+    OrderProjects { ids: Vec<String> },
+    OrderPins { ids: Vec<String> },
+}

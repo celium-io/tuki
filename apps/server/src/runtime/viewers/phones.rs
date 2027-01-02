@@ -397,6 +397,19 @@ impl Grant {
         if self.host.is_none() && !self.workspace() && phone_settlement(command) {
             return Ok(());
         }
+        if self.host.is_none()
+            && self.workspace()
+            && matches!(
+                command,
+                Cmd::ChangeSidebar {
+                    change: tuki_protocol::SidebarChange::OrderProjects { .. }
+                        | tuki_protocol::SidebarChange::OrderPins { .. },
+                    ..
+                }
+            )
+        {
+            return Ok(());
+        }
         if allowed(&viewer.selected, watched, command) {
             return Ok(());
         }
@@ -683,6 +696,7 @@ pub(in crate::runtime) fn filter_thread(summary: &mut Value) {
                 | "organization"
                 | "wokeAt"
                 | "pinned"
+                | "pinRank"
                 | "provider"
                 | "title"
                 | "draft"

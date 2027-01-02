@@ -78,6 +78,7 @@ export interface Thread extends SavedMetadata {
   updated: number;
   archived?: boolean;
   pinned?: boolean;
+  pinRank?: number;
   unread?: boolean;
   noHistory?: boolean;
   hasAttachments?: boolean;

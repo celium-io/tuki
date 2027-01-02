@@ -34,6 +34,8 @@ struct Summary {
     label_ids: Vec<String>,
     #[serde(default)]
     pinned: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pin_rank: Option<u32>,
     #[serde(default)]
     archived: bool,
     #[serde(default)]
@@ -238,6 +240,8 @@ struct Settings {
     pinned_phrases: Vec<tuki_protocol::PinnedPhrase>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     thread_labels: Vec<tuki_protocol::ThreadLabel>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sidebar: Option<tuki_protocol::SidebarLayout>,
     #[serde(default)]
     home_layout: Vec<tuki_protocol::HomePlacement>,
 }
@@ -781,6 +785,10 @@ impl Backup {
                             || !s[1..].bytes().all(|b| b.is_ascii_hexdigit())
                     })
             })
+            || settings
+                .sidebar
+                .as_ref()
+                .is_some_and(|layout| super::sidebar::validate(layout).is_err())
             || super::labels::validate(&settings.thread_labels).is_err()
             || super::phrases::validate(&settings.pinned_phrases).is_err()
             || super::preferences::check_home(&settings.home_layout).is_err()

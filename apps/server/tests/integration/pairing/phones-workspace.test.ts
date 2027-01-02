@@ -333,6 +333,33 @@ test("only a paired browser can register Web Push and change its own current set
   await again.close();
 });
 
+test("a directly paired workspace can arrange pins", async (t) => {
+  const port = await freePort();
+  const profile = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
+  await restartAfter(0, { remotePort: port, dataDir: profile.path });
+  const a = await createThread(t, primary, "Map");
+  const b = await createThread(t, primary, "Legend");
+  for (const id of [a, b]) await thread(primary, id).act({ type: "pin", pinned: true });
+  const { viewer } = await browser(port, false, b);
+  try {
+    assert.equal(viewer.views[0].canArrange, true);
+    await viewer.request({
+      type: "changeSidebar",
+      revision: viewer.views[0].sidebar.revision,
+      change: { type: "orderPins", ids: [a, b] },
+    });
+    const after = (await connect()).views[0];
+    assert.equal(after.threads[a]?.pinRank, 0);
+    assert.equal(after.threads[b]?.pinRank, 1);
+  } finally {
+    await viewer.close();
+  }
+});
+
 async function browser(port: number, terminal: boolean, selected?: string) {
   const { pair } = await primary.request(invite(terminal));
   assert.ok(pair);

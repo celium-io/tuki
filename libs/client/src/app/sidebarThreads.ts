@@ -12,6 +12,7 @@ const fields = [
   "transient",
   "archived",
   "pinned",
+  "pinRank",
   "updated",
   "agentUpdatedAt",
   "running",

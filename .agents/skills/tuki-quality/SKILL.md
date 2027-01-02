@@ -359,6 +359,12 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 - Distinguish expiry from revocation. Check the original browser deadline against the device list and after reconnect. Shorten only a disposable browser grant and reconnect before timing out, since a live socket retains the deadline it authenticated with.
 - Run `moon run cli:test-startup`. Compare the [CLI pairing journey](../../../apps/cli/tests/journey.ts) grant and deadline with both device lists. In the [phone browser journey](../../../e2e/pairing/phone.spec.ts), store only the offline deadline. Keep cookies inaccessible to scripts and clear the deadline on expiry or revocation.
 
+### Sidebar order
+
+Counting pins across a project hid the hint when a parent and its only reply were pinned. Derive the hint from the lists that can actually move. The [Project Groups story](../../../libs/client/src/app/Navigation.stories.tsx) checks this case.
+
+Pinning an empty composer once failed because a metadata update could only change existing rows. Keep the first save on the thread persistence path. In the [sidebar tests](../../../apps/server/tests/integration/conversations/sidebar.test.ts), check a second viewer sees the new pin and that an old reorder fails after an unpin and repin. Restore can bring back an occupied position. Break ties by stable identity in [pin ordering](../../../libs/client/src/model/sidebarOrder.test.ts) so activity cannot move restored rows. Check focus, drag and tap in the [shared journey](../../../e2e/conversations/sidebar-order.spec.ts).
+
 ### Sidebar project actions
 
 - Expand only the idle label to avoid overlapping actions. Check positions across focus in the [navigation story](../../../libs/client/src/app/Navigation.stories.tsx), first click from outside in the [resources journey](../../../e2e/conversations/resources.spec.ts), and folding and context menus in the [desktop thread tests](../../../apps/desktop/tests/conversations/threads.spec.ts).

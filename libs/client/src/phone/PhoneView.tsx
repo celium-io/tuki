@@ -24,6 +24,7 @@ import {
   useRef,
 } from "react";
 import { RelativeTime, WakeTime } from "../app/RelativeTime";
+import { orderPins } from "../model/sidebarOrder";
 import { hasWork, hasDraft, threadUpdated, type Thread } from "../model/model";
 import { Timeline, type TranscriptJump } from "../chat/Timeline";
 import {
@@ -823,6 +824,10 @@ const ThreadList = memo(function ThreadList({
     rowsByView[group].push(t);
     if (group === "snoozed" && !inherited) snoozed++;
   }
+  const owners = new Map(projectFolders?.map((f) => [f.root, f.id]));
+  orderPins(rowsByView.active, (t) =>
+    JSON.stringify([owners.get(t.workspace), t.parentId, !!t.waiting, attention(t)]),
+  );
   const count = snoozed + sleeping.size;
   const selectedView = search || messages ? undefined : view;
   if (selectedView && !(selectedView === "snoozed" ? count : rowsByView.settled.length))

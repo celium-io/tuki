@@ -7,6 +7,7 @@ impl Hub {
         let store = &self.store;
         // Legacy clients never owned command definitions or repository membership.
         if let Some(map) = value.as_object_mut() {
+            map.remove("sidebar");
             map.remove("projectActions");
             map.remove("unattendedActions");
             map.remove("accessDefaults");

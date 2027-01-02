@@ -689,9 +689,11 @@ impl Hub {
             }
             Pin { pinned, undo_id } => {
                 let undo = undo_id
-                    .map(|token| Undo::capture(&d, &id, &token, [id.clone()], &["pinned"]))
+                    .map(|token| {
+                        Undo::capture(&d, &id, &token, [id.clone()], &["pinned", "pinRank"])
+                    })
                     .transpose()?;
-                d.thread(&id)?.set_flag(store, "pinned", pinned).await?;
+                d.set_pin(store, &id, pinned).await?;
                 if let Some(undo) = undo {
                     v.undo = Some(undo.committed(&d));
                 }

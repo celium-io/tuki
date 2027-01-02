@@ -245,6 +245,9 @@ impl Data {
                 hidden.insert(id, fields["labelIds"].take());
                 continue;
             }
+            if fields.get("pinned").is_some() || fields.get("archived").is_some() {
+                self.sidebar_revision = uuid();
+            }
             let t = self.thread(&id)?;
             if fields.get("archived").is_some() {
                 t.archive_revision = uuid();

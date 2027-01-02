@@ -80,6 +80,7 @@ pub async fn routes(
     let explicit_workspace = crate::paths::get().workspace.is_some();
     let mut data = Data {
         jobs: app.jobs.clone(),
+        sidebar_revision: crate::runtime::uuid(),
         resource_revision: crate::runtime::uuid(),
         managed_worktrees: serde_json::from_value(store.run(ManagedWorktrees).await?)?,
         workflows: serde_json::from_value::<Vec<tuki_protocol::Workflow>>(

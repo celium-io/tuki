@@ -425,7 +425,7 @@ pub(super) async fn call(
                     .await?;
                 }
                 Organization::Pin | Organization::Unpin => {
-                    t.set_flag(&hub.store, "pinned", action == Organization::Pin)
+                    d.set_pin(&hub.store, &thread_id, action == Organization::Pin)
                         .await?
                 }
                 Organization::MarkUnread | Organization::MarkRead => {
