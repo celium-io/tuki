@@ -145,8 +145,12 @@ test("a blank composer stays out of the sidebar and the panel offers keyboard sh
   await expect(menu.getByText("Contexts")).toHaveCount(0);
   await expect(menu.locator("kbd")).toHaveText(
     process.platform === "darwin"
-      ? ["⇧⌘N", "⇧⌘E", "⇧⌘G", "⇧⌘B", "⌃`"]
-      : ["Ctrl Shift N", "Ctrl Shift E", "Ctrl Shift G", "Ctrl Shift B", "Ctrl `"],
+      ? ["⇧⌘N", "⇧⌘E", "⇧⌘G", "⌘T", "⌃`"]
+      : ["Ctrl Shift N", "Ctrl Shift E", "Ctrl Shift G", "Ctrl T", "Ctrl `"],
+  );
+  await expect(menu.getByRole("menuitem", { name: /New browser page/ })).toHaveAttribute(
+    "aria-keyshortcuts",
+    process.platform === "darwin" ? "Meta+T" : "Control+T",
   );
   await menu.getByRole("menuitem", { name: /Terminal/ }).click();
   await expect(page.getByRole("tab", { name: "Terminal" })).toHaveAttribute(
