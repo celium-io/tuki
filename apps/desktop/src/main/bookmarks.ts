@@ -93,11 +93,12 @@ export function installBookmarks(win: BrowserWindow) {
     let warning: string | undefined;
     let icon: string | undefined;
     let candidate: string | undefined;
+    let iconOrigin: string | undefined;
     function report() {
       if (host.isDestroyed() || page.isDestroyed() || pages.get(id)?.view !== view) return;
       host.send("bookmarks:state", {
         id,
-        origin: new URL(webUrl(page.getURL()) ?? url).origin,
+        origin: URL.parse(page.getURL() || url)?.origin ?? "Unknown site",
         back: history.canGoBack(),
         forward: history.canGoForward(),
         loading: page.isLoadingMainFrame(),
@@ -144,7 +145,11 @@ export function installBookmarks(win: BrowserWindow) {
       warning = undefined;
       report();
     });
-    page.on("did-navigate", report);
+    page.on("did-navigate", (_event, address) => {
+      // Follow initial redirects, then keep unrelated links from replacing the saved icon.
+      iconOrigin ??= URL.parse(address)?.origin;
+      report();
+    });
     page.on("did-navigate-in-page", report);
     page.on("did-stop-loading", report);
     page.on("did-fail-load", (_event, code, _message, _address, main) => {
@@ -162,7 +167,8 @@ export function installBookmarks(win: BrowserWindow) {
       if (
         !source ||
         candidate === source ||
-        URL.parse(page.getURL())?.origin !== new URL(url).origin
+        !iconOrigin ||
+        URL.parse(page.getURL())?.origin !== iconOrigin
       )
         return;
       candidate = source;
@@ -234,8 +240,11 @@ export function installBookmarks(win: BrowserWindow) {
         return;
       case "reload":
         return page.reload();
-      case "external":
-        return shell.openExternal(webUrl(page.getURL()) ?? tab.url);
+      case "external": {
+        const address = webUrl(page.getURL() || tab.url);
+        if (!address) throw new Error("Cannot open this address externally.");
+        return shell.openExternal(address);
+      }
     }
   });
   host.on("render-process-gone", () => {

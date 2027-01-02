@@ -202,7 +202,7 @@ export function KeyboardShortcuts({ navigate }: { navigate: (page: SettingsPage)
                     e.stopPropagation();
                     if (e.repeat || ["Control", "Meta", "Shift", "Alt"].includes(e.key)) return;
                     if (e.key === "Enter" && edit.key && !conflict) {
-                      save({ ...bindings, [id]: edit.key });
+                      save(assignBinding(bindings, id, edit.key, false));
                       return;
                     }
                     const next = bindingKey(e.code, e.ctrlKey || e.metaKey, e.altKey, e.shiftKey);

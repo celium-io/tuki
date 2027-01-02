@@ -64,6 +64,8 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- Use `assignBinding` for both Enter and Save. Filtering desktop-only commands from the web shortcut list once let Enter assign a duplicate key to a hidden command. Verify the [web shortcut](../../e2e/conversations/sidebar-search.spec.ts) works immediately, before reloading.
+
 - [All diffs](src/workspace/DiffViewer.tsx) reads file patches as headers enter the viewport. Keep comment and review selections on the original side, source line and hunk. A refresh can put different text at the same display row. Use the full file list to check for removed files so filtering never marks an unchanged finding outdated. Check [layout and stale selection](src/workspace/diffRows.test.ts) and the [large diff journey](../../e2e/conversations/unified-diff.spec.ts).
 - [Last turn](src/workspace/TurnChanges.tsx) reads the captured comparison by turn ID and path. A later working edit must never replace the captured text. Keep findings separate by turn ID and require an explicit file or line selection because a snapshot can include untracked files. Keep restore selections independent. Reusing the turn’s React key for recovery kept the old diff open and hid Undo. In the [turn journey](../../e2e/conversations/code-checkpoints.spec.ts), start another turn with the diff open and undo the earlier restore.
 - A missing final newline once split a replacement across rows and hid a change when ignoring whitespace. Preserve the marker in untracked patches too, or a newline edit can leave a finding current. Attach it to its side before comparing lines and retain the original patch row for comments. See the [diff row tests](src/workspace/diffRows.test.ts).

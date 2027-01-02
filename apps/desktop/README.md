@@ -2,8 +2,6 @@
 
 The Electron app starts or joins a local Tuki server, displays the shared React client and adds native desktop features.
 
-[Bookmarks](src/main/bookmarks.ts) use one persistent session per bookmark. Keep these views outside the shared Browser tab map and debugger relay. In the [desktop test](tests/browser/bookmarks.spec.ts), check the same site in two bookmarks, reload the profile and verify that the cached icon appears without a site request. A scripted navigation without user activation can skip its history entry. Exercise Back after activating the link as a user.
-
 Those native features are file dialogs, ACP registry installs with a trust prompt, sandboxed visuals, native browser tabs, system notifications, dictation and local backups. This package owns Electron-specific tests, including checks for the shared client's built stories. The [shared test workspace](../../e2e/README.md) runs cross-client scenarios.
 
 ## Where it fits
@@ -56,6 +54,8 @@ Run these from the repository root.
 | `tests/visuals/` | Windows references at the top level and other renderers in platform directories. See [baseline review](../../DEVELOPMENT.md#coverage-and-regression-checks). |
 
 ## Rules and pitfalls
+
+- [Bookmarks](src/main/bookmarks.ts) use one persistent session per bookmark. Keep these views outside the shared Browser tab map and debugger relay. In the [desktop test](tests/browser/bookmarks.spec.ts), check the same site in two bookmarks, reload the profile and verify that the cached icon appears without a site request. A scripted navigation without user activation can skip its history entry. Exercise Back after activating the link as a user. Check the icon after a redirect and the live origin after an unusually long navigation. Comparing with the saved hostname dropped redirected icons, and reusing the external link length limit could mislabel the current site.
 
 - Opening Settings once read every conversation in today's backup. Reuse a successful daily review only while the same file appears unchanged. File metadata can miss edits. Keep startup, hourly checks, manual review and restore independent of this shortcut. The [backup IPC tests](tests/backup-ipc.test.ts) count helper calls, replace a file during review and check that a damaged restore leaves no partial profile.
 

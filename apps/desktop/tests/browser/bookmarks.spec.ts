@@ -22,6 +22,11 @@ test("desktop bookmarks retain a private page, cached icon and session without s
      <a href="/next">Next</a><input><script>document.title=localStorage.getItem('visit') || 'Bulletin'; localStorage.setItem('visit','Returning');</script>`);
   });
   const url = await listen(site);
+  await using redirect = createServer((_req, res) => {
+    res.writeHead(302, { Location: url + "/" });
+    res.end();
+  });
+  const saved = await listen(redirect);
   const { button } = d;
   const inspect = () =>
     d.app.evaluate(({ BrowserWindow, WebContentsView }) => {
@@ -40,7 +45,7 @@ test("desktop bookmarks retain a private page, cached icon and session without s
   const open = async (name: string) => {
     await button("Bookmarks").click();
     await button("Add bookmark").click();
-    await d.page.getByLabel("Website address").fill(url);
+    await d.page.getByLabel("Website address").fill(saved);
     await d.page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
     await d.page.getByLabel("Pin to sidebar").check();
     await button("Save and open").click();
@@ -79,6 +84,17 @@ test("desktop bookmarks retain a private page, cached icon and session without s
   await expect.poll(inspect).toBeNull();
   await button("Close bookmarks").click();
   await expect.poll(inspect).toMatchObject({ id: first!.id });
+  await d.app.evaluate(
+    ({ webContents }, id) =>
+      webContents
+        .fromId(id)!
+        .executeJavaScript("history.replaceState({}, '', '/' + 'x'.repeat(17000))"),
+    first!.id,
+  );
+  await expect.poll(async () => (await inspect())?.url.length ?? 0).toBeGreaterThan(16384);
+  await button("Back to chat").click();
+  await button("News").click();
+  await expect(d.page.getByRole("group", { name: "Bookmark controls" })).toContainText(url);
   await button("Go to saved address").click();
   await expect.poll(inspect).toMatchObject({ url: url + "/" });
   await d.page.setViewportSize({ width: 790, height: 565 });
