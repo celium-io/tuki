@@ -5,6 +5,13 @@ use super::{
 use crate::agent::steering::{Confirmation, Input as Direction};
 use crate::agent::submission::{Pending, Receipt};
 use tokio::sync::oneshot;
+
+pub(super) enum DirectionOutcome {
+    Delivered,
+    KeepPaused,
+    Discard,
+}
+
 pub(in crate::runtime) enum Input {
     Control(ClientMessage),
     StopWork(String),
@@ -161,7 +168,7 @@ impl Hub {
             }
             Receipt::Refused(input) => {
                 if let Some(ticket) = input.ticket {
-                    t.finish_direction(&self.store, &ticket, false, true)
+                    t.finish_direction(&self.store, &ticket, DirectionOutcome::KeepPaused)
                         .await?;
                     self.notify();
                 }
@@ -188,7 +195,8 @@ impl Hub {
                 // prompt here would split tool updates and alter resume targets.
                 t.add(json!({"type":"notice","steered":true,"text":text}));
                 let saved = if let Some(ticket) = input.ticket {
-                    t.finish_direction(&self.store, &ticket, true, false).await
+                    t.finish_direction(&self.store, &ticket, DirectionOutcome::Delivered)
+                        .await
                 } else {
                     t.save(&self.store).await
                 };

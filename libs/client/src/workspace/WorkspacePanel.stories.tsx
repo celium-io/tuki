@@ -242,6 +242,19 @@ async function commentOnGarden(user: Interaction) {
   await user.click(add);
   await user.type(await body().findByLabelText("Comment"), "Keep the old route as an alias.");
 }
+async function expectDiffAppend(id: string, feedback: string) {
+  await expect(request).toHaveBeenCalledExactlyOnceWith({
+    type: "thread",
+    threadId: id,
+    handoffPosition: undefined,
+    action: {
+      type: "appendDiffComments",
+      draft: "Review this",
+      feedback: { comments: [{ id: expect.any(String), revision: 0, feedback }] },
+    },
+  });
+}
+
 async function reviewGarden(user: Interaction) {
   await commentOnGarden(user);
   await user.click(body().getByRole("button", { name: "Add comment" }));
@@ -526,24 +539,10 @@ export const RejectedDiffComments = meta.story({
     await expect(await body().findByRole("alert")).toHaveTextContent("Check your draft");
     await expect(body().getByText("Keep the old route as an alias.")).toBeVisible();
     await expect(body().getByRole("button", { name: "Add to draft" })).toBeEnabled();
-    await expect(request).toHaveBeenCalledExactlyOnceWith({
-      type: "thread",
-      threadId: id,
-      handoffPosition: undefined,
-      action: {
-        type: "appendDiffComments",
-        draft: "Review this",
-        feedback: {
-          comments: [
-            {
-              id: expect.any(String),
-              revision: 0,
-              feedback: "routes.txt:9 (working, added)\n> +garden\nKeep the old route as an alias.",
-            },
-          ],
-        },
-      },
-    });
+    await expectDiffAppend(
+      id,
+      "routes.txt:9 (working, added)\n> +garden\nKeep the old route as an alias.",
+    );
     await expect(useChats.getState().threads[id]?.draft).toBe("Newer draft");
     await expect(writeDraft).not.toHaveBeenCalled();
   },
@@ -556,24 +555,10 @@ export const AppendDiffComments = meta.story({
     await expect(await canvas.findByRole("status")).toHaveTextContent(
       "Added comments to your draft",
     );
-    await expect(request).toHaveBeenCalledExactlyOnceWith({
-      type: "thread",
-      threadId: id,
-      handoffPosition: undefined,
-      action: {
-        type: "appendDiffComments",
-        draft: "Review this",
-        feedback: {
-          comments: [
-            {
-              id: expect.any(String),
-              revision: 0,
-              feedback: "routes.txt:9 (working, added)\n> +garden\nKeep the old route as an alias.",
-            },
-          ],
-        },
-      },
-    });
+    await expectDiffAppend(
+      id,
+      "routes.txt:9 (working, added)\n> +garden\nKeep the old route as an alias.",
+    );
     await expect(git).not.toHaveBeenCalled();
     await expect(writeDraft).not.toHaveBeenCalled();
   },
@@ -1280,24 +1265,7 @@ export const PhoneDiff = meta.story({
     await expect(await canvas.findByRole("status")).toHaveTextContent(
       "Added comments to your draft",
     );
-    await expect(request).toHaveBeenCalledExactlyOnceWith({
-      type: "thread",
-      threadId: id,
-      handoffPosition: undefined,
-      action: {
-        type: "appendDiffComments",
-        draft: "Review this",
-        feedback: {
-          comments: [
-            {
-              id: expect.any(String),
-              revision: 0,
-              feedback: "routes.txt:1 (working, added)\n> +Garden\nKeep both routes.",
-            },
-          ],
-        },
-      },
-    });
+    await expectDiffAppend(id, "routes.txt:1 (working, added)\n> +Garden\nKeep both routes.");
     await expect(query).toHaveBeenLastCalledWith(
       root,
       { type: "document", path: "routes.txt", revision: "working" },

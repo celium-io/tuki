@@ -223,6 +223,15 @@ function AgentFields({
 }) {
   const installed = useAgents((s) => s.all);
   const prefixId = useId();
+  // Agent entries have no wire ID and can have identical providers and prompts.
+  const [keys, setKeys] = useState(() => agents.map((_, i) => i));
+  const agentId = (key: number) => prefixId + "-agent-" + key;
+  function remove(index: number) {
+    const neighbor = keys[index + 1] ?? keys[index - 1]!;
+    document.getElementById(agentId(neighbor))?.focus();
+    setKeys(keys.toSpliced(index, 1));
+    change(agents.toSpliced(index, 1));
+  }
   const liveProvider = useChats((s) =>
     s.threads[s.selected]?.workspace === root ? s.threads[s.selected]?.provider : undefined,
   );
@@ -242,15 +251,17 @@ function AgentFields({
             available.find((a) => a.id === agent.provider),
           ).find((o) => o.id === "model")
         )?.choices;
-        const models = prefixId + "-models-" + i;
+        const id = agentId(keys[i]!);
+        const models = id + "-models";
         const update = (patch: Partial<WorkflowAgent>) =>
           change(agents.with(i, { ...agent, ...patch }));
         return (
-          <div className="workflow-agent" key={i}>
+          <div className="workflow-agent" key={id}>
             <div className="workflow-agent-head">
               <label>
                 Agent {i + 1}
                 <select
+                  id={id}
                   value={agent.provider}
                   onChange={(e) => update({ provider: e.target.value, model: undefined })}
                 >
@@ -287,7 +298,7 @@ function AgentFields({
                   type="button"
                   className="workflow-icon"
                   aria-label={"Remove agent " + (i + 1)}
-                  onClick={() => change(agents.filter((_, j) => j !== i))}
+                  onClick={() => remove(i)}
                 >
                   <X />
                 </button>
@@ -344,7 +355,10 @@ function AgentFields({
         type="button"
         className="workflow-add-agent"
         disabled={agents.length >= 8 || !available.length}
-        onClick={() => change([...agents, { provider: defaultProvider, prompt: "" }])}
+        onClick={() => {
+          setKeys([...keys, Math.max(-1, ...keys) + 1]);
+          change([...agents, { provider: defaultProvider, prompt: "" }]);
+        }}
       >
         <Plus />
         Add parallel agent

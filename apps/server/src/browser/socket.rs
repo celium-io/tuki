@@ -6,13 +6,19 @@ use tuki_protocol::{BrowserCommand, BrowserEvent, BrowserRequest};
 
 use super::{Browser, KeyInput, MouseInput};
 
+#[derive(Default)]
+struct ViewerWatch {
+    tab: Option<String>,
+    snapshot: tokio::task::JoinSet<()>,
+}
+
 /// Serves one viewer: shared tab state, commands, and frames of the tab it watches.
 pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
     let mut changes = browser.changes();
     let mut frames = browser.frames();
     let viewer_id = browser.tabs().allocate_viewer();
-    let (replies, mut finished) = mpsc::unbounded_channel::<BrowserEvent>();
-    let mut watching: Option<String> = None;
+    let (replies, mut finished) = mpsc::channel::<BrowserEvent>(32);
+    let mut watching = ViewerWatch::default();
     let state = BrowserEvent::State {
         state: changes.borrow_and_update().clone(),
     };
@@ -28,7 +34,7 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
                 Err(_) => break,
             },
             frame = frames.recv() => match frame {
-                Ok(frame) if watching.as_deref() == Some(&*frame.id) => {
+                Ok(frame) if watching.tab.as_deref() == Some(&*frame.id) => {
                     Some(frame.message)
                 }
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => None,
@@ -39,7 +45,10 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
                 Some(Ok(Message::Text(text))) => {
                     match serde_json::from_str::<BrowserRequest>(&text) {
                         Ok(request) => {
-                            handle(&browser, request, &mut watching, &replies, viewer_id).await;
+                            // Reserve before starting work. A stalled viewer cannot accumulate
+                            // tasks or replies. Disconnect on overload so no reply is lost silently.
+                            let Ok(slot) = replies.clone().try_reserve_owned() else { break };
+                            handle(&browser, request, &mut watching, &replies, viewer_id, slot).await;
                         }
                         Err(_) => tracing::debug!("invalid browser request"),
                     }
@@ -57,7 +66,7 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
     }
     finished.close();
     browser.disconnect_viewer(&replies);
-    if let Some(id) = watching {
+    if let Some(id) = watching.tab {
         browser.watch(&id, -1);
     }
 }
@@ -65,19 +74,21 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
 async fn handle(
     browser: &Browser,
     BrowserRequest { id, command }: BrowserRequest,
-    watching: &mut Option<String>,
-    replies: &mpsc::UnboundedSender<BrowserEvent>,
+    watching: &mut ViewerWatch,
+    replies: &super::documents::Viewer,
     viewer_id: u64,
+    slot: mpsc::OwnedPermit<BrowserEvent>,
 ) {
     use BrowserCommand::*;
     // Input and streaming changes run in order on this task. Anything that waits
     // for the page runs on its own task so frames keep flowing.
-    let done = |result: Result<Option<String>, String>| {
+    let done = move |slot: mpsc::OwnedPermit<BrowserEvent>,
+                     result: Result<Option<String>, String>| {
         let (value, error) = match result {
             Ok(value) => (value, None),
             Err(error) => (None, Some(error)),
         };
-        let _ = replies.send(BrowserEvent::Reply { id, value, error });
+        slot.send(BrowserEvent::Reply { id, value, error });
     };
     match &command {
         Mouse {
@@ -89,7 +100,7 @@ async fn handle(
             id,
             action: super::KeyAction::Down,
             ..
-        } if watching.as_ref() == Some(id) => browser.bind_viewer(id, replies.clone(), true),
+        } if watching.tab.as_ref() == Some(id) => browser.bind_viewer(id, replies.clone(), true),
         _ => {}
     }
     match command {
@@ -100,6 +111,7 @@ async fn handle(
             username,
             password,
         } => done(
+            slot,
             browser
                 .answer_challenge(&tab, &challenge, replies, accept, username, password)
                 .map(|_| None),
@@ -134,34 +146,38 @@ async fn handle(
             };
             tokio::select! {
                 biased;
-                _ = interrupted => done(Ok(None)),
-                result = browser.viewport(&tab, width, height, scale, mobile) => done(result.map(|()| None)),
+                _ = interrupted => done(slot, Ok(None)),
+                result = browser.viewport(&tab, width, height, scale, mobile) => done(slot, result.map(|()| None)),
             }
         }
         Watch { id: tab } => {
-            if *watching != tab {
-                if let Some(old) = watching.take() {
+            // A watch acknowledges the subscription, not the first paint. Keep just
+            // one capture per viewer, including when a still page needs a refresh.
+            watching.snapshot.shutdown().await;
+            if watching.tab != tab {
+                if let Some(old) = watching.tab.take() {
                     browser.watch(&old, -1);
                 }
                 if let Some(tab) = &tab {
                     browser.watch(tab, 1);
                 }
-                *watching = tab;
-            } else if let Some(id) = tab {
-                // A repeated watch requests one fresh frame without releasing
-                // input ownership or interrupting other viewers.
-                tokio::spawn(browser.clone().first_frame(id));
+                watching.tab = tab;
             }
-            done(Ok(None));
+            if let Some(tab) = &watching.tab {
+                watching
+                    .snapshot
+                    .spawn(browser.clone().first_frame(tab.clone()));
+            }
+            done(slot, Ok(None));
         }
         Mouse { id: ref tab, .. }
         | Key { id: ref tab, .. }
         | InsertText { id: ref tab, .. }
         | Selection { id: ref tab }
         | Choose { id: ref tab, .. }
-            if watching.as_ref() != Some(tab) =>
+            if watching.tab.as_ref() != Some(tab) =>
         {
-            done(Err("The page is no longer visible.".into()))
+            done(slot, Err("The page is no longer visible.".into()))
         }
         Mouse {
             id: tab,
@@ -179,7 +195,7 @@ async fn handle(
                 && button == "left"
                 && let Some(event) = browser.picker(&tab, Some((x, y))).await
             {
-                let _ = replies.send(event);
+                slot.send(event);
                 return;
             }
             browser.mouse(
@@ -210,7 +226,7 @@ async fn handle(
                 && matches!(key.as_str(), "Enter" | " " | "F4")
                 && let Some(event) = browser.picker(&tab, None).await
             {
-                let _ = replies.send(event);
+                slot.send(event);
                 return;
             }
             browser.key(
@@ -226,7 +242,7 @@ async fn handle(
             )
         }
         InsertText { id: tab, text } => browser.insert_text(&tab, &text),
-        Source { id: tab } => done(browser.source(&tab).map(Some)),
+        Source { id: tab } => done(slot, browser.source(&tab).map(Some)),
         InspectElement {
             id: tab,
             x,
@@ -235,10 +251,9 @@ async fn handle(
             detail,
         } => {
             if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
-                return done(Err("Choose a point inside the page.".into()));
+                return done(slot, Err("Choose a point inside the page.".into()));
             }
             let browser = browser.clone();
-            let replies = replies.clone();
             tokio::spawn(async move {
                 let query = serde_json::json!({"type":"inspect","prepare":prepare,"detail":detail,"x":x,"y":y,"key":uuid::Uuid::new_v4().to_string()});
                 let result = tokio::time::timeout(
@@ -258,12 +273,11 @@ async fn handle(
                         error: Some("Could not inspect this page.".into()),
                     },
                 };
-                let _ = replies.send(event);
+                slot.send(event);
             });
         }
         CaptureComparison { id: tab } => {
             let browser = browser.clone();
-            let replies = replies.clone();
             tokio::spawn(async move {
                 let event = match browser.comparison(&tab).await {
                     Ok(shot) => BrowserEvent::Comparison { id, shot },
@@ -273,19 +287,14 @@ async fn handle(
                         error: Some(error),
                     },
                 };
-                let _ = replies.send(event);
+                slot.send(event);
             });
         }
         command => {
             let browser = browser.clone();
             let replies = replies.clone();
             tokio::spawn(async move {
-                let result = run(&browser, command, &replies, viewer_id).await;
-                let (value, error) = match result {
-                    Ok(value) => (value, None),
-                    Err(error) => (None, Some(error)),
-                };
-                let _ = replies.send(BrowserEvent::Reply { id, value, error });
+                done(slot, run(&browser, command, &replies, viewer_id).await);
             });
         }
     }
@@ -421,11 +430,42 @@ mod tests {
     use std::pin::pin;
 
     #[tokio::test]
+    async fn watch_replies_are_ready_before_capture_and_hold_a_slot_until_delivery() {
+        let browser = Browser::new(tuki_protocol::BrowserHost::Desktop);
+        let (viewer, mut replies) = mpsc::channel(1);
+        let mut watching = ViewerWatch::default();
+        for (id, tab) in [
+            (1, Some("first")),
+            (2, Some("first")),
+            (3, Some("next")),
+            (4, None),
+        ] {
+            let request = BrowserRequest {
+                id,
+                command: BrowserCommand::Watch {
+                    id: tab.map(str::to_owned),
+                },
+            };
+            let slot = viewer.clone().try_reserve_owned().unwrap();
+            handle(&browser, request, &mut watching, &viewer, 1, slot).await;
+            assert!(viewer.try_reserve().is_err());
+            assert!(matches!(
+                replies.try_recv(),
+                Ok(BrowserEvent::Reply { id: reply, error: None, .. }) if reply == id
+            ));
+            assert_eq!(watching.snapshot.len(), usize::from(tab.is_some()));
+        }
+        assert!(viewer.try_reserve().is_ok());
+        replies.close();
+        assert!(viewer.try_reserve().is_err());
+    }
+
+    #[tokio::test]
     async fn late_native_verification_cannot_replace_the_connected_viewer() {
         let browser = Browser::new(tuki_protocol::BrowserHost::Desktop);
         let (cdp, _, mut commands) = browser.attach_desktop().await.unwrap();
-        let (old, _still_open) = mpsc::unbounded_channel();
-        let (current, _connected) = mpsc::unbounded_channel();
+        let (old, _still_open) = mpsc::channel(32);
+        let (current, _connected) = mpsc::channel(32);
         let register = || BrowserCommand::NativeViewer {
             key: uuid::Uuid::new_v4().to_string(),
         };
@@ -460,7 +500,7 @@ mod tests {
         );
         assert!(result.is_err());
 
-        let (closing, disconnected) = mpsc::unbounded_channel();
+        let (closing, disconnected) = mpsc::channel(32);
         let mut closed = pin!(run(&browser, register(), &closing, allocate()));
         assert!(poll!(&mut closed).is_pending());
         let third: Value = serde_json::from_str(&commands.try_recv().unwrap()).unwrap();
@@ -491,7 +531,7 @@ mod tests {
             cdp.receive(&json!({"id": create["id"], "result": {}}).to_string());
             open.await.unwrap()
         };
-        let (clicked, mut events) = mpsc::unbounded_channel();
+        let (clicked, mut events) = mpsc::channel(32);
         browser.bind_viewer(&tab, clicked, true);
         let child = uuid::Uuid::new_v4().to_string();
         let popup =
@@ -503,8 +543,8 @@ mod tests {
         assert!(loading(), "a pending popup looked finished");
 
         // Nothing answers the resize until the site does.
-        let (other, mut replies) = mpsc::unbounded_channel();
-        let mut watching = None;
+        let (other, mut replies) = mpsc::channel(32);
+        let mut watching = ViewerWatch::default();
         let resize = || BrowserRequest {
             id: 7,
             command: BrowserCommand::Viewport {
@@ -515,7 +555,14 @@ mod tests {
                 mobile: false,
             },
         };
-        let blocked = poll!(pin!(handle(&browser, resize(), &mut watching, &other, 2)));
+        let blocked = poll!(pin!(handle(
+            &browser,
+            resize(),
+            &mut watching,
+            &other,
+            2,
+            other.clone().try_reserve_owned().unwrap()
+        )));
         assert_eq!(
             blocked,
             std::task::Poll::Ready(()),
@@ -539,7 +586,14 @@ mod tests {
         changes.changed().await.unwrap();
         assert!(!loading());
         while commands.try_recv().is_ok() {}
-        let mut applied = pin!(handle(&browser, resize(), &mut watching, &other, 2));
+        let mut applied = pin!(handle(
+            &browser,
+            resize(),
+            &mut watching,
+            &other,
+            2,
+            other.clone().try_reserve_owned().unwrap()
+        ));
         assert!(poll!(&mut applied).is_pending());
         let mut resized = false;
         while let Ok(raw) = commands.try_recv() {

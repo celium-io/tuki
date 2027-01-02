@@ -408,6 +408,9 @@ pub enum Operation {
     BackupProfile {
         thread_id: String,
     },
+    Histories {
+        ids: Vec<String>,
+    },
     Entries {
         id: String,
     },
