@@ -153,10 +153,12 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     await expect.poll(async () => (await metrics())?.width).toBeLessThanOrEqual(390);
     await button("Use full width").click();
     await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    await button("Close zoom controls").click();
     await open("/weather");
     await expect(tab("Weather")).toHaveAttribute("aria-selected", "true");
     await expect.poll(async () => (await metrics())?.width).toBe(width);
     await tab("Bulletin").click();
+    await expect(tab("Bulletin")).toHaveAttribute("aria-selected", "true");
     await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
     await app.evaluate(async ({ BrowserWindow, WebContentsView }) => {
       const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) =>
@@ -177,6 +179,8 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
         });
     });
     await expect.poll(async () => (await metrics())?.title).toBe("Opened");
+    await button("Page zoom").click();
+    await expect(button("Fit to width")).toHaveAttribute("aria-pressed", "true");
     await page.getByTitle("Reset zoom").click();
     await expect.poll(async () => (await metrics())?.width).toBe(width);
     await button("Zoom in").click();
