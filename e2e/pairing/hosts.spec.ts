@@ -44,7 +44,7 @@ test("create remote threads from desktop and web in separate checkouts", async (
       .fill(invitation!.replace("https://studio.example.org", studio.remote));
     await button(desktop, "Link host").click();
     await expect(button(desktop, "Unlink")).toBeVisible();
-    await desktop.getByRole("button", { name: /Back to chat/ }).click();
+    await button(desktop, "Close settings").click();
     const prompt = desktop.getByRole("textbox", { name: "Message", exact: true });
     await prompt.fill("Trail planning");
     await prompt.press("Enter");
@@ -179,6 +179,24 @@ test("a desktop invitation works once and revoke disconnects the other server", 
       await button(desktop, "Settings").click();
       await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
       const name = desktop.getByLabel("This host’s name");
+      const originalName = await name.inputValue();
+      await name.fill("Studio");
+      await desktop.mouse.click(5, 150);
+      await button(desktop, "Keep editing").click();
+      await expect(name).toHaveValue("Studio");
+      await button(desktop, "General").click();
+      await button(desktop, "Keep editing").click();
+      await expect(name).toHaveValue("Studio");
+      await desktop.keyboard.press("Control+u");
+      await button(desktop, "Keep editing").click();
+      await expect(name).toHaveValue("Studio");
+      const search = desktop.getByRole("searchbox", { name: "Search settings" });
+      await search.fill("keyboard shortcuts");
+      await search.press("Enter");
+      await button(desktop, "Discard changes").click();
+      await expect(desktop.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
+      await button(desktop, "Connected devices").click();
+      await expect(name).toHaveValue(originalName);
       await name.fill("Studio");
       await button(desktop, "Save name").click();
       await expect(name).toHaveValue("Studio");
@@ -262,7 +280,7 @@ test("only the desktop owner links a host and all viewers lose its list on revoc
       await expect(button(desktop, "Unlink")).toBeVisible();
       await button(desktop, "Unlink").click();
       await button(desktop, "Cancel").click();
-      await desktop.getByRole("button", { name: /Back to chat/ }).click();
+      await button(desktop, "Close settings").click();
       await button(phone, "Threads").click();
       const lists = [desktop, page, phone].map((viewer) =>
         viewer.getByRole("region", { name: "studio · View only" }),
@@ -283,7 +301,7 @@ test("only the desktop owner links a host and all viewers lose its list on revoc
       await button(desktop, "Unlink").click();
       await button(desktop, "Confirm unlink").click();
       await expect(button(desktop, "Unlink")).toHaveCount(0);
-      await desktop.getByRole("button", { name: /Back to chat/ }).click();
+      await button(desktop, "Close settings").click();
       for (const list of lists) await expect(list).toHaveCount(0);
     } finally {
       await close();
@@ -321,7 +339,7 @@ test("switching keeps computer order, names reconnects and leaves the composer c
       .fill(invitation!.replace("https://studio.example.org", studio.remote));
     await button(desktop, "Link host").click();
     await expect(button(desktop, "Unlink")).toBeVisible();
-    await desktop.getByRole("button", { name: /Back to chat/ }).click();
+    await button(desktop, "Close settings").click();
     const names = desktop.locator(".linked-heading bdi");
     await expect(names).toHaveText(["Desk", "studio"]);
     await web.goto("about:blank");
@@ -387,7 +405,7 @@ for (const via of ["thread", "picker"]) {
           .fill(invitation.replace("https://studio.example.org", studio.remote));
         await button(desktop, "Link host").click();
         await expect(button(desktop, "Unlink")).toBeVisible();
-        await desktop.getByRole("button", { name: /Back to chat/ }).click();
+        await button(desktop, "Close settings").click();
         const list = desktop.getByRole("region", { name: "studio · Control" });
         const row = list.getByRole("button", { name: child()!.title });
         await expect(row).toBeVisible();
@@ -460,7 +478,7 @@ test("The thread list follows a linked request across access changes and reconne
           .fill(invitation!.replace("https://studio.example.org", studio.remote));
         await button(desktop, "Link host").click();
         await expect(button(desktop, "Unlink")).toBeVisible();
-        await desktop.getByRole("button", { name: /Back to chat/ }).click();
+        await button(desktop, "Close settings").click();
       };
       await link(false);
       await button(phone, "Threads").click();
@@ -555,7 +573,7 @@ test("an offline host keeps its own review comments available for recovery", asy
       .fill(invitation!.replace("https://studio.example.org", studio.remote));
     await button(desktop, "Link host").click();
     await expect(button(desktop, "Unlink")).toBeVisible();
-    await desktop.getByRole("button", { name: /Back to chat/ }).click();
+    await button(desktop, "Close settings").click();
     const picker = desktop.getByLabel("Active host");
     await expect(picker.getByRole("option", { name: "studio", exact: true })).toBeEnabled();
     await picker.selectOption({ label: "studio" });
@@ -633,7 +651,7 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
         .fill(invitation.replace("https://studio.example.org", studio.remote));
       await button(desktop, "Link host").click();
       await expect(button(desktop, "Unlink")).toBeVisible();
-      await desktop.getByRole("button", { name: /Back to chat/ }).click();
+      await button(desktop, "Close settings").click();
       await button(desktop, "Terminal").click();
       await runShellCommand(desktop, "echo shell-before-switch");
       const output = desktop.locator(".xterm-rows").first();
