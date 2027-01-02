@@ -1,4 +1,5 @@
 import { Command } from "cmdk";
+import { useState } from "react";
 import { expect, fn, within, waitFor } from "storybook/test";
 import preview, { checked } from "../../.storybook/preview";
 import type { Thread } from "../model/model";
@@ -15,6 +16,8 @@ import { usePreferences } from "../preferences/store";
 import { AttentionList, InboxReads } from "./AttentionList";
 import { MessageSearch } from "./MessageSearch";
 import { Sidebar } from "./Sidebar";
+import { DisclosureBody } from "./DisclosureBody";
+import { SideChatGroup } from "./SideChatGroup";
 import { sampleHosts } from "../../.storybook/hosts";
 import { HostSwitcher } from "../host/HostSwitcher";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
@@ -64,6 +67,26 @@ const meta = preview.meta({
   ],
 });
 
+function ProjectWithSideChat() {
+  const [open, setOpen] = useState(true);
+  const [current, setCurrent] = useState<string>();
+  return (
+    <>
+      <button aria-expanded={open} onClick={() => setOpen(!open)}>
+        Trails
+      </button>
+      <button onClick={() => setCurrent("tide")}>Open Tide times</button>
+      <DisclosureBody open={open}>
+        <SideChatGroup title={thread.title} count={1} parent={thread.title} current={current}>
+          <button onClick={() => setCurrent("tide")} aria-current={current === "tide"}>
+            Tide times
+          </button>
+        </SideChatGroup>
+      </DisclosureBody>
+    </>
+  );
+}
+
 const openSideChat = fn();
 export const NestedSideChats = meta.story({
   args: { onSideChat: openSideChat, activeSide: "tide" },
@@ -79,7 +102,21 @@ export const NestedSideChats = meta.story({
       },
     });
   },
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ args, mount, userEvent }) => {
+    const project = await mount(<ProjectWithSideChat />);
+    const folder = project.getByRole("button", { name: "Trails" });
+    await userEvent.click(folder);
+    await waitFor(() => expect(project.queryByText(thread.title)).toBeNull());
+    await userEvent.click(folder);
+    const group = project.getByRole("button", { name: "Side chats for Check crossings (1)" });
+    await userEvent.click(group);
+    await expect(group).toHaveTextContent("1");
+    await waitFor(() => expect(project.queryByText("Tide times")).toBeNull());
+    await userEvent.click(project.getByRole("button", { name: "Open Tide times" }));
+    await expect(group).toHaveAttribute("aria-expanded", "true");
+    await expect(project.getByRole("button", { name: "Tide times", current: true })).toBeVisible();
+
+    const canvas = await mount(<Sidebar {...args} />);
     const toggle = canvas.getByRole("button", { name: "Side chats for Check crossings (2)" });
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(toggle);
