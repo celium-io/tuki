@@ -105,7 +105,7 @@ test("a paired phone reads the open chat and shows unseen replies on the thread 
     await expect(row).toBeVisible();
     await expect(row.getByLabel("Unread")).toHaveCount(0);
     await row.click();
-    await desktop.getByRole("button", { name: /Back to chat/ }).click();
+    await button(desktop, "Close settings").click();
     await writeFile(gate, "");
     await prompt(desktop).fill("delayed follow-up");
     await prompt(desktop).press("Enter");

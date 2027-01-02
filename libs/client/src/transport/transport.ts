@@ -334,6 +334,7 @@ export function platform(
     Array.from(linkedViewers).every((viewer) => viewer.canReload?.() !== false);
   return {
     capabilities,
+    settingsDialog: !!native && !phone,
     zoom: native?.zoom,
     panelStorage: limited ? undefined : native ? "local" : "session",
     phone: !!phone,

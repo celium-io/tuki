@@ -33,9 +33,35 @@ pub(in crate::runtime) struct Caller {
 }
 
 impl Caller {
+    // A delegated task may report its own work even with workspace tools
+    // disabled. Its session and grant revision must still be current.
+    fn current_grant<'a>(&self, t: &'a Thread) -> Option<&'a WorkspaceTools> {
+        t.chat.workspace_tools.as_ref().filter(|grant| {
+            grant.revision == self.revision
+                && t.generation == self.generation
+                && t.meta.fields["archived"] != true
+                && t.live.as_ref().is_some_and(|sender| !sender.is_closed())
+        })
+    }
+
+    fn active_turn(&self, t: &Thread) -> bool {
+        t.turn == self.turn && t.chat.status == ThreadStatus::Working
+    }
+
+    // Check again under the mutation lock after any asynchronous operation.
     pub(in crate::runtime) fn live_thread<'a>(&self, data: &'a Data) -> Result<&'a Thread> {
-        self.check(data)?;
-        Ok(&data.threads[&self.id])
+        let t = data.threads.get(&self.id).ok_or("Conversation closed.")?;
+        if !self.active_turn(t) || !self.current_grant(t).is_some_and(|grant| grant.enabled) {
+            return Err(
+                "Workspace tools require an active turn and permission in Thread details under Agent access."
+                    .into(),
+            );
+        }
+        Ok(t)
+    }
+
+    pub(in crate::runtime) fn check(&self, data: &Data) -> Result<()> {
+        self.live_thread(data).map(|_| ())
     }
 
     pub(in crate::runtime) fn check_write(&self, d: &Data) -> Result<()> {
@@ -50,12 +76,7 @@ impl Caller {
         if source.chat.pending_mode.is_some() {
             return Err("Wait for the approval mode change to finish.".into());
         }
-        if source
-            .chat
-            .options
-            .iter()
-            .any(|o| o.id == "mode" && matches!(o.value.as_str(), "read-only" | "plan"))
-        {
+        if source.read_only_mode() {
             return Err("A read-only or planning session cannot perform this action.".into());
         }
         Ok(())
@@ -76,17 +97,9 @@ impl Caller {
         // Delegation grants only status reporting for this exact live run.
         // It must never confer the owner's workspace or sibling access.
         if t.has_active_task() {
-            if t.generation != self.generation
-                || t.turn != self.turn
-                || t.chat.status != ThreadStatus::Working
-                || t.meta.fields["archived"] == true
+            if !self.active_turn(t)
                 || t.meta.fields["workflowRunId"].is_string()
-                || !t.live.as_ref().is_some_and(|tx| !tx.is_closed())
-                || !t
-                    .chat
-                    .workspace_tools
-                    .as_ref()
-                    .is_some_and(|a| a.revision == self.revision)
+                || self.current_grant(t).is_none()
             {
                 return Err("Task reporting requires the current delegated turn.".into());
             }
@@ -153,18 +166,8 @@ impl Caller {
         Ok(json!({"revision":graph.revision,"tasks":tasks}))
     }
 
-    fn holds_grant(&self, t: &Thread) -> bool {
-        t.generation == self.generation
-            && t.meta.fields["archived"] != true
-            && t.live.as_ref().is_some_and(|sender| !sender.is_closed())
-            && t.chat
-                .workspace_tools
-                .as_ref()
-                .is_some_and(|grant| grant.enabled && grant.revision == self.revision)
-    }
-
     pub(in crate::runtime) fn can_wake(&self, t: &Thread) -> bool {
-        self.holds_grant(t)
+        self.current_grant(t).is_some_and(|grant| grant.enabled)
             && t.wake_epoch == self.wake_epoch
             && matches!(t.chat.status, ThreadStatus::Ready | ThreadStatus::Working)
             && t.meta.fields["sideChat"] != true
@@ -172,30 +175,18 @@ impl Caller {
             && !t.recovering_prompt()
             && !t.chat.paused
             && t.chat.pending_mode.is_none()
-            && !t
-                .chat
-                .options
-                .iter()
-                .any(|o| o.id == "mode" && matches!(o.value.as_str(), "read-only" | "plan"))
-    }
-
-    // Check again under the mutation lock after any asynchronous operation.
-    pub(in crate::runtime) fn check(&self, data: &Data) -> Result<()> {
-        let thread = data.threads.get(&self.id).ok_or("Conversation closed.")?;
-        if !self.holds_grant(thread)
-            || thread.turn != self.turn
-            || thread.chat.status != ThreadStatus::Working
-        {
-            return Err(
-                "Workspace tools require an active turn and permission in Thread details under Agent access."
-                    .into(),
-            );
-        }
-        Ok(())
+            && !t.read_only_mode()
     }
 }
 
 impl Thread {
+    fn read_only_mode(&self) -> bool {
+        self.chat
+            .options
+            .iter()
+            .any(|o| o.id == "mode" && matches!(o.value.as_str(), "read-only" | "plan"))
+    }
+
     pub(in crate::runtime) fn set_workspace_tools(
         &mut self,
         revision: &str,
@@ -598,6 +589,18 @@ mod tests {
         let task = graph.tasks.iter().find(|t| t.task_id == ids[1]).unwrap();
         assert_eq!(task.blockers, [ids[0].clone()]);
         assert!(caller.check_write(&data).is_err());
+        data.thread(&caller.id)
+            .unwrap()
+            .set_workspace_tools(&caller.revision, true)
+            .unwrap();
+        let stale = caller
+            .project_work(&store, &mut data, json!({"action":"list"}))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            stale.to_string(),
+            "Task reporting requires the current delegated turn."
+        );
     }
 
     #[tokio::test]
@@ -622,6 +625,7 @@ mod tests {
             }
             let thread = data.thread(&caller.id).unwrap();
             thread.receive_json(&store, settings).await.unwrap();
+            assert_eq!(caller.can_wake(thread), refusal.is_none());
             match (caller.check_write(&data), refusal) {
                 (Err(error), Some(reason)) => assert!(error.to_string().contains(reason)),
                 (result, _) => assert!(result.is_ok() && refusal.is_none()),

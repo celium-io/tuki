@@ -9,8 +9,7 @@ export function statusUpdates(
   threads: () => Record<string, ActivitySource> | undefined,
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let last = "";
-  let sent = 0;
+  let last: { counts: string; updatedAt: number } | undefined;
   function update() {
     clearTimeout(timer);
     timer = undefined;
@@ -18,10 +17,11 @@ export function statusUpdates(
     if (!current) return;
     const counts = activityCounts(current);
     const next = JSON.stringify(counts);
-    if (next !== last || Date.now() - sent >= renewal) {
-      last = next;
-      sent = Date.now();
-      void publish(JSON.stringify({ ...counts, updatedAt: sent })).catch(() => {});
+    if (next !== last?.counts || Date.now() - last.updatedAt >= renewal) {
+      const attempt = (last = { counts: next, updatedAt: Date.now() });
+      void publish(JSON.stringify({ ...counts, updatedAt: attempt.updatedAt })).catch(() => {
+        if (last === attempt) last = undefined;
+      });
     }
     timer = setTimeout(update, renewal);
   }
@@ -30,7 +30,7 @@ export function statusUpdates(
     stop() {
       clearTimeout(timer);
       timer = undefined;
-      last = "";
+      last = undefined;
     },
   };
 }

@@ -57,35 +57,69 @@ test("Windows header reserves native controls on the right as panels change", as
   await clearOfControls("Open thread sidebar");
   await expect(page.locator(".crumb strong")).toBeVisible();
   await button("Settings").click();
-  const header = page.locator(".settings-header");
-  const nav = page.getByRole("navigation", { name: "Preferences" });
-  await expect(header).toBeVisible();
-  const sidebar = await nav.evaluate((el) => {
-    const { backgroundColor, borderRight } = getComputedStyle(el);
-    return { width: el.getBoundingClientRect().width, backgroundColor, borderRight };
-  });
-  expect(await header.boundingBox()).toMatchObject({ x: 0, y: 0, width: sidebar.width });
-  await expect(header).toHaveCSS("background-color", sidebar.backgroundColor);
-  await expect(header).toHaveCSS("border-right", sidebar.borderRight);
-  const caption = await page.locator(".settings-shell").evaluate((el) => {
+  const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator(".desk")).toBeVisible();
+  await expect(page.locator("[aria-hidden=true] .desk")).toBeVisible();
+  const bounds = (await dialog.boundingBox())!;
+  expect(bounds.y).toBeGreaterThanOrEqual(40);
+  expect(bounds.x).toBeGreaterThan(0);
+  expect(bounds.x * 2 + bounds.width).toBeCloseTo(await page.evaluate(() => innerWidth), 0);
+  const caption = await page.locator(".settings-shade").evaluate((el) => {
     const style = getComputedStyle(el, "::before");
     return [style.getPropertyValue("app-region"), style.height];
   });
   expect(caption).toEqual(["drag", "40px"]);
-  const back = button(/^Back to chat/);
-  expect((await back.boundingBox())!.y).toBe(48);
   const search = page.getByRole("searchbox", { name: "Search settings" });
   await page.keyboard.press("Control+Equal");
   await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(720);
-  expect(await header.boundingBox()).toMatchObject({ x: 0, y: 0 });
-  expect((await search.boundingBox())!.y).toBeCloseTo(44, 0);
-  expect((await back.boundingBox())!.y).toBeGreaterThanOrEqual(40);
+  const close = button("Close settings");
+  await expect(close).toBeInViewport({ ratio: 1 });
+  const field = (await search.boundingBox())!;
+  expect(field.x + field.width).toBeLessThan((await close.boundingBox())!.x);
   await search.click();
   await page.keyboard.type("model");
   await expect(page.getByRole("heading", { name: "Search results" })).toBeVisible();
   await search.press("Escape");
-  await back.click();
+  await expect(search).toHaveValue("");
+  await close.click();
   await expect(button("Toggle sidebar")).toBeVisible();
+});
+
+test("Settings returns focus and preserves the composer on dismissal", async ({
+  desktop: { page, button, prompt },
+}) => {
+  await prompt().fill("Keep this draft");
+  await page.keyboard.press("Control+Comma");
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  await expect(search).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(button("Close settings")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(search).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(prompt()).toBeFocused();
+  const settings = button("Settings");
+  await settings.click();
+  await expect(search).toBeVisible();
+  await page.mouse.click(5, 150);
+  await expect(settings).toBeFocused();
+  await expect(prompt()).toHaveValue("Keep this draft");
+  await settings.click();
+  await button("Keyboard shortcuts").click();
+  await button(/Change Toggle files/).click();
+  const record = page.getByLabel("Record shortcut");
+  await record.press("Control+Shift+KeyG");
+  await button("Close settings").click();
+  const discard = page.getByRole("dialog", { name: "Discard changes?" });
+  await expect(discard).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(discard).toBeHidden();
+  await expect(record).not.toHaveValue("");
+  await record.press("Escape");
+  await expect(record).toBeHidden();
+  await button("Close settings").click();
+  await expect(settings).toBeFocused();
 });
 
 test("macOS title bar leaves room for window controls across navigation changes", async ({
@@ -119,10 +153,10 @@ test("macOS title bar leaves room for window controls across navigation changes"
   await page.keyboard.press("Escape");
   await toggle.click();
   await button("Settings").click();
-  const back = button(/^Back to chat/);
-  await expect(back).toBeVisible();
-  expect((await back.boundingBox())!.y).toBeGreaterThanOrEqual(40);
-  await back.click();
+  const close = button("Close settings");
+  await expect(close).toBeVisible();
+  expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(40);
+  await close.click();
   await expect(brand).toBeVisible();
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]!.setContentSize(760, 530),

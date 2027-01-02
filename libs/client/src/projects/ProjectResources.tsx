@@ -1,3 +1,4 @@
+import { Modal } from "../app/Modal";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowLeft,
@@ -119,151 +120,133 @@ export function ProjectResources({
     ),
   );
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog resources">
-          <div className="row">
-            {page && (
-              <IconButton
-                title="Back to resources"
-                icon={ArrowLeft}
-                run={() => setPage(undefined)}
-              />
-            )}
-            <Dialog.Title>Linked resources</Dialog.Title>
-            <div className="spacer" />
-            <Dialog.Close className="icon" aria-label="Close">
-              <X />
-            </Dialog.Close>
+    <Modal className="resources" onDismiss={close}>
+      <div className="row">
+        {page && (
+          <IconButton title="Back to resources" icon={ArrowLeft} run={() => setPage(undefined)} />
+        )}
+        <Dialog.Title>Linked resources</Dialog.Title>
+        <div className="spacer" />
+        <Dialog.Close className="icon" aria-label="Close">
+          <X />
+        </Dialog.Close>
+      </div>
+      <Dialog.Description>{title}</Dialog.Description>
+      {offline ? (
+        <p role="status">Reconnecting…</p>
+      ) : (
+        error && (
+          <div role="alert">
+            {error}{" "}
+            <button className="soft-btn" onClick={() => setReload((n) => n + 1)}>
+              Refresh
+            </button>
           </div>
-          <Dialog.Description>{title}</Dialog.Description>
-          {offline ? (
-            <p role="status">Reconnecting…</p>
-          ) : (
-            error && (
-              <div role="alert">
-                {error}{" "}
-                <button className="soft-btn" onClick={() => setReload((n) => n + 1)}>
-                  Refresh
-                </button>
+        )
+      )}
+      {confirm ? (
+        <div>
+          <h3>Dismiss “{confirm.title}”?</h3>
+          <p>
+            This hides the reference across the project. The original and thread links stay in
+            place.
+          </p>
+          <div className="row">
+            <button className="soft-btn" disabled={pending} onClick={() => setConfirm(undefined)}>
+              Cancel
+            </button>
+            <button
+              className="primary-btn"
+              disabled={pending || offline}
+              onClick={() => void act(confirm, true)}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      ) : page?.type === "document" ? (
+        <>
+          <h3>{page.path}</h3>
+          <pre>{page.text}</pre>
+        </>
+      ) : page?.type === "files" ? (
+        <>
+          <h3>{page.path}</h3>
+          <div className="resource-list">
+            {page.entries.length === 0 && <p>Empty folder</p>}
+            {page.entries.map((e) => (
+              <div className="row" key={e.name}>
+                {e.directory ? <Folder /> : <FileText />}
+                {e.name}
               </div>
-            )
-          )}
-          {confirm ? (
-            <div>
-              <h3>Dismiss “{confirm.title}”?</h3>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <label className="row resource-search">
+            <Search />
+            <input
+              type="search"
+              aria-label="Search resources"
+              placeholder="Search resources"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <div className="resource-list">
+            {!items && !error && !offline && <p role="status">Loading resources…</p>}
+            {matches?.length === 0 && (
               <p>
-                This hides the reference across the project. The original and thread links stay in
-                place.
+                {items?.length
+                  ? "No matching resources."
+                  : "Issues and pull requests appear here automatically. Agents can save useful links, files and folders."}
               </p>
-              <div className="row">
-                <button
-                  className="soft-btn"
-                  disabled={pending}
-                  onClick={() => setConfirm(undefined)}
-                >
-                  Cancel
-                </button>
-                <button
-                  className="primary-btn"
-                  disabled={pending || offline}
-                  onClick={() => void act(confirm, true)}
-                >
-                  Dismiss
-                </button>
-              </div>
-            </div>
-          ) : page?.type === "document" ? (
-            <>
-              <h3>{page.path}</h3>
-              <pre>{page.text}</pre>
-            </>
-          ) : page?.type === "files" ? (
-            <>
-              <h3>{page.path}</h3>
-              <div className="resource-list">
-                {page.entries.length === 0 && <p>Empty folder</p>}
-                {page.entries.map((e) => (
-                  <div className="row" key={e.name}>
-                    {e.directory ? <Folder /> : <FileText />}
-                    {e.name}
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              <label className="row resource-search">
-                <Search />
-                <input
-                  type="search"
-                  aria-label="Search resources"
-                  placeholder="Search resources"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </label>
-              <div className="resource-list">
-                {!items && !error && !offline && <p role="status">Loading resources…</p>}
-                {matches?.length === 0 && (
-                  <p>
-                    {items?.length
-                      ? "No matching resources."
-                      : "Issues and pull requests appear here automatically. Agents can save useful links, files and folders."}
-                  </p>
-                )}
-                {Object.entries(kinds).map(([kind, [label, Icon]]) => {
-                  const rows = matches?.filter((r) => r.category === kind);
-                  if (!rows?.length) return null;
-                  return (
-                    <section key={kind}>
-                      <h3>
-                        {label} <span>{rows.length}</span>
-                      </h3>
-                      {rows.map((r) => (
-                        <div className="row resource" key={r.revision}>
-                          <button
-                            className="resource-open"
-                            disabled={pending || offline || (!r.root && !canOpenWebLinks())}
-                            onClick={() => void act(r)}
-                          >
-                            <Icon />
-                            <span>
-                              <strong dir="auto">{r.title}</strong>
-                              {r.description && <span dir="auto">{r.description}</span>}
-                              <bdi dir="ltr">{r.root ? r.root + "/" + r.target : r.target}</bdi>
-                              <small>
-                                {sources[r.source]}
-                                {r.status && " · " + r.status}
-                              </small>
-                            </span>
-                            {!r.root && <ArrowUpRight />}
-                          </button>
-                          <button
-                            className="icon"
-                            disabled={pending || offline}
-                            aria-label={"Dismiss " + r.title}
-                            title="Dismiss from project"
-                            onClick={() => setConfirm(r)}
-                          >
-                            <EyeOff />
-                          </button>
-                        </div>
-                      ))}
-                    </section>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+            )}
+            {Object.entries(kinds).map(([kind, [label, Icon]]) => {
+              const rows = matches?.filter((r) => r.category === kind);
+              if (!rows?.length) return null;
+              return (
+                <section key={kind}>
+                  <h3>
+                    {label} <span>{rows.length}</span>
+                  </h3>
+                  {rows.map((r) => (
+                    <div className="row resource" key={r.revision}>
+                      <button
+                        className="resource-open"
+                        disabled={pending || offline || (!r.root && !canOpenWebLinks())}
+                        onClick={() => void act(r)}
+                      >
+                        <Icon />
+                        <span>
+                          <strong dir="auto">{r.title}</strong>
+                          {r.description && <span dir="auto">{r.description}</span>}
+                          <bdi dir="ltr">{r.root ? r.root + "/" + r.target : r.target}</bdi>
+                          <small>
+                            {sources[r.source]}
+                            {r.status && " · " + r.status}
+                          </small>
+                        </span>
+                        {!r.root && <ArrowUpRight />}
+                      </button>
+                      <button
+                        className="icon"
+                        disabled={pending || offline}
+                        aria-label={"Dismiss " + r.title}
+                        title="Dismiss from project"
+                        onClick={() => setConfirm(r)}
+                      >
+                        <EyeOff />
+                      </button>
+                    </div>
+                  ))}
+                </section>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }

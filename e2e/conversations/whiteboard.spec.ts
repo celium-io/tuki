@@ -235,7 +235,7 @@ test.describe("Linked boards", () => {
           .fill(invitation.replace("https://studio.example.org", studio.remote));
         await button(desktop, "Link host").click();
         await expect(button(desktop, "Unlink")).toBeVisible();
-        await desktop.getByRole("button", { name: /Back to chat/ }).click();
+        await button(desktop, "Close settings").click();
         await openBoard(desktop);
         await button(desktop, "Share").click();
         await desktop
@@ -693,6 +693,7 @@ test("the canvas stays still while someone draws in a narrow window", async ({
   page: web,
   workspace,
 }) => {
+  const frames = traffic(web);
   const desktop = await workspace.open(peer);
   await addThreads(workspace, desktop, [web, desktop]);
   await openBoard(desktop);
@@ -712,7 +713,27 @@ test("the canvas stays still while someone draws in a narrow window", async ({
   // Another save arrives in the middle of the stroke.
   await rectangle(desktop, 0.7, 0.7);
   await saveBoard(desktop);
-  await web.waitForTimeout(4000);
+  const revision = await desktop.evaluate(
+    async (id) => (await window.tuki.board!(id, { type: "read" })).revision,
+    ids.map,
+  );
+  // The next poll names the revision already processed while the pointer is down.
+  await expect
+    .poll(
+      () =>
+        frames.some((frame) => {
+          const { command } = JSON.parse(frame);
+          return (
+            command?.type === "board" &&
+            command.threadId === ids.map &&
+            command.action.type === "read" &&
+            command.action.known === revision
+          );
+        }),
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+  await expect(board(web).getByRole("alert")).toHaveCount(0);
   expect(await canvas.boundingBox()).toEqual(before);
   await web.mouse.move(x + 70, y + 50, { steps: 3 });
   await web.mouse.up();

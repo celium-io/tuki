@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Download, Info, Trash2 } from "lucide-react";
 import { localHost } from "../host/host";
-import { modelSize, recognizers, useDictation } from "../chat/dictation";
+import { modelSize, recognizers, useDictation, watchSpeechSettings } from "../chat/dictation";
 import type { SpeechAction, SpeechSettings } from "../platform/platform";
 
 function loading({ needsSetup, selected }: SpeechSettings) {
@@ -32,23 +32,15 @@ export function DictationSettings() {
   const downloading = !!state?.download;
   useEffect(() => {
     if (!settings) return;
-    let live = true;
-    const refresh = () =>
-      void settings().then(
-        (value) => {
-          if (live) setState(value);
-        },
-        () => {
-          if (live) setError("Could not read dictation settings.");
-        },
-      );
-    refresh();
-    const poll = busy || downloading ? setInterval(refresh, 400) : undefined;
-    return () => {
-      live = false;
-      clearInterval(poll);
-    };
-  }, [settings, busy, downloading]);
+    let polling = busy;
+    return watchSpeechSettings(settings, (value) => {
+      if (value) {
+        setState(value);
+        polling = busy || !!value.download;
+      } else setError("Could not read dictation settings.");
+      return polling ? 400 : undefined;
+    });
+  }, [settings, busy]);
   async function change(action: SpeechAction) {
     if (!settings) return;
     setBusy(true);

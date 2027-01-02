@@ -123,9 +123,14 @@ impl Tab {
         }
     }
 
-    fn take_popup_viewer(&mut self) -> Option<documents::Viewer> {
+    fn take_popup_viewer(&mut self) -> Option<PopupViewer> {
         let (at, viewer) = self.gesture.take()?;
-        (at.elapsed() < Duration::from_millis(1500) && !viewer.is_closed()).then_some(viewer)
+        if at.elapsed() >= Duration::from_millis(1500) {
+            return None;
+        }
+        // Require space to tell the initiating viewer which tab it opened.
+        let event = viewer.clone().try_reserve_owned().ok()?;
+        Some(PopupViewer { viewer, event })
     }
 
     fn clear_activation(&mut self) {
@@ -216,6 +221,11 @@ impl Drop for BrowserContext {
             json!({ "browserContextId": self.id }),
         );
     }
+}
+
+struct PopupViewer {
+    viewer: documents::Viewer,
+    event: tokio::sync::mpsc::OwnedPermit<tuki_protocol::BrowserEvent>,
 }
 
 /// A popup the desktop app has already opened.

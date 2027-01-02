@@ -1,3 +1,4 @@
+import { Modal } from "./Modal";
 import { WebLink } from "../WebLink";
 import { useDiscard } from "../host/editorDrafts";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
@@ -201,120 +202,105 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
     (deleting && (impact.unfinished > 0 || impact.remoteTasks > 0));
   const label = deleting ? "Delete" : "Archive";
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog">
-          <Dialog.Title>{label + " this thread?"}</Dialog.Title>
-          <Dialog.Description>
-            {deleting ? (
-              <>
-                Permanently delete “{thread.title}”, its drafts, side chats, saved visuals and local
-                usage records? Project files stay intact.
-              </>
-            ) : (
-              <>Move “{thread.title}” and its side chats to Archived? You can restore them later.</>
-            )}
-          </Dialog.Description>
-          {changed && !saving ? (
-            <p role="alert">This thread changed. Close and review it again.</p>
-          ) : error ? (
-            <p role="alert">{error}</p>
-          ) : !impact ? (
-            <p role="status">Checking tasks and files…</p>
-          ) : (
-            <>
-              {impact.tasks > 0 && (
-                <p>
-                  {impact.tasks} {impact.tasks === 1 ? "task" : "tasks"} · {impact.unfinished}{" "}
-                  unfinished.{" "}
-                  {deleting
-                    ? impact.unfinished
-                      ? "Complete or cancel unfinished tasks before deleting. Restore archived threads to edit tasks."
-                      : "Their board entries will be removed."
-                    : "Unfinished tasks stay on the board. Restore the thread to see finished tasks or make changes."}
-                </p>
-              )}
-              {impact.remoteTasks > 0 && (
-                <p>
-                  Tuki is tracking {impact.remoteTasks} remote{" "}
-                  {impact.remoteTasks === 1 ? "task" : "tasks"}.{" "}
-                  {deleting
-                    ? "Wait for remote work to finish before deleting this thread."
-                    : "Archiving leaves remote work running."}
-                </p>
-              )}
-              {impact.subthreads > 0 && (
-                <p>
-                  {deleting ? (
-                    <>
-                      {impact.subthreads}{" "}
-                      {impact.subthreads === 1 ? "subthread stays" : "subthreads stay"} available
-                      separately.
-                    </>
-                  ) : (
-                    "Finished subthreads move with this thread. Running threads, drafts and requests for your attention stay where they are."
-                  )}
-                </p>
-              )}
-              {impact.boardReaders !== undefined && (deleting || impact.boardReaders > 0) && (
-                <p>
-                  {deleting ? "The shared whiteboard is deleted too. " : ""}
-                  {impact.boardReaders > 0 &&
-                    `${impact.boardReaders} linked ${
-                      impact.boardReaders === 1 ? "thread loses" : "threads lose"
-                    } access to ${deleting ? "it" : "the shared whiteboard until you restore this thread"}.`}
-                </p>
-              )}
-              {impact.checkout && (
-                <p>
-                  The worktree checkout stays on disk.{" "}
-                  {impact.checkout.dirty === null
-                    ? "Couldn’t check for local changes."
-                    : impact.checkout.dirty
-                      ? "It contains uncommitted changes or local files."
-                      : "It has no uncommitted changes."}
-                </p>
-              )}
-            </>
+    <Modal onDismiss={saving ? undefined : close}>
+      <Dialog.Title>{label + " this thread?"}</Dialog.Title>
+      <Dialog.Description>
+        {deleting ? (
+          <>
+            Permanently delete “{thread.title}”, its drafts, side chats, saved visuals and local
+            usage records? Project files stay intact.
+          </>
+        ) : (
+          <>Move “{thread.title}” and its side chats to Archived? You can restore them later.</>
+        )}
+      </Dialog.Description>
+      {changed && !saving ? (
+        <p role="alert">This thread changed. Close and review it again.</p>
+      ) : error ? (
+        <p role="alert">{error}</p>
+      ) : !impact ? (
+        <p role="status">Checking tasks and files…</p>
+      ) : (
+        <>
+          {impact.tasks > 0 && (
+            <p>
+              {impact.tasks} {impact.tasks === 1 ? "task" : "tasks"} · {impact.unfinished}{" "}
+              unfinished.{" "}
+              {deleting
+                ? impact.unfinished
+                  ? "Complete or cancel unfinished tasks before deleting. Restore archived threads to edit tasks."
+                  : "Their board entries will be removed."
+                : "Unfinished tasks stay on the board. Restore the thread to see finished tasks or make changes."}
+            </p>
           )}
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (blocked) return;
-              if (impact?.review) {
-                setSaving(true);
-                void removeThread(thread, !deleting, impact.review).then(
-                  close,
-                  (reason: unknown) => {
-                    setSaving(false);
-                    setError(
-                      reason instanceof Error
-                        ? reason.message
-                        : "Close and review this thread again.",
-                    );
-                  },
-                );
-              }
-            }}
-          >
-            <div className="row">
-              <Dialog.Close className="soft-btn" disabled={saving}>
-                Cancel
-              </Dialog.Close>
-              <button type="submit" className="primary-btn" disabled={blocked}>
-                {label}
-              </button>
-            </div>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          {impact.remoteTasks > 0 && (
+            <p>
+              Tuki is tracking {impact.remoteTasks} remote{" "}
+              {impact.remoteTasks === 1 ? "task" : "tasks"}.{" "}
+              {deleting
+                ? "Wait for remote work to finish before deleting this thread."
+                : "Archiving leaves remote work running."}
+            </p>
+          )}
+          {impact.subthreads > 0 && (
+            <p>
+              {deleting ? (
+                <>
+                  {impact.subthreads}{" "}
+                  {impact.subthreads === 1 ? "subthread stays" : "subthreads stay"} available
+                  separately.
+                </>
+              ) : (
+                "Finished subthreads move with this thread. Running threads, drafts and requests for your attention stay where they are."
+              )}
+            </p>
+          )}
+          {impact.boardReaders !== undefined && (deleting || impact.boardReaders > 0) && (
+            <p>
+              {deleting ? "The shared whiteboard is deleted too. " : ""}
+              {impact.boardReaders > 0 &&
+                `${impact.boardReaders} linked ${
+                  impact.boardReaders === 1 ? "thread loses" : "threads lose"
+                } access to ${deleting ? "it" : "the shared whiteboard until you restore this thread"}.`}
+            </p>
+          )}
+          {impact.checkout && (
+            <p>
+              The worktree checkout stays on disk.{" "}
+              {impact.checkout.dirty === null
+                ? "Couldn’t check for local changes."
+                : impact.checkout.dirty
+                  ? "It contains uncommitted changes or local files."
+                  : "It has no uncommitted changes."}
+            </p>
+          )}
+        </>
+      )}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (blocked) return;
+          if (impact?.review) {
+            setSaving(true);
+            void removeThread(thread, !deleting, impact.review).then(close, (reason: unknown) => {
+              setSaving(false);
+              setError(
+                reason instanceof Error ? reason.message : "Close and review this thread again.",
+              );
+            });
+          }
+        }}
+      >
+        <div className="row">
+          <Dialog.Close className="soft-btn" disabled={saving}>
+            Cancel
+          </Dialog.Close>
+          <button type="submit" className="primary-btn" disabled={blocked}>
+            {label}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 function SettleDialog({ thread, close }: { thread: Thread; close: () => void }) {
@@ -366,99 +352,86 @@ function SettleDialog({ thread, close }: { thread: Thread; close: () => void }) 
     });
   }
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog settle-dialog">
-          <Dialog.Title>
-            {review?.needsReview ? "Review before settling" : "Settle this thread?"}
-          </Dialog.Title>
-          <Dialog.Description>
-            Move “{thread.title}” to Settled? Files, tasks and pull requests stay as they are.
-          </Dialog.Description>
-          {changed && !saving ? (
-            <p role="alert">This thread changed. Close and review it again.</p>
-          ) : error ? (
-            <>
-              <p role="alert">{error}</p>
+    <Modal className="settle-dialog" onDismiss={saving ? undefined : close}>
+      <Dialog.Title>
+        {review?.needsReview ? "Review before settling" : "Settle this thread?"}
+      </Dialog.Title>
+      <Dialog.Description>
+        Move “{thread.title}” to Settled? Files, tasks and pull requests stay as they are.
+      </Dialog.Description>
+      {changed && !saving ? (
+        <p role="alert">This thread changed. Close and review it again.</p>
+      ) : error ? (
+        <>
+          <p role="alert">{error}</p>
+          <button
+            className="soft-btn"
+            onClick={() => {
+              setImpact(undefined);
+              setError("");
+              setRetry(retry + 1);
+            }}
+          >
+            Check again
+          </button>
+        </>
+      ) : !review || !impact ? (
+        <p role="status">Checking tasks, pull requests and files…</p>
+      ) : (
+        <div className="settle-evidence">
+          {review.tasks.map((task, index) => (
+            <p key={index}>
+              Unfinished task ·{" "}
               <button
                 className="soft-btn"
+                disabled={saving}
                 onClick={() => {
-                  setImpact(undefined);
-                  setError("");
-                  setRetry(retry + 1);
+                  close();
+                  void selectThread(task.threadId);
                 }}
               >
-                Check again
+                {task.title}
               </button>
-            </>
-          ) : !review || !impact ? (
-            <p role="status">Checking tasks, pull requests and files…</p>
-          ) : (
-            <div className="settle-evidence">
-              {review.tasks.map((task, index) => (
-                <p key={index}>
-                  Unfinished task ·{" "}
-                  <button
-                    className="soft-btn"
-                    disabled={saving}
-                    onClick={() => {
-                      close();
-                      void selectThread(task.threadId);
-                    }}
-                  >
-                    {task.title}
-                  </button>
-                </p>
-              ))}
-              {impact.remoteTasks > 0 && <p>Remote tasks still running · {impact.remoteTasks}</p>}
-              {review.pulls.map((pull) => (
-                <p key={pull.repo + ":" + pull.id}>
-                  {pull.open ? "Open pull request" : "Pull request status unknown"} ·{" "}
-                  <WebLink
-                    onSidebar={close}
-                    href={`https://github.com/${pull.repo}/pull/${pull.id}`}
-                  >
-                    {pull.repo}#{pull.id}
-                  </WebLink>{" "}
-                  {pull.title}
-                  {pull.base && <> → {pull.base}</>}
-                </p>
-              ))}
-              {review.repositories.map((repo) => (
-                <CheckoutEvidence key={repo.threadId} repo={repo} />
-              ))}
-              {review.unknown && (
-                <p>
-                  {review.unavailable ??
-                    "Some checks were unavailable. Review the work on the host before settling."}
-                </p>
-              )}
-              {impact.subthreads > 0 && (
-                <p>Finished subthreads move too. Drafts and active work stay where they are.</p>
-              )}
-            </div>
+            </p>
+          ))}
+          {impact.remoteTasks > 0 && <p>Remote tasks still running · {impact.remoteTasks}</p>}
+          {review.pulls.map((pull) => (
+            <p key={pull.repo + ":" + pull.id}>
+              {pull.open ? "Open pull request" : "Pull request status unknown"} ·{" "}
+              <WebLink onSidebar={close} href={`https://github.com/${pull.repo}/pull/${pull.id}`}>
+                {pull.repo}#{pull.id}
+              </WebLink>{" "}
+              {pull.title}
+              {pull.base && <> → {pull.base}</>}
+            </p>
+          ))}
+          {review.repositories.map((repo) => (
+            <CheckoutEvidence key={repo.threadId} repo={repo} />
+          ))}
+          {review.unknown && (
+            <p>
+              {review.unavailable ??
+                "Some checks were unavailable. Review the work on the host before settling."}
+            </p>
           )}
-          <div className="row">
-            <Dialog.Close disabled={saving} className="soft-btn">
-              {thread.organization ? "Cancel" : "Keep active"}
-            </Dialog.Close>
-            <button
-              className="primary-btn"
-              disabled={!!error || changed || saving || !review}
-              onClick={confirm}
-            >
-              {saving ? "Checking…" : review?.needsReview ? "Settle anyway" : "Settle"}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          {impact.subthreads > 0 && (
+            <p>Finished subthreads move too. Drafts and active work stay where they are.</p>
+          )}
+        </div>
+      )}
+      <div className="row">
+        <Dialog.Close disabled={saving} className="soft-btn">
+          {thread.organization ? "Cancel" : "Keep active"}
+        </Dialog.Close>
+        <button
+          className="primary-btn"
+          disabled={!!error || changed || saving || !review}
+          onClick={confirm}
+        >
+          {saving ? "Checking…" : review?.needsReview ? "Settle anyway" : "Settle"}
+        </button>
+      </div>
+    </Modal>
   );
 }
 function CheckoutEvidence({ repo }: { repo: import("@tuki/protocol").SettlementRepository }) {
@@ -565,74 +538,64 @@ function SnoozeDialog({ thread, close }: { thread: Thread; close: () => void }) 
   }
 
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog snooze-dialog">
-          <Dialog.Title>Snooze thread</Dialog.Title>
-          <Dialog.Description>
-            {notice
-              ? "Check the thread and your local wake time."
-              : `Choose when “${reviewed.title}” returns to Projects in your local time.`}
-          </Dialog.Description>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              submit();
+    <Modal className="snooze-dialog" onDismiss={saving ? undefined : close}>
+      <Dialog.Title>Snooze thread</Dialog.Title>
+      <Dialog.Description>
+        {notice
+          ? "Check the thread and your local wake time."
+          : `Choose when “${reviewed.title}” returns to Projects in your local time.`}
+      </Dialog.Description>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
+        <label>
+          Wake date and time
+          <input
+            ref={input}
+            type="datetime-local"
+            required
+            disabled={saving}
+            aria-invalid={!!error}
+            aria-describedby={date ? "wake-time" : undefined}
+            value={date}
+            onChange={(event) => {
+              setExpired(false);
+              setDate(event.target.value);
+            }}
+          />
+        </label>
+        {date && (
+          <p id="wake-time" role={error ? "alert" : "status"}>
+            {error || wake?.label}
+          </p>
+        )}
+        {!saving && notice && <p role="alert">{notice}</p>}
+        {!saving && notice && current && !current.archived && !current.waiting && (
+          <button
+            type="button"
+            className="soft-btn"
+            onClick={() => {
+              setReviewed(current);
+              setFailed(false);
+              input.current?.focus();
             }}
           >
-            <label>
-              Wake date and time
-              <input
-                ref={input}
-                type="datetime-local"
-                required
-                disabled={saving}
-                aria-invalid={!!error}
-                aria-describedby={date ? "wake-time" : undefined}
-                value={date}
-                onChange={(event) => {
-                  setExpired(false);
-                  setDate(event.target.value);
-                }}
-              />
-            </label>
-            {date && (
-              <p id="wake-time" role={error ? "alert" : "status"}>
-                {error || wake?.label}
-              </p>
-            )}
-            {!saving && notice && <p role="alert">{notice}</p>}
-            {!saving && notice && current && !current.archived && !current.waiting && (
-              <button
-                type="button"
-                className="soft-btn"
-                onClick={() => {
-                  setReviewed(current);
-                  setFailed(false);
-                  input.current?.focus();
-                }}
-              >
-                Review changes
-              </button>
-            )}
-            <div className="row">
-              <Dialog.Close type="button" disabled={saving} className="soft-btn">
-                Cancel
-              </Dialog.Close>
-              <button type="submit" disabled={blocked} className="primary-btn">
-                {saving ? "Saving…" : "Snooze"}
-              </button>
-            </div>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+            Review changes
+          </button>
+        )}
+        <div className="row">
+          <Dialog.Close type="button" disabled={saving} className="soft-btn">
+            Cancel
+          </Dialog.Close>
+          <button type="submit" disabled={blocked} className="primary-btn">
+            {saving ? "Saving…" : "Snooze"}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -641,42 +604,30 @@ function DiscardDraft({ thread, close }: { thread: Thread; close: () => void }) 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="shade" />
-        <Dialog.Content className="dialog rename-dialog">
-          <Dialog.Title>Discard draft?</Dialog.Title>
-          <Dialog.Description>
-            Remove the unsent message and its attachments from “{thread.title}” on all devices?
-          </Dialog.Description>
-          {error && <p role="alert">{error}</p>}
-          <div className="row">
-            <button className="soft-btn" disabled={saving} onClick={close}>
-              Cancel
-            </button>
-            <button
-              className="soft-btn danger"
-              disabled={saving || !!error}
-              onClick={() => {
-                setSaving(true);
-                void discardDraft(thread).then(close, (reason: unknown) => {
-                  setSaving(false);
-                  setError(
-                    reason instanceof Error ? reason.message : "Check the draft and try again.",
-                  );
-                });
-              }}
-            >
-              Discard draft
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <Modal className="rename-dialog" onDismiss={saving ? undefined : close}>
+      <Dialog.Title>Discard draft?</Dialog.Title>
+      <Dialog.Description>
+        Remove the unsent message and its attachments from “{thread.title}” on all devices?
+      </Dialog.Description>
+      {error && <p role="alert">{error}</p>}
+      <div className="row">
+        <button className="soft-btn" disabled={saving} onClick={close}>
+          Cancel
+        </button>
+        <button
+          className="soft-btn danger"
+          disabled={saving || !!error}
+          onClick={() => {
+            setSaving(true);
+            void discardDraft(thread).then(close, (reason: unknown) => {
+              setSaving(false);
+              setError(reason instanceof Error ? reason.message : "Check the draft and try again.");
+            });
+          }}
+        >
+          Discard draft
+        </button>
+      </div>
+    </Modal>
   );
 }

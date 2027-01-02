@@ -13,7 +13,10 @@ import {
   FlaskConical,
   Search,
   TriangleAlert,
+  X,
 } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { useDiscard } from "../host/editorDrafts";
 import { settingsPages, type SettingsPage } from "./settingsPages";
 import { usePreferences } from "./store";
 import { labFeatures } from "./lab";
@@ -21,7 +24,7 @@ import { AgentIcon } from "../agents/AgentIcon";
 import { AgentAccess, IdleAgents } from "./AgentAccess";
 import { Agents } from "./Agents";
 import type { Page } from "../app/Navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { UsageRecord } from "../chat/history";
 import { useChats, useChatActions } from "../chat/store";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
@@ -34,6 +37,7 @@ type Props = {
   page: Page;
   project?: string;
   onPage: (page: Page) => void;
+  beforePageChange?: Ref<(proceed: () => void) => void>;
   onClose: () => void;
   returnTo?: string;
   onChat?: () => void;
@@ -111,7 +115,15 @@ const icons = {
 
 type Destination = { page: SettingsPage; label: string; target?: string; terms?: string };
 
-export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, project }: Props) {
+export function PreferencesPage({
+  page,
+  onPage,
+  onClose,
+  returnTo,
+  onChat,
+  project,
+  beforePageChange,
+}: Props) {
   const host = useHost();
   const platform = host.platform;
   const linking = useChats((s) => !!s.hosts);
@@ -123,6 +135,16 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
   const heading = useRef<HTMLHeadingElement>(null);
   const nav = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const modal = platform?.settingsDialog;
+  const content = useRef<HTMLDivElement>(null);
+  const [opener] = useState(() => document.activeElement);
+  const discard = useDiscard(false);
+  // Workspace commands can replace the editor without dismissing the dialog.
+  useImperativeHandle(modal && page !== "usage" ? beforePageChange : null, () => (proceed) => {
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement && content.current?.contains(field)) field.blur();
+    discard.confirm(proceed, !!content.current?.querySelector("[data-unsaved-setting]"));
+  });
   const phones = !!platform?.managePhones;
   const hosts = linking && !!platform?.manageHosts;
   function available(id: SettingsPage) {
@@ -136,10 +158,14 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
   function select(item: Destination) {
     setQuery("");
     setDestination(item);
-    onPage(item.page);
+    if (item.page !== page) onPage(item.page);
   }
   useEffect(() => {
     if (page === "usage") return;
+    if (modal && page === "settings") {
+      search.current?.focus();
+      return;
+    }
     const node = heading.current;
     if (!node) return;
     if (page === "settings" && !node.getClientRects().length) {
@@ -156,9 +182,9 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
       field.focus({ preventScroll: true });
       field.scrollIntoView({ block: "center" });
     } else node.focus();
-  }, [page, destination]);
+  }, [page, destination, modal]);
   useEffect(() => {
-    if (page === "usage") return;
+    if (page === "usage" || modal) return;
     function close(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (query) {
@@ -168,7 +194,7 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
     }
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
-  }, [onClose, page, query]);
+  }, [onClose, page, query, modal]);
   if (page === "usage") return <UsageHistory onClose={onClose} onChat={onChat} />;
   const entries: Destination[] = [
     {
@@ -341,14 +367,18 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
         return tokens.every((word) => text.includes(word));
       })
     : [];
-  return (
+  const settings = (
     <div className="prefs settings-shell" data-index={page === "settings"} data-search={!!words}>
       <header className="settings-header">
-        <button className="text-action" onClick={onClose}>
-          <ArrowLeft />
-          Back to {returnTo ?? "chat"}
-          <kbd>Esc</kbd>
-        </button>
+        {modal ? (
+          <Dialog.Title>Settings</Dialog.Title>
+        ) : (
+          <button className="text-action" onClick={onClose}>
+            <ArrowLeft />
+            Back to {returnTo ?? "chat"}
+            <kbd>Esc</kbd>
+          </button>
+        )}
         <label>
           <Search />
           <input
@@ -360,7 +390,11 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && results[0]) select(results[0]);
+              if (e.key === "Enter" && results[0] && !e.nativeEvent.isComposing) {
+                // Enter must not also activate the first button of a discard prompt.
+                e.preventDefault();
+                select(results[0]);
+              }
               if (e.key === "Escape" && query) {
                 e.preventDefault();
                 setQuery("");
@@ -447,5 +481,58 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
         </div>
       </main>
     </div>
+  );
+  if (!modal) return settings;
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade settings-shade" />
+        <Dialog.Content
+          ref={content}
+          className="settings-window"
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            if (page === "settings") search.current?.focus();
+            else heading.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (document.activeElement !== document.body) return;
+            if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body)
+              opener.focus({ preventScroll: true });
+            else document.querySelector<HTMLElement>(".settings-link")?.focus();
+          }}
+          onEscapeKeyDown={(event) => {
+            const target = event.target;
+            if (
+              target instanceof Element &&
+              (target.closest(".key-edit") ||
+                (target instanceof HTMLInputElement &&
+                  target.type === "search" &&
+                  target.value &&
+                  (target === search.current || target.closest(".key-settings"))))
+            ) {
+              event.preventDefault();
+            } else if (query) {
+              event.preventDefault();
+              setQuery("");
+              search.current?.focus();
+            }
+          }}
+        >
+          {settings}
+          <Dialog.Close className="icon settings-close" aria-label="Close settings">
+            <X />
+          </Dialog.Close>
+          {discard.dialog}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

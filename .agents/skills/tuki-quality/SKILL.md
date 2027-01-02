@@ -46,6 +46,8 @@ To reproduce CI locally, follow [run the checks](../../../DEVELOPMENT.md#run-the
 
 ## 3. Read a failure
 
+When two changes remove different callers in one component, lint the combined source even if Git merges it cleanly. Moving prompt reuse and removing the steering dialog each left one caller on its own branch. Together they left an unused import in [Composer](../../../libs/client/src/chat/Composer.tsx). Run `moon run client:lint client:typecheck --force` on the integration before pushing.
+
 | Signal | Where to look | Usual cause |
 | --- | --- | --- |
 | `plan` job ran the full suite | `Full suite:` line in its log | Deletion, move, shared config, protocol change or an input Moon cannot place |
@@ -157,6 +159,10 @@ Fill the **Verification** and **Coverage and failure cases** sections of the [PR
 Complete the [project context review](../../../AGENTS.md#project-context-review). For every fixed anti-pattern, show the narrowest guard failing on the old code. Use lint or types for syntax, [repository checks](../../../.github/quality/repository) for guidance, a regression for behavior, a mutation for a critical operation and a planner test for missing inputs.
 
 ## Regression checks by area
+
+- Load [history batches](../../../apps/server/src/storage/sqlite.rs) with empty conversations, out-of-order inserts and a malformed last row. Keep setup metadata-only and validate every conversation before recovery writes. Keep the [schedule revision check](../../../apps/server/src/runtime/automation/schedules.rs) and its save together until storage can reject a stale revision itself.
+- Reject an older [widget update](../../../apps/mobile/watch.test.ts) after a newer one succeeds. Check retries for the current counts. Hold a [dictation read](../../../libs/client/src/chat/dictation.test.ts) open across another poll and unmount. Require one read at a time and no late update.
+- In [workflow steps](../../../libs/client/src/automation/workflows/Workflows.stories.tsx), remove the row before a focused editor. Check focus stays with the same item. For [dialogs without triggers](../../../libs/client/src/app/ThreadMenu.stories.tsx), check Escape returns focus to the opener. Wait for the saved revision or the completed export in [whiteboard tests](../../../e2e/conversations/whiteboard.spec.ts).
 
 - For [desktop invocations](../../../apps/desktop/tests/backup-ipc.test.ts), replace the main frame after registration. The old frame must fail before opening a dialog. Check that the new frame can still use it. Keep extra focus checks on actions that require them.
 - A rejected [push listener](../../../apps/mobile/tests/mobile.test.ts) once blocked every retry. Fail the second registration and reconnect. Require one copy of each listener and ignore events after unpairing. [Widget counts](../../../apps/mobile/watch.test.ts) should work without reading timestamps to sort discarded rows.
@@ -276,6 +282,10 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 - The [packaged restart test](../../../apps/desktop/packaging/smoke.ts) once used Ctrl+N to leave a project and opened a draft in the same folder. Choose **New thread in No Project** explicitly. Check Ctrl+N from both locations and verify the saved scratch folder and draft after restart.
 
 ### Browser controls and feedback
+
+- Send truncated headers and consecutive frames across a reconnect with the same tab ID in [transport tests](../../../libs/client/src/transport/transport.test.ts). Check the image bytes in order. Select named tabs in [popup tests](../../../e2e/browser/documents.spec.ts) so a reorder cannot select another site's tab.
+- If a browser viewer reconnects under load, check the 32 slots shared by outstanding commands, unread replies and reserved events in [the socket](../../../apps/server/src/browser/socket.rs). A new request with no space disconnects that viewer. Check pending requests reject without replay and the current watch resumes. Reserve room for popup selection and private prompt dismissal before accepting either.
+- Waiting for a screenshot before acknowledging Watch let Find reply first. Keep one replaceable capture per viewer and acknowledge the subscription immediately. Run `moon run server:test-browser --force` for socket or stream changes. The [Chromium test](../../../apps/server/tests/browser.rs) checks Viewport, Watch and Find reply order and the frame dimensions.
 
 - Native `maxLength` cut off task titles before validation and counted supplementary characters twice. In the [task journey](../../../e2e/conversations/delegated-tasks.spec.ts), insert text through the keyboard, check both editors against the server’s character limit and compare the corrected unsent draft on another viewer. Exercise paste and correction in the [activity story](../../../libs/client/src/app/DelegatedTasks.stories.tsx).
 

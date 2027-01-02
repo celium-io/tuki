@@ -3,7 +3,7 @@
 use super::*;
 use tuki_protocol::BrowserEvent;
 
-pub(super) type Viewer = tokio::sync::mpsc::UnboundedSender<BrowserEvent>;
+pub(super) type Viewer = tokio::sync::mpsc::Sender<BrowserEvent>;
 const MAX_PDF: usize = 12 * 1024 * 1024;
 
 pub(super) struct DocumentRequest {
@@ -19,6 +19,7 @@ pub(super) struct Pdf {
 }
 
 pub(super) struct Challenge {
+    close: tokio::sync::mpsc::OwnedPermit<BrowserEvent>,
     id: String,
     viewer: Viewer,
     request: Value,
@@ -34,8 +35,7 @@ impl Challenge {
         username: String,
         password: String,
     ) {
-        let _ = self
-            .viewer
+        self.close
             .send(BrowserEvent::ChallengeClosed { challenge: self.id });
         respond(
             cdp,
@@ -240,16 +240,19 @@ impl Browser {
                     })
                     .map(|doc| doc.viewer.clone())
             })
-            && !viewer.is_closed()
+            // A prompt must have room for its dismissal too. Otherwise decline it.
+            && let Ok(close) = viewer.clone().try_reserve_owned()
+            && let Ok(prompt) = viewer.clone().try_reserve_owned()
         {
             let id = uuid::Uuid::new_v4().to_string();
-            let _ = viewer.send(BrowserEvent::Challenge {
+            prompt.send(BrowserEvent::Challenge {
                 tab: tab.id.clone(),
                 challenge: id.clone(),
                 origin,
                 certificate,
             });
             tab.challenge = Some(Challenge {
+                close,
                 id: id.clone(),
                 request,
                 certificate,

@@ -16,10 +16,20 @@ const activityView = { id: "activity", title: "Project activity" } as const;
 export function useNavigation(selected: string, manageHost: boolean) {
   const host = useHost();
   const { selectThread, onNavigate } = useChatActions();
-  const [page, setPage] = useState<Page | undefined>(() =>
+  const [page, showPage] = useState<Page | undefined>(() =>
     manageHost && location.hash === "#review-contexts" ? "sharing" : undefined,
   );
   const [shortcutVisit, setShortcutVisit] = useState(0);
+  const beforePageChange = useRef<((proceed: () => void) => void) | null>(null);
+  const setPage = useCallback((target: Page | undefined, reopen = false) => {
+    const proceed = () => {
+      // A command reopens the shortcut editor even when search results are visible.
+      if (reopen && target === "shortcuts") setShortcutVisit((visit) => visit + 1);
+      showPage(target);
+    };
+    if (beforePageChange.current) beforePageChange.current(proceed);
+    else proceed();
+  }, []);
   const features = useEnabledFeatures();
   const [destination, setView] = useState<WorkspaceView | WorkflowGate>();
   const gate = typeof destination === "object" ? destination : undefined;
@@ -53,23 +63,24 @@ export function useNavigation(selected: string, manageHost: boolean) {
     const click = (event: Event) => open((event as CustomEvent<string>).detail);
     window.addEventListener("tuki:notification", click);
     return () => window.removeEventListener("tuki:notification", click);
-  }, [host, selectThread, showChat]);
-  const navigate = useCallback((target: Page | WorkspaceView) => {
-    setShowProjects(false);
-    if (
-      target === "home" ||
-      target === "contexts" ||
-      target === "workflows" ||
-      target === "schedules"
-    ) {
-      setActivity(undefined);
-      setView((current) => (target === current && target === "contexts" ? undefined : target));
-    } else {
-      // A command reopens the shortcut editor even if Settings is showing search results.
-      if (target === "shortcuts") setShortcutVisit((visit) => visit + 1);
-      setPage(target);
-    }
-  }, []);
+  }, [host, selectThread, showChat, setPage]);
+  const navigate = useCallback(
+    (target: Page | WorkspaceView) => {
+      setShowProjects(false);
+      if (
+        target === "home" ||
+        target === "contexts" ||
+        target === "workflows" ||
+        target === "schedules"
+      ) {
+        setActivity(undefined);
+        setView((current) => (target === current && target === "contexts" ? undefined : target));
+      } else {
+        setPage(target, true);
+      }
+    },
+    [setPage],
+  );
   useEffect(() => {
     if (requestedView && !view) setView(undefined);
     else if (heading.current) {
@@ -90,7 +101,7 @@ export function useNavigation(selected: string, manageHost: boolean) {
     setShowProjects(false);
     setActivity(undefined);
     setView({ ...openWorkflow });
-  }, [host, openWorkflow, manageHost]);
+  }, [host, openWorkflow, manageHost, setPage]);
   useEffect(() => {
     // An earlier click can deliver its snapshot after activity opens.
     // Dismiss on the next navigation, not on an intermediate selection.
@@ -115,6 +126,7 @@ export function useNavigation(selected: string, manageHost: boolean) {
   return {
     page,
     shortcutVisit,
+    beforePageChange,
     setPage,
     features,
     view,

@@ -452,7 +452,15 @@ export const VisualSteps = meta.story({
     await userEvent.selectOptions(canvas.getByLabelText("Agent 1"), "codex");
     await userEvent.clear(canvas.getByLabelText("Prompt 1"));
     await userEvent.type(canvas.getByLabelText("Prompt 1"), "Review the docs.");
+    await userEvent.click(button("Add parallel agent"));
+    const survivor = canvas.getByLabelText("Prompt 3");
+    await userEvent.type(survivor, "Check links.");
     await userEvent.click(button("Remove agent 2"));
+    await expect(canvas.getByLabelText("Agent 2")).toHaveFocus();
+    await expect(canvas.getByLabelText("Prompt 2")).toBe(survivor);
+    await expect(survivor).toHaveValue("Check links.");
+    await userEvent.click(button("Remove agent 2"));
+    await expect(canvas.getByLabelText("Agent 1")).toHaveFocus();
     await expect(canvas.queryByLabelText("Agent 2")).not.toBeInTheDocument();
     await userEvent.click(button("Add parallel agent"));
     await userEvent.selectOptions(canvas.getByLabelText("Agent 2"), "claude");
