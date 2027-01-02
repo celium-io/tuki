@@ -1,3 +1,5 @@
+import { runCommand } from "../../../../e2e/fixtures/desktop-window.ts";
+
 import { openThreadActions, test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
 
@@ -8,21 +10,19 @@ test("header and sidebar share actions by mouse and keyboard", async ({
   await expect(page.getByText("Received: Review the route")).toBeVisible();
   const row = page.locator(".thread-name").filter({ hasText: "Review the route" });
   const check = async () => {
-    for (const name of [
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem")).toHaveText([
+      /^Rename( thread)?$/,
+      "Mark as unread",
       "Labels…",
       "Pin",
       "Settle",
       "Snooze…",
       "Archive",
       "Delete",
-      "New side chat",
-      "Git worktrees",
-      "Continue in new thread",
-      "Fork agent session",
-    ])
-      await expect(page.getByRole("menuitem", { name, exact: true })).toBeEnabled({
-        timeout: 3000,
-      });
+    ]);
+    await expect(menu.getByRole("separator")).toHaveCount(2);
+    for (const item of await menu.getByRole("menuitem").all()) await expect(item).toBeEnabled();
     await page.keyboard.press("Escape");
   };
   await button("Thread menu").click();
@@ -60,7 +60,12 @@ test("header and sidebar share actions by mouse and keyboard", async ({
   await page.keyboard.press("Control+n");
   await expect(page.locator(".center .crumb strong")).toHaveText("New thread");
   await row.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "New side chat" }).click();
+  await expect(page.getByRole("menuitem", { name: "Open in right panel" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "New side chat" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await row.click();
+  await expect(page.locator(".center .crumb strong")).toHaveText("Review the route");
+  await runCommand(page, "New side chat");
   await expect(page.locator(".center .crumb strong")).toHaveText("Review the route");
   await expect(page.getByRole("textbox", { name: "Side message" })).toBeVisible();
 });

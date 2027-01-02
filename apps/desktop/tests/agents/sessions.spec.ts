@@ -7,7 +7,11 @@ test("initial dialog focus never consumes the first Escape", async ({
   await send("Garden map");
   await expect(page.getByText("Received: Garden map")).toBeVisible();
   for (const name of ["Browse agent sessions", "Archive", "Delete", "Settle"]) {
-    await threadAction(name);
+    if (name === "Browse agent sessions") await threadAction(name);
+    else {
+      await page.getByRole("button", { name: "Thread menu" }).click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    }
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await page.mouse.move(1, 1);
