@@ -168,7 +168,7 @@ test("each account signs in, runs and resumes in its own folder", async (t) => {
   assert.match((await status(id))?.quota[0] ?? "", /35%/);
   const limits = await request({ type: "usageLimits" });
   assert.equal(limits.findLast((row) => row.provider === id)?.meters[0]?.percent, 35);
-  assert.ok(!JSON.stringify(limits).includes("example.com"));
+  assert.doesNotMatch(JSON.stringify(limits), /@/, "Limit history must omit both sign-in emails");
   const reopened = await connect(work.threadId);
   assert.equal(reopened.views[0].threads[work.threadId]?.provider, id);
   const before = reopened.views.length;
