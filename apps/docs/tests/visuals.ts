@@ -117,6 +117,7 @@ const illustratedSections: Record<string, string[]> = {
   "guides/notifications": ["choose-your-alerts"],
   "guides/settings": [
     "find-a-setting",
+    "choose-when-replies-appear",
     "choose-a-default-model",
     "try-experimental-features-in-lab",
     "agent-access-and-speech",

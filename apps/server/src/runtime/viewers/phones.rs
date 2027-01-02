@@ -721,6 +721,7 @@ pub(in crate::runtime) fn filter_chat(chat: &mut Value, workspace: bool) {
                 | "preparing"
                 | "importing"
                 | "startingAt"
+                | "streamingFrom"
                 | "browserAccess"
                 | "steeringTurn"
                 | "steeringReview"

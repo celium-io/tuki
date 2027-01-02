@@ -330,6 +330,8 @@ A queued prompt can start in the same patch that finishes the previous reply. Re
 
 ## Keep React updates local
 
+An agent can append to the same reply after a tool starts. Use the server's `streamingFrom` position, including when the prompt is outside the phone's page or work resumes without a prompt. In the [streaming journey](../../../e2e/conversations/streaming.spec.ts), hold the last chunk across a tool call and reload, then check the final text once. Use **Tokens** for tests that need to see an unfinished code block. Check that the mode explanation wraps at 320 pixels in the [phone stories](../../../libs/client/src/phone/PhoneView.stories.tsx).
+
 Moving Terminal between panels must keep its portal attached to the same connection. Replacing the portal target recreates the terminal and can interrupt a running command. In the [tool panel journey](../../../e2e/conversations/tool-panels.spec.ts), hold a test open while reading a diff, resize to phone width and back, and check the original terminal input and a single run on disk. Reload separately and require an explicit action to start another shell.
 
 Keep the panel destination separate from the shortcut binding. A fixed Backquote check in the workspace would discard a remapped terminal command after the terminal received focus. In the same journey, check the shortcut exposed by **Add tab** below chat, then use it from the terminal to hide and reopen that panel.

@@ -890,6 +890,7 @@ export const Message = memo(function Message({
             )}
           </div>
         );
+      if (streaming && !entry.text && !entry.images?.length) return null;
       return (
         <ChatMessage
           type={entry.type}
@@ -968,7 +969,9 @@ export const Message = memo(function Message({
             >
               <Answer
                 text={entry.text}
-                onSuggestions={onSuggestions && !entry.suggestionsChanged ? choose : undefined}
+                onSuggestions={
+                  onSuggestions && !streaming && !entry.suggestionsChanged ? choose : undefined
+                }
                 onFile={onFile}
                 streaming={streaming}
                 match={match}

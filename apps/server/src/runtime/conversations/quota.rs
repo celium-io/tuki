@@ -1,5 +1,5 @@
 //! A single decision belongs to one stopped prompt and one provider session.
-use super::{Arc, Data, Hub, Input, Result, Store, Thread, ThreadStatus, json, now, uuid};
+use super::{Arc, Data, Hub, Input, Result, Store, Thread, json, now, uuid};
 
 impl Thread {
     pub(super) fn pause_for_quota(&mut self, reset_at: Option<u64>, rejected: bool) {
@@ -163,11 +163,11 @@ impl Thread {
             self.dirty.push(index);
         }
         self.meta.fields["running"] = json!(true);
-        self.chat.status = ThreadStatus::Working;
+        self.begin_work();
         self.profile.start(position, None);
         if let Err(error) = self.save(store).await {
             self.meta.fields = previous;
-            self.chat.status = ThreadStatus::Ready;
+            self.chat.finish_work();
             self.retain_unanswered_handoff();
             self.profile.reject();
             return Err(error);

@@ -221,6 +221,12 @@ export function PreferencesPage({
     { page: "general", label: "Chat font size", target: "size", terms: "appearance preview" },
     {
       page: "general",
+      label: "Streaming mode",
+      target: "streaming",
+      terms: "chat agent responses tokens paragraphs messages this device",
+    },
+    {
+      page: "general",
       label: "Open web links in",
       target: "links",
       terms: "external sidebar browser",

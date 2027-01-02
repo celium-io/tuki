@@ -224,12 +224,20 @@ pub(super) struct ConversationState {
     #[serde(skip)]
     pub resume_without_history: bool,
     pub status: ThreadStatus,
+    // A phone can reconnect after the start of the turn has left its window.
+    #[serde(rename = "streamingFrom", skip_serializing_if = "Option::is_none")]
+    streaming_from: Option<i64>,
     pub permissions: Vec<PendingRequest>,
     pub paused: bool,
     #[serde(flatten)]
     pub fields: Value,
 }
 impl ConversationState {
+    fn finish_work(&mut self) {
+        self.status = ThreadStatus::Ready;
+        self.streaming_from = None;
+    }
+
     fn new(paused: bool) -> Self {
         Self {
             activity: Default::default(),
@@ -259,6 +267,7 @@ impl ConversationState {
             pending_listing: None,
             pending_session_changes: Default::default(),
             status: ThreadStatus::Idle,
+            streaming_from: None,
             workspace_tools: None,
             pending_workspace_tools: None,
             resume_without_history: false,
@@ -822,6 +831,11 @@ impl Thread {
             self.saved_outbox = None;
         }
     }
+    fn begin_work(&mut self) {
+        self.chat.streaming_from = Some(self.next_position());
+        self.chat.status = ThreadStatus::Working;
+    }
+
     fn next_position(&self) -> i64 {
         self.entries.last().map_or(0, |e| e.position + 1)
     }
@@ -1311,6 +1325,32 @@ mod tests {
         assert_eq!(saved["agentUpdatedAt"], "2025-01-01T12:00:00Z");
         assert_eq!(saved["running"], false);
         assert!(saved["hasLocalTurn"].is_null());
+    }
+
+    #[tokio::test]
+    async fn resumed_work_streams_only_new_replies_until_settlement() {
+        let store = Store::in_memory();
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"agent"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        t.add(json!({"type":"agent","text":"History"}));
+        t.chat.status = ThreadStatus::Ready;
+        let running = json!({"type":"workState","state":"running","background":[]});
+        for event in [
+            running.clone(),
+            json!({"type":"chunk","role":"agent","messageId":"live","text":"Partial"}),
+            running,
+        ] {
+            t.receive_json(&store, event).await.unwrap();
+        }
+        assert_eq!(json!(t.chat)["streamingFrom"], t.entries[1].position);
+        t.receive_json(&store, json!({"type":"turnEnded","stopReason":"end_turn"}))
+            .await
+            .unwrap();
+        assert!(json!(t.chat).get("streamingFrom").is_none());
     }
 
     #[tokio::test]

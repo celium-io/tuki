@@ -136,7 +136,7 @@ impl Thread {
             .as_object_mut()
             .unwrap()
             .remove("turnFailed");
-        self.chat.status = ThreadStatus::Working;
+        self.begin_work();
         self.chat.start_turn(automated);
         self.chat.fields["uncertainPrompt"] = Value::Null;
         Ok(())
