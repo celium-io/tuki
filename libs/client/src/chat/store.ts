@@ -3,6 +3,7 @@ import { exportMarkdown } from "./history";
 import type { Conversation } from "../model/state";
 import type { Provider } from "../platform/session";
 import type {
+  AttachmentShare,
   MessageMatch,
   DraftFile,
   DraftInsertion,
@@ -559,9 +560,15 @@ export const chatActions = perHost((host: Host) => {
   }
   const chooseSuggestion = (thread: Thread, id: string) =>
     action(thread, { type: "useSuggestion", id });
-  const attachImages = (thread: Thread, images: PromptImage[], insertion?: DraftInsertion) =>
+  const attachImages = (
+    thread: Thread,
+    images: PromptImage[],
+    insertion?: DraftInsertion,
+    upload?: AttachmentShare,
+  ) =>
     requestAction(thread, {
       type: "attachImages",
+      upload,
       expectedProvider: thread.provider,
       images,
       insertion,

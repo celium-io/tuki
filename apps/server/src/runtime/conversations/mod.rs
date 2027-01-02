@@ -282,6 +282,8 @@ pub(super) struct Outbox {
     pub discarded_uploads: std::collections::BTreeSet<String>,
     #[serde(skip_serializing)]
     pub last_share: Option<tuki_protocol::AttachmentShare>,
+    #[serde(skip_serializing)]
+    pub last_upload: Option<tuki_protocol::AttachmentShare>,
     // Private receipts are persisted with the draft, never published to viewers.
     #[serde(skip_serializing)]
     plan_receipts: VecDeque<(String, String)>,
@@ -502,6 +504,7 @@ impl Thread {
             "id": self.meta.id,
             "plan_receipts": self.outbox.plan_receipts,
             "last_share": self.outbox.last_share,
+            "last_upload": self.outbox.last_upload,
             "plan_revision": self.outbox.plan_revision,
             "diff_receipts": self.outbox.diff_receipts,
             "diff_revision": self.outbox.diff_revision,

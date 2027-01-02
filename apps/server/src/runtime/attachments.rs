@@ -302,6 +302,11 @@ impl Drop for Pending {
 pub(super) struct Uploads(HashMap<String, Pending>);
 
 impl Uploads {
+    pub(super) fn retain_live(&mut self, threads: &HashMap<String, Thread>) {
+        self.0
+            .retain(|_, pending| threads.contains_key(&pending.thread));
+    }
+
     pub(super) fn cancel(&mut self, key: &str) {
         self.0.remove(key);
     }

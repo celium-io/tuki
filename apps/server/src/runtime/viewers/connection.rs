@@ -476,6 +476,7 @@ pub(super) async fn session(
                 }));
                 let publish_on_success = matches!(command, Ok(Cmd::OpenHomeDraft { .. } | Cmd::ThreadImpact { .. } | Cmd::DraftTask { .. } | Cmd::Thread {
                     action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
+                        | tuki_protocol::ThreadAction::AttachImages { .. }
                         | tuki_protocol::ThreadAction::SelectMessage { .. }
                         | tuki_protocol::ThreadAction::AppendPlanComments { .. }
                         | tuki_protocol::ThreadAction::InsertDraftText { .. }

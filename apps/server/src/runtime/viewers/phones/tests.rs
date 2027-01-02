@@ -147,11 +147,13 @@ fn phone_views_exclude_private_setup_and_local_controls() {
     filter_chat(&mut chat, false);
     assert_eq!(chat, json!({"permissions":[{"requestId":"ask"}]}));
     let mut thread = json!({"title":"Review","restoredThrough":6,"setup":{"servers":"private"},"futureField":{},
-        "organization":{"type":"settled"},"pinned":true,"organizationRevision":"owner"});
+        "organization":{"type":"settled"},"pinned":true,"organizationRevision":"owner",
+        "lastUpload":{"id":"batch","revision":1},"lastShare":{"id":"share","revision":2}});
     filter_thread(&mut thread);
     assert_eq!(
         thread,
-        json!({"title":"Review","restoredThrough":6,"organization":{"type":"settled"},"pinned":true})
+        json!({"title":"Review","restoredThrough":6,"organization":{"type":"settled"},"pinned":true,
+            "lastUpload":{"id":"batch","revision":1}})
     );
     let mut prefs = json!({"theme":"light","projectActions":{},"futureField":{}});
     filter_preferences(&mut prefs);

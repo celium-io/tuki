@@ -409,6 +409,8 @@ pub enum ThreadAction {
     #[ts(optional_fields)]
     AttachImages {
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        upload: Option<AttachmentShare>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         expected_provider: Option<String>,
         images: Vec<PromptImage>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

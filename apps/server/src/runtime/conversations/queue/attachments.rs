@@ -10,6 +10,15 @@ pub(super) fn draft_order(files: &[DraftFile], item: &Attachment) -> usize {
         .unwrap_or(files.len())
 }
 
+fn next_receipt(
+    last: Option<&tuki_protocol::AttachmentShare>,
+    next: &tuki_protocol::AttachmentShare,
+) -> bool {
+    uuid::Uuid::parse_str(&next.id).is_ok_and(|key| key.to_string() == next.id)
+        && last.is_none_or(|saved| saved.id != next.id)
+        && last.map_or(0, |saved| saved.revision).checked_add(1) == Some(next.revision)
+}
+
 impl Thread {
     pub(in crate::runtime) async fn insert_text_file(
         &mut self,
@@ -177,6 +186,28 @@ impl Thread {
         })
     }
 
+    pub(in crate::runtime) async fn receive_upload(
+        &mut self,
+        hub: &Arc<Hub>,
+        images: Vec<PromptImage>,
+        insertion: Option<DraftInsertion>,
+        upload: Option<tuki_protocol::AttachmentShare>,
+    ) -> Result<()> {
+        let Some(upload) = upload else {
+            return self.receive_files(hub, images, None, insertion).await;
+        };
+        // A later batch supersedes the ID, but cannot make a delayed retry fresh.
+        if !next_receipt(self.outbox.last_upload.as_ref(), &upload) {
+            return Err("Check the draft before attaching these files again.".into());
+        }
+        let previous = self.outbox.last_upload.replace(upload);
+        if let Err(error) = self.receive_files(hub, images, None, insertion).await {
+            self.outbox.last_upload = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub(in crate::runtime) async fn receive_share(
         &mut self,
         hub: &Arc<Hub>,
@@ -188,11 +219,7 @@ impl Thread {
         let Some(share) = share else {
             return self.receive_files(hub, images, text, None).await;
         };
-        let last = self.outbox.last_share.as_ref();
-        if !uuid::Uuid::parse_str(&share.id).is_ok_and(|key| key.to_string() == share.id)
-            || last.is_some_and(|saved| saved.id == share.id)
-            || last.map_or(0, |saved| saved.revision).checked_add(1) != Some(share.revision)
-        {
+        if !next_receipt(self.outbox.last_share.as_ref(), &share) {
             return Err("Check the destination before sharing these files again.".into());
         }
         // Both paths save the outbox before dispatch. A later share can replace

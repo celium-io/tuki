@@ -261,3 +261,78 @@ test("denial arrives before one follow-up and a stale viewer cannot repeat it", 
     ["Permission: deny", "Received: " + denial.note],
   );
 });
+
+async function newUploadThread() {
+  const { root } = await primary.request({ type: "projects" });
+  return primary.request({
+    type: "newThread",
+    root,
+    provider: "claude",
+    draft: "Inspect the survey",
+    parentId: null,
+  });
+}
+
+test("an upload receipt survives restart and a later upload fences a stale retry", async () => {
+  const id = await newUploadThread();
+  const second = thread(await connect(id), id);
+  const upload = { id: randomUUID(), revision: 1 };
+  const attach = {
+    type: "attachImages",
+    upload,
+    images: [{ name: "rain.txt", mimeType: "text/plain", data: "YWJj" }],
+  };
+  await assert.rejects(
+    thread(primary, id).actRaw({ ...attach, insertion: { draft: "changed", at: 0 } }),
+    /draft changed/,
+  );
+  await thread(primary, id).actRaw(attach);
+  const read = async () => (await connect(id)).views[0];
+  assert.deepEqual((await read()).threads[id]!.lastUpload, upload);
+  await assert.rejects(second.actRaw(attach), /Check the draft/);
+  const later = { id: randomUUID(), revision: 2 };
+  await second.actRaw({ ...attach, upload: later });
+  await restartAfter(0);
+  const viewer = thread(await connect(id), id);
+  await assert.rejects(viewer.actRaw(attach), /Check the draft/);
+  const view = await read();
+  assert.deepEqual(view.threads[id]!.lastUpload, later);
+  assert.equal(view.outbox.images.length, 2);
+});
+
+test("interrupted uploads release reservations without cancelling another viewer's file", async (t) => {
+  const id = await newUploadThread();
+  const other = thread(await connect(id), id);
+  const first = thread(primary, id);
+  const uploadId = randomUUID();
+  const part = {
+    type: "uploadChunk",
+    uploadId,
+    name: "rain.csv",
+    size: 4,
+    offset: 0,
+    data: "YQ==",
+  } as const;
+  const root = join(profileDir(), "attachments");
+  const pending = () =>
+    readdirSync(root, { recursive: true }).filter((path) => String(path).includes(".upload-"));
+  await first.act(part);
+  await other.act(part);
+  assert.equal(pending().length, 2);
+  await first.act({ type: "cancelUpload", uploadId });
+  assert.equal(pending().length, 1);
+  await assert.rejects(first.act({ ...part, offset: 1 }), /expired/);
+  await other.act({ ...part, offset: 1 });
+  await other.client.close();
+  await t.waitFor(() => assert.equal(pending().length, 0));
+  for (let i = 0; i < 8; i++) await first.act({ ...part, uploadId: randomUUID() });
+  assert.equal(pending().length, 8);
+  await thread(await connect(id), id).act({ type: "deleteThread" });
+  await t.waitFor(() => assert.equal(pending().length, 0));
+  await assert.rejects(first.act({ ...part, offset: 1 }));
+  const neighbor = await newUploadThread();
+  const next = thread(primary, neighbor);
+  await next.act(part);
+  assert.equal(pending().length, 1);
+  await next.act({ type: "cancelUpload", uploadId });
+});

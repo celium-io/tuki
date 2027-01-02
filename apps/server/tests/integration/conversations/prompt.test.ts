@@ -41,6 +41,7 @@ test("a side chat keeps the typed question when the agent echoes the background"
     draft: "",
     command: null,
   })) as string;
+  await w.command({ type: "thread", threadId: id, action: { type: "selectThread" } });
   await w.command({
     type: "thread",
     threadId: id,
@@ -52,21 +53,27 @@ test("a side chat keeps the typed question when the agent echoes the background"
       "user: Parent context\n\nSide question:\nExplain the result",
   ]);
   async function checkQuestion(expectedIds: string[]) {
-    let echoed = "";
-    await t.waitFor(async () => {
-      const viewer = await w.otherViewer(id);
-      viewer.close();
-      const users = viewer.initial.entries.changed.filter(([, e]) => e.type === "user");
-      assert.deepEqual(
-        users.map(([, e]) => e.messageId),
-        expectedIds,
-      );
-      const user = users[0]![1];
-      assert.equal(user.type, "user");
-      assert.equal(viewer.initial.chat.status, "ready");
-      echoed = user.text;
-    });
-    assert.equal(echoed, "Explain the result", "Keep the side question separate from background");
+    // The adapter logs a request before it assigns a message ID. Wait for
+    // delivery on the sending socket before checking a fresh viewer.
+    await w.wait(
+      (chat) =>
+        w.selected() === id && chat.status === "ready" && w.users()[expectedIds.length - 1]?.[0],
+    );
+    const viewer = await w.otherViewer(id);
+    viewer.close();
+    const users = viewer.initial.entries.changed.filter(([, e]) => e.type === "user");
+    assert.deepEqual(
+      users.map(([, e]) => e.messageId),
+      expectedIds,
+    );
+    const user = users[0]![1];
+    assert.equal(user.type, "user");
+    assert.equal(viewer.initial.chat.status, "ready");
+    assert.equal(
+      user.text,
+      "Explain the result",
+      "Keep the side question separate from background",
+    );
   }
   await checkQuestion(["side-echo"]);
   // The active prompt is protected independently. Replay the first question

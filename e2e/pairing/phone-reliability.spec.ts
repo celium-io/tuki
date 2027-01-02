@@ -13,6 +13,7 @@ async function send(p: Page, text: string) {
 async function network(page: Page) {
   const state = {
     drop: false,
+    interrupt: undefined as "request" | "reply" | "chunk" | undefined,
     holdReplies: false,
     holdViews: false,
     heldDraft: "",
@@ -32,13 +33,36 @@ async function network(page: Page) {
       state.holdReplies = state.holdViews = false;
       for (const deliver of delayed.splice(0)) deliver();
     };
+    let lostReply: number | undefined;
     ws.onMessage((m) => {
       const action = JSON.parse(String(m)).command?.action?.type;
       if (action) state.actions.push(action);
+      if (action === "attachImages" && state.interrupt === "request") {
+        state.interrupt = undefined;
+        return state.close(4000);
+      }
+      if (
+        (action === "attachImages" && state.interrupt === "reply") ||
+        (action === "uploadChunk" && state.interrupt === "chunk")
+      ) {
+        lostReply = JSON.parse(String(m)).id;
+      }
       if (!state.drop) host.send(m);
     });
     host.onMessage((m) => {
       if (state.drop) return;
+      if (lostReply !== undefined) {
+        if (JSON.parse(String(m)).id === lostReply) {
+          if (state.interrupt === "chunk") {
+            lostReply = undefined;
+            state.interrupt = undefined;
+            return;
+          }
+          state.interrupt = undefined;
+          state.close(4000);
+        }
+        return;
+      }
       if (state.holdReplies) {
         const view = JSON.parse(String(m)).view;
         const draft = view?.threads?.[view.selected]?.draft;
@@ -51,6 +75,42 @@ async function network(page: Page) {
   });
   return state;
 }
+
+test("an interrupted upload retries only an unsaved batch and cancellation releases a stalled chunk", async ({
+  page,
+  workspace,
+}) => {
+  const net = await network(page);
+  const { close, desktop } = await openPhone(workspace, page);
+  try {
+    const upload = (name: string) =>
+      page
+        .locator("input[type=file]")
+        .first()
+        .setInputFiles({ name, mimeType: "text/csv", buffer: Buffer.alloc(1048577, 65) });
+    net.interrupt = "request";
+    await upload("missing.csv");
+    await expect(button(page, "Retry attachment")).toBeEnabled({ timeout: 20000 });
+    await button(page, "Retry attachment").click();
+    await expect(button(desktop, "Remove attachment, missing.csv")).toBeVisible();
+    net.interrupt = "reply";
+    await upload("saved.csv");
+    await expect(button(desktop, "Remove attachment, saved.csv")).toBeVisible();
+    await expect(page.getByText(/Already attached/)).toBeVisible({ timeout: 20000 });
+    await expect(button(page, "Retry attachment")).toHaveCount(0);
+    await button(page, "Dismiss").click();
+    expect(net.actions.filter((x) => x === "attachImages")).toHaveLength(3);
+    net.interrupt = "chunk";
+    await upload("cancel.csv");
+    await expect.poll(() => net.actions.filter((x) => x === "uploadChunk").length).toBe(7);
+    await button(page, "Cancel upload batch, cancel.csv").click();
+    await expect.poll(() => net.actions.at(-1)).toBe("cancelUpload");
+    await expect(button(page, "Cancel upload batch, cancel.csv")).toHaveCount(0);
+    await expect(desktop.locator(".attachments .draft-file")).toHaveCount(2);
+  } finally {
+    await close();
+  }
+});
 
 test("a silent socket times out and an interrupted attachment stays available", async ({
   page,

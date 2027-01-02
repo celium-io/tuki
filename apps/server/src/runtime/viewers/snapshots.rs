@@ -199,6 +199,8 @@ impl Hub {
         v: &mut Viewer,
     ) -> WorkspacePatch<Value> {
         let mut d = self.data.lock().await;
+        // A different viewer can delete a thread with open upload handles.
+        v.uploads.retain_live(&d.threads);
         let old = &v.previous.main.selected;
         if old != &v.selected {
             v.search = None;
@@ -542,6 +544,7 @@ impl Hub {
                 // Null distinguishes a first share from a host without receipts.
                 summary["lastShare"] = json!(thread.outbox.last_share);
             }
+            summary["lastUpload"] = json!(thread.outbox.last_upload);
             if thread.outbox.plan_revision != 0 {
                 summary["planRevision"] = json!(thread.outbox.plan_revision);
             }
