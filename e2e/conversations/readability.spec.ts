@@ -39,6 +39,93 @@ async function seed(page: Page, dir: string, rows: object[]) {
   await expect(page.locator(".transcript-row").first()).toBeAttached();
   return id;
 }
+const command = {
+  type: "work",
+  owner: "root",
+  kind: "tool",
+  status: "completed",
+  attachments: [],
+  cancellable: false,
+};
+
+const survey = [
+  { type: "user", text: "Check the trail report." },
+  { ...command, id: "a", title: "Read map", text: "Trail map" },
+  { ...command, id: "b", title: "Read survey", text: "Terminal stream", terminalId: "stream" },
+  {
+    ...command,
+    kind: "terminal",
+    id: "stream",
+    title: "cat survey.txt",
+    text: "River crossing",
+    status: "Exit code 0",
+  },
+  { type: "thought", text: "Check the river depth" },
+  { type: "tool", title: "Legacy lookup", status: "completed", id: "legacy" },
+  { type: "agent", text: "The water is shallow." },
+];
+
+async function findSurvey(page: Page) {
+  const search = page.getByRole("searchbox", { name: "Find in thread" });
+  await search.fill("river");
+  await expect(page.locator(".thread-find output")).toHaveText("1 of 2");
+  await expect(page.locator(".tool[open]").getByText(/River crossing/)).toBeInViewport();
+  await expect
+    .poll(() => page.evaluate(() => [...(CSS.highlights.get("thread-match") ?? [])][0]?.toString()))
+    .toBe("River");
+  await expect(page.locator(".tool-row")).toHaveCount(2);
+  await expect(search).toBeFocused();
+  await search.press("Enter");
+  await expect(page.getByText("Check the river depth")).toBeInViewport();
+  await expect(search).toBeFocused();
+  await search.press("Shift+Enter");
+  await expect(page.locator(".tool[open]").getByText(/River crossing/)).toBeInViewport();
+  await search.fill("Terminal stream");
+  await expect(page.locator(".thread-find output")).toHaveText("No matches");
+  await search.fill("Legacy lookup");
+  await expect(page.locator(".matched-detail")).toHaveText("Legacy lookup");
+  await search.press("Escape");
+  await expect(search).toBeHidden();
+}
+
+test("Find temporarily opens grouped terminal output and reasoning without moving focus", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  await seed(page, workspace.dir, survey);
+  await expect(button(page, "Ran 2 commands")).toBeVisible();
+  await page.keyboard.press("Control+f");
+  await findSurvey(page);
+  await expect(button(page, "Ran 2 commands")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeFocused();
+});
+
+test.describe("paired Find", () => {
+  test.use({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 320, height: 720 } });
+  test("Find reveals a grouped result before the first phone page", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      await seed(desktop, workspace.dir, [
+        ...survey,
+        ...Array.from({ length: 110 }, (_, i) => ({ type: "agent", text: "Observation " + i })),
+      ]);
+      await button(phone, "Threads").tap();
+      await phone.getByRole("button", { name: /Wetland survey/ }).tap();
+      await expect(phone.getByText("Observation 109")).toBeInViewport();
+      await button(phone, "Thread options").tap();
+      await button(phone, "Find in thread").tap();
+      await findSurvey(phone);
+      await expect(phone.getByText("Observation 109")).toBeInViewport();
+    } finally {
+      await close();
+    }
+  });
+});
+
 test("a cancelled last command stays in its group after reload", async ({ workspace }) => {
   const page = await workspace.open(peer);
   const work = {

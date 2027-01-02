@@ -21,7 +21,7 @@ function offsets(text: string, lower: string, start: number, needle: string, loc
 
 // A virtual row can be taller than the viewport. Locate rendered text
 // after Markdown mounts, including matches split across syntax spans.
-export type SearchHit = { text: string; occurrence: number; source?: boolean };
+export type SearchHit = { text: string; occurrence: number; source?: boolean; detail?: string };
 function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: { node: Text; start: number }[] = [];

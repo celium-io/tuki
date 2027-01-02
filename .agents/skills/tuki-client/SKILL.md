@@ -334,6 +334,8 @@ A queued prompt can start in the same patch that finishes the previous reply. Re
 
 ## Keep React updates local
 
+Find can match the terminal half of a command whose tool owns the visible row. In the [reading journey](../../../e2e/conversations/readability.spec.ts), start outside the first phone page, visit the output and reasoning in both directions, and close Find. Check the marked text, keyboard focus and original expansion separately. A correct match count can still leave the result unmounted.
+
 An agent can append to the same reply after a tool starts. Use the server's `streamingFrom` position, including when the prompt is outside the phone's page or work resumes without a prompt. In the [streaming journey](../../../e2e/conversations/streaming.spec.ts), hold the last chunk across a tool call and reload, then check the final text once. Use **Tokens** for tests that need to see an unfinished code block.
 
 When changing **Thread options**, run all [phone stories](../../../libs/client/src/phone/PhoneView.stories.tsx) on Windows and macOS. Checking only the menu and watch stories missed the same menu in **Speaking**. Verify that the explanation wraps at 320 pixels and **Stop reading** stays available alongside the selected streaming mode.
