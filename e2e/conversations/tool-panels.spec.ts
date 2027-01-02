@@ -4,6 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { peer } from "@tuki/testing/paths";
 import { runShellCommand } from "../fixtures/desktop.ts";
+import { resizeWorkspaceWindow } from "../fixtures/desktop-window.ts";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 for (const client of ["web", "Electron"]) {
@@ -230,7 +231,7 @@ test("a long active title fits between neighboring tabs and desktop window contr
   const tab = page.getByRole("tab", { name: /Compare the garden/, selected: true });
   await expect(tab).toBeVisible();
   for (const width of [1100, 1010, 760]) {
-    await page.setViewportSize({ width, height: 710 });
+    await resizeWorkspaceWindow(workspace.application, page, width, 710);
     await expect
       .poll(() =>
         tab.evaluate((el) => {

@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { peer } from "@tuki/testing/paths";
+import { resizeWorkspaceWindow } from "../fixtures/desktop-window.ts";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 async function previewFile(page: import("@playwright/test").Page) {
@@ -69,7 +70,11 @@ for (const client of ["desktop", "web"]) {
         client === "web" ? { TUKI_BROWSER_HOST: "headless" } : {},
       );
       const p = client === "web" ? page : desktop;
-      await p.setViewportSize({ width: 1280, height: 800 });
+      const resize = (width: number) =>
+        p === desktop
+          ? resizeWorkspaceWindow(workspace.application, p, width, 800)
+          : page.setViewportSize({ width, height: 800 });
+      await resize(1280);
       const click = (name: string) => p.getByRole("button", { name, exact: true }).click();
       await click("Files");
       await p.getByTitle(file, { exact: true }).click();
@@ -92,10 +97,10 @@ for (const client of ["desktop", "web"]) {
       await click("Save before");
       await expect(p.getByRole("button", { name: "Compare with current" })).toBeEnabled();
       for (const width of [1280, 1024]) {
-        await p.setViewportSize({ width, height: 800 });
+        await resize(width);
         await expect
           .poll(() =>
-            p.locator(".panel-tab[data-page][aria-selected=true]").evaluate((el) => {
+            active.evaluate((el) => {
               const tab = el.getBoundingClientRect(),
                 strip = el.closest(".panel-tabs")!.getBoundingClientRect();
               return tab.left >= strip.left - 1 && tab.right <= strip.right + 1;
