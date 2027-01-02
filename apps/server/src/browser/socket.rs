@@ -6,13 +6,19 @@ use tuki_protocol::{BrowserCommand, BrowserEvent, BrowserRequest};
 
 use super::{Browser, KeyInput, MouseInput};
 
+#[derive(Default)]
+struct ViewerWatch {
+    tab: Option<String>,
+    snapshot: tokio::task::JoinSet<()>,
+}
+
 /// Serves one viewer: shared tab state, commands, and frames of the tab it watches.
 pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
     let mut changes = browser.changes();
     let mut frames = browser.frames();
     let viewer_id = browser.tabs().allocate_viewer();
     let (replies, mut finished) = mpsc::channel::<BrowserEvent>(32);
-    let mut watching: Option<String> = None;
+    let mut watching = ViewerWatch::default();
     let state = BrowserEvent::State {
         state: changes.borrow_and_update().clone(),
     };
@@ -28,7 +34,7 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
                 Err(_) => break,
             },
             frame = frames.recv() => match frame {
-                Ok(frame) if watching.as_deref() == Some(&*frame.id) => {
+                Ok(frame) if watching.tab.as_deref() == Some(&*frame.id) => {
                     Some(frame.message)
                 }
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => None,
@@ -60,7 +66,7 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
     }
     finished.close();
     browser.disconnect_viewer(&replies);
-    if let Some(id) = watching {
+    if let Some(id) = watching.tab {
         browser.watch(&id, -1);
     }
 }
@@ -68,7 +74,7 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
 async fn handle(
     browser: &Browser,
     BrowserRequest { id, command }: BrowserRequest,
-    watching: &mut Option<String>,
+    watching: &mut ViewerWatch,
     replies: &super::documents::Viewer,
     viewer_id: u64,
     slot: mpsc::OwnedPermit<BrowserEvent>,
@@ -94,7 +100,7 @@ async fn handle(
             id,
             action: super::KeyAction::Down,
             ..
-        } if watching.as_ref() == Some(id) => browser.bind_viewer(id, replies.clone(), true),
+        } if watching.tab.as_ref() == Some(id) => browser.bind_viewer(id, replies.clone(), true),
         _ => {}
     }
     match command {
@@ -145,32 +151,31 @@ async fn handle(
             }
         }
         Watch { id: tab } => {
-            if *watching != tab {
-                if let Some(old) = watching.take() {
+            // A watch acknowledges the subscription, not the first paint. Keep just
+            // one capture per viewer, including when a still page needs a refresh.
+            watching.snapshot.shutdown().await;
+            if watching.tab != tab {
+                if let Some(old) = watching.tab.take() {
                     browser.watch(&old, -1);
                 }
                 if let Some(tab) = &tab {
                     browser.watch(tab, 1);
                 }
-                *watching = tab;
+                watching.tab = tab;
             }
-            // Chromium only streams repaints. Repeated watches refresh still pages too.
-            if let Some(tab) = watching.clone() {
-                let browser = browser.clone();
-                tokio::spawn(async move {
-                    browser.first_frame(tab).await;
-                    done(slot, Ok(None));
-                });
-            } else {
-                done(slot, Ok(None));
+            if let Some(tab) = &watching.tab {
+                watching
+                    .snapshot
+                    .spawn(browser.clone().first_frame(tab.clone()));
             }
+            done(slot, Ok(None));
         }
         Mouse { id: ref tab, .. }
         | Key { id: ref tab, .. }
         | InsertText { id: ref tab, .. }
         | Selection { id: ref tab }
         | Choose { id: ref tab, .. }
-            if watching.as_ref() != Some(tab) =>
+            if watching.tab.as_ref() != Some(tab) =>
         {
             done(slot, Err("The page is no longer visible.".into()))
         }
@@ -425,22 +430,31 @@ mod tests {
     use std::pin::pin;
 
     #[tokio::test]
-    async fn a_slow_viewer_holds_one_slot_per_command_until_delivery() {
+    async fn watch_replies_are_ready_before_capture_and_hold_a_slot_until_delivery() {
         let browser = Browser::new(tuki_protocol::BrowserHost::Desktop);
         let (viewer, mut replies) = mpsc::channel(1);
-        let request = BrowserRequest {
-            id: 7,
-            command: BrowserCommand::Watch {
-                id: Some("missing".into()),
-            },
-        };
-        let slot = viewer.clone().try_reserve_owned().unwrap();
-        handle(&browser, request, &mut None, &viewer, 1, slot).await;
-        assert!(viewer.try_reserve().is_err());
-        assert!(matches!(
-            replies.recv().await,
-            Some(BrowserEvent::Reply { id: 7, .. })
-        ));
+        let mut watching = ViewerWatch::default();
+        for (id, tab) in [
+            (1, Some("first")),
+            (2, Some("first")),
+            (3, Some("next")),
+            (4, None),
+        ] {
+            let request = BrowserRequest {
+                id,
+                command: BrowserCommand::Watch {
+                    id: tab.map(str::to_owned),
+                },
+            };
+            let slot = viewer.clone().try_reserve_owned().unwrap();
+            handle(&browser, request, &mut watching, &viewer, 1, slot).await;
+            assert!(viewer.try_reserve().is_err());
+            assert!(matches!(
+                replies.try_recv(),
+                Ok(BrowserEvent::Reply { id: reply, error: None, .. }) if reply == id
+            ));
+            assert_eq!(watching.snapshot.len(), usize::from(tab.is_some()));
+        }
         assert!(viewer.try_reserve().is_ok());
         replies.close();
         assert!(viewer.try_reserve().is_err());
@@ -530,7 +544,7 @@ mod tests {
 
         // Nothing answers the resize until the site does.
         let (other, mut replies) = mpsc::channel(32);
-        let mut watching = None;
+        let mut watching = ViewerWatch::default();
         let resize = || BrowserRequest {
             id: 7,
             command: BrowserCommand::Viewport {
