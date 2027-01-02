@@ -100,8 +100,11 @@ test("custom snooze keeps the reviewed thread through a delayed rename and title
     await button(page, "Snooze").click();
     await expect(dialog).toBeHidden();
     expect(attempts).toEqual([attempts[0], attempts[0]]);
+    await button(phone, "Snoozed").tap();
     await expect(plum.locator("time")).toHaveAttribute("datetime", year + "-04-04T15:00:00.000Z");
     await expect(plum.locator("time")).toHaveText(/Apr 5, 12:00 AM/);
+    await button(phone, "Snoozed").tap();
+    await expect(orchid).toBeVisible();
     await expect(orchid.locator("time[title]")).toHaveCount(0);
     await page.reload();
     await button(page, "Snoozed").click();
@@ -262,6 +265,7 @@ test("a project snooze keeps individual wake choices and exposes only the approv
     await expect(snoozed.getByText("Review route")).toBeVisible();
     await expect(snoozed.getByText("Until I wake it", { exact: true })).toHaveCount(2);
     await button(phone, "Threads").click();
+    await button(phone, "Snoozed").tap();
     await expect(phone.getByText(/Project snoozed/)).toBeVisible();
     await expect(button(phone, "Wake now")).toHaveCount(0);
     await snoozed.locator(".project").hover();

@@ -77,6 +77,7 @@ import { ProjectResources } from "../projects/ProjectResources";
 import type { Page } from "./Navigation";
 import { ProjectSnoozeDialog, type ProjectTarget, type Selection } from "./ThreadDialog";
 import { snoozeOptions } from "./snooze";
+import { ThreadViews } from "./ThreadViews";
 import { useHost } from "../host/host";
 import { preserveNewFocus } from "./focusPrompt";
 import { DeviceNotifications } from "../preferences/DeviceNotifications";
@@ -243,6 +244,25 @@ const ThreadItem = memo(function ThreadItem({
           </Menu.Content>
         </Menu.Portal>
       </Menu.Root>
+      {!side &&
+        !disconnected &&
+        !t.archived &&
+        !t.organization &&
+        !t.transient &&
+        !working &&
+        !waiting && (
+          <button
+            className="icon thread-settle"
+            title="Settle"
+            aria-label={"Settle " + name}
+            onClick={() => {
+              const live = host.chats.getState().threads[t.id];
+              if (live) onEdit({ type: "settle", thread: live });
+            }}
+          >
+            <CheckCircle />
+          </button>
+        )}
     </div>
   );
 });
@@ -832,11 +852,29 @@ export const Sidebar = memo(function Sidebar({
     if (folded.includes(revealKey)) setFolded(folded.filter((key) => key !== revealKey));
     if (ownerSection !== "active") setExpanded(ownerSection);
   }, [current, owner, ownerSection, revealKey, folded, setFolded]);
-  const sections = [
-    ["snoozed", "Snoozed", CalendarClock],
-    ["settled", "Settled", CheckCircle],
-    ["archived", "Archived", Archive],
-  ] as const;
+  const snoozed = Array.from(groups).reduce(
+    (n, [id, { items }]) =>
+      n + (asleep(id) ? 1 : items.filter((t) => section(t) === "snoozed").length),
+    0,
+  );
+  const settled = list.filter((t) => section(t) === "settled").length;
+  const archived = list.filter((t) => t.archived).length;
+  const toggle = (key: string) => setExpanded(expanded === key ? undefined : key);
+  const archiveButton = (
+    <button
+      className="archive-toggle archive-button"
+      title="Archived"
+      aria-description={String(archived)}
+      aria-label="Archived"
+      aria-expanded={expanded === "archived"}
+      onClick={() => toggle("archived")}
+    >
+      <Archive aria-hidden="true" />
+      {archived > 0 && <span aria-hidden="true" data-count={archived} />}
+    </button>
+  );
+  if ((expanded === "snoozed" && !snoozed) || (expanded === "settled" && !settled))
+    setExpanded(undefined);
   function projectList(group: string, label: string) {
     const grouped = group !== "active";
     return (
@@ -1129,33 +1167,22 @@ export const Sidebar = memo(function Sidebar({
       </div>
       {projectList("active", "Projects")}
       <div className="archive-section">
-        {emptyArchive && expanded === "archived" && projectList("archived", "Archived")}
-        {sections.map(([group, label, Icon]) => {
-          const count =
-            group === "snoozed"
-              ? Array.from(groups).reduce(
-                  (n, [id, { items }]) =>
-                    n + (asleep(id) ? 1 : items.filter((t) => section(t) === "snoozed").length),
-                  0,
-                )
-              : list.filter((t) => section(t) === group).length;
-          if (!count) return null;
-          return (
-            <div key={group}>
-              <button
-                className="archive-toggle"
-                aria-expanded={expanded === group}
-                onClick={() => setExpanded(expanded === group ? undefined : group)}
-              >
-                <Icon />
-                {label}
-                <span aria-hidden="true">{count}</span>
-                <ChevronDown />
-              </button>
-              <DisclosureBody open={expanded === group}>{projectList(group, label)}</DisclosureBody>
-            </div>
-          );
-        })}
+        {(
+          [
+            ["snoozed", "Snoozed", snoozed],
+            ["settled", "Settled", settled],
+            ["archived", "Archived", archived],
+          ] as const
+        ).map(([key, label, count]) =>
+          count > 0 || expanded === key ? (
+            <DisclosureBody key={key} open={expanded === key}>
+              {projectList(key, label)}
+            </DisclosureBody>
+          ) : null,
+        )}
+        <ThreadViews snoozed={snoozed} settled={settled} selected={expanded} toggle={toggle}>
+          {archived || snoozed || settled ? archiveButton : null}
+        </ThreadViews>
       </div>
       <div className="sidebar-foot">
         {host.platform.capabilities.manageHost && (
@@ -1178,7 +1205,7 @@ export const Sidebar = memo(function Sidebar({
             )}
           </button>
         )}
-        {emptyArchive && (
+        {emptyArchive && !snoozed && !settled && (
           <button
             className="icon archive-empty"
             aria-label="Archived"

@@ -77,7 +77,7 @@ import { useAttentionCount } from "./AttentionList";
 import { nextWaiting } from "../model/attention";
 import { Palette } from "./Palette";
 import { SessionDialogs } from "./SessionDialogs";
-import { ThreadDialog, type Selection } from "./ThreadDialog";
+import { ThreadUndo, ThreadDialog, type Selection } from "./ThreadDialog";
 import { IconButton } from "./IconButton";
 import {
   type Side,
@@ -298,25 +298,6 @@ function DisconnectWorkspace({
 }
 
 type ShellPanel = { workspace: string; action?: ActionTab; close: () => void };
-
-function ThreadUndo() {
-  const undo = useChats((s) => s.threadUndo);
-  const { finishUndo } = useChatActions();
-  if (!undo) return null;
-  return (
-    <div className="thread-undo row">
-      <span role="status">
-        {undo.message} · <bdi>{undo.title}</bdi>
-      </span>
-      <button className="text-action" onClick={() => void finishUndo(true)}>
-        Undo
-      </button>
-      <button className="icon" aria-label="Dismiss undo" onClick={() => void finishUndo(false)}>
-        <X />
-      </button>
-    </div>
-  );
-}
 
 function ConnectedWorkspace({
   terminalHost,
@@ -1256,7 +1237,19 @@ function ConnectedWorkspace({
       {remoteThread && remoteThread === selected && canDispatch && (
         <RemoteThread thread={thread} close={() => setRemoteThread(undefined)} />
       )}
-      {selection && <ThreadDialog selection={selection} close={() => setSelection(undefined)} />}
+      {selection && (
+        <ThreadDialog
+          key={selection.thread.id}
+          selection={selection}
+          close={() =>
+            setSelection((current) =>
+              current?.thread.id === selection.thread.id && current.type === selection.type
+                ? undefined
+                : current,
+            )
+          }
+        />
+      )}
       {projectDialog === "open" ? (
         <FolderDialog
           title="Open project"

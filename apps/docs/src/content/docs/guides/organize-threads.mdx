@@ -11,7 +11,7 @@ A dot in the sidebar marks an unread thread. The shield marks a request that nee
 
 Choose **Mark as unread** in the thread menu to leave a reminder on all devices. On a phone, open **Thread options**. Choose **Mark as read** or open the thread again to clear the dot. **Mark all as read** beside **Projects** or in **Threads** on a phone clears current reminders on this host. Pending requests still need an answer.
 
-<GuideShot src="/images/phone-unread.png" width={780} height={778} alt="The Mark all as read icon appears above two open requests in Threads." />
+<GuideShot src="/images/phone-unread.png" width={780} height={788} alt="The Mark all as read icon appears above two open requests in Threads." />
 
 Press **Ctrl+Shift+.** to cycle through threads that need an answer on this host, including side chats. You can also use **Ctrl+K → Next waiting thread**. If you already assigned those keys to another action, [choose a shortcut](/reference/shortcuts#change-a-shortcut) for **Next waiting thread**.
 
@@ -31,7 +31,13 @@ Check the time zone offset. If clocks skip that minute, pick another. Repeated t
 
 Agents keep working. Tuki quiets routine completion alerts. Requests and failures still appear. A project snooze covers new threads too.
 
-Open **Snoozed** and choose **Wake now** to return early. Waking a project preserves each thread’s own snooze. Timed returns show **Woke**. A paired phone shows the schedule. Change it on the host.
+Choose **Snoozed** at the bottom of the thread list, then **Wake now** to return early. Waking a project preserves each thread’s own snooze. Timed returns show **Woke**. A paired phone shows the schedule. Change it on the host.
+
+## On a paired phone
+
+Swipe right to settle a finished thread. A short swipe cancels. If Tuki asks for a review, check the details on your computer.
+
+Tap **Settled** or **Snoozed** below the thread list. Empty views stay hidden. Tap again to return. To bring back a settled thread, open it and choose **Thread options → Reopen**.
 
 ## Undo a change
 
@@ -43,7 +49,7 @@ Archiving ends [GitHub agent follow-up](/guides/github). After Undo, choose **Le
 
 ## Settle automatically
 
-Both rules start off. In **Settings → Threads**, choose an idle period (initially 14 days), settling after a linked pull request merges or closes, or both. Either rule can settle a thread. Expand **Settled** to see the reason.
+Both rules start off. In **Settings → Threads**, choose an idle period (initially 14 days), settling after a linked pull request merges or closes, or both. Either rule can settle a thread. Open **Settled** at the bottom to see the reason. Choose **Reopen** from a thread’s menu to bring it back.
 
 The host checks on startup and every five minutes. Drafts, queued messages, running jobs, unfinished tasks, pending requests, open pull requests and unverified or unfinished Git work keep threads active. Pinned and snoozed threads are skipped. A pull request in another tracked checkout needs manual review unless Tuki checked that checkout too.
 

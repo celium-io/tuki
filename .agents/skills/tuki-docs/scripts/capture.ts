@@ -293,7 +293,7 @@ const fixtures: Record<string, Fixture> = {
   },
   "phone-unread": {
     story: "workspace-phone--thread-attention",
-    crop: ".phone-list",
+    crop: ".phone",
     width: 390,
     height: 740,
     hasTouch: true,
@@ -302,7 +302,7 @@ const fixtures: Record<string, Fixture> = {
   "settle-review": {
     story: "workspace-client--thread-menu",
     prepare: async (page) => {
-      await page.getByRole("menuitem", { name: "Settle" }).click();
+      await page.getByRole("menuitem", { name: "Settle", exact: true }).click();
       await page.getByRole("button", { name: "Settle anyway" }).waitFor();
     },
     crop: "[role=dialog]",
@@ -856,6 +856,10 @@ const fixtures: Record<string, Fixture> = {
         phone.parentElement!.style.width = "100%";
       });
       await page.locator('.phone[data-split="true"]').waitFor();
+      await page
+        .locator(".phone strong")
+        .filter({ hasText: /^river trail$/ })
+        .waitFor();
     },
     hasTouch: true,
     margin: 0,

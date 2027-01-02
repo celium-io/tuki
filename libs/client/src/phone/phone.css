@@ -10,7 +10,7 @@
   grid-template-columns: clamp(288px, 32%, 352px) minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
 }
-.phone[data-split="true"] > .phone-list {
+.phone[data-split="true"] > .phone-directory {
   grid-area: 1 / 1 / -1 / 2;
   border-inline-end: 1px solid var(--line);
 }
@@ -294,4 +294,69 @@
   width: 9px;
   height: 9px;
   flex-shrink: 0;
+}
+
+.phone-directory {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.phone-directory .phone-list {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 10px;
+}
+.phone-directory .thread-views {
+  border-top: 1px solid var(--line);
+}
+.phone-directory .thread-views .archive-toggle {
+  min-height: var(--touch);
+  flex: 1;
+  font-size: 13px;
+  gap: 6px;
+}
+.phone-directory .thread-views .archive-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+.phone-directory .phone-threads button {
+  min-height: var(--touch);
+  padding-block: 3px;
+}
+.phone .thread-undo button {
+  min-height: var(--touch);
+}
+.swipe-settle {
+  position: relative;
+  overflow: clip;
+  touch-action: pan-y pinch-zoom;
+  min-width: 0;
+  flex: 1;
+}
+.swipe-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--surface);
+}
+.swipe-settle[data-ready="true"] .swipe-label {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--lime) 30%, var(--surface));
+}
+.swipe-settle > button {
+  position: relative;
+  background: var(--bg);
+  transform: translateX(var(--swipe, 0px));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .swipe-settle:not([data-dragging]) > button {
+    transition: transform 160ms ease-out;
+  }
 }
