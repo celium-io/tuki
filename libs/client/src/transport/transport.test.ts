@@ -435,6 +435,16 @@ test("streaming text reuses command groups until the transcript structure change
   assert.equal(pair(linked, { ...terminal, owner: "worker" })?.size, 0);
   assert.equal(pair(terminal, linked)?.get(0), 1);
   assert.equal(pair(terminal, call)?.size, 0);
+  pair(tool(10), { ...call, status: "cancelled" });
+  assert.equal(current().commandGroups?.size, 0);
+  const selectOwner = (sessionId: string) =>
+    socket.receive({ view: { selected, threads: { [selected]: { id: selected, sessionId } } } });
+  selectOwner("root");
+  assert.equal(current().commandGroups?.get(0)?.label, "Ran 2 commands · 1 cancelled");
+  pair(tool(10), { ...call, status: "failed" });
+  assert.equal(current().commandGroups?.get(0)?.label, "Ran 2 commands · 1 failed");
+  selectOwner("other");
+  assert.equal(current().commandGroups?.size, 0);
   socket.receive({
     view: {
       selected,
