@@ -328,6 +328,20 @@ pub(crate) fn definitions() -> impl Iterator<Item = Value> {
     TOOLS.iter().map(|tool| tool.definition.clone())
 }
 
+// Presentation only. A draft can be proposed without access, and a delegated
+// agent may report its own work. Neither should prompt for a broader grant.
+pub(crate) fn requires_workspace_tools(name: &str, input: Option<&Value>) -> bool {
+    let Some(name) = name.strip_prefix("mcp__tuki__") else {
+        return false;
+    };
+    if name == "delegate_task" {
+        return input.is_some_and(|args| args["start"] == true);
+    }
+    TOOLS
+        .iter()
+        .any(|tool| !matches!(tool.group, Group::Work) && tool.definition["name"] == name)
+}
+
 impl Session {
     // Draft proposals do not require a workspace-tools grant. A scratch chat
     // cannot accept a proposal because it has no project for the checkout.
@@ -417,6 +431,22 @@ impl Session {
                 revision: access.revision.clone(),
                 wake_epoch: thread.wake_epoch,
             };
+            if caller.active_turn(thread)
+                && caller.current_grant(thread).is_some_and(|g| !g.enabled)
+                && !(matches!(tool.group, Group::Work) && thread.has_active_task())
+            {
+                const BLOCKED: &str = "Tuki blocked this request because Workspace tools were off for this thread. Approval alone doesn’t enable them. Check Thread details → Workspace tools.";
+                let thread = d.thread(&self.id)?;
+                if !thread
+                    .entries
+                    .last()
+                    .is_some_and(|e| e.fields["type"] == "notice" && e.fields["text"] == BLOCKED)
+                {
+                    thread.notice(BLOCKED);
+                    hub.notify();
+                }
+                return Err(BLOCKED.into());
+            }
             if matches!(tool.group, Group::Work) {
                 let writing = args["action"] != "list";
                 let result = caller.project_work(&hub.store, &mut d, args).await?;
@@ -458,6 +488,35 @@ mod tests {
     use super::*;
     use crate::storage::Store;
     use tokio::sync::mpsc;
+
+    #[test]
+    fn only_recognized_workspace_operations_get_a_grant_hint() {
+        for name in ["delegate_tasks", "task_status", "tuki_settings_read"] {
+            assert!(requires_workspace_tools(
+                &format!("mcp__tuki__{name}"),
+                None
+            ));
+        }
+        let single = "mcp__tuki__delegate_task";
+        assert!(requires_workspace_tools(
+            single,
+            Some(&json!({"start":true}))
+        ));
+        assert!(!requires_workspace_tools(
+            single,
+            Some(&json!({"start":false}))
+        ));
+        for name in [
+            single,
+            "mcp__tuki__html_preview",
+            "mcp__tuki__tuki_tasks",
+            "mcp__other__delegate_tasks",
+            "mcp__tuki__unknown",
+            "delegate_tasks",
+        ] {
+            assert!(!requires_workspace_tools(name, None));
+        }
+    }
 
     fn config(options: Value) -> Value {
         json!({"type":"config","options":options})

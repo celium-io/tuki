@@ -36,7 +36,7 @@ const actions = new Map([
 // Only summarize the host's explicit tool presentation. A command, truncated
 // request, or ordinary JSON from another source must keep its original view.
 export function toolDetail(request: Request) {
-  if (request.presentation !== "tool") return;
+  if (request.presentation !== "tool" && request.presentation !== "workspaceTool") return;
   try {
     const { description, subject } = JSON.parse(
       request.detail,
@@ -50,14 +50,17 @@ export function toolDetail(request: Request) {
         return value;
       },
     );
-    const { name, rawInput, title: callTitle } = subject.toolCall;
+    const { name, rawInput, title: callTitle, kind } = subject.toolCall;
+    const missing =
+      rawInput == null &&
+      kind === "execute" &&
+      typeof description === "string" &&
+      !!description.trim();
     if (
       subject.type !== "tool_call" ||
-      typeof name !== "string" ||
+      (name == null ? !missing : typeof name !== "string" || !name.trim()) ||
       (callTitle != null && typeof callTitle !== "string") ||
-      !rawInput ||
-      typeof rawInput !== "object" ||
-      Array.isArray(rawInput) ||
+      (!missing && (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput))) ||
       (description != null && typeof description !== "string")
     )
       return;
@@ -66,8 +69,9 @@ export function toolDetail(request: Request) {
       title: title ?? request.title,
       callTitle: callTitle !== request.title && callTitle !== title ? callTitle : undefined,
       name,
+      missing,
       description,
-      fields: Object.entries(rawInput).map(([key, value]) => ({
+      fields: Object.entries(rawInput ?? {}).map(([key, value]) => ({
         key,
         text: typeof value === "string" && value.trim() ? value : JSON.stringify(value, null, 2),
         source:

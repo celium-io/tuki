@@ -7,6 +7,50 @@ const sessionId = "display";
 const update = (update: object) =>
   send({ method: "session/update", params: { sessionId, update } });
 const command = "echo Hello";
+const delegation = process.env.TUKI_TEST_DELEGATION === "1";
+function mcp(id: string, method: string, params: object = {}) {
+  send({
+    method: "mcp/message",
+    id,
+    params: {
+      serverId: "tuki",
+      requestId: id,
+      method,
+      params: {
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+        ...params,
+      },
+    },
+  });
+}
+const tasks = [{ title: "Review levels", task: "Check the first wave." }];
+function requestTask(partial: boolean) {
+  const toolCallId = partial ? "partial" : "named";
+  send({
+    method: "session/request_permission",
+    id: toolCallId,
+    params: {
+      sessionId,
+      title: "Run MCP tool?",
+      description: 'Allow the tuki MCP server to run tool "delegate_tasks"?',
+      subject: {
+        type: "tool_call",
+        toolCall: {
+          toolCallId,
+          kind: "execute",
+          ...(!partial && { name: "mcp__tuki__delegate_tasks", rawInput: { tasks } }),
+        },
+      },
+      options: [
+        { kind: "allow_once", optionId: "once", name: "Allow once" },
+        { kind: "reject_once", optionId: "no", name: "Deny" },
+      ],
+    },
+  });
+}
 function reviewTools(cwd: string) {
   const path = join(cwd, "src", "guide.md");
   const quoted = JSON.stringify(path);
@@ -112,16 +156,35 @@ for await (const line of createInterface({ input: process.stdin })) {
       result: {
         protocolVersion: 2,
         info: { name: "display", version: "1" },
-        capabilities: { session: { prompt: {} } },
+        capabilities: { session: { prompt: {}, ...(delegation && { mcp: { acp: {} } }) } },
       },
     });
   else if (method === "session/new") {
     tools = reviewTools(params.cwd);
     send({ id, result: { sessionId } });
+    if (delegation) mcp("discover", "tools/list");
+  } else if (id === "discover") {
+    assert.ok(result.result.tools.some((tool: { name: string }) => tool.name === "delegate_tasks"));
   } else if (method === "session/prompt") {
     assert.ok(tools, "Expected session/new before a prompt");
     send({ id, result: { messageId: "first" } });
-    ask(tools);
+    if (delegation) requestTask(true);
+    else ask(tools);
+  } else if (id === "partial") {
+    assert.deepEqual(result.outcome, { outcome: "selected", optionId: "once" });
+    mcp("launch", "tools/call", { name: "delegate_tasks", arguments: { tasks } });
+  } else if (id === "launch") {
+    assert.equal(result.result.isError, true);
+    assert.match(result.result.content[0].text, /workspace tools/i);
+    requestTask(false);
+  } else if (id === "named") {
+    assert.deepEqual(result.outcome, { outcome: "selected", optionId: "no" });
+    update({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "decision",
+      content: { type: "text", text: "Helper request declined." },
+    });
+    update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
   } else if (!method) {
     assert.ok(tools, "Expected session/new before an approval reply");
     assert.equal(id, tools[index]!.toolCallId);

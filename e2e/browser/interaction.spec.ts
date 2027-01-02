@@ -347,7 +347,75 @@ for (const kind of [
   });
 }
 
+// Deliver the real open reply but hold browser snapshots until the test releases them.
+async function openBeforeList(page: Page) {
+  const pending = await page.evaluateHandle(() => {
+    const { send } = WebSocket.prototype;
+    const reply = Promise.withResolvers<void>();
+    const states: MessageEvent[] = [];
+    let release: () => void;
+    WebSocket.prototype.send = function (data) {
+      const request =
+        this.url.includes("/browser?") && typeof data === "string" && JSON.parse(data);
+      if (request.command?.type === "open") {
+        WebSocket.prototype.send = send;
+        const receive = this.onmessage!;
+        this.onmessage = (event) => {
+          const message = typeof event.data === "string" && JSON.parse(event.data);
+          if (message.type === "state") {
+            states.push(event);
+            return;
+          }
+          receive.call(this, event);
+          if (message.type === "reply" && message.id === request.id) reply.resolve();
+        };
+        release = () => {
+          this.onmessage = receive;
+          for (const event of states) receive.call(this, event);
+        };
+      }
+      send.call(this, data);
+    };
+    return { ready: reply.promise, release: () => release() };
+  });
+  await page.keyboard.press("Control+t");
+  await pending.evaluate((p) => p.ready);
+  return () => pending.evaluate((p) => p.release());
+}
+
 for (const viewer of ["desktop", "web"]) {
+  test(
+    viewer + " keeps zoom controls and respects a chat switch while a page is pending",
+    async ({ workspace, page, site }) => {
+      const desktop = await workspace.open(peer);
+      const p = viewer === "desktop" ? desktop : page;
+      await button(p, "Side chats").click();
+      await p.getByRole("menuitem", { name: "New side chat" }).click();
+      const chat = p.getByRole("tab", { name: /Side chat/ });
+      await expect(chat).toHaveAttribute("aria-selected", "true");
+      await visit(p, site.url);
+      await button(p, "Page zoom").click();
+      const garden = p.getByRole("tab", { name: "Garden", exact: true });
+      const reset = p.getByTitle("Reset zoom");
+      await expect(reset).toBeVisible();
+      const show = await openBeforeList(p);
+      await expect(garden).toHaveAttribute("aria-selected", "true");
+      await expect(reset).toBeVisible();
+      await show();
+      await expect(p.getByLabel("Browser address")).toBeFocused();
+      await expect(p.getByRole("tab", { name: "New page" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await garden.click();
+      await expect(reset).toBeVisible();
+      const finish = await openBeforeList(p);
+      await chat.click();
+      await finish();
+      await expect(p.getByRole("tab", { name: "New page" })).toHaveCount(2);
+      await expect(chat).toHaveAttribute("aria-selected", "true");
+    },
+  );
   test(
     viewer +
       " mixes pages with side chats, moves a live page and closes a background page without taking focus",

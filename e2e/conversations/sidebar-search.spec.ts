@@ -4,6 +4,103 @@ import { test } from "../fixtures/scripted-workspace.ts";
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 700 } });
 
+test("sidebar shortcuts match project icons and only the toggle shows a faster hint", async ({
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  const shortcuts = desktop.getByRole("group", { name: "Workspace shortcuts" });
+  const buttons = shortcuts.getByRole("button");
+  const project = desktop.getByRole("button", { name: "Open project", exact: true });
+  for (const button of [project, buttons.first(), buttons.last()]) {
+    await expect(button.locator("svg")).toHaveCSS("width", "16px");
+    await expect(button.locator("svg")).toHaveCSS("height", "16px");
+  }
+  for (const button of [buttons.first(), buttons.last()]) {
+    await expect(button).toHaveCSS("width", "32px");
+    await expect(button).toHaveCSS("height", "34px");
+  }
+
+  const toggle = desktop.getByRole("button", { name: "Toggle sidebar" });
+  const hint = desktop.getByRole("tooltip");
+  await desktop.emulateMedia({ reducedMotion: "no-preference" });
+  await desktop.clock.install();
+  await desktop.clock.pauseAt(new Date(Date.now() + 1000));
+  await toggle.hover();
+  await desktop.clock.runFor(149);
+  await expect(hint).toHaveCount(0);
+  await desktop.clock.runFor(1);
+  await expect(hint).toHaveText("Toggle sidebar");
+  await expect(hint).toHaveCSS("animation-duration", "0.1s");
+  await desktop.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await expect(toggle).not.toHaveAttribute("title");
+
+  await buttons.first().hover();
+  await desktop.clock.runFor(399);
+  await expect(hint).toHaveCount(0);
+  await desktop.clock.runFor(1);
+  await expect(hint).toContainText("Search");
+  await expect(hint).toHaveCSS("animation-name", "none");
+  await desktop.emulateMedia({ reducedMotion: "reduce" });
+  await toggle.focus();
+  await desktop.keyboard.press("Shift+Tab");
+  await desktop.keyboard.press("Tab");
+  await expect(toggle).toBeFocused();
+  await desktop.clock.runFor(150);
+  await expect(hint).toHaveText("Toggle sidebar");
+  await expect(hint).toHaveCSS("animation-name", "none");
+  await desktop.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await desktop.clock.resume();
+});
+
+test("Open full search follows the configured search shortcut", async ({ workspace }) => {
+  const desktop = await workspace.open(peer);
+  const search = desktop.getByRole("button", { name: "Search", exact: true });
+  const expand = desktop.getByRole("button", { name: "Open full search", exact: true });
+  const hint = desktop.getByRole("tooltip");
+  const dialog = desktop.getByRole("dialog", { name: "Commands and threads" });
+  const mac = process.platform === "darwin";
+  await search.click();
+  await expand.hover();
+  await expect(hint).toHaveText("Open full search · " + (mac ? "⌘K" : "Ctrl K"));
+  await desktop.getByRole("button", { name: "Close search" }).click();
+
+  await desktop.keyboard.press("Control+Slash");
+  const change = desktop.getByRole("button", { name: /Change Search threads/ });
+  await change.click();
+  const record = desktop.getByLabel("Record shortcut");
+  await record.press("Control+Shift+KeyK");
+  await record.press("Enter");
+  await expect(change).toHaveText(mac ? "⇧⌘K" : "Ctrl+Shift+K");
+  await desktop.getByRole("button", { name: "Close settings" }).click();
+  await search.click();
+  const input = desktop.getByRole("combobox", { name: "Commands and threads" });
+  await input.fill("Observatory");
+  await expand.hover();
+  await expect(hint).toHaveText("Open full search · " + (mac ? "⇧⌘K" : "Ctrl Shift K"));
+  await expect(expand).toHaveAttribute(
+    "aria-keyshortcuts",
+    mac ? "Meta+Shift+K" : "Control+Shift+K",
+  );
+  await input.press("ControlOrMeta+Shift+KeyK");
+  await expect(dialog.getByRole("combobox")).toHaveValue("Observatory");
+  await desktop.keyboard.press("Escape");
+  await desktop.getByRole("button", { name: "Close search" }).click();
+
+  await desktop.keyboard.press("Control+Slash");
+  await desktop.getByRole("button", { name: /^Unassign Search threads/ }).click();
+  await expect(change).toHaveText("Unassigned");
+  await desktop.getByRole("button", { name: "Close settings" }).click();
+  await search.click();
+  await expand.hover();
+  await expect(hint).toHaveText("Open full search");
+  await expect(expand).not.toHaveAttribute("aria-keyshortcuts");
+  await expand.click();
+  await expect(dialog.getByRole("combobox")).toBeFocused();
+});
+
 test("only a full action name can take keyboard selection from matching threads", async ({
   workspace,
 }) => {
@@ -150,6 +247,12 @@ test("touch search and overflow keep actions reachable at the available width", 
   const buttons = actions.getByRole("button");
   await expect(buttons.first()).toHaveAccessibleName("Search");
   await expect(buttons.last()).toHaveAccessibleName("New thread");
+  await expect(buttons.first().locator("svg")).toHaveCSS("width", "16px");
+  await expect(buttons.last().locator("svg")).toHaveCSS("width", "16px");
+  await expect(actions.getByRole("button", { name: "Contexts" }).locator("svg")).toHaveCSS(
+    "width",
+    "18px",
+  );
   const more = actions.getByRole("button", { name: "More workspace actions" });
   await expect(actions.getByRole("button", { name: "Contexts" })).toBeVisible();
   await expect(more).toHaveCount(0);
@@ -159,9 +262,17 @@ test("touch search and overflow keep actions reachable at the available width", 
   await expect(page.getByRole("menuitem", { name: "Contexts" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(actions.getByRole("button", { name: "Home" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(buttons.last()).toBeFocused();
   const boxes = await buttons.evaluateAll((items) =>
     items.map((item) => item.getBoundingClientRect().toJSON()),
   );
+  await expect(buttons.nth(-2)).toHaveAccessibleName("Home");
+  expect(boxes[0].x).toBe(8);
+  expect(boxes.at(-1)!.right).toBe(252);
+  for (let i = 2; i < boxes.length; i++) expect(boxes[i].x).toBe(boxes[i - 1].right);
   for (const box of boxes) {
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.top).toBe(boxes[0].top);

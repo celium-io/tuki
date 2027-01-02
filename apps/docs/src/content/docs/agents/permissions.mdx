@@ -26,10 +26,12 @@ Chat-only devices show additions. Review the full diff on the host.
 Use existing folders without links and UTF-8 text without null bytes. Files and previews each have a 2 MiB limit.
 
 - Check paths outside the project. Chat may abbreviate commands.
-- For tools, check the server and destination. **Full input** shows the original request.
+- Check the server and destination under **Full input**. For missing arguments, **Details** shows the original request.
 - Check the address before choosing **Copy URL**. Open links in a trusted browser.
 
 Cancel incomplete requests. After **Delivery unconfirmed**, check whether approval is pending. Tuki never repeats a decision.
+
+<GuideShot src="/images/partial-tool-approval.png" width={507} height={186} alt="A tool request with missing arguments shows the agent’s description and a Details disclosure." />
 
 Set **Access** in the [model picker](/agents/models#change-speed-and-approvals). **Full access** can allow commands and file changes outside your project without asking.
 
@@ -47,9 +49,11 @@ Check the count and choose **Send answers**. **Skip 1 and send** leaves an optio
 
 ## Allow workspace tools
 
-Only grant [workspace tools](/agents/tools) to trusted agents. They can read other chats in the same folder, start tasks, change shared settings and [schedule work](/guides/scheduled-tasks) when enabled.
+**Allow once** doesn’t enable [workspace tools](/agents/tools). Changing access won’t retry a blocked request.
 
-1. Open the thread in the main view. Open the thread sidebar and choose **Thread details**.
+Grant access only to trusted agents. They can read other chats in the folder, start tasks, change shared settings and [schedule work](/guides/scheduled-tasks) when enabled.
+
+1. In the main view, open **Thread details** in the thread sidebar.
 2. Check the thread name, then select **Workspace tools** under **Agent access**. Everyone viewing the thread shares the change.
 
 <GuideShot src="/images/workspace-tools.png" width={840} height={648} alt="Agent access in Thread details with Workspace tools enabled." />

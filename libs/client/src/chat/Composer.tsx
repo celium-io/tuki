@@ -688,6 +688,7 @@ export function Composer({
           <Approval
             key={request.requestId}
             request={request}
+            workspaceToolsEnabled={chat.workspaceTools?.enabled}
             workspace={thread.workspace}
             onComment={onComment}
             onAnswer={(option) => respond(id, request.requestId, option)}
