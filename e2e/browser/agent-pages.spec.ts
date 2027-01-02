@@ -41,6 +41,12 @@ for (const mode of ["native", "headless"]) {
     await localPage(async (url) => {
       await send(desktop, "wait on page " + url);
       await expect(desktop.getByText("Waiting for the page", { exact: true })).toBeVisible();
+      await desktop.keyboard.press("Control+Shift+b");
+      await expect(desktop.getByRole("tab", { name: /Walking trails/ })).toBeVisible();
+      await desktop.getByRole("button", { name: "History", exact: true }).click();
+      await expect(desktop.getByText("No browsing history")).toBeVisible();
+      await expect(desktop.getByRole("button", { name: "Reopen closed tab" })).toBeDisabled();
+      await desktop.getByRole("button", { name: "History", exact: true }).click();
       const stop = desktop.getByRole("button", { name: "Stop", exact: true });
       await stop.click();
       await expect(stop).toBeHidden({ timeout: 4000 });

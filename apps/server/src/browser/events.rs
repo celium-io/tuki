@@ -66,6 +66,7 @@ impl Browser {
                 }
                 let url = frame["url"].as_str().unwrap_or_default().to_owned();
                 let id = self.on_session(session, |tab| {
+                    tab.commit_visit(&url);
                     tab.clear_activation();
                     tab.requested = None;
                     tab.popup_loading = false;
@@ -116,6 +117,7 @@ impl Browser {
                         && tab.kind == TabKind::Web
                         && let Some(url) = web_url(&url)
                     {
+                        tab.same_document_visit(&url);
                         tab.url = url;
                     }
                 });
@@ -527,8 +529,11 @@ impl Browser {
     pub(super) fn forget(&self, id: &str) -> bool {
         let mut tabs = self.tabs();
         tabs.popups.remove(id);
-        if tabs.tabs.remove(id).is_none() {
+        let Some(tab) = tabs.tabs.remove(id) else {
             return false;
+        };
+        if let Some(history) = tab.history {
+            history.closed(id);
         }
         tabs.order.retain(|t| t != id);
         tabs.watchers.remove(id);

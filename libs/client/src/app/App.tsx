@@ -713,6 +713,7 @@ function ConnectedWorkspace({
       } else if (action === "open") setPalette("open");
       else if (action === "sideChat" && canCreate) void panel.create();
       else if (manageHost && action === "tab") openTab();
+      else if (manageHost && action === "reopenTab") void browser.reopen().catch(host.report);
       else if (manageHost && action === "project") openProject();
       else if (canOpenTerminal && action === "terminal") toggleTerminal();
       else if (action === "files") toggle("files");

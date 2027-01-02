@@ -322,6 +322,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 - Retry the missed resize when a headless stream finishes its initial load. Resizing on every navigation once blocked **New browser tab** during delayed sign-in. Keep that ordinary link response pending until the new tab opens.
 - On desktop use the event frame ID without waiting for page commands. Hold the popup event in the app until the request arrives within the 1.5-second click lifetime. Check the address and **Stop loading** before responding. Switch away, resize from another viewer and check the opener still paints. Also release after a fast load and after closure to catch stale spinners or phantom tabs. Run the browser-security mutations.
 
+Shared tab lists include other viewers and agents. A close reply can arrive before a website asks whether to stay. In the [history journey](../../../e2e/browser/history.spec.ts), check the other viewer's empty history and restart before reopening. Check the actual request address and verify a canceled close never adds a recovery entry.
+
 ### Terminal and viewer readiness
 
 - Scope [project preview listeners](../../../apps/server/tests/integration/projects/project-actions.test.ts) with `await using`. On Windows a late command can lock the project directory. If its cleanup hook throws, Node skips later hooks and an open listener can keep the worker alive. Delay the command past its deadline and verify the worker reports the timeout, exits and releases the port.

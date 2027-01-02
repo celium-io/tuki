@@ -140,6 +140,11 @@ for (const mode of ["desktop", "headless"]) {
           await expect(dialog).toContainText("Unsaved changes");
           await answer("Stay");
           await expect(dialog).toHaveCount(0);
+          const history = page.getByRole("button", { name: "History", exact: true });
+          await history.click();
+          await expect(page.getByRole("button", { name: origin + "/edit" })).toBeVisible();
+          await expect(page.getByRole("button", { name: "Reopen closed tab" })).toBeDisabled();
+          await history.click();
           await page
             .getByRole("tab", { name: "Workshop", exact: true })
             .click({ button: "middle" });

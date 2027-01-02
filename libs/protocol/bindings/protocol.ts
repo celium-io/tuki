@@ -102,7 +102,7 @@ export type BrowserElement = { key: string, kind: string, width: number, height:
  * Streamed frames arrive as binary messages instead: a big-endian `u16` header
  * length, a JSON [`FrameHeader`], then the JPEG bytes.
  */
-export type BrowserEvent = { "type": "popup", opener: string, tab: string, } | { "type": "challenge", tab: string, challenge: string, origin: string, certificate: boolean, } | { "type": "challengeClosed", challenge: string, } | { "type": "picker", tab: string, picker: string, control: PagePicker, } | { "type": "element", id: number, inspection: BrowserInspection, } | { "type": "comparison", id: number, shot: BrowserShot, } | { "type": "state", state: BrowserState, } | { "type": "reply", id: number, value?: string, error?: string, };
+export type BrowserEvent = { "type": "history", tab: string, url: string, closed: boolean, } | { "type": "popup", opener: string, tab: string, } | { "type": "challenge", tab: string, challenge: string, origin: string, certificate: boolean, } | { "type": "challengeClosed", challenge: string, } | { "type": "picker", tab: string, picker: string, control: PagePicker, } | { "type": "element", id: number, inspection: BrowserInspection, } | { "type": "comparison", id: number, shot: BrowserShot, } | { "type": "state", state: BrowserState, } | { "type": "reply", id: number, value?: string, error?: string, };
 
 /**
  * Where the environment's browser tabs run.
