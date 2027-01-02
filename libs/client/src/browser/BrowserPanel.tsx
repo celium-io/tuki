@@ -62,7 +62,7 @@ import { browser, type BrowserSession, type Zoom, type Picker } from "./client";
 import { AgentIcon } from "../agents/AgentIcon";
 import { ElementReview, type AddFeedback } from "./ElementReview";
 import "./browser.css";
-import { localHost } from "../host/host";
+import { hostKey, localHost } from "../host/host";
 
 const PdfPage = recoverable(() => import("./PdfPage"));
 interface ToolProps {
@@ -118,6 +118,16 @@ function StreamPage(props: Parameters<typeof useStreamPage>[0]) {
 }
 
 const zoomSteps = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+
+function savedZoom() {
+  try {
+    const zoom = Number(localStorage.getItem(hostKey(localHost, "browserZoom")));
+    if (zoomSteps.includes(zoom)) return zoom;
+  } catch {
+    // Browsing remains available when site storage is blocked.
+  }
+  return 1;
+}
 
 function Source({
   text,
@@ -253,6 +263,7 @@ export function BrowserPanel({
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyButton = useRef<HTMLButtonElement>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [defaultZoom, setDefaultZoom] = useState(savedZoom);
   const [zooms, setZooms] = useState(() => session?.zooms ?? new Map<string, Zoom>());
   const [finding, setFinding] = useState(false);
   const areaButton = useRef<HTMLButtonElement>(null);
@@ -292,7 +303,9 @@ export function BrowserPanel({
   const native = state?.host === "desktop" && !!localHost.platform?.browser.layout;
   const layouts = useMemo(() => new Set<Promise<void>>(), [activeId, native]);
   const locked = !native && !!tab?.desktopVisible;
-  const zoomMode = activeId && !phone && !locked ? (zooms.get(activeId) ?? 1) : 1;
+  const personalPage = tab?.kind === "web" && !tab.agentOwned && !tab.pdf;
+  const zoomMode =
+    activeId && !phone && !locked ? (zooms.get(activeId) ?? (personalPage ? defaultZoom : 1)) : 1;
   const [fitScale, setFitScale] = useState(1);
   const zoom = zoomMode === "fit" ? fitScale : zoomMode;
 
@@ -326,6 +339,25 @@ export function BrowserPanel({
   }, [capture.review]);
   const reviewing = !!capture.comparison;
   const canZoom = tab && pageTools && !tab.dialog && !reviewing;
+  function saveZoom() {
+    if (!personalPage || zoomMode === "fit") return;
+    try {
+      localStorage.setItem(hostKey(localHost, "browserZoom"), String(zoomMode));
+    } catch {
+      report(new Error("Could not save the default page zoom on this device."));
+      return;
+    }
+    // Preserve the current scale even on background tabs without an override.
+    setZooms((current) => {
+      const next = new Map(current);
+      for (const page of tabs) {
+        if (page.kind === "web" && !page.agentOwned && !next.has(page.id))
+          next.set(page.id, defaultZoom);
+      }
+      return next;
+    });
+    setDefaultZoom(zoomMode);
+  }
   function setZoom(value: Zoom) {
     if (!activeId || phone || locked) return;
     setZooms((current) => new Map(current).set(activeId, value));
@@ -625,6 +657,15 @@ export function BrowserPanel({
           >
             Fit to width
           </button>
+          {personalPage && (
+            <button
+              disabled={zoomMode === "fit" || zoomMode === defaultZoom}
+              onClick={saveZoom}
+              title={`Default for new pages: ${Math.round(defaultZoom * 100)}%`}
+            >
+              {zoomMode === defaultZoom ? "Default" : "Make default"}
+            </button>
+          )}
           <Tool label="Close zoom controls" icon={X} onClick={() => setZoomOpen(false)} />
         </div>
       )}
