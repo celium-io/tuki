@@ -1,8 +1,90 @@
-import { basename } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { expect } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
-import { test } from "../fixtures/scripted-workspace.ts";
+import { openBrowserViewer, test } from "../fixtures/scripted-workspace.ts";
 import { runCommand } from "../fixtures/desktop-window.ts";
+import { openThreadActions } from "../fixtures/desktop.ts";
+
+test("a conversation in another project keeps its own draft, file references and links", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  await page.setViewportSize({ width: 1440, height: 920 });
+  for (const name of ["Atlas", "Harbor"]) {
+    const root = join(workspace.dir, name);
+    await mkdir(root);
+    await writeFile(join(root, "guide.md"), name + " guide");
+    await writeFile(join(root, name + ".txt"), "Notes");
+    await desktop.evaluate(
+      async ({ root, name }) => {
+        const id = crypto.randomUUID();
+        const thread = {
+          id,
+          workspace: root,
+          provider: "claude",
+          title: name + " plans",
+          updated: Date.now(),
+        };
+        const entries = [
+          {
+            threadId: id,
+            position: 0,
+            time: thread.updated,
+            type: "agent",
+            text: "Read [the guide](guide.md)",
+          },
+        ];
+        await window.tuki.remote.request({
+          type: "importThread",
+          data: { thread, entries, usage: [] },
+        });
+      },
+      { root, name },
+    );
+  }
+  const main = page.getByRole("textbox", { name: "Message", exact: true });
+  const side = page.locator(".side-view");
+  const input = side.getByRole("textbox", { name: "Side message" });
+  const row = (name: string) => page.locator(".thread-name").filter({ hasText: name });
+  await row("Atlas plans").click();
+  await expect(page.locator(".center .crumb strong")).toHaveText("Atlas plans");
+  await main.fill("Atlas draft");
+  await openThreadActions(page, "Harbor plans");
+  await page.getByRole("menuitem", { name: "Open in right panel" }).click();
+  await expect(input).toBeVisible();
+  await expect(side.getByText("Harbor", { exact: true })).toBeVisible();
+  await input.fill("Harbor draft");
+  await side.getByRole("button", { name: "Attach", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Reference a project file" }).click();
+  await page.getByRole("option", { name: "Harbor.txt" }).click();
+  await expect(input).toHaveValue(/Harbor draft.*Harbor.txt/);
+  await expect(input).toBeFocused();
+  await input.press("Control+p");
+  await expect(page.getByRole("option", { name: "Harbor.txt" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+  await expect(main).toHaveValue("Atlas draft");
+  await side.getByRole("link", { name: "the guide" }).click();
+  await expect(page.locator(".cm-content")).toContainText("Harbor guide");
+  await expect(main).toHaveValue(/Harbor draft.*Harbor.txt/);
+  await row("Atlas plans").click();
+  await expect(main).toHaveValue("Atlas draft");
+  await expect(input).toHaveValue(/Harbor draft.*Harbor.txt/);
+  // A paired browser needs a fresh selection before it can query Harbor.
+  await openBrowserViewer(page, join(workspace.dir, "profile"));
+  await row("Atlas plans").click();
+  await expect(main).toHaveValue("Atlas draft");
+  await row("Harbor plans").click({ modifiers: ["Control"] });
+  await expect(input).toHaveValue(/Harbor draft.*Harbor.txt/);
+  await side.getByRole("button", { name: "Attach", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Reference a project file" }).click();
+  await expect(page.getByRole("option", { name: "Harbor.txt" })).toBeVisible();
+  await expect(page.locator(".center .crumb strong")).toHaveText("Harbor plans");
+  await page.keyboard.press("Escape");
+  await expect(main).toHaveValue(/Harbor draft.*Harbor.txt/);
+});
 
 test("sidebar reopens each parent's side chat and draft after switching, closing and restarting", async ({
   workspace,

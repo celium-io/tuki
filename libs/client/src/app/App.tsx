@@ -421,7 +421,7 @@ function ConnectedWorkspace({
   );
   const otherChat = useChats((s) => (other ? s.chats[other] : undefined));
   const sideChat = useChats((s) => (watching ? s.chats[watching] : undefined));
-  const [attachTo, setAttachTo] = useState<string>();
+  const [fileTarget, setFileTarget] = useState<string>();
   const [fileRequest, setFileRequest] = useState<{
     root: string;
     path: string;
@@ -508,6 +508,14 @@ function ConnectedWorkspace({
   }, [host, canOpenTerminal, terminal, thread?.workspace, actionTab, panel.hide, showTerminal]);
   const [threadMenuOpen, setThreadMenuOpen] = useState(false);
   const [palette, setPalette] = useState<"commands" | "open" | "attach">();
+  const fileOwner = fileTarget ? panel.threads[fileTarget] : thread;
+  if (
+    palette &&
+    palette !== "commands" &&
+    fileTarget &&
+    (!fileOwner || fileOwner.archived || (fileTarget !== watching && fileTarget !== other))
+  )
+    setPalette(undefined);
   const [inlineTarget, setInlineTarget] = useState<HTMLElement | null>(null);
   const searchCaller = useRef<HTMLElement | null>(null);
   const openSidebarSearch = useCallback((button: HTMLButtonElement) => {
@@ -575,19 +583,44 @@ function ConnectedWorkspace({
     setFinding(undefined);
     focusPrompt(finding === selected ? undefined : finding);
   }, [finding, selected]);
+  const pickFile = useCallback(
+    (action: "open" | "attach", owner?: string) => {
+      const show = (target?: string) => {
+        setFileTarget(target);
+        setPalette(action);
+      };
+      // A paired workspace can only read paths for the selected project.
+      if (
+        owner &&
+        !manageHost &&
+        host.chats.getState().threads[owner]?.workspace !== thread?.workspace
+      )
+        void selectThread(owner, () => show());
+      else show(owner);
+    },
+    [host, manageHost, selectThread, thread?.workspace],
+  );
   const onFile = useCallback(
     (file?: string, owner?: string, chooseHtml = true) => {
       if (!file) {
-        setAttachTo(owner);
-        setPalette("attach");
+        pickFile("attach", owner);
         return;
       }
-      const root = thread?.workspace;
+      const id = owner ?? selected;
+      const root = host.chats.getState().threads[id]?.workspace;
       if (!root) return;
-      setSide("files");
-      setFileRequest((prev) => ({ root, path: file, chooseHtml, key: (prev?.key ?? 0) + 1 }));
+      const open = () => {
+        const state = host.chats.getState();
+        if (state.selected !== selected && state.selected !== id) return;
+        if (state.threads[state.selected]?.workspace !== root) return;
+        setSide("files", state.selected);
+        setFileRequest((prev) => ({ root, path: file, chooseHtml, key: (prev?.key ?? 0) + 1 }));
+      };
+      // Files, tracked repositories and edits belong to the selected project.
+      if (root !== thread?.workspace) void selectThread(id, open);
+      else open();
     },
-    [setSide, thread?.workspace],
+    [host, pickFile, selected, selectThread, setSide, thread?.workspace],
   );
   const onSideFile = useCallback(
     (file?: string) => onFile(file, watching ?? undefined),
@@ -710,8 +743,9 @@ function ConnectedWorkspace({
         const picker = visibleComposerButton(lastChat, "[data-model-trigger]");
         if (!picker || picker.disabled) return;
         picker.dispatchEvent(new CustomEvent("tuki:choose-option", { detail: action }));
-      } else if (action === "open") setPalette("open");
-      else if (action === "sideChat" && canCreate) void panel.create();
+      } else if (action === "open") {
+        pickFile("open", inSide ? id : undefined);
+      } else if (action === "sideChat" && canCreate) void panel.create();
       else if (manageHost && action === "tab") openTab();
       else if (manageHost && action === "project") openProject();
       else if (canOpenTerminal && action === "terminal") toggleTerminal();
@@ -1357,7 +1391,7 @@ function ConnectedWorkspace({
             createProject,
             openProject,
             openTab,
-            openFile: () => setPalette("open"),
+            openFile: () => pickFile("open"),
             toggle,
             toggleTerminal,
             toggleSidebar,
@@ -1372,13 +1406,13 @@ function ConnectedWorkspace({
           }}
         />
       )}
-      {palette && palette !== "commands" && (
+      {palette && palette !== "commands" && fileOwner && (
         <FilePicker
-          key={thread.workspace}
-          workspace={thread.workspace}
+          key={JSON.stringify([fileOwner.id, fileOwner.workspace])}
+          workspace={fileOwner.workspace}
           action={palette}
           sideLabel={panel.labelFor}
-          sideChats={palette === "attach" && !attachTo ? panel.saved : []}
+          sideChats={palette === "attach" && !fileTarget ? panel.saved : []}
           referenceChat={(child) => {
             setPalette(undefined);
             const at = /(^|\s)@$/.test(thread.draft) ? thread.draft.length - 1 : undefined;
@@ -1387,12 +1421,12 @@ function ConnectedWorkspace({
           }}
           close={() => {
             setPalette(undefined);
-            focusPrompt(palette === "attach" ? attachTo : undefined);
+            focusPrompt(fileTarget);
           }}
           choose={(path) => {
             setPalette(undefined);
-            if (palette === "open") onFile(path, undefined, false);
-            else referenceFile(path, attachTo);
+            if (palette === "open") onFile(path, fileTarget, false);
+            else referenceFile(path, fileTarget);
           }}
         />
       )}

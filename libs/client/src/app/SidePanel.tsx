@@ -184,7 +184,7 @@ export function useSidePanel(selected: string, startInChat = false, compact = fa
         (id !== selected &&
           Object.hasOwn(threads, id) &&
           !threads[id]?.archived &&
-          threads[id]?.workspace === threads[selected]?.workspace);
+          !threads[id]?.transient);
   const [drag, setDrag] = useState<{ thread: string; id: string }>();
   const [zoom, setZoom] = useState<{ thread: string; id: string }>();
   const previousPage = browser.mountedPage;
@@ -1222,8 +1222,14 @@ export function PanelTabs({ panel, dock = "right" }: { panel: Panel; dock?: Dock
 export function SideChatActions({ thread, parent }: { thread: Thread; parent: Thread }) {
   const { returnToParent, selectThread } = useChatActions();
   const chat = useChats((s) => s.chats[thread.id]);
+  const project = useProjectLabel("compact");
   return (
     <div className="side-actions row">
+      {thread.workspace !== parent.workspace && (
+        <bdi className="panel-project" title={thread.workspace}>
+          {project(thread.workspace)}
+        </bdi>
+      )}
       {thread.parentId === parent.id && (
         <button
           className="text-action"

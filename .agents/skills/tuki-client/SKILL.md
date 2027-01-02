@@ -145,6 +145,8 @@ Side chats once disappeared from navigation when a panel closed because the side
 
 ## Protect unfinished edits
 
+The file picker and file links once used the main folder even when another conversation owned the action. In [the panel journey](../../../e2e/conversations/side-tabs.spec.ts), open two projects with the same relative filename. Check the referenced draft, keyboard focus and file contents. A paired workspace must select the owning project before reading its files.
+
 A stale Rename dialog once overwrote a newer title. Pass the reviewed thread to the command and compare its title in Rust before contacting the agent. In the [rename journey](../../../e2e/conversations/rename.spec.ts), deliver and delay title changes, keep the attempted text, then check the exact agent requests after cancellation and a reviewed retry. The [thread action tests](../../../apps/server/tests/integration/conversations/thread-actions.test.ts) check both matching threads after restart.
 
 A completed turn once left **Delete** enabled because the draft was empty again. Keep the first review until the dialog closes. In [removal](../../../e2e/conversations/removal.spec.ts), finish a turn elsewhere and hold incoming updates during a draft edit. Check both dialogs, then confirm a fresh review. In [thread actions](../../../apps/server/tests/integration/conversations/thread-actions.test.ts), change the affected family, replace an attachment and replay an archive after restore. Create a separate thread for deletion. Removing the fixture’s initial thread broke the concurrent archive test when the intervening restart was skipped.
