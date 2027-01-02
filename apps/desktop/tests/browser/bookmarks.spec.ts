@@ -233,10 +233,16 @@ test("bookmark tabs appear only for user-opened links and share the site's sessi
     res.setHeader("Content-Type", "text/html");
     res.end(
       req.url === "/"
-        ? `<title>Garden</title>
-      <a href="/spring" style="position:fixed;inset:0 50% 0 0">Spring</a>
+        ? `<a href="/spring" style="position:fixed;inset:0 50% 0 0">Spring</a>
       <a href="/summer" target="_blank" style="position:fixed;inset:0 0 0 50%">Summer</a>
-      <script>localStorage.setItem("season","Spring")</script>`
+      <script>
+        localStorage.setItem("season","Spring");
+        new IntersectionObserver(([link], observer) => {
+          if (!link.isIntersecting) return;
+          observer.disconnect();
+          document.title = "Garden";
+        }).observe(document.querySelector("a"));
+      </script>`
         : req.url === "/spring"
           ? "<script>document.title=localStorage.getItem('season')</script>"
           : "<title>Summer</title>",
