@@ -16,11 +16,9 @@ export function recoverRenderer(win: BrowserWindow) {
   function stop() {
     stopped = true;
     cancel();
-    app.off("before-quit", stop);
   }
   win.once("closed", stop);
   win.once("query-session-end", stop);
-  app.once("before-quit", stop);
   async function ask(unresponsive: boolean) {
     const controller = new AbortController();
     question = controller;

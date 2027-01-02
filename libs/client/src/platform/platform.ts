@@ -105,6 +105,10 @@ export interface DesktopUpdate {
 export type UpdateAction =
   "check" | "download" | "dismiss" | "notes" | "restart" | "enable" | "disable";
 export interface Platform {
+  windows?: {
+    open(threadId: string): Promise<void>;
+    showMain?: () => Promise<void>;
+  };
   bookmarks?: import("./bookmarks").BookmarkHost;
   settingsDialog?: boolean;
   zoom?: { get(): number; set(percent: number): void };

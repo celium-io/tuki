@@ -44,6 +44,7 @@ export function platform(
     host,
     endpoint,
     desktop: !!native,
+    threadWindow: native?.threadWindow,
     capabilities,
     phone,
     link,
@@ -335,9 +336,10 @@ export function platform(
   return {
     capabilities,
     settingsDialog: !!native && !phone,
+    windows: limited ? undefined : native?.windows,
     bookmarks: limited ? undefined : native?.bookmarks,
     zoom: native?.zoom,
-    panelStorage: limited ? undefined : native ? "local" : "session",
+    panelStorage: limited ? undefined : native && !native.threadWindow ? "local" : "session",
     phone: !!phone,
     openExternal: link
       ? undefined

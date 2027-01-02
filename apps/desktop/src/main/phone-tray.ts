@@ -7,11 +7,17 @@ export function revealWindow(win: BrowserWindow, background: boolean) {
   win.focus();
 }
 
-export function installPhoneTray(win: BrowserWindow, trayIcon: string, background: boolean) {
+export function installPhoneTray(
+  win: BrowserWindow,
+  trayIcon: string,
+  background: boolean,
+  quitting: () => boolean,
+) {
   const show = () => revealWindow(win, background);
   let tray: Tray | undefined;
   let menu: Menu | undefined;
   function hide(event: Electron.Event) {
+    if (event.defaultPrevented || quitting()) return;
     if (!menu) {
       try {
         menu = Menu.buildFromTemplate([
@@ -41,14 +47,12 @@ export function installPhoneTray(win: BrowserWindow, trayIcon: string, backgroun
   win.once("query-session-end", allowClose);
   win.once("session-end", allowClose);
   powerMonitor.once("shutdown", allowClose);
-  app.once("before-quit", allowClose);
   app.on("activate", show);
   return () => {
     allowClose();
     win.off("query-session-end", allowClose);
     win.off("session-end", allowClose);
     powerMonitor.off("shutdown", allowClose);
-    app.off("before-quit", allowClose);
     app.off("activate", show);
     tray?.destroy();
     if (!win.isDestroyed() && !win.isVisible()) show();

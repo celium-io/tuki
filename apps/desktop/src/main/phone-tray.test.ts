@@ -52,8 +52,17 @@ for (const background of [false, true]) {
       isDestroyed: () => false,
       isVisible: () => false,
     });
-    const remove = installPhoneTray(win as unknown as BrowserWindow, "icon", background);
+    let quitting = true;
+    const remove = installPhoneTray(
+      win as unknown as BrowserWindow,
+      "icon",
+      background,
+      () => quitting,
+    );
     t.after(remove);
+    win.emit("close", { preventDefault: () => calls.push("cancel") });
+    assert.equal(calls.length, 0);
+    quitting = false;
     win.emit("close", { preventDefault: () => calls.push("cancel") });
     assert.deepEqual(calls, ["cancel", "hide"]);
     assert.equal(trays.size, background ? 0 : 1);

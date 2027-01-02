@@ -11,7 +11,13 @@ function subscribe<Args extends unknown[]>(channel: string, handler: (...args: A
   return () => void ipcRenderer.off(channel, receive);
 }
 
+const threadWindow = process.argv.includes("--tuki-thread-window");
 const api: Native = {
+  windows: {
+    open: (id) => ipcRenderer.invoke("window:open", id),
+    showMain: threadWindow ? () => ipcRenderer.invoke("window:main") : undefined,
+  },
+  threadWindow: threadWindow ? () => ipcRenderer.invoke("window:thread") : undefined,
   zoom,
   runningWork: (running) => ipcRenderer.send("work:running", running),
   updates: process.argv.includes("--tuki-nightly")
@@ -24,26 +30,30 @@ const api: Native = {
         run: (action, version) => ipcRenderer.invoke("update:run", action, version),
       }
     : undefined,
-  notifications: {
-    supported: () => ipcRenderer.invoke("notifications:supported"),
-    badge: (count) => ipcRenderer.send("notifications:badge", count),
-    show: (id, kind, context, silent) =>
-      ipcRenderer.invoke("notifications:show", id, kind, context, silent),
-    onOpen: (handler) => subscribe("notifications:open", handler),
-  },
-  backups: {
-    onDailyError(handler) {
-      const stop = subscribe("backup:warning", handler);
-      void ipcRenderer.invoke("backup:watch");
-      return stop;
-    },
-    daily: (enabled) => ipcRenderer.invoke("backup:daily", enabled),
-    export: () => ipcRenderer.invoke("backup:export"),
-    review: () => ipcRenderer.invoke("backup:review"),
-    restore: (id) => ipcRenderer.invoke("backup:restore", id),
-    restored: () => ipcRenderer.invoke("backup:restored"),
-    open: (profile) => ipcRenderer.invoke("backup:open", profile),
-  },
+  notifications: threadWindow
+    ? undefined
+    : {
+        supported: () => ipcRenderer.invoke("notifications:supported"),
+        badge: (count) => ipcRenderer.send("notifications:badge", count),
+        show: (id, kind, context, silent) =>
+          ipcRenderer.invoke("notifications:show", id, kind, context, silent),
+        onOpen: (handler) => subscribe("notifications:open", handler),
+      },
+  backups: threadWindow
+    ? undefined
+    : {
+        onDailyError(handler) {
+          const stop = subscribe("backup:warning", handler);
+          void ipcRenderer.invoke("backup:watch");
+          return stop;
+        },
+        daily: (enabled) => ipcRenderer.invoke("backup:daily", enabled),
+        export: () => ipcRenderer.invoke("backup:export"),
+        review: () => ipcRenderer.invoke("backup:review"),
+        restore: (id) => ipcRenderer.invoke("backup:restore", id),
+        restored: () => ipcRenderer.invoke("backup:restored"),
+        open: (profile) => ipcRenderer.invoke("backup:open", profile),
+      },
   dictation:
     process.platform === "win32"
       ? {
@@ -98,13 +108,15 @@ const api: Native = {
     action: (id, command, tab) => ipcRenderer.invoke("bookmarks:action", id, command, tab),
     watch: (handler) => subscribe("bookmarks:state", handler),
   },
-  browser: {
-    setBindings: (bindings) => ipcRenderer.send("tuki:bindings", bindings),
-    onWorkspaceShortcut: (handler) => subscribe("tuki:workspace:shortcut", handler),
-    nativeKey: () => ipcRenderer.invoke("browser:native"),
-    layout: (id, bounds) => ipcRenderer.invoke("browser:layout", id, bounds),
-    onShortcut: (handler) => subscribe("tuki:browser:shortcut", handler),
-  },
+  browser: threadWindow
+    ? {}
+    : {
+        setBindings: (bindings) => ipcRenderer.send("tuki:bindings", bindings),
+        onWorkspaceShortcut: (handler) => subscribe("tuki:workspace:shortcut", handler),
+        nativeKey: () => ipcRenderer.invoke("browser:native"),
+        layout: (id, bounds) => ipcRenderer.invoke("browser:layout", id, bounds),
+        onShortcut: (handler) => subscribe("tuki:browser:shortcut", handler),
+      },
   exportThread: (content) => ipcRenderer.invoke("thread:export", content),
   localFiles: {
     editors: () => ipcRenderer.invoke("files:editors"),

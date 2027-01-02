@@ -27,6 +27,7 @@ import { waitingIcon } from "./waitingIcon";
 import { installTextMenu } from "./text-menu";
 import { installPhoneTray, revealWindow } from "./phone-tray";
 import { windowPlacement } from "./window-state";
+import { WorkspaceWindows } from "./workspace-windows";
 import { desktopUpdates } from "./updates";
 import { agents } from "./agents";
 import { agentReviewer } from "./agent-review";
@@ -110,8 +111,18 @@ async function main() {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>
     callback(false),
   );
-  let currentWindow: BrowserWindow | undefined;
-  const warn = (warning?: HostWarning) => currentWindow?.webContents.send("host:warning", warning);
+  const windows = new WorkspaceWindows();
+  app.on("before-quit", (event) => {
+    if (windows.threads.size) {
+      event.preventDefault();
+      windows.closeThreads(() => app.quit());
+    } else windows.quit();
+  });
+  powerMonitor.on("shutdown", () => windows.quit());
+  const warn = (warning?: HostWarning) => {
+    windows.main?.webContents.send("host:warning", warning);
+    for (const win of windows.threads) win.webContents.send("host:warning", warning);
+  };
   let progress: BrowserWindow | undefined;
   let nextProgress = Date.now() + 2000;
   function restoring(completed: number, total: number) {
@@ -157,7 +168,7 @@ async function main() {
   let reconnecting = false;
   const updates = desktopUpdates(
     dataDir,
-    () => currentWindow,
+    () => windows.main,
     () => !reconnecting && !!server.stop,
   );
   const providers = agents(dataDir, runtime.packaged ? runtime : undefined);
@@ -184,7 +195,7 @@ async function main() {
   let browser: ReturnType<typeof installBrowserHost> | undefined;
   let removeTray: (() => void) | undefined;
 
-  function createWindow(hash?: string) {
+  function createWindow(hash?: string, thread?: string) {
     const placement = windowPlacement(dataDir, background, screen);
     const win = new BrowserWindow({
       title: "Tuki",
@@ -197,37 +208,49 @@ async function main() {
         titleBarStyle: "hidden",
         titleBarOverlay: { color: "#00000000", symbolColor: "#e7ebf5", height: 40 },
       }),
-      ...placement.options,
+      ...(thread
+        ? {
+            width: 520,
+            height: 720,
+            minWidth: 360,
+            minHeight: 360,
+            ...(background && { focusable: false, skipTaskbar: true }),
+          }
+        : placement.options),
       backgroundColor: "#080b16",
       show: false,
       webPreferences: {
         backgroundThrottling: !background,
         preload: join(__dirname, "../preload/index.js"),
-        additionalArguments: updates ? ["--tuki-nightly"] : [],
+        additionalArguments: thread ? ["--tuki-thread-window"] : updates ? ["--tuki-nightly"] : [],
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
       },
     });
-    currentWindow = win;
+    if (thread) windows.addThread(win);
+    else windows.addMain(win);
     const show = () => revealWindow(win, background);
     installTextMenu(win);
-    win.on("close", () => placement.remember?.(win));
+    if (!thread) win.on("close", () => placement.remember?.(win));
+    win.once("query-session-end", () => windows.quit());
+    win.once("session-end", () => windows.quit());
     const host = win.webContents;
     host.setWindowOpenHandler(() => ({ action: "deny" }));
     const shortcuts = pageShortcuts(host);
-    const tabs = installBrowserHost(win, shortcuts);
+    const tabs = thread ? undefined : installBrowserHost(win, shortcuts);
     installBookmarks(win, shortcuts);
-    browser = tabs;
-    if (server.native) tabs.connect(server.hostUrl);
-    win.once("closed", () => {
-      currentWindow = undefined;
-      reveal = undefined;
-      removeTray?.();
-      removeTray = undefined;
-      tabs.dispose();
-      if (browser === tabs) browser = undefined;
-    });
+    if (tabs) {
+      browser = tabs;
+      if (server.native) tabs.connect(server.hostUrl);
+      win.once("closed", () => {
+        reveal = undefined;
+        removeTray?.();
+        removeTray = undefined;
+        tabs.dispose();
+        if (browser === tabs) browser = undefined;
+      });
+    }
     installVisuals(win);
     if (process.platform === "win32") {
       // The engine is a native module. Packaged builds keep it outside the app archive.
@@ -251,13 +274,43 @@ async function main() {
     }
     recoverRenderer(win);
     const handle = mainFrameHandler(host);
+    handle("window:open", (_event, id) => {
+      if (quitting) return;
+      createWindow(undefined, z.string().min(1).max(256).parse(id));
+    });
+    if (thread) {
+      handle("window:thread", () => thread);
+      handle("window:main", () => reveal?.());
+    }
+    let closing = false;
+    host.on("will-prevent-unload", (event) => {
+      // Keep the normal desktop reload path, which recovers edits in
+      // session storage. A deferred close destroys that storage.
+      if (!closing) return event.preventDefault();
+      closing = false;
+      if (!thread) show();
+      const discard = dialog.showMessageBoxSync(win, {
+        type: "warning",
+        message: "This window has unsaved changes.",
+        detail: "Keep it open until the changes sync, or discard them.",
+        buttons: ["Keep open", "Discard changes"],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (discard === 1) event.preventDefault();
+      else {
+        windows.cancelQuit();
+        if (thread) show();
+        else reveal?.();
+      }
+    });
     if (process.platform === "win32") {
       handle("window:appearance", (_event, light) => {
         win.setTitleBarOverlay({ symbolColor: light === true ? "#181b26" : "#e7ebf5" });
       });
     }
-    installBackups(win, backups);
-    if (updates) {
+    if (!thread) installBackups(win, backups);
+    if (updates && !thread) {
       handle("update:watch", () => updates.send());
       handle("update:run", (_event, action, version) => {
         return updates.run(
@@ -432,65 +485,79 @@ async function main() {
         return "failed";
       }
     });
-    if (
-      server.stop &&
-      process.env.TUKI_REMOTE_ORIGIN?.trim() &&
-      process.env.TUKI_REMOTE_PORT?.trim()
-    )
-      removeTray = installPhoneTray(win, trayIcon, background);
-    // The phone tray runs first. Only a window close that stops our server
-    // needs confirmation. Programmatic quit (including installers) bypasses it.
-    let running = false;
-    let confirming: AbortController | undefined;
-    host.ipc.on("work:running", (event, value) => {
-      if (event.senderFrame === host.mainFrame) running = value === true;
-    });
-    function allowClose() {
-      confirming?.abort();
-      win.off("close", confirmClose);
+    if (!thread) {
+      if (
+        server.stop &&
+        process.env.TUKI_REMOTE_ORIGIN?.trim() &&
+        process.env.TUKI_REMOTE_PORT?.trim()
+      )
+        removeTray = installPhoneTray(win, trayIcon, background, () => windows.quitting);
+      // The phone tray runs first. Only a window close that stops our server
+      // needs confirmation. Programmatic quit (including installers) bypasses it.
+      let running = false;
+      let confirming: AbortController | undefined;
+      host.ipc.on("work:running", (event, value) => {
+        if (event.senderFrame === host.mainFrame) running = value === true;
+      });
+      function allowClose() {
+        confirming?.abort();
+        win.off("close", confirmClose);
+      }
+      function confirmClose(event: Electron.Event) {
+        if (
+          windows.quitting ||
+          event.defaultPrevented ||
+          !running ||
+          !server.stop ||
+          process.platform === "darwin"
+        )
+          return;
+        event.preventDefault();
+        if (!win.isVisible()) reveal?.();
+        if (confirming) return;
+        const controller = new AbortController();
+        confirming = controller;
+        void dialog
+          .showMessageBox(win, {
+            type: "warning",
+            message: "Stop running work and quit Tuki?",
+            detail:
+              "Closing Tuki stops active agents and project jobs. An interrupted task may need review when you reopen Tuki.",
+            buttons: ["Keep working", "Stop work and quit"],
+            defaultId: 0,
+            cancelId: 0,
+            signal: controller.signal,
+          })
+          .then(({ response }) => {
+            if (response === 1 && !controller.signal.aborted && !win.isDestroyed()) {
+              windows.quit();
+              win.close();
+            }
+          })
+          .catch(() => console.warn("Could not display the quit confirmation."))
+          .finally(() => {
+            confirming = undefined;
+          });
+      }
+      win.on("close", confirmClose);
+      win.once("query-session-end", allowClose);
+      win.once("session-end", allowClose);
+      powerMonitor.once("shutdown", allowClose);
+      win.once("closed", () => {
+        confirming?.abort();
+        powerMonitor.off("shutdown", allowClose);
+      });
     }
-    function confirmClose(event: Electron.Event) {
-      if (event.defaultPrevented || !running || !server.stop || process.platform === "darwin")
-        return;
-      event.preventDefault();
-      if (confirming) return;
-      const controller = new AbortController();
-      confirming = controller;
-      void dialog
-        .showMessageBox(win, {
-          type: "warning",
-          message: "Stop running work and quit Tuki?",
-          detail:
-            "Closing Tuki stops active agents and project jobs. An interrupted task may need review when you reopen Tuki.",
-          buttons: ["Keep working", "Stop work and quit"],
-          defaultId: 0,
-          cancelId: 0,
-          signal: controller.signal,
-        })
-        .then(({ response }) => {
-          if (response === 1 && !controller.signal.aborted && !win.isDestroyed()) {
-            allowClose();
-            win.close();
-          }
-        })
-        .catch(() => console.warn("Could not display the quit confirmation."))
-        .finally(() => {
-          confirming = undefined;
-        });
-    }
-    win.on("close", confirmClose);
-    win.once("query-session-end", allowClose);
-    win.once("session-end", allowClose);
-    powerMonitor.once("shutdown", allowClose);
-    app.once("before-quit", allowClose);
-    win.once("closed", () => {
-      confirming?.abort();
-      powerMonitor.off("shutdown", allowClose);
-      app.off("before-quit", allowClose);
+    win.on("close", (event) => {
+      closing = !event.defaultPrevented;
     });
     win.once("ready-to-show", () => {
+      if (thread) {
+        if (!background) win.show();
+        return;
+      }
       if (placement.maximized) win.maximize();
-      reveal = show;
+      reveal = () => windows.reveal(show);
       if (requested) reveal();
       else if (!background) win.show();
       requested = false;
@@ -509,13 +576,14 @@ async function main() {
     } else load();
   }
   reopen = () => {
-    if (!quitting && !currentWindow) createWindow();
+    if (!quitting && !windows.main) createWindow();
   };
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });
   app.on("activate", () => {
-    if (!quitting && !BrowserWindow.getAllWindows().length) createWindow();
+    if (reveal) reveal();
+    else reopen?.();
   });
   createWindow(await takeContextReview());
   // A fresh URL is issued for each connection. The renderer never resends a prompt.

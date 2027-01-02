@@ -41,6 +41,8 @@ export type HostWarning =
   | { kind: "web"; message: string; retrying?: boolean };
 
 export interface Native {
+  windows?: import("./platform").Platform["windows"];
+  threadWindow?: () => Promise<string>;
   bookmarks?: import("./bookmarks").BookmarkHost;
   zoom?: import("./platform").Platform["zoom"];
   runningWork?(running: boolean): void;

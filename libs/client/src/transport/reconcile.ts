@@ -234,7 +234,12 @@ export function reconcileViews(
       // Only the current session can reclaim a blank composer. Remember it
       // across desktop launches once the server has saved its first edit.
       const thread = (changes.threads ?? state.threads)[selected];
-      if (native && !thread?.transient && (changed || state.threads[selected]?.transient))
+      if (
+        native &&
+        !native.threadWindow &&
+        !thread?.transient &&
+        (changed || state.threads[selected]?.transient)
+      )
         savedSelection(host, "localStorage", selected);
     }
   };
