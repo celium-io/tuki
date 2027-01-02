@@ -12,6 +12,7 @@ export const sidebar: SidebarItem[] = [
       "guides/projects",
       "guides/threads",
       "guides/organize-threads",
+      "guides/arrange-sidebar",
       "guides/labels",
       "guides/queue",
       "agents/delegation",

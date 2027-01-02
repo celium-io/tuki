@@ -2,6 +2,7 @@ import type { ProjectResource, Workflow } from "@tuki/protocol";
 import { expect, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { App } from "./App";
+import { ArrangeSidebar } from "./ArrangeSidebar";
 import { Sidebar } from "./Sidebar";
 import { IconButton } from "./IconButton";
 import { ProjectDialog } from "../projects/ProjectDialog";
@@ -351,7 +352,42 @@ export const ProjectGroups = meta.story({
       },
     });
   },
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ mount, userEvent }) => {
+    const layout = { revision: "one", projects: ["atlas", "garden"], groups: [], views: [] };
+    const projects = [
+      { id: "atlas", title: "Atlas", items: [] },
+      { id: "garden", title: "Garden", items: [] },
+    ];
+    await mount(<ArrangeSidebar layout={layout} projects={projects} threads={{}} close={noop} />);
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "Arrange sidebar" }),
+    );
+    await expect(dialog.getByRole("button", { name: "Move up: Atlas" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    const up = dialog.getByRole("button", { name: "Move up: Garden" });
+    request.mockRejectedValueOnce(new Error("Sidebar changed"));
+    await userEvent.click(up);
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Sidebar changed");
+    await userEvent.click(up);
+    await expect(request).toHaveBeenCalledWith({
+      type: "changeSidebar",
+      revision: "one",
+      change: { type: "orderProjects", ids: ["garden", "atlas"] },
+    });
+    await expect(await dialog.findByText("Moved to position 1 of 2")).toBeVisible();
+    const create = dialog.getByRole("button", { name: "Create group" });
+    await expect(create).toBeDisabled();
+    await userEvent.type(dialog.getByRole("textbox", { name: "Group name" }), "Summer");
+    await userEvent.click(create);
+    await expect(request).toHaveBeenCalledWith({
+      type: "changeSidebar",
+      revision: "one",
+      change: { type: "createGroup", name: "Summer" },
+    });
+    await expect(await dialog.findByText("Group created")).toBeVisible();
+    const canvas = await mount(<App />);
     if (!canvas.queryByRole("navigation", { name: "Projects" }))
       await userEvent.click(canvas.getByRole("button", { name: "Toggle sidebar" }));
     const nav = within(canvas.getByRole("navigation", { name: "Projects" }));
