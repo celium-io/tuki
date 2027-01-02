@@ -581,6 +581,9 @@ export const ProjectMessages = meta.story({
       query: "north ridge",
     });
     await userEvent.keyboard("{Enter}");
+    await expect(choose).not.toHaveBeenCalled();
+    await userEvent.click(ui.getByRole("combobox"));
+    await userEvent.keyboard("{Enter}");
     await expect(choose).toHaveBeenCalledExactlyOnceWith({
       threadId: thread.id,
       position: 9,

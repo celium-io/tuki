@@ -712,7 +712,7 @@ test("workflow requests open the exact approval from project history, Home and d
     await buttonIn(row, "Run now").click();
     await expect(row.locator(".workflow-gate")).toBeVisible();
   }
-  await expect(workflowButton(desktop)).toHaveText("Workflows2");
+  await expect(workflowButton(desktop)).toHaveText("2");
   await expect
     .poll(alerts)
     .toEqual(["A workflow needs your attention.", "A workflow needs your attention."]);
@@ -741,7 +741,7 @@ test("workflow requests open the exact approval from project history, Home and d
   await expect(requests.getByRole("button")).toHaveText([/Map/]);
   await buttonIn(gate(web, "Map"), "Reject").click();
   await expect(requests).toHaveText("Nothing needs your attention.");
-  await expect(workflowButton(desktop)).toHaveText("Workflows");
+  await expect(workflowButton(desktop)).toHaveText("");
   await expect.poll(alerts).toHaveLength(2);
   // The old alert must not land on a later run of the same step.
   await buttonIn(web.locator(".schedule-row").filter({ hasText: "Trail" }), "Run now").click();
@@ -835,6 +835,6 @@ test("a late selection and invalid template cannot hide a workflow decision or i
   await name.fill("Keep my changes");
   await expect(web.getByText("Review the updated run.")).toBeVisible();
   await expect(name).toHaveValue("Keep my changes");
-  await web.locator(".sidebar").getByRole("button", { name: /Ridge/ }).click();
+  await web.locator(".sidebar").getByRole("button", { name: /Needs attention approval/ }).click();
   await expect(button(web, "Allow once")).toBeVisible();
 });
