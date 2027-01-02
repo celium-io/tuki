@@ -27,6 +27,8 @@ Scheduled tasks and workflows also use `.prefs`. Compact settings controls once 
 
 Desktop Settings opens over the current workspace. A full-page title bar inset once left a strip above the sidebar. Keep the [native drag region](../../../apps/desktop/src/renderer/titlebar.css) on the backdrop and the dialog below it. Check [window controls](../../../apps/desktop/tests/window/controls.spec.ts) and [zoom](../../../apps/desktop/tests/window/zoom.spec.ts) for close and search clearance, focus return and Escape inside edits. Keep [web and phone navigation](../../../e2e/settings/lab.spec.ts) full-page.
 
+A dismissal guard alone lost unsaved host names when a command replaced the page. Guard the page change before replacing the editor. In the [host invitation test](../../../e2e/pairing/hosts.spec.ts), try the backdrop, another section, Usage and a search result. Consume Enter when choosing a result so the same key cannot also activate **Keep editing**.
+
 ## Sidebar search
 
 The inline command list once intercepted **Ctrl+K** as a previous-result key. Leave workspace bindings available there and keep Enter on a control from running the highlighted result. In the [sidebar search journey](../../../e2e/conversations/sidebar-search.spec.ts), expand a typed query, dismiss with the keyboard and resize while the dialog is open. Keep the query, scope and focus even if the sidebar disappears.

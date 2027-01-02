@@ -179,10 +179,25 @@ test("a desktop invitation works once and revoke disconnects the other server", 
       await button(desktop, "Settings").click();
       await desktop.getByRole("button", { name: "Connected devices", exact: true }).click();
       const name = desktop.getByLabel("This host’s name");
+      const originalName = await name.inputValue();
       await name.fill("Studio");
       await desktop.mouse.click(5, 150);
       await button(desktop, "Keep editing").click();
       await expect(name).toHaveValue("Studio");
+      await button(desktop, "General").click();
+      await button(desktop, "Keep editing").click();
+      await expect(name).toHaveValue("Studio");
+      await desktop.keyboard.press("Control+u");
+      await button(desktop, "Keep editing").click();
+      await expect(name).toHaveValue("Studio");
+      const search = desktop.getByRole("searchbox", { name: "Search settings" });
+      await search.fill("keyboard shortcuts");
+      await search.press("Enter");
+      await button(desktop, "Discard changes").click();
+      await expect(desktop.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
+      await button(desktop, "Connected devices").click();
+      await expect(name).toHaveValue(originalName);
+      await name.fill("Studio");
       await button(desktop, "Save name").click();
       await expect(name).toHaveValue("Studio");
       // Intercept the fixture invitation without touching the system clipboard.

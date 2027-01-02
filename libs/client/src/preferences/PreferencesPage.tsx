@@ -23,7 +23,7 @@ import { AgentIcon } from "../agents/AgentIcon";
 import { AgentAccess, IdleAgents } from "./AgentAccess";
 import { Agents } from "./Agents";
 import type { Page } from "../app/Navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { UsageRecord } from "../chat/history";
 import { useChats, useChatActions } from "../chat/store";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
@@ -36,6 +36,7 @@ type Props = {
   page: Page;
   project?: string;
   onPage: (page: Page) => void;
+  beforePageChange?: Ref<(proceed: () => void) => void>;
   onClose: () => void;
   returnTo?: string;
   onChat?: () => void;
@@ -113,7 +114,15 @@ const icons = {
 
 type Destination = { page: SettingsPage; label: string; target?: string; terms?: string };
 
-export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, project }: Props) {
+export function PreferencesPage({
+  page,
+  onPage,
+  onClose,
+  returnTo,
+  onChat,
+  project,
+  beforePageChange,
+}: Props) {
   const host = useHost();
   const platform = host.platform;
   const linking = useChats((s) => !!s.hosts);
@@ -127,6 +136,12 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
   const content = useRef<HTMLDivElement>(null);
   const [opener] = useState(() => document.activeElement);
   const discard = useDiscard(false);
+  // Workspace commands can replace the editor without dismissing the dialog.
+  useImperativeHandle(modal && page !== "usage" ? beforePageChange : null, () => (proceed) => {
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement && content.current?.contains(field)) field.blur();
+    discard.confirm(proceed, !!content.current?.querySelector("[data-unsaved-setting]"));
+  });
   const phones = !!platform?.managePhones;
   const hosts = linking && !!platform?.manageHosts;
   function available(id: SettingsPage) {
@@ -140,7 +155,7 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
   function select(item: Destination) {
     setQuery("");
     setDestination(item);
-    onPage(item.page);
+    if (item.page !== page) onPage(item.page);
   }
   useEffect(() => {
     if (page === "usage") return;
@@ -372,7 +387,11 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && results[0]) select(results[0]);
+              if (e.key === "Enter" && results[0] && !e.nativeEvent.isComposing) {
+                // Enter must not also activate the first button of a discard prompt.
+                e.preventDefault();
+                select(results[0]);
+              }
               if (e.key === "Escape" && query) {
                 e.preventDefault();
                 setQuery("");
@@ -462,10 +481,7 @@ export function PreferencesPage({ page, onPage, onClose, returnTo, onChat, proje
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (open) return;
-        // Commit fields that save on blur before unmounting the editor.
-        if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-        discard.confirm(onClose, !!content.current?.querySelector("[data-unsaved-setting]"));
+        if (!open) onClose();
       }}
     >
       <Dialog.Portal>

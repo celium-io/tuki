@@ -935,6 +935,7 @@ function ConnectedWorkspace({
       {page && (
         <PreferencesPage
           key={navigation.shortcutVisit}
+          beforePageChange={navigation.beforePageChange}
           page={page}
           project={settingsProject}
           onPage={setPage}
