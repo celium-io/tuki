@@ -25,6 +25,7 @@ const fields = [
   "settledReason",
   "busy",
   "waiting",
+  "rowPreview",
   "turnFailed",
   "scheduleId",
   "scheduleStartedAt",

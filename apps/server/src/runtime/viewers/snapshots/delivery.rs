@@ -115,6 +115,50 @@ async fn stream(hub: &Arc<Hub>, position: usize) {
 }
 
 #[tokio::test]
+async fn row_previews_follow_replaced_questions_and_bounded_replies() {
+    let hub = hub(2, 10000);
+    let mut viewer = viewer(ViewerRole::Local);
+    viewer.selected = "1".into();
+    let row = |view: tuki_protocol::WorkspacePatch<Value>| {
+        view.threads.unwrap().remove("0").unwrap().unwrap()["rowPreview"].clone()
+    };
+    assert_eq!(row(hub.view(&mut viewer).await), "Update");
+    for question in ["Which trail?", "Which date?"] {
+        hub.data.lock().await.thread("0").unwrap().chat.permissions = vec![
+            serde_json::from_value(
+                json!({"type":"question","requestId":"same","message":question}),
+            )
+            .unwrap(),
+        ];
+        assert_eq!(row(hub.view(&mut viewer).await), question);
+    }
+    hub.data
+        .lock()
+        .await
+        .thread("0")
+        .unwrap()
+        .chat
+        .permissions
+        .clear();
+    assert_eq!(row(hub.view(&mut viewer).await), "Update");
+    let event = json!({"type":"chunk","role":"agent","text":"🌿".repeat(300),"messageId":"9999"});
+    hub.receive("0", 0, serde_json::from_value(event).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        row(hub.view(&mut viewer).await),
+        format!("Update{}", "🌿".repeat(94))
+    );
+    stream(&hub, 9999).await;
+    assert!(hub.view(&mut viewer).await.threads.is_none());
+    let clear = json!({"type":"snapshot","contentChanged":true,"role":"agent","text":"","messageId":"9999"});
+    hub.receive("0", 0, serde_json::from_value(clear).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(row(hub.view(&mut viewer).await), Value::Null);
+}
+
+#[tokio::test]
 async fn delivery_work_per_edit() {
     let hub = hub(1000, 10000);
     let mut viewers: Vec<_> = (0..12).map(|_| viewer(ViewerRole::Local)).collect();

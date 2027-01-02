@@ -50,6 +50,10 @@ test("only the requesting phone loads earlier history and stale page requests do
       (v) => !v.threads?.[id]?.promptPreview && !v.threads?.[duplicate]?.promptPreview,
     ),
   );
+  for (const viewer of [desktop, phone]) {
+    assert.ok(viewer.views.some((v) => v.threads?.[id]?.rowPreview === "Update 9999"));
+    assert.ok(viewer.views.every((v) => !v.threads?.[duplicate]?.rowPreview));
+  }
   const select = {
     type: "thread",
     threadId: id,

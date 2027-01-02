@@ -341,6 +341,8 @@ pub(super) struct Thread {
     pub meta: ThreadMetadata,
     pub chat: ConversationState,
     pub entries: Vec<Entry>,
+    // Keep a bounded prefix once per conversation, independent of viewer count.
+    pub row_reply: Option<(usize, Arc<str>)>,
     pub live: Option<mpsc::Sender<Input>>,
     // Digest of the rules supplied to this connection, never the rules themselves.
     pub(super) project_instructions: Option<[u8; 32]>,
@@ -369,6 +371,15 @@ pub(super) struct Thread {
     replay_size: usize,
     repeats: std::collections::HashMap<i64, transcript::Repeat>,
 }
+pub(in crate::runtime) fn row_excerpt(text: &str) -> String {
+    text.chars()
+        .take(100)
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn array(v: &mut Value) -> &mut Vec<Value> {
     if !v.is_array() {
         *v = json!([])
@@ -452,6 +463,7 @@ impl Thread {
             warm_until: None,
             meta: serde_json::from_value(meta)?,
             chat: ConversationState::new(&outbox),
+            row_reply: None,
             entries: entries
                 .into_iter()
                 .map(serde_json::from_value)
@@ -479,6 +491,7 @@ impl Thread {
             thread.task_revision = Some(uuid());
         }
         thread.recover_delivery();
+        thread.refresh_row_reply(0);
         Ok(thread)
     }
     pub(super) fn has_unsaved_entries(&self) -> bool {
@@ -1096,12 +1109,36 @@ impl Thread {
     fn rows_removed(&mut self) {
         self.transcript_revision += 1;
         self.changed_from = 0;
+        self.row_reply = None;
+        self.refresh_row_reply(0);
+    }
+
+    fn refresh_row_reply(&mut self, from: usize) {
+        let from = self.row_reply.as_ref().map_or(from, |(i, _)| from.max(*i));
+        let Some((index, text)) =
+            self.entries
+                .iter()
+                .enumerate()
+                .skip(from)
+                .rev()
+                .find_map(|(i, e)| {
+                    let ("agent", text) = e.visible_message()? else {
+                        return None;
+                    };
+                    e.fields["owner"].is_null().then_some((i, text))
+                })
+        else {
+            return;
+        };
+        // A replacement can remove all the text of an earlier snapshot.
+        self.row_reply = Some((index, row_excerpt(text).into()));
     }
 
     fn publish_dirty_entries(&mut self) {
         if let Some(&first) = self.dirty.iter().min() {
             self.transcript_revision += 1;
             self.changed_from = first;
+            self.refresh_row_reply(first);
         }
         for &i in &self.dirty {
             if let Some(e) = self.entries.get_mut(i) {

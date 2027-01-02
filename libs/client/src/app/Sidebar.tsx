@@ -201,6 +201,11 @@ const ThreadItem = memo(function ThreadItem({
             {!side && t.sideChat && "Side chat · "}
             {name}
           </span>
+          {!active && t.rowPreview && (
+            <small className="row-branch" dir="auto">
+              {t.rowPreview}
+            </small>
+          )}
           {t.organization?.type === "settled" && t.settledReason && (
             <small className="row-branch">{t.settledReason}</small>
           )}

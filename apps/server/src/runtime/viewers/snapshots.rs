@@ -74,6 +74,8 @@ struct SummaryRevision {
     metadata: u64,
     busy: bool,
     waiting: bool,
+    request: Option<String>,
+    reply: Option<Arc<str>>,
     background: bool,
     transient: bool,
     no_history: bool,
@@ -393,8 +395,8 @@ impl Hub {
                 ("remote", &task.owner).hash(&mut task_signal);
             }
         }
-        // Only ambiguous local destinations need a preview. Never scan history
-        // or send extra transcript text to paired phones on a summary update.
+        // Only ambiguous local destinations need a user prompt preview.
+        // Conversation rows use a separate bounded excerpt of the agent reply.
         let mut titles = HashMap::new();
         let projects: HashMap<_, _> = d
             .folders
@@ -452,7 +454,10 @@ impl Hub {
                         .unwrap_or_default()
                         > 1
                 });
+            let request = thread.chat.permissions.first();
             let revision = SummaryRevision {
+                request: request.map(|p| p.alert_id.clone()),
+                reply: thread.row_reply.as_ref().map(|(_, text)| text.clone()),
                 metadata: meta.revision(),
                 busy,
                 waiting,
@@ -626,6 +631,29 @@ impl Hub {
             }
             summary["busy"] = json!(busy);
             summary["waiting"] = json!(waiting);
+            summary.as_object_mut().unwrap().remove("rowPreview");
+            if !revision.transient && meta.fields["archived"] != true {
+                let excerpt = if waiting {
+                    request.map(|p| {
+                        if p.fields["type"] == "question" && p.fields["url"].is_null() {
+                            crate::runtime::conversations::row_excerpt(
+                                p.fields["message"].as_str().unwrap_or_default(),
+                            )
+                        } else {
+                            "Needs approval".into()
+                        }
+                    })
+                } else if !busy && let Some(reason) = meta.fields["agentFailure"]["text"].as_str() {
+                    Some(crate::runtime::conversations::row_excerpt(reason))
+                } else if !busy && meta.fields["turnFailed"] == true {
+                    Some("Turn failed".into())
+                } else {
+                    revision.reply.as_deref().map(str::to_owned)
+                };
+                if let Some(text) = excerpt.filter(|text| !text.is_empty()) {
+                    summary["rowPreview"] = Value::String(text);
+                }
+            }
             if revision.background {
                 summary["backgroundWork"] = json!(true);
             }

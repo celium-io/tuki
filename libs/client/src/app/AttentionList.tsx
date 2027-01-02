@@ -88,6 +88,7 @@ export function ThreadList({
         <strong dir="auto" title={t.title}>
           {t.title}
         </strong>
+        {t.rowPreview && <small dir="auto">{t.rowPreview}</small>}
         {run && <small>{runLabel(t)}</small>}
         <small>
           <bdi>{project(t.workspace)}</bdi>
