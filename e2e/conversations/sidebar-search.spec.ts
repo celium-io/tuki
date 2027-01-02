@@ -4,6 +4,55 @@ import { test } from "../fixtures/scripted-workspace.ts";
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 700 } });
 
+test("a button has one hint through child hover, updates and dismissal", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  const button = page.getByRole("button", { name: "Open project", exact: true });
+  const icon = button.locator("svg");
+  const hint = page.getByRole("tooltip");
+  await expect(button).toHaveAttribute("title", "Open project");
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await icon.hover();
+  await expect(button).toHaveAttribute("title", "");
+  await page.clock.runFor(399);
+  await expect(hint).toHaveCount(0);
+  await page.clock.runFor(1);
+  await expect(hint).toHaveText("Open project");
+  await button.evaluate((el) => el.setAttribute("title", "Choose folder"));
+  await expect(button).toHaveAttribute("title", "");
+  await expect(hint).toHaveText("Choose folder");
+  await icon.evaluate((el) => el.setAttribute("title", "Folder details"));
+  await expect(icon).toHaveAttribute("title", "");
+  await expect(hint).toHaveText("Folder details");
+  await page.clock.runFor(2000);
+  await expect(hint).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.clock.runFor(2000);
+  await expect(hint).toHaveCount(0);
+  await expect(icon).toHaveAttribute("title", "");
+  await expect(button).toHaveAttribute("title", "");
+  await icon.evaluate((el) => {
+    const replacement = el.cloneNode(true) as Element;
+    replacement.removeAttribute("title");
+    el.replaceWith(replacement);
+  });
+  await page.mouse.move(1, 1);
+  await expect(button).toHaveAttribute("title", "Choose folder");
+  await expect(icon).not.toHaveAttribute("title");
+  await button.evaluate((el) => el.removeAttribute("title"));
+  await icon.hover();
+  await page.clock.runFor(1000);
+  await expect(hint).toHaveText("Open project");
+  await button.evaluate((el) => (el.parentElement!.title = "Parent"));
+  await expect(button).toHaveAttribute("title", "");
+  await expect(hint).toHaveText("Open project");
+  await button.evaluate((el) => el.setAttribute("data-tooltip", ""));
+  await expect(hint).toHaveCount(0);
+  await page.mouse.move(1, 1);
+  await expect(button).not.toHaveAttribute("title");
+  await page.clock.resume();
+});
+
 test("sidebar shortcuts match project icons and only the toggle shows a faster hint", async ({
   workspace,
 }) => {

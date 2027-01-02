@@ -1733,10 +1733,6 @@ details.queued pre {
 .prefs .text-action.provider[data-state="open"] {
   background: var(--line);
 }
-.text-action[data-model-trigger]:hover:enabled {
-  background: transparent;
-  color: color-mix(in srgb, var(--accent) 30%, var(--fg));
-}
 [data-model-trigger]:focus-visible {
   outline: 2px solid var(--accent);
 }

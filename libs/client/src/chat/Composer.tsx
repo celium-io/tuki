@@ -83,10 +83,10 @@ function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
   const host = useHost();
   const { setNextModel } = useChatActions();
   const selected = useChats((s) => s.selected === thread.id);
-  const { model, selectedId, current, level, summary } = modelSummary(chat, thread);
+  const { model, selectedId, current, level } = modelSummary(chat, thread);
   const name = providerName(thread.provider);
   return (
-    <small className="phone-model" title={[name, summary].filter(Boolean).join(" / ")}>
+    <small className="phone-model">
       <label className="phone-model-name">
         <AgentIcon provider={thread.provider} />
         {host.platform.capabilities.chooseNextModel &&

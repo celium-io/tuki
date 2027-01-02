@@ -16,7 +16,7 @@ test("Next unread follows file access and the current filter", async ({ workspac
   const { desktop, close } = await openPhone(workspace, page);
   try {
     await button(page, "Changes").tap();
-    await expect(page.getByTitle("notes.md", { exact: true })).toBeDisabled();
+    await expect(button(page, "? notes.md")).toBeDisabled();
     await expect(button(page, "Next unread")).toHaveCount(0);
     await expect(page.getByText("Review untracked files on your computer.")).toBeVisible();
     await button(page, "Back to chat").tap();
@@ -25,7 +25,7 @@ test("Next unread follows file access and the current filter", async ({ workspac
     git("add", "index.html", "style.css");
     await writeFile(join(root, "index.html"), "<p>Lake</p>\n");
     await button(page, "Changes").tap();
-    await expect(page.getByTitle("style.css", { exact: true })).toBeVisible();
+    await expect(button(page, "A style.css")).toBeVisible();
     const next = button(page, "Next unread");
     for (const name of ["Changes / index.html", "Staged / index.html", "Staged / style.css"]) {
       await next.tap();
@@ -40,7 +40,7 @@ test("Next unread follows file access and the current filter", async ({ workspac
     const filter = desktop.getByPlaceholder("Filter changes");
     await filter.fill("style.css");
     const panel = desktop.locator(".ws-panel");
-    await expect(panel.getByTitle("index.html", { exact: true })).toHaveCount(0);
+    await expect(panel.getByText("index.html", { exact: true })).toHaveCount(0);
     await button(desktop, "Next unread").click();
     await expect(panel.locator(".ws-title")).toHaveText("Staged / style.css");
     await expect(panel.getByText("0/1 reviewed")).toBeVisible();
@@ -63,10 +63,7 @@ test("Next unread follows file access and the current filter", async ({ workspac
     await button(desktop, "Refresh").click();
     await filter.fill(".ts");
     await expect(panel.getByText("0/2 reviewed")).toBeVisible();
-    await expect(panel.locator(".ws-change .ws-row").first()).toHaveAttribute(
-      "title",
-      "docs/map/lake.ts",
-    );
+    await expect(panel.locator(".ws-change .ws-path").first()).toHaveText("docs/map/lake.ts");
     await button(desktop, "Next unread").click();
     await expect(panel.locator(".ws-title")).toHaveText("Staged / docs/map/lake.ts");
   } finally {

@@ -30,11 +30,14 @@ for (const client of ["web", "desktop"]) {
       await page.keyboard.press("Control+Shift+g");
       const panel = page.getByRole("region", { name: "Git changes" });
       const button = (name: string) => panel.getByRole("button", { name, exact: true });
-      for (const path of ["route.txt", "map.txt"]) {
+      for (const [path, status] of [
+        ["route.txt", "M"],
+        ["map.txt", "?"],
+      ] as const) {
         const file = join(root, path);
         await writeFile(file, "North trail");
         await button("Refresh").click();
-        await panel.getByTitle(path, { exact: true }).click();
+        await button(status + " " + path).click();
         await expect(panel.getByLabel("File contents", { exact: true })).toContainText(
           "North trail",
         );

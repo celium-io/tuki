@@ -562,8 +562,11 @@ test("a narrow paired workspace chooses a live model for the next message", asyn
     await message.press("Enter");
     await expect(page.getByText("Received: Check the trail")).toBeVisible();
     await page.setViewportSize({ width: 375, height: 800 });
-    await page.getByLabel("Model for next message").selectOption("other");
-    await expect(page.getByLabel("Model for next message")).toHaveValue("other");
+    const model = page.getByLabel("Model for next message");
+    await model.selectOption("other");
+    await expect(model).toHaveValue("other");
+    await expect(page.locator(".phone-model")).not.toHaveAttribute("title");
+    await expect(page.locator(".phone-model [title], .phone-model svg title")).toHaveCount(0);
     await message.fill("show checkout and model");
     await message.press("Enter");
     await expect(desktop.locator(".message.agent").last()).toContainText('"other"');
