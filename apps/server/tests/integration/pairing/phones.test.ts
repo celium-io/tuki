@@ -116,6 +116,35 @@ test("phone enrollment is owner-only, versioned, single-use and separate from lo
       action: { type: "list" },
     },
     { type: "browser" },
+    {
+      type: "thread",
+      threadId: phone.views[0].selected,
+      action: {
+        type: "setAccessDefault",
+        provider: "claude",
+        value: "bypassPermissions",
+        revision: "old",
+        expected: null,
+      },
+    },
+    {
+      type: "thread",
+      threadId: phone.views[0].selected,
+      action: {
+        type: "confirmApproval",
+        value: "bypassPermissions",
+        revision: "old",
+      },
+    },
+    {
+      type: "setThreadDefaults",
+      root: null,
+      expected: {},
+      defaults: {
+        approvals: { provider: "claude", value: "bypassPermissions" },
+      },
+    },
+    { type: "clearAccessDefault", provider: "claude", revision: "old" },
     { type: "preferences", changes: { labScheduledTasks: true } },
     { type: "preferences", changes: { labThreadProfiler: true } },
     { type: "preferences", changes: { promptSuggestions: { mode: "off" } } },

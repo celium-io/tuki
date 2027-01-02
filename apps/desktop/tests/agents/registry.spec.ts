@@ -2,7 +2,7 @@ import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
 import { startAgent } from "../../../../e2e/fixtures/scripted-workspace.ts";
 
-test("restarting shows the last confirmed model without restoring live controls", async ({
+test("with automatic connection off, restarting shows the last confirmed model without live controls", async ({
   desktop,
 }) => {
   await desktop.send("Remember the model");

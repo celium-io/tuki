@@ -87,6 +87,7 @@ export const test = base.extend<{ desktop: Desktop; registryAgent: boolean }>({
         TUKI_WORKSPACE: workspace,
         TUKI_TEST_GH_COMMAND: JSON.stringify([process.execPath, githubPeer, root]),
         TUKI_DATA_DIR: join(root, ".profile"),
+        TUKI_AUTO_CONNECT: "0",
         TUKI_CLAUDE_ADAPTER: peer,
         TUKI_CODEX_ADAPTER: peer,
       };

@@ -78,6 +78,8 @@ export const test = base.extend<{
       const adapter = resolve(peersDir, script);
       const env: Record<string, string> = {
         ...process.env,
+        // These journeys exercise a cold adapter unless the launch itself is under test.
+        TUKI_AUTO_CONNECT: "0",
         ...options,
         TUKI_WORKSPACE: dir,
         TUKI_DATA_DIR: data,

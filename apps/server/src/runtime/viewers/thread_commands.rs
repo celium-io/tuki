@@ -217,6 +217,7 @@ impl Hub {
                 | SelectModel { .. }
                 | SetNextModel { .. }
                 | ConfirmApproval { .. }
+                | SetAccessDefault { .. }
                 | ScheduleQuotaResume { .. }
                 | CancelQuotaResume { .. }
                 | ResumeQuota { .. }
@@ -1125,6 +1126,44 @@ impl Hub {
                 return t
                     .manage_providers(action, data)
                     .inspect_err(|_| self.notify());
+            }
+            SetAccessDefault {
+                provider,
+                revision,
+                expected,
+                value,
+            } => {
+                if v.role.phone().is_some()
+                    || t.meta.provider != provider
+                    || t.chat.approval_revision.as_ref() != Some(&revision)
+                    || t.live.is_none()
+                    || t.busy()
+                    || t.chat.pending_mode.is_some()
+                    || t.direct_model_pending()
+                    || t.applying_model()
+                    || t.meta.fields["archived"] == true
+                {
+                    return Err("Settings changed. Review approvals again.".into());
+                }
+                if !(crate::agent::is_review_mode(&value) || crate::updates::full_access(&value))
+                    || !t.chat.options.iter().any(|o| {
+                        o.id == "mode"
+                            && o.value == value
+                            && o.choices.iter().any(|choice| choice.id == value)
+                    })
+                {
+                    return Err("Choose a confirmed approval mode first.".into());
+                }
+                agent_tools::validate_provider(&d, &provider)?;
+                let mut prefs = d.preferences.clone();
+                if prefs["accessDefaults"][&provider]["revision"].as_str() != expected.as_deref() {
+                    return Err("The saved access mode changed. Review it again.".into());
+                }
+                prefs["accessDefaults"][&provider] = json!({
+                    "value":value, "revision":crate::runtime::uuid(),
+                    "installation":d.provider_revision(&provider)
+                });
+                return d.save_preferences(store, prefs).await;
             }
             ConfirmApproval { revision, value } => {
                 if t.chat.approval_revision.as_ref() != Some(&revision) || t.live.is_none() {

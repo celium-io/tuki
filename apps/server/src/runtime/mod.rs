@@ -334,6 +334,15 @@ impl Hub {
         if t.generation != generation {
             return Ok(());
         }
+        if let Some(revision) = &t.chat.access_default
+            && matches!(&event, Event::Config { .. })
+            && !d.access_default(&t.meta.provider).is_some_and(|saved| {
+                saved["revision"] == *revision && saved["value"] == t.meta.fields["initialMode"]
+            })
+        {
+            d.thread(id)?.chat.access_default = None;
+        }
+        let t = &d.threads[id];
         let automated = t.chat.automated_turn;
         if matches!(&event, Event::Suggestions { .. }) && (automated || !d.agent_suggestions()) {
             return Ok(());

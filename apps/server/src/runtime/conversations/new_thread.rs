@@ -262,7 +262,7 @@ impl Hub {
         self.prepare_selection(d, v, parent_id.is_none())
     }
 
-    fn prepare_selection(
+    pub(in crate::runtime) fn prepare_selection(
         self: &Arc<Self>,
         d: &mut Data,
         v: &Viewer,
@@ -270,6 +270,15 @@ impl Hub {
     ) -> Result<()> {
         if top_level && v.role.phone().is_none() {
             d.apply_new_chat_access(&v.selected)?;
+            let t = &d.threads[&v.selected];
+            if let Some(saved) = d.access_default(&t.meta.provider).cloned()
+                && (t.meta.fields["initialMode"].is_null()
+                    || t.meta.fields["initialMode"] == saved["value"])
+            {
+                let t = d.thread(&v.selected)?;
+                t.meta.fields["initialMode"] = saved["value"].clone();
+                t.chat.access_default = saved["revision"].as_str().map(str::to_owned);
+            }
         }
         if self.available_provider(d, &d.threads[&v.selected].meta.provider) {
             d.thread(&v.selected)?.prepare_new(self)?;

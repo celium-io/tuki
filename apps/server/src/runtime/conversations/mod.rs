@@ -176,6 +176,9 @@ pub(super) struct ConversationState {
     initial_change: Option<String>,
     #[serde(skip)]
     defaults_ready: bool,
+    // Only the first connection of a new, locally created main draft can use this consent.
+    #[serde(skip)]
+    pub(in crate::runtime) access_default: Option<String>,
     #[serde(rename = "defaultError", skip_serializing_if = "Option::is_none")]
     pub(super) default_error: Option<&'static str>,
     #[serde(rename = "pendingModel", skip_serializing_if = "Option::is_none")]
@@ -240,6 +243,7 @@ impl ConversationState {
             pending_settings: 0,
             initial_change: None,
             defaults_ready: false,
+            access_default: None,
             default_error: None,
             pending_model: None,
             selected_model: false,
@@ -661,6 +665,7 @@ impl Thread {
             if selecting {
                 self.meta.fields["initialModel"] = json!(value);
             } else if config_id == "mode" {
+                self.chat.access_default = None;
                 self.meta.fields["initialMode"] = json!(value);
             } else if next_model::effort(&config_id) {
                 self.meta.fields["initialEffort"] = json!(value);
