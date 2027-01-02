@@ -16,6 +16,7 @@ const test = base.extend<{ site: { url: string; events: string[] } }>({
         return;
       }
       if (req.url === "/child") events.push("child");
+      if (req.url === "/") events.push("garden loaded");
       if (req.url === "/pending") return;
       if (req.url?.startsWith("/event/")) {
         events.push(decodeURIComponent(req.url.slice(7)));
@@ -62,7 +63,7 @@ async function visit(page: Page, url: string) {
   const address = page.getByLabel("Browser address");
   await address.fill(url);
   await address.press("Enter");
-  await expect(button(page, "Garden")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Garden", exact: true })).toBeVisible();
   await expect(button(page, "Save before")).toBeEnabled();
 }
 test("menus and settings hide only the native view", async ({ workspace, site }) => {
@@ -124,10 +125,25 @@ test("a tab in another window leaves the first address draft alone", async ({
   const desktop = await workspace.open(peer);
   await desktop.keyboard.press("Control+Shift+b");
   const address = desktop.getByLabel("Browser address");
+  // The strip can mount before the lazy browser has installed its shortcuts.
+  await expect(address).toBeVisible();
+  const blank = desktop.getByRole("tab", { name: "New page", exact: true });
+  await blank.click();
+  await expect(blank).toBeFocused();
+  await desktop.keyboard.press("Control+l");
+  await expect(address).toBeFocused();
   await address.fill("localhost:3001/notes");
   await visit(page, site.url);
-  await expect(button(desktop, "Garden")).toBeVisible();
+  await expect(desktop.getByRole("tab", { name: "Garden", exact: true })).toBeVisible();
   await expect(address).toHaveValue("localhost:3001/notes");
+  await desktop.getByRole("tab", { name: "Garden", exact: true }).click();
+  await expect(address).toHaveValue(site.url);
+  await blank.click();
+  await expect(address).toHaveValue("localhost:3001/notes");
+  await address.fill(site.url);
+  await address.press("Enter");
+  await expect(desktop.getByRole("tab", { name: "Garden", exact: true })).toHaveCount(2);
+  await expect(desktop.getByRole("tab", { name: "New page", exact: true })).toHaveCount(0);
 });
 
 test("two windows choose tabs independently and share actual page size", async ({
@@ -144,7 +160,7 @@ test("two windows choose tabs independently and share actual page size", async (
   await button(page, "Use phone width").click();
   await expect.poll(() => site.events).toContain("width=390");
   await d.keyboard.press("Control+Shift+b");
-  await expect(button(d, "Garden")).toBeVisible();
+  await expect(d.getByRole("tab", { name: "Garden", exact: true })).toBeVisible();
   await page.keyboard.press("Control+t");
   await expect(page.getByLabel("Browser address")).toHaveValue("");
   await expect(d.getByLabel("Browser address")).toHaveValue(site.url);
@@ -272,10 +288,10 @@ for (const kind of [
     await visit(d, site.url);
     if (kind === "link") {
       await click(d, 208);
-      await expect(button(d, "Child")).toHaveCount(1);
+      await expect(d.getByRole("tab", { name: "Child", exact: true })).toHaveCount(1);
       expect(site.events.filter((e) => e === "child")).toHaveLength(1);
-      await expect(button(d, "Garden")).toBeVisible();
-      await button(d, "Child").click();
+      await expect(d.getByRole("tab", { name: "Garden", exact: true })).toBeVisible();
+      await d.getByRole("tab", { name: "Child", exact: true }).click();
       await expect(d.getByLabel("Browser address")).toHaveValue(site.url + "child");
       await click(d, 240);
       await expect(d.getByText(/Downloads are blocked/)).toBeVisible();
@@ -330,3 +346,94 @@ for (const kind of [
     }
   });
 }
+
+for (const viewer of ["desktop", "web"]) {
+  test(
+    viewer +
+      " mixes pages with side chats, moves a live page and closes a background page without taking focus",
+    async ({ workspace, page, site }) => {
+      const desktop = await workspace.open(peer);
+      const p = viewer === "desktop" ? desktop : page;
+      await button(p, "Side chats").click();
+      await p.getByRole("menuitem", { name: "New side chat" }).click();
+      const chat = p.getByRole("tab", { name: /Side chat/ });
+      await expect(chat).toHaveAttribute("aria-selected", "true");
+      await visit(p, site.url);
+      const garden = p.getByRole("tab", { name: "Garden", exact: true });
+      const address = p.getByLabel("Browser address");
+      await address.fill("localhost:3000/unfinished");
+      await button(p, "Add tab").click();
+      await p.getByRole("menuitem", { name: /New browser page/ }).click();
+      await expect(address).toHaveValue("");
+      await address.fill(new URL("/child", site.url).href);
+      await address.press("Enter");
+      const child = p.getByRole("tab", { name: "Child", exact: true });
+      await expect(child).toHaveAttribute("aria-selected", "true");
+      await expect(p.getByRole("tablist", { name: "Right panel" }).getByRole("tab")).toHaveCount(3);
+      await expect(p.getByRole("tab", { name: "Browser", exact: true })).toHaveCount(0);
+      await expect(p.locator(".tuki-browser [role=tablist],.tuki-browser nav")).toHaveCount(0);
+      await garden.click();
+      await expect(address).toHaveValue("localhost:3000/unfinished");
+      const close = button(p, "Close Child tab");
+      const transparent = "rgba(0, 0, 0, 0)";
+      await child.hover();
+      await expect(child).toHaveCSS("background-color", transparent);
+      await close.hover();
+      await expect(close).not.toHaveCSS("background-color", transparent);
+      await expect(child).toHaveCSS("background-color", transparent);
+      await button(p, "Tab actions").click();
+      await p.getByRole("menuitem", { name: "Move to bottom" }).click();
+      await expect(
+        p.getByRole("tablist", { name: "Bottom panel" }).getByRole("tab", { name: "Garden" }),
+      ).toHaveAttribute("aria-selected", "true");
+      await expect(address).toHaveValue("localhost:3000/unfinished");
+      await chat.click();
+      await garden.click();
+      await p.keyboard.press("Control+Tab");
+      await expect(child).toBeFocused();
+      await p.keyboard.press("Control+l");
+      await expect(address).toBeFocused();
+      await expect(address).toHaveValue(site.url + "child");
+      await p.keyboard.press("Control+Shift+Tab");
+      await expect(garden).toBeFocused();
+      await expect(chat).toHaveAttribute("aria-selected", "true");
+      await p.keyboard.press("Control+l");
+      await expect(address).toBeFocused();
+      await expect(address).toHaveValue("localhost:3000/unfinished");
+      const editor = p
+        .locator('[data-dock="right"]')
+        .getByRole("textbox", { name: "Side message", exact: true });
+      await editor.fill("Keep writing");
+      await close.click();
+      await expect(child).toHaveCount(0);
+      await expect(chat).toHaveAttribute("aria-selected", "true");
+      await expect(editor).toBeFocused();
+      await expect(editor).toHaveValue("Keep writing");
+      expect(site.events.filter((event) => event === "garden loaded")).toHaveLength(1);
+      await expect(address).toHaveValue("localhost:3000/unfinished");
+      await garden.click({ button: "middle" });
+      await expect(garden).toHaveCount(0);
+      await expect(editor).toHaveValue("Keep writing");
+    },
+  );
+}
+
+test("Delete keeps keyboard navigation in the strip and restores the panel trigger on last close", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  await page.keyboard.press("Control+t");
+  await expect(page.getByLabel("Browser address")).toBeFocused();
+  const pages = page.locator(".panel-tab[data-page]");
+  await page.keyboard.press("Control+t");
+  await expect(pages).toHaveCount(2);
+  await expect(pages.last()).toHaveAttribute("aria-selected", "true");
+  await pages.last().press("Delete");
+  await expect(pages).toHaveCount(1);
+  await expect(pages).toBeFocused();
+  await page.keyboard.press("Control+l");
+  await expect(page.getByLabel("Browser address")).toBeFocused();
+  await pages.press("Control+w");
+  await expect(pages).toHaveCount(0);
+  await expect(button(page, "Open thread sidebar")).toBeFocused();
+});

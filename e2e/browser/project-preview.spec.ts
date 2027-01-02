@@ -57,7 +57,7 @@ for (const client of ["desktop", "web"]) {
         await link("Open").click();
         await button(/^View source/).click();
         await expect(p.locator(".cm-content")).toContainText("style.css");
-        await expect(p.locator(".bp-tab")).toHaveCount(0);
+        await expect(p.locator(".panel-tab[data-page]")).toHaveCount(0);
         const files = p.getByRole("region", { name: "Project files" });
         const refresh = files.getByRole("button", { name: "Refresh", exact: true });
         await unlink(join(workspace.dir, "index.html"));
@@ -91,7 +91,11 @@ for (const client of ["desktop", "web"]) {
         await expect(warning).toContainText("browser storage is blocked");
         const other = client === "desktop" ? page : desktop;
         await other.getByRole("button", { name: "Browser", exact: true }).click();
-        await other.locator(".bp-tab").filter({ hasText: "inline.html" }).first().click();
+        await other
+          .locator(".panel-tab[data-page]")
+          .filter({ hasText: "inline.html" })
+          .first()
+          .click();
         await expect(other.locator(".bp-error")).toContainText("storage is blocked");
         await expect(other.getByRole("button", { name: "Run project", exact: true })).toHaveCount(
           0,

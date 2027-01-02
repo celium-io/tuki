@@ -39,6 +39,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { disconnectWarning, useDisconnect } from "../phone/useDisconnect";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { FilePicker } from "../FilePicker";
+import { AddressCleanup } from "../browser/useBrowserNavigation";
+import { isPage, pageKey } from "./panelLayout";
 import { browser, type BrowserSession } from "../browser/client";
 import { restoreFiles } from "../workspace/fileTabs";
 import { WorkspacePanel } from "../workspace";
@@ -376,16 +378,22 @@ function ConnectedWorkspace({
   const { error, errorStrip } = useWorkspaceAlerts();
   const size = useSyncExternalStore(subscribeLayout, layoutSize);
   const compact = size === "compact";
+  const pageKeys = useRef<React.KeyboardEventHandler>(null);
   const panel = useSidePanel(selected, compact && !!host.id, compact);
   const { open: setSide, watching, other } = panel;
   const side = view ? undefined : panel.active;
   const right = view ? undefined : panel.panes.right.active;
   const bottom = view ? undefined : panel.panes.bottom.active;
-  const hasTool = (id: Side) => right === id || bottom === id;
+  const hasTool = (id: Side) =>
+    id === "browser" ? isPage(right) || isPage(bottom) : right === id || bottom === id;
   const [turnRequest, setTurnRequest] = useState<{ thread: string; id: string; key: number }>();
   if (turnRequest && (!hasTool("changes") || turnRequest.thread !== selected))
     setTurnRequest(undefined);
-  const hasBrowser = panel.tabs.includes("browser");
+  useEffect(
+    () => (manageHost ? browser.onShow((id) => setSide(pageKey(id))) : undefined),
+    [manageHost, setSide],
+  );
+  const hasBrowser = panel.tabs.some(isPage);
   const browserSession = useMemo<BrowserSession>(
     () => ({}),
     [host, selected, thread?.provider, thread?.handoffPosition, hasBrowser],
@@ -557,10 +565,6 @@ function ConnectedWorkspace({
     panelIds: ["conversation", ...(bottom ? ["bottom-tools"] : [])],
     onlySaveAfterUserInteractions: true,
   });
-  useEffect(
-    () => (manageHost ? browser.onShow(() => setSide("browser")) : undefined),
-    [manageHost, setSide],
-  );
   useEffect(() => {
     setFinding(undefined);
   }, [selected, watching, other, disconnected]);
@@ -619,7 +623,8 @@ function ConnectedWorkspace({
     } else setSidebar(!sidebar);
   };
   const toggle = (which: Side) => {
-    if (panel.visibleTabs.includes(which)) panel.hide(which);
+    if (which === "browser" && panel.visiblePage) panel.hide(panel.visiblePage);
+    else if (panel.visibleTabs.includes(which)) panel.hide(which);
     else setSide(which);
   };
   const openTab = () => void browser.open().catch(host.report);
@@ -856,13 +861,21 @@ function ConnectedWorkspace({
       <div
         className="side-view"
         data-dock={dock}
-        data-active={side}
+        data-active={isPage(side) ? "browser" : side}
         onFocusCapture={remember}
+        onKeyDown={(event) => {
+          if (
+            isPage(side) &&
+            event.target instanceof Element &&
+            event.target.matches('.panel-tab[aria-selected="true"]')
+          )
+            pageKeys.current?.(event);
+        }}
         onPointerDownCapture={(event) => {
           if (
-            event.button === 1 &&
             event.target instanceof Element &&
-            event.target.closest(".panel-tabs")
+            ((event.button === 1 && event.target.closest(".panel-tabs")) ||
+              event.target.closest(".panel-tab-close"))
           )
             return;
           remember();
@@ -875,7 +888,7 @@ function ConnectedWorkspace({
           <ThreadDetails key={selected} panel={panel} />
         ) : side === "timeline" ? (
           <Timeline key={selected} threadId={selected} onJump={jumpToEntry} />
-        ) : side === "browser" ? (
+        ) : isPage(side) ? (
           <Suspense fallback={<p className="ws-message">Opening browser…</p>}>
             <BrowserPanel
               key={JSON.stringify([selected, thread.provider, thread.handoffPosition])}
@@ -912,7 +925,11 @@ function ConnectedWorkspace({
                       });
                     }
               }
-              onClose={() => panel.hide("browser")}
+              pageId={panel.pageMap.get(side)?.id ?? null}
+              tabKeys={pageKeys}
+              onReviewChange={panel.onReviewChange}
+              onSwitch={(step) => panel.switchPage(side, step)}
+              onClose={() => panel.closePage(side)}
             />
           </Suspense>
         ) : side === "terminal" ? (
@@ -978,6 +995,8 @@ function ConnectedWorkspace({
         data-only={view ? undefined : panel.only}
         hidden={!!page && page !== "usage" && !host.platform.settingsDialog}
       >
+        {manageHost && <AddressCleanup />}
+        {panel.edits.guard.dialog}
         <Group id="desk" {...layout}>
           {showSidebar && (
             <Panel
@@ -1161,7 +1180,7 @@ function ConnectedWorkspace({
                     <button
                       className="icon thread-sidebar-toggle"
                       data-quick-active={
-                        terminal || side === "files" || side === "changes" || side === "browser"
+                        terminal || side === "files" || side === "changes" || isPage(side)
                       }
                       ref={panel.sidebarButton}
                       aria-controls={right ? "tools" : bottom ? "bottom-tools" : undefined}

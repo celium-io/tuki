@@ -1,8 +1,27 @@
-import { useLayoutEffect, useState, useRef } from "react";
+import { useLayoutEffect, useState, useRef, useSyncExternalStore } from "react";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import { addressUrl, type BrowserTab } from "../platform/browser";
 import { browser } from "./client";
 
+const useAddress = editorDrafts<{ value: string }>({ warnOnClose: false });
+export function AddressCleanup() {
+  const drafts = useAddress.useAll();
+  const pages = useSyncExternalStore(browser.onList, () =>
+    drafts.length ? browser.state?.tabs : undefined,
+  );
+  useLayoutEffect(() => {
+    if (pages)
+      for (const draft of drafts) {
+        if (
+          draft.key !== "blank" &&
+          draft.key !== browser.pendingPage &&
+          !pages.some((t) => t.id === draft.key)
+        )
+          draft.discard();
+      }
+  }, [pages, drafts]);
+  return null;
+}
 function Address({
   tab,
   navigate,
@@ -11,12 +30,11 @@ function Address({
   navigate: (url: string, done: (opened?: string) => void) => void;
 }) {
   // Identical text can be a new edit while the previous navigation is pending.
-  const [draft, setDraft] = useState<{ id?: string; value: string }>();
   const id = tab?.id;
+  const [draft, setDraft, readDraft, moveTo] = useAddress(id ?? "blank");
   const field = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     field.current?.setCustomValidity("");
-    setDraft((current) => (current?.id && current.id !== id ? undefined : current));
   }, [id]);
   function submit(input: HTMLInputElement, completion?: "com") {
     const url = addressUrl(input.value, completion);
@@ -26,14 +44,11 @@ function Address({
       return;
     }
     input.closest<HTMLElement>(".tuki-browser")?.focus();
-    navigate(url, (opened) =>
-      setDraft((current) => {
-        if (current === draft) return undefined;
-        // The first navigation creates a tab. Only transfer edits made in the empty address.
-        if (opened && current && !current.id) return { ...current, id: opened };
-        return current;
-      }),
-    );
+    navigate(url, (opened) => {
+      const current = readDraft();
+      if (current === draft) setDraft(undefined, draft);
+      else if (current && opened && !id) moveTo(opened, current);
+    });
   }
   return (
     <form
@@ -50,14 +65,20 @@ function Address({
         spellCheck={false}
         ref={(input) => {
           field.current = input;
-          if (input && tab && browser.focusNewAddress(tab.id)) input.focus();
+          if (
+            input &&
+            tab &&
+            browser.focusNewAddress(tab.id) &&
+            !document.querySelector('[role="menu"],[role="dialog"]')
+          )
+            input.focus();
         }}
         autoComplete="off"
-        value={draft && draft.id === id ? draft.value : (tab?.url ?? "")}
+        value={draft?.value ?? tab?.url ?? ""}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => {
           event.currentTarget.setCustomValidity("");
-          setDraft({ id, value: event.currentTarget.value });
+          setDraft({ value: event.currentTarget.value });
         }}
         onKeyDown={(event) => {
           if (
@@ -85,13 +106,8 @@ function Address({
 
 const useSources = editorDrafts<Map<string | null, string>>();
 
-export function useBrowserNavigation(
-  tab: BrowserTab | undefined,
-  report: (reason: unknown) => void,
-) {
-  const activeId = tab?.id ?? null;
-  const preview = tab?.kind === "html";
-  const [source, setSource] = useState<{ id: string | null; html: string }>();
+export function usePageEdits(report: (reason: unknown) => void) {
+  const [, clearBlank, readBlank] = useAddress("blank");
   const [sources = new Map<string | null, string>(), writeSources, readSources] =
     useSources("tabs");
   const guard = useDiscard(false, true);
@@ -102,6 +118,35 @@ export function useBrowserNavigation(
     writeSources(next.size ? next : undefined);
   }
 
+  function discard(id: string | null) {
+    if (readSources()?.get(id) === sources.get(id)) updateSource(id);
+  }
+  function closeTab(id: string | null, closeBlank?: () => void) {
+    guard.confirm(() => {
+      if (!id) {
+        clearBlank(undefined);
+        discard(id);
+        closeBlank?.();
+        return;
+      }
+      void browser
+        .action("close", id)
+        .then(() => discard(id))
+        .catch(report);
+    }, sources.has(id));
+  }
+
+  return { guard, sources, updateSource, discard, closeTab, readBlank };
+}
+
+export function useBrowserNavigation(
+  tab: BrowserTab | undefined,
+  report: (reason: unknown) => void,
+) {
+  const activeId = tab?.id ?? null;
+  const preview = tab?.kind === "html";
+  const [source, setSource] = useState<{ id: string | null; html: string }>();
+  const { guard, sources, updateSource, discard } = usePageEdits(report);
   const revision = useRef(0);
   useLayoutEffect(() => {
     setSource(undefined);
@@ -122,20 +167,6 @@ export function useBrowserNavigation(
         if (current === revision.current) report(reason);
       });
   }
-  function discard(id: string) {
-    if (readSources()?.get(id) === sources.get(id)) updateSource(id);
-  }
-  function closeTab(id: string) {
-    guard.confirm(
-      () =>
-        void browser
-          .action("close", id)
-          .then(() => discard(id))
-          .catch(report),
-      sources.has(id),
-    );
-  }
-
   const address = preview ? (
     <span className="bp-offline">Offline preview</span>
   ) : (
@@ -144,10 +175,15 @@ export function useBrowserNavigation(
       navigate={(url, done) => {
         guard.confirm(
           () => {
-            void (tab ? browser.navigate(tab.id, url) : browser.open(url))
-              .then((opened) => {
-                if (tab) discard(tab.id);
-                done(tab ? undefined : opened);
+            if (!tab) {
+              void browser.openAddress(url, done).catch(report);
+              return;
+            }
+            void browser
+              .navigate(tab.id, url)
+              .then(() => {
+                discard(tab.id);
+                done();
               })
               .catch(report);
           },
@@ -159,7 +195,6 @@ export function useBrowserNavigation(
   return {
     address,
     dialog: guard.dialog,
-    closeTab,
     toggleSource,
     editing: source?.id === activeId,
     text: sources.get(activeId) ?? source?.html ?? "",

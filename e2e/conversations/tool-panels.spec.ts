@@ -4,6 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { peer } from "@tuki/testing/paths";
 import { runShellCommand } from "../fixtures/desktop.ts";
+import { resizeWorkspaceWindow } from "../fixtures/desktop-window.ts";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 for (const client of ["web", "Electron"]) {
@@ -198,8 +199,8 @@ test("dragging and tab actions share one saved order and maximizing is temporary
   await page.mouse.up();
   await expect(bottom.getByRole("tab")).toHaveText("Changes");
   await page.keyboard.press("Control+Shift+b");
-  await tab("Browser").dragTo(tab("Changes"), { targetPosition: { x: 5, y: 12 } });
-  await expect(bottom.getByRole("tab")).toHaveText(["Browser", "Changes"]);
+  await tab("New page").dragTo(tab("Changes"), { targetPosition: { x: 5, y: 12 } });
+  await expect(bottom.getByRole("tab")).toHaveText(["New page", "Changes"]);
   await expect(right.getByRole("tab")).toHaveText("Files");
   await tab("Changes").click();
   await bottom.getByRole("button", { name: "Maximize tab" }).click();
@@ -209,13 +210,13 @@ test("dragging and tab actions share one saved order and maximizing is temporary
   await bottom.getByRole("button", { name: "Restore layout" }).click();
   await expect(right).toBeVisible();
   await page.reload();
-  await expect(bottom.getByRole("tab")).toHaveText(["Browser", "Changes"]);
+  await expect(bottom.getByRole("tab")).toHaveText(["New page", "Changes"]);
   await expect(right.getByRole("tab")).toHaveText("Files");
   await expect(tab("Changes")).toHaveAttribute("aria-selected", "true");
   await bottom.getByRole("button", { name: "Tab actions" }).click();
   await page.getByRole("menuitem", { name: "Move to right" }).click();
   await expect(right.getByRole("tab")).toHaveText(["Files", "Changes"]);
-  await expect(bottom.getByRole("tab")).toHaveText("Browser");
+  await expect(bottom.getByRole("tab")).toHaveText("New page");
 });
 
 test("a long active title fits between neighboring tabs and desktop window controls", async ({
@@ -230,7 +231,7 @@ test("a long active title fits between neighboring tabs and desktop window contr
   const tab = page.getByRole("tab", { name: /Compare the garden/, selected: true });
   await expect(tab).toBeVisible();
   for (const width of [1100, 1010, 760]) {
-    await page.setViewportSize({ width, height: 710 });
+    await resizeWorkspaceWindow(workspace.application, page, width, 710);
     await expect
       .poll(() =>
         tab.evaluate((el) => {

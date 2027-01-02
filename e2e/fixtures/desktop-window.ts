@@ -4,6 +4,24 @@ export function isWorkspace(page: Page) {
   return /^file:\/\/[^?#]*\/renderer\/index\.html(?:[?#]|$)/.test(page.url());
 }
 
+// Windows reserves caption space against the native frame, even in an emulated viewport.
+export async function resizeWorkspaceWindow(
+  app: ElectronApplication,
+  page: Page,
+  width: number,
+  height: number,
+) {
+  const win = await app.browserWindow(page);
+  const contentWidth = await win.evaluate(
+    (window, size) => {
+      window.setSize(size.width, size.height);
+      return window.getContentSize()[0];
+    },
+    { width, height },
+  );
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(contentWidth);
+}
+
 // Restoration can close the first window. On Windows even the workspace opens
 // on a temporary document, so check live pages again as navigation commits.
 export async function workspaceWindow(app: ElectronApplication, timeout = 30_000) {

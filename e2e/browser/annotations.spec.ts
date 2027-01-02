@@ -45,7 +45,7 @@ for (const client of ["desktop", "web"]) {
         const address = page.getByLabel("Browser address");
         await address.fill("http://127.0.0.1:" + (site.address() as AddressInfo).port + "/");
         await address.press("Enter");
-        await expect(button(page, "Trail palette")).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Trail palette", exact: true })).toBeVisible();
         await button(page, "Use phone width").click();
         await expect(page.locator(".bp-frame").first()).toHaveJSProperty("clientWidth", 390);
         if (client === "web")

@@ -39,6 +39,8 @@ The inline command list once intercepted **Ctrl+K** as a previous-result key. Le
 
 Mount Settings before opening a nested dialog on startup. Opening both at once hid each from the accessibility tree. In the [context review test](../../../apps/desktop/tests/startup/recovery.spec.ts), find the review by role, check that closing it returns focus to **Review contexts** and reload to verify the request was consumed.
 
+The [Settings dismissal test](../../../apps/desktop/tests/window/controls.spec.ts) once sent Escape after checking only visibility, and the discard confirmation stayed open. Wait for **Keep editing** to have focus, press Escape and check that the recorded shortcut is still present.
+
 Opening a review once focused the first trash button, so a second Enter erased a private comment. Focus the heading when the first control deletes work. In [plan comments](../../../e2e/conversations/plan-comments.spec.ts), repeat Enter, distinguish two notes on one step by name and description, then check focus after cancellation and removal. On a phone, Back should dismiss only the confirmation.
 
 In [diff review](../../../e2e/conversations/diff-review.spec.ts), saving rebuilds the line buttons. Check focus on **Review comments** after saving and **Keep comment** when confirming removal. Repeat Enter with two notes on one line, cancel and then remove one. Check the surviving text and marker count.

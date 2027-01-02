@@ -37,6 +37,7 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
   fixture.listen(0, "127.0.0.1");
   await once(fixture, "listening");
   const origin = "http://127.0.0.1:" + (fixture.address() as import("node:net").AddressInfo).port;
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true });
   async function open(path: string) {
     await page.keyboard.press("Control+t");
     const address = page.getByLabel("Browser address");
@@ -57,7 +58,7 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     });
   try {
     await open("/");
-    await expect(button("Bulletin")).toBeVisible();
+    await expect(tab("Bulletin")).toHaveAttribute("aria-selected", "true");
     await expect.poll(async () => (await metrics())?.left).toBeLessThan(0);
     const width = (await metrics()).width;
     await button("Page zoom").click();
@@ -75,9 +76,9 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     await button("Use full width").click();
     await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
     await open("/weather");
-    await expect(button("Weather")).toBeVisible();
+    await expect(tab("Weather")).toHaveAttribute("aria-selected", "true");
     await expect.poll(async () => (await metrics())?.width).toBe(width);
-    await button("Bulletin").click();
+    await tab("Bulletin").click();
     await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
     await app.evaluate(async ({ BrowserWindow, WebContentsView }) => {
       const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) =>
@@ -109,7 +110,7 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     const address = page.getByLabel("Browser address");
     await address.fill(origin + "/fluid");
     await address.press("Enter");
-    await expect(button("Fluid")).toBeVisible();
+    await expect(tab("Fluid")).toHaveAttribute("aria-selected", "true");
     await expect(button("Fit to width")).toHaveAttribute("aria-pressed", "true");
     await expect(button("100% Reset zoom")).toHaveText("100%");
     await expect.poll(async () => (await metrics())?.width).toBe(width);
@@ -121,7 +122,7 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     });
     await address.fill(origin + "/rtl");
     await address.press("Enter");
-    await expect(button("Right aligned")).toBeVisible();
+    await expect(tab("Right aligned")).toHaveAttribute("aria-selected", "true");
     await expect.poll(async () => (await metrics())?.left).toBeLessThan(0);
     expect((await metrics()).width).toBe(401);
     await button("Fit to width").click();
@@ -129,7 +130,7 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     await split.evaluate((style) => style.parentNode!.removeChild(style));
     await address.fill(origin + "/relative");
     await address.press("Enter");
-    await expect(button("Relative margins")).toBeVisible();
+    await expect(tab("Relative margins")).toHaveAttribute("aria-selected", "true");
     // During a resize the old zoom can briefly reveal the left edge at an oversized width.
     const expectRelativeFit = () =>
       expect

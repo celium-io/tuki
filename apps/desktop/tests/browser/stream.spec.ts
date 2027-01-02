@@ -191,6 +191,7 @@ test("manual zoom enlarges a streamed page at minimum panel width", async () => 
     await address.press("Enter");
     await shows([0, 0, 255], 20_000);
     await page.getByRole("separator").last().press("End");
+    await page.getByRole("button", { name: "Page tools" }).click();
     await page.getByRole("button", { name: "Page zoom" }).click();
     const canvas = page.locator(".bp-stream canvas");
     const stripe = () =>
