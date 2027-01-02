@@ -1,8 +1,21 @@
-import { expect } from "@playwright/test";
+import { expect, type ElectronApplication } from "@playwright/test";
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "../../../../e2e/fixtures/desktop.ts";
+
+// Select from the real native menu without putting an OS popup over the test window.
+async function choose(app: ElectronApplication, label: string) {
+  await app.evaluate(({ Menu, BrowserWindow }, label) => {
+    const original = Menu.prototype.popup;
+    Menu.prototype.popup = function () {
+      Menu.prototype.popup = original;
+      const item = this.items.find((item) => item.label === label);
+      if (!item?.enabled) throw new Error("Missing or disabled action: " + label);
+      item.click(undefined, BrowserWindow.getAllWindows()[0], {} as Electron.KeyboardEvent);
+    };
+  }, label);
+}
 
 async function listen(site: Server) {
   site.listen(0, "127.0.0.1");
@@ -62,10 +75,11 @@ test("desktop bookmarks retain a private page, cached icon and session without s
     return page.executeJavaScript("document.querySelector('a').click()", true);
   }, first!.id);
   await expect.poll(inspect).toMatchObject({ url: url + "/next" });
-  await expect(button("Back")).toBeEnabled();
-  await button("Back").click();
+  await choose(d.app, "Back");
+  await button("Site actions").click();
   await expect.poll(inspect).toMatchObject({ url: url + "/" });
-  await button("Forward").click();
+  await choose(d.app, "Forward");
+  await button("Site actions").click();
   await expect.poll(inspect).toMatchObject({ url: url + "/next" });
   await button("Back to chat").click();
   await expect(d.prompt()).toHaveValue("Keep my draft");
@@ -94,12 +108,13 @@ test("desktop bookmarks retain a private page, cached icon and session without s
   await expect.poll(async () => (await inspect())?.url.length ?? 0).toBeGreaterThan(16384);
   await button("Back to chat").click();
   await button("News").click();
-  await expect(d.page.getByRole("group", { name: "Bookmark controls" })).toContainText(url);
-  await button("Go to saved address").click();
+  await expect(d.page.getByRole("heading", { name: url })).toBeVisible();
+  await choose(d.app, "Go to saved address");
+  await button("Site actions").click();
   await expect.poll(inspect).toMatchObject({ url: url + "/" });
   await d.page.setViewportSize({ width: 790, height: 565 });
   await expect(button("Back to chat")).toBeInViewport();
-  await expect(button("Open in external browser")).toBeInViewport();
+  await expect(button("Site actions")).toBeInViewport();
   await d.page.setViewportSize({ width: 1200, height: 760 });
   await open("Second");
   await button("Bookmarks").click();
@@ -161,7 +176,9 @@ test("desktop bookmarks retain a private page, cached icon and session without s
   expect(await visits()).toBe(0);
 });
 
-test("bookmark guests cannot open popups or reach the desktop bridge", async ({ desktop: d }) => {
+test("bookmark guests cannot open unsolicited popups or reach the desktop bridge", async ({
+  desktop: d,
+}) => {
   await using site = createServer((_req, res) => {
     res.setHeader("Content-Type", "text/html");
     res.end("<title>Calendar</title><script>window.open('/popup')</script>");
@@ -191,11 +208,112 @@ test("bookmark guests cannot open popups or reach the desktop bridge", async ({ 
       };
     }),
   ).toEqual({ windows: 1, bridge: "undefined/undefined", url: url + "/" });
-  await d.button("Open in external browser").click();
-  await expect(d.page.getByRole("alert")).toContainText("complete that action");
+  await choose(d.app, "Open in external browser");
+  await d.button("Site actions").click();
+  await expect(d.page.getByRole("alert")).toContainText("Couldn’t open this site in your browser.");
   await d.page.locator(".thread-name").first().click();
   await expect(d.prompt()).toBeVisible();
   await d.page.keyboard.press("Control+t");
   await expect(d.page.getByLabel("Browser address")).toBeVisible();
   await expect(d.page.getByRole("tab", { name: "Calendar" })).toHaveCount(0);
+});
+
+test("bookmark tabs appear only for user-opened links and share the site's session", async ({
+  desktop: d,
+}) => {
+  await using site = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(
+      req.url === "/"
+        ? `<title>Garden</title>
+      <a href="/spring" style="position:fixed;inset:0 50% 0 0">Spring</a>
+      <a href="/summer" target="_blank" style="position:fixed;inset:0 0 0 50%">Summer</a>
+      <script>localStorage.setItem("season","Spring")</script>`
+        : req.url === "/spring"
+          ? "<script>document.title=localStorage.getItem('season')</script>"
+          : "<title>Summer</title>",
+    );
+  });
+  const url = await listen(site);
+  await d.button("Bookmarks").click();
+  await d.button("Add bookmark").click();
+  await d.page.getByLabel("Website address").fill(url);
+  await d.page.getByLabel("Pin to sidebar").check();
+  await d.button("Save and open").click();
+  const state = () =>
+    d.app.evaluate(({ BrowserWindow, WebContentsView }) => {
+      const win = BrowserWindow.getAllWindows()[0]!;
+      return win.contentView.children.flatMap((view) =>
+        view instanceof WebContentsView
+          ? [
+              {
+                title: view.webContents.getTitle(),
+                visible: view.getVisible(),
+                muted: view.webContents.isAudioMuted(),
+                attached: view.webContents.debugger.isAttached(),
+                y: view.getBounds().y,
+              },
+            ]
+          : [],
+      );
+    });
+  const click = (button: "middle" | "left") =>
+    d.app.evaluate(({ BrowserWindow, WebContentsView }, button) => {
+      const view = BrowserWindow.getAllWindows()[0]!.contentView.children.find((v) =>
+        v.getVisible(),
+      );
+      if (!(view instanceof WebContentsView)) throw new Error("No page");
+      const x = Math.floor(view.getBounds().width * (button === "middle" ? 0.25 : 0.75));
+      view.webContents.focus();
+      for (const type of ["mouseDown", "mouseUp"] as const)
+        view.webContents.sendInputEvent({ type, x, y: 80, button, clickCount: 1 });
+    }, button);
+  const tabs = d.page.getByRole("tablist", { name: "Bookmark tabs" });
+  const tab = (name: string) => tabs.getByRole("tab", { name });
+  const parent = { title: "Garden", visible: true, muted: false, attached: false, y: 40 };
+  await expect.poll(state).toEqual([parent]);
+  await expect(tabs).toHaveCount(0);
+  await click("middle");
+  await expect(tab("Garden")).toHaveAttribute("aria-selected", "true");
+  await expect(tab("Spring")).toBeVisible();
+  await expect
+    .poll(state)
+    .toMatchObject([parent, { title: "Spring", visible: false, muted: true, attached: false }]);
+  await click("left");
+  await expect(tab("Summer")).toHaveAttribute("aria-selected", "true");
+  await expect.poll(state).toMatchObject([
+    { visible: false, muted: true },
+    { visible: false, muted: true },
+    { title: "Summer", visible: true, muted: false, attached: false, y: 40 },
+  ]);
+  // Narrowing the conversation must not add a second row over the site.
+  await d.page.setViewportSize({ width: 390, height: 730 });
+  await expect(tab("Summer")).toBeInViewport();
+  await expect(d.button("Site actions")).toBeInViewport();
+  await expect(d.button("Back to chat")).toBeInViewport();
+  await expect.poll(state).toMatchObject([{}, {}, { visible: true, y: 40 }]);
+  await d.page.setViewportSize({ width: 1200, height: 760 });
+  await tab("Summer").press("ArrowLeft");
+  await expect(tab("Spring")).toHaveAttribute("aria-selected", "true");
+  await d.button("Back to chat").click();
+  await expect.poll(state).toMatchObject(Array(3).fill({ visible: false, muted: true }));
+  await d.button("127.0.0.1").click();
+  await expect(tab("Spring")).toHaveAttribute("aria-selected", "true");
+  await tab("Summer").click({ button: "middle" });
+  await expect(tab("Summer")).toHaveCount(0);
+  await d.button("Close Spring tab").click();
+  await expect(tabs).toHaveCount(0);
+  await expect.poll(state).toEqual([parent]);
+  await click("left");
+  await expect(tab("Summer")).toHaveAttribute("aria-selected", "true");
+  await d.app.evaluate(({ BrowserWindow, WebContentsView }) => {
+    const current = BrowserWindow.getAllWindows()[0]!.contentView.children.find((view) =>
+      view.getVisible(),
+    );
+    if (!(current instanceof WebContentsView)) throw new Error("No active tab");
+    current.webContents.focus();
+    current.webContents.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: ["control"] });
+  });
+  await expect(tabs).toHaveCount(0);
+  await expect.poll(state).toEqual([parent]);
 });

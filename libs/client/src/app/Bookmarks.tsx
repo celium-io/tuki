@@ -1,17 +1,24 @@
-import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useNativePage } from "../browser/useNativePage";
+import { useTabStrip } from "./useTabStrip";
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffectEvent,
+  useLayoutEffect,
+  useState,
+} from "react";
 import {
   ArrowDown,
-  ArrowLeft,
-  ArrowRight,
+  MessageSquare,
+  Ellipsis,
+  LoaderCircle,
   ArrowUp,
-  ExternalLink,
   Globe,
-  House,
   Pencil,
   Pin,
   PinOff,
   Plus,
-  RotateCw,
   Trash2,
   X,
 } from "lucide-react";
@@ -238,13 +245,18 @@ export function BookmarkPage({
   item,
   host,
   cacheIcon,
+  sidebar,
+  onChat,
+  heading,
 }: {
   item: Bookmark;
   host: BookmarkHost;
   cacheIcon: Model["cacheIcon"];
+  sidebar: ReactNode;
+  onChat: () => void;
+  heading?: Ref<HTMLHeadingElement>;
 }) {
   const { id, url } = item;
-  const slot = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState<BookmarkPageState>();
   const [error, setError] = useState("");
   const receive = useEffectEvent((next: BookmarkPageState) => {
@@ -252,65 +264,58 @@ export function BookmarkPage({
     setPage(next);
     if (next.icon) cacheIcon(id, next.icon);
   });
-  useLayoutEffect(() => {
-    const stop = host.watch((state) => receive(state));
-    const node = slot.current!;
-    function measure() {
-      const { x, y, width, height } = node.getBoundingClientRect();
-      void host
-        .layout(id, url, width && height ? { x, y, width, height } : null)
-        .catch(() => setError("Couldn’t open this bookmark."));
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    window.addEventListener("resize", measure);
-    measure();
-    return () => {
-      stop();
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-      void host.layout(id, url, null).catch(() => {});
-    };
-  }, [id, url, host]);
-  function act(command: Parameters<BookmarkHost["action"]>[1]) {
+  useLayoutEffect(() => host.watch((state) => receive(state)), [host]);
+  const layout = useCallback(
+    (key: string, bounds: Parameters<BookmarkHost["layout"]>[2]) => host.layout(key, url, bounds),
+    [host, url],
+  );
+  const failed = useCallback(() => setError("Couldn’t open this bookmark."), []);
+  const slot = useNativePage(id, layout, failed);
+
+  function act(command: "menu" | "close" | "select", key?: number) {
     setError("");
     void host
-      .action(id, command)
+      .action(id, command, key)
       .catch(() => setError("Couldn’t complete that action. Try again."));
   }
+  const tabs = page && page.tabs.length > 1 ? page.tabs : [];
+  const { strip, tabProps, closeButtons } = useTabStrip(
+    tabs.map((tab) => tab.key),
+    page?.selected,
+    (key) => tabs.find((tab) => tab.key === key)!.title,
+    (key) => act("select", key),
+    (key) => act("close", key),
+    () => true,
+  );
+  const origin = page?.origin ?? new URL(url).origin;
   return (
     <>
-      <div className="bookmark-tools row" role="group" aria-label="Bookmark controls">
-        <button
-          className="icon"
-          title="Back"
-          aria-label="Back"
-          disabled={!page?.back}
-          onClick={() => act("back")}
-        >
-          <ArrowLeft />
-        </button>
-        <button
-          className="icon"
-          title="Forward"
-          aria-label="Forward"
-          disabled={!page?.forward}
-          onClick={() => act("forward")}
-        >
-          <ArrowRight />
-        </button>
-        <IconButton icon={RotateCw} title="Reload site" run={() => act("reload")} />
-        <IconButton icon={House} title="Go to saved address" run={() => act("home")} />
-        <span dir="ltr" title={page?.origin}>
-          {page?.origin ?? new URL(url).origin}
-        </span>
-        {page?.loading && <span role="status">Loading…</span>}
+      <header className="topbar bookmark-caption">
+        {sidebar}
+        <h1 tabIndex={-1} ref={heading} title={origin} dir="ltr">
+          {page?.loading ? <LoaderCircle className="bp-spin" aria-label="Loading" /> : null}
+          <span>{origin.replace(/^https:\/\//, "")}</span>
+        </h1>
+        {tabs.length > 0 && (
+          <div className="panel-tabs" ref={strip}>
+            <div role="tablist" aria-label="Bookmark tabs">
+              {tabs.map(({ key, title }, i) => (
+                <button key={key} {...tabProps(key, i)}>
+                  <span dir="auto">{title}</span>
+                </button>
+              ))}
+            </div>
+            {closeButtons}
+          </div>
+        )}
         <IconButton
-          icon={ExternalLink}
-          title="Open in external browser"
-          run={() => act("external")}
+          icon={Ellipsis}
+          title="Site actions"
+          tooltip={"Site actions · " + origin}
+          run={() => act("menu")}
         />
-      </div>
+        <IconButton icon={MessageSquare} title="Back to chat" run={onChat} />
+      </header>
       {(error || page?.warning) && (
         <div role="alert" className="error-strip">
           {error || page?.warning}

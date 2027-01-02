@@ -1,19 +1,18 @@
-import { session, shell, WebContentsView, type BrowserWindow } from "electron";
+import { Menu, session, shell, type BrowserWindow, type WebContentsView } from "electron";
 import { z } from "zod";
 import { webUrl } from "@tuki/client/shared/browser";
 import type { BookmarkPageState } from "@tuki/client/shared/bookmarks";
-import { defaults, readBindings, shortcutIndex } from "@tuki/client/shared/keys";
 import { mainFrameHandler } from "./main-frame";
+import {
+  hideOnHostExit,
+  nativePage,
+  pageBounds,
+  pageSlot,
+  restrictSession,
+  type PageShortcuts,
+} from "./native-page";
 
-const slot = z
-  .object({
-    x: z.number(),
-    y: z.number(),
-    width: z.number().positive(),
-    height: z.number().positive(),
-  })
-  .nullable();
-const commands = z.enum(["back", "forward", "home", "reload", "external", "forget"]);
+const commands = z.enum(["menu", "select", "close", "forget"]);
 const partition = (id: string) => session.fromPartition("persist:bookmark-" + id);
 
 // Decode in the sandbox, under the site's network and canvas rules. Only a small
@@ -40,220 +39,303 @@ async function favicon(page: Electron.WebContents, url: string) {
     return icon;
 }
 
-export function installBookmarks(win: BrowserWindow) {
+interface Tab {
+  view: WebContentsView;
+  warning?: string;
+}
+
+export function installBookmarks(win: BrowserWindow, shortcuts: PageShortcuts) {
   const host = win.webContents;
   const handle = mainFrameHandler(host);
-  const pages = new Map<string, ReturnType<typeof create>>();
+  const sites = new Map<string, ReturnType<typeof create>>();
   let visible: string | undefined;
-  let bindings = defaults;
-  let resolveShortcut = shortcutIndex(bindings);
-  host.ipc.on("tuki:bindings", (event, value: unknown) => {
-    if (event.senderFrame !== host.mainFrame) return;
-    bindings = readBindings(value);
-    resolveShortcut = shortcutIndex(bindings);
-  });
 
   function hide(id: string) {
     if (visible !== id) return;
     visible = undefined;
-    const view = pages.get(id)?.view;
-    if (!view) return;
-    view.setVisible(false);
-    if (!view.webContents.isDestroyed()) view.webContents.setAudioMuted(true);
+    sites.get(id)?.hide();
   }
 
-  function close(id: string) {
-    const tab = pages.get(id);
-    if (!tab) return;
+  function dispose(id: string) {
     hide(id);
-    pages.delete(id);
-    if (!win.isDestroyed()) win.contentView.removeChildView(tab.view);
-    tab.view.webContents.close();
+    sites.get(id)?.dispose();
+    sites.delete(id);
   }
 
   function create(id: string, url: string) {
     const profile = partition(id);
-    profile.setPermissionCheckHandler(() => false);
-    profile.setPermissionRequestHandler((_page, _permission, reply) => reply(false));
-    profile.setDevicePermissionHandler(() => false);
-    profile.setDisplayMediaRequestHandler((_request, reply) => reply(null));
-    const view = new WebContentsView({
-      webPreferences: {
-        session: profile,
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        webviewTag: false,
-        webSecurity: true,
-        disableDialogs: true,
-      },
-    });
-    const page = view.webContents;
-    const history = page.navigationHistory;
-    let warning: string | undefined;
+    const tabs = new Map<number, Tab>();
+    let selected: number;
+    let bounds: Electron.Rectangle | undefined;
     let icon: string | undefined;
-    let candidate: string | undefined;
-    let iconOrigin: string | undefined;
+    const release = restrictSession(profile, (source) => {
+      const tab = tabs.get(source.id);
+      if (tab) blocked(tab);
+    });
+
     function report() {
-      if (host.isDestroyed() || page.isDestroyed() || pages.get(id)?.view !== view) return;
+      const active = tabs.get(selected);
+      if (!bounds || !active || host.isDestroyed()) return;
+      const page = active.view.webContents;
       host.send("bookmarks:state", {
         id,
-        origin: URL.parse(page.getURL() || url)?.origin ?? "Unknown site",
-        back: history.canGoBack(),
-        forward: history.canGoForward(),
-        loading: page.isLoadingMainFrame(),
-        warning,
         icon,
+        selected,
+        warning: active.warning,
+        origin: URL.parse(page.getURL() || url)?.origin ?? "Unknown site",
+        loading: page.isLoadingMainFrame(),
+        tabs: Array.from(tabs, ([key, tab]) => ({
+          key,
+          title:
+            tab.view.webContents.getTitle() ||
+            URL.parse(tab.view.webContents.getURL())?.host ||
+            "Loading…",
+        })),
       } satisfies BookmarkPageState);
     }
-    function blocked() {
-      warning = "This action is blocked in Bookmarks. Try opening the site in your browser.";
+    function blocked(tab: Tab) {
+      tab.warning = "This action is blocked in Bookmarks. Try opening the site in your browser.";
       report();
     }
-    const download = (event: Electron.Event) => {
-      event.preventDefault();
-      blocked();
-    };
-    profile.on("will-download", download);
-    page.once("destroyed", () => profile.off("will-download", download));
-    page.setWindowOpenHandler(() => {
-      blocked();
-      return { action: "deny" };
-    });
-    function guard(event: Electron.Event<{ url: string }>) {
-      if (!webUrl(event.url)) {
+
+    function select(key: number) {
+      if (!tabs.has(key)) return;
+      selected = key;
+      for (const [current, { view }] of tabs) {
+        const show = current === key && !!bounds;
+        if (show) view.setBounds(bounds!);
+        view.setVisible(show);
+        view.webContents.setAudioMuted(!show);
+      }
+      report();
+    }
+    function close(key: number) {
+      const tab = tabs.get(key);
+      if (!tab) return;
+      const keys = [...tabs.keys()];
+      tabs.delete(key);
+      if (!win.isDestroyed()) win.contentView.removeChildView(tab.view);
+      const page = tab.view.webContents;
+      if (page && !page.isDestroyed()) page.close();
+      if (!tabs.size) {
+        // A child window can close itself after its opener was closed.
+        if (bounds) select(add().id);
+      } else if (key === selected) {
+        const index = keys.indexOf(key);
+        select(keys[index + 1] ?? keys[index - 1]!);
+      } else report();
+    }
+
+    function add(child?: Electron.WebContents): Electron.WebContents {
+      const view = nativePage(win, {
+        session: profile,
+        child,
+        canOpen: () => !!bounds && selected === key && tabs.size < 8,
+        blocked: () => blocked(tab),
+        open(contents, _url, background) {
+          const guest = add(contents);
+          select(background ? selected : guest.id);
+          return guest;
+        },
+      });
+      const page = view.webContents;
+      const key = page.id;
+      const tab: Tab = { view };
+      tabs.set(key, tab);
+      page.once("destroyed", () => close(key));
+      function guard(event: Electron.Event<{ url: string }>) {
+        if (!webUrl(event.url)) {
+          event.preventDefault();
+          blocked(tab);
+        }
+      }
+      page.on("will-navigate", guard);
+      page.on("will-redirect", guard);
+      page.on("before-input-event", (event, input) => {
+        if (!bounds || key !== selected) return;
+        const match = shortcuts(input);
+        if (!match) return;
+        const { action, workspace } = match;
+        if (workspace === "bookmarks") {
+          event.preventDefault();
+          if (!input.isAutoRepeat) match.forward();
+          return;
+        }
+        if (
+          action !== "back" &&
+          action !== "forward" &&
+          action !== "reload" &&
+          !(tabs.size > 1 && (action === "close" || action === "next" || action === "previous"))
+        )
+          return;
         event.preventDefault();
-        blocked();
-      }
-    }
-    page.on("will-navigate", guard);
-    page.on("will-redirect", guard);
-    page.on("before-input-event", (event, input) => {
-      if (visible !== id || input.type !== "keyDown" || input.isComposing) return;
-      if (
-        resolveShortcut(input.code, input.control || input.meta, input.alt, input.shift) !==
-        "bookmarks"
-      )
-        return;
-      event.preventDefault();
-      if (input.isAutoRepeat) return;
-      host.focus();
-      host.send("tuki:workspace:shortcut", "bookmarks", input.code, bindings.bookmarks);
-    });
-    page.on("did-start-navigation", (event) => {
-      if (!event.isMainFrame) return;
-      warning = undefined;
-      report();
-    });
-    page.on("did-navigate", (_event, address) => {
-      // Follow initial redirects, then keep unrelated links from replacing the saved icon.
-      iconOrigin ??= URL.parse(address)?.origin;
-      report();
-    });
-    page.on("did-navigate-in-page", report);
-    page.on("did-stop-loading", report);
-    page.on("did-fail-load", (_event, code, _message, _address, main) => {
-      if (main && code !== -3) {
-        warning = "Couldn’t load this site. Try reloading or open it in your browser.";
+        if (input.isAutoRepeat) return;
+        if (action === "close") return close(key);
+        if (action === "next" || action === "previous") {
+          const keys = [...tabs.keys()];
+          return select(
+            keys[(keys.indexOf(key) + (action === "next" ? 1 : -1) + keys.length) % keys.length]!,
+          );
+        }
+        navigate(page, action);
+      });
+      page.on("did-start-navigation", (event) => {
+        if (!event.isMainFrame) return;
+        tab.warning = undefined;
         report();
-      }
-    });
-    page.on("render-process-gone", () => {
-      warning = "This site stopped responding. Reload to try again.";
-      report();
-    });
-    page.on("page-favicon-updated", (_event, urls) => {
-      const source = urls[0];
-      if (
-        !source ||
-        candidate === source ||
-        !iconOrigin ||
-        URL.parse(page.getURL())?.origin !== iconOrigin
-      )
-        return;
-      candidate = source;
-      void favicon(page, source)
-        .then((result) => {
-          if (candidate !== source || !result) return;
-          icon = result;
+      });
+      page.on("page-title-updated", report);
+      page.on("did-navigate-in-page", report);
+      page.on("did-stop-loading", report);
+      page.on("did-fail-load", (_event, code, _message, _address, main) => {
+        if (main && code !== -3) {
+          tab.warning = "Couldn’t load this site. Try reloading or open it in your browser.";
           report();
-        })
-        .catch(() => {
-          /* A site can deny cross-origin icon access. */
+        }
+      });
+      page.on("render-process-gone", () => {
+        tab.warning = "This site stopped responding. Reload to try again.";
+        report();
+      });
+      if (!child) {
+        let candidate: string | undefined;
+        let iconOrigin: string | undefined;
+        // Follow the initial redirect. Other tabs and later links cannot replace the pin.
+        page.on("did-navigate", (_event, address) => {
+          iconOrigin ??= URL.parse(address)?.origin;
         });
-    });
-    win.contentView.addChildView(view);
-    function home() {
-      void page.loadURL(url).catch(() => {});
+        page.on("page-favicon-updated", (_event, urls) => {
+          const source = urls[0];
+          if (
+            !source ||
+            candidate === source ||
+            !iconOrigin ||
+            URL.parse(page.getURL())?.origin !== iconOrigin
+          )
+            return;
+          candidate = source;
+          void favicon(page, source)
+            .then((result) => {
+              if (candidate !== source || !result) return;
+              if (!tabs.has(key)) return;
+              icon = result;
+              report();
+            })
+            .catch(() => {
+              /* A site can deny cross-origin icon access. */
+            });
+        });
+
+        void page.loadURL(url).catch(() => {});
+      }
+      page.on("did-navigate", report);
+      return page;
     }
-    home();
-    return { view, url, report, home };
+
+    function navigate(page: Electron.WebContents, action: "back" | "forward" | "reload") {
+      const history = page.navigationHistory;
+      if (action === "back" && history.canGoBack()) history.goBack();
+      if (action === "forward" && history.canGoForward()) history.goForward();
+      if (action === "reload") page.reload();
+    }
+    function menu() {
+      const tab = tabs.get(selected);
+      if (!tab) return;
+      const page = tab.view.webContents;
+      const address = page.getURL() || url;
+      const run = (fn: () => void) => () => {
+        if (bounds && tabs.get(selected) === tab && page.getURL() === address) fn();
+      };
+      Menu.buildFromTemplate([
+        { label: URL.parse(address)?.origin ?? "Unknown site", enabled: false },
+        { type: "separator" },
+        {
+          label: "Back",
+          enabled: page.navigationHistory.canGoBack(),
+          click: run(() => navigate(page, "back")),
+        },
+        {
+          label: "Forward",
+          enabled: page.navigationHistory.canGoForward(),
+          click: run(() => navigate(page, "forward")),
+        },
+        { label: "Reload site", click: run(() => navigate(page, "reload")) },
+        {
+          label: "Go to saved address",
+          click: run(() => {
+            void page.loadURL(url).catch(() => {});
+          }),
+        },
+        { type: "separator" },
+        {
+          label: "Open in external browser",
+          enabled: !!webUrl(address),
+          click: run(() => {
+            void shell.openExternal(address).catch(() => {
+              tab.warning = "Couldn’t open this site in your browser.";
+              report();
+            });
+          }),
+        },
+      ]).popup({ window: win });
+    }
+    return {
+      url,
+      menu,
+      select,
+      close(key: number) {
+        if (tabs.size > 1) close(key);
+      },
+      show(rect: Electron.Rectangle) {
+        const opening = !bounds;
+        bounds = rect;
+        if (opening) select(tabs.size ? selected : add().id);
+        else tabs.get(selected)?.view.setBounds(rect);
+      },
+      hide() {
+        bounds = undefined;
+        select(selected);
+      },
+      dispose() {
+        release();
+        for (const key of tabs.keys()) close(key);
+      },
+    };
   }
 
   handle("bookmarks:layout", (_event, key: unknown, address: unknown, value: unknown) => {
     const id = z.uuid().parse(key);
-    const rect = slot.parse(value);
+    const slot = pageSlot.nullable().parse(value);
+    const rect = slot && pageBounds(win, slot);
     if (!rect) return hide(id);
     const url = webUrl(z.string().parse(address));
     if (!url) throw new Error("Invalid bookmark");
-    const scale = host.getZoomFactor();
-    const size = win.getContentBounds();
-    const x = Math.max(0, Math.round(rect.x * scale));
-    const y = Math.max(0, Math.round(rect.y * scale));
-    const width = Math.min(size.width - x, Math.round(rect.width * scale));
-    const height = Math.min(size.height - y, Math.round(rect.height * scale));
-    if (width < 1 || height < 1) return hide(id);
     if (visible && visible !== id) hide(visible);
-    if (pages.has(id) && pages.get(id)?.url !== url) close(id);
-    const tab = pages.get(id) ?? create(id, url);
-    pages.delete(id);
-    pages.set(id, tab);
-    if (pages.size > 3) close(pages.keys().next().value!);
-    tab.view.setBounds({ x, y, width, height });
-    if (visible !== id) {
-      visible = id;
-      tab.view.setVisible(true);
-      tab.view.webContents.setAudioMuted(false);
-      tab.report();
-    }
+    if (sites.has(id) && sites.get(id)?.url !== url) dispose(id);
+    const site = sites.get(id) ?? create(id, url);
+    sites.delete(id);
+    sites.set(id, site);
+    if (sites.size > 3) dispose(sites.keys().next().value!);
+    visible = id;
+    site.show(rect);
   });
-  handle("bookmarks:action", async (_event, key: unknown, input: unknown) => {
+  handle("bookmarks:action", async (_event, key: unknown, input: unknown, target: unknown) => {
     const id = z.uuid().parse(key);
     const command = commands.parse(input);
     if (command === "forget") {
-      close(id);
+      dispose(id);
       await partition(id).clearData();
       return;
     }
-    const tab = pages.get(id);
-    if (!tab || id !== visible) return;
-    const page = tab.view.webContents;
-    const history = page.navigationHistory;
-    switch (command) {
-      case "home":
-        return tab.home();
-      case "back":
-        if (history.canGoBack()) history.goBack();
-        return;
-      case "forward":
-        if (history.canGoForward()) history.goForward();
-        return;
-      case "reload":
-        return page.reload();
-      case "external": {
-        const address = webUrl(page.getURL() || tab.url);
-        if (!address) throw new Error("Cannot open this address externally.");
-        return shell.openExternal(address);
-      }
-    }
+    const site = sites.get(id);
+    if (!site || id !== visible) return;
+    if (command === "menu") return site.menu();
+    site[command](z.number().int().parse(target));
   });
-  host.on("render-process-gone", () => {
+  hideOnHostExit(host, () => {
     if (visible) hide(visible);
   });
-  host.on("did-start-navigation", (event) => {
-    if (event.isMainFrame && !event.isSameDocument && visible) hide(visible);
-  });
   win.once("closed", () => {
-    for (const id of pages.keys()) close(id);
+    for (const id of sites.keys()) dispose(id);
   });
 }

@@ -54,8 +54,7 @@
   min-width: 0;
 }
 .bookmark-link :is(small, strong),
-.bookmark-tools span,
-.workspace-view:has(.bookmark-tools) .topbar h1 {
+.bookmark-caption h1 span {
   display: block;
   overflow: hidden;
   white-space: nowrap;
@@ -70,23 +69,39 @@
   width: 100%;
   padding: 9px;
 }
-.bookmark-tools {
-  padding: 5px 10px;
-  border-bottom: 1px solid var(--line);
-  gap: 3px;
-}
-.bookmark-tools span {
-  font-size: 12px;
+.workspace-view .bookmark-caption h1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--muted);
-  padding-inline: 6px;
+  font-weight: 500;
+  font-size: 12px;
+  min-width: 0;
 }
-.bookmark-tools span:first-of-type {
-  flex: 1;
+.bookmark-caption:has(.panel-tabs) h1 {
+  max-width: 22%;
+  margin-right: 10px;
+}
+.bookmark-caption .panel-tabs {
+  margin-right: 14px;
 }
 .bookmark-slot {
   flex: 1;
   min-height: 0;
 }
-.workspace-view:has(.bookmark-tools) .topbar .text-action {
-  flex: none;
+
+.bookmark-caption {
+  container-type: inline-size;
+}
+@container (width < 310px) {
+  .bookmark-caption:has(.panel-tabs) h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .bookmark-caption .panel-tabs {
+    margin-right: 3px;
+  }
 }

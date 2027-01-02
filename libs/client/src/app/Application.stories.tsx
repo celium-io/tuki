@@ -56,8 +56,11 @@ const bookmarks: BookmarkHost = {
     listener({
       id: site.id,
       origin: new URL(site.url).origin,
-      back: false,
-      forward: true,
+      selected: 1,
+      tabs: [
+        { key: 1, title: "Weather" },
+        { key: 2, title: "Next week" },
+      ],
       loading: false,
       warning: "Site unavailable",
     });
@@ -104,12 +107,19 @@ export const Application = meta.story({
     await userEvent.click(dialog.getByRole("button", { name: "Save and open" }));
     await expect(dialog.getByRole("alert")).toHaveTextContent("Enter a web address");
     const controls = await mount(
-      <BookmarkPage host={bookmarks} item={site} cacheIcon={() => {}} />,
+      <BookmarkPage
+        host={bookmarks}
+        sidebar={null}
+        onChat={() => {}}
+        item={site}
+        cacheIcon={() => {}}
+      />,
     );
     await expect(await controls.findByRole("alert")).toHaveTextContent("Site unavailable");
-    await expect(controls.getByRole("button", { name: "Back" })).toBeDisabled();
-    await userEvent.click(controls.getByRole("button", { name: "Forward" }));
-    await expect(bookmarks.action).toHaveBeenCalledWith(site.id, "forward");
+    await userEvent.click(controls.getByRole("tab", { name: "Next week" }));
+    await expect(bookmarks.action).toHaveBeenCalledWith(site.id, "select", 2);
+    await userEvent.click(controls.getByRole("button", { name: "Close Next week tab" }));
+    await expect(bookmarks.action).toHaveBeenCalledWith(site.id, "close", 2);
     let attempts = 0;
     const Panel = recoverable(async () => {
       if (++attempts === 1) throw new Error("private detail");

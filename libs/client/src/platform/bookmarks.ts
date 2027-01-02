@@ -10,8 +10,8 @@ export interface BookmarkPageState {
   id: string;
   origin: string;
   loading: boolean;
-  back: boolean;
-  forward: boolean;
+  selected: number;
+  tabs: { key: number; title: string }[];
   warning?: string;
   icon?: string;
 }
@@ -22,9 +22,6 @@ export interface BookmarkHost {
     url: string,
     bounds: Omit<import("./browser").BrowserBounds, "zoom"> | null,
   ): Promise<void>;
-  action(
-    id: string,
-    command: "back" | "forward" | "reload" | "home" | "external" | "forget",
-  ): Promise<void>;
+  action(id: string, command: "menu" | "select" | "close" | "forget", tab?: number): Promise<void>;
   watch(listener: (page: BookmarkPageState) => void): () => void;
 }

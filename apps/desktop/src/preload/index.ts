@@ -95,7 +95,7 @@ const api: Native = {
     ipcRenderer.invoke("agents:automatic", installId, enabled, enabled ? colorScheme() : undefined),
   bookmarks: {
     layout: (id, url, bounds) => ipcRenderer.invoke("bookmarks:layout", id, url, bounds),
-    action: (id, command) => ipcRenderer.invoke("bookmarks:action", id, command),
+    action: (id, command, tab) => ipcRenderer.invoke("bookmarks:action", id, command, tab),
     watch: (handler) => subscribe("bookmarks:state", handler),
   },
   browser: {

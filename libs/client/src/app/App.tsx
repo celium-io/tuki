@@ -996,16 +996,18 @@ function ConnectedWorkspace({
               <Panel id="conversation" minSize="240px">
                 {view && (
                   <main className="workspace-view" key={view.id}>
-                    <header className="topbar">
-                      <SidebarToggle visible={showSidebar} toggle={toggleSidebar} />
-                      <h1 tabIndex={-1} ref={heading}>
-                        {view.id === "bookmarks" ? bookmarks.active?.name : view.title}
-                      </h1>
-                      {view.id === "home" && <HostPicker />}
-                      <button className="text-action" onClick={returnToChat}>
-                        <ArrowLeft /> Back to chat
-                      </button>
-                    </header>
+                    {view.id !== "bookmarks" && (
+                      <header className="topbar">
+                        <SidebarToggle visible={showSidebar} toggle={toggleSidebar} />
+                        <h1 tabIndex={-1} ref={heading}>
+                          {view.title}
+                        </h1>
+                        {view.id === "home" && <HostPicker />}
+                        <button className="text-action" onClick={returnToChat}>
+                          <ArrowLeft /> Back to chat
+                        </button>
+                      </header>
+                    )}
                     {view.id === "bookmarks" ? (
                       host.platform.bookmarks &&
                       bookmarks.active && (
@@ -1015,6 +1017,9 @@ function ConnectedWorkspace({
                             item={bookmarks.active}
                             host={host.platform.bookmarks}
                             cacheIcon={bookmarks.cacheIcon}
+                            sidebar={<SidebarToggle visible={showSidebar} toggle={toggleSidebar} />}
+                            heading={heading}
+                            onChat={returnToChat}
                           />
                         </Suspense>
                       )
